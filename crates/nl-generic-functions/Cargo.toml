@@ -6,7 +6,7 @@ description = "The Dutch Generic Functions for health data exchange: GF-Localiza
 # The crate's own version line, continued from FerroFED's 0.0.24 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.31.0"
+version = "0.31.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -97,8 +97,7 @@ nuts-auth = [
 base64 = { workspace = true, optional = true }
 # The FHIR search value grammar the NVI search escapes its values with.
 fhir-search = { workspace = true, optional = true }
-# TODO(#891): back to the workspace pin once the server takes fhir-types 0.6 and ihe-atna 0.33.
-fhir-types = { version = "0.6.0", default-features = false, optional = true }
+fhir-types = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true }
 # The SOAP 1.2 envelope of ITI TF-2 Appendix V, which the Mitz question is
@@ -131,8 +130,7 @@ base64 = { workspace = true }
 pem = { workspace = true }
 rcgen = { workspace = true }
 tempfile = { workspace = true }
-# TODO(#891): back to the workspace pin once the server takes fhir-types 0.6 and ihe-atna 0.33.
-fhir-types = { version = "0.6.0", default-features = false, features = ["r4-resources"] }
+fhir-types = { workspace = true, features = ["r4-resources"] }
 http = { workspace = true }
 jiff = { workspace = true }
 jsonschema = { workspace = true }

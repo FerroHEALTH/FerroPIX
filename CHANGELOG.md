@@ -13,6 +13,22 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-11-28
+
+### Changed
+
+- The server and console images build on the current
+  `gcr.io/distroless/static-debian13:nonroot` digest, and the compose
+  quickstart's development issuer is `mock-oauth2-server` 7.0.2 (#674).
+- The server and the console run on `fhir-types` 0.6, `ihe-atna` 0.33,
+  `ferrobridge-hl7v2` 0.42, `ferrobridge-term` 0.26 and
+  `ferrobridge-validator` 0.27, on the path crates `ihe-iti` and
+  `nl-generic-functions` 0.31.1 (#891).
+- `ihe-iti` 0.31.0 builds on `fhir-types` 0.6 and `ihe-atna` 0.33, so the
+  FHIR resources it hands a caller and its audit records come from those
+  lines, and `nl-generic-functions` 0.31.0 builds on `fhir-types` 0.6 and
+  `ihe-iti` 0.31 (#892).
+
 ## [0.0.50] - 2026-11-28
 
 ### Changed

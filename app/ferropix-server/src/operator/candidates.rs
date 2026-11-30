@@ -211,7 +211,7 @@ fn checked(id: Uuid, posted: &Decision) -> Result<steward::Decision, Box<Respons
         (Verdict::NotAMatch, None) => steward::Verdict::NotAMatch,
         (Verdict::Defer, Some(until)) => {
             let until: jiff::civil::Date = until.parse().map_err(|_unread| no_day())?;
-            let today = jiff::Zoned::now()
+            let today = jiff::ZonedDateTime::now()
                 .with_time_zone(jiff::tz::TimeZone::UTC)
                 .date();
             if until <= today {

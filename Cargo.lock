@@ -1206,9 +1206,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.43.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5b1e64cfc940a5c4f43cdd0ffec0e40178d2b15fc2c8f57468fbb3c24ca2284"
+checksum = "4b52bb2046d7535f93663db8313edb46728812028c0c87e8aa1c079d8c9589d3"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1345,9 +1345,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-session"
-version = "0.37.0"
+version = "0.37.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dd484b58256a991a821a2d127aa86802068884a5c32c227145d77b02383bc86"
+checksum = "63a6adfca4b9721cbbcb6f37266ef14e53e402b41f0f383458ccc7956daa3017"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1370,9 +1370,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.39.0"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4117da99fc3b475b7edc5aae2cd1d63d4f3f784ef598277cb1d1829c19029e3"
+checksum = "08eda456703b4c5be7f6499447c8261e1532cc7a4687d0b3b6ba86d2295fb235"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -1647,9 +1647,9 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "381180241d17e79735c63e225f45196311e025472f7c8254b20c9f1a545b17ba"
+checksum = "6158932a748af22fd8bf305e8fe4028ba7101f28c7f792badb72f94a6e28db78"
 dependencies = [
  "fhir-types",
  "thiserror",

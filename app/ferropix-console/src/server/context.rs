@@ -180,7 +180,7 @@ pub fn surrounded(
 /// a `u16` holds.
 fn today() -> Option<(u16, u8, u8)> {
     let date = jiff::Timestamp::now()
-        .to_zoned(jiff::tz::TimeZone::UTC)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .date();
     Some((
         u16::try_from(date.year()).ok()?,

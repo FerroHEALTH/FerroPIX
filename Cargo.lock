@@ -1238,7 +1238,7 @@ checksum = "5e8da24d286ce4b9867ea19cada2d9e32f7d5adc0db4c666a5e74577fe07e6ca"
 dependencies = [
  "async-trait",
  "backon",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "fhir-types",
  "http",
  "reqwest",
@@ -1305,9 +1305,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.14.0"
+version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8702ce592f7368e80e1d42a661fb50e84eec53ae35fe969d86c6d13a31a745de"
+checksum = "bab8abf4cf15d61344ea7c2dc3912b0e7e3e1ed311e926f0dae0da25efb088e1"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1322,7 +1322,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
- "jiff 0.2.46",
+ "jiff 1.0.3",
  "opentelemetry",
  "pin-project-lite",
  "reqwest",
@@ -1355,7 +1355,7 @@ dependencies = [
  "cookie",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "ferrohealth-ui",
  "http",
  "jiff 0.2.46",
@@ -1395,6 +1395,32 @@ dependencies = [
  "tracing",
  "url",
  "x509-parser",
+]
+
+[[package]]
+name = "ferrohealth-smart"
+version = "0.39.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4117da99fc3b475b7edc5aae2cd1d63d4f3f784ef598277cb1d1829c19029e3"
+dependencies = [
+ "argon2",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "ferrohealth-config",
+ "ferrohealth-secret",
+ "ferrohealth-server",
+ "http",
+ "jiff 1.0.3",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1495,7 +1521,7 @@ dependencies = [
  "ferrohealth-secret",
  "ferrohealth-server",
  "ferrohealth-session",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "ferrohealth-telemetry",
  "ferrohealth-ui",
  "ferropix-operator-api",
@@ -1547,7 +1573,7 @@ dependencies = [
  "ferrohealth-health",
  "ferrohealth-secret",
  "ferrohealth-server",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "ferropix-conformance",
@@ -2443,7 +2469,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50fd29a8852ffd4721c636526bef8c756726526fda5435a2c8bc178f81c420b7"
 dependencies = [
  "async-trait",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "fhir-search 0.1.131",
  "fhir-types",
  "http",
@@ -2467,7 +2493,7 @@ dependencies = [
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.39.0",
  "ferropix-conformance",
  "fhir-search 0.2.0",
  "fhir-types",
@@ -2997,7 +3023,7 @@ version = "0.31.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2103c15a677d69e80049020eb8252faf0fb36a6b7002cb26abe44fef45ddc125"
 dependencies = [
- "ferrohealth-smart",
+ "ferrohealth-smart 0.38.2",
  "fhir-search 0.1.131",
  "fhir-types",
  "http",
@@ -3017,7 +3043,7 @@ dependencies = [
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.39.0",
  "fhir-search 0.2.0",
  "fhir-types",
  "http",

@@ -59,13 +59,13 @@ fhir-search = { version = "0.2.1", default-features = false }
 # of the Nuts grant. The server pins it exactly, as a product pins every
 # family crate; the published crates take their own caret requirement on it.
 # 0.39 builds on jiff 1.0. Verified against crates.io on 2026-11-30.
-ferrohealth-smart = { version = "=0.39.0", default-features = false }
+ferrohealth-smart = { version = "=0.39.1", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its
 # refresh, and with `axum` the four sign-in routes and the middleware every
 # page sits behind. Pinned exactly, as a product pins every family crate, at
 # the release on ferrohealth-smart 0.39.
-ferrohealth-session = { version = "=0.37.0", default-features = false }
+ferrohealth-session = { version = "=0.37.1", default-features = false }
 # The configuration loader and the secret types of FerroHEALTH/FerroSYS: the
 # defaults, the TOML file, the `<PREFIX>__` overrides and `--set`, with
 # provenance and the key-or-file rule for secrets, and the `--config` and
@@ -100,7 +100,7 @@ ferrohealth-usage-report = { version = "=0.7.0", default-features = false }
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
 # through. Verified against crates.io on 2026-11-28.
-ferrobridge-hl7v2 = { version = "0.43.0", default-features = false }
+ferrobridge-hl7v2 = { version = "0.44.0", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold
 # the PDQm answers to the MyHealth@EU Patient-minimal and PDQm Patient profiles

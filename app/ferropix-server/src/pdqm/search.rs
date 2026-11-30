@@ -434,7 +434,7 @@ pub(super) fn range(text: &str) -> Option<(Date, Date)> {
 /// between `low` and today, at least one day, the approximation FHIR R4
 /// recommends for `ap` (FHIR R4 search, prefixes).
 fn approximately(low: Date, high: Date) -> (Date, Date) {
-    let today = jiff::Zoned::now().date();
+    let today = jiff::ZonedDateTime::now().date();
     let days = today
         .since(low)
         .map_or(0, |span| span.get_days().unsigned_abs());

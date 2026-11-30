@@ -6,7 +6,7 @@ description = "The Dutch Generic Functions for health data exchange: GF-Localiza
 # The crate's own version line, continued from FerroFED's 0.0.24 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.32.0"
+version = "0.32.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -96,12 +96,10 @@ nuts-auth = [
 [dependencies]
 base64 = { workspace = true, optional = true }
 # The FHIR search value grammar the NVI search escapes its values with.
-# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
-fhir-search = { version = "0.2.0", default-features = false, optional = true }
+fhir-search = { workspace = true, optional = true }
 fhir-types = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
-# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
-jiff = { version = "1.0.3", default-features = false, features = ["std"], optional = true }
+jiff = { workspace = true, optional = true }
 # The SOAP 1.2 envelope of ITI TF-2 Appendix V, which the Mitz question is
 # held to, and the send the NVI client and the Mitz client go through;
 # the international crate sits below the national one, and a caret
@@ -125,8 +123,7 @@ uuid = { workspace = true, optional = true }
 # The endpoint tables the tests build each client's outbound client from.
 ferrohealth-config = { workspace = true }
 ferrohealth-secret = { workspace = true }
-# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
-ferrohealth-smart = { version = "0.39.0", default-features = false, features = ["fetch", "server-tls"] }
+ferrohealth-smart = { workspace = true, features = ["fetch", "server-tls"] }
 # The synthetic keys and the Nuts node the tests run against.
 aws-lc-rs = { workspace = true }
 base64 = { workspace = true }
@@ -135,8 +132,7 @@ rcgen = { workspace = true }
 tempfile = { workspace = true }
 fhir-types = { workspace = true, features = ["r4-resources"] }
 http = { workspace = true }
-# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
-jiff = { version = "1.0.3", default-features = false, features = ["std"] }
+jiff = { workspace = true }
 jsonschema = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }

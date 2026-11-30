@@ -81,9 +81,10 @@ ferrohealth-server = { version = "=0.14.1", default-features = false }
 # console, the request log with `http.server.request.duration` and
 # `http.server.active_requests`, the OTLP export, the Prometheus exposition
 # and the panic hook, whose line names the request id. Pinned exactly, as a
-# product pins every family crate; 0.6 hands back the revocation clearing of
-# an `https` collector. Verified against crates.io on 2026-11-28.
-ferrohealth-telemetry = { version = "=0.6.0", default-features = false }
+# product pins every family crate; 0.6.1 writes the console on its own
+# thread over a bounded, lossless channel and drains it at shutdown.
+# Verified against crates.io on 2026-11-30.
+ferrohealth-telemetry = { version = "=0.6.1", default-features = false }
 # The health family of FerroHEALTH/FerroSYS: the readiness document, which
 # the operator console's browser half reads too, and with `registry` the
 # indicators and the lifecycle the server runs. Pinned exactly at the version

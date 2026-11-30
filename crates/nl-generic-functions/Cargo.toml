@@ -6,7 +6,7 @@ description = "The Dutch Generic Functions for health data exchange: GF-Localiza
 # The crate's own version line, continued from FerroFED's 0.0.24 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.31.2"
+version = "0.32.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -96,20 +96,22 @@ nuts-auth = [
 [dependencies]
 base64 = { workspace = true, optional = true }
 # The FHIR search value grammar the NVI search escapes its values with.
-fhir-search = { workspace = true, optional = true }
+# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
+fhir-search = { version = "0.2.0", default-features = false, optional = true }
 fhir-types = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
-jiff = { workspace = true, optional = true }
+# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
+jiff = { version = "1.0.3", default-features = false, features = ["std"], optional = true }
 # The SOAP 1.2 envelope of ITI TF-2 Appendix V, which the Mitz question is
 # held to, and the send the NVI client and the Mitz client go through;
 # the international crate sits below the national one, and a caret
 # requirement, as a shared crate takes on another family shared crate.
-ihe-iti = { version = "0.31.0", path = "../ihe-iti", default-features = false, optional = true }
+ihe-iti = { version = "0.32.0", path = "../ihe-iti", default-features = false, optional = true }
 # The outbound client the NVI and Mitz clients are built from, and the RFC
 # 8414 issuer URL rule and metadata location the Nuts grant holds its
 # authorization server to; a caret requirement, as a shared crate takes on
 # another family shared crate.
-ferrohealth-smart = { version = "0.38.2", default-features = false, optional = true }
+ferrohealth-smart = { version = "0.39.0", default-features = false, optional = true }
 quick-xml = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["rustls"] }
 secrecy = { workspace = true, optional = true }
@@ -123,7 +125,8 @@ uuid = { workspace = true, optional = true }
 # The endpoint tables the tests build each client's outbound client from.
 ferrohealth-config = { workspace = true }
 ferrohealth-secret = { workspace = true }
-ferrohealth-smart = { workspace = true, features = ["fetch", "server-tls"] }
+# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
+ferrohealth-smart = { version = "0.39.0", default-features = false, features = ["fetch", "server-tls"] }
 # The synthetic keys and the Nuts node the tests run against.
 aws-lc-rs = { workspace = true }
 base64 = { workspace = true }
@@ -132,7 +135,8 @@ rcgen = { workspace = true }
 tempfile = { workspace = true }
 fhir-types = { workspace = true, features = ["r4-resources"] }
 http = { workspace = true }
-jiff = { workspace = true }
+# TODO(#903): back to the workspace pin once the server takes jiff 1.0, fhir-search 0.2, ihe-atna 0.34 and ferrohealth-smart 0.39.
+jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }

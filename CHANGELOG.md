@@ -13,6 +13,25 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.52] - 2026-11-30
+
+### Changed
+
+- `nl-generic-functions` 0.31.2 and the server's and console's tests verify
+  and sign their synthetic tokens with `jsonwebtoken` 12, which refuses an
+  empty HMAC key and an unknown critical header extension (#900).
+- `ihe-iti` 0.32.0 builds on `jiff` 1.0, `fhir-search` 0.2, `ihe-atna` 0.34
+  and `ferrohealth-smart` 0.39, so the times, audit records and outbound
+  client it takes or hands a caller come from those lines, and
+  `nl-generic-functions` 0.32.0 builds on `jiff` 1.0, `fhir-search` 0.2,
+  `ferrohealth-smart` 0.39 and `ihe-iti` 0.32. The server takes
+  `ferrohealth-server` 0.14.1, which `ferrohealth-smart` 0.39 requires (#902).
+- The server and the console run on `jiff` 1.0, `fhir-search` 0.2,
+  `ferrohealth-smart` 0.39, `ferrohealth-session` 0.37,
+  `ferrohealth-usage-report` 0.7, `ihe-atna` 0.34, `ferrobridge-hl7v2` 0.43,
+  `ferrobridge-term` 0.27 and `ferrobridge-validator` 0.28, on the path
+  crates `ihe-iti` and `nl-generic-functions` 0.32.1 (#903).
+
 ## [0.0.51] - 2026-11-28
 
 ### Changed

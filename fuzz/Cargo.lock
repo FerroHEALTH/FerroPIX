@@ -309,9 +309,9 @@ dependencies = [
 
 [[package]]
 name = "fhir-search"
-version = "0.1.131"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be5dab1500c0cd3a318de1277ce59697fb4428bd253130a08cc823fa25b71a36"
+checksum = "b0560b4c043dbb5a6b81298462b14c209c999a24500d5994743e310c9e53c55b"
 dependencies = [
  "thiserror",
  "unicode-normalization",
@@ -661,9 +661,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.33.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e977c3861b17acb36a4cb4e4c79ebbd7bc8b9dd3b2d50700fe5b913a1e5542c6"
+checksum = "ff753266ed970e2d85c212d87d838bc50e03f416a729b3e4ec0a6958c06c4c17"
 dependencies = [
  "ferrohealth-secret",
  "url",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.31.1"
+version = "0.32.0"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",

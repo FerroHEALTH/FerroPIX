@@ -9,10 +9,13 @@
 //! server's base URL the agent it flows to, as each server-side audit
 //! profile fixes its source and destination agents. A server that names each
 //! request by an id records the id as an entity of type
-//! [`ihe_atna::balp::REQUEST_ID`]; no specification governs that
-//! entity: our own design. [`Received`] holds these facts once per request,
-//! and each server-side builder of `pixm::audit` and `pdqm::audit` turns
-//! them into the record its audit profile fixes.
+//! [`ihe_atna::balp::REQUEST_ID`], the `entity:transaction` slice of BALP
+//! 1.1.4 (type `BasicAuditEntityType#XrequestId`, `what.identifier.value` the
+//! `X-Request-Id`), which the PIXm and PDQm audit profiles inherit from the
+//! BALP `Query`, `Create`, `Update` and `Delete` profiles. [`Received`]
+//! holds these facts once per request, and each server-side builder of
+//! `pixm::audit` and `pdqm::audit` turns them into the record its audit
+//! profile fixes.
 
 use ihe_atna::balp::{
     Described, Direction, Entity, EventKind, Exchange, NetworkAddress, Outcome, Peer, REQUEST_ID,

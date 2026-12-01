@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.32.2"
+version = "0.32.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

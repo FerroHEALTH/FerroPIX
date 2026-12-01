@@ -54,7 +54,10 @@ facility = "NORTH"
   `urn:oid:<oid>`, one of type `URI` names the domain by that URI, and a
   namespace id names the domain `[hl7v2.namespaces]` gives it. Every
   identifier in an answer carries all three subcomponents; the namespace id
-  is empty for a domain the configuration names none for.
+  is empty for a domain the configuration names none for. The map follows
+  IHE ITI TF-2 Appendix Z.9.1, where an actor maps an HL7 v2 assigning
+  authority to the URI of a FHIR `Identifier.system` by configuration and
+  writes an OID as `urn:oid:`.
 - **The drain:** on `SIGTERM` the listener stops accepting, finishes the
   messages it is answering within `[server] shutdown_timeout`, and closes.
   Readiness carries the `hl7v2_listener` indicator, down once the listener

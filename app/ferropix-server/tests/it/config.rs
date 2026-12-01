@@ -76,6 +76,13 @@ fn every_section_loads_and_resolves() {
         settings.hl7v2.as_ref().map(|hl7v2| hl7v2.senders.len())
     );
     assert_eq!(
+        Some(32),
+        settings
+            .hl7v2
+            .as_ref()
+            .map(|hl7v2| hl7v2.max_connections.get())
+    );
+    assert_eq!(
         Some("urn:oid:2.999.60.1"),
         settings
             .xcpd
@@ -651,6 +658,18 @@ fn the_old_issuer_shapes_fail_at_boot_naming_their_key() {
         let said = chain(&error);
         assert!(said.contains(names), "{case}: {said}");
     }
+}
+
+#[test]
+fn the_hl7v2_face_refuses_no_connections() {
+    let secrets = Secrets::new();
+    let text = FULL.replacen("max_connections = 32\n", "max_connections = 0\n", 1);
+    assert_ne!(FULL, text);
+    let error = resolve(&text, &secrets).expect_err("a listener takes a connection");
+    assert!(
+        matches!(&error, Error::Value { key, .. } if key == "hl7v2.max_connections"),
+        "{error:?}"
+    );
 }
 
 #[test]

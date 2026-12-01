@@ -39,6 +39,9 @@ facility = "NORTH"
   `frame_limit` or does not complete within `frame_timeout` is
   answered `AR` when its header can be read, and the connection closes. A
   connection idle past `idle_timeout` closes.
+- **Connections:** at most `max_connections` (256 by default) are open at
+  once; a connection accepted past it is closed and logged before any byte
+  is read. A failed `accept` is logged and the listener goes on accepting.
 - **Character sets:** MSH-18 names the set a message is read in; a message
   with an empty MSH-18 is read in `default_charset`. The answer is written
   in the set the message came in, by `ferrobridge-hl7v2`'s writer, and an

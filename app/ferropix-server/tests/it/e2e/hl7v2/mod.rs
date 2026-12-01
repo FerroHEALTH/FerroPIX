@@ -65,7 +65,7 @@ pub(crate) struct V2 {
     /// The stop signal.
     stop: Option<oneshot::Sender<()>>,
     /// The listener's task.
-    served: Option<JoinHandle<std::io::Result<()>>>,
+    served: Option<JoinHandle<()>>,
     /// The face's audit spool's parent directory.
     pub(crate) spool: tempfile::TempDir,
     /// The terminology stub the face translates on.
@@ -455,8 +455,7 @@ async fn the_listener_stops_on_the_signal_and_finishes_the_frame_in_flight() {
         .take()
         .expect("the task")
         .await
-        .expect("the listener's task ends")
-        .expect("the listener drains");
+        .expect("the listener's task ends");
     assert!(!v2.listening.is_up(), "readiness reports the socket closed");
     assert!(
         mllp::send(address, &adt("A08", "D-2", "H-1^^^HOSP", 0, "19800229"))

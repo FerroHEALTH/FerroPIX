@@ -823,8 +823,12 @@ transaction reads its text in full.
 - **Assigning authorities.** A universal id of type `ISO` names the domain
   `urn:oid:<oid>`, one of type `URI` the domain of that system, and a
   namespace id the domain `[hl7v2.namespaces]` maps it to; an answer writes
-  all three subcomponents (ITI TF-2 §3.9.4.2.2.5). No specification governs
-  the mapping to a FHIR system: our own design.
+  all three subcomponents (ITI TF-2 §3.9.4.2.2.5). The mapping to a FHIR
+  system follows ITI TF-2 Appendix Z.9.1, which names the assigning
+  authority by a URI, writes an OID as `urn:oid:` and leaves the map
+  between an `HD` and a URI to each actor's configuration, and Z.9.1.2,
+  which maps CX-4 to `Identifier.system`, as the HL7 v2-to-FHIR 1.0.0
+  `datatype-cx-to-identifier` map does.
 - **One feed path.** An ITI-8 message is read as the ITI-104 message of the
   same patient (PID through the HL7 v2-to-FHIR structure maps
   `ferrobridge-hl7v2` is built with, every table value translated by

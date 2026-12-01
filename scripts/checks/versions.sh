@@ -62,6 +62,7 @@ readonly REPEATED_ROWS=(
   "ferrohealth-perf"
   "cargo-cyclonedx"
   "syft"
+  "cargo-deny"
 )
 
 # Every backticked path of the "Repeated in" cell of the row whose first

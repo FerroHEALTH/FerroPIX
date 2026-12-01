@@ -1,21 +1,21 @@
 <!-- This file describes vendored third-party material; the bytes beside it
      keep their upstream licence, not the licence of this repository. -->
 
-# Provenance: IHE ITI Technical Framework Volume 2, transactions ITI-38 and ITI-55, and Appendix V
+# Provenance: IHE ITI Technical Framework Volume 2, transactions ITI-38 and ITI-55, and Appendices V and Z
 
 Vendored by `scripts/vendor/ihe-iti-tf.sh`, each artefact pinned by its
 URL and the sha256 of its bytes. Never edit a file here: change the pins in
 the script and the pin-set digest in docs/VERSIONS.md, and re-run the script.
 
 - Pin-set digest (sha256 over the sorted `mode  file  url  sha256` lines of
-  the pins): `a0db03ab543e50569896e04fb4097bf6fd3a332d0b8106416b1d1de3d86572bf`
-- Fetched: 2026-10-25, with the User-Agent `ferropix-vendor (scripts/vendor)`
-- Artefacts: 2 committed, 1 cache only, 0 needing
+  the pins): `8f942193b323da08b8469c57bfde8b9fbb9a053afbf33616aab3487728a61e9f`
+- Fetched: 2026-12-01, with the User-Agent `ferropix-vendor (scripts/vendor)`
+- Artefacts: 3 committed, 1 cache only, 0 needing
   manual retrieval
-- Files in this directory: 2 besides this one, each verbatim as the
+- Files in this directory: 3 besides this one, each verbatim as the
   publisher serves it
 - Tree digest (sha256 over the sorted per-file `sha256  path` listing,
-  `PROVENANCE.md` excluded): `ac0c5a447eed56f4a7037beb9206a6f14063a0fe91d6301cde26a08e842bdb58`
+  `PROVENANCE.md` excluded): `9eb9ef391cce8faf3ac5345bdb83f8d2721dbfc40c36e33a9e6351df3390d2c6`
 - Read by: the IHE section citation guard, `scripts/checks/ihe-citations.sh`,
   over the ITI-55 citations of crates/ihe-iti
 
@@ -24,11 +24,13 @@ The Cross Gateway Query [ITI-38] and Cross Gateway Patient Discovery
 section citation guard (`scripts/checks/ihe-citations.sh`) checks, and
 Appendix V, Web Services for IHE Transactions, whose synchronous and
 asynchronous exchange (V.5) and WS-Addressing rules (V.3.2.2) the XCPD
-Responding Gateway follows. ITI-38 and Appendix V are IHE's own text, which the General Introduction §9
+Responding Gateway follows, and Appendix Z, FHIR Implementation Material,
+whose Identifier rules (Z.9.1, Z.9.1.2) the HL7 v2 face maps an assigning
+authority by. ITI-38 and Appendices V and Z are IHE's own text, which the General Introduction §9
 (<https://profiles.ihe.net/GeneralIntro/ch-9.html>) licenses for
 reproduction and distribution; ITI-38 names the OASIS ebXML registry
-standards and Appendix V the W3C, OASIS, WS-I and HL7 web services
-profiles, and neither reproduces a table of them. ITI-55 reproduces HL7 Version 3 tables,
+standards, Appendix V the W3C, OASIS, WS-I and HL7 web services
+profiles and Appendix Z HL7 FHIR R4, and none reproduces a table of them. ITI-55 reproduces HL7 Version 3 tables,
 whose rights HL7 reserves (General Introduction §9.1.2), so it is cache
 only: the guard checks the ITI-55 citations against the cached page when a
 local run has fetched it, and counts them otherwise.
@@ -60,3 +62,11 @@ local run has fetched it, and counts them otherwise.
 - sha256: `4ce409b8f7d549a7ff30a587376f3b67afd67a3a43841c2a04ca4a9f3c6b7e33`
 - Licence: IHE Technical Frameworks General Introduction §9: IHE International grants "to any other user of these documents, an irrevocable, worldwide, perpetual, royalty-free, nontransferable, nonexclusive, non-sublicensable license under its copyrights in any IHE profiles and Technical Framework documents [...] to reproduce and distribute" them (page footer "© 2000 — IHE International")
 - Note: Rendered HTML page whose bytes may change on a re-render. The page links one figure, media/Figure_V.5.2-1.png, which is not taken.
+
+### `ch-Z.html` (committed)
+
+- Source: <https://profiles.ihe.net/ITI/TF/Volume2/ch-Z.html>
+- Version: ITI TF Volume 2, the page states no revision, served on 2026-12-01
+- sha256: `195080377a8dcd5e88ba93dfda024a5c55734ad33673d437955b8c440b373e7e`
+- Licence: IHE Technical Frameworks General Introduction §9: IHE International grants "to any other user of these documents, an irrevocable, worldwide, perpetual, royalty-free, nontransferable, nonexclusive, non-sublicensable license under its copyrights in any IHE profiles and Technical Framework documents [...] to reproduce and distribute" them (page footer "© 2000 — IHE International")
+- Note: Rendered HTML page whose bytes may change on a re-render. Its two tables are its own: the references and the FHIR mime types.

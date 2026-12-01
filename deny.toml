@@ -12,6 +12,11 @@
 [advisories]
 version = 2
 yanked = "deny"
+# cargo-deny 0.22.0 defaults `unmaintained` to `workspace`, which raises an
+# unmaintained crate only as a direct dependency; `all` keeps every crate in
+# the graph under the gate, as before 0.22.0
+# (https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html).
+unmaintained = "all"
 # An exception is dated and names the event that deletes it.
 ignore = [
   # 2026-11-05 (#481): astral-tokio-tar is unmaintained in every version,

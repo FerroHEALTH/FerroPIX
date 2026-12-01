@@ -14,6 +14,10 @@
 #   T §S           a Technical Framework section behind a designator T:
 #                  `TF-1` (Volume 1), `TF-2` or `ITI-n` (Volume 2), so
 #                  ITI TF-1 §27.4.1, ITI TF-2 §3.20.4.1.1 and ITI-72 §3.72.4.3.
+#   T §L.S         a lettered appendix section behind TF-1 or TF-2 (ITI TF-2
+#                  §Z.9.1, ITI TF-2 §V.5), held to the appendix page of that
+#                  volume; a lettered section with no designator is left to
+#                  the specification it belongs to.
 #   §3.n.S, §c.S   a bare Volume 2 transaction section (n of 20 or more) and a
 #                  bare Volume 1 chapter (c of 19 or more): numbers the
 #                  federation specification, whose sections stop at 18, and
@@ -112,6 +116,7 @@ headings() {
         | awk '{
             if (match($0, /[0-9]+:[0-9]+(\.[0-9]+)*/)) { print substr($0, RSTART, RLENGTH) }
             else if (match($0, /^[ \t]*[0-9]+(\.[0-9]+)*/)) { s = substr($0, RSTART, RLENGTH); gsub(/[ \t]/, "", s); print s }
+            else if (match($0, /^[ \t]*[A-Z](\.[0-9]+)+/)) { s = substr($0, RSTART, RLENGTH); gsub(/[ \t]/, "", s); print s }
           }'
       ;;
     *.md)
@@ -141,7 +146,8 @@ layout_headings() {
 # build_index ROOT: one line per present section, `V:S<TAB>FILE<TAB>PROFILE`,
 # each heading with its parents down to the transaction or the chapter. A
 # bare Technical Framework number is in Volume 2 when its chapter is 3 (the
-# transactions) and in Volume 1 otherwise.
+# transactions) and in Volume 1 otherwise; a lettered appendix section is in
+# the volume of the corpus that holds its page.
 build_index() {
   local root="$1" file profile
   while IFS= read -r file; do
@@ -149,7 +155,8 @@ build_index() {
     headings "$file" | awk -v file="${file#"$root"/}" -v profile="$profile" '
       {
         s = $0
-        if (index(s, ":") == 0) { s = ((s ~ /^3\./) ? "2:" : "1:") s }
+        if (s ~ /^[A-Z]/) { s = ((file ~ /ihe-iti-tf-(vol2|hl7v2)\//) ? "2:" : "1:") s }
+        else if (index(s, ":") == 0) { s = ((s ~ /^3\./) ? "2:" : "1:") s }
         while (s ~ /[:.]/ && s !~ /^2:[0-9]+$/) {
           print s "\t" file "\t" profile
           if (s !~ /\./) { break }
@@ -170,7 +177,7 @@ citations() {
       p = index($0, ":"); path = substr($0, 1, p - 1); rest = substr($0, p + 1)
       q = index(rest, ":"); line = substr(rest, 1, q - 1); text = substr(rest, q + 1)
       before = ""
-      while (match(text, /§ ?[0-9]+(:[0-9]+)?(\.[0-9]+)*/)) {
+      while (match(text, /§ ?([0-9]+(:[0-9]+)?|[A-Z])(\.[0-9]+)*/)) {
         pre = before substr(text, 1, RSTART - 1)
         tok = substr(text, RSTART, RLENGTH)
         before = pre tok
@@ -195,7 +202,7 @@ citations() {
           continue
         }
         if (vol != "") { emit(path ":" line, vol ":" num, name, ver, txn, tok); continue }
-        if (foreign || index(num, ".") == 0) { continue }
+        if (foreign || index(num, ".") == 0 || num ~ /^[A-Z]/) { continue }
         split(num, c, /\./)
         if (c[1] == 3 && c[2] + 0 >= 20) { emit(path ":" line, "2:" num, name, ver, txn, tok) }
         else if (c[1] + 0 >= 19) { emit(path ":" line, "1:" num, name, ver, txn, tok) }
@@ -398,6 +405,16 @@ self_test() {
   expect 1 '/// ITI TF-2 §3.8.4.9, which the cached page does not hold.'
   expect 1 '/// ITI-21 §3.8.4.2.1 names another transaction.'
   expect 1 '/// the query of §3.21.4.1.9, which the cached page does not hold.'
+  # A lettered appendix is read behind a TF-1 or TF-2 designator, in the
+  # volume of the corpus that holds its page.
+  mkdir -p "$work/docs/specs/ihe-iti-tf-vol2"
+  printf '<h1 id="z">Appendix Z – FHIR Implementation Material</h1>\n<h3 id="z91">Z.9.1 Identifier Type</h3>\n<h4 id="z912">Z.9.1.2 XDS CXi mapped to FHIR Identifier Type</h4>\n' \
+    > "$work/docs/specs/ihe-iti-tf-vol2/ch-Z.html"
+  expect 0 '/// the assigning authority as a URI (ITI TF-2 §Z.9.1, §Z.9.1.2).'
+  expect 0 '/// RFC 9110 §A.1 and the bare §B.2 belong to another specification.'
+  expect 1 '/// ITI TF-2 §Z.9.7, which the appendix does not hold.'
+  expect 1 '/// ITI TF-1 §Z.9.1 names the wrong volume.'
+  expect 1 '/// ITI-8 §Z.9.1 names a transaction the appendix is not in.'
   # A cache that is a symbolic link, as a git worktree's often is, is read
   # through the link: its sections are checked, not counted as unread.
   mv "$work/.vendor-cache" "$work/elsewhere"

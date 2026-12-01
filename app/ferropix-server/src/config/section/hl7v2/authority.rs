@@ -13,9 +13,9 @@
 //! (ITI TF-2 §3.9.4.2.2.5: "the Assigning Authority component returned shall
 //! include ALL subcomponents"), the namespace id empty for a domain the
 //! configuration names none for. The mapping from an `HD` to a FHIR system
-//! follows ITI TF-2 Appendix Z.9.1, where FHIR names the assigning
+//! follows ITI TF-2 §Z.9.1, where FHIR names the assigning
 //! authority by a URI, an OID as `urn:oid:`, and an actor maps between an
-//! `HD` and a URI by configuration, and Z.9.1.2, where CX-4 is
+//! `HD` and a URI by configuration, and ITI TF-2 §Z.9.1.2, where CX-4 is
 //! `Identifier.system` (with `&1.2.3.4.5.6&ISO` as `urn:oid:1.2.3.4.5.6`);
 //! the HL7 v2-to-FHIR 1.0.0 map `datatype-cx-to-identifier` also maps CX-4 to
 //! `Identifier.system`.

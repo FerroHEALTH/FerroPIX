@@ -824,9 +824,9 @@ transaction reads its text in full.
   `urn:oid:<oid>`, one of type `URI` the domain of that system, and a
   namespace id the domain `[hl7v2.namespaces]` maps it to; an answer writes
   all three subcomponents (ITI TF-2 §3.9.4.2.2.5). The mapping to a FHIR
-  system follows ITI TF-2 Appendix Z.9.1, which names the assigning
+  system follows ITI TF-2 §Z.9.1, which names the assigning
   authority by a URI, writes an OID as `urn:oid:` and leaves the map
-  between an `HD` and a URI to each actor's configuration, and Z.9.1.2,
+  between an `HD` and a URI to each actor's configuration, and ITI TF-2 §Z.9.1.2,
   which maps CX-4 to `Identifier.system`, as the HL7 v2-to-FHIR 1.0.0
   `datatype-cx-to-identifier` map does.
 - **One feed path.** An ITI-8 message is read as the ITI-104 message of the

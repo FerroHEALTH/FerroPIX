@@ -52,6 +52,7 @@ use ferrohealth_usage_report::window::Window;
 use ihe_atna::balp::{NetworkAddress, Peer};
 use ihe_atna::user::OnBehalfOf;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tracing::Instrument as _;
 use url::Url;
 
@@ -540,12 +541,14 @@ impl HealthIndicator for Listening {
 }
 
 /// How the MLLP listener runs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Listener {
     /// The frame codec, with its ceiling.
     pub codec: Codec,
     /// How long a connection and a frame may wait on the peer.
     pub timeouts: Timeouts,
+    /// The permits an open connection holds, `max_connections` of them.
+    pub connections: Arc<Semaphore>,
     /// How long the drain may take after the stop signal.
     pub drain: Duration,
 }
@@ -554,13 +557,14 @@ impl Listener {
     /// Returns the listener `settings` describe, draining within `drain`,
     /// the HTTP server's drain window.
     #[must_use]
-    pub const fn of(settings: &Hl7v2Settings, drain: Duration) -> Self {
+    pub fn of(settings: &Hl7v2Settings, drain: Duration) -> Self {
         Self {
             codec: Codec::new(settings.frame_limit),
             timeouts: Timeouts {
                 idle: Some(settings.idle_timeout),
                 frame: Some(settings.frame_timeout),
             },
+            connections: Arc::new(Semaphore::new(settings.max_connections.get())),
             drain,
         }
     }
@@ -573,19 +577,16 @@ impl Listener {
 /// A message in flight when the signal arrives is applied and acknowledged;
 /// a connection still open when the drain elapses is dropped, as the HTTP
 /// server's are. `listening` reads up from the first accept until the
-/// signal. No specification governs the drain: our own design.
-///
-/// # Errors
-///
-/// Returns the I/O error of a failed `accept`.
+/// signal. A failed `accept` is logged and the listener goes on accepting
+/// (`ferrobridge_hl7v2::mllp::listener::serve_with`). No specification
+/// governs the drain: our own design.
 pub async fn serve_until<F>(
     socket: TcpListener,
     face: Arc<Face>,
     listener: Listener,
     listening: Listening,
     shutdown: F,
-) -> std::io::Result<()>
-where
+) where
     F: Future<Output = ()> + Send + 'static,
 {
     let signalled = Arc::new(tokio::sync::Notify::new());
@@ -597,6 +598,7 @@ where
         face,
         listener.codec,
         listener.timeouts,
+        Arc::clone(&listener.connections),
         async move {
             shutdown.await;
             flag.set(false);
@@ -604,22 +606,20 @@ where
         },
     );
     let mut server = std::pin::pin!(server);
-    let result = tokio::select! {
-        result = &mut server => Some(result),
-        () = signalled.notified() => None,
+    let ended = tokio::select! {
+        () = &mut server => true,
+        () = signalled.notified() => false,
     };
-    if let Some(result) = result {
+    if ended {
         listening.set(false);
-        return result;
+        return;
     }
-    if let Ok(result) = tokio::time::timeout(listener.drain, server).await {
-        return result;
+    if tokio::time::timeout(listener.drain, server).await.is_err() {
+        tracing::warn!(
+            drain_ms = listener.drain.as_millis(),
+            "the MLLP drain did not finish in time; the remaining connections are dropped"
+        );
     }
-    tracing::warn!(
-        drain_ms = listener.drain.as_millis(),
-        "the MLLP drain did not finish in time; the remaining connections are dropped"
-    );
-    Ok(())
 }
 
 #[cfg(test)]

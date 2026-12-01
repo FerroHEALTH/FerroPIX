@@ -30,6 +30,7 @@ pub mod authority;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use ferrobridge_hl7v2::decode::Charset;
@@ -145,6 +146,9 @@ pub struct Hl7v2 {
     pub idle_timeout: Span,
     /// How long one frame may take to arrive once it started.
     pub frame_timeout: Span,
+    /// How many MLLP connections may be open at once; a connection accepted
+    /// past it is closed before any byte is read.
+    pub max_connections: usize,
     /// The senders accepted; a message from another is acknowledged `AR`.
     pub senders: Vec<Sender>,
     /// The HL7 namespace id of each domain, by the domain's system.
@@ -168,6 +172,7 @@ impl Default for Hl7v2 {
             frame_limit: ByteSize::from_mib(1),
             idle_timeout: Span::from_mins(5),
             frame_timeout: Span::from_secs(30),
+            max_connections: 256,
             senders: Vec::new(),
             namespaces: BTreeMap::new(),
             application: String::from("FERROPIX"),
@@ -191,6 +196,8 @@ pub struct Hl7v2Settings {
     pub idle_timeout: Duration,
     /// How long one frame may take to arrive once it started.
     pub frame_timeout: Duration,
+    /// How many MLLP connections may be open at once.
+    pub max_connections: NonZeroUsize,
     /// The senders accepted.
     pub senders: Vec<Sender>,
     /// The HL7 namespace id of each domain, by the domain's system.
@@ -294,6 +301,8 @@ impl Hl7v2 {
                 .map_err(|_overflow| value("hl7v2.frame_limit", "a size this platform can hold"))?,
             idle_timeout: self.idle_timeout.get(),
             frame_timeout: self.frame_timeout.get(),
+            max_connections: NonZeroUsize::new(self.max_connections)
+                .ok_or_else(|| value("hl7v2.max_connections", "it must be above 0"))?,
             senders: self.senders.clone(),
             namespaces: self.namespaces.clone(),
             manager: (self.application.clone(), self.facility.clone()),

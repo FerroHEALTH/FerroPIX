@@ -208,7 +208,7 @@ fn request_log(
 /// Waits for the MLLP listener's drain and the outbox sender's message in
 /// flight, then stops the background tasks `tasks`.
 async fn wound_down(
-    mllp: Option<tokio::task::JoinHandle<std::io::Result<()>>>,
+    mllp: Option<tokio::task::JoinHandle<()>>,
     sender: tokio::task::JoinHandle<()>,
     drain: std::time::Duration,
     tasks: [Option<tokio::task::JoinHandle<()>>; 2],
@@ -484,11 +484,9 @@ async fn stopped_by(mut stopped: tokio::sync::watch::Receiver<bool>) {
 
 /// Waits for the MLLP listener's task to finish its drain, logging how it
 /// ended.
-async fn drained(mllp: tokio::task::JoinHandle<std::io::Result<()>>) {
-    match mllp.await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::error!(%error, "the MLLP listener failed"),
-        Err(error) => tracing::error!(%error, "the MLLP listener's task failed"),
+async fn drained(mllp: tokio::task::JoinHandle<()>) {
+    if let Err(error) = mllp.await {
+        tracing::error!(%error, "the MLLP listener's task failed");
     }
 }
 
@@ -503,7 +501,7 @@ async fn start_mllp<F>(
     drain: std::time::Duration,
     listening: hl7v2::Listening,
     shutdown: F,
-) -> Result<tokio::task::JoinHandle<std::io::Result<()>>, ServeError>
+) -> Result<tokio::task::JoinHandle<()>, ServeError>
 where
     F: Future<Output = ()> + Send + 'static,
 {

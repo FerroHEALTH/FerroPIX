@@ -196,6 +196,7 @@ default_charset = "UNICODE UTF-8"
 frame_limit = "64KiB"
 idle_timeout = "1min"
 frame_timeout = "10s"
+max_connections = 32
 
 [[hl7v2.senders]]
 application = "LAB"

@@ -546,6 +546,7 @@ credential. No consumer is configured by default.
 | `hl7v2.frame_limit` | `"1MiB"` | The largest message one frame may carry. |
 | `hl7v2.idle_timeout` | `"5min"` | How long a connection may sit idle between frames. |
 | `hl7v2.frame_timeout` | `"30s"` | How long one frame may take to arrive. |
+| `hl7v2.max_connections` | `256` | How many MLLP connections may be open at once; a connection accepted past it is closed before any byte is read. Above 0. |
 | `hl7v2.senders[].application` | none | The sending application, MSH-3. |
 | `hl7v2.senders[].facility` | none | The sending facility, MSH-4. |
 | `hl7v2.senders[].domain` | none | The system of the identifier domain the sender feeds; leave it out for a sender that only queries. |

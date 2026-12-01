@@ -129,7 +129,9 @@ pins for that version, and `scripts/checks/versions.sh` fails when the
 script pins none for this row's version: a bump adds the version's row to
 the script, read from the release's `trivy_<version>_checksums.txt` (#449); cargo-auditable, cargo-cyclonedx and
 syft by the digest-pinned `taiki-e/install-action`, whose manifest holds
-each at the newest release it carries. No specification governs the
+each at the newest release it carries. The `cargo-deny` job installs
+cargo-deny at this exact version through the same action, so a move of the
+action changes no gate (#921). No specification governs the
 choice: our own design, FerroBRIDGE's set.
 
 | Item | Pin | Repeated in |
@@ -143,6 +145,7 @@ choice: our own design, FerroBRIDGE's set.
 | cargo-auditable | `0.7.7` | `.github/workflows/release-build.yml`, `.github/workflows/release-console.yml` |
 | cargo-cyclonedx | `0.5.9` | `.github/workflows/release-build.yml` |
 | syft | `1.56.0` | `.github/workflows/release-build.yml`, `.github/workflows/release-image.yml`, `.github/workflows/release-console.yml` |
+| cargo-deny | `0.22.0` | `.github/workflows/ci.yml` |
 
 `scripts/checks/versions.sh` reads each pin back from the files its row
 names, and holds the server image tag `compose.yaml` defaults to equal to

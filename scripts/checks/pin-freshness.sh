@@ -888,7 +888,8 @@ cargo-fuzz	rust-fuzz/cargo-fuzz	-	-
 Trivy	aquasecurity/trivy	-	-
 cargo-auditable	rust-secure-code/cargo-auditable	-	the newest release the pinned taiki-e/install-action manifest carries
 cargo-cyclonedx	CycloneDX/cyclonedx-rust-cargo	cargo-cyclonedx-	the newest release the pinned taiki-e/install-action manifest carries
-syft	anchore/syft	-	the newest release the pinned taiki-e/install-action manifest carries"
+syft	anchore/syft	-	the newest release the pinned taiki-e/install-action manifest carries
+cargo-deny	EmbarkStudios/cargo-deny	-	the newest release the pinned taiki-e/install-action manifest carries"
 
 # release_pins: one "label<TAB>repository<TAB>pinned<TAB>hold<TAB>prefix"
 # record per pin read against a GitHub release, the CI tools first.

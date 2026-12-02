@@ -29,8 +29,6 @@ ihe-atna = { version = "=0.37.0", default-features = false }
 ferrohealth-smart = { version = "{{dep:ferrohealth-smart}}", default-features = false }
 ```
 
-<!-- TODO(#925): read the ihe-atna requirement from the workspace again once the server takes 0.37. -->
-
 `ihe-atna` is the family's audit crate: a client names whom an exchange is
 made for with its `ihe_atna::user::OnBehalfOf`, so you depend on the version
 `ihe-iti` does, 0.37, which builds on `fhir-types` 0.7 as `ihe-iti` does. Every HTTP client is built from the `OutboundClient` of

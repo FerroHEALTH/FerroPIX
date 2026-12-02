@@ -97,7 +97,7 @@ nuts-auth = [
 base64 = { workspace = true, optional = true }
 # The FHIR search value grammar the NVI search escapes its values with.
 fhir-search = { workspace = true, optional = true }
-# TODO(#925): back to the workspace pin once the server takes fhir-types 0.7 and ihe-atna 0.37.
+# TODO(#925): back to the workspace pin once the server takes fhir-types 0.7 and ihe-atna 0.38.
 fhir-types = { version = "0.7.0", default-features = false, optional = true }
 http = { workspace = true, optional = true }
 jiff = { workspace = true, optional = true }
@@ -131,7 +131,7 @@ base64 = { workspace = true }
 pem = { workspace = true }
 rcgen = { workspace = true }
 tempfile = { workspace = true }
-# TODO(#925): back to the workspace pin once the server takes fhir-types 0.7 and ihe-atna 0.37.
+# TODO(#925): back to the workspace pin once the server takes fhir-types 0.7 and ihe-atna 0.38.
 fhir-types = { version = "0.7.0", default-features = false, features = ["r4-resources"] }
 http = { workspace = true }
 jiff = { workspace = true }

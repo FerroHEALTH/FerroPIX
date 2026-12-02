@@ -661,9 +661,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.37.0"
+version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50f6b4dd5b3fdeb9545fd92955b14723a68d3972dfbbe91fda8320c300dea8db"
+checksum = "97a99c9740269a6f899c12257c65cfde9829e899b949ec30c202a3e4aa383f58"
 dependencies = [
  "ferrohealth-secret",
  "url",

@@ -119,7 +119,7 @@ http = "1.5.0"
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
 # Verified against crates.io on 2026-11-28.
-# TODO(#925): =0.37.0 with the server's move to fhir-types 0.7.
+# TODO(#925): =0.38.1 with the server's move to fhir-types 0.7.
 ihe-atna = { version = "=0.34.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.63.1", default-features = false }

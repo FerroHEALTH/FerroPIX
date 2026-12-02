@@ -13,6 +13,40 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.53] - 2026-12-02
+
+### Changed
+
+- The server and the console write their console lines on one writer thread
+  over a bounded, lossless channel (`ferrohealth-telemetry` 0.6.1), so no
+  request worker waits on the stdout lock; the drain writes every queued line
+  before the process ends (#908).
+- The server and the console run on `ferrohealth-smart` 0.39.1,
+  `ferrohealth-session` 0.37.1 and `ferrobridge-hl7v2` 0.44, and the tests of
+  `ihe-iti` 0.32.2 and `nl-generic-functions` 0.32.3 on `ferrohealth-smart`
+  0.39.1 (#910).
+- `nl-generic-functions` 0.32.2 and the server's tests check their JSON
+  against its schemas with `jsonschema` 0.63 (#912).
+- `ihe-iti` 0.33 documents the request-id entity of its server-side audit
+  records as the BALP 1.1.4 `entity:transaction` slice, and the book and the
+  architecture page cite IHE ITI TF-2 Appendix Z.9.1 for the map from an
+  HL7 v2 assigning authority to a FHIR `Identifier.system`. Behaviour is
+  unchanged (#913).
+- The HL7 v2 face runs on `ferrobridge-hl7v2` 0.45, with
+  `ferrobridge-term` 0.28 and `ferrobridge-validator` 0.29. A failed
+  `accept` on the MLLP listener is logged and the listener goes on
+  accepting, where it stopped the face. The new `[hl7v2] max_connections`
+  (256 by default, above 0) bounds the MLLP connections open at once; a
+  connection accepted past it is closed and logged before any byte is read (#917).
+- Breaking for a crate user: `ihe-iti` 0.33 and `nl-generic-functions` 0.33
+  build on `fhir-types` 0.7 and `ihe-atna` 0.38, so the FHIR R4 values they
+  take and hand back are `fhir-types` 0.7 values and a product moves to
+  `fhir-types` 0.7 with them. `fhir-types` 0.7 adds `useSupplement` to the
+  `CodeSystem/$validate-code` contract and changes nothing else. The server
+  keeps `ihe-iti` 0.32 and `nl-generic-functions` 0.32 from crates.io on
+  `fhir-types` 0.6 until FerroBRIDGE releases its libraries on 0.7 (#925);
+  nothing it answers changes (#926).
+
 ## [0.0.52] - 2026-11-30
 
 ### Changed

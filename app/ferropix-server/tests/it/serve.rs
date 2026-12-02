@@ -306,7 +306,9 @@ async fn a_body_over_the_limit_is_answered_413_with_an_operation_outcome_or_a_pr
 }
 
 #[tokio::test]
-async fn a_request_past_its_timeout_is_answered_408_naming_the_server_s_request_id() {
+async fn a_handler_past_its_timeout_is_answered_503_naming_the_server_s_request_id() {
+    // NOTE: RFC 9110 §15.5.9 keeps `408` for a request not received in full, so a
+    // handler that had its request and ran out of time answers `503` (§15.6.4).
     let server = settings("");
     let lifecycle = Lifecycle::default();
     let slow = || {
@@ -330,7 +332,7 @@ async fn a_request_past_its_timeout_is_answered_408_naming_the_server_s_request_
             .send()
             .await
             .expect("the server answers");
-        assert_eq!(StatusCode::REQUEST_TIMEOUT, response.status(), "{face}");
+        assert_eq!(StatusCode::SERVICE_UNAVAILABLE, response.status(), "{face}");
         assert_eq!(
             Some("corr-slow"),
             response

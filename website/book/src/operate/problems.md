@@ -8,8 +8,10 @@ details, the JSON document of
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), with the media type
 `application/problem+json`. That covers the [operator API](operator-api.md),
 the health and metrics routes, and the refusals the server's HTTP stack
-writes itself on those routes: a request past its timeout (`408`), a body
-over the limit (`413`), a server at its request limit (`429` or `503`) and a
+writes itself on those routes: a handler past its timeout (`503`, RFC 9110
+§15.6.4), a body that had not arrived when the timeout ran out (`408`, which
+RFC 9110 §15.5.9 keeps for a request the server did not receive in full), a
+body over the limit (`413`), a server at its request limit (`429` or `503`) and a
 handler that failed (`500`). The FHIR face under `{base}/fhir` keeps the FHIR
 `OperationOutcome` that FHIR R4 prescribes, and the XCPD gateway keeps its
 SOAP answers.

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use axum::response::{IntoResponse, Response};
 use ferrohealth_server::panic::PanicBody;
-use ferrohealth_server::refusal::RefusalBody;
+use ferrohealth_server::refusal::{self, RefusalBody};
 use fhir_types::codec::Json;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
 use http::{HeaderValue, StatusCode, header};
@@ -166,20 +166,28 @@ pub fn panic_body() -> PanicBody {
 /// of the server has one shape (FHIR R4 `http.html`, §3.1.0.4.2).
 #[must_use]
 pub fn refusal_body() -> RefusalBody {
-    Arc::new(|_uri, _ids, status, _reason| {
-        let (code, diagnostics) = refusal_type(status);
+    Arc::new(|_uri, _ids, status, reason| {
+        let (code, diagnostics) = refusal_type(status, reason);
         body(status, &document(code, diagnostics), FHIR_JSON)
     })
 }
 
-/// The issue type and the diagnostics of a stack refusal of `status`
-/// (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
+/// The issue type and the diagnostics of a stack refusal of `status` for
+/// `reason` (<https://hl7.org/fhir/R4/valueset-issue-type.html>).
+///
+/// The stack answers a handler past the request timeout `503` with
+/// [`refusal::TIMEOUT`] (RFC 9110 §15.6.4), and keeps `408` for a request
+/// whose body had not arrived (RFC 9110 §15.5.9); both are a `timeout`.
 #[must_use]
-pub const fn refusal_type(status: StatusCode) -> (IssueType, &'static str) {
+pub fn refusal_type(status: StatusCode, reason: &str) -> (IssueType, &'static str) {
     match status {
-        StatusCode::REQUEST_TIMEOUT => (
+        StatusCode::SERVICE_UNAVAILABLE if reason == refusal::TIMEOUT => (
             IssueType::Timeout,
             "the request took longer than this server allows",
+        ),
+        StatusCode::REQUEST_TIMEOUT => (
+            IssueType::Timeout,
+            "the request body did not arrive in the time this server allows",
         ),
         StatusCode::PAYLOAD_TOO_LARGE => (
             IssueType::TooLong,
@@ -200,18 +208,41 @@ pub const fn refusal_type(status: StatusCode) -> (IssueType, &'static str) {
 mod tests {
     use http::StatusCode;
 
+    use ferrohealth_server::refusal;
+
     use super::{IssueType, document, refusal_type, respond};
 
     #[test]
     fn each_refusal_of_the_stack_has_its_issue_type() {
-        for (status, code) in [
-            (StatusCode::REQUEST_TIMEOUT, IssueType::Timeout),
-            (StatusCode::PAYLOAD_TOO_LARGE, IssueType::TooLong),
-            (StatusCode::TOO_MANY_REQUESTS, IssueType::Throttled),
-            (StatusCode::SERVICE_UNAVAILABLE, IssueType::Throttled),
-            (StatusCode::BAD_GATEWAY, IssueType::Exception),
+        for (status, reason, code) in [
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                refusal::TIMEOUT,
+                IssueType::Timeout,
+            ),
+            (
+                StatusCode::REQUEST_TIMEOUT,
+                refusal::BODY_TIMEOUT,
+                IssueType::Timeout,
+            ),
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                refusal::TOO_LARGE,
+                IssueType::TooLong,
+            ),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                "at the limit",
+                IssueType::Throttled,
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "at the limit",
+                IssueType::Throttled,
+            ),
+            (StatusCode::BAD_GATEWAY, "", IssueType::Exception),
         ] {
-            assert_eq!(code, refusal_type(status).0, "{status}");
+            assert_eq!(code, refusal_type(status, reason).0, "{status} {reason}");
         }
     }
 

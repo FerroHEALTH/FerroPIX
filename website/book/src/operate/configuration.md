@@ -139,7 +139,7 @@ way.
 | `server.listen` | `"127.0.0.1:8080"` | The socket address the HTTP listener binds; a host name is refused. |
 | `server.base_path` | `""` | The path every route is mounted under: empty for the root, or `/` and path segments with no trailing `/`. |
 | `server.body_limit` | `"1MiB"` | The largest request body read; a larger one is answered `413`. |
-| `server.request_timeout` | `"30s"` | How long one request may take; a slower one is answered `408`. |
+| `server.request_timeout` | `"30s"` | How long one request may take; a handler past it is answered `503`, and a request whose body is still arriving `408`. |
 | `server.header_read_timeout` | `"30s"` | How long a client may take to send a request head, counted from accept or from the first byte of the head; a client that has not sent the whole head by then is disconnected. |
 | `server.idle_timeout` | `"2min"` | How long a kept-alive HTTP/1.1 connection may wait for its next request after an answer; past it the server closes the connection with a clean end of stream. HTTP/2 connections keep their own protocol's rules. |
 | `server.drain_delay` | `"0s"` | How long the listener keeps accepting after `SIGTERM`, with readiness already answering `503`, so an orchestrator stops routing first. |
@@ -170,8 +170,10 @@ again.
 | `server.tls.healthcheck_identity_file` | unset | The client certificate chain and key, in one PEM, that `ferropix healthcheck` presents to a listener that asks one. |
 | `server.tls.min_version` | `"1.3"` | The oldest TLS version the listener speaks, `"1.3"` or `"1.2"`. |
 
-Every refusal the stack writes itself, a `408`, a `413` and a `503` for
-load, is a FHIR `OperationOutcome` (`timeout`, `too-long`, `throttled`) on
+Every refusal the stack writes itself, a `503` for a handler past its
+timeout, a `408` for a body that had not arrived, a `413` and a `503` for
+load, is a FHIR `OperationOutcome` (`timeout`, `timeout`, `too-long`,
+`throttled`) on
 the FHIR face and the XCPD gateway, as is the `500` of a handler that
 failed, which names the server's request id. On every other route each is
 an `about:blank` [problem](problems.md) whose `instance` is the server's

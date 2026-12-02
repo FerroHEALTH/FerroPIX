@@ -602,7 +602,9 @@ impl<'a> Fed<'a> {
 /// `identifier`, the condition, with the person as the data.
 ///
 /// A message refused before it applied is recorded as an update or a
-/// delete that failed.
+/// delete, with the outcome of the answer the PIXm Manager gives it
+/// (`ihe_atna::balp::Outcome::of_answer`, FHIR R4 `audit-event-outcome`):
+/// minor for a refusal of the request, serious for a fault of the server.
 #[must_use]
 pub fn feed_record(
     call: &Call,
@@ -616,8 +618,17 @@ pub fn feed_record(
             applied.person.map(|p| format!("Patient/{}", p.uuid())),
             Outcome::Success,
         ),
-        Err(_) if removal => (FeedAction::Delete, None, Outcome::MinorFailure),
-        Err(_) => (FeedAction::Update, None, Outcome::MinorFailure),
+        Err(error) => {
+            let answered = crate::fhir::pixm::feed_case(error, removal)
+                .answer()
+                .status();
+            let action = if removal {
+                FeedAction::Delete
+            } else {
+                FeedAction::Update
+            };
+            (action, None, Outcome::of_answer(Some(answered)))
+        }
     };
     manager_feed(
         &call.received(),
@@ -787,4 +798,56 @@ impl FeedError {
 /// Wraps a driver error.
 fn store(source: sqlx::Error) -> FeedError {
     FeedError::Store(source.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use ihe_atna::balp::Outcome;
+    use ihe_iti::pixm::identifier::SourceIdentifier;
+    use secrecy::SecretString;
+
+    use super::{FeedError, feed_record};
+    use crate::audit::records::Call;
+    use crate::store::StoreError;
+
+    fn recorded(removal: bool, error: &FeedError) -> Outcome {
+        let call = Call::of(
+            &ferrohealth_smart::resource::Access::Open,
+            None,
+            &url::Url::parse("https://pix.example.org/fhir").expect("a URL"),
+            None,
+        );
+        let identifier =
+            SourceIdentifier::new("urn:oid:2.999.925", SecretString::from("S-925")).expect("valid");
+        feed_record(&call, &identifier, removal, Err(error)).outcome
+    }
+
+    #[test]
+    fn a_refused_feed_is_a_minor_failure() {
+        assert_eq!(
+            Outcome::MinorFailure,
+            recorded(false, &FeedError::UnknownDomain)
+        );
+        assert_eq!(Outcome::MinorFailure, recorded(false, &FeedError::Subsumed));
+    }
+
+    #[test]
+    fn a_feed_the_server_could_not_apply_is_a_serious_failure() {
+        let unavailable = FeedError::Store(StoreError::MigrationsPending { missing: 1 });
+        assert_eq!(Outcome::SeriousFailure, recorded(false, &unavailable));
+        assert_eq!(
+            Outcome::SeriousFailure,
+            recorded(true, &FeedError::Contention)
+        );
+        assert_eq!(
+            Outcome::SeriousFailure,
+            recorded(false, &FeedError::Evidence)
+        );
+    }
+
+    #[test]
+    fn a_removal_of_nothing_is_recorded_as_the_success_it_answers() {
+        assert_eq!(Outcome::Success, recorded(true, &FeedError::NotFound));
+        assert_eq!(Outcome::MinorFailure, recorded(false, &FeedError::NotFound));
+    }
 }

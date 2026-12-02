@@ -509,7 +509,7 @@ fn failure(case: Case) -> Outcome {
 }
 
 /// Returns the row of the status table a feed failure answers.
-fn feed_case(error: &FeedError, removal: bool) -> Case {
+pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
     match error {
         FeedError::UnknownDomain => Case::FeedDomainNotRecognized,
         FeedError::Identifier { .. } => Case::FeedIdentifierRefused,

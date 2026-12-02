@@ -151,7 +151,7 @@ impl Manager {
         let answered = self.lookup(&pix, client.as_deref(), &call).await;
         let outcome = match &answered {
             Ok(_) => Outcome::Success,
-            Err(case) => failure(*case),
+            Err(case) => outcome_of(*case),
         };
         let url = self.request_url(&parts);
         let raw = records::raw_request(
@@ -498,14 +498,10 @@ async fn bytes(body: Body) -> Result<axum::body::Bytes, Case> {
         .map_err(|_too_large| Case::PayloadTooLarge)
 }
 
-/// Returns the BALP outcome of a refusal or a failure (FHIR R4
-/// `audit-event-outcome`): a refusal of the request is minor, a server
-/// fault serious.
-fn failure(case: Case) -> Outcome {
-    match case {
-        Case::StoreUnavailable | Case::Internal | Case::Contention => Outcome::SeriousFailure,
-        _ => Outcome::MinorFailure,
-    }
+/// Returns the BALP outcome of the answer `case` gives (FHIR R4
+/// `audit-event-outcome`), the mapping the ITI-104 feed record shares.
+fn outcome_of(case: Case) -> Outcome {
+    Outcome::of_answer(Some(case.answer().status()))
 }
 
 /// Returns the row of the status table a feed failure answers.
@@ -558,4 +554,32 @@ fn own_pseudonyms(
         .filter_map(|(domain, held)| {
             held.map(|value| (domain.namespace.clone(), value.to_string()))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use ihe_atna::balp::Outcome;
+
+    use super::outcome_of;
+    use crate::fhir::status::Case;
+
+    #[test]
+    fn an_iti_83_refusal_is_a_minor_failure() {
+        for case in [
+            Case::SourceIdentifierNotFound,
+            Case::SourceDomainNotRecognized,
+            Case::TargetDomainNotRecognized,
+            Case::SourceIdentifierAmbiguous,
+            Case::NotAcceptable,
+        ] {
+            assert_eq!(Outcome::MinorFailure, outcome_of(case), "{case:?}");
+        }
+    }
+
+    #[test]
+    fn an_iti_83_query_the_server_could_not_answer_is_a_serious_failure() {
+        for case in [Case::StoreUnavailable, Case::Internal, Case::Unaudited] {
+            assert_eq!(Outcome::SeriousFailure, outcome_of(case), "{case:?}");
+        }
+    }
 }

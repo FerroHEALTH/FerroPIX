@@ -41,6 +41,14 @@ the FHIR face answers `503` with a `transient` issue when they cannot be
 stored, the HL7 v2 face `AR`, and the XCPD gateway Case 5. The audit record is the only place outside the store where the
 server writes a patient identifier.
 
+A record of a FHIR face transaction (ITI-83 or ITI-104) carries the outcome
+of the answer the client got, in FHIR R4's `audit-event-outcome` codes: `0`
+for a `2xx`, `4` (minor failure) for a refusal of the request, a `4xx`, and
+`8` (serious failure) for a `5xx`. An ITI-83 ask whose pseudonym record
+cannot be kept answers `503` and is recorded `8`; a Remove Patient of an
+identifier the cross-reference does not hold answers `200` and is recorded
+`0`.
+
 A write's record (an ITI-104, ITI-93, ITI-8 or ITI-94 write, a pseudonym
 minted on an ITI-83 ask, a steward's decision, merge, reveal or
 configuration change) is kept in PostgreSQL, in the table

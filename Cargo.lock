@@ -1193,7 +1193,7 @@ checksum = "d7f78b440104df4ec58553dedf0132bd8a89aa7ea75b00523578721e15f104ed"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "logos",
  "quick-xml",
@@ -1214,7 +1214,7 @@ dependencies = [
  "chumsky",
  "encoding_rs",
  "ferrobridge-term",
- "fhir-types",
+ "fhir-types 0.6.0",
  "fhirconnect",
  "hl7v2-types",
  "logos",
@@ -1239,7 +1239,7 @@ dependencies = [
  "async-trait",
  "backon",
  "ferrohealth-smart",
- "fhir-types",
+ "fhir-types 0.6.0",
  "http",
  "jiff 1.0.3",
  "reqwest",
@@ -1258,7 +1258,7 @@ checksum = "22715019d6ac5971ee8fd91107ae567a941068fbb67d412bde602d1796625a21"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
- "fhir-types",
+ "fhir-types 0.6.0",
  "flate2",
  "http",
  "regex",
@@ -1556,16 +1556,16 @@ dependencies = [
  "ferropix-operator-api",
  "ferropix-testkit",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.6.0",
  "flate2",
  "hl7v2-types",
  "http",
- "ihe-atna",
- "ihe-iti",
+ "ihe-atna 0.34.0",
+ "ihe-iti 0.32.2",
  "jiff 1.0.3",
  "jsonschema",
  "jsonwebtoken",
- "nl-generic-functions",
+ "nl-generic-functions 0.32.3",
  "opentelemetry-proto",
  "proptest",
  "rcgen",
@@ -1600,10 +1600,10 @@ dependencies = [
  "ferrobridge-hl7v2",
  "ferropix-console",
  "ferropix-operator-api",
- "fhir-types",
+ "fhir-types 0.6.0",
  "jiff 1.0.3",
  "jsonwebtoken",
- "nl-generic-functions",
+ "nl-generic-functions 0.32.3",
  "opentelemetry-proto",
  "rcgen",
  "reqwest",
@@ -1647,12 +1647,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "fhir-types"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "661ed5f0533ebdd69586047388dfc5af2bc26dab0d4b735a2d78ed909d163789"
+dependencies = [
+ "quick-xml",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fhirconnect"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b89a03395e4b34405635a7adfa0eef71cba00c0b138ba498ee4da650914aa5b3"
 dependencies = [
- "fhir-types",
+ "fhir-types 0.6.0",
  "thiserror",
 ]
 
@@ -2393,7 +2405,28 @@ dependencies = [
  "base64 0.23.1",
  "crc32fast",
  "ferrohealth-secret",
- "fhir-types",
+ "fhir-types 0.6.0",
+ "http",
+ "jiff 1.0.3",
+ "secrecy",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "ihe-atna"
+version = "0.38.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "97a99c9740269a6f899c12257c65cfde9829e899b949ec30c202a3e4aa383f58"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "crc32fast",
+ "ferrohealth-secret",
+ "fhir-types 0.7.0",
  "http",
  "jiff 1.0.3",
  "quick-xml",
@@ -2409,7 +2442,30 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.32.3"
+version = "0.32.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "398e20b1ed00613c2c20e2d347ef110474f27bad75bd75e2983e53946c2e170e"
+dependencies = [
+ "async-trait",
+ "ferrohealth-smart",
+ "fhir-search",
+ "fhir-types 0.6.0",
+ "http",
+ "ihe-atna 0.34.0",
+ "jiff 1.0.3",
+ "quick-xml",
+ "reqwest",
+ "secrecy",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "ihe-iti"
+version = "0.33.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2418,9 +2474,9 @@ dependencies = [
  "ferrohealth-smart",
  "ferropix-conformance",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.7.0",
  "http",
- "ihe-atna",
+ "ihe-atna 0.38.1",
  "jiff 1.0.3",
  "quick-xml",
  "rcgen",
@@ -2942,6 +2998,24 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 [[package]]
 name = "nl-generic-functions"
 version = "0.32.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38541e5177a28f1a0e4729f264f37a9456fc35394fc3f0721b9d738563965992"
+dependencies = [
+ "ferrohealth-smart",
+ "fhir-search",
+ "fhir-types 0.6.0",
+ "http",
+ "ihe-iti 0.32.2",
+ "reqwest",
+ "secrecy",
+ "serde_json",
+ "thiserror",
+ "url",
+]
+
+[[package]]
+name = "nl-generic-functions"
+version = "0.33.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -2949,9 +3023,9 @@ dependencies = [
  "ferrohealth-secret",
  "ferrohealth-smart",
  "fhir-search",
- "fhir-types",
+ "fhir-types 0.7.0",
  "http",
- "ihe-iti",
+ "ihe-iti 0.33.0",
  "jiff 1.0.3",
  "jsonschema",
  "jsonwebtoken",

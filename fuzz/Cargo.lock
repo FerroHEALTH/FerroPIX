@@ -272,9 +272,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.39.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4117da99fc3b475b7edc5aae2cd1d63d4f3f784ef598277cb1d1829c19029e3"
+checksum = "8ea491dfb22d50172a6265733ebcb69292e5c28746454bcf7380c4d23e1f79da"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -282,6 +282,7 @@ dependencies = [
  "ferrohealth-config",
  "ferrohealth-secret",
  "http",
+ "httpdate",
  "jiff",
  "reqwest",
  "rustls",
@@ -487,6 +488,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "httpdate"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -671,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.33.1"
+version = "0.34.0"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",

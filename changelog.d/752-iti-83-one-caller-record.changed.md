@@ -1,0 +1,1 @@
+- An ITI-83 lookup builds the record of its caller for the audit trail once per request where it built it twice, which takes 4 heap allocations off every lookup.

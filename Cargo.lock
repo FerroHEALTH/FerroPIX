@@ -1145,7 +1145,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1345,6 +1345,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrohealth-server"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce9d7570916ce09990a9b8376a9c3d949c3a8e593b54fc5d029ac8c0407c7c9b"
+dependencies = [
+ "aws-lc-rs",
+ "axum",
+ "clap",
+ "der",
+ "ferrohealth-config",
+ "ferrohealth-health",
+ "ferrohealth-secret",
+ "ferrohealth-telemetry",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ipnet",
+ "jiff 1.0.3",
+ "opentelemetry",
+ "pin-project-lite",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "url",
+ "uuid",
+ "x509-cert",
+ "x509-ocsp",
+]
+
+[[package]]
 name = "ferrohealth-session"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1381,7 +1421,7 @@ dependencies = [
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-server",
+ "ferrohealth-server 0.15.0",
  "http",
  "httpdate",
  "jiff 1.0.3",
@@ -1495,7 +1535,7 @@ dependencies = [
  "ferrohealth-config",
  "ferrohealth-health",
  "ferrohealth-secret",
- "ferrohealth-server",
+ "ferrohealth-server 0.16.0",
  "ferrohealth-session",
  "ferrohealth-smart",
  "ferrohealth-telemetry",
@@ -1548,7 +1588,7 @@ dependencies = [
  "ferrohealth-config",
  "ferrohealth-health",
  "ferrohealth-secret",
- "ferrohealth-server",
+ "ferrohealth-server 0.16.0",
  "ferrohealth-smart",
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
@@ -1557,11 +1597,11 @@ dependencies = [
  "ferropix-operator-api",
  "ferropix-testkit",
  "fhir-search",
- "fhir-types 0.7.0",
+ "fhir-types 0.8.0",
  "flate2",
  "hl7v2-types",
  "http",
- "ihe-atna 0.38.1",
+ "ihe-atna 0.40.0",
  "ihe-iti 0.34.1",
  "jiff 1.0.3",
  "jsonschema",
@@ -1601,7 +1641,7 @@ dependencies = [
  "ferrobridge-hl7v2",
  "ferropix-console",
  "ferropix-operator-api",
- "fhir-types 0.7.0",
+ "fhir-types 0.8.0",
  "jiff 1.0.3",
  "jsonwebtoken",
  "nl-generic-functions 0.34.1",
@@ -3628,7 +3668,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3939,7 +3979,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3998,7 +4038,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4737,7 +4777,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5587,7 +5627,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

@@ -25,13 +25,13 @@ exact version:
 ```toml,cargo
 [dependencies]
 ihe-iti = { version = "={{version:ihe-iti}}", default-features = false, features = ["pixm"] }
-ihe-atna = { version = "{{dep:ihe-atna}}", default-features = false }
+ihe-atna = { version = "=0.40.0", default-features = false }
 ferrohealth-smart = { version = "{{dep:ferrohealth-smart}}", default-features = false }
 ```
 
 `ihe-atna` is the family's audit crate: a client names whom an exchange is
 made for with its `ihe_atna::user::OnBehalfOf`, so you depend on the version
-`ihe-iti` does. Every HTTP client is built from the `OutboundClient` of
+`ihe-iti` does, 0.40, which builds on `fhir-types` 0.8 as `ihe-iti` does. Every HTTP client is built from the `OutboundClient` of
 `ferrohealth-smart`, which an endpoint table you configure builds: its URL,
 TLS, timeouts, retries and credential
 ([Configuration](../operate/configuration.md#building-a-client)). The

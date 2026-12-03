@@ -32,7 +32,7 @@
 #       and runs the idle phase of perf/busy-loop.toml against the head
 #       beside it, which must fail on idle transactions. Exit 0 when both
 #       hold, 1 when the gate fails or the planted poller passes, 2 when the
-#       run cannot be judged or set up. While the tool runs, the runner is
+#       run cannot be judged or set up, a failed image pull included. While the tool runs, the runner is
 #       sampled into target/perf/runner.tsv (#511): a spool-shaped disk
 #       sync, steal, I/O wait and the CPU clock. A breach on a runner whose
 #       sync p99 is over SLOW_SYNC_MS is not judged and exits 2.
@@ -95,6 +95,13 @@ admin_url() { printf 'postgresql://postgres:%s@127.0.0.1:5432/%s' "$PG_PASSWORD"
 die() {
   echo "perf-gate: $*" >&2
   exit 2
+}
+
+# pull IMAGE: fetches IMAGE before its container starts, so a registry that
+# does not answer is a run that cannot be set up (exit 2, retried) and
+# never docker's own exit code passed through as a verdict.
+pull() {
+  docker pull --quiet "$1" > /dev/null || die "could not pull $1"
 }
 
 # pin ITEM [MATRIX]: the pin of the docs/VERSIONS.md row whose first cell is
@@ -327,9 +334,12 @@ start() {
   rm -rf "$WORK"
   mkdir -p "$WORK"
   chmod 0700 "$WORK"
+  pull "$pg_image"
+  pull "$issuer_image"
+  pull "$tx_image"
 
   docker run --detach --name "$PG_NAME" --publish 127.0.0.1:5432:5432 \
-    --env POSTGRES_PASSWORD="$PG_PASSWORD" --env POSTGRES_DB=ferropix "$pg_image" > /dev/null
+    --env POSTGRES_PASSWORD="$PG_PASSWORD" --env POSTGRES_DB=ferropix "$pg_image" > /dev/null || die "PostgreSQL did not start"
   wait_for PostgreSQL 60 docker exec "$PG_NAME" pg_isready --username postgres --dbname ferropix --host 127.0.0.1
   # The quickstart's role (docker/postgres/10-ferropix-role.sh): the server
   # refuses a superuser at boot, and the gate reads the backends as one.
@@ -348,7 +358,7 @@ start() {
   docker run --detach --name "$ISSUER_NAME" --publish 127.0.0.1:8180:8180 \
     --env SERVER_PORT=8180 \
     --env JSON_CONFIG='{"interactiveLogin":false,"tokenCallbacks":[{"issuerId":"ferropix","requestMappings":[{"requestParam":"typ","match":"at+jwt","typeHeader":"at+jwt","claims":{"sub":"${clientId}","client_id":"${clientId}","aud":["http://localhost:8080/fhir"],"scope":"${scope}"}},{"requestParam":"typ","match":"JWT","typeHeader":"JWT","claims":{"sub":"${clientId}","client_id":"${clientId}","aud":["http://localhost:8080/fhir"],"scope":"${scope}"}}]}]}' \
-    "$issuer_image" > /dev/null
+    "$issuer_image" > /dev/null || die "the OpenID Provider did not start"
   wait_for "the OpenID Provider" 60 curl --fail --silent "$ISSUER/.well-known/openid-configuration"
 
   packages "$WORK/terminology"
@@ -357,7 +367,7 @@ start() {
     --env FERROTERM__SERVER__LISTEN=0.0.0.0:8280 \
     --env FERROTERM__TERMINOLOGY__CODE_SYSTEMS=/data/packages/hl7.terminology/package,/data/packages/hl7.fhir.uv.v2mappings/package,/data/packages/ferrobridge-hl7v2-values \
     --env FERROTERM__USAGE_REPORT__ENABLED=false \
-    "$tx_image" > /dev/null
+    "$tx_image" > /dev/null || die "the terminology server did not start"
   wait_for "the terminology server" 120 curl --fail --silent "http://127.0.0.1:8280/health/readiness"
 
   head_pid="$(serve head target/release/ferropix "$CONFIG" ferropix 8080 "$HEAD_MLLP")"
@@ -551,6 +561,14 @@ self_test() {
   check "a server that does not come up is named with its log" \
     "perf-gate: the base server did not come up: ferropix: the configuration is refused: a reason " \
     "$refused"
+  mkdir "$work/bin"
+  printf '#!/usr/bin/env bash\necho "docker: context deadline exceeded" >&2\nexit 125\n' > "$work/bin/docker"
+  chmod +x "$work/bin/docker"
+  local pulled
+  pulled="$( (PATH="$work/bin:$PATH" pull postgres:1@sha256:00) 2>&1)" && code=0 || code=$?
+  check "an image that cannot be pulled exits 2, a run that cannot be set up" 2 "$code"
+  check "an image that cannot be pulled is named" \
+    $'docker: context deadline exceeded\nperf-gate: could not pull postgres:1@sha256:00' "$pulled"
   [[ "$failed" -eq 0 ]] || exit 1
   echo "perf-gate: self-test OK ($n checks)."
 }

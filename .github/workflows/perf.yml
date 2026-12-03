@@ -11,7 +11,8 @@
 # judged over the base, and the planted outbox poller the idle phase must
 # fail. The base is the merge base of the commit with the `base` input, or
 # with none the previous release. An attempt that ends with exit 2 could not
-# be judged and says nothing about the code, so it is retried on a fresh
+# be judged or set up, an image pull the registry did not answer included,
+# and says nothing about the code, so it is retried on a fresh
 # runner on any CPU model. Some runners' disks sync so slowly that every
 # route stalls (#511); the gate measures the runner's sync beside the run and
 # a breach on such a runner exits 2 too. At most two retries run. The verdict

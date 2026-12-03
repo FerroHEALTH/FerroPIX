@@ -8,7 +8,8 @@ description: >-
   retry on a fresh runner may help, and the perf workflow's verdict job
   decides. A retry may help when the gate ended with exit 2, a run that
   could not be judged, which includes a breach on a runner whose disk
-  syncs too slowly to judge the server (#511). The calling job checks out
+  syncs too slowly to judge the server (#511) and an image the registry
+  did not serve (#944). The calling job checks out
   the repository and installs the Rust toolchain first. No specification
   governs this: our own design.
 inputs:

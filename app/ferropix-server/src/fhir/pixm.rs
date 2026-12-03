@@ -160,12 +160,7 @@ impl Manager {
                 .as_ref()
                 .map(|(body_format, text)| (body_format.media_type(), text)),
         );
-        let exchange = manager_query(
-            &Call::of_request(&parts, &self.endpoint).received(),
-            raw,
-            pix.source(),
-            outcome,
-        );
+        let exchange = manager_query(&call.received(), raw, pix.source(), outcome);
         if let Err(error) = record(&self.audit, &parts, &exchange).await {
             tracing::error!(error = %ferrohealth_server::run::chain(&error), "an ITI-83 answer is withheld: its audit record could not be stored");
             return wire::send(&Case::Unaudited.answer(), format);

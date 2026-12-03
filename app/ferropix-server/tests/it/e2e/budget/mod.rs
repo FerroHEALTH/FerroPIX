@@ -374,6 +374,9 @@ struct Case {
 /// (#766): an ITI-83 GET allocates 354 times where it allocated 764, and
 /// each case's two ceilings are again 2% above the higher of CI's Linux run
 /// and three macOS runs of the same tree.
+/// ITI-83 builds its caller's record once per request where it built it
+/// twice (#752): 4 allocations and 89 to 121 bytes allocated off each ITI-83
+/// case, and each ceiling fell by as much.
 const CASES: [Case; 6] = [
     Case {
         name: "ITI-104 revise",
@@ -400,8 +403,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+21 bytes).
             audit: 2209,
             answer: 263,
-            allocations: 362,
-            allocated: 86_012,
+            allocations: 358,
+            allocated: 85_923,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -416,8 +419,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+21 bytes).
             audit: 2209,
             answer: 263,
-            allocations: 433,
-            allocated: 89_381,
+            allocations: 429,
+            allocated: 89_260,
         },
         expected: StatusCode::OK,
         minted: true,
@@ -432,8 +435,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+16 bytes).
             audit: 2449,
             answer: 361,
-            allocations: 1_186,
-            allocated: 110_296,
+            allocations: 1_182,
+            allocated: 110_207,
         },
         expected: StatusCode::OK,
         minted: false,

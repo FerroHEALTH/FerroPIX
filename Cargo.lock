@@ -1238,7 +1238,7 @@ checksum = "6379d33552c6ab453086b7b156e179da0b8ed94bce04d33ba85be20c05e2aadf"
 dependencies = [
  "async-trait",
  "backon",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.40.0",
  "fhir-types 0.7.0",
  "http",
  "jiff 1.0.3",
@@ -1345,6 +1345,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrohealth-server"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce9d7570916ce09990a9b8376a9c3d949c3a8e593b54fc5d029ac8c0407c7c9b"
+dependencies = [
+ "aws-lc-rs",
+ "axum",
+ "clap",
+ "der",
+ "ferrohealth-config",
+ "ferrohealth-health",
+ "ferrohealth-secret",
+ "ferrohealth-telemetry",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ipnet",
+ "jiff 1.0.3",
+ "opentelemetry",
+ "pin-project-lite",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "url",
+ "uuid",
+ "x509-cert",
+ "x509-ocsp",
+]
+
+[[package]]
 name = "ferrohealth-session"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1356,7 +1396,7 @@ dependencies = [
  "cookie",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.40.0",
  "ferrohealth-ui",
  "http",
  "jiff 1.0.3",
@@ -1381,7 +1421,7 @@ dependencies = [
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-server",
+ "ferrohealth-server 0.15.0",
  "http",
  "httpdate",
  "jiff 1.0.3",
@@ -1397,6 +1437,33 @@ dependencies = [
  "tracing",
  "url",
  "x509-parser",
+]
+
+[[package]]
+name = "ferrohealth-smart"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3862ec30d7728b0beed1cfdab01ff92a4f7bd5cfdc155455acd1b25fa856e796"
+dependencies = [
+ "argon2",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "ferrohealth-config",
+ "ferrohealth-secret",
+ "ferrohealth-server 0.16.0",
+ "http",
+ "httpdate",
+ "jiff 1.0.3",
+ "reqwest",
+ "rustls",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1495,9 +1562,9 @@ dependencies = [
  "ferrohealth-config",
  "ferrohealth-health",
  "ferrohealth-secret",
- "ferrohealth-server",
+ "ferrohealth-server 0.15.0",
  "ferrohealth-session",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.40.0",
  "ferrohealth-telemetry",
  "ferrohealth-ui",
  "ferropix-operator-api",
@@ -1548,8 +1615,8 @@ dependencies = [
  "ferrohealth-config",
  "ferrohealth-health",
  "ferrohealth-secret",
- "ferrohealth-server",
- "ferrohealth-smart",
+ "ferrohealth-server 0.15.0",
+ "ferrohealth-smart 0.40.0",
  "ferrohealth-telemetry",
  "ferrohealth-usage-report",
  "ferropix-conformance",
@@ -2448,7 +2515,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ed96586eb9cdd828dfa2ac5903b181310304d30a5187fe9fb94fd399dff115e"
 dependencies = [
  "async-trait",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.40.0",
  "fhir-search",
  "fhir-types 0.7.0",
  "http",
@@ -2466,13 +2533,13 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.41.0",
  "ferropix-conformance",
  "fhir-search",
  "fhir-types 0.8.0",
@@ -3002,7 +3069,7 @@ version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "112d35c20dee7bde010240f95cfcb3798e4bf02bbbb67d2d33ce9f9cd934e896"
 dependencies = [
- "ferrohealth-smart",
+ "ferrohealth-smart 0.40.0",
  "fhir-search",
  "fhir-types 0.7.0",
  "http",
@@ -3016,17 +3083,17 @@ dependencies = [
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.35.0"
+version = "0.36.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "ferrohealth-config",
  "ferrohealth-secret",
- "ferrohealth-smart",
+ "ferrohealth-smart 0.41.0",
  "fhir-search",
  "fhir-types 0.8.0",
  "http",
- "ihe-iti 0.35.0",
+ "ihe-iti 0.36.0",
  "jiff 1.0.3",
  "jsonschema",
  "jsonwebtoken",

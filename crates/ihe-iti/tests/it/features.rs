@@ -103,12 +103,20 @@ fn private_cargo_home() -> tempfile::TempDir {
     home
 }
 
-/// The package names `cargo tree` lists for this crate with only `feature`
-/// on, through normal dependencies, down to `depth` when given.
-fn tree(feature: &str, depth: Option<&str>) -> BTreeSet<String> {
+/// The packages one build of the crate with only `feature` on compiles,
+/// through normal dependencies: the whole closure, and the crate with the
+/// dependencies it names itself.
+struct Graph {
+    closure: BTreeSet<String>,
+    direct: BTreeSet<String>,
+}
+
+/// The [`Graph`] of `feature`, read from one `cargo tree` with each line
+/// prefixed by its depth, so the closure and the direct dependencies come
+/// from the same child cargo.
+fn tree(feature: &str) -> Graph {
     let home = private_cargo_home();
-    let mut command = Command::new(env!("CARGO"));
-    command
+    let output = Command::new(env!("CARGO"))
         .env("CARGO_HOME", home.path())
         .env("CARGO_CACHE_AUTO_CLEAN_FREQUENCY", "never")
         .arg("tree")
@@ -116,28 +124,45 @@ fn tree(feature: &str, depth: Option<&str>) -> BTreeSet<String> {
         .arg(Path::new(ROOT).join("Cargo.toml"))
         .args(["--package", "ihe-iti"])
         .args(["--edges", "normal"])
-        .args(["--prefix", "none", "--format", "{p}"])
-        .args(["--no-default-features", "--features", feature, "--frozen"]);
-    if let Some(depth) = depth {
-        command.args(["--depth", depth]);
-    }
-    let output = command.output().expect("cargo tree runs");
+        .args(["--prefix", "depth", "--format", "{p}"])
+        .args(["--no-default-features", "--features", feature, "--frozen"])
+        .output()
+        .expect("cargo tree runs");
     assert!(
         output.status.success(),
         "cargo tree failed for {feature}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let names: BTreeSet<String> = String::from_utf8(output.stdout)
+    let mut graph = Graph {
+        closure: BTreeSet::new(),
+        direct: BTreeSet::new(),
+    };
+    for line in String::from_utf8(output.stdout)
         .expect("UTF-8 output")
         .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(str::to_owned)
-        .collect();
+    {
+        let name_at = line
+            .find(|c: char| !c.is_ascii_digit())
+            .expect("a cargo tree line names a package after its depth");
+        let (depth, rest) = line.split_at(name_at);
+        let depth: u32 = depth
+            .parse()
+            .expect("each cargo tree line opens with its depth");
+        let name = rest
+            .split_whitespace()
+            .next()
+            .expect("a cargo tree line names a package")
+            .to_owned();
+        if depth <= 1 {
+            graph.direct.insert(name.clone());
+        }
+        graph.closure.insert(name);
+    }
     assert!(
-        names.contains("ihe-iti"),
+        graph.direct.contains("ihe-iti"),
         "cargo tree for {feature} did not list the crate itself, so its output was not read"
     );
-    names
+    graph
 }
 
 /// The package names of the members under one workspace directory.
@@ -152,32 +177,39 @@ fn members(directory: &str) -> BTreeSet<String> {
 
 #[test]
 fn only_xcpd_compiles_the_hl7_v3_and_xua_stack_and_soap_only_the_envelope() {
-    let xcpd = tree("xcpd", None);
+    let xcpd = tree("xcpd");
     for name in XCPD_ONLY {
-        assert!(xcpd.contains(*name), "xcpd lost {name}: {xcpd:?}");
+        assert!(
+            xcpd.closure.contains(*name),
+            "xcpd lost {name}: {:?}",
+            xcpd.closure
+        );
     }
-    let xcpd_direct = tree("xcpd", Some("1"));
     for name in XCPD_DIRECT {
-        assert!(xcpd_direct.contains(*name), "xcpd names {name}");
+        assert!(xcpd.direct.contains(*name), "xcpd names {name}");
     }
+    let mut soap = None;
     for feature in FEATURES.iter().filter(|feature| **feature != "xcpd") {
-        let closure = tree(feature, None);
+        let graph = tree(feature);
+        let closure = &graph.closure;
         let leaked: Vec<&&str> = XCPD_ONLY
             .iter()
             .filter(|name| closure.contains(**name))
             .collect();
         assert!(leaked.is_empty(), "{feature} compiles {leaked:?}");
         if ["soap", "atna", "balp"].contains(feature) {
+            if *feature == "soap" {
+                soap = Some(graph.direct);
+            }
             continue;
         }
-        let direct = tree(feature, Some("1"));
         let named: Vec<&&str> = XCPD_DIRECT
             .iter()
-            .filter(|name| direct.contains(**name))
+            .filter(|name| graph.direct.contains(**name))
             .collect();
         assert!(named.is_empty(), "{feature} names {named:?} itself");
     }
-    let soap = tree("soap", Some("1"));
+    let soap = soap.expect("FEATURES lists soap");
     assert!(
         soap.contains("quick-xml"),
         "soap reads with quick-xml: {soap:?}"
@@ -187,12 +219,11 @@ fn only_xcpd_compiles_the_hl7_v3_and_xua_stack_and_soap_only_the_envelope() {
 /// Whether the build of `features` compiles no FHIR model and names no JSON
 /// reader of its own; `ferrohealth-smart` reads its token answers with one.
 fn compiles_no_fhir_model(features: &str) {
-    let closure = tree(features, None);
+    let Graph { closure, direct } = tree(features);
     assert!(
         !closure.contains("fhir-types"),
         "{features} compiles fhir-types: {closure:?}"
     );
-    let direct = tree(features, Some("1"));
     assert!(
         !direct.contains("serde_json"),
         "{features} names serde_json itself: {direct:?}"
@@ -219,7 +250,7 @@ fn no_feature_depends_on_another_member_or_an_application() {
     }
     assert!(internal.remove("ihe-iti"), "the crate map lost ihe-iti");
     for feature in FEATURES {
-        let closure = tree(feature, None);
+        let closure = tree(feature).closure;
         let reached: Vec<&String> = closure
             .iter()
             .filter(|name| {
@@ -236,7 +267,7 @@ fn no_feature_depends_on_another_member_or_an_application() {
 #[test]
 fn the_server_sides_compile_no_http_server_store_or_database() {
     for feature in SERVER_FEATURES {
-        let closure = tree(feature, None);
+        let closure = tree(feature).closure;
         let reached: Vec<&&str> = NO_SERVER_SIDE
             .iter()
             .filter(|name| closure.contains(**name))
@@ -282,7 +313,7 @@ fn fhir_types_features(feature: &str) -> BTreeSet<String> {
 #[test]
 fn every_fhir_feature_asks_fhir_types_for_r4_only() {
     for feature in FEATURES {
-        if !tree(feature, None).contains("fhir-types") {
+        if !tree(feature).closure.contains("fhir-types") {
             continue;
         }
         let enabled = fhir_types_features(feature);

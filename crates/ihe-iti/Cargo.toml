@@ -6,7 +6,7 @@ description = "The IHE IT Infrastructure (ITI) identity profiles: PIXm (ITI-83, 
 # The crate's own version line, continued from FerroFED's 0.0.38 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.36.1"
+version = "0.36.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -207,8 +207,7 @@ ferropix-conformance = { path = "../../tools/ferropix-conformance" }
 # The endpoint tables the tests build each client's outbound client from.
 ferrohealth-config = { workspace = true }
 ferrohealth-secret = { workspace = true }
-# TODO(#941): back to the workspace pin once the server takes ferrohealth-smart 0.41.
-ferrohealth-smart = { version = "=0.41.0", default-features = false, features = ["fetch", "server-tls"] }
+ferrohealth-smart = { workspace = true, features = ["fetch", "server-tls"] }
 fhir-search = { workspace = true }
 async-trait = { workspace = true }
 rcgen = { workspace = true }

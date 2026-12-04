@@ -25,7 +25,7 @@ exact version:
 ```toml,cargo
 [dependencies]
 ihe-iti = { version = "={{version:ihe-iti}}", default-features = false, features = ["pixm"] }
-ihe-atna = { version = "=0.40.0", default-features = false }
+ihe-atna = { version = "{{dep:ihe-atna}}", default-features = false }
 ferrohealth-smart = { version = "=0.41.0", default-features = false }
 ```
 

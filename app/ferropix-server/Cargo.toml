@@ -47,7 +47,7 @@ ihe-iti = { version = "=0.34.1", features = ["balp", "pixm-server", "pdqm-server
 # own rule. The crate gates its identification module behind a function's
 # feature; `nvi` brings no dependency the server lacks.
 # TODO(#941): the path dependency returns once FerroBRIDGE releases its libraries on fhir-types 0.8 and the server takes them.
-nl-generic-functions = { version = "=0.34.1", features = ["nvi"] }
+nl-generic-functions = { version = "=0.35.0", features = ["nvi"] }
 # The BALP records of the Manager and the Supplier, their ITI-20 spool and
 # the FHIR Feed to the audit repository (FerroAUDIT), sent through the
 # server's own outbound client (`feed`, `audit::Feed`).

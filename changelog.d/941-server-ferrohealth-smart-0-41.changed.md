@@ -6,3 +6,5 @@
   so the lock holds one copy of each. Both binaries name their own refusal
   bodies, so the RFC 9457 default of `ferrohealth-server` 0.16 changes
   nothing they answer.
+  `ihe-iti` 0.36.2 and `nl-generic-functions` 0.36.2 require `fhir-types`
+  ^0.8.2, the workspace pin.

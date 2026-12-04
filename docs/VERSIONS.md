@@ -176,15 +176,16 @@ A/B pairs, four by default, with the two phases of a pair at once and each
 server at the plan's rate; it judges a pair steady by the head's drift over
 the base's, measures a spare pair in place of one it cannot judge, reports
 the generator's lag, and draws per-arrival variables, which the capacity
-plans use to send each feed a patient of its own (#712). 0.19.0 builds on
-`ferrohealth-server` 0.14, the line the server runs on, and verifies its
-targets by root as the server's outbound clients do (FerroHEALTH/FerroSYS#470);
-the gate's plans keep their keys. No specification governs the choice: our
+plans use to send each feed a patient of its own (#712). 0.26.0 judges a
+group steady on the interval of each ratio, takes one value per instance in
+its per-instance flags, and counts a latency quantile as breached only when
+the head's 95 % interval lies wholly above the base's; the gate passes one
+instance per arm, and the plans keep their keys and its CLI its flags. No specification governs the choice: our
 own design.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| ferrohealth-perf | `0.20.0` | `.github/workflows/perf.yml` |
+| ferrohealth-perf | `0.26.0` | `.github/workflows/perf.yml` |
 
 ## The duplication guard
 

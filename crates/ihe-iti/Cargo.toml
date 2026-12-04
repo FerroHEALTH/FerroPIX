@@ -207,8 +207,7 @@ ferropix-conformance = { path = "../../tools/ferropix-conformance" }
 # The endpoint tables the tests build each client's outbound client from.
 ferrohealth-config = { workspace = true }
 ferrohealth-secret = { workspace = true }
-# TODO(#941): back to the workspace pin once the server takes ferrohealth-smart 0.41.
-ferrohealth-smart = { version = "=0.41.0", default-features = false, features = ["fetch", "server-tls"] }
+ferrohealth-smart = { workspace = true, features = ["fetch", "server-tls"] }
 fhir-search = { workspace = true }
 async-trait = { workspace = true }
 rcgen = { workspace = true }

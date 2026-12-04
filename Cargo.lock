@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.36.0"
+version = "0.36.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.36.0"
+version = "0.36.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3060,7 +3060,7 @@ dependencies = [
  "fhir-search",
  "fhir-types",
  "http",
- "ihe-iti 0.36.0",
+ "ihe-iti 0.36.1",
  "jiff 1.0.3",
  "jsonschema",
  "jsonwebtoken",

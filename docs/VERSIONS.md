@@ -88,7 +88,10 @@ names.
 whose sanitizer flags need a nightly toolchain. The lane is the one place
 a nightly appears, and it is pinned by date so a weekly run builds what the
 last one built; the pin-freshness lane reads it against the newest nightly
-and cargo-fuzz against its newest release. Nothing built there ships.
+and cargo-fuzz against its newest release. cargo-fuzz is installed with
+`cargo install --locked` from crates.io, which checks the crate against the
+index checksum: taiki-e/install-action has no cargo-fuzz manifest and would
+install it through cargo-binstall unchecked. Nothing built there ships.
 
 | Item | Pin | Repeated in |
 |---|---|---|

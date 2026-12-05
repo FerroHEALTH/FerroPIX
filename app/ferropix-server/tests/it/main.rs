@@ -37,6 +37,8 @@ mod outbound_ml_dsa;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
+mod postgres_tls;
+#[cfg(test)]
 mod reference_pages;
 #[cfg(test)]
 mod resource_server;

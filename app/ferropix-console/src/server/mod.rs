@@ -35,8 +35,8 @@ use ferrohealth_server::console::{self, ConsoleHeaders};
 use ferrohealth_server::health::Health;
 use ferrohealth_server::refusal::RefusalBody;
 use ferrohealth_server::same_origin::{self, SameOrigin};
-use ferrohealth_server::section::ServerSection;
-use ferrohealth_server::serve::Drained;
+use ferrohealth_server::section::{ServerSection, TlsSection};
+use ferrohealth_server::serve::{Drained, ServeError};
 use ferrohealth_session::clock::Clock;
 use ferrohealth_session::cookies::{CookieNames, HOST_PREFIX};
 use ferrohealth_session::record::Held;
@@ -443,26 +443,26 @@ fn asset_compression() -> CompressionLayer {
     CompressionLayer::new().br(true).gzip(true)
 }
 
-/// Serves `router` on `listener` until `shutdown` resolves, then drains as
-/// `ferrohealth-server` does: `lifecycle` turns draining, and the requests in
-/// flight get the family's default drain delay and shutdown bound.
+/// Serves `router` on `listener`, over `tls` when it is set, until
+/// `shutdown` resolves.
+///
+/// It then drains as `ferrohealth-server` does: `lifecycle` turns draining,
+/// and the requests in flight get the family's default drain delay and
+/// shutdown bound.
 ///
 /// # Errors
-/// Returns the I/O error of a listener that fails.
+/// Returns the [`ServeError`] of TLS files that do not read and of a
+/// listener that fails.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     router: axum::Router,
+    tls: Option<TlsSection>,
     lifecycle: Lifecycle,
     shutdown: impl Future<Output = ()> + Send + 'static,
-) -> std::io::Result<Drained> {
-    let section = ServerSection::default();
-    ferrohealth_server::serve::serve(
-        listener,
-        router,
-        lifecycle,
-        shutdown,
-        section.drain_delay.get(),
-        section.shutdown_timeout.get(),
-    )
-    .await
+) -> Result<Drained, ServeError> {
+    let section = ServerSection {
+        tls,
+        ..ServerSection::default()
+    };
+    ferrohealth_server::serve::run(listener, router, &section, lifecycle, shutdown).await
 }

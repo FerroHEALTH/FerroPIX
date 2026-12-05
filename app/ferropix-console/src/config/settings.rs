@@ -7,6 +7,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use ferrohealth_server::section::TlsSection;
 use ferrohealth_session::config::{OidcSection, SessionSettings};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_ui::i18n::Locale;
@@ -20,6 +21,8 @@ use crate::config::error::Error;
 pub struct Settings {
     /// The socket address the console listens on.
     pub listen: SocketAddr,
+    /// The TLS the listener serves, `None` for plain HTTP.
+    pub tls: Option<TlsSection>,
     /// The locale a page renders in when the request names none the
     /// console's catalog holds.
     pub locale: Locale,
@@ -92,7 +95,8 @@ impl Config {
     /// [`Error::Scope`] for `offline_access` listed in `oidc.scopes`,
     /// [`Error::InsecureCookie`] for `session.secure_cookie = false` on a
     /// console that is not plain HTTP on loopback (its `oidc.redirect_uri`,
-    /// or its `server.listen` address when it signs in nowhere), the secret
+    /// or its `server.listen` address and `[server.tls]` when it signs in
+    /// nowhere), the secret
     /// errors of `oidc.client_secret` and `session.key`, and
     /// [`Error::Session`] for every other refusal of `[oidc]` and
     /// `[session]`.
@@ -117,7 +121,7 @@ impl Config {
         // NOTE: RFC 6265bis §4.1.2.5: a cookie without `Secure` travels over plain
         // HTTP, so it is admitted only where the console itself is HTTP on loopback.
         let plain_on_loopback = oidc.as_ref().map_or_else(
-            || listen.ip().is_loopback(),
+            || self.server.tls.is_none() && listen.ip().is_loopback(),
             |oidc| oidc.redirect_uri.scheme() == "http" && is_loopback(&oidc.redirect_uri),
         );
         if !session.secure_cookie() && !plain_on_loopback {
@@ -127,6 +131,7 @@ impl Config {
         }
         Ok(Settings {
             listen,
+            tls: self.server.tls.clone(),
             locale,
             pix: PixSettings {
                 base,

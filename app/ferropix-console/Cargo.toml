@@ -80,8 +80,9 @@ jiff.workspace = true
 jsonwebtoken.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "test-util"] }
-# The key exchange groups the post-quantum case names.
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "test-util", "net", "io-util"] }
+# The key exchange groups the post-quantum cases name, and the TLS client
+# they reach the console's listener with.
 tokio-rustls.workspace = true
 tower.workspace = true
 tracing-subscriber.workspace = true

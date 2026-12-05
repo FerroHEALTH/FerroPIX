@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use ferrohealth_config::loader::Loaded;
 use ferrohealth_server::cli::{Common, ConfigCommand};
+use ferrohealth_server::healthcheck::Outcome;
 use ferrohealth_server::run::{Failure, Run, chain};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::{Console, InitError, Service, Telemetry};
@@ -87,13 +88,31 @@ async fn config_check(loaded: &Loaded<Config>, settings: Settings) -> Result<Exi
     reason = "the job's one-line answer goes to standard output"
 )]
 async fn healthcheck(settings: &Settings) -> Result<ExitCode, Failure> {
-    let target = ferrohealth_server::healthcheck::target(settings.listen);
-    let outcome = ferrohealth_server::healthcheck::check(target, "", HEALTHCHECK_TIMEOUT).await;
+    let outcome = probe(settings).await;
     if outcome.exit_code() == 0 {
         println!("ferropix-console: {outcome}");
         Ok(ExitCode::SUCCESS)
     } else {
         Err(Failure::boxed(outcome.to_string()))
+    }
+}
+
+/// Asks the console `settings` configure for `/health/readiness`, over the
+/// TLS `[server.tls]` configures, on the loopback when it listens on every
+/// interface: the container's `HEALTHCHECK`.
+pub async fn probe(settings: &Settings) -> Outcome {
+    use ferrohealth_server::healthcheck::{check, check_tls, target};
+
+    let address = target(settings.listen);
+    match &settings.tls {
+        None => check(address, "", HEALTHCHECK_TIMEOUT).await,
+        Some(tls) => match ferrohealth_server::tls::HealthcheckTls::read_of(
+            tls,
+            ferrohealth_server::tls::TlsKeys::SERVER,
+        ) {
+            Ok(pinned) => check_tls(address, "", HEALTHCHECK_TIMEOUT, &pinned).await,
+            Err(error) => Outcome::Failed(format!("the TLS files do not read: {error}")),
+        },
     }
 }
 
@@ -128,7 +147,8 @@ async fn listen_and_serve(settings: Settings) -> Result<ExitCode, Failure> {
     tracing::info!(%listen, "the operator console is listening");
     let lifecycle = state.lifecycle().clone();
     let stop = ferrohealth_server::serve::shutdown_signal();
-    match crate::server::serve(listener, crate::server::router(state), lifecycle, stop).await {
+    let tls = state.settings().tls.clone();
+    match crate::server::serve(listener, crate::server::router(state), tls, lifecycle, stop).await {
         Ok(_drained) => Ok(ExitCode::SUCCESS),
         Err(error) => {
             tracing::error!(%error, "the listener failed");

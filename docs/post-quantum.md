@@ -41,9 +41,10 @@ below are the rest.
 
 ## What FerroPIX does
 
-The server and console listeners come from `ferrohealth-server`, which
-offers X25519MLKEM768 first in the TLS 1.3 key exchange, then X25519, P-256
-and P-384 for a peer that lacks the hybrid group. It enables rustls's
+The server and console listeners, each with its `[server.tls]` set, come
+from `ferrohealth-server`, which offers X25519MLKEM768 first in the TLS 1.3
+key exchange, then X25519, P-256 and P-384 for a peer that lacks the hybrid
+group. It enables rustls's
 `prefer-post-quantum` feature, so every other rustls user in FerroPIX takes
 the same order from the default provider: the clients FerroPIX builds
 itself (the ITI-93 feed, the XCPD delivery and the console's client of the
@@ -71,9 +72,9 @@ for the ITI-93 feed.
 Tests hold the certificate rows with material in which every key is
 ML-DSA-65, so a handshake that completes signed and verified with ML-DSA:
 
-- The listener a `[server.tls]` table configures with
-  `client_auth = "required"` presents an ML-DSA-65 certificate, verifies an
-  ML-DSA-65 client certificate in TLS 1.3, and refuses a client that
+- The server and console listeners a `[server.tls]` table configures
+  with `client_auth = "required"` present an ML-DSA-65 certificate, verify
+  an ML-DSA-65 client certificate in TLS 1.3, and refuse a client that
   presents none.
 - The XCPD delivery client verifies an ML-DSA-65 chain to its
   `trust_roots_without_revocation_file` and presents an ML-DSA-65 client
@@ -130,12 +131,12 @@ it.
 
 | Use | Algorithm | Safe | Post-quantum standard | Location |
 |---|---|---|---|---|
-| TLS 1.3 key exchange of the server and console listeners | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferropix-server/src/serve.rs, app/ferropix-console/src/server/mod.rs` |
+| TLS 1.3 key exchange of the server and console listeners, each with its [server.tls] set | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls, app/ferropix-server/src/serve.rs, app/ferropix-console/src/server/mod.rs (serve), app/ferropix-console/tests/it/post_quantum.rs` |
 | TLS 1.3 key exchange of the clients FerroPIX builds: the ITI-93 feed, the XCPD delivery and the console's client of the server | X25519MLKEM768 first (rustls prefer-post-quantum); X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `app/ferropix-server/src/serve.rs (pmir_channel), app/ferropix-server/src/xcpd/mod.rs (delivery_client), app/ferropix-console/src/pix.rs` |
 | TLS 1.3 key exchange of the family clients: the audit repository, the terminology server, the PMIR Consumers, the OpenID Provider and the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-smart client, app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs` |
 | TLS 1.3 key exchange of the PostgreSQL connection | X25519MLKEM768 first (rustls prefer-post-quantum) | yes | RFC 10024 | `app/ferropix-server/Cargo.toml (sqlx tls-rustls-aws-lc-rs)` |
 | TLS 1.2 key exchange where min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `ferrohealth-server tls (protocol_versions)` |
-| TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `ferrohealth-server tls, ferrohealth-server tls_client, app/ferropix-server/tests/it/post_quantum.rs, app/ferropix-server/src/xcpd/mod.rs (delivery_client)` |
+| TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `ferrohealth-server tls, ferrohealth-server tls_client, app/ferropix-server/tests/it/post_quantum.rs, app/ferropix-server/src/xcpd/mod.rs (delivery_client), app/ferropix-console/tests/it/post_quantum.rs` |
 | Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3, or ECDSA, RSA or Ed25519, verified by webpki over the provider's algorithms on every operating system, the first file with a revocation check | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls)` |
 | Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 on the release targets, or ECDSA, RSA or Ed25519: on Linux (x86_64 and aarch64 musl, the only release targets) rustls-platform-verifier verifies with webpki over the provider's algorithms, ML-DSA included; macOS (its verifier refuses ML-DSA, FerroHEALTH/FerroSYS#470) and Windows (untested) are not release targets | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls), app/ferropix-server/src/xcpd/mod.rs (platform_root test, Linux), .github/workflows/release.yml` |
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `ferrohealth-server tls` |

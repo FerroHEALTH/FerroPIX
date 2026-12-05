@@ -223,6 +223,7 @@ impl Stack {
         tokio::spawn(ferropix_console::server::serve(
             listener,
             ferropix_console::server::router(state),
+            None,
             lifecycle,
             std::future::pending(),
         ));

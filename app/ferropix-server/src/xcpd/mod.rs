@@ -650,7 +650,7 @@ mod tests {
 
     use ferrohealth_config::tls::TlsClientSection;
     use ferrohealth_server::tls_client::TlsClient;
-    use ferropix_testkit::tls::KxPeer;
+    use ferropix_testkit::tls::{ClientAuth, Keys, KxPeer, Pki};
     use http::StatusCode;
     use ihe_iti::xcpd::discovery::RequestedAttribute;
     use ihe_iti::xcpd::responding::query::Parameters;
@@ -703,12 +703,22 @@ mod tests {
     /// The delivery client, trusting the certificate of `peer` with no
     /// revocation check (the test CA publishes no revocation service), after one
     /// call to `peer`; returns the answer's status and the group it agreed on.
-    async fn agreed_by_the_delivery_client(peer: &KxPeer) -> (StatusCode, Option<NamedGroup>) {
+    /// The client presents the one-file client `identity` when one is given.
+    async fn agreed_by_the_delivery_client(
+        peer: &KxPeer,
+        identity: Option<&str>,
+    ) -> (StatusCode, Option<NamedGroup>) {
         let dir = tempfile::tempdir().expect("a directory");
         let roots = dir.path().join("roots.pem");
         std::fs::write(&roots, peer.certificate()).expect("the root is written");
+        let identity = identity.map(|pem| {
+            let path = dir.path().join("identity.pem");
+            std::fs::write(&path, pem).expect("the identity is written");
+            path
+        });
         let section = TlsClientSection {
             trust_roots_without_revocation_file: Some(roots),
+            client_identity_file: identity,
             ..TlsClientSection::default()
         };
         let delivery = Delivery {
@@ -741,7 +751,7 @@ mod tests {
             .expect("the peer starts");
         assert_eq!(
             (StatusCode::NO_CONTENT, Some(NamedGroup::X25519MLKEM768)),
-            agreed_by_the_delivery_client(&peer).await
+            agreed_by_the_delivery_client(&peer, None).await
         );
     }
 
@@ -750,7 +760,116 @@ mod tests {
         let peer = KxPeer::start(vec![kx_group::X25519]).expect("the peer starts");
         assert_eq!(
             (StatusCode::NO_CONTENT, Some(NamedGroup::X25519)),
-            agreed_by_the_delivery_client(&peer).await
+            agreed_by_the_delivery_client(&peer, None).await
         );
+    }
+
+    // NOTE: RFC 9881 and draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0905); every key is
+    // ML-DSA-65 and the peer requires a client certificate, so both CertificateVerify signatures are ML-DSA.
+    #[tokio::test]
+    async fn the_delivery_client_verifies_an_ml_dsa_chain_and_presents_an_ml_dsa_identity() {
+        let pki = Pki::generate(Keys::MlDsa65).expect("the ML-DSA material");
+        let peer = KxPeer::serving(
+            &pki,
+            vec![kx_group::X25519MLKEM768, kx_group::X25519],
+            ClientAuth::Required,
+        )
+        .expect("the peer starts");
+        assert_eq!(
+            (StatusCode::NO_CONTENT, Some(NamedGroup::X25519MLKEM768)),
+            agreed_by_the_delivery_client(&peer, Some(&pki.client_identity())).await
+        );
+    }
+
+    // NOTE: RFC 9881 and draft-ietf-tls-mldsa-06; on Linux rustls-platform-verifier reads only
+    // SSL_CERT_FILE when it is set, so the case runs its client in a child process with it set.
+    #[cfg(target_os = "linux")]
+    mod platform_root {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use ferrohealth_config::tls::TlsClientSection;
+        use ferrohealth_server::tls_client::TlsClient;
+        use ferropix_testkit::tls::{ClientAuth, Keys, KxPeer, Pki};
+        use http::StatusCode;
+        use tokio_rustls::rustls::crypto::aws_lc_rs::kx_group;
+
+        use super::super::delivery_client;
+        use crate::config::section::xcpd::Delivery;
+
+        /// The full path of the case, which the child run names.
+        const CASE: &str = "xcpd::tests::platform_root::the_delivery_client_verifies_an_ml_dsa_chain_to_a_platform_root";
+
+        /// The variable that carries the stand-in's port to the child run.
+        const PORT: &str = "FERROPIX_TEST_PLATFORM_ROOT_PORT";
+
+        /// The child run: the delivery client with no trust roots of its
+        /// own, so the chain goes to the platform verifier.
+        async fn deliver_through_the_platform(port: &str) {
+            let delivery = Delivery {
+                endpoints: Vec::new(),
+                attempts: 1,
+                initial_backoff: Duration::from_secs(1),
+                max_backoff: Duration::from_secs(1),
+                timeout: Duration::from_secs(10),
+                tls: Arc::new(
+                    TlsClient::read("xcpd.tls", &TlsClientSection::default())
+                        .expect("an empty section reads"),
+                ),
+            };
+            let (client, _) = delivery_client(&delivery).expect("the client builds");
+            let answer = client
+                .post(format!("https://localhost:{port}/"))
+                .send()
+                .await
+                .expect("the platform verifier admits the chain");
+            assert_eq!(StatusCode::NO_CONTENT, answer.status());
+        }
+
+        /// Runs this case again as a child with `SSL_CERT_FILE` naming
+        /// `root` and the stand-in on `port`; returns whether it passed.
+        async fn child(root: std::path::PathBuf, port: u16) -> bool {
+            let output = tokio::task::spawn_blocking(move || {
+                std::process::Command::new(std::env::current_exe().expect("the test binary"))
+                    .args([CASE, "--exact", "--nocapture", "--test-threads=1"])
+                    .env("SSL_CERT_FILE", root)
+                    .env_remove("SSL_CERT_DIR")
+                    .env(PORT, port.to_string())
+                    .output()
+            })
+            .await
+            .expect("the child's task")
+            .expect("the child runs");
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed")
+        }
+
+        // NOTE: RFC 9881; every key is ML-DSA-65, the root of the stand-in's chain admits it and another
+        // ML-DSA-65 root refuses it, so the platform verifier read SSL_CERT_FILE and verified ML-DSA.
+        #[tokio::test]
+        async fn the_delivery_client_verifies_an_ml_dsa_chain_to_a_platform_root() {
+            if let Ok(port) = std::env::var(PORT) {
+                deliver_through_the_platform(&port).await;
+                return;
+            }
+            let pki = Pki::generate(Keys::MlDsa65).expect("the ML-DSA material");
+            let other = Pki::generate(Keys::MlDsa65).expect("another ML-DSA authority");
+            let dir = tempfile::tempdir().expect("a directory");
+            for (name, root, admitted) in [
+                ("root.pem", pki.authority(), true),
+                ("other.pem", other.authority(), false),
+            ] {
+                let path = dir.path().join(name);
+                std::fs::write(&path, root).expect("the root is written");
+                let peer = KxPeer::serving(
+                    &pki,
+                    vec![kx_group::X25519MLKEM768, kx_group::X25519],
+                    ClientAuth::None,
+                )
+                .expect("the peer starts");
+                assert_eq!(admitted, child(path, peer.address().port()).await, "{name}");
+                let seen = peer.connection(0).expect("the connection is recorded");
+                assert_eq!(admitted, seen.answered, "{name}");
+            }
+        }
     }
 }

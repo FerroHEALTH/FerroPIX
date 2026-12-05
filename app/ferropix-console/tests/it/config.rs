@@ -226,6 +226,13 @@ fn each_oidc_or_session_value_its_key_does_not_admit_is_refused_by_key() {
             "session.secure_cookie",
         ),
         (
+            String::from(
+                "[server.tls]\ncertificate_file = \"/run/console.pem\"\nkey_file = \"/run/console.key\"\n\n\
+                 [session]\nsecure_cookie = false\n",
+            ),
+            "session.secure_cookie",
+        ),
+        (
             String::from("[session]\nmax_sessions = 0\n"),
             "session.max_sessions",
         ),

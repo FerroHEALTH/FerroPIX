@@ -36,7 +36,7 @@ compiled inside it.
 | Entrypoint | `/usr/local/bin/ferropix-console`, default job `serve` |
 | User | `65532:65532` |
 | Port | `3000/tcp` (`FERROPIX_CONSOLE__SERVER__LISTEN=0.0.0.0:3000`) |
-| Health | `HEALTHCHECK` runs `ferropix-console healthcheck`, which asks `GET /health/readiness` over loopback |
+| Health | `HEALTHCHECK` runs `ferropix-console healthcheck`, which asks `GET /health/readiness` over loopback, over TLS when `[server.tls]` is set |
 
 The console keeps its sessions in memory and writes no file, so run it with
 a read-only root filesystem. Its tags follow the server's: `<version>`, and
@@ -78,6 +78,10 @@ refusal names the key, never its value. A server variable such as
 listen = "0.0.0.0:3000"
 locale = "en"
 
+[server.tls]
+certificate_file = "/run/secrets/console.pem"
+key_file = "/run/secrets/console.key"
+
 [pix]
 base_url = "https://pix.example.org/"
 timeout = "30s"
@@ -92,8 +96,9 @@ redirect_uri = "https://console.example.org/auth/callback"
 | Section | What it sets |
 |---|---|
 | `[server]` | Where the console listens and the language a page falls back to. |
+| `[server.tls]` | The certificate and key the listener serves TLS with, the same table as the server's [`[server.tls]`](configuration.md#server): `certificate_file`, `key_file`, `client_auth`, `client_ca_file`, `reload_interval`, `healthcheck_identity_file` and `min_version`. The listener offers X25519MLKEM768 (RFC 10024) first in the TLS 1.3 key exchange and takes ML-DSA certificates (RFC 9881). Without it the console speaks plain HTTP, for a proxy on the same host that terminates TLS; the console carries access tokens and session cookies, so never expose a plain listener to a network. |
 | `[pix]` | The FerroPIX server's base URL, how long one call to it may take, and `admin_scope`, the scope the server's `[operator] admin_scope` names (default `__ferropix.admin`). |
-| `[session]` | Where the sessions are kept (`store`), whether the cookies are `Secure`, and the sign-in and session timeouts and bounds. `secure_cookie = false` is refused unless the console is plain HTTP on loopback: its `oidc.redirect_uri`, or its `server.listen` address when it signs in nowhere. |
+| `[session]` | Where the sessions are kept (`store`), whether the cookies are `Secure`, and the sign-in and session timeouts and bounds. `secure_cookie = false` is refused unless the console is plain HTTP on loopback: its `oidc.redirect_uri`, or its `server.listen` address with no `[server.tls]` when it signs in nowhere. |
 | `[oidc]` | The OpenID Provider stewards sign in at. Without it the console offers no sign-in. |
 | `[jose]` | `post_quantum_only = true` accepts an ID Token signed with ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9964) alone. Off, the default, the console accepts those beside RS256 to PS512, ES256, ES384 and EdDSA. |
 | `[telemetry]` | The console log: `format` and `filter`, the section the server reads ([`[telemetry]`](configuration.md#telemetry)). `RUST_LOG` sets `telemetry.filter`. |

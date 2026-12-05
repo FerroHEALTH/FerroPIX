@@ -128,11 +128,14 @@ quantum computer, which a patient's identity needs: the EU coordinated
 implementation roadmap asks a high-risk use to complete the move by the end
 of 2030.
 
+The console listener speaks TLS when its `[server.tls]` is set
+([Console deployment](console-deployment.md#configuration)).
+
 TLS certificates may be ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9881), whose
 TLS 1.3 signature schemes IANA has assigned (0x0904 to 0x0906,
-draft-ietf-tls-mldsa-06). The listener presents an ML-DSA certificate from
-`[server.tls]` and, under `client_auth = "required"`, verifies an ML-DSA
-client certificate. An outbound client presents an ML-DSA identity and
+draft-ietf-tls-mldsa-06). The server and console listeners present an
+ML-DSA certificate from `[server.tls]` and, under
+`client_auth = "required"`, verify an ML-DSA client certificate. An outbound client presents an ML-DSA identity and
 verifies an ML-DSA chain to its `trust_roots_file` or
 `trust_roots_without_revocation_file`, or, on Linux, to the operating
 system's roots. The macOS verifier refuses ML-DSA, so an ML-DSA chain to a

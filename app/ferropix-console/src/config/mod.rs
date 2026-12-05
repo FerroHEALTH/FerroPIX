@@ -46,6 +46,7 @@ use std::collections::BTreeMap;
 use ferrohealth_config::loader::{Loaded, Loader};
 use ferrohealth_config::units::Duration as Span;
 use ferrohealth_server::cli::ConfigArgs;
+use ferrohealth_server::section::TlsSection;
 use ferrohealth_session::config::{OidcSection, SessionSection};
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_telemetry::section::TelemetrySection;
@@ -148,6 +149,11 @@ pub struct Server {
     /// The BCP 47 tag of the locale a page renders in when the request's
     /// `Accept-Language` names no language the console's catalog holds.
     pub locale: String,
+    /// The certificate and key the listener serves TLS with, the
+    /// `[server.tls]` table of `ferrohealth-server`; unset, the console
+    /// serves plain HTTP.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsSection>,
 }
 
 impl Default for Server {
@@ -155,6 +161,7 @@ impl Default for Server {
         Self {
             listen: String::from("127.0.0.1:3000"),
             locale: String::from("en"),
+            tls: None,
         }
     }
 }

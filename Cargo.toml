@@ -49,9 +49,8 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # in FerroBRIDGE's release plan (FerroHEALTH/FerroBRIDGE#1745), so each is
 # required by a caret range with its floor at the release this tree needs
 # (#543): two family crates on different patches of one then build together.
-# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.43 and
-# `ihe-iti` 0.38 build on.
-# TODO(#976): the server and the testkit take it from here again.
+# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.43, `ihe-iti`
+# 0.38 and the FerroBRIDGE crates below build on.
 fhir-types = { version = "0.9.0", default-features = false }
 # The FHIR R4 search value grammar of FerroBRIDGE, which every search value
 # and token is read and written with.
@@ -104,26 +103,25 @@ ferrohealth-usage-report = { version = "=0.7.0", default-features = false }
 # parser, the original-mode acknowledgment and the message writer, over the
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
-# through. Verified against crates.io on 2026-12-04.
-ferrobridge-hl7v2 = { version = "0.49.0", default-features = false }
+# through. Verified against crates.io on 2026-12-06.
+ferrobridge-hl7v2 = { version = "0.51.0", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold
 # the PDQm answers to the MyHealth@EU Patient-minimal and PDQm Patient profiles
 # with, on the fhir-types line above. Verified against crates.io on
-# 2026-12-04.
-ferrobridge-validator = { version = "0.33.0", default-features = false }
+# 2026-12-06.
+ferrobridge-validator = { version = "0.34.0", default-features = false }
 # FerroBRIDGE's FHIR terminology client, the one `ferrobridge-hl7v2` translates
 # every v2 table value through (`ConceptMap/$translate`), with `smart` for
 # the client built from `[terminology.endpoint]` over ferrohealth-smart's
 # outbound client, at the version that crate pins. Verified against
-# crates.io on 2026-12-04.
-ferrobridge-term = { version = "0.32.0", default-features = false, features = ["client", "r4", "smart"] }
+# crates.io on 2026-12-06.
+ferrobridge-term = { version = "0.33.0", default-features = false, features = ["client", "r4", "smart"] }
 http = "1.5.0"
 # The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
-# model the identity profiles share, at the line `ihe-iti` 0.38 builds on;
-# `ihe-iti` takes its own caret requirement on it. Verified against crates.io
-# on 2026-12-05.
-# TODO(#976): the server pins it from here again.
+# model the identity profiles share. The server pins it exactly, as a product
+# pins every family crate; `ihe-iti` takes its own caret requirement on it.
+# Verified against crates.io on 2026-12-05.
 ihe-atna = { version = "=0.43.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.63.1", default-features = false }

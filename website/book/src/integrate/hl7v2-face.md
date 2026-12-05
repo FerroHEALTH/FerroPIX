@@ -121,7 +121,8 @@ HL7 v2 face: HL7 Terminology (`hl7.terminology`, which holds the v2 tables'
 code systems and the value sets the table maps name), the guide's package
 `hl7.fhir.uv.v2mappings` 1.0.0 (both from the FHIR package registry), and
 FerroBRIDGE's value package, `terminology/hl7v2-values/` of the FerroBRIDGE
-release whose `ferrobridge-hl7v2` FerroPIX runs. For FerroTERM, name the
+release whose `ferrobridge-hl7v2` FerroPIX runs (FerroPIX {{version:ferropix}}
+requires `ferrobridge-hl7v2` {{dep:ferrobridge-hl7v2}}). For FerroTERM, name the
 three directories in its `terminology.code_systems`:
 
 ```toml,ferroterm

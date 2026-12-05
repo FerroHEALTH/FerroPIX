@@ -36,28 +36,20 @@ clap.workspace = true
 # The FHIR search value grammar the HL7 v2 face writes its tokens with and
 # the PDQm search reads its birth dates with.
 fhir-search = { workspace = true, features = ["jiff"] }
-# TODO(#976): the workspace `fhir-types` 0.9, once `ferrobridge-hl7v2` hands
-# out its values.
-fhir-types = { version = "=0.8.2", default-features = false, features = ["r4-resources"] }
+fhir-types = { workspace = true, features = ["r4-resources"] }
 # The ITI-104 messages the feed transaction applies, read by the PIX
 # Manager side of the identity profiles crate (PIXm 3.1.0 §2:3.104), and
 # the ITI-78 and ITI-119 requests and answers of its PDQm Supplier side
 # (PDQm 3.2.0 §2:3.78, §2:3.119).
-# TODO(#976): the path `ihe-iti`, on `fhir-types` 0.9 with the rest of the
-# server.
-ihe-iti = { version = "=0.37.0", features = ["balp", "pixm-server", "pdqm-server", "pmir-server", "xcpd"] }
+ihe-iti = { path = "../../crates/ihe-iti", features = ["balp", "pixm-server", "pdqm-server", "pmir-server", "xcpd"] }
 # The BSN naming systems, whose values the store normalises by the BSN's
 # own rule. The crate gates its identification module behind a function's
 # feature; `nvi` brings no dependency the server lacks.
-# TODO(#976): the path `nl-generic-functions`, with the path `ihe-iti`.
-nl-generic-functions = { version = "=0.37.0", features = ["nvi"] }
+nl-generic-functions = { path = "../../crates/nl-generic-functions", features = ["nvi"] }
 # The BALP records of the Manager and the Supplier, their ITI-20 spool and
 # the FHIR Feed to the audit repository (FerroAUDIT), sent through the
 # server's own outbound client (`feed`, `audit::Feed`).
-# Pinned exactly, as a product pins every family crate, at the line
-# `ihe-iti` 0.37 requires.
-# TODO(#976): the 0.43 line with the path `ihe-iti`.
-ihe-atna = { version = "=0.41.1", default-features = false, features = ["balp", "feed"] }
+ihe-atna = { workspace = true, features = ["balp", "feed"] }
 # The FHIR Feed's client seam, `ihe_atna::atna::feed::FeedClient`, is an
 # async trait.
 async-trait.workspace = true

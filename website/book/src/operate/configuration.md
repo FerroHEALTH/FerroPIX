@@ -224,6 +224,7 @@ Without a `[telemetry.otlp]` table nothing is exported.
 | `db.url` | none | The PostgreSQL URL, `postgres://` or `postgresql://`. Development only; under production use `db.url_file`. |
 | `db.url_file` | none | The file holding the PostgreSQL URL. One of `db.url` and `db.url_file` is required. |
 | `db.pool_size` | `10` | The most connections the pool holds. A connection idle for a second or more is pinged before a request gets it; a busy one is handed out without a ping. |
+| `db.unverified_transport` | `false` | Under `profile = "production"`, accept a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name (`disable`, `allow`, `prefer`, `require` or `verify-ca`); the start then warns, naming the mode. Without it production refuses such a URL. A loopback host or a Unix socket is accepted with any mode. |
 | `db.migrate` | `true` | Whether `serve` applies the pending migrations at start. With `false`, run `ferropix db migrate` before `serve`; `serve` refuses to start while a migration of its set is not applied, or while a record's stored scoring fields are of an older version than its own. |
 | `db.data_key_file` | none, required | The file holding the sealing key: the base64 of 32 random bytes, which `openssl rand -base64 32` makes. Any other content is refused. |
 

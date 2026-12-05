@@ -146,6 +146,7 @@ pub(crate) fn settings(url: &str, key: &SealingKey, migrate: bool) -> DbSettings
         pool_size: 4,
         migrate,
         data_key: key.clone(),
+        unverified: None,
     }
 }
 

@@ -37,7 +37,7 @@ impl Secrets {
         let url = directory.path().join("db-url");
         std::fs::write(
             &url,
-            format!("postgres://ferropix:{PASSWORD}@db.invalid:5432/pix?sslmode=require\n"),
+            format!("postgres://ferropix:{PASSWORD}@db.invalid:5432/pix?sslmode=verify-full\n"),
         )
         .expect("the URL file is written");
         let key = directory.path().join("data-key");

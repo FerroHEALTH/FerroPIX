@@ -26,7 +26,9 @@ Create the Secrets the values name. No credential is a value of the chart:
 
 - `database.existingSecret`: the PostgreSQL connection URL under
   `database.key` (default `url`), for example
-  `postgresql://ferropix:…@postgres:5432/ferropix`.
+  `postgresql://ferropix:…@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/db-root.pem`.
+  The production profile refuses an `sslmode` that does not verify the
+  server, unless `config.db.unverified_transport` is true.
 - `dataKey.existingSecret`: the sealing key of the identifier values under
   `dataKey.key` (default `data-key`), the base64 of 32 random bytes
   (`openssl rand -base64 32`).

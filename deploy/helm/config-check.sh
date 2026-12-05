@@ -55,7 +55,7 @@ stand_ins() {
   mkdir -p "$dir"
   case "$container" in
     ferropix)
-      printf 'postgresql://ferropix:%s@postgres:5432/ferropix' "$(openssl rand -hex 16)" > "$dir/db-url"
+      printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full' "$(openssl rand -hex 16)" > "$dir/db-url"
       openssl rand -base64 32 > "$dir/data-key"
       ;;
     console) openssl rand -hex 16 > "$dir/client-secret" ;;

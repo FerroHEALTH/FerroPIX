@@ -132,6 +132,7 @@ impl Store {
     /// [`StoreError::Connect`] when no connection opens and
     /// [`StoreError::Seal`] when the keys cannot be derived.
     pub async fn connect(db: &DbSettings) -> Result<Self, StoreError> {
+        db.warn_unverified();
         let (options, pool) = Self::options(db)?;
         let pool = pool
             .connect_with(options)

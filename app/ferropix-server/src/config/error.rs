@@ -107,6 +107,17 @@ pub enum Error {
     /// replacement.
     #[error(transparent)]
     Removed(ferrohealth_config::removed::RemovedKeys),
+    /// The database URL names an `sslmode` that verifies no server
+    /// certificate, or no host name, while `profile = "production"`.
+    #[error(
+        "{key} names sslmode={mode}, which does not verify the server's certificate and host name (PostgreSQL 19 documentation, section 32.19.1); profile = \"production\" asks for sslmode=verify-full, a loopback host or a Unix socket, or db.unverified_transport = true to accept it"
+    )]
+    UnverifiedDatabase {
+        /// The key of the URL.
+        key: String,
+        /// The `sslmode` the URL names, `prefer` when it names none.
+        mode: &'static str,
+    },
     /// The `[auth]` section breaks a rule of the resource-server crate.
     #[error("the [auth] section is refused")]
     Auth {

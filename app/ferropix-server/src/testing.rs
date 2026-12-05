@@ -89,6 +89,7 @@ pub(crate) async fn start() -> Started {
         pool_size: 4,
         migrate: true,
         data_key: key,
+        unverified: None,
     };
     let seed = |system: &str, kind: DomainKind, sensitive: bool| DomainSeed {
         system: system.to_owned(),

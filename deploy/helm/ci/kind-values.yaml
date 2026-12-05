@@ -18,6 +18,11 @@ hostUsers: true
 config:
   profile: production
   public_base_url: "http://localhost:8080"
+  # The PostgreSQL of ci/kind/ serves no TLS inside the cluster, so the
+  # production profile is told to accept the plain connection, and the start
+  # warns. A real deployment names sslmode=verify-full in its URL.
+  db:
+    unverified_transport: true
   server:
     listen: "0.0.0.0:8080"
   auth:

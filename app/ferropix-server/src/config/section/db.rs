@@ -6,7 +6,9 @@
 //! design.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::path::PathBuf;
+use std::str::FromStr as _;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -14,6 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use secrecy::{ExposeSecret, SecretBox};
 
 use serde::{Deserialize, Serialize};
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
 
 use ferrohealth_secret::file::read_secret_file;
 use ferrohealth_secret::secret_url::SecretUrl;
@@ -39,6 +42,10 @@ pub struct Db {
     /// The file holding the key the identifier values are sealed under.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_key_file: Option<PathBuf>,
+    /// Whether `profile = "production"` accepts a URL to a host on the
+    /// network whose `sslmode` does not verify the server's certificate and
+    /// host name; the start then warns, naming the mode.
+    pub unverified_transport: bool,
 }
 
 impl Default for Db {
@@ -49,6 +56,7 @@ impl Default for Db {
             pool_size: 10,
             migrate: true,
             data_key_file: None,
+            unverified_transport: false,
         }
     }
 }
@@ -64,6 +72,9 @@ pub struct DbSettings {
     pub migrate: bool,
     /// The sealing key the identifier values are sealed under.
     pub data_key: SealingKey,
+    /// The `sslmode` short of `verify-full` that `unverified_transport`
+    /// accepted under production, which the start warns about.
+    pub unverified: Option<&'static str>,
 }
 
 impl Db {
@@ -73,9 +84,12 @@ impl Db {
     /// Returns every [`Error`] of [`secret()`] for the URL,
     /// [`Error::Missing`] for an unset URL or key file, [`Error::Value`] for a
     /// URL that is not `postgres://` or `postgresql://` or a pool of 0, and
-    /// [`Error::Secret`] when the key file cannot be read or is empty, and
+    /// [`Error::Secret`] when the key file cannot be read or is empty,
     /// [`Error::Value`] for a key file that does not hold the base64 of 32
-    /// bytes.
+    /// bytes, and, under production, [`Error::Value`] for a URL the driver
+    /// does not read and [`Error::UnverifiedDatabase`] for an `sslmode` that
+    /// does not verify a host on the network, unless `unverified_transport`
+    /// accepts it.
     pub fn resolve(&self, profile: Profile) -> Result<DbSettings, Error> {
         let url: SecretUrl = secret(
             "db.url",
@@ -94,6 +108,10 @@ impl Db {
                 rule: "a postgres:// or postgresql:// URL",
             });
         }
+        let unverified = match profile {
+            Profile::Production => transport(&url, self.unverified_transport)?,
+            Profile::Development => None,
+        };
         if self.pool_size == 0 {
             return Err(Error::Value {
                 key: String::from("db.pool_size"),
@@ -119,8 +137,64 @@ impl Db {
             pool_size: self.pool_size,
             migrate: self.migrate,
             data_key,
+            unverified,
         })
     }
+}
+
+impl DbSettings {
+    /// Warns, naming the `sslmode`, when `unverified_transport` accepted a
+    /// connection that does not verify the server.
+    pub fn warn_unverified(&self) {
+        if let Some(mode) = self.unverified {
+            tracing::warn!(
+                sslmode = mode,
+                "db.unverified_transport accepts a database connection that does not verify the server's certificate and host name"
+            );
+        }
+    }
+}
+
+/// Returns the `sslmode` of `url` that `accepted` lets through, `None` when
+/// the connection verifies the server or reaches no network.
+fn transport(url: &SecretUrl, accepted: bool) -> Result<Option<&'static str>, Error> {
+    // NOTE: the driver's parse error may quote the URL, password included, so only the key is named.
+    let options = PgConnectOptions::from_str(url.expose()).map_err(|_unread| Error::Value {
+        key: String::from("db.url"),
+        rule: "a URL the PostgreSQL driver reads",
+    })?;
+    // NOTE: PostgreSQL 19 documentation, section 32.19.1 and Table 32.4: only verify-full checks the
+    // chain and the host name; a loopback host or a Unix socket crosses no network to intercept.
+    let mode = match options.get_ssl_mode() {
+        PgSslMode::VerifyFull => return Ok(None),
+        _ if is_local(&options) => return Ok(None),
+        PgSslMode::Disable => "disable",
+        PgSslMode::Allow => "allow",
+        PgSslMode::Prefer => "prefer",
+        PgSslMode::Require => "require",
+        PgSslMode::VerifyCa => "verify-ca",
+    };
+    if accepted {
+        Ok(Some(mode))
+    } else {
+        Err(Error::UnverifiedDatabase {
+            key: String::from("db.url"),
+            mode,
+        })
+    }
+}
+
+/// Whether `options` reach PostgreSQL over a Unix socket or a loopback host.
+fn is_local(options: &PgConnectOptions) -> bool {
+    let host = options.get_host();
+    options.get_socket().is_some()
+        || host.starts_with('/')
+        || host == "localhost"
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// The length of the sealing key in bytes.
@@ -248,8 +322,11 @@ mod tests {
         );
         assert!(!error.to_string().contains("Qz7pw"), "{error}");
         let url = directory.path().join("url");
-        std::fs::write(&url, "postgres://u:Qz7pw@db.invalid/pix\n")
-            .expect("the fixture is written");
+        std::fs::write(
+            &url,
+            "postgres://u:Qz7pw@db.invalid/pix?sslmode=verify-full\n",
+        )
+        .expect("the fixture is written");
         let from_file = Db {
             url_file: Some(url),
             data_key_file: Some(key),
@@ -257,9 +334,134 @@ mod tests {
         }
         .resolve(Profile::Production)
         .expect("the URL file resolves");
-        assert_eq!("postgres://***@db.invalid/pix", from_file.url.to_string());
+        assert_eq!(
+            "postgres://***@db.invalid/pix?***",
+            from_file.url.to_string()
+        );
         assert!(!format!("{from_file:?}").contains("Qz7pw"));
         assert!(!format!("{from_file:?}").contains(TEST_KEY));
+    }
+
+    /// The section reading `url` from its file under `directory`, with the
+    /// sealing key at `key`.
+    fn db_file(directory: &Path, url: &str, key: &Path) -> Db {
+        let file = directory.join("url");
+        std::fs::write(&file, url).expect("the fixture is written");
+        Db {
+            url_file: Some(file),
+            data_key_file: Some(key.to_path_buf()),
+            ..Db::default()
+        }
+    }
+
+    #[test]
+    fn production_refuses_every_sslmode_that_does_not_verify_a_host_on_the_network() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let key = directory.path().join("key");
+        std::fs::write(&key, TEST_KEY).expect("the fixture is written");
+        for (query, named) in [
+            ("?sslmode=disable", "disable"),
+            ("?sslmode=allow", "allow"),
+            ("?sslmode=prefer", "prefer"),
+            ("", "prefer"),
+            ("?sslmode=require", "require"),
+            ("?sslmode=verify-ca", "verify-ca"),
+        ] {
+            let url = format!("postgres://pix:Qz7pw@db.example.org/pix{query}");
+            let section = db_file(directory.path(), &url, &key);
+            let error = section
+                .resolve(Profile::Production)
+                .expect_err("the mode is refused");
+            assert!(
+                matches!(&error, Error::UnverifiedDatabase { key, mode } if key == "db.url" && *mode == named),
+                "{url}: {error:?}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("PostgreSQL 19 documentation, section 32.19.1"),
+                "{error}"
+            );
+            assert!(!error.to_string().contains("Qz7pw"), "{error}");
+            let developed = section
+                .resolve(Profile::Development)
+                .expect("development takes any mode");
+            assert_eq!(None, developed.unverified);
+        }
+    }
+
+    #[test]
+    fn production_accepts_verify_full_a_loopback_host_and_a_unix_socket() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let key = directory.path().join("key");
+        std::fs::write(&key, TEST_KEY).expect("the fixture is written");
+        for url in [
+            "postgres://pix@db.example.org/pix?sslmode=verify-full",
+            "postgres://pix@db.example.org/pix?sslmode=verify-full&sslrootcert=/run/secrets/db-root.pem",
+            "postgres://pix@127.0.0.1:5432/pix?sslmode=disable",
+            "postgres://pix@[::1]:5432/pix",
+            "postgres://pix@localhost/pix?sslmode=require",
+            "postgres://pix@%2Frun%2Fpostgresql/pix",
+            "postgres://pix@db.example.org/pix?host=/run/postgresql",
+        ] {
+            let settings = db_file(directory.path(), url, &key)
+                .resolve(Profile::Production)
+                .unwrap_or_else(|error| panic!("{url} is accepted: {error:?}"));
+            assert_eq!(None, settings.unverified, "{url}");
+        }
+    }
+
+    #[test]
+    fn unverified_transport_accepts_a_weaker_mode_and_the_start_warns_naming_it() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let key = directory.path().join("key");
+        std::fs::write(&key, TEST_KEY).expect("the fixture is written");
+        let mut section = db_file(
+            directory.path(),
+            "postgres://pix@postgres:5432/pix?sslmode=require",
+            &key,
+        );
+        section.unverified_transport = true;
+        let settings = section
+            .resolve(Profile::Production)
+            .expect("the switch accepts the mode");
+        assert_eq!(Some("require"), settings.unverified);
+        let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&written);
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || Sink(std::sync::Arc::clone(&sink)))
+            .finish();
+        tracing::subscriber::with_default(subscriber, || settings.warn_unverified());
+        let log = String::from_utf8(written.lock().expect("the log").clone()).expect("UTF-8");
+        assert!(log.contains("WARN"), "{log}");
+        assert!(log.contains("sslmode=\"require\""), "{log}");
+        let verified = db_file(
+            directory.path(),
+            "postgres://pix@db.example.org/pix?sslmode=verify-full",
+            &key,
+        );
+        let verified = Db {
+            unverified_transport: true,
+            ..verified
+        }
+        .resolve(Profile::Production)
+        .expect("verify-full resolves");
+        assert_eq!(None, verified.unverified, "nothing to warn about");
+    }
+
+    /// A log writer into a shared buffer.
+    struct Sink(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("the log").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     #[test]

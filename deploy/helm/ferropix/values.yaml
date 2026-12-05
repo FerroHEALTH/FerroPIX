@@ -43,8 +43,9 @@ config:
       url: ""
 
 # PostgreSQL 19 is an external dependency: the Secret `existingSecret` holds
-# its connection URL (`postgresql://ferropix:…@host:5432/ferropix`) under
-# `key`.
+# its connection URL under `key`. The production profile asks for TLS that
+# verifies the server, `postgresql://ferropix:…@host:5432/ferropix?sslmode=verify-full&sslrootcert=…`,
+# unless `config.db.unverified_transport` is true.
 database:
   existingSecret: ""
   key: url

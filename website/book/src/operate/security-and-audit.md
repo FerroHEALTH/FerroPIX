@@ -126,8 +126,19 @@ first in the TLS 1.3 key exchange, then X25519, P-256 and P-384 for a peer
 that lacks it. A session recorded today stays confidential against a later
 quantum computer, which a patient's identity needs: the EU coordinated
 implementation roadmap asks a high-risk use to complete the move by the end
-of 2030. Certificates and token signatures stay classical until their
-post-quantum forms are in use. The
+of 2030.
+
+TLS certificates may be ML-DSA-44, ML-DSA-65 or ML-DSA-87 (RFC 9881), whose
+TLS 1.3 signature schemes IANA has assigned (0x0904 to 0x0906,
+draft-ietf-tls-mldsa-06). The listener presents an ML-DSA certificate from
+`[server.tls]` and, under `client_auth = "required"`, verifies an ML-DSA
+client certificate. An outbound client presents an ML-DSA identity and
+verifies an ML-DSA chain to its `trust_roots_file` or
+`trust_roots_without_revocation_file`, or, on Linux, to the operating
+system's roots. The macOS verifier refuses ML-DSA, so an ML-DSA chain to a
+platform root needs Linux, which is what the release artifacts run on.
+Access tokens, client assertions and console sign-in tokens take ML-DSA
+under the settings the configuration pages name. The
 [post-quantum inventory](https://github.com/FerroHEALTH/FerroPIX/blob/main/docs/post-quantum.md)
 lists every cryptographic use with its algorithm and whether it is safe.
 

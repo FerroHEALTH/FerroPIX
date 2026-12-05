@@ -120,8 +120,8 @@ http = "1.5.0"
 # The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
-# Verified against crates.io on 2026-12-04.
-ihe-atna = { version = "=0.40.0", default-features = false }
+# Verified against crates.io on 2026-12-05.
+ihe-atna = { version = "=0.41.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.63.1", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

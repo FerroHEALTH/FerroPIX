@@ -2386,9 +2386,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.40.0"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3e7a14f628c83d1337a4dc5bed46d6045e56ae0bf164755da6ed828a8413bdf"
+checksum = "9fc557f51b8e46cc3f3bb1a1c95903f8bde85dbe2ebfbc0dede2a8db4a50f842"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2410,7 +2410,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.36.2"
+version = "0.37.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2942,7 +2942,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.36.2"
+version = "0.37.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -4660,7 +4660,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -227,6 +227,13 @@ Without a `[telemetry.otlp]` table nothing is exported.
 | `db.migrate` | `true` | Whether `serve` applies the pending migrations at start. With `false`, run `ferropix db migrate` before `serve`; `serve` refuses to start while a migration of its set is not applied, or while a record's stored scoring fields are of an older version than its own. |
 | `db.data_key_file` | none, required | The file holding the sealing key: the base64 of 32 random bytes, which `openssl rand -base64 32` makes. Any other content is refused. |
 
+The URL's `sslmode` decides how the server authenticates PostgreSQL. Under
+`prefer`, the driver's default, and `require`, the connection is encrypted
+and no certificate is verified. Under `verify-full` with `sslrootcert`
+naming the root, the chain and the host name are verified, ML-DSA chains
+(RFC 9881) included:
+`postgres://ferropix@db.example.org/pix?sslmode=verify-full&sslrootcert=/run/secrets/db-root.pem`.
+
 ### The store
 
 The server keeps the cross-reference in schema `pix` of a PostgreSQL 19

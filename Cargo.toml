@@ -119,6 +119,12 @@ ferrobridge-validator = { version = "0.33.0", default-features = false }
 # crates.io on 2026-12-04.
 ferrobridge-term = { version = "0.32.0", default-features = false, features = ["client", "r4", "smart"] }
 http = "1.5.0"
+# The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
+# model the identity profiles share, at the line `ihe-iti` 0.38 builds on;
+# `ihe-iti` takes its own caret requirement on it. Verified against crates.io
+# on 2026-12-05.
+# TODO(#976): the server pins it from here again.
+ihe-atna = { version = "=0.43.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.63.1", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

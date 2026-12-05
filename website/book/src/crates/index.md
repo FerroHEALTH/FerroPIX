@@ -31,7 +31,10 @@ ferrohealth-smart = { version = "{{dep:ferrohealth-smart}}", default-features = 
 
 `ihe-atna` is the family's audit crate: a client names whom an exchange is
 made for with its `ihe_atna::user::OnBehalfOf`, so you depend on the version
-`ihe-iti` does. Every HTTP client is built from the `OutboundClient` of
+`ihe-iti` does. `ihe-iti` {{version:ihe-iti}} and `nl-generic-functions`
+{{version:nl-generic-functions}} build on `ihe-atna` {{dep:ihe-atna}} and
+`fhir-types` {{dep:fhir-types}}, so a product that hands them FHIR R4
+resources or audit types builds those on the same lines. Every HTTP client is built from the `OutboundClient` of
 `ferrohealth-smart`, which an endpoint table you configure builds: its URL,
 TLS, timeouts, retries and credential
 ([Configuration](../operate/configuration.md#building-a-client)). The

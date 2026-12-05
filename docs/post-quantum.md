@@ -54,15 +54,42 @@ and on X25519 with a peer that offers only that.
 
 The key exchange protects what a session carries against an attacker who
 records it now and decrypts it later, the risk the roadmap gives first
-place. The certificate signatures that authenticate a peer stay classical.
-RFC 9881 (October 2025, Proposed Standard) defines ML-DSA keys and
-signatures in X.509 certificates. The TLS 1.3 signature schemes for ML-DSA
-(`mldsa44` 0x0904, `mldsa65` 0x0905, `mldsa87` 0x0906) are defined by
-draft-ietf-tls-mldsa-06, which the IESG approved and which waits in the RFC
-Editor queue, not yet an RFC
-(<https://datatracker.ietf.org/doc/draft-ietf-tls-mldsa/>, read
-2026-11-27). The row stays `no` while that document is a draft and the
-operator's certificates decide the algorithm.
+place. The certificate signatures that authenticate a peer are the
+algorithm of the operator's certificates. RFC 9881 (October 2025, Proposed
+Standard) defines ML-DSA keys and signatures in X.509 certificates. The TLS
+1.3 signature schemes for ML-DSA are defined by draft-ietf-tls-mldsa-06,
+which waits in the RFC Editor queue, and IANA's TLS SignatureScheme
+registry has assigned their code points: `mldsa44` 0x0904, `mldsa65` 0x0905
+and `mldsa87` 0x0906
+(<https://www.iana.org/assignments/tls-parameters/tls-signaturescheme.csv>,
+read 2026-12-05). rustls 0.23.46 with the `aws-lc-rs` provider verifies
+the three schemes and signs with a PKCS #8 ML-DSA key, and every TLS
+configuration FerroPIX runs uses that provider: `ferrohealth-server`'s for
+the listener and the clients built from a `[*.tls]` table, and reqwest's
+for the ITI-93 feed.
+
+Tests hold the certificate rows with material in which every key is
+ML-DSA-65, so a handshake that completes signed and verified with ML-DSA:
+
+- The listener a `[server.tls]` table configures with
+  `client_auth = "required"` presents an ML-DSA-65 certificate, verifies an
+  ML-DSA-65 client certificate in TLS 1.3, and refuses a client that
+  presents none.
+- The XCPD delivery client verifies an ML-DSA-65 chain to its
+  `trust_roots_without_revocation_file` and presents an ML-DSA-65 client
+  identity.
+
+A chain to a platform root counts safe on the release targets, Linux on
+x86_64 and aarch64 (`.github/workflows/release.yml`). There
+rustls-platform-verifier 0.7.1 verifies with webpki over the same provider
+(`src/verification/others.rs`) and reads its roots from `SSL_CERT_FILE`
+when it is set (rustls-native-certs 0.8.5, `load_native_certs`). A Linux
+test runs the XCPD delivery client with no trust roots of its own in a
+child process whose `SSL_CERT_FILE` names the root of an ML-DSA-65 chain:
+the delivery succeeds, and a second child whose `SSL_CERT_FILE` names
+another ML-DSA-65 root is refused. macOS is no release target, and its
+verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470); Windows is no release
+target either, and no test shows its verifier taking ML-DSA.
 
 ## JOSE signatures
 
@@ -108,9 +135,9 @@ it.
 | TLS 1.3 key exchange of the family clients: the audit repository, the terminology server, the PMIR Consumers, the OpenID Provider and the OTLP export | X25519MLKEM768 first; X25519, P-256, P-384 for a peer without it | yes | RFC 10024 | `ferrohealth-server tls_client, ferrohealth-smart client, app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs` |
 | TLS 1.3 key exchange of the PostgreSQL connection | X25519MLKEM768 first (rustls prefer-post-quantum) | yes | RFC 10024 | `app/ferropix-server/Cargo.toml (sqlx tls-rustls-aws-lc-rs)` |
 | TLS 1.2 key exchange where min_version lowers the minimum | ECDHE over X25519, P-256 or P-384 | no | no standard yet | `ferrohealth-server tls (protocol_versions)` |
-| TLS server and client certificate authentication | ECDSA, RSA or Ed25519, as the operator's certificates hold | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `ferrohealth-server tls, ferrohealth-server tls_client` |
-| Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA (RFC 9881), ECDSA, RSA or Ed25519 certificates, verified by webpki on every operating system, the first with a revocation check | no | RFC 9881; draft-ietf-tls-mldsa-06 in the RFC Editor queue | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls)` |
-| Outbound TLS certificate verification, a chain to a platform root | ECDSA, RSA or Ed25519, or ML-DSA where the platform's verifier takes it; the macOS verifier refuses ML-DSA (FerroHEALTH/FerroSYS#470) | no | RFC 9881; whether ML-DSA verifies is the platform verifier's choice | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls)` |
+| TLS server and client certificate authentication | ML-DSA-44, ML-DSA-65 or ML-DSA-87 in TLS 1.3, or ECDSA, RSA or Ed25519, as the operator's certificates hold | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `ferrohealth-server tls, ferrohealth-server tls_client, app/ferropix-server/tests/it/post_quantum.rs, app/ferropix-server/src/xcpd/mod.rs (delivery_client)` |
+| Outbound TLS certificate verification, a chain to a root of trust_roots_file or trust_roots_without_revocation_file | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3, or ECDSA, RSA or Ed25519, verified by webpki over the provider's algorithms on every operating system, the first file with a revocation check | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls)` |
+| Outbound TLS certificate verification, a chain to a platform root | ML-DSA-44, ML-DSA-65 or ML-DSA-87 chains in TLS 1.3 on the release targets, or ECDSA, RSA or Ed25519: on Linux (x86_64 and aarch64 musl, the only release targets) rustls-platform-verifier verifies with webpki over the provider's algorithms, ML-DSA included; macOS (its verifier refuses ML-DSA, FerroHEALTH/FerroSYS#470) and Windows (untested) are not release targets | yes | RFC 9881; draft-ietf-tls-mldsa-06 (IANA TLS SignatureScheme 0x0904 to 0x0906) | `app/ferropix-server/src/xcpd/mod.rs (delivery_client, ferrohealth-server PlatformTls), app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/src/config/section/profiles.rs, app/ferropix-server/src/config/section/terminology.rs (ferrohealth-smart ServerTls over PlatformTls), app/ferropix-server/src/xcpd/mod.rs (platform_root test, Linux), .github/workflows/release.yml` |
 | TLS record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | yes | NIST IR 8547 4.1.3 | `ferrohealth-server tls` |
 | Access token verification with [auth] post_quantum_only = true (FerroPIX checks no DPoP proof) | ML-DSA-44, ML-DSA-65 or ML-DSA-87 (AKP) alone; off (the default), RS256, RS384, PS256, PS384, ES256 and ES384, and an ML-DSA parameter set where an algorithms list names it | yes | RFC 9964 | `ferrohealth-smart resource, app/ferropix-server/src/config/section/auth.rs, app/ferropix-server/src/auth` |
 | Client assertions FerroPIX signs (private_key_jwt) with an ML-DSA key, as the example configures it | ML-DSA-44, ML-DSA-65 or ML-DSA-87, the parameter set of the key (ML-DSA-65 in the example); with a classical key RS384 (RSA) by default, RS256 to PS512, ES256, ES384 or EdDSA | yes | RFC 9964 | `ferrohealth-smart client assertion, app/ferropix-server/src/config/section/audit.rs, app/ferropix-server/tests/it/outbound_ml_dsa.rs` |

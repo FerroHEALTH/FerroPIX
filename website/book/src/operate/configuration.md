@@ -236,8 +236,8 @@ naming the root, the chain and the host name are verified, ML-DSA chains
 `postgres://ferropix@db.example.org/pix?sslmode=verify-full&sslrootcert=/run/secrets/db-root.pem`.
 `verify-ca` checks the chain and not the host name. Under
 `profile = "production"` the server refuses every mode short of
-`verify-full` for a host on the network (PostgreSQL 19 documentation
-§32.19.1), and names the mode in the refusal; a loopback host or a Unix
+`verify-full` for a host on the network (PostgreSQL 19 documentation,
+section 32.19.1), and names the mode in the refusal; a loopback host or a Unix
 socket is accepted with any mode, and `db.unverified_transport = true`
 accepts the rest with a warning at the start.
 

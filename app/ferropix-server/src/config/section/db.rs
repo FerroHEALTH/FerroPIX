@@ -163,7 +163,7 @@ fn transport(url: &SecretUrl, accepted: bool) -> Result<Option<&'static str>, Er
         key: String::from("db.url"),
         rule: "a URL the PostgreSQL driver reads",
     })?;
-    // NOTE: PostgreSQL 19 documentation §32.19.1 and Table 32.4: only verify-full checks both the
+    // NOTE: PostgreSQL 19 documentation, section 32.19.1 and Table 32.4: only verify-full checks the
     // chain and the host name; a loopback host or a Unix socket crosses no network to intercept.
     let mode = match options.get_ssl_mode() {
         PgSslMode::VerifyFull => return Ok(None),
@@ -376,7 +376,12 @@ mod tests {
                 matches!(&error, Error::UnverifiedDatabase { key, mode } if key == "db.url" && *mode == named),
                 "{url}: {error:?}"
             );
-            assert!(error.to_string().contains("§32.19.1"), "{error}");
+            assert!(
+                error
+                    .to_string()
+                    .contains("PostgreSQL 19 documentation, section 32.19.1"),
+                "{error}"
+            );
             assert!(!error.to_string().contains("Qz7pw"), "{error}");
             let developed = section
                 .resolve(Profile::Development)

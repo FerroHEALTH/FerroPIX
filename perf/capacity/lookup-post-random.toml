@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# A step of the capacity campaign (scripts/perf/capacity.sh, #740): ITI-83 by POST,
+# one open-loop phase at the rate the script sets, each arrival asking for a
+# seeded patient drawn from the data file `capacity.sh patients N` writes
+# (#1005), so the lookups spread over the store as clients' do. The idle
+# table is a token one; the campaign judges latency and throughput, not
+# idleness. No specification governs this: our own design.
+
+[idle]
+duration_secs = 5
+max_cpu_percent = 100.0
+max_transactions_per_second = 100000.0
+settle_secs = 1
+
+[load]
+rate = 1.0
+warmup_secs = 15
+duration_secs = 60
+max_in_flight = 2048
+settle_secs = 2
+seed = 1
+
+[vars.patient]
+kind = "file"
+path = "{patients_file}"
+order = "random"
+
+[[requests]]
+group = "pixm-query-post"
+method = "POST"
+path = "/fhir/Patient/$ihe-pix"
+status = 200
+body = '{"resourceType":"Parameters","parameter":[{"name":"sourceIdentifier","valueString":"urn:oid:2.999.1.1|{{patient.id}}"},{"name":"targetSystem","valueString":"urn:oid:2.999.1.1"}]}'
+headers = { authorization = "Bearer {consumer_token}", content-type = "application/fhir+json" }

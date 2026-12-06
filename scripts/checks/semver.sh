@@ -400,7 +400,8 @@ CARGO
   # crate VERSION SMART: crates/pix-a at VERSION, requiring ferrohealth-smart
   # at SMART and the workspace fhir-types.
   crate() {
-    printf '[package]\nname = "pix-a"\nversion = "%s"\n\n[dependencies]\nferrohealth-smart = { version = "%s", optional = true }\nfhir-types = { workspace = true }\nserde = "1"\n' "$1" "$2" > "$repo/crates/pix-a/Cargo.toml"
+    local version="$1" smart="$2"
+    printf '[package]\nname = "pix-a"\nversion = "%s"\n\n[dependencies]\nferrohealth-smart = { version = "%s", optional = true }\nfhir-types = { workspace = true }\nserde = "1"\n' "$version" "$smart" > "$repo/crates/pix-a/Cargo.toml"
   }
   g() { git -C "$repo" -c user.name=self-test -c user.email=self-test@example.org -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
   g init -q -b main

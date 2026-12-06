@@ -246,9 +246,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "ferrohealth-config"
-version = "0.5.1"
+version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "475f9a3588b5fedc5779ff4e11dc879cd54cca59ded313659974c78a409c66c3"
+checksum = "e72d404f19e4a93e4ed9cda755dea62bb1466f5c76fcfedd985af7f8ca951ac4"
 dependencies = [
  "ferrohealth-secret",
  "percent-encoding",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.38.1"
+version = "0.38.2"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",

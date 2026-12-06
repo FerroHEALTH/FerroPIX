@@ -169,10 +169,9 @@ fn transport(url: &SecretUrl, accepted: bool) -> Result<Option<&'static str>, Er
     match judge_transport("db.url", url, libpq::Profile::Production, accepted) {
         Ok(Transport::Accepted { mode, .. }) => Ok(Some(spelled(mode))),
         Ok(_verified_or_local) => Ok(None),
-        Err(TransportError::Unverified { key, mode }) => Err(Error::UnverifiedDatabase {
-            key,
-            mode: spelled(mode),
-        }),
+        Err(source @ TransportError::Unverified { .. }) => {
+            Err(Error::UnverifiedDatabase { source })
+        }
         Err(_unreadable) => Err(unreadable()),
     }
 }
@@ -247,6 +246,7 @@ mod tests {
     use super::Db;
     use crate::config::Profile;
     use crate::config::error::Error;
+    use ferrohealth_config::libpq::{SslMode, TransportError};
     use ferrohealth_secret::secret_url::SecretUrl;
 
     /// A sealing key made for the tests: the base64 of 32 bytes of `A`.
@@ -328,6 +328,33 @@ mod tests {
         assert!(!format!("{from_file:?}").contains(TEST_KEY));
     }
 
+    /// Asserts that `error` is FerroPIX's refusal over the shared rule's
+    /// refusal of `db.url` with `mode`, and that no rendering shows the
+    /// password.
+    fn assert_refused(error: &Error, mode: Option<SslMode>, url: &str) {
+        let Error::UnverifiedDatabase { source } = error else {
+            panic!("{url}: {error:?}");
+        };
+        assert_eq!(
+            &TransportError::Unverified {
+                key: String::from("db.url"),
+                mode,
+            },
+            source,
+            "{url}"
+        );
+        let line = ferrohealth_server::run::chain(error);
+        assert!(
+            line.starts_with(
+                "profile = \"production\" refuses the database transport; db.unverified_transport = true accepts it with a warning at the start: "
+            ),
+            "{line}"
+        );
+        assert!(line.ends_with(&source.to_string()), "{line}");
+        assert!(!line.contains("Qz7pw"), "{line}");
+        assert!(!format!("{error:?}").contains("Qz7pw"), "{error:?}");
+    }
+
     /// The section reading `url` from its file under `directory`, with the
     /// sealing key at `key`.
     fn db_file(directory: &Path, url: &str, key: &Path) -> Db {
@@ -346,29 +373,19 @@ mod tests {
         let key = directory.path().join("key");
         std::fs::write(&key, TEST_KEY).expect("the fixture is written");
         for (query, named) in [
-            ("?sslmode=disable", "disable"),
-            ("?sslmode=allow", "allow"),
-            ("?sslmode=prefer", "prefer"),
-            ("", "prefer"),
-            ("?sslmode=require", "require"),
-            ("?sslmode=verify-ca", "verify-ca"),
+            ("?sslmode=disable", Some(SslMode::Disable)),
+            ("?sslmode=allow", Some(SslMode::Allow)),
+            ("?sslmode=prefer", Some(SslMode::Prefer)),
+            ("", None),
+            ("?sslmode=require", Some(SslMode::Require)),
+            ("?sslmode=verify-ca", Some(SslMode::VerifyCa)),
         ] {
             let url = format!("postgres://pix:Qz7pw@db.example.org/pix{query}");
             let section = db_file(directory.path(), &url, &key);
             let error = section
                 .resolve(Profile::Production)
                 .expect_err("the mode is refused");
-            assert!(
-                matches!(&error, Error::UnverifiedDatabase { key, mode } if key == "db.url" && *mode == named),
-                "{url}: {error:?}"
-            );
-            assert!(
-                error
-                    .to_string()
-                    .contains("PostgreSQL 19 documentation, section 32.19, Table 32.1"),
-                "{error}"
-            );
-            assert!(!error.to_string().contains("Qz7pw"), "{error}");
+            assert_refused(&error, named, &url);
             let developed = section
                 .resolve(Profile::Development)
                 .expect("development takes any mode");
@@ -405,21 +422,17 @@ mod tests {
         for (url, named) in [
             (
                 "postgres://pix:Qz7pw@localhost/pix?hostaddr=192.0.2.10&sslmode=require",
-                "require",
+                Some(SslMode::Require),
             ),
             (
                 "postgres://pix:Qz7pw@127.0.0.1/pix?hostaddr=192.0.2.10",
-                "prefer",
+                None,
             ),
         ] {
             let error = db_file(directory.path(), url, &key)
                 .resolve(Profile::Production)
                 .expect_err("the connection crosses the network to the hostaddr");
-            assert!(
-                matches!(&error, Error::UnverifiedDatabase { key, mode } if key == "db.url" && *mode == named),
-                "{url}: {error:?}"
-            );
-            assert!(!error.to_string().contains("Qz7pw"), "{error}");
+            assert_refused(&error, named, url);
         }
         let settings = db_file(
             directory.path(),

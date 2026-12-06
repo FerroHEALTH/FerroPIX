@@ -237,11 +237,18 @@ naming the root, the chain and the host name are verified, ML-DSA chains
 `verify-ca` checks the chain and not the host name. Under
 `profile = "production"` the server refuses every mode short of
 `verify-full` for a host on the network (PostgreSQL 19 documentation,
-section 32.19, Table 32.1), and names the mode in the refusal; a loopback host or a Unix
-socket is accepted with any mode, and `db.unverified_transport = true`
-accepts the rest with a warning at the start. The compose quickstart and the
-chart's cluster check both run PostgreSQL with TLS 1.3 alone and connect
-under `verify-full`
+section 32.19, Table 32.1); a loopback host or a Unix socket is accepted
+with any mode, and `db.unverified_transport = true` accepts the rest with a
+warning at the start. The refusal names the profile and the switch, then
+the key and the mode as the family's shared rule in `ferrohealth-config`
+reports them:
+
+```text
+profile = "production" refuses the database transport; db.unverified_transport = true accepts it with a warning at the start: db.url names sslmode=require, which does not verify the server's certificate and host name; a host on the network asks for sslmode=verify-full (PostgreSQL 19 documentation, section 32.19, Table 32.1)
+```
+
+The compose quickstart and the chart's cluster check both run PostgreSQL
+with TLS 1.3 alone and connect under `verify-full`
 ([Deployment](deployment.md#the-compose-quickstart)).
 
 ### The store

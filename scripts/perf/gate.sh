@@ -101,7 +101,8 @@ die() {
 # does not answer is a run that cannot be set up (exit 2, retried) and
 # never docker's own exit code passed through as a verdict.
 pull() {
-  docker pull --quiet "$1" > /dev/null || die "could not pull $1"
+  local image="$1"
+  docker pull --quiet "$image" > /dev/null || die "could not pull $image"
 }
 
 # pin ITEM [MATRIX]: the pin of the docs/VERSIONS.md row whose first cell is
@@ -114,29 +115,33 @@ pin() {
 
 # placeholders PLAN: the @NAME@ placeholders of PLAN, sorted, one a line.
 placeholders() {
-  grep -oE '@[A-Z][A-Z0-9_]*@' "$1" | sort -u | tr -d @
+  local plan="$1"
+  grep -oE '@[A-Z][A-Z0-9_]*@' "$plan" | sort -u | tr -d @
 }
 
 # token_type CONFIG: the `typ` of the access tokens the server configured
 # by CONFIG reads: the first of `[auth.issuer.dev.profile] token_types`, or
 # with none ferrohealth-smart's default, `at+jwt` (RFC 9068 §2.1).
 token_type() {
+  local config="$1"
   awk '/^\[/ { inside = ($0 == "[auth.issuer.dev.profile]"); next }
        inside && /^token_types[[:space:]]*=/ { if (match($0, /"[^"]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); found = 1; exit } }
-       END { if (!found) print "at+jwt" }' "$1"
+       END { if (!found) print "at+jwt" }' "$config"
 }
 
 # idle_table PLAN: the [idle] table of PLAN, comments and blank lines off.
 idle_table() {
+  local plan="$1"
   awk '/^\[/ { inside = ($0 == "[idle]") ; next }
-       inside && !/^[[:space:]]*(#|$)/ { print }' "$1"
+       inside && !/^[[:space:]]*(#|$)/ { print }' "$plan"
 }
 
 # token CLIENT SCOPE TYPE: a client credentials token of the stub provider
 # with the `typ` TYPE, `JWT` or `at+jwt`.
 token() {
-  curl --fail --silent --show-error -d grant_type=client_credentials --data-urlencode "typ=$3" \
-    -d "client_id=$1" -d client_secret=perf -d "scope=$2" "$ISSUER/token" | jq -er .access_token
+  local client="$1" scope="$2" typ="$3"
+  curl --fail --silent --show-error -d grant_type=client_credentials --data-urlencode "typ=$typ" \
+    -d "client_id=$client" -d client_secret=perf -d "scope=$scope" "$ISSUER/token" | jq -er .access_token
 }
 
 wait_for() {
@@ -240,7 +245,8 @@ cpu_mhz() {
 # sync_p99 OUT: the p99 of the sync times sample wrote to OUT, in whole ms,
 # or nothing when it wrote none.
 sync_p99() {
-  tail -n +2 "$1" | cut -f 2 | sort -g | awk '{ s[++n] = $1 }
+  local out="$1"
+  tail -n +2 "$out" | cut -f 2 | sort -g | awk '{ s[++n] = $1 }
     END { if (!n) exit; k = int(n * 0.99 + 0.5); if (k < 1) k = 1; if (k > n) k = n; printf "%d", s[k] }'
 }
 
@@ -249,10 +255,11 @@ sync_p99() {
 # could not be judged (2), since every request waited on that disk; any
 # other code stands.
 judged() {
-  if [[ "$1" -eq 1 && -n "$2" && "$2" -gt "$SLOW_SYNC_MS" ]]; then
+  local code="$1" p99="$2"
+  if [[ "$code" -eq 1 && -n "$p99" && "$p99" -gt "$SLOW_SYNC_MS" ]]; then
     echo 2
   else
-    echo "$1"
+    echo "$code"
   fi
 }
 
@@ -260,7 +267,8 @@ judged() {
 # time's p50, p99 and maximum, the samples over 50 ms, the mean and largest
 # steal and I/O wait, and the clock's range.
 summarize() {
-  sort -t "$(printf '\t')" -k2,2g <(tail -n +2 "$1") | awk -F'\t' '
+  local out="$1"
+  sort -t "$(printf '\t')" -k2,2g <(tail -n +2 "$out") | awk -F'\t' '
     { n++; s[n] = $2; if ($2 > 50) slow++
       st += $3; if ($3 > stmax) stmax = $3; io += $4; if ($4 > iomax) iomax = $4
       if (n == 1 || $5 < lo) lo = $5; if ($5 > hi) hi = $5 }
@@ -379,14 +387,14 @@ start() {
 # seed URL SOURCE: feeds the two patients of the testkit's ITI-104 fixtures
 # to the server at URL.
 seed() {
-  local fixture system value status
+  local url="$1" bearer="$2" fixture system value status
   for fixture in hospital:urn%3Aoid%3A2.999.1.1:H-100001 laboratory:urn%3Aoid%3A2.999.1.2:L-200001; do
     IFS=: read -r fixture system value <<< "$fixture"
     status="$(curl --silent --output "$WORK/seed.json" --write-out '%{http_code}' -X PUT \
-      -H "Authorization: Bearer $2" -H 'Content-Type: application/fhir+json' \
+      -H "Authorization: Bearer $bearer" -H 'Content-Type: application/fhir+json' \
       --data-binary "@tools/ferropix-testkit/fixtures/fhir/iti-104/patient-${fixture}.json" \
-      "$1/fhir/Patient?identifier=${system}%7C${value}")"
-    [[ "$status" = 200 || "$status" = 201 ]] || die "seeding the ${fixture} patient into $1 was answered $status"
+      "$url/fhir/Patient?identifier=${system}%7C${value}")"
+    [[ "$status" = 200 || "$status" = 201 ]] || die "seeding the ${fixture} patient into $url was answered $status"
   done
 }
 
@@ -418,10 +426,11 @@ busy_loop() {
 }
 
 report_busy_loop() {
+  local outcome="$1" summary_file="$2"
   [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
   {
-    printf '## The planted idle busy-loop\n\nAn outbox poller that never waits %s.\n\n' "$1"
-    awk '/^### Breaches/ { on = 1 } /^### Checks/ { on = 0 } on' "$2"
+    printf '## The planted idle busy-loop\n\nAn outbox poller that never waits %s.\n\n' "$outcome"
+    awk '/^### Breaches/ { on = 1 } /^### Checks/ { on = 0 } on' "$summary_file"
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
@@ -490,9 +499,10 @@ self_test() {
   # shellcheck disable=SC2064 # expand $work now
   trap "rm -r -- '$work'" EXIT
   check() {
+    local label="$1" want="$2" got="$3"
     n=$((n + 1))
-    if [[ "$2" != "$3" ]]; then
-      echo "  FAIL: $1: expected [$2], got [$3]" >&2
+    if [[ "$want" != "$got" ]]; then
+      echo "  FAIL: $label: expected [$want], got [$got]" >&2
       failed=1
     fi
   }
@@ -534,7 +544,10 @@ self_test() {
   check "a breach with no samples stands" 1 "$(judged 1 "")"
   local repo="$work/repo" saved_root="$root"
   git init --quiet "$repo"
-  commit() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false commit --quiet --allow-empty -m "$1"; }
+  commit() {
+    local message="$1"
+    git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false commit --quiet --allow-empty -m "$message"
+  }
   commit one
   commit two
   git -C "$repo" -c tag.gpgsign=false tag v0.0.1

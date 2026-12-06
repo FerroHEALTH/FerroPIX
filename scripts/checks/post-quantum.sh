@@ -91,6 +91,7 @@ unverified_of() {
   while IFS= read -r file; do
     case "/$file" in
       */tests/* | */test/* | */fixtures/*) continue ;;
+      *) ;;
     esac
     if grep -qiE "unverified_transport[\"']?[[:space:]]*[=:][[:space:]]*[\"']?true" "$tree/$file"; then
       echo "post-quantum: $file sets unverified_transport true, a database connection that verifies no server; ship sslmode=verify-full instead" >&2
@@ -110,19 +111,22 @@ unverified_of() {
 table_of() {
   echo '| Use | Algorithm | Safe | Post-quantum standard | Location |'
   echo '|---|---|---|---|---|'
-  awk -F'\t' '/^#/ { next } seen++ { printf "| %s | %s | %s | %s | `%s` |\n", $1, $2, $3, $4, $5 }' "$1"
+  local inventory="$1"
+  awk -F'\t' '/^#/ { next } seen++ { printf "| %s | %s | %s | %s | `%s` |\n", $1, $2, $3, $4, $5 }' "$inventory"
 }
 
 # The table of page $1: the lines from its header row to the first line that
 # is no table row.
 page_table() {
-  awk '/^\| Use \| Algorithm \|/ { inside = 1 } inside && !/^\|/ { exit } inside { print }' "$1"
+  local page="$1"
+  awk '/^\| Use \| Algorithm \|/ { inside = 1 } inside && !/^\|/ { exit } inside { print }' "$page"
 }
 
 # Fails when the label $1 claims a certification.
 label_claims() {
-  if grep -qiE 'certified|compliant|conformant' <<<"$1"; then
-    echo "post-quantum: the badge label '$1' claims a certification" >&2
+  local label="$1"
+  if grep -qiE 'certified|compliant|conformant' <<<"$label"; then
+    echo "post-quantum: the badge label '$label' claims a certification" >&2
     return 1
   fi
 }

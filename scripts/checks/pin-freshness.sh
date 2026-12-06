@@ -555,7 +555,8 @@ family_pins() {
 # family_newest PREFIX: the highest stable version among the release tags on
 # stdin that read PREFIX followed by a dotted version, without the prefix.
 family_newest() {
-  awk -v prefix="$1" '
+  local prefix="$1"
+  awk -v prefix="$prefix" '
     index($0, prefix) == 1 {
       version = substr($0, length(prefix) + 1)
       if (version ~ /^[0-9]+(\.[0-9]+)*$/) print version

@@ -73,8 +73,9 @@ pin() {
 
 # token CLIENT SCOPE: a client credentials token of the stub provider.
 token() {
+  local client="$1" scope="$2"
   curl --fail --silent --show-error -d grant_type=client_credentials \
-    -d "client_id=$1" -d client_secret=perf -d "scope=$2" "$ISSUER/token" | jq -er .access_token
+    -d "client_id=$client" -d client_secret=perf -d "scope=$scope" "$ISSUER/token" | jq -er .access_token
 }
 
 wait_for() {
@@ -195,7 +196,8 @@ function patient(i,    h, k, last, year, month, day) {
 # chunk START END TOKEN BASE: the curl config of the ITI-104 feeds of the
 # synthetic patients START to END-1 at BASE.
 chunk() {
-  awk -v start="$1" -v end="$2" -v token="$3" -v url="$4" "$PATIENT_AWK"'
+  local start="$1" end="$2" bearer="$3" base="$4"
+  awk -v start="$start" -v end="$end" -v token="$bearer" -v url="$base" "$PATIENT_AWK"'
   BEGIN {
     init()
     for (i = start; i < end; i++) {
@@ -212,7 +214,8 @@ chunk() {
 # rows N: the JSON Lines rows of the synthetic patients 0 to N-1, one object
 # a patient, the data file of the capacity plans' `patient` variable.
 rows() {
-  awk -v n="$1" "$PATIENT_AWK"'
+  local count="$1"
+  awk -v n="$count" "$PATIENT_AWK"'
   BEGIN {
     init()
     for (i = 0; i < n; i++) {
@@ -224,9 +227,10 @@ rows() {
 
 # patients N: writes the data file of the first N seeded patients.
 patients() {
+  local count="$1"
   mkdir -p "$WORK"
-  rows "$1" > "$WORK/patients.jsonl"
-  echo "patients: $WORK/patients.jsonl ($1 rows)"
+  rows "$count" > "$WORK/patients.jsonl"
+  echo "patients: $WORK/patients.jsonl ($count rows)"
 }
 
 seed() {
@@ -262,18 +266,18 @@ restore() {
 # tokens and its patients data file filled, refused when a placeholder is
 # left. A {{name}} placeholder is ferrohealth-perf's own and stays.
 render() {
-  local text
-  text="$(< "$1")"
-  text="${text//\{consumer_token\}/$4}"
-  text="${text//\{source_token\}/$5}"
-  text="${text//\{patients_file\}/$6}"
+  local plan="$1" out="$2" rate="$3" consumer="$4" source_token="$5" patients_file="$6" text
+  text="$(< "$plan")"
+  text="${text//\{consumer_token\}/$consumer}"
+  text="${text//\{source_token\}/$source_token}"
+  text="${text//\{patients_file\}/$patients_file}"
   # shellcheck disable=SC2001 # the rate line is matched as a pattern, which parameter expansion cannot anchor
-  text="$(sed "s/^rate = .*/rate = $3.0/" <<< "$text")"
+  text="$(sed "s/^rate = .*/rate = $rate.0/" <<< "$text")"
   if grep -qE '(^|[^{])\{[a-z_]+_(token|file)\}' <<< "$text"; then
-    echo "capacity: $1 holds a placeholder the script does not fill" >&2
+    echo "capacity: $plan holds a placeholder the script does not fill" >&2
     return 1
   fi
-  printf '%s\n' "$text" > "$2"
+  printf '%s\n' "$text" > "$out"
 }
 
 run() {
@@ -311,10 +315,11 @@ self_test() {
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' RETURN
   check() {
+    local label="$1" want="$2" got="$3"
     n=$((n + 1))
-    [[ "$2" == "$3" ]] || { echo "capacity: self-test failed: $1: wanted '$2', got '$3'" >&2; exit 1; }
+    [[ "$want" == "$got" ]] || { echo "capacity: self-test failed: $label: wanted '$want', got '$got'" >&2; exit 1; }
   }
-  cfg="$(chunk 500000 500002 TOKEN http://x)"
+  cfg="$(chunk 500000 500002 TOKEN "$URL")"
   check "two feeds are two transfers" 1 "$(grep -c '^next$' <<< "$cfg")"
   check "the identifier is in the URL" 1 "$(grep -c 'C-0500000"$' <<< "$cfg")"
   check "the body is the synthetic patient" "Proefikink Xena female 1987-04-10 2070 CN" \

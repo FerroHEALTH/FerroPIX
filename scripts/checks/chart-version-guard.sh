@@ -28,7 +28,8 @@ readonly CHART=deploy/helm/ferropix
 
 # The `version` of Chart.yaml at the ref $1, empty when it has none.
 chart_version() {
-  git show "$1:$CHART/Chart.yaml" 2>/dev/null | sed -nE 's/^version:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' | head -n 1
+  local ref="$1"
+  git show "$ref:$CHART/Chart.yaml" 2>/dev/null | sed -nE 's/^version:[[:space:]]*"?([^"[:space:]]+)"?.*$/\1/p' | head -n 1
 }
 
 # Judges the change from the merge base of $1 and $2 to $2.

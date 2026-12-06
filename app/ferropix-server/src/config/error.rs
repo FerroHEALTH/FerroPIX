@@ -107,16 +107,16 @@ pub enum Error {
     /// replacement.
     #[error(transparent)]
     Removed(ferrohealth_config::removed::RemovedKeys),
-    /// The database URL names an `sslmode` that verifies no server
-    /// certificate, or no host name, while `profile = "production"`.
+    /// The database URL reaches a host on the network without verifying the
+    /// server while `profile = "production"`; the source is the family's
+    /// transport rule, naming the key and the `sslmode`.
     #[error(
-        "{key} names sslmode={mode}, which does not verify the server's certificate and host name (PostgreSQL 19 documentation, section 32.19, Table 32.1); profile = \"production\" asks for sslmode=verify-full, a loopback host or a Unix socket, or db.unverified_transport = true to accept it"
+        "profile = \"production\" refuses the database transport; db.unverified_transport = true accepts it with a warning at the start"
     )]
     UnverifiedDatabase {
-        /// The key of the URL.
-        key: String,
-        /// The `sslmode` the URL names, `prefer` when it names none.
-        mode: &'static str,
+        /// The refusal of the shared rule.
+        #[source]
+        source: ferrohealth_config::libpq::TransportError,
     },
     /// The `[auth]` section breaks a rule of the resource-server crate.
     #[error("the [auth] section is refused")]

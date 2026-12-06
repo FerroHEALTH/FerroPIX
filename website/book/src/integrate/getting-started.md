@@ -41,8 +41,8 @@ Then start the stack and ask for readiness:
 {{#include ../../../../scripts/quickstart/tour.sh:start}}
 ```
 
-`compose.yaml` runs the published server image beside PostgreSQL 19 and a
-development OpenID Provider, with the configuration it inlines (a copy of
+`compose.yaml` runs the published server image beside PostgreSQL 19, a
+development OpenID Provider and a development audit sink, with the configuration it inlines (a copy of
 `app/ferropix-server/quickstart.toml`): three identifier domains (a
 synthetic hospital, `urn:oid:2.999.1.1`, the BSN and the pseudonymised BSN),
 one Source client for all three, `quickstart-source`, and the operator API.

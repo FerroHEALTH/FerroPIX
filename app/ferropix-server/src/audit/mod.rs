@@ -396,7 +396,7 @@ impl HealthIndicator for Quarantine {
 }
 
 /// The FHIR Feed's client: the server's own outbound client of
-/// `[audit.repository.endpoint]`, with its TLS, timeouts, credential and
+/// `[audit.endpoint]`, with its TLS, timeouts, credential and
 /// retries (no specification governs the seam: `ihe-atna`'s design).
 struct Feed(OutboundClient);
 

@@ -15,12 +15,10 @@ listen = "0.0.0.0:8080"
 
 [db]
 url_file = "/run/secrets/ferropix-db-url"
-# The quickstart's PostgreSQL serves no TLS on the compose network, so the
-# production profile, which asks for sslmode=verify-full, is told to accept
-# the plain connection; the start warns. Give a real deployment a
-# PostgreSQL behind TLS, a URL with sslmode=verify-full and sslrootcert,
-# and remove this line.
-unverified_transport = true
+# The URL names sslmode=verify-full and the root of the database's
+# certificate as sslrootcert, which the production profile asks for a host
+# on the network: the compose quickstart's PostgreSQL serves TLS 1.3 under
+# its development CA, /etc/dev-ca/ca.pem (compose.yaml, the dev-tls service).
 # The sealing key: the base64 of 32 random bytes, `openssl rand -base64 32`.
 data_key_file = "/run/secrets/ferropix-data-key"
 

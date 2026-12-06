@@ -11,11 +11,13 @@ a checkout:
 
 ```sh
 kubectl create secret generic ferropix-db \
-  --from-literal=url='postgresql://ferropix:…@postgres:5432/ferropix'
+  --from-literal=url='postgresql://ferropix:…@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/ferropix-db-ca/ca.crt'
+kubectl create configmap ferropix-db-ca --from-file=ca.crt=./db-ca.pem
 kubectl create secret generic ferropix-data-key \
   --from-literal=data-key="$(openssl rand -base64 32)"
 helm install ferropix deploy/helm/ferropix \
   --set database.existingSecret=ferropix-db \
+  --set database.caConfigMap=ferropix-db-ca \
   --set dataKey.existingSecret=ferropix-data-key \
   -f my-values.yaml
 ```
@@ -77,7 +79,9 @@ a chart without them refuses to render.
 | Value | Default | What it sets |
 |---|---|---|
 | `config` | a production profile on `https://pix.example.org` | The server's configuration file as a map, rendered as TOML; every key of [Configuration](configuration.md) but the secret files, which the chart sets. |
-| `database.existingSecret`, `database.key` | none, `url` | The Secret and key that hold the PostgreSQL URL. |
+| `database.existingSecret`, `database.key` | none, `url` | The Secret and key that hold the PostgreSQL URL. Under the production profile the URL names `sslmode=verify-full` for a host on the network ([Configuration](configuration.md#db)). |
+| `database.caConfigMap`, `database.caConfigMapKey` | none, `ca.crt` | An existing ConfigMap and its key holding the PEM CA certificate PostgreSQL's certificate chains to, mounted read-only at `/etc/ferropix-db-ca/ca.crt` for the URL's `sslrootcert`. Without it the URL names no `sslrootcert` and the server verifies against the public Web PKI roots built into it. |
+| `extraVolumes`, `extraVolumeMounts` | `[]`, `[]` | Volumes added to the server's pod and their mounts in the server container. |
 | `dataKey.existingSecret`, `dataKey.key` | none, `data-key` | The Secret and key that hold the sealing key. |
 | `usageReport.enabled` | `true` | The installation report, stating `helm`; `false` stops it. |
 | `image.tag`, `image.digest` | the chart's app version, none | The server image; a digest wins over the tag. |
@@ -102,4 +106,6 @@ and readiness probes ask `/health/readiness` and its liveness probe
 `/health/liveness`. `deploy/helm/validate.sh` lints and renders the chart and holds
 the manifests to the Kubernetes schemas with `kubeconform`, and
 `deploy/helm/kind-check.sh` installs it on a throwaway kind cluster with
-the published images and waits until its health routes answer.
+the published images, against a PostgreSQL serving TLS 1.3 alone under a
+development CA the server verifies, and waits until its health routes
+answer.

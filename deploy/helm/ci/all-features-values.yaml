@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# Every switch on: the MLLP listener, the console, a state claim and an
-# ingress allowlist.
+# Every switch on: the MLLP listener, the console, a state claim, the
+# database CA ConfigMap, an extra volume and an ingress allowlist.
 database:
   existingSecret: ferropix-db
+  caConfigMap: ferropix-db-ca
 dataKey:
   existingSecret: ferropix-data-key
 usageReport:
@@ -48,3 +49,9 @@ console:
   enabled: true
   clientSecret:
     existingSecret: ferropix-console-oidc
+extraVolumes:
+  - name: extra
+    emptyDir: {}
+extraVolumeMounts:
+  - name: extra
+    mountPath: /var/lib/ferropix-extra

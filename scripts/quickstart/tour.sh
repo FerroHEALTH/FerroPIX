@@ -116,7 +116,7 @@ mkdir -p secrets && umask 077
 openssl rand -base64 32 > secrets/ferropix-data-key
 openssl rand -hex 16 > secrets/postgres-password
 openssl rand -hex 16 > secrets/ferropix-db-password
-printf 'postgresql://ferropix:%s@postgres:5432/ferropix' \
+printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem' \
   "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 openssl rand -hex 16 > secrets/console-oidc-client-secret
 # ANCHOR_END: secrets
@@ -126,6 +126,23 @@ docker compose up --wait
 curl --fail-with-body -s http://localhost:8080/health/readiness
 # ANCHOR_END: start
 echo
+
+# Every connection of the server's role to PostgreSQL is TLS 1.3, and the
+# database refuses a connection over the network without TLS (#988).
+read -r tls13 all < <(docker compose exec -T postgres psql -U postgres -d ferropix -tA -F ' ' \
+  -c "SELECT count(*) FILTER (WHERE s.ssl AND s.version = 'TLSv1.3'), count(*)
+      FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid) WHERE a.usename = 'ferropix'")
+if ((all == 0 || tls13 != all)); then
+  echo "tour: $tls13 of the server's $all connections to PostgreSQL are TLS 1.3." >&2
+  exit 1
+fi
+plain="$(docker compose exec -T postgres psql 'host=localhost dbname=ferropix user=ferropix sslmode=disable' \
+  -c 'SELECT 1' 2>&1 || true)"
+if [[ "$plain" != *"pg_hba.conf rejects connection"*"no encryption"* ]]; then
+  echo "tour: PostgreSQL did not refuse a connection without TLS: $plain" >&2
+  exit 1
+fi
+echo "tour: the server's $all connections to PostgreSQL are TLS 1.3."
 
 # ANCHOR: token
 token="$(curl --fail-with-body -s http://localhost:8180/ferropix/token \

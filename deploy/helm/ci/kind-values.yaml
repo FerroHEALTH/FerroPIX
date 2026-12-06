@@ -7,6 +7,10 @@
 # anything real.
 database:
   existingSecret: ferropix-db
+  # The development CA kind-check.sh makes for the PostgreSQL of ci/kind/,
+  # which serves TLS 1.3 alone; the URL names sslmode=verify-full and
+  # sslrootcert=/etc/ferropix-db-ca/ca.crt.
+  caConfigMap: ferropix-db-ca
 dataKey:
   existingSecret: ferropix-data-key
 usageReport:
@@ -18,11 +22,6 @@ hostUsers: true
 config:
   profile: production
   public_base_url: "http://localhost:8080"
-  # The PostgreSQL of ci/kind/ serves no TLS inside the cluster, so the
-  # production profile is told to accept the plain connection, and the start
-  # warns. A real deployment names sslmode=verify-full in its URL.
-  db:
-    unverified_transport: true
   server:
     listen: "0.0.0.0:8080"
   auth:

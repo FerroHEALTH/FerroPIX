@@ -140,7 +140,8 @@ names by default.
   `podman compose up --wait` waits for the same readiness `docker compose`
   does: Podman runs the published images without their own healthcheck.
 - **Secrets.** All four are files under `./secrets`, mounted under
-  `/run/secrets/`, never environment variables. PostgreSQL creates the
+  `/run/secrets/`, never environment variables. The database URL names
+  `sslmode=verify-full` and `sslrootcert=/etc/dev-ca/ca.pem`. PostgreSQL creates the
   `ferropix` role from `ferropix-db-password` on its first start
   (the `ferropix-role` config, a copy of `docker/postgres/10-ferropix-role.sh`).
 - **Ports.** Every port binds `127.0.0.1`; set `FERROPIX_BIND_HOST` to
@@ -160,14 +161,26 @@ names by default.
   requests ([#986](https://github.com/FerroHEALTH/FerroPIX/issues/986)).
   The `audit-sink` service is nginx, answering each record `201 Created` over
   the ATX: FHIR Feed of ITI-20 and keeping none
-  (`docker/quickstart/audit-sink.conf`). The production profile sends audit
-  records over `https` alone, so the one-shot `audit-sink-tls` service makes
-  a development CA and the sink's certificate
-  (`docker/quickstart/audit-sink-tls.sh`), and the server trusts that CA
-  through `audit.endpoint.tls.trust_roots_without_revocation_file`. Both are
-  for synthetic data on your own machine. For a deployment, point
+  (`docker/quickstart/audit-sink.conf`), over TLS 1.3 alone under the
+  development CA below. The server trusts that CA through
+  `audit.endpoint.tls.trust_roots_without_revocation_file`. For a deployment, point
   `[audit.endpoint]` at your own repository
   ([Configuration](configuration.md#audit)).
+- **The development CA.** The production profile sends audit records over
+  `https` alone and reaches PostgreSQL only under `sslmode=verify-full`, so
+  the one-shot `dev-tls` service, on the PostgreSQL image with no network,
+  makes a development CA and two certificates from it, one for
+  `audit-sink` and one for `postgres`, then discards the CA's key
+  (`docker/quickstart/dev-tls.sh`). The server finds the CA at
+  `/etc/dev-ca/ca.pem`. It is for synthetic data on your own machine.
+- **The database's TLS.** PostgreSQL runs with `ssl=on` and
+  `ssl_min_protocol_version=TLSv1.3`, its key owned by `postgres` at mode
+  `0600`, and its client authentication
+  (`docker/postgres/pg_hba.conf`) refuses a connection over the network
+  without TLS. The server verifies the certificate chain and the name
+  `postgres`. The tour checks that every connection of the server is TLS 1.3
+  in `pg_stat_ssl`. For a deployment, give the URL your own database's name
+  and root ([Configuration](configuration.md#db)).
 - **The console.** The `console` profile runs the operator console beside
   the server on `http://localhost:3000/`, in the same network namespace,
   signed in through the development issuer; it needs a fifth secret,

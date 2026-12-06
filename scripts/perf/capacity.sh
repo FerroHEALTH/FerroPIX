@@ -27,7 +27,9 @@
 #       Stops the server and PostgreSQL and exports the volume to SNAP
 #       (target/capacity/pg.tar), or imports SNAP into a fresh volume.
 #   scripts/perf/capacity.sh run GROUP RATE
-#       Runs perf/capacity/GROUP.toml at RATE arrivals a second, its report
+#       Runs perf/capacity/GROUP.toml at RATE arrivals a second (lookup and
+#       lookup-post ask for one patient; lookup-random, lookup-post-random,
+#       feed and mixed draw a seeded patient per arrival), its report
 #       under target/capacity/run-GROUP-RATE/, the server's CPU and RSS
 #       sampled with ps once a second beside it and PostgreSQL's with
 #       `stats`, and the host's uptime before and after.
@@ -336,6 +338,13 @@ self_test() {
   check "the tokens are filled" 'path = "C" body = "S"' "$(sed -n '2,3p' "$work/out.toml" | tr '\n' ' ' | sed 's/ $//')"
   check "the data file is filled" 'file = "/p.jsonl"' "$(sed -n 4p "$work/out.toml")"
   check "a variable of the plan stays" 'x = "{{patient.id}}"' "$(sed -n 5p "$work/out.toml")"
+  local plan bad=""
+  for plan in "$root"/perf/capacity/*.toml; do
+    if grep -q '{{patient\.' "$plan" && ! grep -qx 'path = "{patients_file}"' "$plan"; then
+      bad="$bad ${plan##*/}"
+    fi
+  done
+  check "every plan that draws a patient declares the data file" "" "$bad"
   printf 'rate = 1.0\nx = "{other_token}"\n' > "$work/left.toml"
   check "a placeholder left is refused" 1 "$(render "$work/left.toml" "$work/x.toml" 1 C S P 2> /dev/null; echo $?)"
   # shellcheck disable=SC2016 # the backticks are the matrix's own text

@@ -162,7 +162,10 @@ server of the checkout; `seed N` feeds N synthetic patients over ITI-104;
 same one; and `run GROUP RATE` runs one open-loop step of a plan under
 `perf/capacity/` (ITI-83 by `GET` and `POST`, ITI-78, ITI-119, ITI-104,
 ITI-8, and a mix of nine reads to one feed) at the rate you give it, with the
-server's CPU and memory sampled beside it.
+server's CPU and memory sampled beside it. `lookup` and `lookup-post` ask for
+one patient; `lookup-random` and `lookup-post-random`, like the feed and the
+mix, draw a seeded patient for each arrival from the file `patients N`
+writes, so the reads spread over the store.
 
 ## Changing the plan or the tolerances
 

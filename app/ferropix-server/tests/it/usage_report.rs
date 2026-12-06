@@ -450,11 +450,10 @@ async fn a_daily_report_the_collector_answers_ends_its_window_even_when_refused(
 
 #[tokio::test]
 async fn a_daily_report_that_reaches_no_collector_keeps_its_window() {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let port = closed.local_addr().expect("an address").port();
-    drop(closed);
+    // NOTE: ip(7): binding port 0 assigns an ephemeral port, so nothing listens on port 0
+    // and no other test can answer there.
     let dir = tempfile::tempdir().expect("tempdir");
-    let config = config(dir.path(), &format!("http://127.0.0.1:{port}/v1/report"));
+    let config = config(dir.path(), "http://127.0.0.1:0/v1/report");
     let window = window();
     window.record(
         &Method::GET,

@@ -124,7 +124,10 @@ and the distroless base and the issuer on 2026-11-28;
 the pin-freshness lane reads each against its registry, and the distroless
 base, whose `nonroot` tag names no version, against the digest that tag
 resolves to now. The quickstart's PostgreSQL is the testkit's pin, and its
-development OpenID Provider is the testkit's stub provider. Trivy is
+development OpenID Provider is the testkit's stub provider. Its audit sink
+is nginx 1.30.8 on Alpine, the release the `stable-alpine` tag named when it
+was resolved, on 2026-12-06, from Docker Hub by the digest of its image
+index; nginx is published under the 2-clause BSD licence (#986). Trivy is
 installed by `scripts/release/install-trivy.sh` at the version each
 workflow's `TRIVY_VERSION` names, from the GitHub release tarball
 `trivy_<version>_Linux-64bit.tar.gz` checked against the sha256 the script
@@ -142,6 +145,7 @@ choice: our own design, FerroBRIDGE's set.
 | distroless static base | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | PostgreSQL quickstart image | `postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60` | `compose.yaml` |
 | Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202` | `compose.yaml` |
+| Quickstart audit sink image | `nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3` | `compose.yaml` |
 | Quickstart terminology server image | `ghcr.io/ferrohealth/ferroterm:0.4.9@sha256:101080ef2c4378a9a55569726e058d76b8aa2541c58fca8b543601ff9d254065` | `compose.yaml` |
 | hadolint image | `v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d` | `.github/workflows/ci.yml` |
 | Trivy | `0.76.2` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |

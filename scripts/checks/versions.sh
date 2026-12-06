@@ -56,6 +56,7 @@ readonly REPEATED_ROWS=(
   "distroless static base"
   "PostgreSQL quickstart image"
   "Quickstart issuer image"
+  "Quickstart audit sink image"
   "hadolint image"
   "Trivy"
   "cargo-auditable"

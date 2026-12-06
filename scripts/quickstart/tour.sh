@@ -23,8 +23,9 @@
 # It writes the secrets under ./secrets, starts the server, PostgreSQL, the
 # development issuer and the console, feeds one synthetic patient (a BSN
 # from the 99999 range no real person holds) and queries it through PIXm and
-# PDQm. Run it from a checkout with docker compose (or podman compose), curl,
-# jq and openssl. `docker compose down --volumes` removes what it started.
+# PDQm, and checks the audit sink takes the server's audit records. Run it
+# from a checkout with docker compose (or podman compose), curl, jq and
+# openssl. `docker compose down --volumes` removes what it started.
 
 set -euo pipefail
 
@@ -176,6 +177,23 @@ curl --fail-with-body -s -X POST 'http://localhost:8080/fhir/Patient/_search' \
   -d family=proefsma -d birthdate=1961-04-12 \
   | jq -e '.total == 1 and .entry[0].resource.name[0].family == "Proefsma"'
 # ANCHOR_END: demographics
+
+# The server audited the feed and both queries, and its forwarder hands each
+# record to the audit sink over https, which logs one line per record it
+# took. Without a repository the spool fills and the server refuses every
+# request (#986).
+delivered=0
+for _ in $(seq 1 30); do
+  if docker compose logs --no-log-prefix audit-sink 2> /dev/null | grep -q ' POST /fhir/AuditEvent 201$'; then
+    delivered=1
+    break
+  fi
+  sleep 1
+done
+if ((delivered == 0)); then
+  echo "tour: the server delivered no audit record to the audit sink in 30 s." >&2
+  exit 1
+fi
 
 # ANCHOR: console
 docker compose --profile console up --wait

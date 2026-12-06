@@ -128,7 +128,7 @@ names by default.
 
 | Profile | What it adds |
 |---|---|
-| none | the server, PostgreSQL 19 and the development issuer |
+| none | the server, PostgreSQL 19, the development issuer and the audit sink |
 | `console` | the operator console on `http://localhost:3000/` |
 | `hl7v2` | FerroTERM, the terminology server the HL7 v2 face needs, reading the three packages under `./terminology` (`FERROPIX_TERMINOLOGY_DIR`), which the header of `compose.yaml` fetches; set `FERROPIX__HL7V2__ENABLED=true` and `FERROPIX__TERMINOLOGY__ENDPOINT__URL=http://localhost:8280/r4` to switch the face on |
 
@@ -152,6 +152,22 @@ names by default.
   request, and its login form signs in any user name you type as a data
   steward: a development issuer, never for real data. For a deployment,
   name your own `https` issuer in an `[auth.issuer.<name>]` table.
+- **The audit sink.** The server writes a BALP `AuditEvent` for every
+  transaction and keeps it in its spool until an Audit Record Repository
+  takes it. Once the spool is full (`audit.spool_max_size`, 64 MiB by
+  default) it refuses every request with `503`, so without a repository a
+  quickstart left running stops answering after about 30 000 audited
+  requests ([#986](https://github.com/FerroHEALTH/FerroPIX/issues/986)).
+  The `audit-sink` service is nginx, answering each record `201 Created` over
+  the ATX: FHIR Feed of ITI-20 and keeping none
+  (`docker/quickstart/audit-sink.conf`). The production profile sends audit
+  records over `https` alone, so the one-shot `audit-sink-tls` service makes
+  a development CA and the sink's certificate
+  (`docker/quickstart/audit-sink-tls.sh`), and the server trusts that CA
+  through `audit.endpoint.tls.trust_roots_without_revocation_file`. Both are
+  for synthetic data on your own machine. For a deployment, point
+  `[audit.endpoint]` at your own repository
+  ([Configuration](configuration.md#audit)).
 - **The console.** The `console` profile runs the operator console beside
   the server on `http://localhost:3000/`, in the same network namespace,
   signed in through the development issuer; it needs a fifth secret,

@@ -79,7 +79,7 @@ ferrohealth-session = { version = "=0.39.0", default-features = false }
 # product names no body for as RFC 9457 problem details; 0.16.3 asks
 # revocation sources over the family TLS and gives the healthcheck its
 # listener's versions. Verified against crates.io on 2026-12-06.
-ferrohealth-config = "=0.5.0"
+ferrohealth-config = "=0.5.1"
 ferrohealth-secret = "=0.2.2"
 ferrohealth-server = { version = "=0.16.3", default-features = false }
 # The telemetry of FerroHEALTH/FerroSYS: the `[telemetry]` section, the

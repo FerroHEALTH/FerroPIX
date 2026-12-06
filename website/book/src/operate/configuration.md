@@ -224,7 +224,7 @@ Without a `[telemetry.otlp]` table nothing is exported.
 | `db.url` | none | The PostgreSQL URL, `postgres://` or `postgresql://`. Development only; under production use `db.url_file`. |
 | `db.url_file` | none | The file holding the PostgreSQL URL. One of `db.url` and `db.url_file` is required. |
 | `db.pool_size` | `10` | The most connections the pool holds. A connection idle for a second or more is pinged before a request gets it; a busy one is handed out without a ping. |
-| `db.unverified_transport` | `false` | An operator's escape hatch: under `profile = "production"`, accept a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name (`disable`, `allow`, `prefer`, `require` or `verify-ca`); the start then warns, naming the mode. Without it production refuses such a URL. A loopback host or a Unix socket is accepted with any mode. No file FerroPIX ships sets it, and `scripts/checks/post-quantum.sh` refuses a committed configuration that does. |
+| `db.unverified_transport` | `false` | An operator's escape hatch: under `profile = "production"`, accept a URL to a host on the network whose `sslmode` does not verify the server's certificate and host name (`disable`, `allow`, `prefer`, `require` or `verify-ca`); the start then warns, naming the mode. Without it production refuses such a URL. A loopback host or a Unix socket is accepted with any mode; a `hostaddr` is judged in place of its `host`, so `host=localhost` with a `hostaddr` on the network is a host on the network. No file FerroPIX ships sets it, and `scripts/checks/post-quantum.sh` refuses a committed configuration that does. |
 | `db.migrate` | `true` | Whether `serve` applies the pending migrations at start. With `false`, run `ferropix db migrate` before `serve`; `serve` refuses to start while a migration of its set is not applied, or while a record's stored scoring fields are of an older version than its own. |
 | `db.data_key_file` | none, required | The file holding the sealing key: the base64 of 32 random bytes, which `openssl rand -base64 32` makes. Any other content is refused. |
 
@@ -237,7 +237,7 @@ naming the root, the chain and the host name are verified, ML-DSA chains
 `verify-ca` checks the chain and not the host name. Under
 `profile = "production"` the server refuses every mode short of
 `verify-full` for a host on the network (PostgreSQL 19 documentation,
-section 32.19.1), and names the mode in the refusal; a loopback host or a Unix
+section 32.19, Table 32.1), and names the mode in the refusal; a loopback host or a Unix
 socket is accepted with any mode, and `db.unverified_transport = true`
 accepts the rest with a warning at the start. The compose quickstart and the
 chart's cluster check both run PostgreSQL with TLS 1.3 alone and connect

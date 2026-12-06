@@ -76,12 +76,12 @@ ferrohealth-session = { version = "=0.39.0", default-features = false }
 # requires, and ferrohealth-server at the 0.16 line ferrohealth-smart 0.41
 # requires: it answers a handler past `request_timeout` `503` and keeps `408`
 # for a body still arriving (RFC 9110 §15.5.9), and writes a refusal the
-# product names no body for as RFC 9457 problem details; 0.16.2 asks
+# product names no body for as RFC 9457 problem details; 0.16.3 asks
 # revocation sources over the family TLS and gives the healthcheck its
 # listener's versions. Verified against crates.io on 2026-12-06.
 ferrohealth-config = "=0.5.0"
 ferrohealth-secret = "=0.2.2"
-ferrohealth-server = { version = "=0.16.2", default-features = false }
+ferrohealth-server = { version = "=0.16.3", default-features = false }
 # The telemetry of FerroHEALTH/FerroSYS: the `[telemetry]` section, the
 # console, the request log with `http.server.request.duration` and
 # `http.server.active_requests`, the OTLP export, the Prometheus exposition

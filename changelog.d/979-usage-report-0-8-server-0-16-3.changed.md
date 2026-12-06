@@ -3,5 +3,5 @@
   (`ferrohealth-usage-report` 0.8.0). `usage_report.min_version = "1.2"`
   lowers the minimum. The CRL and OCSP sources of the revocation check are
   asked over the same TLS, and `healthcheck` speaks the versions its
-  listener speaks (`ferrohealth-server` 0.16.2). The post-quantum inventory
+  listener speaks (`ferrohealth-server` 0.16.3). The post-quantum inventory
   now lists the report under TLS 1.3 by default.

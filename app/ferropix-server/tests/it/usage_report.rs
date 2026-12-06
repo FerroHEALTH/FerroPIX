@@ -202,6 +202,7 @@ fn config(state_dir: &Path, endpoint: &str) -> UsageReportSection {
         endpoint: Endpoint::new(endpoint).expect("an admitted collector"),
         state_dir: Some(state_dir.to_path_buf()),
         deployment: Deployment::Compose,
+        ..UsageReportSection::default()
     }
 }
 

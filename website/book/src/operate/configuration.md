@@ -738,6 +738,7 @@ template it matched, and the health and metrics routes are not counted.
 | `usage_report.endpoint` | `"https://report.ferropulse.eu/v1/report"` | The collector; `https`, or plain `http` to a loopback host, with no credentials. |
 | `usage_report.state_dir` | none | The writable directory the instance id lives in; without it the report stays off. |
 | `usage_report.deployment` | `"unknown"` | How the server was deployed: `"compose"`, `"helm"`, `"binary"` or `"unknown"`. |
+| `usage_report.min_version` | `"1.3"` | The oldest TLS version the report speaks to the collector: `"1.3"` offers TLS 1.3 alone with X25519MLKEM768 first; `"1.2"` adds TLS 1.2, which has no post-quantum key exchange. |
 
 ### `[dev]`
 

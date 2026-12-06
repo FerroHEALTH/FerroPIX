@@ -13,6 +13,76 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.59] - 2026-12-06
+
+A transport security release that breaks a production `[db]` URL whose
+`sslmode` does not verify the server. The operator console serves TLS from
+the same `[server.tls]` table as the server, the post-quantum inventory
+counts the ML-DSA certificate rows and the store's PostgreSQL connection,
+and the FerroPULSE usage report speaks TLS 1.3 alone by default. `ihe-iti`
+0.38 and `nl-generic-functions` 0.38 move to `ihe-atna` 0.43 and
+`fhir-types` 0.9, and the server builds on them.
+
+### Added
+
+- The operator console serves TLS when its `[server.tls]` is set, the same
+  table as the server's: the listener offers X25519MLKEM768 first in the TLS
+  1.3 key exchange, takes ML-DSA certificates and client certificates, and
+  `ferropix-console healthcheck` probes it over TLS. `session.secure_cookie
+  = false` is refused on a console that serves TLS. Before, the console
+  served plain HTTP only, while the post-quantum inventory claimed a TLS key
+  exchange on its listener (#968).
+
+### Changed
+
+- Breaking for a crate user: `ihe-iti` 0.37 requires `ihe-atna` ^0.41.0,
+  where 0.36 required ^0.40.0, so a product that audits through
+  `ehds-logging` 0.41 hands `ihe-iti` the same `ihe_atna::user::OnBehalfOf`
+  and `AuditRecorder` types. `nl-generic-functions` 0.37 requires
+  `ihe-iti` ^0.37.0. Neither crate changes a call; the server builds on
+  `ihe-atna` 0.41 and answers nothing differently (#963).
+- The post-quantum inventory counts the three TLS certificate rows safe, so
+  the badge reads 14/14. IANA has assigned the TLS 1.3 ML-DSA signature
+  schemes (0x0904 to 0x0906, draft-ietf-tls-mldsa-06), and tests show the
+  listener presenting an ML-DSA-65 certificate and verifying an ML-DSA-65
+  client certificate, the XCPD delivery client verifying an ML-DSA-65 chain
+  to its trust roots and presenting an ML-DSA-65 identity, and, on Linux,
+  the only release target, the same client verifying an ML-DSA-65 chain to
+  a platform root (#967).
+- The post-quantum inventory lists how the store's PostgreSQL connection
+  verifies the server: under `sslmode=verify-full` a test shows sqlx
+  verifying an ML-DSA-65 chain to `sslrootcert`, and the row names that
+  `prefer`, the driver's default, and `require` verify no certificate. The
+  configuration page says the same, and the badge reads 15/15 (#969).
+- Under `profile = "production"` the server refuses a `[db]` URL to a host
+  on the network whose `sslmode` does not verify the server's certificate
+  and host name: `disable`, `allow`, `prefer` (also when the URL names no
+  `sslmode`), `require` and `verify-ca`. Name `sslmode=verify-full`, with
+  `sslrootcert` for a private authority. A loopback host or a Unix socket is
+  accepted with any mode. `[db] unverified_transport = true` accepts a
+  weaker mode, and the start then warns naming it; the compose quickstart,
+  whose PostgreSQL serves no TLS, sets it (#972).
+- Breaking for a crate user: `ihe-iti` 0.38 requires `ihe-atna` ^0.43.0
+  and `fhir-types` 0.9, where 0.37 required ^0.41.0 and 0.8, so a product
+  hands `ihe-iti` the `fhir-types` 0.9 R4 resources and the `ihe-atna` 0.43
+  audit types it builds. `nl-generic-functions` 0.38 requires `ihe-iti`
+  ^0.38.0 and `fhir-types` 0.9. Neither crate changes a call. For one cycle
+  the server builds on the published `ihe-iti` 0.37.0 with `ihe-atna` 0.41
+  and `fhir-types` 0.8.2, the line `ferrobridge-hl7v2` still builds on, and
+  answers nothing differently (#975, #976).
+- The server and the testkit build on the path `ihe-iti` and
+  `nl-generic-functions` 0.38 again, with `ihe-atna` 0.43.0, `fhir-types`
+  0.9.0, `ferrobridge-hl7v2` 0.51.0, `ferrobridge-validator` 0.34.0 and
+  `ferrobridge-term` 0.33.0, so the build holds one copy of each family
+  crate. The server answers nothing differently (#976).
+- The FerroPULSE usage report speaks TLS 1.3 alone by default, with
+  X25519MLKEM768 first, where it accepted TLS 1.2 as well
+  (`ferrohealth-usage-report` 0.8.0). `usage_report.min_version = "1.2"`
+  lowers the minimum. The CRL and OCSP sources of the revocation check are
+  asked over the same TLS, and `healthcheck` speaks the versions its
+  listener speaks (`ferrohealth-server` 0.16.3). The post-quantum inventory
+  now lists the report under TLS 1.3 by default (#979).
+
 ## [0.0.58] - 2026-12-04
 
 ### Changed

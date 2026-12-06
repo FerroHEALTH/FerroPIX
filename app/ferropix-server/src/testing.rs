@@ -118,11 +118,14 @@ pub(crate) async fn start() -> Started {
     );
     let spool = tempfile::tempdir().expect("a directory");
     let directory = spool.path().join("spool");
-    std::fs::create_dir_all(&directory).expect("the spool directory");
-    std::fs::set_permissions(
+    tokio::fs::create_dir_all(&directory)
+        .await
+        .expect("the spool directory");
+    tokio::fs::set_permissions(
         &directory,
         std::os::unix::fs::PermissionsExt::from_mode(0o700),
     )
+    .await
     .expect("private");
     let audit = Audit::open(
         &AuditSettings {

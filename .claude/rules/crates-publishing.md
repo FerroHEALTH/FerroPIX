@@ -46,6 +46,10 @@ incompatible", so while a crate is 0.x a breaking change moves the minor
   catch a break that exists only under a subset of the features (its
   README). `ihe-iti` keeps one feature per profile, so that subset is a real
   consumer's build. Both crates are judged; neither is skipped.
+  The judge runs every lint (`--release-type patch`) and names the level the
+  change needs, and the step from the baseline must reach that level: left to
+  infer the release type from the step, it skips every lint the step allows,
+  which on a minor step of a `0.x` crate is all of them.
 - **A public dependency on another compatibility line is a break.** A type
   of the dependency that the crate exposes becomes another type, so a
   consumer that built before fails to build, the breaking change the

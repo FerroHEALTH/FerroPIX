@@ -377,6 +377,11 @@ struct Case {
 /// ITI-83 builds its caller's record once per request where it built it
 /// twice (#752): 4 allocations and 89 to 121 bytes allocated off each ITI-83
 /// case, and each ceiling fell by as much.
+/// fhir-types 0.9 builds no key string for a schema field or choice variant
+/// its XML codec looks up and the object does not carry
+/// (FerroHEALTH/FerroBRIDGE#2608): an ITI-83 POST allocates 523 times under a
+/// ceiling of 1,182, and every case's two ceilings are again 2% above the
+/// higher of CI's Linux run and macOS (#752).
 const CASES: [Case; 6] = [
     Case {
         name: "ITI-104 revise",
@@ -387,8 +392,8 @@ const CASES: [Case; 6] = [
             wal: 3264,
             audit: 0,
             answer: 173,
-            allocations: 1_137,
-            allocated: 521_040,
+            allocations: 1_160,
+            allocated: 531_461,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -403,8 +408,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+21 bytes).
             audit: 2209,
             answer: 263,
-            allocations: 325,
-            allocated: 71_484,
+            allocations: 332,
+            allocated: 72_914,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -419,8 +424,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+21 bytes).
             audit: 2209,
             answer: 263,
-            allocations: 397,
-            allocated: 75_379,
+            allocations: 414,
+            allocated: 80_978,
         },
         expected: StatusCode::OK,
         minted: true,
@@ -435,8 +440,8 @@ const CASES: [Case; 6] = [
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+16 bytes).
             audit: 2449,
             answer: 361,
-            allocations: 523,
-            allocated: 88_431,
+            allocations: 534,
+            allocated: 90_200,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -452,8 +457,8 @@ const CASES: [Case; 6] = [
             audit: 2080,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1618,
-            allocations: 565,
-            allocated: 136_674,
+            allocations: 577,
+            allocated: 139_408,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -469,8 +474,8 @@ const CASES: [Case; 6] = [
             audit: 2738,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1601,
-            allocations: 1_061,
-            allocated: 182_537,
+            allocations: 1_083,
+            allocated: 186_188,
         },
         expected: StatusCode::OK,
         minted: false,

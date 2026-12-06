@@ -4,7 +4,10 @@
 # The external PostgreSQL 19 the cluster check installs the chart against:
 # the image compose.yaml pins, initialised with the quickstart's role script
 # (docker/postgres/10-ferropix-role.sh), its passwords in the Secret the
-# check writes. A test fixture, not a production database.
+# check writes. It serves TLS 1.3 alone under the certificate the check makes
+# with docker/quickstart/dev-tls.sh, and the quickstart's client
+# authentication (docker/postgres/pg_hba.conf) refuses a connection without
+# TLS. A test fixture, not a production database.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,9 +23,48 @@ spec:
         app: postgres
     spec:
       automountServiceAccountToken: false
+      # Hands the key from the Secret to the postgres user at mode 0600, which
+      # the server requires of a key it owns (PostgreSQL 19 documentation,
+      # section 18.9.1); a Secret volume cannot set the owner.
+      initContainers:
+        - name: tls
+          image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+          command:
+            - sh
+            - -c
+            - >-
+              install -m 0444 /secret/server.pem /tls/server.pem &&
+              install -o postgres -g postgres -m 0600 /secret/server-key.pem /tls/server-key.pem
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          resources:
+            limits:
+              memory: 64Mi
+              ephemeral-storage: 16Mi
+          volumeMounts:
+            - name: tls-secret
+              mountPath: /secret
+              readOnly: true
+            - name: tls
+              mountPath: /tls
       containers:
         - name: postgres
           image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+          args:
+            - postgres
+            - -c
+            - ssl=on
+            - -c
+            - ssl_min_protocol_version=TLSv1.3
+            - -c
+            - ssl_cert_file=/etc/postgres-tls/server.pem
+            - -c
+            - ssl_key_file=/etc/postgres-tls/server-key.pem
+            - -c
+            - hba_file=/etc/postgresql/pg_hba.conf
           env:
             - name: POSTGRES_DB
               value: ferropix
@@ -52,10 +94,25 @@ spec:
             - name: passwords
               mountPath: /run/secrets/ferropix-db-password
               subPath: ferropix-db-password
+            - name: tls
+              mountPath: /etc/postgres-tls
+              readOnly: true
+            - name: hba
+              mountPath: /etc/postgresql
+              readOnly: true
       volumes:
         - name: init
           configMap:
             name: postgres-init
+        - name: hba
+          configMap:
+            name: postgres-hba
+        - name: tls-secret
+          secret:
+            secretName: postgres-tls
+            defaultMode: 0400
+        - name: tls
+          emptyDir: {}
         - name: passwords
           secret:
             secretName: postgres-passwords

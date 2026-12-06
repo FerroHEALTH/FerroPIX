@@ -46,6 +46,9 @@ development OpenID Provider and a development audit sink, with the configuration
 `app/ferropix-server/quickstart.toml`): three identifier domains (a
 synthetic hospital, `urn:oid:2.999.1.1`, the BSN and the pseudonymised BSN),
 one Source client for all three, `quickstart-source`, and the operator API.
+PostgreSQL serves TLS 1.3 alone under a development CA the stack makes, and
+the server verifies its certificate and name (`sslmode=verify-full` in the
+URL the secrets step writes).
 Readiness answers `{"state":"up",…}` once the store, the audit spool and the
 outbox are up. Every port binds `127.0.0.1`
 ([Deployment](../operate/deployment.md#the-compose-quickstart)).

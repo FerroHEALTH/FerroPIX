@@ -91,6 +91,10 @@ spec:
                   items:
                     - key: {{ .Values.database.key }}
                       path: db-url
+                    {{- with .Values.database.rootCertKey }}
+                    - key: {{ . }}
+                      path: db-root.pem
+                    {{- end }}
               - secret:
                   name: {{ .Values.dataKey.existingSecret }}
                   items:

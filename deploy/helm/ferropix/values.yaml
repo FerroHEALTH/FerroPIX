@@ -44,11 +44,16 @@ config:
 
 # PostgreSQL 19 is an external dependency: the Secret `existingSecret` holds
 # its connection URL under `key`. The production profile asks for TLS that
-# verifies the server, `postgresql://ferropix:…@host:5432/ferropix?sslmode=verify-full&sslrootcert=…`,
-# unless `config.db.unverified_transport` is true.
+# verifies the server, `postgresql://ferropix:…@host:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/ferropix/db-root.pem`.
+# `rootCertKey` names the key of the same Secret holding the PEM root of the
+# database's certificate, mounted at /run/secrets/ferropix/db-root.pem; left
+# empty, none is mounted and the URL names no sslrootcert. The escape hatch
+# `config.db.unverified_transport` accepts a database that cannot verify, and
+# the start warns; never set it for real data.
 database:
   existingSecret: ""
   key: url
+  rootCertKey: ""
 
 # The sealing key of the identifier values (the base64 of 32 random bytes,
 # `openssl rand -base64 32`), held in the Secret `existingSecret` under `key`.

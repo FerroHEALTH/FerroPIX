@@ -14,6 +14,15 @@
 #   scripts/checks/post-quantum.sh --check     fail on any drift (CI)
 #   scripts/checks/post-quantum.sh --self-test prove the rules on fixtures
 #
+# The inventory's row for the PostgreSQL connection says the production
+# profile verifies the server's certificate, so the gate also refuses every
+# committed configuration, compose or values file (`*.toml`, `*.yaml`,
+# `*.yml`, `*.env`, `*.json`) outside a test tree that sets
+# `unverified_transport` true, in any spelling: `[db] unverified_transport`,
+# `config.db.unverified_transport` or FERROPIX__DB__UNVERIFIED_TRANSPORT.
+# The key stays an operator's escape hatch; nothing the product ships uses
+# it (#988).
+#
 # The badge is the shared helper's badge_post_quantum: the safe rows out of
 # the rows whose post-quantum form a standard defines, so a `no standard yet`
 # row stays out of the fraction and the colour, and the table names it. The
@@ -70,6 +79,30 @@ shape_of() {
     echo "post-quantum: $inventory lists no use" >&2
     failed=1
   fi
+  return "$failed"
+}
+
+# Prints each committed configuration file under the tree $1 (a git
+# checkout, or any directory) that sets unverified_transport true; status 1
+# when any. A path with a `tests`, `test` or `fixtures` directory is a test
+# tree and is passed over.
+unverified_of() {
+  local tree="$1" failed=0 file
+  while IFS= read -r file; do
+    case "/$file" in
+      */tests/* | */test/* | */fixtures/*) continue ;;
+    esac
+    if grep -qiE "unverified_transport[\"']?[[:space:]]*[=:][[:space:]]*[\"']?true" "$tree/$file"; then
+      echo "post-quantum: $file sets unverified_transport true, a database connection that verifies no server; ship sslmode=verify-full instead" >&2
+      failed=1
+    fi
+  done < <(
+    if git -C "$tree" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+      git -C "$tree" ls-files -- '*.toml' '*.yaml' '*.yml' '*.env' '*.json'
+    else
+      (cd "$tree" && find . -type f \( -name '*.toml' -o -name '*.yaml' -o -name '*.yml' -o -name '*.env' -o -name '*.json' \) | sed 's#^\./##')
+    fi
+  )
   return "$failed"
 }
 
@@ -210,6 +243,19 @@ self_test() {
   fi
   printf '# Page\n' >"$work/bare.md"
   expect 1 "a page without a table" emit_table "$work/bare.md" "$work/inventory.tsv" check
+  mkdir -p "$work/configs/app/tests" "$work/configs/deploy"
+  printf '[db]\nurl_file = "/run/secrets/db-url"\n# unverified_transport is an escape hatch\n' >"$work/configs/app/server.toml"
+  printf 'config:\n  db:\n    unverified_transport: false\n' >"$work/configs/deploy/values.yaml"
+  printf '[db]\nunverified_transport = true\n' >"$work/configs/app/tests/loose.toml"
+  expect 0 "configuration files that verify the database" unverified_of "$work/configs"
+  printf '[db]\nunverified_transport = true\n' >"$work/configs/app/loose.toml"
+  expect 1 "a TOML file setting unverified_transport" unverified_of "$work/configs"
+  rm "$work/configs/app/loose.toml"
+  printf 'config:\n  db:\n    unverified_transport: "true"\n' >"$work/configs/deploy/kind.yaml"
+  expect 1 "a values file setting unverified_transport" unverified_of "$work/configs"
+  rm "$work/configs/deploy/kind.yaml"
+  printf 'services:\n  s:\n    environment:\n      FERROPIX__DB__UNVERIFIED_TRANSPORT: true\n' >"$work/configs/compose.yml"
+  expect 1 "a compose file setting the variable" unverified_of "$work/configs"
   if [[ "$failed" -eq 0 ]]; then
     echo "post-quantum: self-test OK"
   fi
@@ -234,6 +280,7 @@ cd "$(dirname "$0")/../.."
 failed=0
 label_claims "$(badge_post_quantum "$INVENTORY" | jq -r .label)" || failed=1
 shape_of "$INVENTORY" . || failed=1
+unverified_of . || failed=1
 emit_table "$PAGE" "$INVENTORY" "$mode" || failed=1
 emit_badge "$BADGE" "$INVENTORY" "$mode" || failed=1
 if [[ "$failed" -eq 0 ]]; then

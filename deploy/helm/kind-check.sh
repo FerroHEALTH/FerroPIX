@@ -5,8 +5,9 @@
 # Installs the chart on a throwaway kind cluster and waits until it serves:
 # the PostgreSQL of ci/kind/, the published server and console images (pulled,
 # never built), every Secret written fresh, the install waited on, the
-# readiness and liveness routes asked through the Service, then the release
-# uninstalled and the cluster deleted. It needs kind, kubectl and helm, and a
+# readiness and liveness routes asked through the Service, the server's
+# connections to PostgreSQL held to TLS 1.3, then the release uninstalled
+# and the cluster deleted. It needs kind, kubectl and helm, and a
 # container engine kind runs on (KIND_EXPERIMENTAL_PROVIDER=podman for
 # Podman). No specification governs this: our own design.
 #
@@ -33,6 +34,17 @@ trap cleanup EXIT
 kind create cluster --name "$cluster" --wait 120s
 kubectl create namespace "$namespace"
 
+# The development CA of the compose quickstart, made by the same script: the
+# PostgreSQL of ci/kind/ serves its certificate for the name `postgres`, and
+# the server verifies it under sslmode=verify-full against the CA's root.
+mkdir -p "$work/tls/audit-sink" "$work/tls/postgres" "$work/tls/ca"
+sh "$root/docker/quickstart/dev-tls.sh" "$work/tls"
+kubectl --namespace "$namespace" create secret generic postgres-tls \
+  --from-file=server.pem="$work/tls/postgres/server.pem" \
+  --from-file=server-key.pem="$work/tls/postgres/server-key.pem"
+kubectl --namespace "$namespace" create configmap postgres-hba \
+  --from-file=pg_hba.conf="$root/docker/postgres/pg_hba.conf"
+
 db_password="$(openssl rand -hex 16)"
 kubectl --namespace "$namespace" create secret generic postgres-passwords \
   --from-literal=postgres-password="$(openssl rand -hex 16)" \
@@ -43,7 +55,8 @@ kubectl --namespace "$namespace" apply -f "$here/ci/kind/postgres.yaml"
 kubectl --namespace "$namespace" rollout status deployment/postgres --timeout=300s
 
 kubectl --namespace "$namespace" create secret generic ferropix-db \
-  --from-literal=url="postgresql://ferropix:${db_password}@postgres:5432/ferropix"
+  --from-literal=url="postgresql://ferropix:${db_password}@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/ferropix/db-root.pem" \
+  --from-file=db-root.pem="$work/tls/ca/ca.pem"
 kubectl --namespace "$namespace" create secret generic ferropix-data-key \
   --from-literal=data-key="$(openssl rand -base64 32)"
 kubectl --namespace "$namespace" create secret generic ferropix-console-oidc \
@@ -79,6 +92,13 @@ curl --fail --silent --show-error http://127.0.0.1:18080/health/readiness || sta
 echo
 curl --fail --silent --show-error http://127.0.0.1:13000/health > /dev/null || status=1
 kill "$forward" "$console" 2> /dev/null || true
+read -r tls13 all < <(kubectl --namespace "$namespace" exec deployment/postgres -c postgres -- \
+  psql -U postgres -d ferropix -tA -F ' ' -c "SELECT count(*) FILTER (WHERE s.ssl AND s.version = 'TLSv1.3'), count(*)
+    FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid) WHERE a.usename = 'ferropix'")
+echo "kind-check: $tls13 of the server's $all connections to PostgreSQL are TLS 1.3"
+if ((all == 0 || tls13 != all)); then
+  status=1
+fi
 kubectl --namespace "$namespace" get pods
 if [[ "$status" -ne 0 ]]; then
   dump

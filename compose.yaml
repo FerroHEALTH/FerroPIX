@@ -11,7 +11,7 @@
 #   openssl rand -base64 32 > secrets/ferropix-data-key
 #   openssl rand -hex 16 > secrets/postgres-password
 #   openssl rand -hex 16 > secrets/ferropix-db-password
-#   printf 'postgresql://ferropix:%s@postgres:5432/ferropix' \
+#   printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem' \
 #     "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 #   docker compose up --wait
 #   curl http://localhost:8080/health/readiness
@@ -86,11 +86,24 @@
 # server's and the console's ports are published on the issuer service, whose
 # network namespace both share.
 #
+# THE DEVELOPMENT CA. The one-shot `dev-tls` service makes a development CA,
+# NOT for anything real, and with it the certificates of the audit sink and of
+# PostgreSQL, then discards the CA's key. The server trusts that CA alone, at
+# /etc/dev-ca/ca.pem, for both.
+#
+# THE DATABASE. PostgreSQL serves TLS 1.3 alone and refuses a connection
+# without TLS (the postgres-hba config), and the server verifies its
+# certificate and its name, `postgres`, under sslmode=verify-full with the
+# development CA as sslrootcert: the URL in secrets/ferropix-db-url names
+# both. For a deployment, give the URL your own PostgreSQL's name and root.
+# `[db] unverified_transport` is an operator's escape hatch for a database
+# that cannot verify, and no file here sets it.
+#
 # THE AUDIT SINK. The server keeps every audit record in its spool until a
 # repository takes it and refuses every request once the spool is full, so
 # the `audit-sink` service takes each record over https and keeps none, under
-# a development CA the `audit-sink-tls` service makes: NOT for anything real.
-# Point FERROPIX__AUDIT__ENDPOINT__URL at your Audit Record Repository.
+# the development CA: NOT for anything real. Point
+# FERROPIX__AUDIT__ENDPOINT__URL at your Audit Record Repository.
 #
 # HEALTH. The server's healthcheck runs `ferropix healthcheck`, which asks
 # GET /health/readiness: 200 once the store and the audit spool answer. It is
@@ -183,20 +196,24 @@ services:
   # refuses every request once the spool is full, so without this service
   # the quickstart stops answering after about 30 000 audited requests
   # (#986). It logs one line per record taken, never a body.
-  # Makes the audit sink's development CA and certificate (the
-  # audit-sink-tls-sh config) and exits. It runs the pinned PostgreSQL image
-  # below for its `openssl`, with no network.
-  audit-sink-tls:
+  # Makes the development CA and the certificates of the audit sink and of
+  # PostgreSQL (the dev-tls-sh config, THE DEVELOPMENT CA above) and exits.
+  # It runs the pinned PostgreSQL image below for its `openssl` and its
+  # `postgres` user, with no network. CHOWN alone is added back, to hand
+  # PostgreSQL's key to that user.
+  dev-tls:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
-    entrypoint: ["sh", "/audit-sink-tls.sh"]
+    entrypoint: ["sh", "/dev-tls.sh"]
     network_mode: none
     configs:
-      - source: audit-sink-tls-sh
-        target: /audit-sink-tls.sh
+      - source: dev-tls-sh
+        target: /dev-tls.sh
     volumes:
-      - audit-sink-tls:/tls
-      - audit-ca:/ca
+      - audit-sink-tls:/audit-sink
+      - postgres-tls:/postgres
+      - dev-ca:/ca
     cap_drop: [ALL]
+    cap_add: [CHOWN]
     security_opt:
       - no-new-privileges:true
 
@@ -209,7 +226,7 @@ services:
     depends_on:
       config:
         condition: service_completed_successfully
-      audit-sink-tls:
+      dev-tls:
         condition: service_completed_successfully
     volumes:
       - audit-sink-config:/etc/audit-sink:ro
@@ -244,9 +261,9 @@ services:
     environment:
       FERROPIX_CONFIG: /etc/ferropix/ferropix.toml
       # The audit repository, the audit-sink service above, over https
-      # under the development CA the audit-sink-tls service makes.
+      # under the development CA the dev-tls service makes.
       FERROPIX__AUDIT__ENDPOINT__URL: https://audit-sink:8443/fhir
-      FERROPIX__AUDIT__ENDPOINT__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/audit-ca/ca.pem
+      FERROPIX__AUDIT__ENDPOINT__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/dev-ca/ca.pem
       # The image sets the same value; repeated so `docker compose config`
       # shows the address the server binds.
       FERROPIX__SERVER__LISTEN: 0.0.0.0:8080
@@ -268,8 +285,9 @@ services:
     volumes:
       # The configuration the config service writes (below), read-only here.
       - ferropix-config:/etc/ferropix:ro
-      # The audit sink's development CA, which the audit-sink-tls service writes.
-      - audit-ca:/etc/audit-ca:ro
+      # The development CA, which the dev-tls service writes: the root the
+      # server verifies the audit sink and PostgreSQL against.
+      - dev-ca:/etc/dev-ca:ro
       # The audit spool and the usage report's instance id, owned by the
       # image's runtime user (uid 65532), so a fresh named volume is writable.
       - ferropix-state:/var/lib/ferropix
@@ -377,10 +395,28 @@ services:
 
   # The cross-reference store. The server connects as the `ferropix` role
   # the ferropix-role config creates on the first start; the
-  # superuser's password is the postgres-password secret.
+  # superuser's password is the postgres-password secret. It serves TLS 1.3
+  # alone under the certificate the dev-tls service makes, and the
+  # postgres-hba config refuses every connection over the network without
+  # TLS (THE DATABASE above).
   postgres:
     image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/etc/postgres-tls/server.pem
+      - -c
+      - ssl_key_file=/etc/postgres-tls/server-key.pem
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    depends_on:
+      dev-tls:
+        condition: service_completed_successfully
     environment:
       POSTGRES_DB: ferropix
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
@@ -389,12 +425,16 @@ services:
       - ferropix-db-password
     volumes:
       - postgres-data:/var/lib/postgresql
+      # The certificate and its key, the key owned by postgres at 0600.
+      - postgres-tls:/etc/postgres-tls:ro
     configs:
       - source: ferropix-role
         target: /docker-entrypoint-initdb.d/10-ferropix-role.sh
         # Executable, so the entrypoint runs the script rather than sourcing
         # it into its own shell.
         mode: 0555
+      - source: postgres-hba
+        target: /etc/postgresql/pg_hba.conf
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ferropix"]
       interval: 5s
@@ -451,12 +491,10 @@ configs:
 
       [db]
       url_file = "/run/secrets/ferropix-db-url"
-      # The quickstart's PostgreSQL serves no TLS on the compose network, so the
-      # production profile, which asks for sslmode=verify-full, is told to accept
-      # the plain connection; the start warns. Give a real deployment a
-      # PostgreSQL behind TLS, a URL with sslmode=verify-full and sslrootcert,
-      # and remove this line.
-      unverified_transport = true
+      # The URL names sslmode=verify-full and the root of the database's
+      # certificate as sslrootcert, which the production profile asks for a host
+      # on the network: the compose quickstart's PostgreSQL serves TLS 1.3 under
+      # its development CA, /etc/dev-ca/ca.pem (compose.yaml, the dev-tls service).
       # The sealing key: the base64 of 32 random bytes, `openssl rand -base64 32`.
       data_key_file = "/run/secrets/ferropix-data-key"
 
@@ -550,7 +588,7 @@ configs:
       # refuses a request once the spool is full (64 MiB by default), so without a
       # repository the quickstart stops answering after about 30 000 audited
       # requests (#986). It speaks TLS 1.3 alone, under the certificate the
-      # audit-sink-tls service makes, since the quickstart's production profile
+      # dev-tls service makes, since the quickstart's production profile
       # sends audit records over https alone; its healthcheck asks a plain listener
       # on loopback.
       #
@@ -616,44 +654,74 @@ configs:
           }
         }
       }
-  # The audit sink's development CA and certificate (the audit-sink-tls
-  # service above).
-  audit-sink-tls-sh:
-    # source: docker/quickstart/audit-sink-tls.sh
+  # The development CA and the certificates of the audit sink and of
+  # PostgreSQL (the dev-tls service above).
+  dev-tls-sh:
+    # source: docker/quickstart/dev-tls.sh
     content: |
       #!/bin/sh
       # SPDX-FileCopyrightText: Cadasto B.V.
       # SPDX-License-Identifier: BUSL-1.1
       #
-      # The quickstart audit sink's TLS (compose.yaml, the `audit-sink-tls`
-      # service), run once by each `docker compose up`. The quickstart's server runs
-      # the production profile, which sends audit records over https alone, so this
-      # makes a development CA, NOT for anything real, and with it a certificate
-      # for the name `audit-sink`: the certificate and its key go onto the
-      # audit-sink-tls volume the sink mounts, the CA's certificate onto the
-      # audit-ca volume the server trusts, and the CA's key is discarded. A pair
-      # already on the volumes is kept. No specification governs this: our own
-      # design.
+      # The quickstart's development TLS (compose.yaml, the `dev-tls` service), run
+      # once by each `docker compose up`. The quickstart's server runs the
+      # production profile, which sends audit records over https alone and reaches
+      # PostgreSQL only under sslmode=verify-full, so this makes a development CA,
+      # NOT for anything real, and with it two server certificates: one for the
+      # name `audit-sink`, onto the audit-sink directory the sink mounts, and one
+      # for the name `postgres`, onto the postgres directory the database mounts.
+      # The CA's certificate goes onto the ca directory the server trusts, and the
+      # CA's key is discarded. A full set already in place is kept; a partial one
+      # is made again from a new CA, since the old CA's key is gone.
+      #
+      #   dev-tls.sh [ROOT]   write under ROOT/audit-sink, ROOT/postgres, ROOT/ca
+      #
+      # Run as root (the compose service), it hands PostgreSQL's key to the
+      # postgres user at mode 0600, which the server requires of a key it owns
+      # (PostgreSQL 19 documentation, section 18.9.1). No specification governs
+      # the rest: our own design.
       set -eu
 
-      if [ -f /tls/sink.pem ] && [ -f /tls/sink-key.pem ] && [ -f /ca/ca.pem ]; then
+      root="$${1:-}"
+      if [ -f "$$root/audit-sink/sink.pem" ] && [ -f "$$root/audit-sink/sink-key.pem" ] \
+        && [ -f "$$root/postgres/server.pem" ] && [ -f "$$root/postgres/server-key.pem" ] \
+        && [ -f "$$root/ca/ca.pem" ]; then
         exit 0
       fi
+      umask 077
       work="$$(mktemp -d)"
       trap 'rm -rf "$$work"' EXIT
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-        -subj /CN=ferropix-quickstart-audit-ca -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
-      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-        -subj /CN=audit-sink -keyout "$$work/sink-key.pem" -out "$$work/sink.csr" 2> /dev/null
-      printf '%s\n' 'subjectAltName = DNS:audit-sink' 'basicConstraints = critical, CA:FALSE' \
-        'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/sink.ext"
-      openssl x509 -req -in "$$work/sink.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
-        -set_serial 1 -days 3650 -extfile "$$work/sink.ext" -out "$$work/sink.pem" 2> /dev/null
+        -subj /CN=ferropix-quickstart-dev-ca -keyout "$$work/ca-key.pem" -out "$$work/ca.pem" 2> /dev/null
+
+      # issue NAME FILE: a certificate for the DNS name NAME, as FILE.pem with its
+      # key FILE-key.pem, signed by the CA above.
+      serial=0
+      issue() {
+        serial=$$((serial + 1))
+        openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -subj "/CN=$$1" -keyout "$$work/$$2-key.pem" -out "$$work/$$2.csr" 2> /dev/null
+        printf '%s\n' "subjectAltName = DNS:$$1" 'basicConstraints = critical, CA:FALSE' \
+          'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$$work/$$2.ext"
+        openssl x509 -req -in "$$work/$$2.csr" -CA "$$work/ca.pem" -CAkey "$$work/ca-key.pem" \
+          -set_serial "$$serial" -days 3650 -extfile "$$work/$$2.ext" -out "$$work/$$2.pem" 2> /dev/null
+      }
+      issue audit-sink sink
+      issue postgres server
+
       # The sink runs as the nginx user and the server as uid 65532; neither can
-      # take ownership here, so the files are readable by every user of the volume.
-      chmod 0444 "$$work/sink.pem" "$$work/sink-key.pem" "$$work/ca.pem"
-      cp -f "$$work/sink.pem" "$$work/sink-key.pem" /tls/
-      cp -f "$$work/ca.pem" /ca/
+      # take ownership here, so their files are readable by every user of the volume.
+      for file in audit-sink/sink.pem audit-sink/sink-key.pem ca/ca.pem postgres/server.pem; do
+        rm -f "$$root/$$file"
+        cp "$$work/$${file#*/}" "$$root/$$file"
+        chmod 0444 "$$root/$$file"
+      done
+      rm -f "$$root/postgres/server-key.pem"
+      cp "$$work/server-key.pem" "$$root/postgres/server-key.pem"
+      chmod 0600 "$$root/postgres/server-key.pem"
+      if [ "$$(id -u)" = 0 ]; then
+        chown postgres:postgres "$$root/postgres/server-key.pem"
+      fi
   # The database role, run once by the PostgreSQL image's entrypoint when it
   # initialises an empty data directory.
   ferropix-role:
@@ -679,12 +747,33 @@ configs:
       CREATE ROLE ferropix LOGIN PASSWORD :'password';
       GRANT CREATE ON DATABASE ferropix TO ferropix;
       SQL
+  # Who may connect to PostgreSQL, and how (the postgres service above).
+  postgres-hba:
+    # source: docker/postgres/pg_hba.conf
+    content: |
+      # SPDX-FileCopyrightText: Cadasto B.V.
+      # SPDX-License-Identifier: BUSL-1.1
+      #
+      # The quickstart's client authentication (compose.yaml, the postgres service
+      # names this file as its hba_file). A connection over the network is
+      # accepted only under TLS, with a SCRAM password, and every other is refused
+      # (PostgreSQL 19 documentation, section 20.1: `hostssl` matches a TCP/IP
+      # connection made with SSL, `hostnossl` one made without). A connection
+      # through the Unix socket inside the container is trusted, as the official
+      # image's own file trusts it: the healthcheck and the init scripts use it.
+      # No specification governs the choice of rules: our own design.
+
+      # TYPE     DATABASE  USER  ADDRESS  METHOD
+      local      all       all            trust
+      hostssl    all       all   all      scram-sha-256
+      hostnossl  all       all   all      reject
 
 volumes:
   ferropix-config:
   audit-sink-config:
   audit-sink-tls:
-  audit-ca:
+  postgres-tls:
+  dev-ca:
   ferropix-state:
   postgres-data:
   ferroterm-state:

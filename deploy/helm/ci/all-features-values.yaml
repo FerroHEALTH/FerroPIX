@@ -4,6 +4,7 @@
 # ingress allowlist.
 database:
   existingSecret: ferropix-db
+  rootCertKey: db-root.pem
 dataKey:
   existingSecret: ferropix-data-key
 usageReport:

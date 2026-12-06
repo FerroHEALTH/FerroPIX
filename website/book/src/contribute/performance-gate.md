@@ -141,10 +141,15 @@ For each request they count:
 - the bytes of write-ahead log, from `pg_walinspect`, with no full-page
   images;
 - the bytes of audit record the spool takes, and the bytes of the answer;
+- the heap allocations and the bytes allocated on the thread that runs the
+  router, its tasks and the store's connection;
 - for ITI-8, the translations it asks the terminology server for.
 
-Each ceiling is the measured value. A change that lowers a figure lowers
-its ceiling in the same pull request, and no ceiling is raised.
+Each ceiling is the measured value. The allocations and the bytes
+allocated differ a little between Linux and macOS, so their ceilings sit
+2% above the higher of CI's Linux run and a macOS run. A change that lowers
+a figure lowers its ceiling in the same pull request, and no ceiling is
+raised.
 
 ## The capacity campaign
 

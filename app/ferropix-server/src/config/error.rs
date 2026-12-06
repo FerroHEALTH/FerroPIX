@@ -110,7 +110,7 @@ pub enum Error {
     /// The database URL names an `sslmode` that verifies no server
     /// certificate, or no host name, while `profile = "production"`.
     #[error(
-        "{key} names sslmode={mode}, which does not verify the server's certificate and host name (PostgreSQL 19 documentation, section 32.19.1); profile = \"production\" asks for sslmode=verify-full, a loopback host or a Unix socket, or db.unverified_transport = true to accept it"
+        "{key} names sslmode={mode}, which does not verify the server's certificate and host name (PostgreSQL 19 documentation, section 32.19, Table 32.1); profile = \"production\" asks for sslmode=verify-full, a loopback host or a Unix socket, or db.unverified_transport = true to accept it"
     )]
     UnverifiedDatabase {
         /// The key of the URL.

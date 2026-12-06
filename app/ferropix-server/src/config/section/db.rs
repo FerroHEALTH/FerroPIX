@@ -6,7 +6,6 @@
 //! design.
 
 use std::fmt;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::str::FromStr as _;
 use std::sync::Arc;
@@ -16,8 +15,9 @@ use base64::engine::general_purpose::STANDARD;
 use secrecy::{ExposeSecret, SecretBox};
 
 use serde::{Deserialize, Serialize};
-use sqlx::postgres::{PgConnectOptions, PgSslMode};
+use sqlx::postgres::PgConnectOptions;
 
+use ferrohealth_config::libpq::{self, SslMode, Transport, TransportError, judge_transport};
 use ferrohealth_secret::file::read_secret_file;
 use ferrohealth_secret::secret_url::SecretUrl;
 
@@ -155,46 +155,32 @@ impl DbSettings {
     }
 }
 
-/// Returns the `sslmode` of `url` that `accepted` lets through, `None` when
-/// the connection verifies the server or reaches no network.
+/// Returns the `sslmode` of `url` that `accepted` lets through under
+/// production, `None` when the connection verifies the server or reaches no
+/// network, by the family's transport rule, which judges a `hostaddr` in
+/// place of its `host`.
 fn transport(url: &SecretUrl, accepted: bool) -> Result<Option<&'static str>, Error> {
-    // NOTE: the driver's parse error may quote the URL, password included, so only the key is named.
-    let options = PgConnectOptions::from_str(url.expose()).map_err(|_unread| Error::Value {
+    let unreadable = || Error::Value {
         key: String::from("db.url"),
         rule: "a URL the PostgreSQL driver reads",
-    })?;
-    // NOTE: PostgreSQL 19 documentation, section 32.19.1 and Table 32.4: only verify-full checks the
-    // chain and the host name; a loopback host or a Unix socket crosses no network to intercept.
-    let mode = match options.get_ssl_mode() {
-        PgSslMode::VerifyFull => return Ok(None),
-        _ if is_local(&options) => return Ok(None),
-        PgSslMode::Disable => "disable",
-        PgSslMode::Allow => "allow",
-        PgSslMode::Prefer => "prefer",
-        PgSslMode::Require => "require",
-        PgSslMode::VerifyCa => "verify-ca",
     };
-    if accepted {
-        Ok(Some(mode))
-    } else {
-        Err(Error::UnverifiedDatabase {
-            key: String::from("db.url"),
-            mode,
-        })
+    // NOTE: the driver's parse error may quote the URL, password included, so only the key is named.
+    PgConnectOptions::from_str(url.expose()).map_err(|_unread| unreadable())?;
+    match judge_transport("db.url", url, libpq::Profile::Production, accepted) {
+        Ok(Transport::Accepted { mode, .. }) => Ok(Some(spelled(mode))),
+        Ok(_verified_or_local) => Ok(None),
+        Err(TransportError::Unverified { key, mode }) => Err(Error::UnverifiedDatabase {
+            key,
+            mode: spelled(mode),
+        }),
+        Err(_unreadable) => Err(unreadable()),
     }
 }
 
-/// Whether `options` reach PostgreSQL over a Unix socket or a loopback host.
-fn is_local(options: &PgConnectOptions) -> bool {
-    let host = options.get_host();
-    options.get_socket().is_some()
-        || host.starts_with('/')
-        || host == "localhost"
-        || host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+/// The `sslmode` the driver connects with: the one the URL names, or
+/// `prefer`, the driver's default for a URL that names none.
+fn spelled(mode: Option<SslMode>) -> &'static str {
+    mode.map_or("prefer", SslMode::as_str)
 }
 
 /// The length of the sealing key in bytes.
@@ -379,7 +365,7 @@ mod tests {
             assert!(
                 error
                     .to_string()
-                    .contains("PostgreSQL 19 documentation, section 32.19.1"),
+                    .contains("PostgreSQL 19 documentation, section 32.19, Table 32.1"),
                 "{error}"
             );
             assert!(!error.to_string().contains("Qz7pw"), "{error}");
@@ -409,6 +395,40 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{url} is accepted: {error:?}"));
             assert_eq!(None, settings.unverified, "{url}");
         }
+    }
+
+    #[test]
+    fn production_judges_a_hostaddr_in_place_of_a_loopback_host() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let key = directory.path().join("key");
+        std::fs::write(&key, TEST_KEY).expect("the fixture is written");
+        for (url, named) in [
+            (
+                "postgres://pix:Qz7pw@localhost/pix?hostaddr=192.0.2.10&sslmode=require",
+                "require",
+            ),
+            (
+                "postgres://pix:Qz7pw@127.0.0.1/pix?hostaddr=192.0.2.10",
+                "prefer",
+            ),
+        ] {
+            let error = db_file(directory.path(), url, &key)
+                .resolve(Profile::Production)
+                .expect_err("the connection crosses the network to the hostaddr");
+            assert!(
+                matches!(&error, Error::UnverifiedDatabase { key, mode } if key == "db.url" && *mode == named),
+                "{url}: {error:?}"
+            );
+            assert!(!error.to_string().contains("Qz7pw"), "{error}");
+        }
+        let settings = db_file(
+            directory.path(),
+            "postgres://pix@db.example.org/pix?hostaddr=127.0.0.1&sslmode=disable",
+            &key,
+        )
+        .resolve(Profile::Production)
+        .expect("a loopback hostaddr crosses no network");
+        assert_eq!(None, settings.unverified);
     }
 
     #[test]

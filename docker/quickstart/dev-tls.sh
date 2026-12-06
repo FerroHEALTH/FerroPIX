@@ -37,13 +37,16 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 # key FILE-key.pem, signed by the CA above.
 serial=0
 issue() {
+  # POSIX sh has no local: the names hold the last call's arguments.
+  cert_name="$1"
+  cert_file="$2"
   serial=$((serial + 1))
   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-    -subj "/CN=$1" -keyout "$work/$2-key.pem" -out "$work/$2.csr" 2> /dev/null
-  printf '%s\n' "subjectAltName = DNS:$1" 'basicConstraints = critical, CA:FALSE' \
-    'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$work/$2.ext"
-  openssl x509 -req -in "$work/$2.csr" -CA "$work/ca.pem" -CAkey "$work/ca-key.pem" \
-    -set_serial "$serial" -days 3650 -extfile "$work/$2.ext" -out "$work/$2.pem" 2> /dev/null
+    -subj "/CN=$cert_name" -keyout "$work/$cert_file-key.pem" -out "$work/$cert_file.csr" 2> /dev/null
+  printf '%s\n' "subjectAltName = DNS:$cert_name" 'basicConstraints = critical, CA:FALSE' \
+    'keyUsage = critical, digitalSignature' 'extendedKeyUsage = serverAuth' > "$work/$cert_file.ext"
+  openssl x509 -req -in "$work/$cert_file.csr" -CA "$work/ca.pem" -CAkey "$work/ca-key.pem" \
+    -set_serial "$serial" -days 3650 -extfile "$work/$cert_file.ext" -out "$work/$cert_file.pem" 2> /dev/null
 }
 issue audit-sink sink
 issue postgres server

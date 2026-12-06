@@ -157,6 +157,10 @@ self_test() {
     local version="$1"
     perl -0pi -e "s/## \\[Unreleased\\]\\n/## [Unreleased]\\n\\n## [$version] - 2026-10-21\\n/" "$work/CHANGELOG.md"
   }
+  # A change to the crate's public items.
+  change_crate() {
+    echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  }
   commit() {
     local message="$1"
     stub_git add -A
@@ -256,10 +260,10 @@ self_test() {
   crate 0.0.40
   commit "main changes the crate with its bump"
   branch unbumped
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   commit "a crate change without a bump"
   branch bumped
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.0.41
   commit "a crate change with its bump"
   branch dependency
@@ -272,13 +276,13 @@ self_test() {
   manifest 0.0.0 "$serde_one"$'\n''tokio = "1.1"'
   commit "a workspace dependency of the crate's own requirement's name moves"
   branch lower
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.0.39
   commit "a crate version that moves backwards"
   branch together
   manifest 0.0.1
   section 0.0.1
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.0.41
   commit "a release beside a crate bump"
   expect "a crate change main gained after the fork" 0 fork
@@ -297,19 +301,19 @@ self_test() {
 
   # The SemVer step and the public dependencies (#586).
   branch minor
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.1.0
   commit "the next minor at patch 0"
   branch skipped
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.3.0
   commit "a higher minor at patch 0"
   branch kept
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 0.1.2
   commit "a minor step that keeps a patch"
   branch major
-  echo 'pub fn c() {}' >> "$work/crates/pix-a/src/lib.rs"
+  change_crate
   crate 1.0.0
   commit "a major step at 0.0"
   expect "the next minor at patch 0" 0 minor

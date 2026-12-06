@@ -61,7 +61,8 @@ spec() {
 # The `-p` value of package $1 for step $2: `cargo fmt` takes the bare name,
 # every other step its entry in $specs.
 step_spec() {
-  if [[ "$2" = fmt ]]; then printf '%s\n' "$1"; else spec "$1"; fi
+  local package="$1" step="$2"
+  if [[ "$step" = fmt ]]; then printf '%s\n' "$package"; else spec "$package"; fi
 }
 
 # The `-p` spellings over a metadata fixture: a member whose name a

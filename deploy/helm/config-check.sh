@@ -42,10 +42,11 @@ usage() {
 #   console: console.toml at /etc/ferropix-console, client-secret under
 #     /run/secrets/ferropix-console.
 spec() {
-  case "$1" in
+  local container="$1"
+  case "$container" in
     ferropix) echo "ferropix.toml /etc/ferropix /run/secrets/ferropix" ;;
     console) echo "console.toml /etc/ferropix-console /run/secrets/ferropix-console" ;;
-    *) echo "config-check: no container named $1" >&2; return 2 ;;
+    *) echo "config-check: no container named $container" >&2; return 2 ;;
   esac
 }
 

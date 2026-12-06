@@ -110,8 +110,9 @@ logo_of() {
 
 # Fails when the label $1 claims a certification.
 label_claims() {
-  if grep -qiE 'certified|compliant|conformant' <<<"$1"; then
-    echo "conformance: the badge label '$1' claims a certification; name the version and the count" >&2
+  local label="$1"
+  if grep -qiE 'certified|compliant|conformant' <<<"$label"; then
+    echo "conformance: the badge label '$label' claims a certification; name the version and the count" >&2
     return 1
   fi
 }
@@ -128,7 +129,8 @@ label_fits() {
 
 # The badge colour of $1 passing out of $2, by the shared rule.
 colour_of() {
-  badge_count_color "$1" "$2"
+  local passing="$1" total="$2"
+  badge_count_color "$passing" "$total"
 }
 
 # The passing examples of the pass list $1, sorted.

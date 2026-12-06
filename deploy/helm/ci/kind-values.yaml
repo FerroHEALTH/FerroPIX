@@ -7,9 +7,10 @@
 # anything real.
 database:
   existingSecret: ferropix-db
-  # The root of the development CA kind-check.sh makes for the PostgreSQL of
-  # ci/kind/, which serves TLS 1.3 alone; the URL names it as sslrootcert.
-  rootCertKey: db-root.pem
+  # The development CA kind-check.sh makes for the PostgreSQL of ci/kind/,
+  # which serves TLS 1.3 alone; the URL names sslmode=verify-full and
+  # sslrootcert=/etc/ferropix-db-ca/ca.crt.
+  caConfigMap: ferropix-db-ca
 dataKey:
   existingSecret: ferropix-data-key
 usageReport:

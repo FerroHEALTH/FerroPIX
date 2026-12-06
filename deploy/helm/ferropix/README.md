@@ -26,10 +26,12 @@ Create the Secrets the values name. No credential is a value of the chart:
 
 - `database.existingSecret`: the PostgreSQL connection URL under
   `database.key` (default `url`), for example
-  `postgresql://ferropix:…@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/ferropix/db-root.pem`,
-  with the PEM root of the database's certificate in the same Secret under
-  the key `database.rootCertKey` names, which the chart mounts at
-  `/run/secrets/ferropix/db-root.pem`. The production profile refuses an
+  `postgresql://ferropix:…@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/ferropix-db-ca/ca.crt`.
+- `database.caConfigMap`, for a database whose certificate chains to a
+  private CA: an existing ConfigMap holding the PEM CA certificate under
+  `database.caConfigMapKey` (default `ca.crt`), which the chart mounts
+  read-only at `/etc/ferropix-db-ca/ca.crt` for the URL's `sslrootcert`.
+  The production profile refuses an
   `sslmode` that does not verify the server. `config.db.unverified_transport`
   is an operator's escape hatch that accepts one, with a warning at the
   start; never set it for real data.

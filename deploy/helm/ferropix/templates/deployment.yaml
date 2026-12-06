@@ -75,6 +75,16 @@ spec:
               mountPath: /var/lib/ferropix
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.database.caConfigMap }}
+            # The database CA, for a URL's sslrootcert=/etc/ferropix-db-ca/ca.crt
+            # (PostgreSQL 19 documentation, section 32.19.1).
+            - name: db-ca
+              mountPath: /etc/ferropix-db-ca
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
         {{- with .Values.extraContainers }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -91,10 +101,6 @@ spec:
                   items:
                     - key: {{ .Values.database.key }}
                       path: db-url
-                    {{- with .Values.database.rootCertKey }}
-                    - key: {{ . }}
-                      path: db-root.pem
-                    {{- end }}
               - secret:
                   name: {{ .Values.dataKey.existingSecret }}
                   items:
@@ -109,6 +115,18 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- if .Values.database.caConfigMap }}
+        - name: db-ca
+          configMap:
+            name: {{ .Values.database.caConfigMap }}
+            defaultMode: 0444
+            items:
+              - key: {{ .Values.database.caConfigMapKey }}
+                path: ca.crt
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

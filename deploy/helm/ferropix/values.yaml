@@ -44,16 +44,19 @@ config:
 
 # PostgreSQL 19 is an external dependency: the Secret `existingSecret` holds
 # its connection URL under `key`. The production profile asks for TLS that
-# verifies the server, `postgresql://ferropix:…@host:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/ferropix/db-root.pem`.
-# `rootCertKey` names the key of the same Secret holding the PEM root of the
-# database's certificate, mounted at /run/secrets/ferropix/db-root.pem; left
-# empty, none is mounted and the URL names no sslrootcert. The escape hatch
+# verifies the server, `postgresql://ferropix:…@host:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/ferropix-db-ca/ca.crt`.
+# `caConfigMap` names an existing ConfigMap holding the PEM CA certificate the
+# database's certificate chains to, under the key `caConfigMapKey`; the chart
+# mounts it read-only at /etc/ferropix-db-ca/ca.crt for the URL's
+# sslrootcert. Empty mounts nothing; a server certificate under a public root
+# the server already trusts needs no ConfigMap. The escape hatch
 # `config.db.unverified_transport` accepts a database that cannot verify, and
 # the start warns; never set it for real data.
 database:
   existingSecret: ""
   key: url
-  rootCertKey: ""
+  caConfigMap: ""
+  caConfigMapKey: ca.crt
 
 # The sealing key of the identifier values (the base64 of 32 random bytes,
 # `openssl rand -base64 32`), held in the Secret `existingSecret` under `key`.
@@ -92,6 +95,11 @@ service:
 
 # Containers beside the server in its pod, such as a TLS proxy.
 extraContainers: []
+
+# Volumes added to the server's pod, and their mounts in the server
+# container.
+extraVolumes: []
+extraVolumeMounts: []
 
 serviceAccount:
   create: true

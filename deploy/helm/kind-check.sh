@@ -55,8 +55,9 @@ kubectl --namespace "$namespace" apply -f "$here/ci/kind/postgres.yaml"
 kubectl --namespace "$namespace" rollout status deployment/postgres --timeout=300s
 
 kubectl --namespace "$namespace" create secret generic ferropix-db \
-  --from-literal=url="postgresql://ferropix:${db_password}@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/run/secrets/ferropix/db-root.pem" \
-  --from-file=db-root.pem="$work/tls/ca/ca.pem"
+  --from-literal=url="postgresql://ferropix:${db_password}@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/ferropix-db-ca/ca.crt"
+kubectl --namespace "$namespace" create configmap ferropix-db-ca \
+  --from-file=ca.crt="$work/tls/ca/ca.pem"
 kubectl --namespace "$namespace" create secret generic ferropix-data-key \
   --from-literal=data-key="$(openssl rand -base64 32)"
 kubectl --namespace "$namespace" create secret generic ferropix-console-oidc \

@@ -1,0 +1,78 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/FerroHEALTH/FerroPIX/blob/main/security/vex/serde-json.openvex.json",
+  "author": "Cadasto B.V.",
+  "role": "vendor",
+  "timestamp": "2026-12-07T00:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0650"
+      },
+      "products": [
+        {
+          "@id": "pkg:cargo/ferropix-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferropix",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferropix-console",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "Every published FerroPIX release up to 0.0.60 locks serde_json 1.0.154 with the raw_value feature compiled in, in the server binary and in the ferropix and ferropix-console images. The first release after 0.0.60 locks serde_json 1.0.157, which carries the upstream fix. The published crates ihe-iti and nl-generic-functions ship no lockfile, so the product that builds them chooses its serde_json. Through 1.0.156, an input that nests the $serde_json::private::RawValue key bypasses the parser's nesting limit of 128, so reading it into a serde_json::Value can overflow the stack and abort the process; a 16-layer input of about 6 KB overflows a 2 MiB thread stack. ferrohealth-smart, which checks the server's bearer tokens, reads a token's JWS header and payload into a serde_json Map of Values before it checks the signature, so a caller with no credentials can reach the path when authentication is on, and ihe-iti reads the bodies of the answers it receives into a serde_json::Value (crates/ihe-iti/src/outcome.rs).",
+      "action_statement": "Upgrade to the first FerroPIX release after 0.0.60, whose server binary and images carry serde_json 1.0.157; no earlier release receives the fix. Until the upgrade, cap the size of the Authorization header and of request bodies at the reverse proxy, and restart the server automatically when it exits."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0649"
+      },
+      "products": [
+        {
+          "@id": "pkg:cargo/ferropix-server",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferropix",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/ferropix-console",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "Every published FerroPIX release up to 0.0.60 locks serde_json 1.0.154 with the raw_value feature compiled in, in the server binary and in the ferropix and ferropix-console images. The first release after 0.0.60 locks serde_json 1.0.157, which carries the upstream fix. The published crates ihe-iti and nl-generic-functions ship no lockfile, so the product that builds them chooses its serde_json. Through 1.0.156, a RawValue deserialized from a serde_json Map, or through a deserializer of another crate, is not checked to hold one JSON value, so untrusted input can smuggle commas into a document that embeds it. FerroPIX's own code builds a RawValue only with RawValue::from_string (app/ferropix-server/src/store/record.rs), which parses the text and which the advisory does not reach, but this statement does not trace every dependency's use of it, so it does not argue the finding away.",
+      "action_statement": "Upgrade to the first FerroPIX release after 0.0.60, whose server binary and images carry serde_json 1.0.157; no earlier release receives the fix."
+    }
+  ]
+}

@@ -40,6 +40,7 @@ OSV knows and RustSec does not carries its argument in that file.
 |---|---|---|
 | `rust-advisories.openvex.json` | The Rust dependency advisories the advisory gate accepts. Each statement carries a `ferropix:reachability` block (our own extension; OpenVEX defines none) naming the crates the affected package is reached through. | **generated** |
 | `console-cookie.openvex.json` | GHSA-8wcq-xq25-7fhm (RUSTSEC-2026-0594), `cookie`'s private jar after a `fork()`, in the console image before 0.0.40, which never forks. | by hand |
+| `serde-json.openvex.json` | RUSTSEC-2026-0649 and RUSTSEC-2026-0650 in `serde_json` before 1.0.157, for the server binary and both images up to 0.0.60: affected, since the `raw_value` feature is compiled in and an unverified bearer token reaches a `serde_json::Value` (#1014). The action is the upgrade to the next release. | by hand |
 
 No document covers the server image yet, because no scan has found
 anything in it to judge. The release's vulnerability record

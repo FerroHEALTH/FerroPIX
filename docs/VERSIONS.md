@@ -309,3 +309,18 @@ server's tests validate every report it builds against them.
 | Item | Pin | Repeated in |
 |---|---|---|
 | FerroPULSE report envelope v2 | `FerroHEALTH/FerroPULSE` commit `208262ad71f6addbb97c4b8025fcb9c95b3751d0` path `schemas/report-envelope.v2.json` sha256 `e609f17a5bfa78c6c08bdd3a28025889e20e0fde5c72fa881e7ed47b6abc8bc7`, with the examples under `schemas/examples/report-envelope.v2/` | `scripts/vendor/ferropulse-schemas.sh`, `app/ferropix-server/tests/fixtures/ferropulse/PROVENANCE.md` (the contract is `docs/report-v2.md` at the same commit) |
+
+## Family scripts
+
+Scripts another FerroHEALTH repository owns, vendored here verbatim
+(FerroHEALTH/FerroSYS#584). A row pins a copy to its master: the repository
+that holds the master at the same path, the master commit, and the sha256 of
+the file there. CI runs `scripts/checks/family-scripts.sh --check`, which
+fails when a copy's sha256 differs from its pin. Never fix a copy in place:
+fix the master, then run `scripts/checks/family-scripts.sh` to re-vendor
+every pinned copy and move its pin.
+
+| Script | Master | Pin |
+|---|---|---|
+| `scripts/checks/badge-logos/logo.sh` | `FerroHEALTH/FerroSMART` | commit `5c7cef71ec9705be4501049dbd5ea5f4e0db4783`, sha256 `2591a9c3b767eb1a2aa59ff3f07cb1ba09b5ca11ee951225394609d41fbcf6f9` |
+| `scripts/checks/family-scripts.sh` | `FerroHEALTH/FerroSYS` | commit `e1ed9f3dc4dab97c7030064af57c35cf66e7313a`, sha256 `94962a791c3c1b1dde71e6249faf705405edadc83807da6b783e7242bda8c236` |

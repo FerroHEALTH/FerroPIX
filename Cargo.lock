@@ -1206,9 +1206,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.51.0"
+version = "0.52.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8bc6591e2c26b21799bc1aa901923d93c04f11c4c24e9b244452607d8b9fc94"
+checksum = "2439fe9497bf856ed2422507b0f6b876a737cac05ef5e5fce3190a5886a85aaa"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1232,9 +1232,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.33.0"
+version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "226306cc137996c085bdc202ef67e53f9066a637746ad05898e8f0d3bad42c7a"
+checksum = "d77e8b92c376d0854d4b14d8711065fdf3695ce7eaa3a0fff7e7588c08774b43"
 dependencies = [
  "async-trait",
  "backon",
@@ -1252,9 +1252,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.34.0"
+version = "0.35.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee4628b97a4b32da87aaefcb538f8ab94892bca1bf4463761dbe5a01ad632abf"
+checksum = "4cf978fadd8e5b44def008cb172c8023791a578ed00d217ed58165291215fd3c"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -1371,9 +1371,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.0"
+version = "0.41.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3862ec30d7728b0beed1cfdab01ff92a4f7bd5cfdc155455acd1b25fa856e796"
+checksum = "39e2d7cd42b4984bdfbf8f37668a16c83ee37fb8948c7ef0c6cd2d1a44520689"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -1651,9 +1651,9 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cd955e4210657432e9078804c532a6c9fd9b22d10bdba446492d958e5c2f938"
+checksum = "98e66eef78dd392ba9bba3bb4baee6f24ae6e97d6d35e335bf17767931c2397b"
 dependencies = [
  "fhir-types",
  "thiserror",

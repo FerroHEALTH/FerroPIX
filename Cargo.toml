@@ -61,7 +61,7 @@ fhir-search = { version = "0.2.1", default-features = false }
 # family crate; the published crates take their own caret requirement on it.
 # 0.41 builds its `server-tls` on ferrohealth-server 0.16. Verified against
 # crates.io on 2026-12-04.
-ferrohealth-smart = { version = "=0.41.0", default-features = false }
+ferrohealth-smart = { version = "=0.41.3", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its
 # refresh, and with `axum` the four sign-in routes and the middleware every
@@ -107,19 +107,19 @@ ferrohealth-usage-report = { version = "=0.8.0", default-features = false }
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
 # through. Verified against crates.io on 2026-12-06.
-ferrobridge-hl7v2 = { version = "0.51.0", default-features = false }
+ferrobridge-hl7v2 = { version = "0.52.1", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold
 # the PDQm answers to the MyHealth@EU Patient-minimal and PDQm Patient profiles
 # with, on the fhir-types line above. Verified against crates.io on
 # 2026-12-06.
-ferrobridge-validator = { version = "0.34.0", default-features = false }
+ferrobridge-validator = { version = "0.35.1", default-features = false }
 # FerroBRIDGE's FHIR terminology client, the one `ferrobridge-hl7v2` translates
 # every v2 table value through (`ConceptMap/$translate`), with `smart` for
 # the client built from `[terminology.endpoint]` over ferrohealth-smart's
 # outbound client, at the version that crate pins. Verified against
 # crates.io on 2026-12-06.
-ferrobridge-term = { version = "0.33.0", default-features = false, features = ["client", "r4", "smart"] }
+ferrobridge-term = { version = "0.34.1", default-features = false, features = ["client", "r4", "smart"] }
 http = "1.5.0"
 # The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
 # model the identity profiles share. The server pins it exactly, as a product

@@ -189,7 +189,7 @@ own design.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| ferrohealth-perf | `0.26.0` | `.github/workflows/perf.yml` |
+| ferrohealth-perf | `0.27.0` | `.github/workflows/perf.yml` |
 
 ## The duplication guard
 

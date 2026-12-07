@@ -360,6 +360,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/checks/post-quantum.sh --check
 
+      # Each script another family repository owns matches the pin of its
+      # master in docs/VERSIONS.md (FerroHEALTH/FerroSYS#584). No
+      # specification governs the gate: our own design.
+      - name: family-scripts
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/checks/family-scripts.sh --self-test
+          bash scripts/checks/family-scripts.sh --check
+
       # ---- site-links --------------------------------------------------
       - name: site-links
         if: ${{ !cancelled() }}

@@ -228,7 +228,8 @@ pub(super) async fn close_candidates(
 /// unchanged demographics scores to the same score, grade and evidence is
 /// not written or recorded again. A deferred pair and such an open one are
 /// passed over before the insert, so the statement takes no lock on a
-/// candidate it leaves as it is and writes no WAL for one (#1016).
+/// candidate it leaves as it is and writes no WAL for one (#1016), and asks
+/// for no steward's not-a-match of it (#1021).
 ///
 /// A version that changes only what the scorer does not compare (an
 /// identifier, a `meta` element) leaves a steward's not-a-match standing;
@@ -266,19 +267,20 @@ pub(super) async fn candidates(
     }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "WITH pair AS (
-             SELECT * FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::int[],
-                                  $5::float8[], $6::text[], $7::bytea[])
-                  WITH ORDINALITY AS p (record_a, record_b, a_version, b_version,
-                                        score, grade, evidence, n)
-         ), kept AS (
-             SELECT p.* FROM pair p
-             WHERE NOT EXISTS (
+             SELECT p.*, EXISTS (
                  SELECT 1 FROM pix.candidate c
                  WHERE c.record_a = p.record_a AND c.record_b = p.record_b
                    AND c.status IN ('open', 'deferred')
                    AND (c.status = 'deferred'
                         OR ($8 AND c.score = p.score AND c.grade = p.grade
-                            AND c.evidence = p.evidence)))
+                            AND c.evidence = p.evidence))
+             ) AS left_as_is
+             FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::int[],
+                         $5::float8[], $6::text[], $7::bytea[])
+                  WITH ORDINALITY AS p (record_a, record_b, a_version, b_version,
+                                        score, grade, evidence, n)
+         ), kept AS (
+             SELECT p.* FROM pair p WHERE NOT p.left_as_is
          ), written AS (
              INSERT INTO pix.candidate (record_a, record_b, a_version, b_version, score, grade, evidence)
              SELECT p.record_a, p.record_b, p.a_version, p.b_version, p.score, p.grade, p.evidence

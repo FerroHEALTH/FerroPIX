@@ -45,7 +45,7 @@ pub(super) async fn deterministic(
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
-    others(rows)
+    others(rows, me)
 }
 
 /// Returns the records in another person than `survivor` that share one of
@@ -85,16 +85,17 @@ pub(super) async fn blocked(
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
-    others(rows)
+    others(rows, me)
 }
 
 /// Reads each row's scoring features and the identifiers its version
-/// carries in `local` domains into an [`Other`].
-pub(super) fn others(rows: Vec<OtherRow>) -> Result<Vec<Other>, FeedError> {
+/// carries in the `local` domains of `me` into an [`Other`].
+pub(super) fn others(rows: Vec<OtherRow>, me: &Me<'_>) -> Result<Vec<Other>, FeedError> {
     rows.into_iter()
         .map(|(record, version, person, stored, stored_version, keys)| {
-            let local = carried_keys(keys.as_deref())
+            let mut local = carried_keys(keys.as_deref())
                 .map_err(|error| FeedError::Store(crate::store::StoreError::Seal(error)))?;
+            local.retain(|key| me.local_domains.contains(&key.domain()));
             let subject = features::decode(stored.as_deref(), stored_version, local)
                 .map_err(|error| FeedError::Store(error.into()))?;
             Ok(Other {

@@ -251,8 +251,9 @@ pub fn identity_key(hmac: &[u8; 32]) -> i64 {
 }
 
 /// Inserts the record of `value` in `domain`, with `blocks`, the blocking
-/// keys of the first version it is about to take, beside it in one
-/// statement.
+/// keys of the first version it is about to take, and `carried`, the keys of
+/// the identifiers that version carries as [`crate::store::blocking::packed_keys`] packs
+/// them, beside it in one statement.
 ///
 /// The identifier is written as its HMAC beside its sealed form in a
 /// sensitive domain and its plain form in another, under the key `keys`
@@ -264,6 +265,7 @@ pub(crate) async fn insert(
     domain: &Domain,
     value: &IdentifierValue,
     blocks: &Blocks,
+    carried: Option<&[u8]>,
 ) -> Result<RecordId, StoreError> {
     let domain_id = domain.id.uuid();
     let hmac = keys.hmac(domain_id, value);
@@ -281,8 +283,9 @@ pub(crate) async fn insert(
          ),
          block AS (
              INSERT INTO pix.record_block
-                 (record_id, block_phonetic, block_postal, features, features_version)
-             SELECT id, $6, $7, $8, $9 FROM record
+                 (record_id, block_phonetic, block_postal, features, features_version,
+                  active, removed, person_id, carried)
+             SELECT id, $6, $7, $8, $9, true, false, NULL, $10 FROM record
          )
          SELECT id FROM record",
     )
@@ -295,6 +298,7 @@ pub(crate) async fn insert(
     .bind(blocks.postal.as_deref())
     .bind(blocks.features.as_str())
     .bind(FEATURES_VERSION)
+    .bind(carried)
     .fetch_one(&mut *connection)
     .await?;
     Ok(RecordId(id))
@@ -327,7 +331,7 @@ pub async fn create(
     channel: Channel,
     request_id: Option<&str>,
 ) -> Result<RecordId, StoreError> {
-    let RecordId(id) = insert(connection, keys, domain, value, blocks).await?;
+    let RecordId(id) = insert(connection, keys, domain, value, blocks, None).await?;
     sqlx::query(
         "INSERT INTO pix.source_record_version (record_id, version, demographics, channel, request_id)
          VALUES ($1, 1, $2, $3, $4)",

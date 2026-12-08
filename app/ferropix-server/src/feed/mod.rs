@@ -353,11 +353,14 @@ impl Feeder {
             None,
         )
         .await?;
-        sqlx::query("UPDATE pix.source_record SET removed_at = now() WHERE id = $1")
-            .bind(locked.id.uuid())
-            .execute(&mut *transaction)
-            .await
-            .map_err(store)?;
+        sqlx::query(
+            "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1)
+             UPDATE pix.source_record SET removed_at = now() WHERE id = $1",
+        )
+        .bind(locked.id.uuid())
+        .execute(&mut *transaction)
+        .await
+        .map_err(store)?;
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let changes: Vec<announce::Change> = former
             .map(|person| {
@@ -400,9 +403,7 @@ impl Feeder {
                 .await?
                 .filter(|locked| !locked.removed)
                 .ok_or(FeedError::NotFound)?,
-            _ => {
-                write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed.blocks).await?
-            }
+            _ => write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed).await?,
         };
         if !locked.active {
             return Err(FeedError::Subsumed);
@@ -420,6 +421,7 @@ impl Feeder {
             version,
             &fed.subject,
             &carried,
+            &domains,
             domain.kind == DomainKind::Master,
         );
         me.identity = revising.master.map(|master| master.identity);
@@ -471,7 +473,7 @@ impl Feeder {
         }
         let fed = Fed::new(patient, &carried)?;
         let locked =
-            write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed.blocks).await?;
+            write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
         self.write_version(&mut *transaction, &locked, &fed, None, context)
             .await?;
         let action = write::recorded(
@@ -485,12 +487,15 @@ impl Feeder {
             None,
         )
         .await?;
-        sqlx::query("UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1")
-            .bind(locked.id.uuid())
-            .bind(kept.id.uuid())
-            .execute(&mut *transaction)
-            .await
-            .map_err(store)?;
+        sqlx::query(
+            "WITH block AS (UPDATE pix.record_block SET active = false WHERE record_id = $1)
+             UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1",
+        )
+        .bind(locked.id.uuid())
+        .bind(kept.id.uuid())
+        .execute(&mut *transaction)
+        .await
+        .map_err(store)?;
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let (subject, survivor_carried, version) =
             current(&mut *transaction, keys, kept.id, &domains).await?;
@@ -528,6 +533,7 @@ impl Feeder {
             version,
             &subject,
             &survivor_carried,
+            &domains,
             domain.kind == DomainKind::Master,
         );
         let linked = link::cross_reference(&mut *transaction, self, &me, context).await?;

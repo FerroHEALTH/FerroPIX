@@ -349,4 +349,5 @@ async fn an_interrupted_rotation_over_many_carried_identifiers_resumes_and_finis
         .unwrap();
         assert_eq!(1, found, "each BSN is found by the new key's HMAC");
     }
+    super::assert_blocks_mirror(new.pool(), "a resumed rotation").await;
 }

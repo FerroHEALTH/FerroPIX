@@ -307,6 +307,7 @@ async fn reseal_carried(
     .await?;
     let last = rows.last().map(|row| (row.0, row.1, row.2, row.3.clone()));
     let mut rewritten: u64 = 0;
+    let mut moved: Vec<Uuid> = Vec::new();
     for (record, version, domain, hmac, key_id, sealed, plain) in rows {
         if key_id.as_slice() != old.key_id().as_bytes().as_slice() {
             continue;
@@ -328,7 +329,22 @@ async fn reseal_carried(
         .execute(&mut *transaction)
         .await?;
         rewritten = rewritten.saturating_add(1);
+        moved.push(record);
     }
+    // NOTE: no specification governs this: our own design; a head's block row keeps
+    // its identifiers' HMACs (#1021), so it takes the new ones in the same transaction.
+    sqlx::query(
+        "UPDATE pix.record_block b
+         SET carried = (SELECT string_agg(uuid_send(c.domain_id) || c.identifier_hmac, ''::bytea
+                                          ORDER BY c.domain_id, c.identifier_hmac)
+                        FROM pix.carried_identifier c
+                        JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+                        WHERE c.record_id = b.record_id)
+         WHERE b.record_id = ANY($1)",
+    )
+    .bind(&moved)
+    .execute(&mut *transaction)
+    .await?;
     transaction.commit().await?;
     Ok((rewritten, last))
 }

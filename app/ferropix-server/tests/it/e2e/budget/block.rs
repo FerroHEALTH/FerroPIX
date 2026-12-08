@@ -65,12 +65,15 @@ const MATES: usize = 282;
 /// insert, take no row lock: 3375 WAL bytes where 4845 were written, 1987
 /// buffers where 2041 were read, and 195 allocations and 112,072 bytes
 /// allocated off, and each ceiling fell to 2% above, or by the drop.
+/// Reading each blocked record's person, flags and identifiers from its
+/// head's block row (#1021) leaves 961 buffers where 1987 were read, and the
+/// ceiling fell to 2% above.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 2027,
+        blocks: 981,
         wal: 3443,
         audit: 0,
         answer: 173,

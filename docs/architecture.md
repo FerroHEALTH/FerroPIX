@@ -518,7 +518,17 @@ candidate's demographics are read or parsed (#747). The server writes them,
 since the normalisation is its own: after the migrations it refills every
 head of another version, keys included, a thousand at a time under each
 record's feed lock, and a read that meets a stale head refuses instead of
-scoring it.
+scoring it. The row also keeps what the feed's read filters by: the head
+version, whether the record is active and removed, the person its open
+link names, and the HMACs of every identifier the head carries, of which
+the feed compares those of the domains it reads as `local`. Every writer
+of a head, a link, the active flag or the removal writes the row in the
+statement it already runs, so a feed's blocking read takes a record's row
+and its head version and no longer its link or its identifiers: a
+revision over a block of 309 records reads 961 shared buffers where it
+read 1,987 (#1021). The head version stays on the record alone, which
+every revision writes anyway, so a revision that changes nothing the row
+holds leaves it unwritten.
 
 **Evidence.** Every score is kept with its evidence: one entry per field
 with the comparator, the two values as compared (every value masked to its

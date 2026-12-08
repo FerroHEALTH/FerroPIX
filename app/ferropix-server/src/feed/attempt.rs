@@ -113,6 +113,7 @@ pub(super) fn me<'s>(
     version: i32,
     subject: &'s Subject,
     carried: &[Carried],
+    domains: &[Domain],
     master: bool,
 ) -> Me<'s> {
     let keys = |kind: DomainKind| {
@@ -130,6 +131,11 @@ pub(super) fn me<'s>(
         subject,
         authoritative: keys(DomainKind::Authoritative),
         local: keys(DomainKind::Local),
+        local_domains: domains
+            .iter()
+            .filter(|domain| domain.kind == DomainKind::Local)
+            .map(|domain| domain.id.uuid())
+            .collect(),
         phonetic: blocking::text_key(BlockingKey::BirthYearFamilyPhonetic, subject),
         postal: blocking::text_key(BlockingKey::PostalCodeBirthDate, subject),
         unchanged: false,

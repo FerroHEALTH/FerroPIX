@@ -72,6 +72,7 @@ async fn with_auto_link_on_the_same_feed_links_with_the_evidence_on_the_link() {
     })
     .await;
     twins(&harness).await;
+    super::assert_blocks_mirror(harness.store.pool(), "an automatic link").await;
     assert_eq!(0, queue(&harness, "").await.total, "no candidate");
     let links: Vec<(f64, Vec<u8>)> = sqlx::query_as(
         "SELECT score, evidence FROM pix.link

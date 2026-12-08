@@ -122,6 +122,7 @@ async fn merges_and_reverts_unwind_in_order_and_iti_83_follows_each_step() {
     );
     let before = harness.records().await;
     let first: Outcome = document(&merge(&harness, &seen).await, "the first merge");
+    super::assert_blocks_mirror(harness.store.pool(), "a steward's merge").await;
     assert_eq!(
         before + 1,
         harness.records().await,
@@ -157,6 +158,7 @@ async fn merges_and_reverts_unwind_in_order_and_iti_83_follows_each_step() {
         "the practice's identifier moves back"
     );
     let undone: Outcome = document(&revert(&harness, &second.merge, &seen).await, "a revert");
+    super::assert_blocks_mirror(harness.store.pool(), "a revert").await;
     assert_eq!(c, undone.merged, "the practice's person stands again");
     assert_eq!(
         vec![format!("{LABORATORY_DOMAIN}|L-1")],

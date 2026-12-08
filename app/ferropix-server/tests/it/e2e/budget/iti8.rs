@@ -33,11 +33,12 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// record's person read with its lock and the persons ranked as they are
 /// checked (#1016) leave 12 statements where 18 were sent, and 72
 /// allocations and 15,051 bytes allocated less, and each ceiling fell by as
-/// much.
+/// much. Reading the blocked records from their heads' block rows (#1021)
+/// leaves 96 buffers where 113 were read, and the ceiling fell to 2% above.
 const CEILING: Ceiling = Ceiling {
     statements: 12,
     nested: 1,
-    blocks: 116,
+    blocks: 98,
     wal: 2307,
     audit: 0,
     answer: 106,

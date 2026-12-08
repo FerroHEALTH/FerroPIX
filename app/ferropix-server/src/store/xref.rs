@@ -94,13 +94,36 @@ macro_rules! persons_ctes {
 macro_rules! identified_cte {
     () => {
         identified_cte!(
-            "WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid)
+            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version
+             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+             WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid)
                AND r.active AND r.removed_at IS NULL"
+        )
+    };
+    // NOTE: no specification governs this: our own design; OFFSET 0 keeps the subquery per person,
+    // so each person is an index probe on pix.link and no hash join scans the whole table.
+    (many) => {
+        identified_cte!(
+            "SELECT r.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version
+             FROM unnest($1::uuid[]) AS pk (id)
+             CROSS JOIN LATERAL (
+                 SELECT l.person_id, s.id, s.domain_id, s.identifier_sealed,
+                        s.identifier_value, s.head_version
+                 FROM pix.link l JOIN pix.source_record s ON s.id = l.record_id
+                 WHERE l.person_id = pk.id AND upper_inf(l.valid)
+                   AND s.active AND s.removed_at IS NULL
+                 OFFSET 0
+             ) r"
         )
     };
     (closed) => {
         identified_cte!(
-            "WHERE l.person_id = (SELECT id FROM pick)
+            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version
+             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+             WHERE l.person_id = (SELECT id FROM pick)
                AND l.ended_by_action = (
                    SELECT e.ended_by_action FROM pix.link e
                    WHERE e.person_id = (SELECT id FROM pick) AND NOT upper_inf(e.valid)
@@ -111,23 +134,21 @@ macro_rules! identified_cte {
     ($held:literal) => {
         concat!(
             "held AS MATERIALIZED (
-             SELECT r.id, r.domain_id, r.identifier_sealed, r.identifier_value, r.head_version
-             FROM pix.link l
-             JOIN pix.source_record r ON r.id = l.record_id
              ",
             $held,
             "
          ),
-         identified (domain_id, system, sealed, plain, part, rid, hmac, itype) AS (
-             SELECT h.domain_id, d.system, h.identifier_sealed, h.identifier_value,
+         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype) AS (
+             SELECT h.person_id, h.domain_id, d.system, h.identifier_sealed, h.identifier_value,
                     0, h.id, NULL::bytea, d.identifier_type
              FROM held h
              JOIN pix.identifier_domain d ON d.id = h.domain_id
              WHERE d.retired_at IS NULL
              UNION ALL
              SELECT * FROM (
-                 SELECT DISTINCT ON (d.system, c.identifier_hmac)
-                        c.domain_id, d.system, c.identifier_sealed, c.identifier_value,
+                 SELECT DISTINCT ON (h.person_id, d.system, c.identifier_hmac)
+                        h.person_id, c.domain_id, d.system, c.identifier_sealed,
+                        c.identifier_value,
                         1, NULL::uuid, c.identifier_hmac, d.identifier_type
                  FROM held h
                  JOIN pix.carried_identifier c
@@ -139,7 +160,7 @@ macro_rules! identified_cte {
                        WHERE o.domain_id = c.domain_id
                          AND o.identifier_hmac = c.identifier_hmac
                    )
-                 ORDER BY d.system, c.identifier_hmac
+                 ORDER BY h.person_id, d.system, c.identifier_hmac
              ) carried
          )"
         )
@@ -313,6 +334,9 @@ type IdentifierRow = (Uuid, String, Option<Vec<u8>>, Option<String>);
 
 /// An identifier of the person as stored, with its domain's identifier type.
 type TypedRow = (Uuid, String, Option<Vec<u8>>, Option<String>, String);
+
+/// A [`TypedRow`] read for one of several persons, its person first.
+type PersonRow = (Uuid, Uuid, String, Option<Vec<u8>>, Option<String>, String);
 
 /// One row of [`QUERY`]: part, id, text, sealed, plain, client, flag, value.
 type QueryRow = (
@@ -499,6 +523,42 @@ pub async fn identifiers(
         ),
     )
     .await
+}
+
+/// The statement of [`identifiers_of`], `$1` the persons.
+const IDENTIFIERS_OF: &str = concat!(
+    "WITH ",
+    identified_cte!(many),
+    " SELECT person_id, domain_id, system, sealed, plain, itype FROM identified \
+     ORDER BY person_id, part, rid, hmac"
+);
+
+/// Reads every identifier of each of `persons` as [`identifiers`] reads one
+/// person's, in one statement, by person.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails, and
+/// [`StoreError::Seal`] when a sealed value does not open under `keys`.
+pub async fn identifiers_of(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    persons: &[Uuid],
+) -> Result<BTreeMap<Uuid, Vec<Held>>, StoreError> {
+    let rows: Vec<PersonRow> = sqlx::query_as(IDENTIFIERS_OF)
+        .bind(persons)
+        .fetch_all(&mut *connection)
+        .await?;
+    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
+    for (person, domain, system, sealed, plain, kind) in rows {
+        by_person
+            .entry(person)
+            .or_default()
+            .push((domain, system, sealed, plain, kind));
+    }
+    by_person
+        .into_iter()
+        .map(|(person, rows)| Ok((person, opened(keys, rows)?)))
+        .collect()
 }
 
 /// Runs `statement`, one of the `identified` reads of `person`, and opens

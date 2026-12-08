@@ -128,9 +128,10 @@ pub async fn patients(
     .await
     .map_err(store)?;
     let mut served: BTreeMap<Uuid, String> = served.into_iter().collect();
+    let mut held = xref::identifiers_of(&mut *connection, keys, &ids).await?;
     let mut identifiers: BTreeMap<Uuid, Vec<Identifier>> = BTreeMap::new();
     for person in persons {
-        let held = xref::identifiers(&mut *connection, keys, person.id).await?;
+        let held = held.remove(&person.id).unwrap_or_default();
         let id = person.id.to_string();
         // NOTE: PMIR 1.6.0 §2:3.93.4.1.3: the master domain is the Registry's base URL, so its record repeats the master identifier.
         identifiers.insert(

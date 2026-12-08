@@ -56,18 +56,26 @@ const MATES: usize = 282;
 /// token for every request (#712) took 60 allocations and 1,855 bytes
 /// allocated off, and the two ceilings fell by as much. ihe-atna 0.25 and
 /// ferrohealth-telemetry 0.5.1 (#766) took 170 allocations and 22,081 bytes
-/// allocated off, and the two ceilings fell by as much.
+/// allocated off, and the two ceilings fell by as much. The version, its
+/// identifiers, its head and its action written in one statement, the keys
+/// read in one, the record's person read with its lock, the persons ranked
+/// as they are checked, and no read of the graded persons' masters while
+/// the survivor is none (#1016) leave 12 statements where 20 were sent; the
+/// open candidates a revision leaves as they are, passed over before the
+/// insert, take no row lock: 3375 WAL bytes where 4845 were written, 1987
+/// buffers where 2041 were read, and 195 allocations and 112,072 bytes
+/// allocated off, and each ceiling fell to 2% above, or by the drop.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
-        statements: 20,
+        statements: 12,
         nested: 1,
-        blocks: 2089,
-        wal: 4895,
+        blocks: 2027,
+        wal: 3443,
         audit: 0,
         answer: 173,
-        allocations: 21_882,
-        allocated: 2_357_170,
+        allocations: 21_687,
+        allocated: 2_245_098,
     },
     expected: StatusCode::OK,
     minted: false,

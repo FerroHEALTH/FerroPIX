@@ -382,18 +382,23 @@ struct Case {
 /// (FerroHEALTH/FerroBRIDGE#2608): an ITI-83 POST allocates 523 times under a
 /// ceiling of 1,182, and every case's two ceilings are again 2% above the
 /// higher of CI's Linux run and macOS (#752).
+/// The version, its identifiers, its head and its action written in one
+/// statement, the blocking keys read in one, the record's person read with
+/// its lock and the persons ranked as they are checked (#1016) leave an
+/// ITI-104 revision 11 statements where it sent 18, and 88 allocations and
+/// 17,822 bytes allocated less, and each ceiling fell by as much.
 const CASES: [Case; 6] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
-            statements: 18,
+            statements: 11,
             nested: 1,
             blocks: 197,
             wal: 3264,
             audit: 0,
             answer: 173,
-            allocations: 1_160,
-            allocated: 531_461,
+            allocations: 1_072,
+            allocated: 513_639,
         },
         expected: StatusCode::OK,
         minted: false,

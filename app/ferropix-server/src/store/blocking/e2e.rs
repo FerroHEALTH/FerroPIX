@@ -20,7 +20,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::oracle::{self, FeedRow, MatchRow, StoredFeedRow, StoredMatchRow};
-use super::{FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_PHONETIC, MATCH_BY_POSTAL};
+use super::{FEED_BY_KEYS, FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_PHONETIC, MATCH_BY_POSTAL};
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::matching::features::FeaturesError;
 use crate::matching::scorer::Scorer;
@@ -280,6 +280,36 @@ async fn feed_rows(
     rows
 }
 
+/// Runs [`FEED_BY_KEYS`] with `value` as its phonetic key, or its postal
+/// key when not `phonetic`, and no other key, excluding `record` and
+/// `person`, sorted.
+async fn keyed_rows(
+    pool: &PgPool,
+    phonetic: bool,
+    value: &str,
+    record: Uuid,
+    person: Uuid,
+) -> Vec<FeedRow> {
+    let (by_phonetic, by_postal) = if phonetic {
+        (Some(value), None)
+    } else {
+        (None, Some(value))
+    };
+    let rows: Vec<StoredFeedRow> = sqlx::query_as(FEED_BY_KEYS)
+        .bind(by_phonetic)
+        .bind(by_postal)
+        .bind(Vec::<Uuid>::new())
+        .bind(Vec::<Vec<u8>>::new())
+        .bind(record)
+        .bind(person)
+        .fetch_all(pool)
+        .await
+        .expect("the feed's one read runs");
+    let mut rows = oracle::current_feed_rows(rows);
+    rows.sort();
+    rows
+}
+
 #[tokio::test]
 async fn the_migration_fills_every_head_and_the_reads_find_what_the_reads_over_every_version_found()
 {
@@ -503,8 +533,9 @@ async fn agree(started: &Started, step: &str) {
         .await;
         blocked += usize::from(!all.is_empty());
         for (record, person) in exclusions(&all) {
+            let found = oracle::feed(&heads, phonetic, &value, record, person);
             assert_eq!(
-                oracle::feed(&heads, phonetic, &value, record, person),
+                found,
                 feed_rows(
                     pool,
                     [FEED_BY_PHONETIC, FEED_BY_POSTAL][at],
@@ -515,6 +546,11 @@ async fn agree(started: &Started, step: &str) {
                 )
                 .await,
                 "the feed read after {step}"
+            );
+            assert_eq!(
+                found,
+                keyed_rows(pool, phonetic, &value, record, person).await,
+                "the feed's one read of its keys after {step}"
             );
         }
         let mut rows = match_rows(

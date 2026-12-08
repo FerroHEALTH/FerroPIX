@@ -119,29 +119,35 @@ pub(super) struct Locked {
     pub active: bool,
     /// Whether it was removed.
     pub removed: bool,
+    /// The person its open link names, read as it was locked.
+    pub person: Option<PersonId>,
 }
 
-/// Locks the record `hmac` names in `domain` with `SELECT … FOR UPDATE`.
+/// Locks the record `hmac` names in `domain` with `SELECT … FOR UPDATE`,
+/// reading the person its open link names in the same statement.
 pub(super) async fn lock(
     connection: &mut PgConnection,
     domain: DomainId,
     hmac: &[u8; 32],
 ) -> Result<Option<Locked>, StoreError> {
-    let row: Option<(Uuid, i32, bool, bool)> = sqlx::query_as(
-        "SELECT id, head_version, active, removed_at IS NOT NULL
-         FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
-         FOR UPDATE",
+    let row: Option<(Uuid, i32, bool, bool, Option<Uuid>)> = sqlx::query_as(
+        "SELECT r.id, r.head_version, r.active, r.removed_at IS NOT NULL,
+                (SELECT l.person_id FROM pix.link l
+                 WHERE l.record_id = r.id AND upper_inf(l.valid))
+         FROM pix.source_record r WHERE r.domain_id = $1 AND r.identifier_hmac = $2
+         FOR UPDATE OF r",
     )
     .bind(domain.uuid())
     .bind(hmac.as_slice())
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(row.map(|(id, head, active, removed)| Locked {
+    Ok(row.map(|(id, head, active, removed, person)| Locked {
         id: RecordId::from_uuid(id),
         created: false,
         head,
         active,
         removed,
+        person: person.map(PersonId::from_uuid),
     }))
 }
 
@@ -169,79 +175,38 @@ pub(super) async fn lock_or_insert(
         head: 0,
         active: true,
         removed: false,
+        person: None,
     })
 }
 
-/// Inserts the next version of `record` and makes it the head with its
-/// blocking keys and scoring features `blocks`, a removed record coming back with it; returns the
-/// version's number and whether it states the demographics of the head
+/// Inserts the next version of `record` with the identifiers `carried`
+/// it holds, makes it the head with its blocking keys and scoring features
+/// `blocks`, a removed record coming back with it, and inserts the steward
+/// action of kind `action` when one is given, all in one statement; returns
+/// the version's number and whether it states the demographics of the head
 /// before it, the equivalence a steward's decision is held to
 /// (`docs/architecture.md` §5.3).
 ///
 /// A record [`lock_or_insert`] created already holds `blocks` and names
-/// version 1 as its head.
+/// version 1 as its head. Each identifier is sealed in a sensitive domain
+/// and plain in another.
 pub(super) async fn add_version(
     connection: &mut PgConnection,
-    record: &Locked,
-    demographics: &Demographics,
-    blocks: &Blocks,
+    keys: &Sealer,
+    written: Version<'_>,
     context: &Context,
 ) -> Result<(i32, bool), StoreError> {
+    let Version {
+        record,
+        demographics,
+        blocks,
+        carried,
+        action,
+    } = written;
     let version = record
         .head
         .checked_add(1)
         .ok_or(StoreError::VersionOverflow)?;
-    let unchanged: Option<bool> = sqlx::query_scalar(
-        "INSERT INTO pix.source_record_version
-             (record_id, version, demographics, channel, request_id)
-         VALUES ($1, $2, $3::jsonb, $4, $5)
-         RETURNING (SELECT p.demographics = $3::jsonb FROM pix.source_record_version p
-                    WHERE p.record_id = $1 AND p.version = $6)",
-    )
-    .bind(record.id.uuid())
-    .bind(version)
-    .bind(demographics.expose())
-    .bind(context.channel.as_str())
-    .bind(context.request_id.as_deref())
-    .bind(record.head)
-    .fetch_one(&mut *connection)
-    .await?;
-    if !record.created {
-        sqlx::query(
-            "WITH block AS (
-                 UPDATE pix.record_block
-                 SET block_phonetic = $3, block_postal = $4, features = $5, features_version = $6
-                 WHERE record_id = $1
-                   AND (block_phonetic, block_postal, features, features_version)
-                       IS DISTINCT FROM ($3, $4, $5, $6)
-             )
-             UPDATE pix.source_record SET head_version = $2, removed_at = NULL WHERE id = $1",
-        )
-        .bind(record.id.uuid())
-        .bind(version)
-        .bind(blocks.phonetic.as_deref())
-        .bind(blocks.postal.as_deref())
-        .bind(blocks.features.as_str())
-        .bind(FEATURES_VERSION)
-        .execute(&mut *connection)
-        .await?;
-    }
-    // A created record has no head before it, so its demographics are new.
-    Ok((version, unchanged.unwrap_or(false)))
-}
-
-/// Inserts the identifiers version `version` of `record` carries, each
-/// sealed in a sensitive domain and plain in another, in one statement.
-pub(super) async fn insert_carried(
-    connection: &mut PgConnection,
-    keys: &Sealer,
-    record: RecordId,
-    version: i32,
-    carried: &[Carried],
-) -> Result<(), StoreError> {
-    if carried.is_empty() {
-        return Ok(());
-    }
     let mut domains = Vec::with_capacity(carried.len());
     let mut hmacs = Vec::with_capacity(carried.len());
     let mut sealed = Vec::with_capacity(carried.len());
@@ -258,25 +223,75 @@ pub(super) async fn insert_carried(
             plain.push(Some(identifier.value.expose()));
         }
     }
-    sqlx::query(
-        "INSERT INTO pix.carried_identifier
-             (record_id, version, domain_id, identifier_hmac, identifier_sealed,
-              identifier_value, key_id)
-         SELECT $1, $2, c.domain_id, c.hmac, c.sealed, c.plain, $7
-         FROM unnest($3::uuid[], $4::bytea[], $5::bytea[], $6::text[])
-              WITH ORDINALITY AS c (domain_id, hmac, sealed, plain, ord)
-         ORDER BY c.ord",
+    // NOTE: no specification governs this: our own design; each data-modifying CTE runs
+    // to its end whether read or not, and the foreign keys are checked when the statement ends.
+    let unchanged: Option<bool> = sqlx::query_scalar(
+        "WITH written AS (
+             INSERT INTO pix.source_record_version
+                 (record_id, version, demographics, channel, request_id)
+             VALUES ($1, $2, $3::jsonb, $4, $5)
+             RETURNING (SELECT p.demographics = $3::jsonb FROM pix.source_record_version p
+                        WHERE p.record_id = $1 AND p.version = $6) AS unchanged
+         ), block AS (
+             UPDATE pix.record_block
+             SET block_phonetic = $8, block_postal = $9, features = $10, features_version = $11
+             WHERE NOT $7 AND record_id = $1
+               AND (block_phonetic, block_postal, features, features_version)
+                   IS DISTINCT FROM ($8, $9, $10, $11)
+         ), head AS (
+             UPDATE pix.source_record SET head_version = $2, removed_at = NULL
+             WHERE NOT $7 AND id = $1
+         ), carried AS (
+             INSERT INTO pix.carried_identifier
+                 (record_id, version, domain_id, identifier_hmac, identifier_sealed,
+                  identifier_value, key_id)
+             SELECT $1, $2, c.domain_id, c.hmac, c.sealed, c.plain, $16
+             FROM unnest($12::uuid[], $13::bytea[], $14::bytea[], $15::text[])
+                  WITH ORDINALITY AS c (domain_id, hmac, sealed, plain, ord)
+             ORDER BY c.ord
+         ), action AS (
+             INSERT INTO pix.steward_action (kind, actor, record_id, request_id)
+             SELECT $17, $18, $1, $5 WHERE $17 IS NOT NULL
+         )
+         SELECT unchanged FROM written",
     )
-    .bind(record.uuid())
+    .bind(record.id.uuid())
     .bind(version)
+    .bind(demographics.expose())
+    .bind(context.channel.as_str())
+    .bind(context.request_id.as_deref())
+    .bind(record.head)
+    .bind(record.created)
+    .bind(blocks.phonetic.as_deref())
+    .bind(blocks.postal.as_deref())
+    .bind(blocks.features.as_str())
+    .bind(FEATURES_VERSION)
     .bind(domains)
     .bind(hmacs)
     .bind(sealed)
     .bind(plain)
     .bind(keys.key_id().as_bytes().as_slice())
-    .execute(&mut *connection)
+    .bind(action)
+    .bind(&context.actor)
+    .fetch_one(&mut *connection)
     .await?;
-    Ok(())
+    // A created record has no head before it, so its demographics are new.
+    Ok((version, unchanged.unwrap_or(false)))
+}
+
+/// The version [`add_version`] writes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Version<'a> {
+    /// The record locked for it.
+    pub record: &'a Locked,
+    /// Its demographics, without an identifier.
+    pub demographics: &'a Demographics,
+    /// Its blocking keys and scoring features.
+    pub blocks: &'a Blocks,
+    /// The identifiers it carries.
+    pub carried: &'a [Carried],
+    /// The kind of the system action that records it, when one does.
+    pub action: Option<&'static str>,
 }
 
 /// What a steward action row names.

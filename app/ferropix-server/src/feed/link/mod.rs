@@ -109,6 +109,18 @@ pub(super) struct Me<'a> {
     /// Whether the version states the demographics of the head before it,
     /// so a pair it scores as its open candidate holds is left as it is.
     pub unchanged: bool,
+    /// The person its open link names, as the record's lock read it.
+    pub current: Current,
+}
+
+/// What the cross-referencing knows of the person a record's open link
+/// names before it starts.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Current {
+    /// The record's lock read it: the person, or none.
+    Read(Option<PersonId>),
+    /// Not read yet: the cross-referencing reads it.
+    Unread,
 }
 
 /// What the cross-referencing did.
@@ -146,8 +158,8 @@ pub(super) async fn cross_reference(
     context: &Context,
 ) -> Result<Linked, FeedError> {
     let mut linked = Linked::default();
-    let survivor = join(connection, feeder, me, context, &mut linked).await?;
-    let survivor = probabilistic(connection, feeder, me, survivor, context, &mut linked).await?;
+    let joined = join(connection, feeder, me, context, &mut linked).await?;
+    let survivor = probabilistic(connection, feeder, me, joined, context, &mut linked).await?;
     linked.person = Some(survivor);
     Ok(linked)
 }
@@ -155,7 +167,7 @@ pub(super) async fn cross_reference(
 /// The deterministic tier: links `me` into the person that survives the
 /// others its authoritative identifiers name, merges those into it, records
 /// a candidate for each record a hard conflict holds apart, and returns the
-/// person `me` is in.
+/// person `me` is in and whether it is a master identity.
 ///
 /// A master identity is never merged into another by matching: a master
 /// record keeps its own person, a second master person the identifiers name
@@ -168,8 +180,11 @@ async fn join(
     me: &Me<'_>,
     context: &Context,
     linked: &mut Linked,
-) -> Result<PersonId, FeedError> {
-    let current = open_person(connection, me.record).await?;
+) -> Result<(PersonId, bool), FeedError> {
+    let current = match me.current {
+        Current::Read(current) => current,
+        Current::Unread => open_person(connection, me.record).await?,
+    };
     let matches = deterministic(connection, me).await?;
     let mut conflicted: BTreeSet<PersonId> = BTreeSet::new();
     let mut conflicting = Vec::new();
@@ -197,8 +212,7 @@ async fn join(
         .collect();
     persons.sort_unstable();
     persons.dedup();
-    lock_persons(connection, &persons).await?;
-    let ranked = by_survival(connection, &persons).await?;
+    let ranked = lock_ranked(connection, &persons).await?;
     let current_master = current.is_some_and(|current| {
         ranked
             .iter()
@@ -264,7 +278,7 @@ async fn join(
     linked
         .candidates
         .extend(candidates(connection, me, &held_apart, context).await?);
-    Ok(survivor)
+    Ok((survivor, survivor_master))
 }
 
 /// The probabilistic tier: scores `me` against every record in another
@@ -275,16 +289,21 @@ async fn join(
 /// Whether each person is a master identity is read once for every person
 /// a graded pair names, and the candidates are written together, before
 /// each merge and at the end, so a revision spends a statement on each
-/// and not four on every graded pair.
+/// and not four on every graded pair. No pair is of two master identities
+/// while the person `joined` names is none, whose locks the join holds, so
+/// then nothing is read (#1016).
 async fn probabilistic(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
-    survivor: PersonId,
+    joined: (PersonId, bool),
     context: &Context,
     linked: &mut Linked,
 ) -> Result<PersonId, FeedError> {
-    let mut survivor = survivor;
+    let (mut survivor, survivor_master) = joined;
+    // Whether the survivor is known to be no master identity; a merge moves
+    // records into it, so after one it is read with each pair again.
+    let mut plain = !survivor_master;
     let mut merged_away: BTreeSet<PersonId> = BTreeSet::new();
     let others = blocked(connection, feeder, me, survivor).await?;
     let scored: Vec<(&Other, Scored)> = others
@@ -301,7 +320,7 @@ async fn probabilistic(
         .map(|(other, _)| other.person)
         .collect();
     let mut masters: Option<BTreeMap<PersonId, bool>> = None;
-    if !graded.is_empty() {
+    if !graded.is_empty() && !plain {
         graded.push(survivor);
         graded.sort_unstable();
         graded.dedup();
@@ -324,6 +343,7 @@ async fn probabilistic(
         let mut pair = [other.person, survivor];
         pair.sort_unstable();
         let both_masters = match &masters {
+            _ if plain => false,
             Some(known) => pair
                 .iter()
                 .filter_map(|person| known.get(person))
@@ -343,8 +363,7 @@ async fn probabilistic(
                 .candidates
                 .extend(candidates(connection, me, &pending, context).await?);
             pending.clear();
-            lock_persons(connection, &pair).await?;
-            let ranked = by_survival(connection, &pair).await?;
+            let ranked = lock_ranked(connection, &pair).await?;
             let (Some((older, _)), Some((younger, _))) =
                 (ranked.first().copied(), ranked.get(1).copied())
             else {
@@ -370,6 +389,7 @@ async fn probabilistic(
             // A merge moves records between persons, so whether a person
             // holds a master record is read again for each pair after it.
             masters = None;
+            plain = false;
             continue;
         }
         pending.push((other, scored));
@@ -406,6 +426,43 @@ pub(super) async fn by_survival(
     Ok(rows
         .into_iter()
         .map(|(id, master)| (PersonId::from_uuid(id), master))
+        .collect())
+}
+
+/// Takes the advisory lock of each of `persons` in key order, refuses with
+/// [`FeedError::Contention`] when one is no longer active, and returns them
+/// in the order [`by_survival`] gives, read in the statement that checks
+/// them (#1016).
+pub(super) async fn lock_ranked(
+    connection: &mut PgConnection,
+    persons: &[PersonId],
+) -> Result<Vec<(PersonId, bool)>, FeedError> {
+    write::advisory(
+        connection,
+        persons.iter().map(|p| write::person_key(*p)).collect(),
+    )
+    .await?;
+    let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
+    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.id, EXISTS (
+             SELECT 1 FROM pix.link l
+             JOIN pix.source_record r ON r.id = l.record_id
+             JOIN pix.identifier_domain d ON d.id = r.domain_id
+             WHERE l.person_id = p.id AND upper_inf(l.valid) AND d.kind = 'master'
+         ) AS master, p.status = 'active'
+         FROM pix.person p WHERE p.id = ANY($1)
+         ORDER BY master DESC, p.created_at, p.id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(store)?;
+    if rows.iter().any(|(_, _, active)| !active) {
+        return Err(FeedError::Contention);
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(id, master, _)| (PersonId::from_uuid(id), master))
         .collect())
 }
 

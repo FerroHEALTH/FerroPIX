@@ -29,16 +29,20 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// count the test's own MLLP client beside the face. Reading the local
 /// identifiers in the blocking read (#752) cost one statement, a buffer,
 /// 14 allocations and 1,873 bytes allocated less, and each ceiling fell by
-/// as much.
+/// as much. The version written in one statement, the keys read in one, the
+/// record's person read with its lock and the persons ranked as they are
+/// checked (#1016) leave 12 statements where 18 were sent, and 72
+/// allocations and 15,051 bytes allocated less, and each ceiling fell by as
+/// much.
 const CEILING: Ceiling = Ceiling {
-    statements: 18,
+    statements: 12,
     nested: 1,
     blocks: 116,
     wal: 2307,
     audit: 0,
     answer: 106,
-    allocations: 4110,
-    allocated: 804_201,
+    allocations: 4038,
+    allocated: 789_150,
 };
 
 /// The terminology requests one ITI-8 revision sends: its translations go

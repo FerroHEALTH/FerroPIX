@@ -219,7 +219,9 @@ pub(super) async fn close_candidates(
 /// pair a steward held to be two patients is not queued again while both
 /// records state what they stated then, and an open candidate a version of
 /// unchanged demographics scores to the same score, grade and evidence is
-/// not written or recorded again.
+/// not written or recorded again. A deferred pair and such an open one are
+/// passed over before the insert, so the statement takes no lock on a
+/// candidate it leaves as it is and writes no WAL for one (#1016).
 ///
 /// A version that changes only what the scorer does not compare (an
 /// identifier, a `meta` element) leaves a steward's not-a-match standing;
@@ -261,10 +263,19 @@ pub(super) async fn candidates(
                                   $5::float8[], $6::text[], $7::bytea[])
                   WITH ORDINALITY AS p (record_a, record_b, a_version, b_version,
                                         score, grade, evidence, n)
+         ), kept AS (
+             SELECT p.* FROM pair p
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM pix.candidate c
+                 WHERE c.record_a = p.record_a AND c.record_b = p.record_b
+                   AND c.status IN ('open', 'deferred')
+                   AND (c.status = 'deferred'
+                        OR ($8 AND c.score = p.score AND c.grade = p.grade
+                            AND c.evidence = p.evidence)))
          ), written AS (
              INSERT INTO pix.candidate (record_a, record_b, a_version, b_version, score, grade, evidence)
              SELECT p.record_a, p.record_b, p.a_version, p.b_version, p.score, p.grade, p.evidence
-             FROM pair p
+             FROM kept p
              WHERE NOT EXISTS (
                  SELECT 1 FROM pix.candidate c
                  JOIN pix.source_record_version da ON da.record_id = c.record_a AND da.version = c.a_version

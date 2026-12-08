@@ -122,13 +122,15 @@ async fn load(store: &Store, twin: &str) {
         sqlx::query(
             "WITH t AS (
                  SELECT * FROM unnest(
-                     $1::uuid[], $3::bytea[], $4::text[], $6::text[], $7::text[], $8::text[]
-                 ) AS t(r, h, v, p, q, f)
+                     $1::uuid[], $3::bytea[], $4::text[], $6::text[], $7::text[], $8::text[],
+                     $10::uuid[]
+                 ) AS t(r, h, v, p, q, f, o)
              ),
              block AS (
                  INSERT INTO pix.record_block
-                     (record_id, block_phonetic, block_postal, features, features_version)
-                 SELECT r, p, q, f, $9 FROM t
+                     (record_id, block_phonetic, block_postal, features, features_version,
+                      active, removed, person_id)
+                 SELECT r, p, q, f, $9, true, false, o FROM t
              )
              INSERT INTO pix.source_record (id, domain_id, identifier_hmac, identifier_value, key_id)
              SELECT r, $2, h, v, $5 FROM t",
@@ -142,6 +144,7 @@ async fn load(store: &Store, twin: &str) {
         .bind(&postal)
         .bind(&features)
         .bind(FEATURES_VERSION)
+        .bind(&persons)
         .execute(&mut *transaction)
         .await
         .unwrap();

@@ -387,13 +387,16 @@ struct Case {
 /// its lock and the persons ranked as they are checked (#1016) leave an
 /// ITI-104 revision 11 statements where it sent 18, and 88 allocations and
 /// 17,822 bytes allocated less, and each ceiling fell by as much.
+/// Reading the blocked records from their heads' block rows (#1021) leaves
+/// an ITI-104 revision 143 buffers where it read 193, and the ceiling fell
+/// to 2% above.
 const CASES: [Case; 6] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
             statements: 11,
             nested: 1,
-            blocks: 197,
+            blocks: 146,
             wal: 3264,
             audit: 0,
             answer: 173,

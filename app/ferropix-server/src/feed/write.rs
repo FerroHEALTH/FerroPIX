@@ -246,8 +246,10 @@ pub(super) async fn add_version(
          ), block AS (
              UPDATE pix.record_block
              SET block_phonetic = $8, block_postal = $9, features = $10, features_version = $11,
-                 head_version = $2, removed = false, carried = $19
+                 removed = false, carried = $19
              WHERE NOT $7 AND record_id = $1
+               AND (block_phonetic, block_postal, features, features_version, removed, carried)
+                   IS DISTINCT FROM ($8, $9, $10, $11, false, $19)
          ), head AS (
              UPDATE pix.source_record SET head_version = $2, removed_at = NULL
              WHERE NOT $7 AND id = $1

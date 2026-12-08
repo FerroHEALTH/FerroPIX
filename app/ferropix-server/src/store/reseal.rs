@@ -338,7 +338,8 @@ async fn reseal_carried(
          SET carried = (SELECT string_agg(uuid_send(c.domain_id) || c.identifier_hmac, ''::bytea
                                           ORDER BY c.domain_id, c.identifier_hmac)
                         FROM pix.carried_identifier c
-                        WHERE c.record_id = b.record_id AND c.version = b.head_version)
+                        JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+                        WHERE c.record_id = b.record_id)
          WHERE b.record_id = ANY($1)",
     )
     .bind(&moved)

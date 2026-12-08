@@ -53,25 +53,29 @@ macro_rules! with_local_keys {
     };
 }
 
-/// The columns the feed reads of each head's block row: id, head version,
-/// person, scoring features and their version, and the keys of every
-/// identifier the head carries.
+/// The columns the feed reads of each head's block row `b` and its record
+/// `r`: id, head version, person, scoring features and their version, and
+/// the keys of every identifier the head carries.
 macro_rules! feed_columns {
     () => {
-        "SELECT b.record_id AS id, b.head_version, b.person_id, b.features,
+        "SELECT b.record_id AS id, r.head_version, b.person_id, b.features,
                 b.features_version, b.carried"
     };
 }
 
 /// The heads whose key `$column` is `$value`, in another person than
 /// `$survivor` and other than `$record`, active, not removed and in a
-/// person: one index probe of the key and one block row a record (#1021).
+/// person: one index probe of the key, one block row and the record's head
+/// version a record (#1021). The head version stays on the record, which
+/// every revision writes anyway, so a revision that changes nothing the
+/// block row holds leaves the row unwritten.
 macro_rules! feed_heads {
     ($column:literal, $value:literal, $record:literal, $survivor:literal) => {
         concat!(
             feed_columns!(),
             "
              FROM pix.record_block b
+             JOIN pix.source_record r ON r.id = b.record_id
              WHERE b.",
             $column,
             " = ",
@@ -94,7 +98,8 @@ macro_rules! feed_shared {
             feed_columns!(),
             "
              FROM pix.carried_identifier c
-             JOIN pix.record_block b ON b.record_id = c.record_id AND b.head_version = c.version
+             JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+             JOIN pix.record_block b ON b.record_id = r.id
              WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest(",
             $domains,
             "::uuid[], ",
@@ -157,10 +162,11 @@ pub const MATCH_BY_POSTAL: &str = match_read!("block_postal");
 /// whose head carries one of the identifiers `($1, $2)`, as [`FEED_BY_KEYS`]
 /// reads them, each once and ordered by id.
 pub const FEED_BY_IDENTIFIER: &str =
-    "SELECT DISTINCT ON (b.record_id) b.record_id AS id, b.head_version, b.person_id,
+    "SELECT DISTINCT ON (b.record_id) b.record_id AS id, r.head_version, b.person_id,
             b.features, b.features_version, b.carried
      FROM pix.carried_identifier c
-     JOIN pix.record_block b ON b.record_id = c.record_id AND b.head_version = c.version
+     JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+     JOIN pix.record_block b ON b.record_id = r.id
      WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest($1::uuid[], $2::bytea[]))
        AND b.record_id <> $3 AND b.person_id IS NOT NULL AND b.active AND NOT b.removed
      ORDER BY b.record_id";
@@ -200,15 +206,14 @@ pub const MATCH_BY_SHARED: &str = with_local_keys!(
 
 /// The records whose head's block row disagrees with what it copies (#1021).
 ///
-/// That is a record with no row, or whose row holds another head version,
-/// active flag, removal, open link's person or set of the head's identifiers
-/// than the record, its link and its head give, ordered by id. Every writer
+/// That is a record with no row, or whose row holds another active flag,
+/// removal, open link's person or set of the head's identifiers than the
+/// record, its link and its head give, ordered by id. Every writer
 /// keeps the row in step, so the read finds none.
 pub const STALE_BLOCKS: &str = "SELECT r.id
      FROM pix.source_record r
      LEFT JOIN pix.record_block b ON b.record_id = r.id
      WHERE b.record_id IS NULL
-        OR b.head_version <> r.head_version
         OR b.active <> r.active
         OR b.removed <> (r.removed_at IS NOT NULL)
         OR b.person_id IS DISTINCT FROM (
@@ -266,10 +271,30 @@ mod oracle;
 
 #[cfg(test)]
 mod tests {
-    use super::carried_keys;
+    use super::{carried_keys, packed_keys};
     use crate::matching::subject::IdentifierKey;
     use crate::store::seal::SealError;
     use uuid::Uuid;
+
+    #[test]
+    fn packed_keys_read_back_and_a_head_with_none_packs_to_nothing() {
+        let first = (Uuid::from_u128(7), [3_u8; 32]);
+        let second = (Uuid::from_u128(9), [5_u8; 32]);
+        let packed =
+            packed_keys([(first.0, &first.1), (second.0, &second.1)]).expect("two keys pack");
+        assert_eq!(96, packed.len());
+        assert_eq!(
+            vec![
+                IdentifierKey::new(first.0, first.1),
+                IdentifierKey::new(second.0, second.1)
+            ],
+            carried_keys(Some(&packed))
+                .expect("whole keys")
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(None, packed_keys([]));
+    }
 
     #[test]
     fn the_keys_read_back_from_their_bytes() {

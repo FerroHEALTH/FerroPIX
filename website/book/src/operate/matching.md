@@ -145,8 +145,11 @@ table:
 The store keeps the two text keys of each record's current version, so a
 blocking read touches only the current records that carry the key. A record revised
 many times costs a blocking read no more than a record fed once. A feed reads
-the records of all its keys in one read, and a revision of unchanged
-demographics leaves every open candidate it scores the same untouched.
+the records of all its keys in one read, from that row alone: the store
+keeps on it the person each record is in, whether the record is active and
+removed, and the identifiers its current version carries. A revision of
+unchanged demographics leaves every open candidate it scores the same
+untouched.
 
 Beside the keys, the store keeps the fields the scorer compares for each
 record's current version, already normalised, so scoring a candidate reads

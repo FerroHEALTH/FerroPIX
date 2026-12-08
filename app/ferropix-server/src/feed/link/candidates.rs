@@ -5,8 +5,6 @@
 //! its authoritative identifiers, and those sharing a blocking key with
 //! it in another person.
 
-use std::collections::BTreeMap;
-
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -14,9 +12,7 @@ use crate::config::section::matching::BlockingKey;
 use crate::feed::{FeedError, Feeder};
 use crate::matching::features;
 use crate::matching::subject::IdentifierKey;
-use crate::store::blocking::{
-    FEED_BY_IDENTIFIER, FEED_BY_PHONETIC, FEED_BY_POSTAL, FEED_BY_SHARED, carried_keys,
-};
+use crate::store::blocking::{FEED_BY_IDENTIFIER, FEED_BY_KEYS, carried_keys};
 use crate::store::record::{PersonId, RecordId};
 
 use super::{Me, Other, store};
@@ -53,53 +49,43 @@ pub(super) async fn deterministic(
 }
 
 /// Returns the records in another person than `survivor` that share one of
-/// the configured blocking keys with `me`, each once, ordered by id.
+/// the configured blocking keys with `me`, each once, ordered by id, in one
+/// statement.
 pub(super) async fn blocked(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
     survivor: PersonId,
 ) -> Result<Vec<Other>, FeedError> {
-    let mut rows: BTreeMap<Uuid, OtherRow> = BTreeMap::new();
-    for key in &feeder.blocking {
-        let found: Vec<OtherRow> = match key {
-            BlockingKey::BirthYearFamilyPhonetic | BlockingKey::PostalCodeBirthDate => {
-                let (statement, value) = if *key == BlockingKey::BirthYearFamilyPhonetic {
-                    (FEED_BY_PHONETIC, me.phonetic.as_deref())
-                } else {
-                    (FEED_BY_POSTAL, me.postal.as_deref())
-                };
-                let Some(value) = value else {
-                    continue;
-                };
-                sqlx::query_as(statement)
-                    .bind(value)
-                    .bind(me.record.uuid())
-                    .bind(survivor.uuid())
-                    .fetch_all(&mut *connection)
-                    .await
-                    .map_err(store)?
-            }
-            BlockingKey::SharedIdentifier => {
-                if me.local.is_empty() {
-                    continue;
-                }
-                let (domains, hmacs) = split(&me.local);
-                sqlx::query_as(FEED_BY_SHARED)
-                    .bind(&domains)
-                    .bind(&hmacs)
-                    .bind(me.record.uuid())
-                    .bind(survivor.uuid())
-                    .fetch_all(&mut *connection)
-                    .await
-                    .map_err(store)?
-            }
-        };
-        for row in found {
-            rows.entry(row.0).or_insert(row);
-        }
+    let configured = |key| feeder.blocking.contains(&key);
+    let phonetic = me
+        .phonetic
+        .as_deref()
+        .filter(|_| configured(BlockingKey::BirthYearFamilyPhonetic));
+    let postal = me
+        .postal
+        .as_deref()
+        .filter(|_| configured(BlockingKey::PostalCodeBirthDate));
+    let shared: &[IdentifierKey] = if configured(BlockingKey::SharedIdentifier) {
+        &me.local
+    } else {
+        &[]
+    };
+    if phonetic.is_none() && postal.is_none() && shared.is_empty() {
+        return Ok(Vec::new());
     }
-    others(rows.into_values().collect())
+    let (domains, hmacs) = split(shared);
+    let rows: Vec<OtherRow> = sqlx::query_as(FEED_BY_KEYS)
+        .bind(phonetic)
+        .bind(postal)
+        .bind(&domains)
+        .bind(&hmacs)
+        .bind(me.record.uuid())
+        .bind(survivor.uuid())
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(store)?;
+    others(rows)
 }
 
 /// Reads each row's scoring features and the identifiers its version

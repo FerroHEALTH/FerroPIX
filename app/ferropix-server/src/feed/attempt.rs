@@ -8,7 +8,7 @@
 
 use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::BlockingKey;
-use crate::feed::link::Me;
+use crate::feed::link::{Current, Me};
 use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};
 use crate::matching::blocking;
@@ -133,6 +133,7 @@ pub(super) fn me<'s>(
         phonetic: blocking::text_key(BlockingKey::BirthYearFamilyPhonetic, subject),
         postal: blocking::text_key(BlockingKey::PostalCodeBirthDate, subject),
         unchanged: false,
+        current: Current::Unread,
     }
 }
 

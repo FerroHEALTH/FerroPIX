@@ -413,19 +413,8 @@ impl Feeder {
             return Err(FeedError::Subsumed);
         }
         let (version, unchanged) = self
-            .write_version(&mut *transaction, &locked, &fed, context)
+            .write_version(&mut *transaction, &locked, &fed, Some("feed"), context)
             .await?;
-        write::recorded(
-            &mut *transaction,
-            "feed",
-            context,
-            Subjects {
-                record: Some(locked.id),
-                ..Subjects::default()
-            },
-            None,
-        )
-        .await?;
         let mut me = me(
             locked.id,
             version,
@@ -435,6 +424,7 @@ impl Feeder {
         );
         me.identity = revising.master.map(|master| master.identity);
         me.unchanged = unchanged;
+        me.current = link::Current::Read(locked.person);
         let linked = link::cross_reference(&mut *transaction, self, &me, context).await?;
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
@@ -482,7 +472,7 @@ impl Feeder {
         let fed = Fed::new(patient, &carried)?;
         let locked =
             write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed.blocks).await?;
-        self.write_version(&mut *transaction, &locked, &fed, context)
+        self.write_version(&mut *transaction, &locked, &fed, None, context)
             .await?;
         let action = write::recorded(
             &mut *transaction,
@@ -555,21 +545,26 @@ impl Feeder {
     }
 
     /// Writes the next version of `locked` from `fed`, with its blocking
-    /// keys and the identifiers it carries, and returns its number and
-    /// whether it states the demographics of the head before it.
+    /// keys, the identifiers it carries and the system action of kind
+    /// `action` when one is given, and returns its number and whether it
+    /// states the demographics of the head before it.
     async fn write_version(
         &self,
         connection: &mut PgConnection,
         locked: &write::Locked,
         fed: &Fed<'_>,
+        action: Option<&'static str>,
         context: &Context,
     ) -> Result<(i32, bool), FeedError> {
         let stored = demographics::stored(fed.patient)?;
-        let (version, unchanged) =
-            write::add_version(connection, locked, &stored, &fed.blocks, context).await?;
-        let sealer = self.store.sealer();
-        write::insert_carried(connection, sealer, locked.id, version, fed.carried).await?;
-        Ok((version, unchanged))
+        let written = write::Version {
+            record: locked,
+            demographics: &stored,
+            blocks: &fed.blocks,
+            carried: fed.carried,
+            action,
+        };
+        Ok(write::add_version(connection, self.store.sealer(), written, context).await?)
     }
 }
 

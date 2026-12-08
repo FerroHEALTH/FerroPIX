@@ -387,7 +387,12 @@ struct Case {
 /// its lock and the persons ranked as they are checked (#1016) leave an
 /// ITI-104 revision 11 statements where it sent 18, and 88 allocations and
 /// 17,822 bytes allocated less, and each ceiling fell by as much.
-const CASES: [Case; 6] = [
+///
+/// Reading the identifiers of a page's persons in one statement, and the
+/// domains only for an identifier criterion (#1017), took a statement and 25
+/// allocations from ITI-78 and ITI-119, each ceiling falling by as much, and
+/// a search answering ten persons sends 6 statements where it sent 16.
+const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
@@ -454,7 +459,7 @@ const CASES: [Case; 6] = [
     Case {
         name: "ITI-78 search",
         ceiling: Ceiling {
-            statements: 7,
+            statements: 6,
             nested: 0,
             blocks: 47,
             wal: 0,
@@ -462,8 +467,23 @@ const CASES: [Case; 6] = [
             audit: 2080,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1618,
-            allocations: 577,
-            allocated: 139_408,
+            allocations: 552,
+            allocated: 135_209,
+        },
+        expected: StatusCode::OK,
+        minted: false,
+    },
+    Case {
+        name: "ITI-78 search, a page of ten",
+        ceiling: Ceiling {
+            statements: 6,
+            nested: 0,
+            blocks: 119,
+            wal: 0,
+            audit: 21_062,
+            answer: 8_577,
+            allocations: 2_032,
+            allocated: 534_000,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -471,7 +491,7 @@ const CASES: [Case; 6] = [
     Case {
         name: "ITI-119 match",
         ceiling: Ceiling {
-            statements: 7,
+            statements: 6,
             nested: 0,
             blocks: 60,
             wal: 0,
@@ -479,8 +499,8 @@ const CASES: [Case; 6] = [
             audit: 2738,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1601,
-            allocations: 1_083,
-            allocated: 186_188,
+            allocations: 1_058,
+            allocated: 181_530,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -551,6 +571,13 @@ fn build(name: &str, hospital: &str, credential: &str) -> Request<Body> {
         "ITI-78 search" => request(
             Method::GET,
             "/fhir/Patient?family=Proefsma&birthdate=1961-04-12",
+            Some(credential),
+            &[],
+            None,
+        ),
+        "ITI-78 search, a page of ten" => request(
+            Method::GET,
+            "/fhir/Patient?family=Testerink&_count=10",
             Some(credential),
             &[],
             None,

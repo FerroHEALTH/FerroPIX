@@ -130,7 +130,8 @@ hot transaction to fixed ceilings, so a change that adds work fails in CI's
 `e2e` job without a load run. The cases
 under `app/ferropix-server/tests/it/e2e/budget/` send 20 requests of each
 of ITI-104 (a revision of a known patient), ITI-83 by `GET` and by `POST`,
-ITI-78, ITI-119 and ITI-8 over MLLP, over a store of about 200 persons.
+ITI-78 (a search answering one person and one answering a page of ten),
+ITI-119 and ITI-8 over MLLP, over a store of about 200 persons.
 For each request they count:
 
 - the statements the server sends, `BEGIN` and `COMMIT` included, each a

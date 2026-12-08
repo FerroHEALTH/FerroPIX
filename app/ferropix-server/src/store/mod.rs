@@ -182,6 +182,22 @@ impl Store {
         &self.pool
     }
 
+    /// Opens a read-only transaction that sees one snapshot of the store, its
+    /// isolation set by the statement that begins it, so a read pays no
+    /// round trip for a `SET TRANSACTION` of its own (PostgreSQL 19, `BEGIN`).
+    /// No specification governs a read's transaction: our own design.
+    ///
+    /// # Errors
+    /// Returns the driver's error when no connection is acquired or the
+    /// transaction cannot begin.
+    pub async fn snapshot(
+        &self,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+        self.pool
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .await
+    }
+
     /// Returns the id of each identifier domain a PIX query read, by system.
     #[must_use]
     pub fn domain_ids(&self) -> &xref::DomainIds {

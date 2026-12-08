@@ -515,12 +515,7 @@ impl Gateway {
 
     /// Opens a read-only transaction that sees one snapshot of the store.
     async fn snapshot(&self) -> Result<Transaction<'static, Postgres>, XcpdError> {
-        let mut transaction = self.store.pool().begin().await.map_err(store)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            .execute(&mut *transaction)
-            .await
-            .map_err(store)?;
-        Ok(transaction)
+        self.store.snapshot().await.map_err(store)
     }
 }
 

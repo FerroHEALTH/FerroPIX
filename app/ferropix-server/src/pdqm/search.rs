@@ -89,11 +89,21 @@ pub async fn run(
     search: &PatientSearch,
     window: Window,
 ) -> Result<Page, PdqError> {
-    let domains = record::domains(&mut *connection)
-        .await?
-        .into_iter()
-        .filter(|domain| !domain.retired)
-        .collect::<Vec<_>>();
+    // NOTE: no specification governs this: our own design; only an `identifier`
+    // criterion reads the domains, so a search without one pays no round trip for them.
+    let identified = search
+        .criteria()
+        .iter()
+        .any(|criterion| matches!(criterion, Criterion::Identifier(_)));
+    let domains = if identified {
+        record::domains(&mut *connection)
+            .await?
+            .into_iter()
+            .filter(|domain| !domain.retired)
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let mut query: QueryBuilder<Postgres> = QueryBuilder::new(
         "WITH matched AS (
              SELECT p.id FROM pix.person p

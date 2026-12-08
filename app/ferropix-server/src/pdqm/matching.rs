@@ -182,8 +182,13 @@ async fn local_keys(
     sealer: &Sealer,
     input: &Patient,
 ) -> Result<BTreeSet<IdentifierKey>, PdqError> {
-    let domains = record::domains(&mut *connection).await?;
     let mut keys = BTreeSet::new();
+    // NOTE: no specification governs this: our own design; an input with no
+    // identifier reads no domains, so its match pays no round trip for them.
+    if input.identifier.is_empty() {
+        return Ok(keys);
+    }
+    let domains = record::domains(&mut *connection).await?;
     for identifier in &input.identifier {
         let (Some(system), Some(value)) = (
             identifier.system.as_ref().and_then(|s| s.value.as_deref()),

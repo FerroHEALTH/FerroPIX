@@ -265,11 +265,7 @@ pub fn handler(
 ///
 /// Returns [`OperatorError::Store`] when the transaction cannot begin.
 pub async fn snapshot(store: &Store) -> Result<Transaction<'static, Postgres>, OperatorError> {
-    let mut transaction = store.pool().begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *transaction)
-        .await?;
-    Ok(transaction)
+    Ok(store.snapshot().await?)
 }
 
 /// Returns a count the store answered, which is never negative.

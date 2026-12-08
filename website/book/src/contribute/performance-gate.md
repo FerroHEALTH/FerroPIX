@@ -134,9 +134,10 @@ ITI-78 (a search answering one person and one answering a page of ten),
 ITI-119 and ITI-8 over MLLP, over a store of about 200 persons.
 For each request they count:
 
-- the statements the server sends, `BEGIN` and `COMMIT` included, each a
-  round trip, and the statements PostgreSQL runs nested in them, from
-  `pg_stat_statements`;
+- the statements the server sends, `BEGIN`, `COMMIT` and every `SET`
+  included, each a round trip, counted on the wire by a relay between the
+  server and PostgreSQL, and the statements PostgreSQL runs nested in them,
+  from `pg_stat_statements`;
 - the shared buffers those statements touch, which grows with the store
   when a statement reads more than it needs;
 - the bytes of write-ahead log, from `pg_walinspect`, with no full-page

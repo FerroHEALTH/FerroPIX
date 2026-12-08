@@ -7,9 +7,11 @@
 //! byte of write-ahead log or a byte of audit fails here before a load run
 //! finds it.
 //!
-//! Per request it counts the statements the server sends (the top-level
-//! calls `pg_stat_statements` records, `BEGIN` and `COMMIT` included, each a
-//! round trip), the statements PostgreSQL runs nested in them (functions,
+//! Per request it counts the statements the server sends (each simple
+//! `Query` and `Execute` the store's connections put on the wire, counted by
+//! the relay in `e2e::wire`, `BEGIN`, `COMMIT` and every `SET` included, each
+//! a round trip; `pg_stat_statements` misses a prepared utility statement
+//! sent again, #1025), the statements PostgreSQL runs nested in them (functions,
 //! triggers, foreign-key checks; `pg_stat_statements.track = all`), the
 //! shared buffers they touch, the write-ahead log of the requests read with
 //! `pg_walinspect` (the server writes no full-page images, so a checkpoint
@@ -50,7 +52,7 @@ use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
 use fhir_types::codec::Value as Document;
 use http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{Connection as _, PgPool};
 
 use super::BSN_SYSTEM;
 use super::admin;
@@ -58,6 +60,7 @@ use super::feeds::condition;
 use super::pixm::{
     Answer, Harness, feed_both, fixture, pix_parameters, pix_uri, request, synthetic_seeds,
 };
+use super::wire::Sent;
 use tokio::runtime::Runtime;
 
 /// The requests of each kind measured.
@@ -147,6 +150,8 @@ impl Measured {
 /// The meter of one case: the superuser's pool on the case's PostgreSQL.
 pub(crate) struct Meter {
     admin: PgPool,
+    sent: Sent,
+    sent_before: u64,
     start: String,
     spool: std::path::PathBuf,
     audit_before: u64,
@@ -172,8 +177,15 @@ impl Meter {
         .await
         .expect("the setting reads");
         assert_eq!(track, "all", "the server counts nested statements");
+        let sent = harness
+            .wire
+            .as_ref()
+            .expect("the budget's harness relays the store's connections")
+            .sent();
         Self {
             admin,
+            sent,
+            sent_before: 0,
             start: String::new(),
             spool: spool.to_owned(),
             audit_before: 0,
@@ -195,6 +207,7 @@ impl Meter {
         .await
         .expect("the WAL position reads");
         self.audit_before = spool_bytes(&self.spool);
+        self.sent_before = self.sent.count();
     }
 
     /// Ends the count, with `answer` the bytes of the answers sent.
@@ -234,9 +247,11 @@ impl Meter {
             answer,
             ..Measured::default()
         };
+        let sent = self.sent.count().saturating_sub(self.sent_before);
+        let mut recorded = 0;
         for (toplevel, calls, blocks, query) in rows {
             if toplevel {
-                measured.statements += count(calls);
+                recorded += count(calls);
             } else {
                 measured.nested += count(calls);
             }
@@ -249,6 +264,17 @@ impl Meter {
             )
             .expect("a String takes it");
         }
+        assert!(
+            sent >= recorded,
+            "the wire carries every statement pg_stat_statements records, {sent} against {recorded}:\n{}",
+            measured.ledger
+        );
+        measured.statements = sent;
+        writeln!(
+            measured.ledger,
+            "      wire {sent:>5}           statements sent, {recorded} of them recorded above"
+        )
+        .expect("a String takes it");
         measured
     }
 }
@@ -395,6 +421,11 @@ struct Case {
 /// domains only for an identifier criterion (#1017), took a statement and 25
 /// allocations from ITI-78 and ITI-119, each ceiling falling by as much, and
 /// a search answering ten persons sends 6 statements where it sent 16.
+///
+/// The statements are counted on the wire (#1025), and every ceiling held:
+/// the one statement the old count missed, the prepared `SET TRANSACTION`
+/// of a PDQm read, went with #1017. Before it, ITI-78 and ITI-119 sent 8
+/// statements under a ceiling of 7.
 const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
@@ -823,3 +854,52 @@ const DESCENTS: u64 = 5;
 /// persons: one level more of its index, and the leaf a split moved its
 /// entries to.
 const PER_DESCENT: u64 = 3;
+
+/// A reintroduced `SET` round trip fails the gate (#1025): the meter counts
+/// every statement a warmed connection sends, as the cases count a request
+/// sent after its warm-up, a `BEGIN` with options, `SET` and
+/// `SET TRANSACTION` among them.
+#[tokio::test]
+async fn the_meter_counts_every_utility_statement_sent() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_on_one_connection(synthetic_seeds()).await;
+    let mut meter = Meter::open(&harness, &harness.spool.path().join("spool")).await;
+    let relayed = harness
+        .wire
+        .as_ref()
+        .expect("the budget's harness relays")
+        .url(harness.postgres().url());
+    let mut connection = sqlx::PgConnection::connect(&relayed)
+        .await
+        .expect("a connection opens through the relay");
+    utility_statements(&mut connection).await;
+    meter.start().await;
+    utility_statements(&mut connection).await;
+    let measured = meter.finish(0).await;
+    assert_eq!(
+        measured.statements, 6,
+        "BEGIN, SET TRANSACTION, SET LOCAL, COMMIT, BEGIN with options, COMMIT:\n{}",
+        measured.ledger
+    );
+}
+
+/// Sends the utility statements the meter must count on `connection`.
+async fn utility_statements(connection: &mut sqlx::PgConnection) {
+    let mut transaction = connection.begin().await.expect("a transaction begins");
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *transaction)
+        .await
+        .expect("the isolation is set");
+    sqlx::query("SET LOCAL statement_timeout = 1000")
+        .execute(&mut *transaction)
+        .await
+        .expect("the timeout is set");
+    transaction.commit().await.expect("the transaction commits");
+    let transaction = connection
+        .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .await
+        .expect("a transaction begins with its isolation");
+    transaction.commit().await.expect("the transaction commits");
+}

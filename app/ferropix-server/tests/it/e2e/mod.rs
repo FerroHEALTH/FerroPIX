@@ -85,6 +85,21 @@ pub(crate) async fn outbox_records(audit: &ferropix_server::audit::Audit) -> Vec
         .collect()
 }
 
+/// Asserts that every record's head block row holds what it copies: the
+/// head version, the flags, the open link's person and the head's
+/// identifiers (#1021); `after` names the write it follows.
+pub(crate) async fn assert_blocks_mirror(pool: &PgPool, after: &str) {
+    let stale: Vec<uuid::Uuid> = sqlx::query_scalar(ferropix_server::store::blocking::STALE_BLOCKS)
+        .fetch_all(pool)
+        .await
+        .expect("the block rows read");
+    assert!(
+        stale.is_empty(),
+        "after {after}, {} records' block rows disagree with the record, its link or its head",
+        stale.len()
+    );
+}
+
 /// Returns a sealing key generated for this run.
 pub(crate) fn fresh_key() -> SealingKey {
     let mut bytes = [0_u8; 32];

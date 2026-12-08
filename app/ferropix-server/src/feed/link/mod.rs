@@ -102,6 +102,9 @@ pub(super) struct Me<'a> {
     pub authoritative: Vec<IdentifierKey>,
     /// The identifiers it carries in `local` domains.
     pub local: Vec<IdentifierKey>,
+    /// The `local` domains of the store, which an identifier another
+    /// record's head carries is compared in.
+    pub local_domains: BTreeSet<Uuid>,
     /// Its `(birth year, phonetic key)` blocking key.
     pub phonetic: Option<String>,
     /// Its `(postal code, birth date)` blocking key.
@@ -559,7 +562,8 @@ pub(super) async fn open_link(
     context: &Context,
 ) -> Result<(), FeedError> {
     sqlx::query(
-        "INSERT INTO pix.link (record_id, person_id, kind, score, valid, made_by)
+        "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
+         INSERT INTO pix.link (record_id, person_id, kind, score, valid, made_by)
          VALUES ($1, $2, $3, $4, tstzrange(clock_timestamp(), NULL), $5)",
     )
     .bind(record.uuid())
@@ -593,7 +597,8 @@ pub(super) async fn close_link(
     action: Uuid,
 ) -> Result<Option<PersonId>, FeedError> {
     let person: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
+        "WITH block AS (UPDATE pix.record_block SET person_id = NULL WHERE record_id = $1)
+         UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
          WHERE record_id = $1 AND upper_inf(valid)
          RETURNING person_id",
     )

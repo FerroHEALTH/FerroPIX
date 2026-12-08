@@ -147,9 +147,15 @@ pub(super) async fn merge_moving(
         return Err(FeedError::Contention);
     }
     let closed: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
-         WHERE person_id = $1 AND upper_inf(valid)
-         RETURNING id, record_id",
+        "WITH closed AS (
+             UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
+             WHERE person_id = $1 AND upper_inf(valid)
+             RETURNING id, record_id
+         ), block AS (
+             UPDATE pix.record_block b SET person_id = NULL
+             FROM closed c WHERE b.record_id = c.record_id
+         )
+         SELECT id, record_id FROM closed",
     )
     .bind(merged.uuid())
     .bind(action)
@@ -158,7 +164,8 @@ pub(super) async fn merge_moving(
     .map_err(store)?;
     for (closed, record) in closed {
         let opened: Uuid = sqlx::query_scalar(
-            "INSERT INTO pix.link (record_id, person_id, kind, score, evidence, valid, made_by)
+            "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
+             INSERT INTO pix.link (record_id, person_id, kind, score, evidence, valid, made_by)
              VALUES ($1, $2, $3, $4, $5, tstzrange(clock_timestamp(), NULL), $6)
              RETURNING id",
         )

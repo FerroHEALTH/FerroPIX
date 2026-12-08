@@ -260,6 +260,15 @@ pub(super) async fn assert_heads_hold_their_keys(pool: &PgPool) {
         "{} records hold keys or features their head does not give",
         wrong.len()
     );
+    let stale: Vec<Uuid> = sqlx::query_scalar(super::STALE_BLOCKS)
+        .fetch_all(pool)
+        .await
+        .expect("the block rows read");
+    assert!(
+        stale.is_empty(),
+        "{} records' block rows disagree with the record, its link or its head",
+        stale.len()
+    );
 }
 
 /// One current head as ITI-119 scores it: the subject its demographics

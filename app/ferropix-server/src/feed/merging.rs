@@ -299,20 +299,27 @@ async fn replay(
     .fetch_all(&mut *connection)
     .await?;
     for (record, from, opened) in &rows {
-        let closed = sqlx::query(
-            "UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
-             WHERE id = $1 AND upper_inf(valid)",
+        let closed: i64 = sqlx::query_scalar(
+            "WITH closed AS (
+                 UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
+                 WHERE id = $1 AND upper_inf(valid)
+                 RETURNING record_id
+             ), block AS (
+                 UPDATE pix.record_block b SET person_id = NULL
+                 FROM closed c WHERE b.record_id = c.record_id
+             )
+             SELECT count(*) FROM closed",
         )
         .bind(opened)
         .bind(action)
-        .execute(&mut *connection)
-        .await?
-        .rows_affected();
+        .fetch_one(&mut *connection)
+        .await?;
         if closed != 1 {
             return Err(DecideError::Stale.into());
         }
         sqlx::query(
-            "INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
+            "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
+             INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
              VALUES ($1, $2, 'steward', tstzrange(clock_timestamp(), NULL), $3)",
         )
         .bind(record)

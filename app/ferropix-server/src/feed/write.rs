@@ -12,9 +12,10 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
-use crate::feed::{Context, FeedError};
+use crate::feed::{Context, Fed, FeedError};
 use crate::matching::features::FEATURES_VERSION;
 use crate::store::StoreError;
+use crate::store::blocking;
 use crate::store::identifier::Rule;
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
@@ -151,8 +152,8 @@ pub(super) async fn lock(
     }))
 }
 
-/// Locks the record of `value` in `domain`, or inserts it with `blocks`,
-/// the blocking keys of the first version it is about to take.
+/// Locks the record of `value` in `domain`, or inserts it with the blocking
+/// keys and the identifiers of `fed`, the first version it is about to take.
 ///
 /// An inserted record waits for its first version, which the deferred
 /// head-version constraint requires before the commit.
@@ -161,14 +162,23 @@ pub(super) async fn lock_or_insert(
     keys: &Sealer,
     domain: &Domain,
     value: &IdentifierValue,
-    blocks: &Blocks,
+    fed: &Fed<'_>,
 ) -> Result<Locked, StoreError> {
     let domain_id = domain.id.uuid();
     let hmac = keys.hmac(domain_id, value);
     if let Some(locked) = lock(connection, domain.id, &hmac).await? {
         return Ok(locked);
     }
-    let id = record::insert(connection, keys, domain, value, blocks).await?;
+    let packed = packed(fed.carried);
+    let id = record::insert(
+        connection,
+        keys,
+        domain,
+        value,
+        &fed.blocks,
+        packed.as_deref(),
+    )
+    .await?;
     Ok(Locked {
         id,
         created: true,
@@ -180,8 +190,9 @@ pub(super) async fn lock_or_insert(
 }
 
 /// Inserts the next version of `record` with the identifiers `carried`
-/// it holds, makes it the head with its blocking keys and scoring features
-/// `blocks`, a removed record coming back with it, and inserts the steward
+/// it holds, makes it the head with its blocking keys, scoring features
+/// `blocks` and identifiers on its block row, a removed record coming back
+/// with it, and inserts the steward
 /// action of kind `action` when one is given, all in one statement; returns
 /// the version's number and whether it states the demographics of the head
 /// before it, the equivalence a steward's decision is held to
@@ -234,10 +245,9 @@ pub(super) async fn add_version(
                         WHERE p.record_id = $1 AND p.version = $6) AS unchanged
          ), block AS (
              UPDATE pix.record_block
-             SET block_phonetic = $8, block_postal = $9, features = $10, features_version = $11
+             SET block_phonetic = $8, block_postal = $9, features = $10, features_version = $11,
+                 head_version = $2, removed = false, carried = $19
              WHERE NOT $7 AND record_id = $1
-               AND (block_phonetic, block_postal, features, features_version)
-                   IS DISTINCT FROM ($8, $9, $10, $11)
          ), head AS (
              UPDATE pix.source_record SET head_version = $2, removed_at = NULL
              WHERE NOT $7 AND id = $1
@@ -273,10 +283,21 @@ pub(super) async fn add_version(
     .bind(keys.key_id().as_bytes().as_slice())
     .bind(action)
     .bind(&context.actor)
+    .bind(packed(carried))
     .fetch_one(&mut *connection)
     .await?;
     // A created record has no head before it, so its demographics are new.
     Ok((version, unchanged.unwrap_or(false)))
+}
+
+/// The keys of `carried`, ordered by domain and HMAC, as a head's block row
+/// keeps them.
+fn packed(carried: &[Carried]) -> Option<Vec<u8>> {
+    blocking::packed_keys(
+        carried
+            .iter()
+            .map(|identifier| (identifier.domain.uuid(), &identifier.hmac)),
+    )
 }
 
 /// The version [`add_version`] writes.

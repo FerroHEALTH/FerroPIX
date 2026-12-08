@@ -44,6 +44,7 @@ use http::{HeaderMap, Method, Request, StatusCode, header};
 use serde_json::Value;
 use tower::ServiceExt as _;
 
+use super::wire::Wire;
 use super::{BSN_SYSTEM, app_role, fresh_key};
 use crate::auth::{Issuer, bearer};
 use crate::support::Secrets;
@@ -106,8 +107,21 @@ pub(crate) struct Harness {
     pub audit_settings: ferropix_server::config::section::audit::AuditSettings,
     /// The audit trail the router records to.
     pub audit: Audit,
+    /// The relay that counts the statements the store sends, on a harness
+    /// started for the budget.
+    pub wire: Option<Wire>,
     postgres: Postgres,
     _secrets: Secrets,
+}
+
+/// The address of the PostgreSQL that `url` names.
+fn upstream(url: &str) -> std::net::SocketAddr {
+    let url = url::Url::parse(url).expect("the database URL parses");
+    url.socket_addrs(|| None)
+        .expect("the database host resolves")
+        .into_iter()
+        .next()
+        .expect("the database host has an address")
 }
 
 impl Harness {
@@ -141,6 +155,9 @@ impl Harness {
     ) -> Self {
         let postgres = postgres().await.expect("PostgreSQL starts");
         let url = app_role(&postgres).await;
+        // The budget's harness, of one connection, counts what the store sends.
+        let wire = (pool == Some(1)).then(|| Wire::start(upstream(&url)));
+        let url = wire.as_ref().map_or(url.clone(), |wire| wire.url(&url));
         let mut db = super::settings(&url, &fresh_key(), true);
         if let Some(pool) = pool {
             db.pool_size = pool;
@@ -208,6 +225,7 @@ impl Harness {
             public_base_url: settings.public_base_url.clone(),
             audit_settings: settings.audit.clone(),
             audit,
+            wire,
             postgres,
             _secrets: secrets,
         }

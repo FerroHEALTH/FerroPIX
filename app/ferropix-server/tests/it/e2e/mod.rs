@@ -42,6 +42,7 @@ mod sealing;
 mod subscriptions;
 pub(crate) mod supplier;
 mod survival;
+mod wire;
 mod xcpd;
 mod xcpd_examples;
 mod xcpd_mtls;

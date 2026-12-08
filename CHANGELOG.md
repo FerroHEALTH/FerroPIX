@@ -13,6 +13,52 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.62] - 2026-12-08
+
+### Changed
+
+- An ITI-104 revision sends 11 statements to the store where it sent 18:
+  the version, its identifiers, its head and its steward action are one
+  statement, the records of every blocking key are one read, the record's
+  person is read with its lock, and the persons are ranked in the statement
+  that checks them. An ITI-8 revision sends 12 where it sent 18. A revision
+  of unchanged demographics passes over each open candidate it scores the
+  same before the insert, so it takes no row lock on it and writes no WAL
+  for it: over a block of 27 graded pairs it writes 3,375 bytes of WAL where
+  it wrote 4,845. On the 1M-person capacity store, feeds offered at 2,000 a
+  second are answered at about 725 to 790 a second where 410 to 545 were,
+  and at 500 a second the p99 falls from 470 ms to 64 ms (#1016).
+- A PDQm search (ITI-78) and match (ITI-119) read the identifiers of every
+  person they answer in one statement, where they read them one person at a
+  time, begin their read-only snapshot with its isolation in the `BEGIN` that
+  opens it, and read the identifier domains only when an identifier needs
+  them: a search answering ten persons sends 6 statements where it sent 16. An
+  XCPD query and an operator read begin their snapshot the same way (#1017).
+- The feed asks whether a steward held a pair to be two patients only for a
+  pair it is about to queue, and answers it through an index of the
+  not-a-match decisions, where it asked for every pair it scored and read
+  every not-a-match row to answer: on the 1M-person capacity store the
+  candidates statement reads 120 shared buffers a call where it read 226,
+  and over a block of 27 graded pairs a revision reads 913 where it read
+  961. The migrations build the index (#1021).
+- The feed's blocking read takes each record's person, active and removed
+  flags and the identifiers its current version carries from the head's
+  block row, where it read the record's open link and its identifiers
+  beside it: a revision over a block of 309 records reads 961 shared
+  buffers where it read 1,987, and on the 1M-person capacity store the read
+  takes 4.8 ms where it took 13.2. Feeds offered at 2,000 a second are
+  answered at about 895 to 925 a second where 610 to 695 were, and at 500 a
+  second p99 is 27 ms. `ferropix db migrate` (and `serve`, unless
+  `db.migrate = false`) fills the new columns a thousand records at a time (#1021).
+- The server builds on `ihe-atna` 0.45.0, which widens its `openehr-*`
+  requirement for FerroEHR's 0.9 crates, so a product that takes
+  `ihe-atna` 0.45 and `ihe-iti` resolves one copy of it (#1033).
+- `ihe-iti` 0.40.0 requires `ihe-atna` 0.45, a public dependency whose
+  `user` model it exposes, and `nl-generic-functions` 0.40.0 builds on
+  that `ihe-iti`. This breaks the 0.39 API by type only: a consumer moves
+  its `ihe-atna` requirement to 0.45 and its `ihe-iti` and
+  `nl-generic-functions` pins to `=0.40.0`, with no source change (#1033).
+
 ## [0.0.61] - 2026-12-08
 
 ### Changed

@@ -49,8 +49,8 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # in FerroBRIDGE's release plan (FerroHEALTH/FerroBRIDGE#1745), so each is
 # required by a caret range with its floor at the release this tree needs
 # (#543): two family crates on different patches of one then build together.
-# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.44, `ihe-iti`
-# 0.39 and the FerroBRIDGE crates below build on.
+# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.45, `ihe-iti`
+# 0.40 and the FerroBRIDGE crates below build on.
 fhir-types = { version = "0.9.0", default-features = false }
 # The FHIR R4 search value grammar of FerroBRIDGE, which every search value
 # and token is read and written with.
@@ -124,8 +124,8 @@ http = "1.5.0"
 # The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
-# Verified against crates.io on 2026-12-05.
-ihe-atna = { version = "=0.44.1", default-features = false }
+# Verified against crates.io on 2026-12-08.
+ihe-atna = { version = "=0.45.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.63.1", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

@@ -382,10 +382,9 @@ struct Case {
 /// (FerroHEALTH/FerroBRIDGE#2608): an ITI-83 POST allocates 523 times under a
 /// ceiling of 1,182, and every case's two ceilings are again 2% above the
 /// higher of CI's Linux run and macOS (#752).
-/// Reading the blocked records from their heads' block rows (#1021), after the
-/// cuts of #1016 below, leaves
-/// an ITI-104 revision 143 buffers where it read 193, and the ceiling fell
-/// to 2% above.
+/// Reading the blocked records from their heads' block rows (#1021), after
+/// the cuts of #1016 below, leaves an ITI-104 revision 143 buffers where it
+/// read 193, and the ceiling fell to 2% above.
 /// The version, its identifiers, its head and its action written in one
 /// statement, the blocking keys read in one, the record's person read with
 /// its lock and the persons ranked as they are checked (#1016) leave an

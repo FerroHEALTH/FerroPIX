@@ -68,12 +68,16 @@ const MATES: usize = 282;
 /// Reading each blocked record's person, flags and identifiers from its
 /// head's block row (#1021) leaves 961 buffers where 1987 were read, and the
 /// ceiling fell to 2% above.
+/// Asking whether a pair was held apart by a steward only for the pairs the
+/// candidates statement writes, by the pair index of those decisions
+/// (#1021), leaves 913 buffers where 961 were read, the statement reading
+/// 70 where it read 118, and the ceiling fell to 2% above.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 981,
+        blocks: 932,
         wal: 3443,
         audit: 0,
         answer: 173,

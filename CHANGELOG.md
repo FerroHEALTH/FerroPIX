@@ -13,6 +13,50 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.61] - 2026-12-08
+
+### Changed
+
+- The server builds on `ferrohealth-telemetry` 0.6.3, whose console writer
+  joins the lines queued when it wakes into one write, and on `ihe-atna`
+  0.44.1, whose audit spool wakes its writer only when the writer waits
+  (#752).
+- `ihe-iti` and `nl-generic-functions` 0.39.0 build on `ihe-atna` 0.44, the
+  workspace pin this change moves. The perf gate runs `ferrohealth-perf`
+  0.27.0 (#752).
+- The refusal of a database transport under `profile = "production"` reads
+  `profile = "production" refuses the database transport;
+  db.unverified_transport = true accepts it with a warning at the start`,
+  followed by the family's shared refusal from `ferrohealth-config` 0.5.2,
+  which names the key, the `sslmode` and the `verify-full` rule. A URL that
+  names no `sslmode` is reported as naming none, where it was reported as
+  `prefer`. `Error::UnverifiedDatabase` carries that shared
+  `TransportError` as its source in place of its own key and mode (#994).
+- `ihe-iti` and `nl-generic-functions` 0.38.2 require `ferrohealth-config`
+  `=0.5.2`, the workspace pin this change moves (#994).
+
+### Security
+
+Shipped with functional changes because: the fixes are dependency moves with no code change, and the pending changes beside them (#752, #994, #1019) are moves to family crates (`ferrohealth-telemetry` 0.6.3, `ihe-atna` 0.44.1, `ferrohealth-config` 0.5.2 and FerroBRIDGE's 0.52 libraries) already merged on `main`, which keeps no maintenance branch; whoever cuts the release rereads this and cuts a security-only patch of 0.0.60 instead if those changes are not ready to ship.
+
+- FerroPIX takes `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650 (`security/vex/serde-json.openvex.json`). Through
+  1.0.156, with the `raw_value` feature compiled in, a `RawValue` read from a
+  `Map` was not validated as one JSON value, and an input that nests the
+  `$serde_json::private::RawValue` key bypassed the nesting limit of 128, so
+  reading it into a `Value` could overflow the stack and abort the server.
+  `ferrohealth-smart` reads a bearer token into a `Value` before it checks
+  the signature, so 0.0.60 and the earlier releases are judged affected (#1014).
+- The server checks its bearer tokens with `ferrohealth-smart` 0.41.3, which
+  reads no JWS segment into a `serde_json::Value` before the signature is
+  checked and refuses each compact segment past 16 KiB before decoding it, so
+  a caller with no credentials no longer reaches the parse path
+  `security/vex/serde-json.openvex.json` judges. The server also builds on
+  FerroBRIDGE's `ferrobridge-hl7v2` 0.52.1, `ferrobridge-validator` 0.35.1
+  and `ferrobridge-term` 0.34.1. `ihe-iti` and `nl-generic-functions` move to
+  0.39.1, because their packaged manifests name the new `ferrohealth-smart`
+  dev-dependency; nothing they export changes (#1019).
+
 ## [0.0.60] - 2026-12-06
 
 ### Fixed

@@ -13,8 +13,9 @@
 #      member, so until the first crate lands only the manifest is read.
 #
 # A merge group runs the light set: tier 1, the manifest and fuzz-lockfile
-# reads, rustfmt, cargo-deny, the crate-version and chart-version guards and
-# every test target compiled with the unit tests run. The pull request ran the
+# reads, rustfmt, cargo-deny, the crate-version and chart-version guards,
+# clippy with each feature set linted alone, and every test target compiled
+# with the unit tests run. The pull request ran the
 # full suite on the same change, so every other lane is skipped there.
 #
 # The `conclusion` job is the single required status check on main.
@@ -732,10 +733,12 @@ jobs:
           cache: "false"
       - run: cargo fmt --all --check
 
+  # NOTE: owner decision 2026-12-09 (#1040), superseding the 2026-11-25 skip:
+  # clippy runs in a merge group, as two PRs green alone can lint red together.
   clippy:
     name: clippy
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1144,7 +1147,9 @@ jobs:
   features:
     name: features (${{ matrix.package }} ${{ matrix.features }})
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    # NOTE: owner decision 2026-12-09 (#1040): a merge group lints each feature
+    # set too, since a subset can lint red where the union passed.
+    if: needs.detect.outputs.cargo == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1184,7 +1189,8 @@ jobs:
         with:
           components: clippy
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - if: github.event_name != 'merge_group'
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-nextest
       - name: Lint the feature set on its own
@@ -1193,6 +1199,7 @@ jobs:
           FEATURES: ${{ matrix.features }}
         run: cargo clippy -p "$PACKAGE" --all-targets --no-default-features --features "$FEATURES" --locked -- -D warnings
       - name: Test the feature set on its own
+        if: github.event_name != 'merge_group'
         env:
           PACKAGE: ${{ matrix.package }}
           FEATURES: ${{ matrix.features }}

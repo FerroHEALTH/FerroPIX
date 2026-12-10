@@ -1270,9 +1270,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-config"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72d404f19e4a93e4ed9cda755dea62bb1466f5c76fcfedd985af7f8ca951ac4"
+checksum = "acc4868b07f85156de9fb33de53f1292abe463c1dd279484ee78e5385c6947db"
 dependencies = [
  "ferrohealth-secret",
  "percent-encoding",
@@ -2412,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2944,7 +2944,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",

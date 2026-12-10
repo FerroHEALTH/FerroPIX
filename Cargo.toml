@@ -61,7 +61,7 @@ fhir-search = { version = "0.2.1", default-features = false }
 # family crate; the published crates take their own caret requirement on it.
 # 0.41 builds its `server-tls` on ferrohealth-server 0.16. Verified against
 # crates.io on 2026-12-08.
-ferrohealth-smart = { version = "=0.41.3", default-features = false }
+ferrohealth-smart = { version = "=0.41.4", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its
 # refresh, and with `axum` the four sign-in routes and the middleware every

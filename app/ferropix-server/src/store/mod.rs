@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The cross-reference store: schema `pix` in PostgreSQL 19.
+//! The cross-reference store: schema `pix` in PostgreSQL 18 or newer.
 //!
 //! [`schema`] holds the embedded migration set, [`gate`] the boot gate that
 //! refuses a role able to read a schema beside `pix`, [`seal`] the sealing of

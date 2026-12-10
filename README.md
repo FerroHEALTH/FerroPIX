@@ -227,7 +227,7 @@ Every release publishes, from one tag:
 - static `ferropix` and `ferropix-console` binaries for `x86_64` and
   `aarch64` Linux on the [GitHub release](https://github.com/FerroHEALTH/FerroPIX/releases).
 
-The server runs beside PostgreSQL 19, the authorization server whose tokens
+The server runs beside PostgreSQL 19 (or 18, the oldest it accepts), the authorization server whose tokens
 it reads, an ATNA audit repository and, for the HL7 v2 face, a FHIR R4
 terminology server such as FerroTERM.
 [Deployment](https://ferropix.eu/docs/operate/deployment.html) covers the

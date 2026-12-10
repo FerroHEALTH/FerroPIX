@@ -25,7 +25,7 @@ and need nothing at run time beyond the servers they call.
 
 - **the clinical systems that feed and ask it,** FerroEHR and FerroFED
   among them ([What FerroPIX is](../evaluate/what-ferropix-is.md));
-- **a PostgreSQL 19 database** that holds the cross-reference, reached as a
+- **a PostgreSQL 19 or 18 database** that holds the cross-reference, reached as a
   role that is no superuser (the server refuses one at boot, because a
   superuser reads every schema);
 - **an authorization server** whose access tokens it reads, and whose

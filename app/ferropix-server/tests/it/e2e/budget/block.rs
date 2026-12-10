@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::{
     Case, Ceiling, Harness, Meter, OWN, POPULATION, admin, analyzed, feed_both, hold_statistics,
-    measure, populate, runtime, synthetic_seeds, tables,
+    measure, populate, runtime, synthetic_seeds, tables, verdict,
 };
 use crate::e2e::decisions::{fed, patient};
 
@@ -197,11 +197,7 @@ fn an_iti_104_revision_over_a_block_stays_within_its_budget() {
     );
     report.push_str(&runtime.block_on(tables(&harness)));
     runtime.block_on(async move { drop((meter, harness)) });
-    assert!(
-        !over,
-        "a revision over a block is over its budget:\n{report}"
-    );
-    eprintln!("{report}");
+    verdict(over, "a revision over a block", &report);
 }
 
 #[test]
@@ -233,6 +229,5 @@ fn a_probabilistic_link_stays_within_its_bytes() {
     });
     let mut report = String::new();
     let over = judge_bytes("probabilistic link", measured, LINK_BYTES, &mut report);
-    assert!(!over, "a link is over its bytes:\n{report}");
-    eprintln!("{report}");
+    verdict(over, "a probabilistic link", &report);
 }

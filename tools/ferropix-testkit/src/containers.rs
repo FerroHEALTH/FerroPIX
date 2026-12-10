@@ -108,14 +108,27 @@ impl PinnedImage {
     }
 }
 
-/// PostgreSQL 19, the one store of FerroPIX (`docs/architecture.md` §4),
-/// as the official image publishes it.
+/// PostgreSQL 19, the default store of FerroPIX (`docs/architecture.md`
+/// §4), as the official image publishes it.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
     repository: "postgres",
     tag: "19.0",
     digest: "sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60",
 };
+
+/// PostgreSQL 18, the oldest release the store runs on, which
+/// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
+pub const POSTGRES_18: PinnedImage = PinnedImage {
+    item: "PostgreSQL 18 test image",
+    repository: "postgres",
+    tag: "18.7",
+    digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+};
+
+/// The environment variable that chooses the store's PostgreSQL release:
+/// unset or `19` starts [`POSTGRES`], `18` starts [`POSTGRES_18`].
+pub const POSTGRES_RELEASE: &str = "FERROPIX_E2E_POSTGRES";
 
 /// The stub OpenID Provider: NAV's `mock-oauth2-server` (MIT), which serves
 /// the discovery document, the key set and a token endpoint that signs a
@@ -128,7 +141,34 @@ pub const STUB_PROVIDER: PinnedImage = PinnedImage {
 };
 
 /// Every image the harness starts.
-pub const IMAGES: [PinnedImage; 2] = [POSTGRES, STUB_PROVIDER];
+pub const IMAGES: [PinnedImage; 3] = [POSTGRES, POSTGRES_18, STUB_PROVIDER];
+
+/// Returns the store's PostgreSQL image that [`POSTGRES_RELEASE`] chooses.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::PostgresRelease`] when the variable holds
+/// anything but `18` or `19`.
+pub fn store_postgres() -> Result<PinnedImage, HarnessError> {
+    match std::env::var(POSTGRES_RELEASE) {
+        Err(std::env::VarError::NotPresent) => Ok(POSTGRES),
+        Ok(value) => postgres_release(&value),
+        Err(std::env::VarError::NotUnicode(_)) => Err(HarnessError::PostgresRelease {
+            value: String::from("a value that is not UTF-8"),
+        }),
+    }
+}
+
+/// Returns the image of the PostgreSQL release `value` names.
+fn postgres_release(value: &str) -> Result<PinnedImage, HarnessError> {
+    match value {
+        "19" => Ok(POSTGRES),
+        "18" => Ok(POSTGRES_18),
+        other => Err(HarnessError::PostgresRelease {
+            value: other.to_owned(),
+        }),
+    }
+}
 
 /// A container could not be started, or did not become usable.
 #[derive(Debug, thiserror::Error)]
@@ -172,6 +212,12 @@ pub enum HarnessError {
     /// The stub provider's configuration could not be written.
     #[error("the stub provider's configuration could not be written")]
     Config(#[source] serde_json::Error),
+    /// [`POSTGRES_RELEASE`] names a release the harness does not pin.
+    #[error("{POSTGRES_RELEASE} must be 18 or 19, got {value}")]
+    PostgresRelease {
+        /// What the variable held.
+        value: String,
+    },
     /// The service did not answer its readiness probe inside the budget.
     #[error("{url} did not become ready within {}s", budget.as_secs())]
     NotReady {
@@ -206,7 +252,8 @@ impl Postgres {
     }
 }
 
-/// Starts PostgreSQL 19 and returns it with the URL of its login role.
+/// Starts the PostgreSQL [`store_postgres`] chooses and returns it with the
+/// URL of its login role.
 ///
 /// The role and its password are `pix_super`, the database `ferropix`, and
 /// the role is the database's superuser, so a suite can create the restricted
@@ -215,30 +262,32 @@ impl Postgres {
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Container`] when Docker refuses the container or
-/// the mapped port cannot be read.
+/// Returns [`HarnessError::PostgresRelease`] when [`POSTGRES_RELEASE`]
+/// names no pinned release, and [`HarnessError::Container`] when Docker
+/// refuses the container or the mapped port cannot be read.
 pub async fn postgres() -> Result<Postgres, HarnessError> {
-    let container = postgres_request()
+    let image = store_postgres()?;
+    let container = postgres_request(image)
         .start()
         .await
-        .map_err(|source| container_error(POSTGRES, source))?;
+        .map_err(|source| container_error(image, source))?;
     let host = container
         .get_host()
         .await
-        .map_err(|source| container_error(POSTGRES, source))?;
+        .map_err(|source| container_error(image, source))?;
     let port = container
         .get_host_port_ipv4(POSTGRES_PORT.tcp())
         .await
-        .map_err(|source| container_error(POSTGRES, source))?;
+        .map_err(|source| container_error(image, source))?;
     let url = format!(
         "postgres://{POSTGRES_ROLE}:{POSTGRES_ROLE}@{host}:{port}/{POSTGRES_DB}?sslmode=disable"
     );
     Ok(Postgres { container, url })
 }
 
-/// Returns the request that starts PostgreSQL.
-fn postgres_request() -> ContainerRequest<GenericImage> {
-    POSTGRES
+/// Returns the request that starts PostgreSQL from `image`.
+fn postgres_request(image: PinnedImage) -> ContainerRequest<GenericImage> {
+    image
         .image()
         .with_wait_for(WaitFor::healthcheck())
         .with_exposed_port(POSTGRES_PORT.tcp())
@@ -557,7 +606,10 @@ fn container_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{IMAGES, PinnedImage, postgres_request, provider_config, provider_request};
+    use super::{
+        HarnessError, IMAGES, POSTGRES, POSTGRES_18, PinnedImage, postgres_release,
+        postgres_request, provider_config, provider_request,
+    };
     use testcontainers::Image;
 
     #[test]
@@ -586,12 +638,33 @@ mod tests {
 
     #[test]
     fn the_postgres_request_names_the_pinned_digest() {
-        let request = postgres_request();
+        let request = postgres_request(POSTGRES);
         assert_eq!(
             "19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60",
             request.image().tag(),
             "the request must resolve the image by digest"
         );
+        let request = postgres_request(POSTGRES_18);
+        assert_eq!(
+            "18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+            request.image().tag(),
+            "the request must resolve the image by digest"
+        );
+    }
+
+    #[test]
+    fn the_store_release_is_18_or_19_and_nothing_else() {
+        assert_eq!(POSTGRES, postgres_release("19").unwrap());
+        assert_eq!(POSTGRES_18, postgres_release("18").unwrap());
+        for refused in ["", "17", "19.0", " 18"] {
+            assert!(
+                matches!(
+                    postgres_release(refused),
+                    Err(HarnessError::PostgresRelease { .. })
+                ),
+                "{refused:?} is refused"
+            );
+        }
     }
 
     #[test]

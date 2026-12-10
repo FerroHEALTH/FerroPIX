@@ -6,7 +6,7 @@
 **Audience:** operators who run FerroPIX on Kubernetes.
 
 `deploy/helm/ferropix` installs the server and, with `console.enabled`, the
-operator console, against a PostgreSQL 19 you run yourself. Install it from
+operator console, against a PostgreSQL 19 or 18 you run yourself. Install it from
 a checkout:
 
 ```sh

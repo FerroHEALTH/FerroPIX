@@ -5,11 +5,11 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ferropix_testkit::containers::{e2e_enabled, postgres, stub_provider};
+use ferropix_testkit::containers::{e2e_enabled, postgres, store_postgres, stub_provider};
 use serde::Deserialize;
 
 #[tokio::test]
-async fn postgres_starts_at_major_version_18() {
+async fn postgres_starts_at_the_chosen_major_version() {
     if !e2e_enabled() {
         return;
     }
@@ -19,9 +19,10 @@ async fn postgres_starts_at_major_version_18() {
         .fetch_one(&pool)
         .await
         .unwrap();
+    let major = store_postgres().unwrap().tag.split('.').next().unwrap();
     assert!(
-        version.starts_with("19"),
-        "the server is PostgreSQL 19, got {version}"
+        version.starts_with(major),
+        "the server is PostgreSQL {major}, got {version}"
     );
     pool.close().await;
 }

@@ -155,6 +155,9 @@ jobs:
           for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness stray-literals usage-report-off conformance post-quantum vex-coverage; do
             bash "scripts/checks/$guard.sh" --self-test
           done
+      - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
+        if: ${{ !cancelled() }}
+        run: bash scripts/lib/apt-install.sh --self-test
       - name: self-tests / The performance gate reads its pins, renders its plan, resolves its base and holds its two idle tables equal
         if: ${{ !cancelled() }}
         run: bash scripts/perf/gate.sh --self-test
@@ -401,9 +404,7 @@ jobs:
       # pdftotext, so poppler-utils comes from the runner's own archive.
       - name: ihe-citations / Install pdftotext
         if: ${{ !cancelled() }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends poppler-utils
+        run: bash scripts/lib/apt-install.sh poppler-utils
       - name: ihe-citations
         if: ${{ !cancelled() }}
         run: |
@@ -981,9 +982,7 @@ jobs:
           target: x86_64-unknown-linux-musl
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install the musl toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools
+        run: bash scripts/lib/apt-install.sh musl-tools
       - name: Build the server for the static target
         run: cargo build --locked -p ferropix-server --target x86_64-unknown-linux-musl
       - name: Build the image from the staged tree

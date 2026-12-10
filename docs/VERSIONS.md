@@ -105,7 +105,9 @@ The images the testkit (`tools/ferropix-testkit`) starts behind
 resolved on 2026-10-24 and the stub OpenID Provider's on 2026-11-28. The suite holds each `PinnedImage` constant of
 `tools/ferropix-testkit/src/containers.rs` to its row here, and the
 pin-freshness lane reads each row against its registry. PostgreSQL is the
-official image at the store's major version; the stub OpenID Provider is
+official image at the store's default major version, 19, and at 18, the
+oldest the store runs on, which `FERROPIX_E2E_POSTGRES=18` starts and CI's
+`e2e` job runs the container cases on beside 19; the stub OpenID Provider is
 NAV's `mock-oauth2-server`, published under the MIT licence, public and
 pulled with no credential. No specification governs the choice: our own
 design.
@@ -113,6 +115,7 @@ design.
 | Item | Pin | Repeated in |
 |---|---|---|
 | PostgreSQL test image | `postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60` | the `POSTGRES` constant in `tools/ferropix-testkit/src/containers.rs` |
+| PostgreSQL 18 test image | `postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | the `POSTGRES_18` constant in `tools/ferropix-testkit/src/containers.rs` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202` | the `STUB_PROVIDER` constant in `tools/ferropix-testkit/src/containers.rs` |
 
 ## The images and the release lanes

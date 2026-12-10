@@ -864,20 +864,27 @@ jobs:
       - run: bash scripts/checks/conformance.sh --check
 
   # The container cases behind FERROPIX_E2E: the testkit's own (#65), PostgreSQL
-  # 18 and the stub OpenID Provider, and the server's store against PostgreSQL
+  # and the stub OpenID Provider, and the server's store against PostgreSQL
   # (#59), started from the digests docs/VERSIONS.md pins on the runner's
-  # Docker. Without the gate they pass at once in the nextest job above; this
-  # is the run where they do their work.
+  # Docker, once on PostgreSQL 19, the default, and once on 18, the oldest
+  # release the store runs on (FERROPIX_E2E_POSTGRES). Without the gate they
+  # pass at once in the nextest job above; this is the run where they do
+  # their work.
   e2e:
-    name: e2e
+    name: e2e (PostgreSQL ${{ matrix.postgres }})
     needs: detect
     if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["19", "18"]
     env:
       FERROPIX_E2E: "1"
+      FERROPIX_E2E_POSTGRES: ${{ matrix.postgres }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

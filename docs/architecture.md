@@ -108,7 +108,7 @@ flowchart TB
     console["ferropix-console (the console): server-rendered FerroUI<br/>OIDC sign-in, session on the console's server"]
     feeds --> server
     queries --> server
-    server --> pg["PostgreSQL 19 (schema pix)"]
+    server --> pg["PostgreSQL 19 or 18 (schema pix)"]
     server --> atna["ATNA repository (BALP)"]
     console -- "/operator, with the steward's token" --> operator
 ```
@@ -1761,7 +1761,7 @@ The milestones carry the order; every issue cites the section it builds.
 
 | # | Decision | Chosen | Ground |
 |---|---|---|---|
-| D1 | The store | PostgreSQL 19, one schema `pix`, write-once versions, a temporal link table | owner 2026-10-21, moved to PostgreSQL 19 on 2026-11-21; FerroEHR's storage discipline; no specification governs it |
+| D1 | The store | PostgreSQL 19 by default and 18 as the oldest accepted, one schema `pix`, write-once versions, a temporal link table | owner 2026-10-21, moved to PostgreSQL 19 on 2026-11-21, 18 accepted again by the owner on 2026-12-10; FerroEHR's storage discipline; no specification governs it |
 | D2 | What a `Patient` is | the person (the cross-reference), with every linked identifier | PIXm 3.1.0 §2:3.104.4.1.3 leaves it open; one resource serves ITI-83 `targetId`, ITI-78, ITI-119 and PMIR |
 | D3 | A merged identifier in ITI-83 | answered with the survivor's identifiers | PIXm 3.1.0 §2:3.83.4.2.2.5 defers to policy; §2:3.104.4.2.3 replaces the subsumed identifier's references |
 | D4 | A removed identifier | `not-found` everywhere; the versions stay | PIXm 3.1.0 §2:3.104.4.3.3; the audit trail needs the history |

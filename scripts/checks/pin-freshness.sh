@@ -294,6 +294,7 @@ chrome_pin() {
 # The newest tag of a later line is still printed beside it.
 readonly HELD_LINES="\
 PostgreSQL test image	the PostgreSQL major version of the store
+PostgreSQL 18 test image	the oldest PostgreSQL major version the store runs on
 PostgreSQL quickstart image	the PostgreSQL major version of the store"
 
 # matrix_images [MATRIX]: one "label<TAB>repository<TAB>tag" record per row of
@@ -707,7 +708,7 @@ self_test() {
   expect "Hub image postgres 18.6;Registry image ghcr.io/example/a 6.1.3;Port image registry.example:5000/x/y 1.0" \
     "$got" "the image rows of a matrix"
   got="$(matrix_images "$MATRIX" | cut -f1 | paste -sd ';' -)"
-  expect "PostgreSQL test image;Stub OpenID Provider image;distroless static base;PostgreSQL quickstart image;Quickstart issuer image;Quickstart audit sink image;Quickstart terminology server image;jscpd image" \
+  expect "PostgreSQL test image;PostgreSQL 18 test image;Stub OpenID Provider image;distroless static base;PostgreSQL quickstart image;Quickstart issuer image;Quickstart audit sink image;Quickstart terminology server image;jscpd image" \
     "$got" "the image rows of $MATRIX"
 
   printf '%s\n' '      - uses: taiki-e/install-action@0000 # v2' '        with:' '          tool: zizmor@1.2.3' \

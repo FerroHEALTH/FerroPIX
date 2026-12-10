@@ -66,6 +66,13 @@ placeholder tree). The
   rewrites a shared baseline. A `RATCHET_TIGHTEN_TOKEN` secret (contents and
   pull-requests write) lets its pull request start CI; without it the body
   says to close and reopen it (#392, FerroHEALTH/FerroEHR#4556).
+- `.github/workflows/image-pulls.yml`: each Monday and on dispatch, reads
+  the image's total downloads from its GitHub package page
+  (`scripts/badges/image-pulls.sh`; no GitHub API carries the count) and,
+  when the rounded count moved, opens or moves one pull request holding only
+  `conformance/badges/image-pulls.json`, the shields.io endpoint document
+  the README badge reads, the way `ratchet-tighten.yml` does. A failed read
+  keeps the last count (#517).
 - `.github/workflows/fuzz.yml`: each Thursday and on dispatch for five
   minutes per target, and for one minute on a pull request that touches
   what a target reads (`ihe-iti`, the root manifest, `fuzz/`, the vendored

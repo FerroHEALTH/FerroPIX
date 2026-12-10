@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# Image pulls badge (#517). No specification governs this: our own
+# design, shared by the FerroHEALTH repositories.
+#
+# The README's image pulls badge reads conformance/badges/image-pulls.json through shields.io's
+# endpoint badge. Once a week this lane reads the package's total downloads
+# from its GitHub package page (scripts/badges/image-pulls.sh; no GitHub API
+# carries the count for a container package) and, when the rounded count
+# moved, opens one pull request that holds only that file, or moves its open
+# one. A failed read keeps the last good count, so the badge never shows
+# "inaccessible" when GitHub has a bad hour.
+#
+# It is a pull request, never a push to main, made the way
+# ratchet-tighten.yml makes its own: the commit through the Git Data REST
+# API, so GitHub signs it, and RATCHET_TIGHTEN_TOKEN, when configured, so
+# the pull request starts CI. Without it the pull request says to close and
+# reopen it, or, where Actions may not open one, the branch is pushed and
+# the run summary carries the body.
+name: Image pulls badge
+
+on:
+  schedule:
+    # Mondays 06:41 UTC, in a slot of its own; read the slots with
+    # `grep -rE '^ +- cron:' .github/workflows/`.
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: image-pulls-badge
+  cancel-in-progress: false
+
+jobs:
+  badge:
+    name: badge
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the blob, tree, commit and branch ref
+      pull-requests: write # open the pull request and arm its auto-merge
+    env:
+      BADGE: conformance/badges/image-pulls.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the total downloads
+        id: count
+        env:
+          OWNER: FerroHEALTH
+          REPO_NAME: FerroPIX
+          PACKAGE: ferropix
+        run: bash scripts/badges/image-pulls.sh "$OWNER" "$REPO_NAME" "$PACKAGE" "$BADGE"
+
+      - name: Open or move the badge pull request
+        if: steps.count.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ secrets.RATCHET_TIGHTEN_TOKEN || github.token }}
+          HAVE_TOKEN: ${{ secrets.RATCHET_TIGHTEN_TOKEN != '' && '1' || '0' }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          branch="chore/image-pulls-badge"
+          title="chore(readme): move the image pulls badge to the current count"
+          base_tree=$(gh api "repos/${REPO}/git/commits/${BASE_SHA}" --jq .tree.sha)
+          base64 -w0 "$BADGE" | jq -Rs '{encoding: "base64", content: .}' >blob.json
+          blob=$(gh api "repos/${REPO}/git/blobs" --input blob.json --jq .sha)
+          jq -n --arg base "$base_tree" --arg path "$BADGE" --arg sha "$blob" \
+            '{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", sha: $sha}]}' >tree.json
+          tree=$(gh api "repos/${REPO}/git/trees" --input tree.json --jq .sha)
+          jq -n --arg tree "$tree" --arg parent "$BASE_SHA" --arg message "$title" \
+            '{message: $message, tree: $tree, parents: [$parent]}' >commit.json
+          commit=$(gh api "repos/${REPO}/git/commits" --input commit.json --jq .sha)
+
+          # One pull request at a time: an open one moves to the new commit,
+          # which is this lane's own branch and never main.
+          open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            jq -n --arg sha "$commit" '{sha: $sha, force: true}' >ref.json
+            gh api -X PATCH "repos/${REPO}/git/refs/heads/${branch}" --input ref.json --jq .ref
+            echo "::notice::Moved #${open} to ${commit}."
+            exit 0
+          fi
+          if gh api "repos/${REPO}/git/ref/heads/${branch}" --silent 2>/dev/null; then
+            gh api -X DELETE "repos/${REPO}/git/refs/heads/${branch}"
+          fi
+          jq -n --arg ref "refs/heads/${branch}" --arg sha "$commit" '{ref: $ref, sha: $sha}' >ref.json
+          gh api "repos/${REPO}/git/refs" --input ref.json --jq .ref
+
+          {
+            echo "The image pulls badge moved to $(jq -r .message "$BADGE") total downloads, read from the package page by \`scripts/badges/image-pulls.sh\`. This pull request carries only \`${BADGE}\`."
+            echo
+            echo "Made by \`.github/workflows/image-pulls.yml\`. No user-visible change, so no changelog fragment."
+            if [ "$HAVE_TOKEN" != "1" ]; then
+              echo
+              echo "No \`RATCHET_TIGHTEN_TOKEN\` is configured, so this pull request was opened with the workflow token and its checks did not start. Close and reopen it to raise them."
+            fi
+          } >pr-body.md
+
+          # The organisation keeps "Allow GitHub Actions to create and approve
+          # pull requests" off, so the workflow token may be refused; the
+          # pushed branch is then the hand-off.
+          if ! url=$(gh pr create --repo "$REPO" --base main --head "$branch" \
+                       --title "$title" --body-file pr-body.md --label no-changelog); then
+            {
+              echo "### Open the pull request by hand"
+              echo
+              echo "Branch \`${branch}\`, title \`${title}\`, body:"
+              echo
+              cat pr-body.md
+            } >>"$GITHUB_STEP_SUMMARY"
+            echo "::notice::Pushed ${branch}; Actions may not open its pull request here. Open it by hand with the title \"${title}\" and the body in this run's summary."
+            exit 0
+          fi
+          echo "::notice::Opened $url"
+          echo "$url" >>"$GITHUB_STEP_SUMMARY"
+          gh pr merge "$url" --repo "$REPO" --auto

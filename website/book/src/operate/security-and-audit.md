@@ -123,7 +123,8 @@ token can be had for is not sent.
 The server and console listeners, every client FerroPIX builds and the
 PostgreSQL connection offer the hybrid group X25519MLKEM768 (RFC 10024)
 first in the TLS 1.3 key exchange, then X25519, P-256 and P-384 for a peer
-that lacks it. A session recorded today stays confidential against a later
+that lacks it. Both binaries install that order as the rustls process default
+when they start, so a client built over the defaults takes it too. A session recorded today stays confidential against a later
 quantum computer, which a patient's identity needs: the EU coordinated
 implementation roadmap asks a high-risk use to complete the move by the end
 of 2030.

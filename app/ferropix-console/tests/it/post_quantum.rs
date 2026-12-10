@@ -66,6 +66,30 @@ async fn the_console_client_agrees_on_x25519_with_a_classical_only_peer() {
     assert_eq!(Some(NamedGroup::X25519), agreed_by_the_console(&peer).await);
 }
 
+/// A binary with no argument of its own, for the run path case.
+#[derive(Debug, clap::Parser)]
+struct Cli {}
+
+// NOTE: rustls `server/hs.rs`; the peer takes the first group of the client's list it supports,
+// so a client over rustls 0.23.48's default order would agree on P-384 here.
+#[test]
+fn the_console_client_over_the_run_path_defaults_falls_back_to_x25519() {
+    let peer = KxPeer::start(vec![
+        kx_group::SECP384R1,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+    ])
+    .expect("the peer starts");
+    let code = ferrohealth_server::run::Run::new("ferropix-console").run(
+        ["ferropix-console"],
+        |_: Cli| async {
+            assert_eq!(Some(NamedGroup::X25519), agreed_by_the_console(&peer).await);
+            Ok(std::process::ExitCode::SUCCESS)
+        },
+    );
+    assert_eq!(std::process::ExitCode::SUCCESS, code);
+}
+
 /// The settings of a console on a loopback port whose `[server.tls]`
 /// serves the server certificate of `pki`, written under `directory`, with
 /// `client_auth = "required"` against the authority of `pki` when `mutual`.

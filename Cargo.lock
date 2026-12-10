@@ -1306,9 +1306,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.16.3"
+version = "0.16.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83f1fbdaa12092fc85a2e10c87cb12b84e58ad4bbbffefba9f0a429aab72c36a"
+checksum = "979293dfb9b0ed8dbb6a5ef14214ddf8d82b873b0020a50699b1ec274c320667"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1401,9 +1401,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-telemetry"
-version = "0.6.3"
+version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd5aec6778512d7775e05df0b83bb5a5c2f6f00556814b9c5fd77c38338daf98"
+checksum = "159293548ef9a879cd8607dd12a2d433da2932352e65633ed509fb58be484393"
 dependencies = [
  "axum",
  "ferrohealth-config",
@@ -1449,9 +1449,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-usage-report"
-version = "0.8.0"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70a93417f3f6ce781d881bb2cc22daadb3149b227160229650cc37c1f0c68e27"
+checksum = "faceb644acf27a842cf519d31b5e3639b84c6437f6be6eded1e7bbcb1351a11d"
 dependencies = [
  "ferrohealth-config",
  "ferrohealth-server",
@@ -3862,9 +3862,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "aws-lc-rs",
  "log",

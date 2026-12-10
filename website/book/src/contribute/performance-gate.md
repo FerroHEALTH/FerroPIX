@@ -127,7 +127,12 @@ retry ran.
 
 The gate compares the head with its base under load. The budget holds each
 hot transaction to fixed ceilings, so a change that adds work fails in CI's
-`e2e` job without a load run. The cases
+`e2e (PostgreSQL 19)` job without a load run. The ceilings are measured and
+enforced on PostgreSQL 19, the default. PostgreSQL 18 is supported and its
+`e2e (PostgreSQL 18)` job runs the whole suite as a gate, but the budget
+cases there only write their figures to the job summary and never fail: on
+18 each foreign-key check runs as a statement of its own, which 19 does not
+count. This is FerroHEALTH's own design; no specification governs it. The cases
 under `app/ferropix-server/tests/it/e2e/budget/` send 20 requests of each
 of ITI-104 (a revision of a known patient), ITI-83 by `GET` and by `POST`,
 ITI-78 (a search answering one person and one answering a page of ten),

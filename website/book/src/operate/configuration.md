@@ -255,7 +255,9 @@ with TLS 1.3 alone and connect under `verify-full`
 
 The server keeps the cross-reference in schema `pix` of a PostgreSQL 19
 database, or PostgreSQL 18, the oldest release it accepts; every store job
-refuses an older server. `ferropix db migrate`, and `serve` unless `db.migrate = false`, run
+refuses an older server. PostgreSQL 18 is supported and functionally tested;
+the transaction budgets are measured and enforced on 19, and on 18 they are
+reported and not enforced (FerroHEALTH's own design). `ferropix db migrate`, and `serve` unless `db.migrate = false`, run
 these steps in order:
 
 1. **The migrations.** The migration set is built into the binary and

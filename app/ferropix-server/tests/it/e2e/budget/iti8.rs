@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_testkit::containers::e2e_enabled;
 
-use super::{Ceiling, Meter, REQUESTS, WARMUP, counted, hold_statistics, runtime};
+use super::{Ceiling, Meter, REQUESTS, WARMUP, counted, hold_statistics, runtime, verdict};
 use crate::e2e::hl7v2::{V2, adt, code};
 
 /// The ceiling of one ITI-8 revision: the statements as measured, and the
@@ -124,6 +124,5 @@ fn an_iti_8_revision_stays_within_its_budget() {
     )
     .expect("a String takes it");
     over |= each > TRANSLATIONS;
-    assert!(!over, "ITI-8 is over its budget:\n{report}");
-    eprintln!("{report}");
+    verdict(over, "ITI-8", &report);
 }

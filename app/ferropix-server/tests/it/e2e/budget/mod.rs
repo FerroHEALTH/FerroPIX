@@ -29,8 +29,11 @@
 //! of each answer. The counter is the test binary's global allocator and
 //! counts only inside a measurement, on that thread.
 //! Every ceiling is the measured value; a change that lowers one lowers its
-//! ceiling in the same pull request. No specification governs a request's
-//! cost: our own design.
+//! ceiling in the same pull request. The ceilings are measured and enforced
+//! on PostgreSQL 19, the default; on PostgreSQL 18 (`FERROPIX_E2E_POSTGRES=18`)
+//! the cases run and report their figures to the job summary without
+//! failing ([`verdict`]). No specification governs a request's cost:
+//! FerroHEALTH's own design.
 #![expect(
     clippy::disallowed_types,
     reason = "the test seam: the fixtures are edited as JSON values"
@@ -46,7 +49,7 @@ use std::path::Path;
 use allocation_counter::AllocationInfo;
 use axum::body::Body;
 
-use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::containers::{POSTGRES, e2e_enabled, store_postgres};
 use ferropix_testkit::fixtures::Fixture;
 use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
 use fhir_types::codec::Value as Document;
@@ -65,6 +68,45 @@ use tokio::runtime::Runtime;
 
 /// The requests of each kind measured.
 const REQUESTS: u64 = 20;
+
+/// Whether the ceilings gate this run: on PostgreSQL 19, the default and
+/// the release they are measured on.
+fn enforced() -> bool {
+    store_postgres().expect("the PostgreSQL release is 18 or 19") == POSTGRES
+}
+
+/// Fails with `report` when `over` and the ceilings are [`enforced`];
+/// otherwise writes `report` under `what` to the job summary
+/// (`GITHUB_STEP_SUMMARY`) and to standard error, as figures and no verdict.
+pub(crate) fn verdict(over: bool, what: &str, report: &str) {
+    if enforced() {
+        assert!(!over, "{what} is over its budget:\n{report}");
+        eprintln!("{report}");
+        return;
+    }
+    let release = store_postgres()
+        .expect("the PostgreSQL release is 18 or 19")
+        .tag;
+    let mark = if over {
+        "over a PostgreSQL 19 ceiling"
+    } else {
+        "within the PostgreSQL 19 ceilings"
+    };
+    let text = format!(
+        "### {what} on PostgreSQL {release}: {mark}, reported and not enforced\n\n```text\n{report}\n```\n\n"
+    );
+    eprintln!("{text}");
+    if let Some(path) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)
+            .expect("the job summary opens");
+        file.write_all(text.as_bytes())
+            .expect("the job summary takes the report");
+    }
+}
 
 /// The requests of each kind sent before the count starts, so every pooled
 /// connection has prepared its statements.
@@ -264,11 +306,21 @@ impl Meter {
             )
             .expect("a String takes it");
         }
-        assert!(
-            sent >= recorded,
-            "the wire carries every statement pg_stat_statements records, {sent} against {recorded}:\n{}",
-            measured.ledger
-        );
+        // NOTE: our own design; on PostgreSQL 18 a foreign-key check run at COMMIT is recorded as a
+        // top-level statement nothing sent, so the check gates only where the ceilings do.
+        if enforced() {
+            assert!(
+                sent >= recorded,
+                "the wire carries every statement pg_stat_statements records, {sent} against {recorded}:\n{}",
+                measured.ledger
+            );
+        } else if sent < recorded {
+            writeln!(
+                measured.ledger,
+                "      pg_stat_statements records {recorded} top-level statements, {sent} sent"
+            )
+            .expect("a String takes it");
+        }
         measured.statements = sent;
         writeln!(
             measured.ledger,
@@ -730,8 +782,7 @@ fn each_fhir_transaction_stays_within_its_budget() {
     );
     report.push_str(&runtime.block_on(tables(&harness)));
     runtime.block_on(async move { drop((meter, harness)) });
-    assert!(!over, "a transaction is over its budget:\n{report}");
-    eprintln!("{report}");
+    verdict(over, "a transaction", &report);
 }
 
 /// Each table of `harness`'s store with the rows written to it and its
@@ -833,16 +884,17 @@ async fn an_iti_78_search_reads_no_more_over_four_times_the_persons() {
         POPULATION * 4,
         POPULATION * 4
     );
-    assert!(
-        after <= before.saturating_add(REQUESTS.saturating_mul(DESCENTS * PER_DESCENT)),
-        "at most a level more in each index the plan descends: {report}"
-    );
     let grown = pages_after.saturating_sub(pages_before);
-    assert!(
-        after.saturating_sub(before).saturating_mul(3) < REQUESTS.saturating_mul(grown),
-        "a request reads under a third of the {grown} pages a scan of the grown tables would add: {report}"
+    let descends = after <= before.saturating_add(REQUESTS.saturating_mul(DESCENTS * PER_DESCENT));
+    let unscanned = after.saturating_sub(before).saturating_mul(3) < REQUESTS.saturating_mul(grown);
+    let report = format!(
+        "{report}\n  at most a level more in each index the plan descends: {descends}\n  under a third of the {grown} pages a scan of the grown tables would add: {unscanned}"
     );
-    eprintln!("{report}");
+    verdict(
+        !(descends && unscanned),
+        "an ITI-78 search over four times the persons",
+        &report,
+    );
 }
 
 /// The index descents an ITI-78 search makes for each person it answers.

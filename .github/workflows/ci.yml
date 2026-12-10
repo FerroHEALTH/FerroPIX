@@ -867,9 +867,10 @@ jobs:
   # and the stub OpenID Provider, and the server's store against PostgreSQL
   # (#59), started from the digests docs/VERSIONS.md pins on the runner's
   # Docker, once on PostgreSQL 19, the default, and once on 18, the oldest
-  # release the store runs on (FERROPIX_E2E_POSTGRES). Without the gate they
-  # pass at once in the nextest job above; this is the run where they do
-  # their work.
+  # release the store runs on (FERROPIX_E2E_POSTGRES), where the budget cases
+  # report their figures to the job summary and gate nothing. Without the
+  # gate they pass at once in the nextest job above; this is the run where
+  # they do their work.
   e2e:
     name: e2e (PostgreSQL ${{ matrix.postgres }})
     needs: detect
@@ -895,7 +896,7 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest
-      - run: cargo nextest run -p ferropix-testkit -p ferropix-server --locked -E 'test(/e2e::/)'
+      - run: cargo nextest run -p ferropix-testkit -p ferropix-server --locked --no-fail-fast -E 'test(/e2e::/)'
 
   # The performance gate (#506): ferrohealth-perf's A/B mode, the release
   # build judged against the build of its base on the same runner, in

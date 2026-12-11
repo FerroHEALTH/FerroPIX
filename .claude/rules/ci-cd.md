@@ -75,7 +75,9 @@ placeholder tree). The
   (`scripts/mirror/images.sh`, #1058). A pull request checks the sources
   and pushes nothing. The packages are public, so the testkit, CI and the
   quickstart pull them with no login; Dependabot's docker ecosystem watches
-  the sources.
+  the sources. The `image-registry` guard in `ci.yml` refuses a Docker Hub
+  image in the testkit, a workflow, a composite action, a compose file or
+  the kind manifests, and a mirror reference no source names.
 - `.github/workflows/ratchet-tighten.yml`: daily and on dispatch, from
   `main` only, runs the `--update` of the ratchet guards
   (`scripts/checks/duplication.sh` and `file-length.sh`) and opens, or

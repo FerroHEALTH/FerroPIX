@@ -75,7 +75,8 @@ pub fn e2e_enabled() -> bool {
 pub struct PinnedImage {
     /// The row of `docs/VERSIONS.md` that repeats this pin.
     pub item: &'static str,
-    /// The repository, registry included for anything but Docker Hub.
+    /// The repository, registry included: never Docker Hub, which
+    /// `scripts/checks/image-registry.sh` refuses.
     pub repository: &'static str,
     /// The tag the digest was published under.
     pub tag: &'static str,
@@ -90,7 +91,7 @@ impl PinnedImage {
     ///
     /// ```
     /// let reference = ferropix_testkit::containers::POSTGRES.reference();
-    /// assert!(reference.starts_with("postgres:19."));
+    /// assert!(reference.starts_with("ghcr.io/ferrohealth/ferropix-mirror/postgres:19."));
     /// assert!(reference.contains("@sha256:"));
     /// ```
     #[must_use]
@@ -109,19 +110,24 @@ impl PinnedImage {
 }
 
 /// PostgreSQL 19, the default store of FerroPIX (`docs/architecture.md`
-/// §4), as the official image publishes it.
+/// §4).
+///
+/// The official image, digest for digest from the GHCR mirror of
+/// `docker/mirror/postgres-19`.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
-    repository: "postgres",
+    repository: "ghcr.io/ferrohealth/ferropix-mirror/postgres",
     tag: "19.0",
-    digest: "sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60",
+    digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
 };
 
 /// PostgreSQL 18, the oldest release the store runs on, which
 /// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
+///
+/// From the GHCR mirror of `docker/mirror/postgres-18`.
 pub const POSTGRES_18: PinnedImage = PinnedImage {
     item: "PostgreSQL 18 test image",
-    repository: "postgres",
+    repository: "ghcr.io/ferrohealth/ferropix-mirror/postgres",
     tag: "18.7",
     digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
 };
@@ -629,18 +635,33 @@ mod tests {
     fn a_reference_is_the_repository_tag_and_digest() {
         let image = PinnedImage {
             item: "x",
-            repository: "postgres",
+            repository: "ghcr.io/example/postgres",
             tag: "19.0",
             digest: "sha256:0000",
         };
-        assert_eq!("postgres:19.0@sha256:0000", image.reference());
+        assert_eq!(
+            "ghcr.io/example/postgres:19.0@sha256:0000",
+            image.reference()
+        );
+    }
+
+    #[test]
+    fn no_image_is_pulled_from_docker_hub() {
+        for image in IMAGES {
+            let host = image.repository.split('/').next().unwrap_or_default();
+            assert!(
+                image.repository.contains('/') && host.contains('.') && !host.contains("docker.io"),
+                "{} is not pulled from a named registry other than Docker Hub",
+                image.repository
+            );
+        }
     }
 
     #[test]
     fn the_postgres_request_names_the_pinned_digest() {
         let request = postgres_request(POSTGRES);
         assert_eq!(
-            "19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60",
+            "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
             request.image().tag(),
             "the request must resolve the image by digest"
         );

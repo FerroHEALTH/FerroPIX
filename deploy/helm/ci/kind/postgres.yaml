@@ -28,7 +28,7 @@ spec:
       # section 18.9.1); a Secret volume cannot set the owner.
       initContainers:
         - name: tls
-          image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+          image: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
           command:
             - sh
             - -c
@@ -52,7 +52,7 @@ spec:
               mountPath: /tls
       containers:
         - name: postgres
-          image: postgres:19.0@sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60
+          image: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
           args:
             - postgres
             - -c

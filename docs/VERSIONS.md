@@ -156,10 +156,11 @@ the pin-freshness lane reads each against its registry, and the distroless
 base, whose `nonroot` tag names no version, against the digest that tag
 resolves to now. The quickstart's PostgreSQL is the testkit's pin, and its
 development OpenID Provider is the testkit's stub provider. Its audit sink
-is nginx 1.31.0 on Alpine, the release Dependabot proposed for its mirror
-source on 2026-12-11, pinned by the digest of its Docker Hub image index
-and pulled from the GHCR mirror; nginx is published under the 2-clause BSD
-licence (#986). Trivy is
+is nginx 1.30.9 on Alpine, the newest release of nginx's stable line (an
+even minor) when it was resolved, on 2026-12-11, from Docker Hub by the
+digest of its image index, and pulled from the GHCR mirror. A shipped
+default takes the stable line, so Dependabot ignores the mainline (an odd
+minor) (#1065); nginx is published under the 2-clause BSD licence (#986). Trivy is
 installed by `scripts/release/install-trivy.sh` at the version each
 workflow's `TRIVY_VERSION` names, from the GitHub release tarball
 `trivy_<version>_Linux-64bit.tar.gz` checked against the sha256 the script
@@ -177,7 +178,7 @@ choice: our own design, FerroBRIDGE's set.
 | distroless static base | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | PostgreSQL quickstart image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
 | Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202` | `compose.yaml` |
-| Quickstart audit sink image | `ghcr.io/ferrohealth/ferropix-mirror/nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7` | `compose.yaml` |
+| Quickstart audit sink image | `ghcr.io/ferrohealth/ferropix-mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5` | `compose.yaml` |
 | Quickstart terminology server image | `ghcr.io/ferrohealth/ferroterm:0.4.9@sha256:101080ef2c4378a9a55569726e058d76b8aa2541c58fca8b543601ff9d254065` | `compose.yaml` |
 | hadolint image | `v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d` | `.github/workflows/ci.yml` |
 | Trivy | `0.76.2` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |

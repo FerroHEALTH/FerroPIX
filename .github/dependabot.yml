@@ -36,6 +36,11 @@ updates:
     ignore:
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # The quickstart's audit sink follows nginx's stable line (even
+      # minors); the mainline (odd minors) carries untested features
+      # (#1065). Move this range to each new mainline minor.
+      - dependency-name: "nginx"
+        versions: [">=1.31, <1.32"]
     commit-message:
       prefix: "ci"
 

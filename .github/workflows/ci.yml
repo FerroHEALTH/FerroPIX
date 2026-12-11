@@ -155,6 +155,9 @@ jobs:
           for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness stray-literals usage-report-off conformance post-quantum vex-coverage; do
             bash "scripts/checks/$guard.sh" --self-test
           done
+      - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
+        if: ${{ !cancelled() }}
+        run: bash scripts/mirror/images.sh --self-test
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
         if: ${{ !cancelled() }}
         run: bash scripts/lib/apt-install.sh --self-test

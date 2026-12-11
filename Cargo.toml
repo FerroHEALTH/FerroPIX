@@ -61,13 +61,13 @@ fhir-search = { version = "0.2.1", default-features = false }
 # family crate; the published crates take their own caret requirement on it.
 # 0.41 builds its `server-tls` on ferrohealth-server 0.16. Verified against
 # crates.io on 2026-12-08.
-ferrohealth-smart = { version = "=0.41.4", default-features = false }
+ferrohealth-smart = { version = "=0.42.0", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its
 # refresh, and with `axum` the four sign-in routes and the middleware every
 # page sits behind. Pinned exactly, as a product pins every family crate, at
 # the release on ferrohealth-smart 0.41.
-ferrohealth-session = { version = "=0.39.0", default-features = false }
+ferrohealth-session = { version = "=0.40.0", default-features = false }
 # The configuration loader and the secret types of FerroHEALTH/FerroSYS: the
 # defaults, the TOML file, the `<PREFIX>__` overrides and `--set`, with
 # provenance and the key-or-file rule for secrets, and the `--config` and
@@ -127,7 +127,7 @@ http = "1.5.0"
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
 # Verified against crates.io on 2026-12-08.
-ihe-atna = { version = "=0.45.0", default-features = false }
+ihe-atna = { version = "=0.47.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.64.1", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

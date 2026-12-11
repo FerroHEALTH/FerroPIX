@@ -6,4 +6,4 @@
 # Dependabot proposes the bumps (docs/VERSIONS.md). The source is Docker Hub
 # by design, so the trusted-registry rule does not apply to it.
 # hadolint ignore=DL3026
-FROM nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
+FROM nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5

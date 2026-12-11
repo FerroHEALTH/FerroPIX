@@ -272,9 +272,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.3"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39e2d7cd42b4984bdfbf8f37668a16c83ee37fb8948c7ef0c6cd2d1a44520689"
+checksum = "ff4d36c5b99b2c9d4e45a5a07ae46778a72945fcef7ffaf1e2be1c02f576e641"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -668,9 +668,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.45.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f55ed5f606160822e7b9d73eff62e89bed784f9639ba5cf5b9fe88993067401"
+checksum = "d383d510fa0f7c920995411fc013731d269222ed859de5a97d8dda596b64d7f7"
 dependencies = [
  "ferrohealth-secret",
  "url",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",

@@ -1187,9 +1187,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ferrobridge-fhirpath"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "746ccec536506c9b068a627c7937880b587abde970ced5e007b30efad5fc2fbb"
+checksum = "d3bd6bdaa7c0ad50934abf5907aa3dc9f3f00792d7f06ddf68c1f574f3836844"
 dependencies = [
  "base64 0.23.1",
  "chumsky",
@@ -1200,15 +1200,16 @@ dependencies = [
  "regex",
  "rust_decimal",
  "serde_json",
+ "stacker",
  "thiserror",
  "tracing",
 ]
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.52.1"
+version = "0.53.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2439fe9497bf856ed2422507b0f6b876a737cac05ef5e5fce3190a5886a85aaa"
+checksum = "ad767c5e0e7e379a6570a551fb10a52aef28137ca4c03386eb348beb304eebda"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1232,9 +1233,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.34.1"
+version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d77e8b92c376d0854d4b14d8711065fdf3695ce7eaa3a0fff7e7588c08774b43"
+checksum = "cf34e848d41d36136efc9e10d49d1af31f8b5c71518c817a3fa5f1aaccc352cc"
 dependencies = [
  "async-trait",
  "backon",
@@ -1252,9 +1253,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.35.1"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cf978fadd8e5b44def008cb172c8023791a578ed00d217ed58165291215fd3c"
+checksum = "3964f3b90352f269435b0c1a62c1e77e7e0b162247acdff3ff9209c21440f3e0"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -1346,9 +1347,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-session"
-version = "0.39.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a132a16cbcdb14afcfaac540a715525e8e4f1e54df578c23842299688c0e0317"
+checksum = "e60c6a6e7ecf2a9c23bb655492c6449e5f9b3e85bef3d99c0cc9ed43d1cad5f2"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1371,9 +1372,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-smart"
-version = "0.41.4"
+version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93b3a98ed0142e26a3772e3ff3a6438ada1d5a2fce63e5b28db3ec90f1afbe48"
+checksum = "ff4d36c5b99b2c9d4e45a5a07ae46778a72945fcef7ffaf1e2be1c02f576e641"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -1651,9 +1652,9 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.24.0"
+version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98e66eef78dd392ba9bba3bb4baee6f24ae6e97d6d35e335bf17767931c2397b"
+checksum = "87d7ff0c585dab7e832632f14d14323601daadcd1cd74c4ee3822462f747b7b7"
 dependencies = [
  "fhir-types",
  "thiserror",
@@ -2378,9 +2379,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.45.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f55ed5f606160822e7b9d73eff62e89bed784f9639ba5cf5b9fe88993067401"
+checksum = "d383d510fa0f7c920995411fc013731d269222ed859de5a97d8dda596b64d7f7"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2402,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.40.2"
+version = "0.41.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2934,7 +2935,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.40.3"
+version = "0.41.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",

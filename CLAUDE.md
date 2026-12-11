@@ -192,7 +192,9 @@ The build order is the milestones:
   section the tree cites held to the vendored text, and the documentation
   guards `site-links.sh`, `docs-claims.sh`, `book-guard.sh` and
   `writing-style.sh`, `pin-freshness.sh`, every unwatched pin against
-  its newest upstream release, and `conformance.sh`, the corpus tests of
+  its newest upstream release, `image-registry.sh`, no image the testkit,
+  CI, the kind lane or the quickstart pulls on Docker Hub, each from the
+  GHCR mirror `scripts/mirror/images.sh` fills (#1058), and `conformance.sh`, the corpus tests of
   `ihe-iti` over the vendored IG examples held to the pass lists under
   `conformance/`, which render the README's shields.io badges, #162), and
   `fast.sh`, the default local gate: rustfmt, clippy, nextest and the

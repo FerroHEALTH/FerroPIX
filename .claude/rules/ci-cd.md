@@ -67,6 +67,15 @@ placeholder tree). The
   job (`--family`) reads every `ghcr.io/ferrohealth/*` image of another
   product in `docs/VERSIONS.md` against that product's latest release and
   image index digest, and opens or rewrites one issue per image behind.
+- `.github/workflows/mirror-images.yml`: on a change to `docker/mirror/`
+  on `main` and on dispatch, copies each Docker Hub image a
+  `docker/mirror/<name>/Dockerfile` names to
+  `ghcr.io/ferrohealth/ferropix-mirror` with `skopeo copy --all
+  --preserve-digests` and reads the digest back
+  (`scripts/mirror/images.sh`, #1058). A pull request checks the sources
+  and pushes nothing. The packages are public, so the testkit, CI and the
+  quickstart pull them with no login; Dependabot's docker ecosystem watches
+  the sources.
 - `.github/workflows/ratchet-tighten.yml`: daily and on dispatch, from
   `main` only, runs the `--update` of the ratchet guards
   (`scripts/checks/duplication.sh` and `file-length.sh`) and opens, or

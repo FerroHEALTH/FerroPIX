@@ -239,7 +239,9 @@ The build order is the milestones:
   request that lowers the ratchet counts on `main`, or pushes its branch
   for a maintainer to open when Actions may not), `fuzz.yml` (weekly and on a pull request that
   touches a target's inputs, uploads a crash input, advisory), the weekly published-image
-  scan (`image-scan.yml`), Dependabot, the Docs workflow, the release lane
+  scan (`image-scan.yml`), `mirror-images.yml` (copies each Docker Hub
+  image under `docker/mirror/` to the GHCR mirror by digest, #1058),
+  Dependabot, the Docs workflow, the release lane
   (`release.yml` calling the reusable `release-build.yml`,
   `release-image.yml`, `release-console.yml`, `release-crate.yml` and
   `scan-and-tag.yml`, SLSA

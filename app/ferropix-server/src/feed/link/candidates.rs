@@ -15,18 +15,12 @@ use crate::matching::subject::IdentifierKey;
 use crate::store::blocking::{FEED_BY_IDENTIFIER, FEED_BY_KEYS, carried_keys};
 use crate::store::record::{PersonId, RecordId};
 
-use super::{Me, Other, store};
+use super::{Head, Me, Other, store};
 
-/// A row of another record: id, current version, person, scoring features
-/// and their version, and its local identifiers' keys.
-pub(super) type OtherRow = (
-    Uuid,
-    i32,
-    Uuid,
-    Option<String>,
-    Option<i16>,
-    Option<Vec<u8>>,
-);
+/// A row of a read of other records: id, head version or the transaction
+/// that wrote the block row version read, person, scoring features and
+/// their version, and the keys of the identifiers its head carries.
+type OtherRow<H> = (Uuid, H, Uuid, Option<String>, Option<i16>, Option<Vec<u8>>);
 
 /// Returns the records whose current version carries one of `me`'s
 /// authoritative identifiers.
@@ -38,14 +32,14 @@ pub(super) async fn deterministic(
         return Ok(Vec::new());
     }
     let (domains, hmacs) = split(&me.authoritative);
-    let rows: Vec<OtherRow> = sqlx::query_as(FEED_BY_IDENTIFIER)
+    let rows: Vec<OtherRow<i32>> = sqlx::query_as(FEED_BY_IDENTIFIER)
         .bind(&domains)
         .bind(&hmacs)
         .bind(me.record.uuid())
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
-    others(rows, me)
+    others(rows, Head::Read, me)
 }
 
 /// Returns the records in another person than `survivor` that share one of
@@ -75,7 +69,7 @@ pub(super) async fn blocked(
         return Ok(Vec::new());
     }
     let (domains, hmacs) = split(shared);
-    let rows: Vec<OtherRow> = sqlx::query_as(FEED_BY_KEYS)
+    let rows: Vec<OtherRow<i64>> = sqlx::query_as(FEED_BY_KEYS)
         .bind(phonetic)
         .bind(postal)
         .bind(&domains)
@@ -85,14 +79,19 @@ pub(super) async fn blocked(
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
-    others(rows, me)
+    others(rows, Head::Unread, me)
 }
 
-/// Reads each row's scoring features and the identifiers its version
-/// carries in the `local` domains of `me` into an [`Other`].
-pub(super) fn others(rows: Vec<OtherRow>, me: &Me<'_>) -> Result<Vec<Other>, FeedError> {
+/// Reads each row's scoring features and the identifiers its head carries
+/// in the `local` domains of `me` into an [`Other`], whose head `head`
+/// gives from the row's second column.
+fn others<H>(
+    rows: Vec<OtherRow<H>>,
+    head: impl Fn(H) -> Head,
+    me: &Me<'_>,
+) -> Result<Vec<Other>, FeedError> {
     rows.into_iter()
-        .map(|(record, version, person, stored, stored_version, keys)| {
+        .map(|(record, given, person, stored, stored_version, keys)| {
             let mut local = carried_keys(keys.as_deref())
                 .map_err(|error| FeedError::Store(crate::store::StoreError::Seal(error)))?;
             local.retain(|key| me.local_domains.contains(&key.domain()));
@@ -100,7 +99,7 @@ pub(super) fn others(rows: Vec<OtherRow>, me: &Me<'_>) -> Result<Vec<Other>, Fee
                 .map_err(|error| FeedError::Store(error.into()))?;
             Ok(Other {
                 record: RecordId::from_uuid(record),
-                version,
+                head: head(given),
                 person: PersonId::from_uuid(person),
                 subject,
             })

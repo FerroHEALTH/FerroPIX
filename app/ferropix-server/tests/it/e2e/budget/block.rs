@@ -72,12 +72,15 @@ const MATES: usize = 282;
 /// candidates statement writes, by the pair index of those decisions
 /// (#1021), leaves 913 buffers where 961 were read, the statement reading
 /// 70 where it read 118, and the ceiling fell to 2% above.
+/// Reading the blocked records from their block rows alone, the head version
+/// read by the candidates statement for the pairs it writes (#1021), leaves
+/// 288 buffers where 913 were read, and the ceiling fell to 2% above.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 932,
+        blocks: 294,
         wal: 3443,
         audit: 0,
         answer: 173,

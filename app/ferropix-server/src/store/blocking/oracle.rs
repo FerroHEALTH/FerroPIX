@@ -66,16 +66,21 @@ pub(super) const OLD_MATCH_BY_PHONETIC: &str = old_match_read!("block_phonetic")
 /// ITI-119's old postal read.
 pub(super) const OLD_MATCH_BY_POSTAL: &str = old_match_read!("block_postal");
 
-/// A row of the feed's read: record, head version, person, scoring
+/// A row of the feed's read: record, person, scoring
 /// features.
-pub(super) type FeedRow = (Uuid, i32, Uuid, String);
+pub(super) type FeedRow = (Uuid, Uuid, String);
+
+/// A row of the feed's old read: record, head version, person,
+/// demographics.
+pub(super) type OldFeedRow = (Uuid, i32, Uuid, String);
 
 /// A row of ITI-119's read: record, person, scoring features.
 pub(super) type MatchRow = (Uuid, Uuid, String);
 
-/// A row of the feed's read as the store answers it: record, head version,
-/// person, scoring features, their version.
-pub(super) type StoredFeedRow = (Uuid, i32, Uuid, Option<String>, Option<i16>);
+/// A row of the feed's read as the store answers it: record, the
+/// transaction that wrote its block row, person, scoring features, their
+/// version.
+pub(super) type StoredFeedRow = (Uuid, i64, Uuid, Option<String>, Option<i16>);
 
 /// A row of ITI-119's read as the store answers it: record, person, scoring
 /// features, their version.
@@ -116,9 +121,9 @@ fn stored(features: Option<String>, version: Option<i16>) -> String {
 
 /// The feed rows of an old read, whose last column is demographics, with
 /// the features those give.
-pub(super) fn old_feed_rows(rows: Vec<FeedRow>) -> Vec<FeedRow> {
+pub(super) fn old_feed_rows(rows: Vec<OldFeedRow>) -> Vec<FeedRow> {
     rows.into_iter()
-        .map(|(id, version, person, text)| (id, version, person, features_of(&text)))
+        .map(|(id, _version, person, text)| (id, person, features_of(&text)))
         .collect()
 }
 
@@ -132,7 +137,7 @@ pub(super) fn old_match_rows(rows: Vec<MatchRow>) -> Vec<MatchRow> {
 /// The feed rows of a read over the head, its features checked current.
 pub(super) fn current_feed_rows(rows: Vec<StoredFeedRow>) -> Vec<FeedRow> {
     rows.into_iter()
-        .map(|(id, head, person, features, version)| (id, head, person, stored(features, version)))
+        .map(|(id, _writer, person, features, version)| (id, person, stored(features, version)))
         .collect()
 }
 
@@ -154,8 +159,8 @@ pub(super) struct Head {
 
 /// Every current head, with the keys its demographics give.
 pub(super) async fn heads(pool: &PgPool) -> Vec<Head> {
-    let rows: Vec<(Uuid, i32, Uuid, String, bool)> = sqlx::query_as(
-        "SELECT r.id, r.head_version, l.person_id, v.demographics::text, d.retired_at IS NULL
+    let rows: Vec<(Uuid, Uuid, String, bool)> = sqlx::query_as(
+        "SELECT r.id, l.person_id, v.demographics::text, d.retired_at IS NULL
          FROM pix.source_record r
          JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
          JOIN pix.identifier_domain d ON d.id = r.domain_id
@@ -166,10 +171,10 @@ pub(super) async fn heads(pool: &PgPool) -> Vec<Head> {
     .await
     .expect("the heads read");
     rows.into_iter()
-        .map(|(id, version, person, text, unretired)| {
+        .map(|(id, person, text, unretired)| {
             let (phonetic, postal) = keys(&text);
             Head {
-                row: (id, version, person, features_of(&text)),
+                row: (id, person, features_of(&text)),
                 unretired,
                 phonetic,
                 postal,
@@ -199,7 +204,7 @@ pub(super) fn feed(
     let mut found: Vec<FeedRow> = heads
         .iter()
         .filter(|head| key(head, phonetic) == Some(value))
-        .filter(|head| head.row.0 != record && head.row.2 != person)
+        .filter(|head| head.row.0 != record && head.row.1 != person)
         .map(|head| head.row.clone())
         .collect();
     found.sort();
@@ -211,7 +216,7 @@ pub(super) fn matched(heads: &[Head], phonetic: bool, value: &str) -> Vec<MatchR
     let mut found: Vec<MatchRow> = heads
         .iter()
         .filter(|head| head.unretired && key(head, phonetic) == Some(value))
-        .map(|head| (head.row.0, head.row.2, head.row.3.clone()))
+        .map(|head| head.row.clone())
         .collect();
     found.sort();
     found

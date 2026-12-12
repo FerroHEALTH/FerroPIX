@@ -12,8 +12,8 @@
 //! records in other persons; an ITI-119 match reads every record of an
 //! unretired domain. Each read also carries the identifiers the head of
 //! each record it finds holds, which the scorer compares in `local`
-//! domains. The feed reads them, the head version, the person and the
-//! record's flags from the block row itself (#1021); ITI-119 reads the
+//! domains. The feed reads them, the person and the record's flags from the
+//! block row alone, with no read of the record (#1021); ITI-119 reads the
 //! record, its link and its identifiers beside it, by one probe over all
 //! of them. No specification governs the blocking: our own design.
 
@@ -53,29 +53,29 @@ macro_rules! with_local_keys {
     };
 }
 
-/// The columns the feed reads of each head's block row `b` and its record
-/// `r`: id, head version, person, scoring features and their version, and
-/// the keys of every identifier the head carries.
+/// The columns the feed's blocking read takes of each head's block row
+/// `b`: id, the transaction that wrote the row version read, person,
+/// scoring features and their version, and the keys of every identifier the
+/// head carries.
 macro_rules! feed_columns {
     () => {
-        "SELECT b.record_id AS id, r.head_version, b.person_id, b.features,
+        "SELECT b.record_id AS id, b.xmin::text::bigint AS written_by, b.person_id, b.features,
                 b.features_version, b.carried"
     };
 }
 
 /// The heads whose key `$column` is `$value`, in another person than
 /// `$survivor` and other than `$record`, active, not removed and in a
-/// person: one index probe of the key, one block row and the record's head
-/// version a record (#1021). The head version stays on the record, which
-/// every revision writes anyway, so a revision that changes nothing the
-/// block row holds leaves the row unwritten.
+/// person: one index probe of the key and one block row a record (#1021).
+/// The head version stays on the record, which every revision writes anyway,
+/// so a revision that changes nothing the block row holds leaves the row
+/// unwritten; the candidates statement reads it for the pairs it writes.
 macro_rules! feed_heads {
     ($column:literal, $value:literal, $record:literal, $survivor:literal) => {
         concat!(
             feed_columns!(),
             "
              FROM pix.record_block b
-             JOIN pix.source_record r ON r.id = b.record_id
              WHERE b.",
             $column,
             " = ",

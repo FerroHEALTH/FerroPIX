@@ -524,11 +524,15 @@ link names, and the HMACs of every identifier the head carries, of which
 the feed compares those of the domains it reads as `local`. Every writer
 of a head, a link, the active flag or the removal writes the row in the
 statement it already runs, so a feed's blocking read takes a record's row
-and its head version and no longer its link or its identifiers: a
-revision over a block of 309 records reads 961 shared buffers where it
-read 1,987 (#1021). The head version stays on the record alone, which
-every revision writes anyway, so a revision that changes nothing the row
-holds leaves it unwritten.
+alone and no longer its record, its link or its identifiers: a revision
+over a block of 309 records reads 288 shared buffers where it read 1,987
+(#1021). The head version stays on the record alone, which every revision
+writes anyway, so a revision that changes nothing the row holds leaves it
+unwritten. The candidates statement reads the head version of the other
+record of each pair it writes, and writes the pair only while that
+record's row is the row version the blocking read scored (its `xmin`): a
+revision of the other record that commits in between scored the pair
+itself.
 
 **Evidence.** Every score is kept with its evidence: one entry per field
 with the comparator, the two values as compared (every value masked to its

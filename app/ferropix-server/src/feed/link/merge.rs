@@ -14,7 +14,7 @@ use crate::matching::scorer::Scored;
 use crate::store::evidence;
 use crate::store::record::PersonId;
 
-use super::{LinkKind, Me, MergeKind, Other, store};
+use super::{Head, LinkKind, Me, MergeKind, Other, store};
 
 /// How a merge is recorded: the system action of a feed, or a steward's
 /// decision with its kind, its candidate and its reason.
@@ -219,6 +219,64 @@ pub(super) async fn close_candidates(
     Ok(())
 }
 
+/// The statement of [`candidates`]: the pairs `$1` to `$8`, `$9` whether
+/// the version states its head's demographics, `$10` its version, `$11`
+/// the actor, `$12` the record and `$13` the request.
+const CANDIDATES: &str = "WITH pair AS (
+         SELECT p.*, EXISTS (
+             SELECT 1 FROM pix.candidate c
+             WHERE c.record_a = p.record_a AND c.record_b = p.record_b
+               AND c.status IN ('open', 'deferred')
+               AND (c.status = 'deferred'
+                    OR ($9 AND c.score = p.score AND c.grade = p.grade
+                        AND c.evidence = p.evidence))
+         ) AS left_as_is
+         FROM unnest($1::uuid[], $2::uuid[], $3::bool[], $4::float8[], $5::text[],
+                     $6::bytea[], $7::int4[], $8::int8[])
+              WITH ORDINALITY AS p (record_a, record_b, mine_a, score, grade, evidence,
+                                    version, written_by, n)
+     ), kept AS (
+         SELECT p.record_a, p.record_b,
+                CASE WHEN p.mine_a THEN $10 ELSE coalesce(p.version, o.head_version) END AS a_version,
+                CASE WHEN p.mine_a THEN coalesce(p.version, o.head_version) ELSE $10 END AS b_version,
+                p.score, p.grade, p.evidence, p.n
+         FROM pair p
+         LEFT JOIN pix.record_block ob
+           ON p.version IS NULL
+          AND ob.record_id = CASE WHEN p.mine_a THEN p.record_b ELSE p.record_a END
+          AND ob.xmin::text::bigint = p.written_by
+         LEFT JOIN pix.source_record o ON o.id = ob.record_id
+         WHERE NOT p.left_as_is AND (p.version IS NOT NULL OR o.id IS NOT NULL)
+     ), written AS (
+         INSERT INTO pix.candidate (record_a, record_b, a_version, b_version, score, grade, evidence)
+         SELECT p.record_a, p.record_b, p.a_version, p.b_version, p.score, p.grade, p.evidence
+         FROM kept p
+         WHERE NOT EXISTS (
+             SELECT 1 FROM pix.candidate c
+             JOIN pix.source_record_version da ON da.record_id = c.record_a AND da.version = c.a_version
+             JOIN pix.source_record_version db ON db.record_id = c.record_b AND db.version = c.b_version
+             JOIN pix.source_record_version na ON na.record_id = c.record_a AND na.version = p.a_version
+             JOIN pix.source_record_version nb ON nb.record_id = c.record_b AND nb.version = p.b_version
+             WHERE c.record_a = p.record_a AND c.record_b = p.record_b AND c.status = 'not-a-match'
+               AND da.demographics = na.demographics AND db.demographics = nb.demographics)
+         ORDER BY p.n
+         ON CONFLICT (record_a, record_b) WHERE status IN ('open', 'deferred')
+         DO UPDATE SET a_version = EXCLUDED.a_version, b_version = EXCLUDED.b_version,
+                       score = EXCLUDED.score, grade = EXCLUDED.grade, evidence = EXCLUDED.evidence
+         WHERE pix.candidate.status = 'open'
+           AND NOT ($9 AND pix.candidate.score = EXCLUDED.score
+                    AND pix.candidate.grade = EXCLUDED.grade
+                    AND pix.candidate.evidence = EXCLUDED.evidence)
+         RETURNING id, record_a, record_b
+     ), ordered AS (
+         SELECT w.id, p.n FROM written w
+         JOIN pair p ON p.record_a = w.record_a AND p.record_b = w.record_b
+     ), recorded AS (
+         INSERT INTO pix.steward_action (kind, actor, record_id, candidate_id, request_id)
+         SELECT 'candidate', $11, $12, o.id, $13 FROM ordered o ORDER BY o.n
+     )
+     SELECT id FROM ordered ORDER BY n";
+
 /// Records each pair of `me` and another record in `pairs` as an open
 /// candidate, or refreshes the open candidate of the pair, with the system
 /// action of each, in one statement, and returns the candidates written in
@@ -230,6 +288,15 @@ pub(super) async fn close_candidates(
 /// passed over before the insert, so the statement takes no lock on a
 /// candidate it leaves as it is and writes no WAL for one (#1016), and asks
 /// for no steward's not-a-match of it (#1021).
+///
+/// The other record's version is the one its read gave ([`Head::Read`]),
+/// or, for a record the blocking read found ([`Head::Unread`]), its head's,
+/// read here for the pairs the statement writes; such a pair is written
+/// only while the other's block row is the row version the blocking read
+/// scored it on, since a revision of the other record committed after it
+/// scored the pair itself and is left to (#1021). The probabilistic tier
+/// writes no block row of a pair it passes here: a merge it makes moves only
+/// the records of a person it merged away, whose pairs it passes over.
 ///
 /// A version that changes only what the scorer does not compare (an
 /// identifier, a `meta` element) leaves a steward's not-a-match standing;
@@ -246,84 +313,48 @@ pub(super) async fn candidates(
     }
     let mut record_a = Vec::with_capacity(pairs.len());
     let mut record_b = Vec::with_capacity(pairs.len());
-    let mut a_version = Vec::with_capacity(pairs.len());
-    let mut b_version = Vec::with_capacity(pairs.len());
+    let mut mine_a = Vec::with_capacity(pairs.len());
     let mut score = Vec::with_capacity(pairs.len());
     let mut grade = Vec::with_capacity(pairs.len());
     let mut packed = Vec::with_capacity(pairs.len());
+    let mut version = Vec::with_capacity(pairs.len());
+    let mut written_by = Vec::with_capacity(pairs.len());
     for (other, scored) in pairs {
-        let ((a, av), (b, bv)) = if me.record < other.record {
-            ((me.record, me.version), (other.record, other.version))
+        let mine = me.record < other.record;
+        let (a, b) = if mine {
+            (me.record, other.record)
         } else {
-            ((other.record, other.version), (me.record, me.version))
+            (other.record, me.record)
         };
         record_a.push(a.uuid());
         record_b.push(b.uuid());
-        a_version.push(av);
-        b_version.push(bv);
+        mine_a.push(mine);
         score.push(scored.score);
         grade.push(scored.grade.code());
         packed.push(evidence::pack(&scored.evidence).map_err(|_long| FeedError::Evidence)?);
+        let (read, writer) = match other.head {
+            Head::Read(read) => (Some(read), None),
+            Head::Unread(writer) => (None, Some(writer)),
+        };
+        version.push(read);
+        written_by.push(writer);
     }
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "WITH pair AS (
-             SELECT p.*, EXISTS (
-                 SELECT 1 FROM pix.candidate c
-                 WHERE c.record_a = p.record_a AND c.record_b = p.record_b
-                   AND c.status IN ('open', 'deferred')
-                   AND (c.status = 'deferred'
-                        OR ($8 AND c.score = p.score AND c.grade = p.grade
-                            AND c.evidence = p.evidence))
-             ) AS left_as_is
-             FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::int[],
-                         $5::float8[], $6::text[], $7::bytea[])
-                  WITH ORDINALITY AS p (record_a, record_b, a_version, b_version,
-                                        score, grade, evidence, n)
-         ), kept AS (
-             SELECT p.* FROM pair p WHERE NOT p.left_as_is
-         ), written AS (
-             INSERT INTO pix.candidate (record_a, record_b, a_version, b_version, score, grade, evidence)
-             SELECT p.record_a, p.record_b, p.a_version, p.b_version, p.score, p.grade, p.evidence
-             FROM kept p
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM pix.candidate c
-                 JOIN pix.source_record_version da ON da.record_id = c.record_a AND da.version = c.a_version
-                 JOIN pix.source_record_version db ON db.record_id = c.record_b AND db.version = c.b_version
-                 JOIN pix.source_record_version na ON na.record_id = c.record_a AND na.version = p.a_version
-                 JOIN pix.source_record_version nb ON nb.record_id = c.record_b AND nb.version = p.b_version
-                 WHERE c.record_a = p.record_a AND c.record_b = p.record_b AND c.status = 'not-a-match'
-                   AND da.demographics = na.demographics AND db.demographics = nb.demographics)
-             ORDER BY p.n
-             ON CONFLICT (record_a, record_b) WHERE status IN ('open', 'deferred')
-             DO UPDATE SET a_version = EXCLUDED.a_version, b_version = EXCLUDED.b_version,
-                           score = EXCLUDED.score, grade = EXCLUDED.grade, evidence = EXCLUDED.evidence
-             WHERE pix.candidate.status = 'open'
-               AND NOT ($8 AND pix.candidate.score = EXCLUDED.score
-                        AND pix.candidate.grade = EXCLUDED.grade
-                        AND pix.candidate.evidence = EXCLUDED.evidence)
-             RETURNING id, record_a, record_b
-         ), ordered AS (
-             SELECT w.id, p.n FROM written w
-             JOIN pair p ON p.record_a = w.record_a AND p.record_b = w.record_b
-         ), recorded AS (
-             INSERT INTO pix.steward_action (kind, actor, record_id, candidate_id, request_id)
-             SELECT 'candidate', $9, $10, o.id, $11 FROM ordered o ORDER BY o.n
-         )
-         SELECT id FROM ordered ORDER BY n",
-    )
-    .bind(record_a)
-    .bind(record_b)
-    .bind(a_version)
-    .bind(b_version)
-    .bind(score)
-    .bind(grade)
-    .bind(packed)
-    .bind(me.unchanged)
-    .bind(&context.actor)
-    .bind(me.record.uuid())
-    .bind(context.request_id.as_deref())
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(store)?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(CANDIDATES)
+        .bind(record_a)
+        .bind(record_b)
+        .bind(mine_a)
+        .bind(score)
+        .bind(grade)
+        .bind(packed)
+        .bind(version)
+        .bind(written_by)
+        .bind(me.unchanged)
+        .bind(me.version)
+        .bind(&context.actor)
+        .bind(me.record.uuid())
+        .bind(context.request_id.as_deref())
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(store)?;
     Ok(ids.into_iter().map(CandidateId).collect())
 }

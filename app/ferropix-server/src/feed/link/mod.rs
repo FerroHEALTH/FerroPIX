@@ -144,12 +144,25 @@ pub(super) struct Linked {
 struct Other {
     /// The record.
     record: RecordId,
-    /// Its current version.
-    version: i32,
+    /// What the read gave of its head.
+    head: Head,
     /// The person its open link names.
     person: PersonId,
     /// Its current demographics.
     subject: Subject,
+}
+
+/// What a read of another record gave of its head, which a candidate for
+/// the pair names.
+#[derive(Debug, Clone, Copy)]
+enum Head {
+    /// The head version, read with the record.
+    Read(i32),
+    /// The transaction that wrote the version of the head's block row the
+    /// blocking read scored, which reads no record (#1021): the candidates
+    /// statement reads the head version, and writes the pair only while
+    /// that row version stands.
+    Unread(i64),
 }
 
 /// Runs both tiers over `me` for `feeder`, recording each system action as
@@ -614,3 +627,6 @@ pub(super) async fn close_link(
 fn store(source: sqlx::Error) -> FeedError {
     FeedError::Store(source.into())
 }
+
+#[cfg(test)]
+mod e2e;

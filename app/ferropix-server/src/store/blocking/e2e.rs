@@ -19,7 +19,7 @@ use ferropix_testkit::synthetic::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::oracle::{self, FeedRow, MatchRow, StoredFeedRow, StoredMatchRow};
+use super::oracle::{self, FeedRow, MatchRow, OldFeedRow, StoredFeedRow, StoredMatchRow};
 use super::{FEED_BY_KEYS, FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_PHONETIC, MATCH_BY_POSTAL};
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::matching::features::FeaturesError;
@@ -209,8 +209,8 @@ struct Answers {
 fn exclusions(rows: &[FeedRow]) -> Vec<(Uuid, Uuid)> {
     let mut pairs = vec![(Uuid::nil(), Uuid::nil())];
     for row in [rows.first(), rows.last()].into_iter().flatten() {
-        pairs.push((row.0, row.2));
-        pairs.push((Uuid::nil(), row.2));
+        pairs.push((row.0, row.1));
+        pairs.push((Uuid::nil(), row.1));
         pairs.push((row.0, Uuid::nil()));
     }
     pairs
@@ -258,7 +258,7 @@ async fn feed_rows(
     old: bool,
 ) -> Vec<FeedRow> {
     let mut rows = if old {
-        let rows: Vec<FeedRow> = sqlx::query_as(statement)
+        let rows: Vec<OldFeedRow> = sqlx::query_as(statement)
             .bind(value)
             .bind(record)
             .bind(person)

@@ -91,7 +91,7 @@ ferrohealth-server = { version = "=0.16.5", default-features = false }
 # product pins every family crate; 0.6.1 writes the console on its own
 # thread over a bounded, lossless channel and drains it at shutdown.
 # 0.6.4 requires rustls 0.23.48. Verified against crates.io on 2026-12-10.
-ferrohealth-telemetry = { version = "=0.6.4", default-features = false }
+ferrohealth-telemetry = { version = "=0.6.5", default-features = false }
 # The health family of FerroHEALTH/FerroSYS: the readiness document, which
 # the operator console's browser half reads too, and with `registry` the
 # indicators and the lifecycle the server runs. Pinned exactly at the version

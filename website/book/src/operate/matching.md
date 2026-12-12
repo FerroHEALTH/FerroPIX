@@ -151,7 +151,8 @@ and removed, and the identifiers its current version carries. The version
 number of the other record is read only for a pair the feed queues. A revision of unchanged demographics leaves every
 open candidate it scores the same untouched, and only a pair it queues is
 checked against the stewards' not-a-match decisions, through an index of
-its own.
+its own. Whether an open candidate already holds a pair's score is read from
+an index alone.
 
 Beside the keys, the store keeps the fields the scorer compares for each
 record's current version, already normalised, so scoring a candidate reads

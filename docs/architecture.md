@@ -558,7 +558,11 @@ and the evidence; the merge is an `auto-link` system action. The
 deterministic tier links alone always, because an authoritative identifier
 is the Source's statement. A feed refreshes the open candidate of a pair it
 scores again with the new versions, score and evidence, and leaves a
-deferred one as the steward left it.
+deferred one as the steward left it. Whether an open or deferred candidate
+already holds what a pair scores to is read from the open pair index
+alone, which carries the status, the score, the grade and a 32-bit hash of
+the evidence the candidate keeps beside it, so the question reads no
+candidate's heap page (#1021).
 
 ### 5.3 Human review
 

@@ -80,12 +80,16 @@ const MATES: usize = 282;
 /// from the subjects (#1016), leaves 10,967 allocations where 21,038 were
 /// made and 1,755,137 bytes allocated where 2,198,272 were, and the two
 /// ceilings fell to 2% above.
+/// The open pair index carrying each candidate's status, score, grade and
+/// evidence hash (#1021) answers whether a pair is left as it is with no
+/// candidate's heap page: 273 buffers where 288 were read, and the ceiling
+/// fell to 2% above.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 294,
+        blocks: 279,
         wal: 3443,
         audit: 0,
         answer: 173,
@@ -99,7 +103,9 @@ const CASE: Case = Case {
 /// The most bytes an open candidate's row and its evidence may hold on
 /// average: the evidence in the packed layout of `store::evidence` (#752),
 /// measured at 1,922 and 1,800 bytes as JSON on the capacity store, 2%
-/// above the 325 and 205 bytes measured.
+/// above the 325 and 205 bytes measured. The evidence hash the open pair
+/// index carries (#1021) adds 4 bytes and their alignment: a row measures
+/// 332, at its ceiling.
 const CANDIDATE_BYTES: (u64, u64) = (332, 210);
 
 /// The most bytes a probabilistic link's row and its evidence may hold,

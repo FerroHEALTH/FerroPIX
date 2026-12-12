@@ -322,17 +322,13 @@ async fn probabilistic(
     let mut plain = !survivor_master;
     let mut merged_away: BTreeSet<PersonId> = BTreeSet::new();
     let others = blocked(connection, feeder, me, survivor).await?;
-    let scored: Vec<(&Other, Scored)> = others
+    let pairs: Vec<(&Other, Grade)> = others
         .iter()
-        .map(|other| {
-            let mut scored = score_pair(feeder, me, other);
-            scored.evidence.blocking_key = other_key(feeder, me, other);
-            (other, scored)
-        })
+        .map(|other| (other, grade_pair(feeder, me, other)))
         .collect();
-    let mut graded: Vec<PersonId> = scored
+    let mut graded: Vec<PersonId> = pairs
         .iter()
-        .filter(|(other, scored)| scored.grade != Grade::CertainlyNot && other.person != survivor)
+        .filter(|(other, grade)| *grade != Grade::CertainlyNot && other.person != survivor)
         .map(|(other, _)| other.person)
         .collect();
     let mut masters: Option<BTreeMap<PersonId, bool>> = None;
@@ -348,14 +344,16 @@ async fn probabilistic(
         );
     }
     let mut pending: Vec<(&Other, Scored)> = Vec::new();
-    for (other, mut scored) in scored {
+    for (other, grade) in pairs {
         if other.person == survivor || merged_away.contains(&other.person) {
             continue;
         }
         linked.scored = linked.scored.saturating_add(1);
-        if scored.grade == Grade::CertainlyNot {
+        if grade == Grade::CertainlyNot {
             continue;
         }
+        let mut scored = score_pair(feeder, me, other);
+        scored.evidence.blocking_key = other_key(feeder, me, other);
         let mut pair = [other.person, survivor];
         pair.sort_unstable();
         let both_masters = match &masters {
@@ -497,6 +495,16 @@ pub(super) async fn lock_persons(
         Ok(())
     } else {
         Err(FeedError::Contention)
+    }
+}
+
+/// Grades `me` against `other` as [`score_pair`] scores them, without the
+/// evidence.
+fn grade_pair(feeder: &Feeder, me: &Me<'_>, other: &Other) -> Grade {
+    if me.record < other.record {
+        feeder.scorer.grade_of(me.subject, &other.subject)
+    } else {
+        feeder.scorer.grade_of(&other.subject, me.subject)
     }
 }
 

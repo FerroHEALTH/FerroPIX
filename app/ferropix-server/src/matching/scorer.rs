@@ -100,6 +100,23 @@ struct FieldWeights {
     disagree: f64,
 }
 
+impl FieldWeights {
+    /// Returns the weight a field adds for `agreement`.
+    fn of(&self, agreement: Agreement) -> f64 {
+        match agreement {
+            Agreement::Agree => self.agree,
+            Agreement::Partial => self.agree * PARTIAL_SHARE,
+            Agreement::Disagree => self.disagree,
+            Agreement::Absent => 0.0,
+        }
+    }
+}
+
+/// The score of a pair whose fields added `total` bits.
+fn probability(total: f64) -> f64 {
+    1.0 / (1.0 + (MIDPOINT_BITS - total).exp2())
+}
+
 /// The scorer of one `[matching]` section.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scorer {
@@ -154,12 +171,7 @@ impl Scorer {
         let mut fields = Vec::with_capacity(FIELDS.len());
         for (field, weights) in &self.weights {
             let comparison = compare::compare(*field, a, b);
-            let weight = match comparison.agreement {
-                Agreement::Agree => weights.agree,
-                Agreement::Partial => weights.agree * PARTIAL_SHARE,
-                Agreement::Disagree => weights.disagree,
-                Agreement::Absent => 0.0,
-            };
+            let weight = weights.of(comparison.agreement);
             total += weight;
             let (a, b) = comparison
                 .values
@@ -175,7 +187,7 @@ impl Scorer {
                 weight,
             });
         }
-        let score = 1.0 / (1.0 + (MIDPOINT_BITS - total).exp2());
+        let score = probability(total);
         let grade = self.grade(score);
         Scored {
             score,
@@ -189,6 +201,18 @@ impl Scorer {
                 fields,
             },
         }
+    }
+
+    /// Returns the grade the pair `a`, `b` scores to, as [`Scorer::score`]
+    /// grades it, without the evidence: a pair graded `certainly-not` is
+    /// passed over, so no field's values are masked for it.
+    #[must_use]
+    pub fn grade_of(&self, a: &Subject, b: &Subject) -> Grade {
+        let mut total = 0.0;
+        for (field, weights) in &self.weights {
+            total += weights.of(compare::compare(*field, a, b).agreement);
+        }
+        self.grade(probability(total))
     }
 
     /// Returns the grade of `score`.
@@ -307,7 +331,7 @@ mod tests {
 
     use super::{FIELDS, Grade, Scorer, default_weights, mask};
     use crate::config::section::matching::{Field, Matching, Weights};
-    use crate::matching::subject::{Name, Subject};
+    use crate::matching::subject::{Birth, Name, Subject};
 
     #[test]
     fn the_weights_are_log2_of_m_over_u_and_of_their_complements() {
@@ -372,6 +396,71 @@ mod tests {
         ] {
             assert_eq!(grade, scorer.grade(score), "{score}");
         }
+    }
+
+    #[test]
+    fn the_grade_without_evidence_is_the_grade_of_the_score() {
+        let scorer = Scorer::new(&Matching::default());
+        let families = [
+            "proefsma",
+            "proefsmaa",
+            "proefsna",
+            "testerink",
+            "voorbeeld",
+        ];
+        let givens = ["ada", "adam", "bram", "a", ""];
+        let births = [
+            None,
+            Some(Birth {
+                year: 1961,
+                day: Some((4, 12)),
+            }),
+            Some(Birth {
+                year: 1961,
+                day: Some((12, 4)),
+            }),
+            Some(Birth {
+                year: 1961,
+                day: None,
+            }),
+        ];
+        let genders = [None, Some("female"), Some("male")];
+        let postals = [
+            vec![],
+            vec![String::from("1234ab")],
+            vec![String::from("1234cd")],
+        ];
+        let mut subjects = Vec::new();
+        for family in families {
+            for given in givens {
+                for birth in births {
+                    for (index, gender) in genders.into_iter().enumerate() {
+                        subjects.push(Subject {
+                            names: vec![Name {
+                                family: Some(family.to_owned()),
+                                given: given.split_whitespace().map(str::to_owned).collect(),
+                            }],
+                            birth,
+                            gender: gender.map(str::to_owned),
+                            postal_codes: postals[index].clone(),
+                            ..Subject::default()
+                        });
+                    }
+                }
+            }
+        }
+        let mut graded = 0;
+        for a in &subjects {
+            for b in &subjects {
+                let grade = scorer.score(a, b, None).grade;
+                assert_eq!(grade, scorer.grade_of(a, b));
+                graded += usize::from(grade != Grade::CertainlyNot);
+            }
+        }
+        assert!(
+            graded > 0,
+            "the corpus grades some pairs above certainly-not"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The patient identifier, the identifiers a community answers with and the
 //! XUA assertion appear in no `Debug` rendering and no error: they travel in

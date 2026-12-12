@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The authorization server's issuer identifier, as the Nuts grant holds its
 //! metadata to it (RFC 8414 §2, §3.1 and §3.3).

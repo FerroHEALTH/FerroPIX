@@ -1,15 +1,15 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
-# SPDX-License-Identifier: BUSL-1.1
+# SPDX-License-Identifier: MIT OR Apache-2.0
 [package]
 name = "nl-generic-functions"
 description = "The Dutch Generic Functions for health data exchange: GF-Localization (NVI), GF-Consent (Mitz), GF-Addressing (LRZa) and GF-Authentication (Nuts), one feature per function"
 # The crate's own version line, continued from FerroFED's 0.0.24 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.42.0"
+version = "0.42.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
@@ -18,7 +18,7 @@ readme = "README.md"
 keywords = ["health", "netherlands", "nuts", "fhir", "localization"]
 categories = ["api-bindings", "science"]
 # The packaged content.
-include = ["src/**", "README.md", "LICENSE"]
+include = ["src/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
 
 # One crate for the Netherlands Generic Functions IG, one feature per function
 # (no specification governs this: our own design). The crate depends on no
@@ -104,7 +104,7 @@ jiff = { workspace = true, optional = true }
 # held to, and the send the NVI client and the Mitz client go through;
 # the international crate sits below the national one, and a caret
 # requirement, as a shared crate takes on another family shared crate.
-ihe-iti = { version = "0.42.0", path = "../ihe-iti", default-features = false, optional = true }
+ihe-iti = { version = "0.42.1", path = "../ihe-iti", default-features = false, optional = true }
 # The outbound client the NVI and Mitz clients are built from, and the RFC
 # 8414 issuer URL rule and metadata location the Nuts grant holds its
 # authorization server to; a caret requirement, as a shared crate takes on

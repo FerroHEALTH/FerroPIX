@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! PMIR 1.6.0: the ITI-93 feed read against the vendored message examples
 //! and profiles, the messages it refuses, the ITI-94 subscription against a

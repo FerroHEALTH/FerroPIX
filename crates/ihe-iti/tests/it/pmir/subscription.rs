@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-94 against a stub Patient Identity Registry: the create and its
 //! `Location` (§2:3.94.4.1, §2:3.94.4.2), the read of the status

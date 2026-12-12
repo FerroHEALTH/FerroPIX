@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Manager side of ITI-83 and ITI-104 (feature `pixm-server`), read and
 //! written over the vendored PIXm 3.1.0 examples, in JSON and XML.

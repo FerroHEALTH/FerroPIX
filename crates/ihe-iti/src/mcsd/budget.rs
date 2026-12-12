@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What one read of a directory may cost: a deadline for the whole walk over
 //! every page, and caps on the pages, the bytes and the entries it reads.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-90 and ITI-91 audit records of the Query Client and the Update
 //! Client (mCSD 4.0.0 §2:3.90.5.1, §2:3.91.5.1), feature `balp`.

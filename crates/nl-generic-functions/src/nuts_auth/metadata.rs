@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The authorization server metadata the grant reads (RFC 8414; Nuts RFC021
 //! §3.1 and §5; RFC 9449 §5.1).

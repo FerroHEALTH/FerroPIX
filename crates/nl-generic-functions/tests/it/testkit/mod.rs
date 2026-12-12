@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The test devices the Nuts tests run against: a Nuts node with its
 //! authorization server, the `DPoP` proof check it holds requests to, and

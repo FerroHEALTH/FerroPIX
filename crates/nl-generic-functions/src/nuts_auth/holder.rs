@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The holder: the entity whose Verifiable Credentials the access token
 //! request presents, named by a `did:web` identifier, with the key that signs

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The capabilities interaction against the PIX Manager: `GET [base]/metadata`
 //! answered with the server's `CapabilityStatement`

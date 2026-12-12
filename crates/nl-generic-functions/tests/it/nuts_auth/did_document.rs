@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The holder's DID document: where its `did:web` DID resolves (the did:web
 //! Method Specification, Read (Resolve)), its shape (DID 1.0 §5.2, §5.3,

@@ -52,17 +52,14 @@ allow = [
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
-# The project's own crates and the family's BUSL-1.1 crates (LICENSE): each
-# joins the day it is a member or a dependency (`ihe-iti` and
-# `nl-generic-functions` with the move, `ferrohealth-smart`, `ihe-atna`,
-# `ferrohealth-secret`).
+# The project's own BUSL-1.1 crates and the family's BUSL-1.1 crates
+# (LICENSE): each joins the day it is a member or a dependency.
 # The family's own crates are under the Business Source License 1.1, which
-# no permissive allow-list names, so each is admitted by name: this
-# repository's published crates, and the FerroHEALTH crates they depend on.
+# no permissive allow-list names, so each is admitted by name: the
+# FerroHEALTH crates this repository depends on. This repository's published
+# crates are MIT OR Apache-2.0, which the list above admits.
 exceptions = [
-  { allow = ["BUSL-1.1"], crate = "ihe-iti" },
   { allow = ["BUSL-1.1"], crate = "ihe-atna" },
-  { allow = ["BUSL-1.1"], crate = "nl-generic-functions" },
   { allow = ["BUSL-1.1"], crate = "ferrohealth-smart" },
   # FerroSMART's console sign-in and session, which the operator console takes.
   { allow = ["BUSL-1.1"], crate = "ferrohealth-session" },

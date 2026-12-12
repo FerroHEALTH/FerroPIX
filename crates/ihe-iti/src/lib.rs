@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The IHE IT Infrastructure (ITI) identity profiles a patient index, a
 //! gateway or any other client binds, one feature per profile:

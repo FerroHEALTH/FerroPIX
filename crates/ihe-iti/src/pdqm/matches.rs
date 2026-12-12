@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The result set of an ITI-78 search: one page of matching Patients, the
 //! total the Supplier counts, and the link to the next page (§2:3.78.4.2.2);

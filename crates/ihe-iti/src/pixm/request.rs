@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-83 request: `GET [base]/Patient/$ihe-pix?sourceIdentifier=…
 //! {&targetSystem=…}` (§2:3.83.4.1.2), or the same input parameters posted to

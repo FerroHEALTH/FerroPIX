@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-119 inputs that name the patient by demographics (§2:3.119.4.1.2):
 //! the name, birth date, gender, birth place and nationality written into the

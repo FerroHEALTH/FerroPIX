@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An answer a server sends: an HTTP status and one FHIR R4 resource,
 //! encoded in the format negotiated (FHIR R4 http.html).

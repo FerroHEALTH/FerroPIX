@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Supplier side of ITI-78 and ITI-119 (feature `pdqm-server`), read
 //! and written over the vendored PDQm 3.2.0 examples, in JSON and XML.

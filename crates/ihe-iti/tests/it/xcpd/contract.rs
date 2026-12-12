@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The request ITI-55 defines, as it leaves the client: the SOAP 1.2
 //! envelope with its WS-Addressing headers (Appendix V.3.2.2, §3.55.6.1), the

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-78 request: `POST [base]/Patient/_search` with the criteria in an
 //! `application/x-www-form-urlencoded` body (§2:3.78.4.1.2); and the ITI-119

@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: Cadasto B.V. -->
-<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 
 # nl-generic-functions
 
@@ -59,6 +59,12 @@ The crate depends on no application. The implementation guide is published at
 
 ## Licence
 
-Business Source License 1.1 (`LICENSE`): free for every non-production use and
-for non-commercial production use; a commercial licence for other production
-use; Apache License 2.0 four years after each version.
+Licensed under either of the MIT License (`LICENSE-MIT`) or the Apache
+License, Version 2.0 (`LICENSE-APACHE`), at your option, from 0.42.1 on.
+Versions before 0.42.1 were published under the Business Source License 1.1.
+Source: <https://github.com/FerroHEALTH/FerroPIX>.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in the work by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.

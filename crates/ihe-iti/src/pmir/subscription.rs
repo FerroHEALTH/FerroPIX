@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `Subscription` a Patient Identity Subscriber creates with ITI-94, and
 //! what the Registry says of it (§2:3.94.4.1.2, §2:3.94.4.3).

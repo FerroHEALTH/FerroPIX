@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading Mitz's answer: a SOAP 1.2 envelope whose body holds one XACML 3.0
 //! `Response` with one `Result` per data category asked about, or a SOAP 1.2

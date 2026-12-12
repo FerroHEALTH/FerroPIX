@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The SAML 2.0 assertion of Cross-Enterprise User Assertion (XUA, ITI-40)
 //! that a deployment supplies for an ITI-55 request.

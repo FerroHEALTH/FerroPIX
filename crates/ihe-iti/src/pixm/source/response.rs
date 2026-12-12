@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-104 responses, which the transaction takes from FHIR R4's
 //! conditional update and delete (§2:3.104.4.1.4, §2:3.104.4.2.4,

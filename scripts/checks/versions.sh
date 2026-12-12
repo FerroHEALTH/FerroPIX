@@ -17,8 +17,12 @@
 #      [workspace.package] version of the root Cargo.toml, and so is the
 #      appVersion of the Helm chart, the default tag of its images.
 #   5. Licence: every tracked first-party file names Cadasto B.V. in an
-#      `SPDX-FileCopyrightText` line within its first 25 lines, and no
-#      header there claims a licence other than BUSL-1.1. LICENSE, NOTICE,
+#      `SPDX-FileCopyrightText` line within its first 25 lines, and its
+#      headers there claim MIT OR Apache-2.0 under an open crate
+#      (crates/ihe-iti, crates/nl-generic-functions) and BUSL-1.1 anywhere
+#      else. An open crate's manifest names MIT OR Apache-2.0 and packages
+#      its LICENSE-MIT and LICENSE-APACHE, and no other manifest sets a
+#      licence other than BUSL-1.1. LICENSE, the two crate licence texts, NOTICE,
 #      the lockfiles, JSON (which has no comment syntax), the raster images
 #      (PNG and ICO, which have none either), test fixtures and the fuzz
 #      seeds (bytes a target reads, written from the vendored examples),
@@ -191,6 +195,38 @@ self_test() {
   expect 0 "a changelog fragment without the header"
   printf 'The fragment format.\n' > "$d/changelog.d/README.md"
   expect 1 "the fragment README without the header"
+  case_dir
+  mkdir -p "$d/crates/ihe-iti/src" "$d/crates/other/src" "$d/crates/ihe-iti-extra/src"
+  printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: MIT OR Apache-2.0\n[package]\nname = "ihe-iti"\nlicense = "MIT OR Apache-2.0"\ninclude = ["src/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]\n' > "$d/crates/ihe-iti/Cargo.toml"
+  printf 'MIT text\n' > "$d/crates/ihe-iti/LICENSE-MIT"
+  printf 'Apache text\n' > "$d/crates/ihe-iti/LICENSE-APACHE"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: MIT OR Apache-2.0\n' > "$d/crates/ihe-iti/src/lib.rs"
+  printf '<!-- SPDX-FileCopyrightText: Cadasto B.V. -->\n<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->\n' > "$d/crates/ihe-iti/README.md"
+  expect 0 "an open crate under MIT OR Apache-2.0"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: BUSL-1.1\n' > "$d/crates/ihe-iti/src/lib.rs"
+  expect 1 "a BUSL-1.1 file in an open crate"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: Apache-2.0\n' > "$d/crates/ihe-iti/src/lib.rs"
+  expect 1 "an Apache-2.0 file in an open crate"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: MIT OR Apache-2.0\n' > "$d/crates/ihe-iti/src/lib.rs"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: MIT OR Apache-2.0\n' > "$d/crates/other/src/lib.rs"
+  expect 1 "a crate off the list claiming MIT OR Apache-2.0"
+  rm "$d/crates/other/src/lib.rs"
+  printf '// SPDX-FileCopyrightText: Cadasto B.V.\n// SPDX-License-Identifier: MIT OR Apache-2.0\n' > "$d/crates/ihe-iti-extra/src/lib.rs"
+  expect 1 "a directory named like an open crate claiming MIT OR Apache-2.0"
+  rm "$d/crates/ihe-iti-extra/src/lib.rs"
+  printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1 OR MIT\n' > "$d/run.sh"
+  expect 1 "a first-party file claiming BUSL-1.1 OR MIT"
+  rm "$d/run.sh"
+  expect 0 "the open crate restored"
+  rm "$d/crates/ihe-iti/LICENSE-APACHE"
+  expect 1 "an open crate without LICENSE-APACHE"
+  printf 'Apache text\n' > "$d/crates/ihe-iti/LICENSE-APACHE"
+  sed -i.bak 's/^license = .*/license.workspace = true/' "$d/crates/ihe-iti/Cargo.toml" && rm "$d/crates/ihe-iti/Cargo.toml.bak"
+  expect 1 "an open crate inheriting the workspace licence"
+  case_dir
+  mkdir -p "$d/tools/x"
+  printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\n[package]\nlicense = "MIT OR Apache-2.0"\n' > "$d/tools/x/Cargo.toml"
+  expect 1 "a manifest off the list setting MIT OR Apache-2.0"
   rm -r "$work"
   if [[ "$failed" -ne 0 ]]; then
     exit 1
@@ -308,19 +344,50 @@ if [[ -f "$chart" && -f Cargo.toml ]]; then
   [[ -z "$got" || "$got" == "$want" ]] || drift "$chart has appVersion $got but Cargo.toml says $want"
 fi
 
-# 5. Licence.
+# 5. Licence. The crate directories under MIT OR Apache-2.0 are the owner's
+# decision of 2026-12-12; everything else first-party is BUSL-1.1.
+open_crates=(crates/ihe-iti crates/nl-generic-functions)
+open_licence="MIT OR Apache-2.0"
+licence_of() {
+  local dir
+  for dir in "${open_crates[@]}"; do
+    if [[ "$1" == "$dir/"* ]]; then
+      echo "$open_licence"
+      return
+    fi
+  done
+  echo "BUSL-1.1"
+}
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */img/console/captured-version.txt | docs/specs/* | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
+    LICENSE | */LICENSE | */LICENSE-MIT | */LICENSE-APACHE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */img/console/captured-version.txt | docs/specs/* | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue
   head -n 25 "$file" | grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' ||
     drift "$file carries no SPDX-FileCopyrightText: Cadasto B.V. header"
-  if head -n 25 "$file" | grep 'SPDX-License-Identifier:' | grep -qv 'BUSL-1.1'; then
-    drift "$file claims a licence other than BUSL-1.1"
-  fi
+  want="$(licence_of "$file")"
+  while IFS= read -r claim; do
+    [[ "$claim" == "$want" ]] || drift "$file claims $claim, its licence is $want"
+  done < <(head -n 25 "$file" | grep -oE 'SPDX-License-Identifier: .*' |
+    sed -E 's/^SPDX-License-Identifier: //; s/[[:space:]]*(-->|\*\/)?[[:space:]]*$//')
 done < <(git ls-files)
+for dir in "${open_crates[@]}"; do
+  [[ -f "$dir/Cargo.toml" ]] || continue
+  grep -qxF "license = \"$open_licence\"" "$dir/Cargo.toml" ||
+    drift "$dir/Cargo.toml does not set license = \"$open_licence\""
+  for text in LICENSE-MIT LICENSE-APACHE; do
+    [[ -f "$dir/$text" ]] || drift "$dir has no $text"
+    grep -E '^include = ' "$dir/Cargo.toml" | grep -qF "\"$text\"" ||
+      drift "$dir/Cargo.toml does not package $text"
+  done
+done
+while IFS= read -r manifest; do
+  [[ "$(licence_of "$manifest")" == "BUSL-1.1" ]] || continue
+  claimed="$(sed -nE 's/^license[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$manifest")"
+  [[ -z "$claimed" || "$claimed" == "BUSL-1.1" ]] ||
+    drift "$manifest sets license = \"$claimed\"; only the open crates leave BUSL-1.1"
+done < <(git ls-files 'Cargo.toml' '*/Cargo.toml')
 
 if [[ "$fail" -ne 0 ]]; then
   echo "versions: drift found; docs/VERSIONS.md is the source of truth" >&2

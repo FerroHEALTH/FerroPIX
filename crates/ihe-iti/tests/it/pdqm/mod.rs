@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-78 and ITI-119 against a stub Patient Demographics Supplier: the
 //! answers the profile defines, the contract of the vendored capability

@@ -50,7 +50,8 @@ scripts/checks/site-links.sh
 
 ## Licensing of contributions
 
-A contribution is licensed under the Business Source License 1.1 with the
-rest of the repository, and grants the Licensor the relicensing right in
+A contribution to `crates/ihe-iti` or `crates/nl-generic-functions` is
+licensed under MIT OR Apache-2.0, and any other contribution under the
+Business Source License 1.1 with the rest of the repository; both grant the Licensor the relicensing right in
 [CONTRIBUTING.md](https://github.com/FerroHEALTH/FerroPIX/blob/main/CONTRIBUTING.md#licensing-of-contributions).
 Opening the pull request is your acceptance.

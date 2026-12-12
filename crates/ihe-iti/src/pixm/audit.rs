@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-83 audit record of the Patient Identifier Cross-reference
 //! Consumer (PIXm 3.1.0 §2:3.83.5.1.1), and the ITI-83 and ITI-104 records

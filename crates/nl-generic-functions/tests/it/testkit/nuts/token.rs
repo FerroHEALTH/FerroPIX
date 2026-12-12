@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The token endpoint of the harness Nuts node: the `vp_token-bearer` grant
 //! (Nuts RFC021 §3), its `DPoP` proof (RFC 9449), the presentation (RFC021

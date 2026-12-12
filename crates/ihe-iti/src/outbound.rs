@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! How every HTTP client of the crate sends a request (feature `outbound`,
 //! which `pixm`, `pdqm`, `mcsd`, `pmir` and `soap` turn on), with no FHIR

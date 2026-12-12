@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-83 against a stub PIX Manager: the answers the profile defines, the
 //! contract of the vendored `$ihe-pix` `OperationDefinition`, and the hygiene of

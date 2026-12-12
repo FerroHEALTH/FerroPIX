@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-93 and ITI-94 audit records (PMIR 1.6.0 §2:3.93.5.1,
 //! §2:3.94.5.1), feature `balp`.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The demographic criteria of an ITI-78 search: the Patient search
 //! parameters a Supplier processes (§2:3.78.4.1.2.1) and the `:exact`

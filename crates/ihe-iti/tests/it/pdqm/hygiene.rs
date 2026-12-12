@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The demographic criteria reach the Supplier, which is the transaction's
 //! purpose, in the request body and nowhere else the client produces: not the

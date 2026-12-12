@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The closed authorization question against a stub Mitz, its answers shaped
 //! after the XACML 3.0 example of the Implementatiehandleiding Open en

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! One page of a Localization Service answer: a `searchset` Bundle of
 //! localization records on success (FHIR R4 search, the

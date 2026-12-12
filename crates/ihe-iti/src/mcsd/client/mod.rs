@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Query Client of ITI-90 and the Update Client of ITI-91 over the
 //! `Organization` and `Endpoint` resources of a care services directory

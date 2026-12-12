@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The client held to the vendored mCSD 4.0.0 artefacts: the interactions and
 //! search parameters it uses are the ones the Directory and Query Client of

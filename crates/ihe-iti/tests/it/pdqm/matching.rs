@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-119, Patient Demographics Match, against a stub Supplier: the request
 //! held to the `$match` `OperationDefinition` and the Match Input Parameters

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! GF-Identification: the identifier systems the other functions name a
 //! patient and a care provider in (the IG's Identification page,

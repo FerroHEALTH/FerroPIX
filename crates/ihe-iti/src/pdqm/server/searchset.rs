@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-78 answer: a `searchset` Bundle of Patients with the `total` and
 //! the paging links (§2:3.78.4.2.2, the Query Patient Resource Response

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-78 and ITI-119 audit records of an audited PDQm client (PDQm 3.2.0
 //! §2:3.78.5.1, §2:3.119.5.1.1): held to the Query and Match Consumer audit

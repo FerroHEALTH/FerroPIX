@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The five cases of §3.55.4.2.3, the SOAP fault, and every answer that does
 //! not hold to ITI-55, which is an error and never a discovery.

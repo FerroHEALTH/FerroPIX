@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The budget every walk draws on: a faulty or hostile directory that links
 //! pages in a cycle, answers with more bytes or entries than the caps allow,

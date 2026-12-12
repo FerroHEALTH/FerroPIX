@@ -298,8 +298,15 @@ XCPD or HL7 v2 can use FerroPIX.
 
 ## Licence
 
-Business Source License 1.1 ([LICENSE](LICENSE)): free outside production
-and for non-commercial production use, a commercial licence from Cadasto
-B.V. for other production use, and Apache License 2.0 four years after each
-version. The [licensing page](https://ferropix.eu/docs/evaluate/licensing.html)
+The FerroPIX server, the console and the rest of the repository are under
+the Business Source License 1.1 ([LICENSE](LICENSE)): free outside
+production and for non-commercial production use, a commercial licence from
+Cadasto B.V. for other production use, and Apache License 2.0 four years
+after each version. The [licensing page](https://ferropix.eu/docs/evaluate/licensing.html)
 says which applies to you.
+
+The two published crates, `ihe-iti` and `nl-generic-functions`, are
+licensed under either of the MIT License or the Apache License, Version
+2.0, at your option, from 0.42.1 on (`LICENSE-MIT` and `LICENSE-APACHE` in
+each crate directory). Their versions published before 0.42.1 stay under
+the Business Source License 1.1.

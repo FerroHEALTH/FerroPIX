@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The question as Mitz receives it: a SOAP 1.2 `POST` with the
 //! WS-Addressing headers and the XACML 3.0 attributes of the

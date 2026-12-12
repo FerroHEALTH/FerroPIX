@@ -5,7 +5,7 @@
 
 FerroPIX and this book are source-available under the Business Source
 License 1.1; the two published crates are open source under MIT OR
-Apache-2.0 from 0.42.1 on (see [The crates](#the-crates)). The parameters that apply (the Licensor, the
+Apache-2.0 (see [The crates](#the-crates)). The parameters that apply (the Licensor, the
 Licensed Work, the Additional Use Grant and the Change Date) are in the
 repository's
 [`LICENSE`](https://github.com/FerroHEALTH/FerroPIX/blob/main/LICENSE):
@@ -30,11 +30,12 @@ named in
 
 By the Licensor's decision of 2026-12-12, `ihe-iti` and
 `nl-generic-functions` are licensed under either of the MIT License or the
-Apache License, Version 2.0, at your option, from version 0.42.1 on. Each
-ships `LICENSE-MIT` and `LICENSE-APACHE` in its package, and its manifest
-names `MIT OR Apache-2.0`. The versions published before 0.42.1 stay under
-the Business Source License 1.1 they were published with; a product that
-pins 0.42.1 or later takes the crates under the dual licence.
+Apache License, Version 2.0, at your option, for every version published
+after that date. Each ships `LICENSE-MIT` and `LICENSE-APACHE` in its
+package, and its manifest names `MIT OR Apache-2.0`, which is how you tell
+the licence of the version you pin. The versions published before the
+decision stay under the Business Source License 1.1 they were published
+with; the changelog names the first dual-licensed version.
 
 ## The brand assets
 

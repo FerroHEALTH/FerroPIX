@@ -99,8 +99,69 @@ impl Birth {
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
     #[must_use]
     pub fn digits(self) -> Option<String> {
-        self.day
-            .map(|(month, day)| format!("{:04}{month:02}{day:02}", self.year))
+        self.day_digits().map(|digits| digits.as_str().to_owned())
+    }
+
+    /// Returns the date as `YYYYMMDD` when it is stated to the day, held on
+    /// the stack, so a comparison of two dates allocates nothing.
+    #[must_use]
+    pub fn day_digits(self) -> Option<DayDigits> {
+        let (month, day) = self.day?;
+        let mut digits = DayDigits::default();
+        fmt::Write::write_fmt(
+            &mut digits,
+            format_args!("{:04}{month:02}{day:02}", self.year),
+        )
+        .ok()?;
+        Some(digits)
+    }
+}
+
+/// A birth date as `YYYYMMDD`, as [`Birth::day_digits`] writes it: at most
+/// 11 ASCII digits, since a year has at most five and a month or a day three.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct DayDigits {
+    /// The digits written.
+    bytes: [u8; 11],
+    /// How many of `bytes` are written.
+    len: usize,
+}
+
+impl DayDigits {
+    /// Returns the digits.
+    ///
+    /// # Panics
+    /// Never: [`fmt::Write::write_str`] appends whole `str`s inside the
+    /// array, so the written prefix is in bounds and UTF-8.
+    #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "write_str appends only whole strs within the array, so the written prefix is in bounds and UTF-8"
+    )]
+    pub fn as_str(&self) -> &str {
+        let written = self
+            .bytes
+            .get(..self.len)
+            .expect("the written length should be within the array");
+        std::str::from_utf8(written).expect("the written digits should be UTF-8")
+    }
+}
+
+impl fmt::Write for DayDigits {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len.checked_add(text.len()).ok_or(fmt::Error)?;
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+impl fmt::Debug for DayDigits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DayDigits").finish_non_exhaustive()
     }
 }
 

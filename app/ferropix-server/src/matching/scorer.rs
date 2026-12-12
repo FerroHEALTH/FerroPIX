@@ -217,7 +217,7 @@ impl Scorer {
     pub fn rate(&self, a: &Subject, b: &Subject) -> (f64, Grade) {
         let mut total = 0.0;
         for (field, weights) in &self.weights {
-            total += weights.of(compare::compare(*field, a, b).agreement);
+            total += weights.of(compare::agreement(*field, a, b));
         }
         let score = probability(total);
         (score, self.grade(score))

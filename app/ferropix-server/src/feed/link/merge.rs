@@ -229,7 +229,7 @@ const CANDIDATES: &str = "WITH pair AS (
                AND c.status IN ('open', 'deferred')
                AND (c.status = 'deferred'
                     OR ($9 AND c.score = p.score AND c.grade = p.grade
-                        AND c.evidence = p.evidence))
+                        AND c.evidence_hash = hashbytea(p.evidence)))
          ) AS left_as_is
          FROM unnest($1::uuid[], $2::uuid[], $3::bool[], $4::float8[], $5::text[],
                      $6::bytea[], $7::int4[], $8::int8[])

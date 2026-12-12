@@ -283,9 +283,9 @@ pub(crate) async fn insert(
          ),
          block AS (
              INSERT INTO pix.record_block
-                 (record_id, block_phonetic, block_postal, features, features_version,
-                  active, removed, person_id, carried)
-             SELECT id, $6, $7, $8, $9, true, false, NULL, $10 FROM record
+                 (record_id, domain_id, block_phonetic, block_postal, features,
+                  features_version, active, removed, person_id, carried)
+             SELECT id, $1, $6, $7, $8, $9, true, false, NULL, $10 FROM record
          )
          SELECT id FROM record",
     )

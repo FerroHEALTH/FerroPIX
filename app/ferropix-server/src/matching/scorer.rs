@@ -208,11 +208,19 @@ impl Scorer {
     /// passed over, so no field's values are masked for it.
     #[must_use]
     pub fn grade_of(&self, a: &Subject, b: &Subject) -> Grade {
+        self.rate(a, b).1
+    }
+
+    /// Returns the score and the grade of the pair `a`, `b`, as
+    /// [`Scorer::score`] gives them, without the evidence.
+    #[must_use]
+    pub fn rate(&self, a: &Subject, b: &Subject) -> (f64, Grade) {
         let mut total = 0.0;
         for (field, weights) in &self.weights {
             total += weights.of(compare::compare(*field, a, b).agreement);
         }
-        self.grade(probability(total))
+        let score = probability(total);
+        (score, self.grade(score))
     }
 
     /// Returns the grade of `score`.
@@ -399,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn the_grade_without_evidence_is_the_grade_of_the_score() {
+    fn the_rating_without_evidence_is_the_score_and_grade_of_the_score() {
         let scorer = Scorer::new(&Matching::default());
         let families = [
             "proefsma",
@@ -452,8 +460,9 @@ mod tests {
         let mut graded = 0;
         for a in &subjects {
             for b in &subjects {
-                let grade = scorer.score(a, b, None).grade;
-                assert_eq!(grade, scorer.grade_of(a, b));
+                let full = scorer.score(a, b, None);
+                assert_eq!((full.score, full.grade), scorer.rate(a, b));
+                let grade = scorer.grade_of(a, b);
                 graded += usize::from(grade != Grade::CertainlyNot);
             }
         }

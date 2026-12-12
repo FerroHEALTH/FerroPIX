@@ -24,7 +24,7 @@ use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::BlockingKey;
 use crate::matching::blocking;
 use crate::matching::features;
-use crate::matching::scorer::{Grade, Scored, Scorer};
+use crate::matching::scorer::{Grade, Scorer};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::pdqm::PdqError;
 use crate::store::StoreError;
@@ -69,7 +69,7 @@ pub struct Matched {
 }
 
 /// A candidate record: id, person, scoring features and their version, and
-/// its local identifiers' keys.
+/// the keys of every identifier its head carries.
 type CandidateRow = (Uuid, Uuid, Option<String>, Option<i16>, Option<Vec<u8>>);
 
 /// Matches `input` against the store with `scorer`, over the blocking keys
@@ -88,7 +88,7 @@ pub async fn run(
     let local = local_keys(&mut *connection, sealer, input).await?;
     let subject = Subject::from_patient(input, local.clone());
     let few_fields = subject.stated() < FEW_FIELDS;
-    let mut candidates: BTreeMap<Uuid, (CandidateRow, BlockingKey)> = BTreeMap::new();
+    let mut candidates: BTreeMap<Uuid, CandidateRow> = BTreeMap::new();
     for key in keys {
         let rows: Vec<CandidateRow> = match key {
             BlockingKey::BirthYearFamilyPhonetic | BlockingKey::PostalCodeBirthDate => {
@@ -123,15 +123,19 @@ pub async fn run(
             }
         };
         for row in rows {
-            candidates.entry(row.0).or_insert((row, *key));
+            candidates.entry(row.0).or_insert(row);
         }
     }
+    // NOTE: no specification governs this: our own design; the scorer compares identifiers only in the
+    // input's domains, so a record's identifiers elsewhere are left out.
+    let domains: BTreeSet<Uuid> = local.iter().map(IdentifierKey::domain).collect();
     let mut best = Best::default();
-    for ((_, person, stored, version, keys), key) in candidates.into_values() {
-        let local = carried_keys(keys.as_deref()).map_err(StoreError::Seal)?;
+    for (_, person, stored, version, keys) in candidates.into_values() {
+        let mut carried = carried_keys(keys.as_deref()).map_err(StoreError::Seal)?;
+        carried.retain(|key| domains.contains(&key.domain()));
         let other =
-            features::decode(stored.as_deref(), version, local).map_err(StoreError::from)?;
-        best.keep(person, &scorer.score(&subject, &other, Some(key)));
+            features::decode(stored.as_deref(), version, carried).map_err(StoreError::from)?;
+        best.keep(person, scorer.rate(&subject, &other));
     }
     let found = best.found();
     Ok(Matched { found, few_fields })
@@ -145,10 +149,10 @@ pub(crate) struct Best(BTreeMap<Uuid, (f64, Grade)>);
 impl Best {
     /// Keeps `pair`, a record of `person`, when it outscores the person's
     /// best so far.
-    pub(crate) fn keep(&mut self, person: Uuid, pair: &Scored) {
-        let entry = self.0.entry(person).or_insert((pair.score, pair.grade));
-        if pair.score > entry.0 {
-            *entry = (pair.score, pair.grade);
+    pub(crate) fn keep(&mut self, person: Uuid, (score, grade): (f64, Grade)) {
+        let entry = self.0.entry(person).or_insert((score, grade));
+        if score > entry.0 {
+            *entry = (score, grade);
         }
     }
 

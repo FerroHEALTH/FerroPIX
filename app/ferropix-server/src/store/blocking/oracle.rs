@@ -360,7 +360,8 @@ pub(super) fn matched_persons(
 ) -> Matched {
     let mut best = Best::default();
     for (head, key) in blocked(heads, keys, input) {
-        best.keep(head.person, &scorer.score(input, &head.given, Some(key)));
+        let full = scorer.score(input, &head.given, Some(key));
+        best.keep(head.person, (full.score, full.grade));
     }
     Matched {
         found: best.found(),

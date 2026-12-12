@@ -12,10 +12,9 @@
 //! records in other persons; an ITI-119 match reads every record of an
 //! unretired domain. Each read also carries the identifiers the head of
 //! each record it finds holds, which the scorer compares in `local`
-//! domains. The feed reads them, the person and the record's flags from the
-//! block row alone, with no read of the record (#1021); ITI-119 reads the
-//! record, its link and its identifiers beside it, by one probe over all
-//! of them. No specification governs the blocking: our own design.
+//! domains. Both read them, the person, the record's flags and, for
+//! ITI-119, its domain from the block row alone, with no read of the record
+//! (#1021, #1017). No specification governs the blocking: our own design.
 
 use std::collections::BTreeSet;
 
@@ -23,35 +22,6 @@ use uuid::Uuid;
 
 use crate::matching::subject::IdentifierKey;
 use crate::store::seal::SealError;
-
-/// The read `$inner` of records (with `id` and `head_version` among its
-/// columns) answered as `$columns` of each record beside the identifiers
-/// its head carries in `local` domains, each as its domain's 16 bytes and
-/// its 32-byte HMAC in one `bytea` (null for a record with none), then
-/// `$tail`. The identifiers are read by one index scan
-/// over every record found, as `= ANY` of an array.
-macro_rules! with_local_keys {
-    ($inner:expr, $columns:literal, $tail:literal) => {
-        concat!(
-            "WITH f AS MATERIALIZED (",
-            $inner,
-            "), k AS (
-                 SELECT i.record_id,
-                        string_agg(uuid_send(i.domain_id) || i.identifier_hmac, ''::bytea) AS keys
-                 FROM pix.carried_identifier i
-                 JOIN f ON f.id = i.record_id AND f.head_version = i.version
-                 JOIN pix.identifier_domain d ON d.id = i.domain_id AND d.kind = 'local'
-                 WHERE i.record_id = ANY (ARRAY(SELECT f.id FROM f))
-                 GROUP BY i.record_id
-             )
-             SELECT ",
-            $columns,
-            ", k.keys
-             FROM f LEFT JOIN k ON k.record_id = f.id ",
-            $tail
-        )
-    };
-}
 
 /// The columns the feed's blocking read takes of each head's block row
 /// `b`: id, the transaction that wrote the row version read, person,
@@ -115,29 +85,19 @@ macro_rules! feed_shared {
 }
 
 /// ITI-119's read of the heads of unretired domains whose key `$column` is
-/// `$1`: id, person, scoring features and their version, each record read as
-/// the feed's read reads it.
+/// `$1`: id, person, scoring features and their version, and the keys of
+/// every identifier the head carries, each record read from its block row
+/// alone (#1017).
 macro_rules! match_read {
     ($column:literal) => {
-        with_local_keys!(
-            concat!(
-                "SELECT f.id, f.head_version, f.person_id, b.features, b.features_version
+        concat!(
+            "SELECT b.record_id AS id, b.person_id, b.features, b.features_version, b.carried
              FROM pix.record_block b
-             CROSS JOIN LATERAL (
-                 SELECT r.id, r.head_version, l.person_id
-                 FROM pix.source_record r
-                 JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
-                 JOIN pix.identifier_domain d ON d.id = r.domain_id
-                 WHERE r.id = b.record_id
-                   AND r.active AND r.removed_at IS NULL AND d.retired_at IS NULL
-                 LIMIT 1
-             ) AS f
+             JOIN pix.identifier_domain d ON d.id = b.domain_id
              WHERE b.",
-                $column,
-                " = $1"
-            ),
-            "f.id, f.person_id, f.features, f.features_version",
-            ""
+            $column,
+            " = $1 AND b.active AND NOT b.removed AND b.person_id IS NOT NULL
+               AND d.retired_at IS NULL"
         )
     };
 }
@@ -190,30 +150,30 @@ pub const FEED_BY_KEYS: &str = concat!(
 );
 
 /// ITI-119's read of the records of unretired domains whose head carries one
-/// of the local identifiers `($1, $2)`.
-pub const MATCH_BY_SHARED: &str = with_local_keys!(
-    "SELECT DISTINCT r.id, r.head_version, l.person_id, b.features, b.features_version
+/// of the local identifiers `($1, $2)`, each read from its block row as
+/// [`MATCH_BY_PHONETIC`] reads it.
+pub const MATCH_BY_SHARED: &str =
+    "SELECT DISTINCT ON (b.record_id) b.record_id AS id, b.person_id, b.features,
+            b.features_version, b.carried
      FROM pix.carried_identifier c
      JOIN pix.source_record r ON r.id = c.record_id AND c.version = r.head_version
      JOIN pix.record_block b ON b.record_id = r.id
-     JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
-     JOIN pix.identifier_domain rd ON rd.id = r.domain_id
+     JOIN pix.identifier_domain d ON d.id = b.domain_id
      WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest($1::uuid[], $2::bytea[]))
-       AND r.active AND r.removed_at IS NULL AND rd.retired_at IS NULL",
-    "f.id, f.person_id, f.features, f.features_version",
-    ""
-);
+       AND b.active AND NOT b.removed AND b.person_id IS NOT NULL AND d.retired_at IS NULL
+     ORDER BY b.record_id";
 
 /// The records whose head's block row disagrees with what it copies (#1021).
 ///
-/// That is a record with no row, or whose row holds another active flag,
-/// removal, open link's person or set of the head's identifiers than the
-/// record, its link and its head give, ordered by id. Every writer
+/// That is a record with no row, or whose row holds another domain, active
+/// flag, removal, open link's person or set of the head's identifiers than
+/// the record, its link and its head give, ordered by id. Every writer
 /// keeps the row in step, so the read finds none.
 pub const STALE_BLOCKS: &str = "SELECT r.id
      FROM pix.source_record r
      LEFT JOIN pix.record_block b ON b.record_id = r.id
      WHERE b.record_id IS NULL
+        OR b.domain_id <> r.domain_id
         OR b.active <> r.active
         OR b.removed <> (r.removed_at IS NOT NULL)
         OR b.person_id IS DISTINCT FROM (

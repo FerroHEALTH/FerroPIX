@@ -128,9 +128,9 @@ async fn load(store: &Store, twin: &str) {
              ),
              block AS (
                  INSERT INTO pix.record_block
-                     (record_id, block_phonetic, block_postal, features, features_version,
-                      active, removed, person_id)
-                 SELECT r, p, q, f, $9, true, false, o FROM t
+                     (record_id, domain_id, block_phonetic, block_postal, features,
+                      features_version, active, removed, person_id)
+                 SELECT r, $2, p, q, f, $9, true, false, o FROM t
              )
              INSERT INTO pix.source_record (id, domain_id, identifier_hmac, identifier_value, key_id)
              SELECT r, $2, h, v, $5 FROM t",

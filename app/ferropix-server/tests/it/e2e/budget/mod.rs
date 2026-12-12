@@ -478,6 +478,12 @@ struct Case {
 /// the one statement the old count missed, the prepared `SET TRANSACTION`
 /// of a PDQm read, went with #1017. Before it, ITI-78 and ITI-119 sent 8
 /// statements under a ceiling of 7.
+///
+/// Reading each blocked record of an ITI-119 match from its head's block
+/// row, which keeps the record's domain, and rating each pair without its
+/// evidence (#1017), leaves the match 39 buffers where it read 56, and 42
+/// allocations and 2,995 bytes allocated less; the buffer ceiling fell to
+/// 2% above and the other two by as much.
 const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
@@ -579,14 +585,14 @@ const CASES: [Case; 7] = [
         ceiling: Ceiling {
             statements: 6,
             nested: 0,
-            blocks: 60,
+            blocks: 40,
             wal: 0,
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+10 bytes).
             audit: 2738,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1601,
-            allocations: 1_058,
-            allocated: 181_530,
+            allocations: 1_016,
+            allocated: 178_535,
         },
         expected: StatusCode::OK,
         minted: false,

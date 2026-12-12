@@ -1,0 +1,1 @@
+- An ITI-119 match reads each record it blocks with from its block row alone, which now keeps the record's identifier domain (migration 0055), and rates each pair without building its evidence: the phonetic read of a large block on a store of a million persons no longer probes each record and its open link, and a match in the budget reads 39 shared buffers where it read 56.

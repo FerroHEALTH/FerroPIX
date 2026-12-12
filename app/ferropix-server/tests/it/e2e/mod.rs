@@ -101,6 +101,14 @@ pub(crate) async fn assert_blocks_mirror(pool: &PgPool, after: &str) {
     );
 }
 
+/// Returns the one sealing key of every budget run, so every identifier's
+/// HMAC, and with it the index leaf it lands on, is the same in every run
+/// (#1021).
+pub(crate) fn fixed_key() -> SealingKey {
+    SealingKey::from_base64(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
+        .expect("a fixed key reads")
+}
+
 /// Returns a sealing key generated for this run.
 pub(crate) fn fresh_key() -> SealingKey {
     let mut bytes = [0_u8; 32];

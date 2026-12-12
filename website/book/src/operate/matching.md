@@ -148,7 +148,9 @@ many times costs a blocking read no more than a record fed once. A feed reads
 the records of all its keys in one read, from that row alone: the store
 keeps on the row the person each record is in, whether the record is active
 and removed, and the identifiers its current version carries. The version
-number of the other record is read only for a pair the feed queues. A revision of unchanged demographics leaves every
+number of the other record is read only for a pair the feed queues. An
+ITI-119 match reads its candidates from the same rows, which also keep each
+record's identifier domain. A revision of unchanged demographics leaves every
 open candidate it scores the same untouched, and only a pair it queues is
 checked against the stewards' not-a-match decisions, through an index of
 its own. Whether an open candidate already holds a pair's score is read from

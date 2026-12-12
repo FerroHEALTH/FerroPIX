@@ -528,7 +528,11 @@ alone and no longer its record, its link or its identifiers: a revision
 over a block of 309 records reads 288 shared buffers where it read 1,987
 (#1021). The head version stays on the record alone, which every revision
 writes anyway, so a revision that changes nothing the row holds leaves it
-unwritten. The candidates statement reads the head version of the other
+unwritten. An ITI-119 match reads its blocked records the same way: the
+row also keeps the record's identifier domain, written with the record,
+so the match checks the domain's retirement on the small
+`identifier_domain` table and reads no record or link either (#1017). The
+candidates statement reads the head version of the other
 record of each pair it writes, and writes the pair only while that
 record's row is the row version the blocking read scored (its `xmin`): a
 revision of the other record that commits in between scored the pair

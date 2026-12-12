@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-83 success answer: a `Parameters` resource with a
 //! `targetIdentifier` per identifier and a `targetId` per Patient resource

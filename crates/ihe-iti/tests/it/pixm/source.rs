@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-104 from the Patient Identity Source (feature `pixm-source`): the
 //! conditional update and delete of PIXm 3.1.0 §2:3.104.4 as sent, each

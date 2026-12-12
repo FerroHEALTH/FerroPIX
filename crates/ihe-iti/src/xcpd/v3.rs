@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The HL7 v3 elements both gateways write: the Send Message Payload
 //! wrapper of ITI TF-2 Appendix O.1.1 around a request and an answer, and

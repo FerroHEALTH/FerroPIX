@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-90 and ITI-91 against a stub directory: every page is read, a
 //! deletion is a change, and every answer the transactions do not define is

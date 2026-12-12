@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-78 and ITI-119 responses: a `searchset` Bundle on success, an
 //! `OperationOutcome` on failure (§2:3.78.4.2.2, §2:3.78.4.1.3,

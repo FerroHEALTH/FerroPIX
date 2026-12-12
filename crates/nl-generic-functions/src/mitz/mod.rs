@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! GF-Consent through Mitz (feature `mitz`): the closed authorization
 //! question ("gesloten autorisatievraag").

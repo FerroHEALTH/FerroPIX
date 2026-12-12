@@ -9,7 +9,8 @@ identity profiles: PIXm, PDQm, PMIR, mCSD, XCPD and IUA, a feature each) and
 `nl-generic-functions` (the Dutch Generic Functions), both arriving with the
 move from FerroFED (v0.0.2). A published crate carries the name of the
 specification it implements, never `ferropix-*`; FerroPIX's own server glue
-lives under `app/` with a hard `publish = false`. The crates are BUSL-1.1.
+lives under `app/` with a hard `publish = false`. The crates are MIT OR Apache-2.0 from 0.42.1 (owner decision 2026-12-12;
+earlier versions were published under BUSL-1.1).
 Published versions are immutable, so version hygiene is a hard rule.
 
 ## Two version lines

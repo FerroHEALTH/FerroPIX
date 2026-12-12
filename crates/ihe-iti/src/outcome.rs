@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a FHIR server's failure answer carries that a client may keep: the
 //! `issue-type` codes of its `OperationOutcome`, and nothing of its text.

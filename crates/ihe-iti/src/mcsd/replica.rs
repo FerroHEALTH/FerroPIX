@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! A replica of a directory's `Organization` and `Endpoint` resources, read
 //! with ITI-90 and kept in step with ITI-91.

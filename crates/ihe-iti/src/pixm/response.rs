@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-83 response: a `Parameters` resource on success, an
 //! `OperationOutcome` on failure (§2:3.83.4.2.2).

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-104 audit record of an audited Patient Identity Source (PIXm
 //! 3.1.0 §2:3.104.5.1.1): an update or a delete, held to the Feed Update and

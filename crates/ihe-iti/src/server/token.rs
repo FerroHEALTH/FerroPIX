@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a server reads a search or an operation parameter with: the pairs of
 //! a URL query or a form, and a token in the shape the PIXm and PDQm readers

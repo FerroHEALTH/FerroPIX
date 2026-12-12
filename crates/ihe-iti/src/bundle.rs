@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What the FHIR clients read from a `Bundle` alike: an entry's `fullUrl`,
 //! the logical id a request URL names, and the `next` link.

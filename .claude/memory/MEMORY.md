@@ -28,7 +28,9 @@
   record stays in ihe-iti behind `balp` and `atna`, on ihe-atna's trail and
   user model
 - [Licence: BUSL 1.1](license-busl.md): the FerroHEALTH terms, Cadasto B.V.
-  the Licensor, Apache 2.0 four years after each version
+  the Licensor, Apache 2.0 four years after each version; the crates
+  `ihe-iti` and `nl-generic-functions` MIT OR Apache-2.0 from 0.42.1
+  (owner 2026-12-12)
 - [No AI attribution](no-ai-attribution.md): never, anywhere; the hook
   blocks it
 - [Support policy](support-policy.md): only the newest release, with the CRA

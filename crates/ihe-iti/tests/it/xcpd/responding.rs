@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Responding Gateway side of ITI-55 (ITI TF-2 §3.55): the query read in
 //! each mode of §3.55.1, the five cases of §3.55.4.2.3 written and read back

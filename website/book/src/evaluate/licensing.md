@@ -3,8 +3,9 @@
 
 # Licensing
 
-FerroPIX, its two published crates and this book are source-available under
-the Business Source License 1.1. The parameters that apply (the Licensor, the
+FerroPIX and this book are source-available under the Business Source
+License 1.1; the two published crates are open source under MIT OR
+Apache-2.0 from 0.42.1 on (see [The crates](#the-crates)). The parameters that apply (the Licensor, the
 Licensed Work, the Additional Use Grant and the Change Date) are in the
 repository's
 [`LICENSE`](https://github.com/FerroHEALTH/FerroPIX/blob/main/LICENSE):
@@ -27,8 +28,13 @@ named in
 
 ## The crates
 
-`ihe-iti` and `nl-generic-functions` each ship the licence in their package.
-A product that depends on them takes them under the same terms.
+By the Licensor's decision of 2026-12-12, `ihe-iti` and
+`nl-generic-functions` are licensed under either of the MIT License or the
+Apache License, Version 2.0, at your option, from version 0.42.1 on. Each
+ships `LICENSE-MIT` and `LICENSE-APACHE` in its package, and its manifest
+names `MIT OR Apache-2.0`. The versions published before 0.42.1 stay under
+the Business Source License 1.1 they were published with; a product that
+pins 0.42.1 or later takes the crates under the dual licence.
 
 ## The brand assets
 
@@ -42,7 +48,9 @@ it out of a public repository is fetched at build time and never committed.
 
 ## Contributions
 
-A contribution is licensed under the same terms, and grants the Licensor the
+A contribution to the two crates is licensed under MIT OR Apache-2.0, and
+a contribution to anything else under the Business Source License 1.1; both
+grant the Licensor the
 relicensing right in
 [CONTRIBUTING.md](https://github.com/FerroHEALTH/FerroPIX/blob/main/CONTRIBUTING.md#licensing-of-contributions).
 The pull request's checkbox records it. There is no separate agreement to

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The waits a test of a timeout or a deadline makes, sized so that how busy
 //! the host is cannot change which side of a deadline an event falls on.

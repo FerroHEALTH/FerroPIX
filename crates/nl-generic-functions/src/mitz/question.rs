@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The closed authorization question and the values it carries
 //! (Implementatiehandleiding Open en gesloten autorisatievraag 3.8.2

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-93 rules a message is held to, one refusal each, and the changes a
 //! message that holds to them reads as (§2:3.93.4.1.2; the PMIR Bundle,

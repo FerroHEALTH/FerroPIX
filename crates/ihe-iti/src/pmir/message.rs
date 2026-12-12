@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-93 message read against the PMIR profiles, and the response and
 //! refusal written back (§2:3.93.4.1.2, §2:3.93.4.2.2).

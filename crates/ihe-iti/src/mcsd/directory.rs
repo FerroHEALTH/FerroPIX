@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Directory content: the `Organization` and `Endpoint` resources of one
 //! Bundle, with the references between them resolved inside it.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The incremental response: FHIR paging over the result set
 //! (§2:3.78.4.2.2.4, <http://hl7.org/fhir/R4/http.html#paging>).

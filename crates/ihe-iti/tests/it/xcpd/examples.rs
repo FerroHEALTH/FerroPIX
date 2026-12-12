@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! IHE's own ITI-55 example messages, the implementation material ITI TF-2
 //! Appendix W names, vendored under `docs/specs/ihe-xcpd-examples/`: the

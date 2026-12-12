@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `AuditEvent` each audited client records, held to the vendored audit
 //! profile of its transaction, the BALP pattern beneath it and the profile's

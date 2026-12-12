@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The outbound clients the tests build every client from: an endpoint table
 //! as a product writes one, built by `ferrohealth-smart` with no TLS material.

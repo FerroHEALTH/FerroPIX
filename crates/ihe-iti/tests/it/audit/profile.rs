@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The recorders the client tests audit through, and the check that holds a
 //! written record to its vendored audit profile, the BALP pattern beneath it

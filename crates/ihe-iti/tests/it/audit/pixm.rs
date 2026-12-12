@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The ITI-83 audit record of an audited PIXm client (PIXm 3.1.0
 //! §2:3.83.5.1.1): held to the Query Consumer audit profile and its example,

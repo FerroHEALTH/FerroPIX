@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Patient Identity Source side of ITI-104, Patient Identity Feed FHIR
 //! (PIXm 3.1.0, ITI TF-2 §2:3.104, feature `pixm-source`).

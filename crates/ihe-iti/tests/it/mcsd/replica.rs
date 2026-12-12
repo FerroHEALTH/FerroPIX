@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The replica: read in scope with ITI-90, kept in step with ITI-91 since an
 //! instant the caller chooses, the newest version winning, read again whole

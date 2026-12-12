@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The credential of the endpoint table the Localization Service client is
 //! built from: every request carries a `DPoP`-bound token with a proof made

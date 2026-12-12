@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The credential of the endpoint table a client is built from, against a
 //! stub token endpoint and a stub PIX Manager: the client credentials token

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Why a Bundle does not read as directory content, and why an ITI-90 or
 //! ITI-91 exchange did not end in any.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What a responding gateway answered: the patient's matches, no match, or a
 //! request for more demographics (§3.55.4.2.3, Cases 1 to 4).

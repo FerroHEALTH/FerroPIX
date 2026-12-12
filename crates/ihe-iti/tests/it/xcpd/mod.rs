@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-55 against a stub Responding Gateway: the request the transaction
 //! defines, the five cases of its response, and the hygiene of the patient

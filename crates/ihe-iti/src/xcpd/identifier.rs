@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The identifiers of ITI-55: ISO object identifiers, the patient identifier
 //! a discovery asks about, a home community, and the identifiers a

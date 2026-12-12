@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Netherlands Generic Functions for data exchange (the Nuts
 //! `nl-generic-functions-ig`, package `fhir.nl.gf` 0.3.0), one feature per

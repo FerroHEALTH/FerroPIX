@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The PIXm 3.1.0 corpus: each example of the vendored package but the audit
 //! record, read by the ITI-83 client or the Manager side and, where the

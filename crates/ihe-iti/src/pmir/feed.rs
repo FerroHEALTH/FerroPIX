@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! An ITI-93 Mobile Patient Identity Feed message as a Patient Identity
 //! Consumer reads it (§2:3.93.4.1), and the response it returns

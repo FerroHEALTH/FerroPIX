@@ -84,13 +84,17 @@ submission in full.
 ## Licensing of contributions
 
 FerroPIX's own code is licensed under the Business Source License 1.1
-([`LICENSE`](LICENSE)). By opening a pull request you:
+([`LICENSE`](LICENSE)), except the crates `ihe-iti` and
+`nl-generic-functions`, which are licensed under MIT OR Apache-2.0
+(`LICENSE-MIT` and `LICENSE-APACHE` in each crate directory, owner decision
+2026-12-12). By opening a pull request you:
 
 1. certify that you wrote it, or otherwise have the right to submit it under
    these terms;
-2. license it under the Business Source License 1.1 as applied to the version it
-   lands in, including that version's Change License, so it becomes Apache 2.0
-   with the rest of that version; and
+2. license it under MIT OR Apache-2.0 when it lands in `crates/ihe-iti` or
+   `crates/nl-generic-functions`, and otherwise under the Business Source
+   License 1.1 as applied to the version it lands in, including that version's
+   Change License, so it becomes Apache 2.0 with the rest of that version; and
 3. grant the Licensor named in `LICENSE` a perpetual, irrevocable, worldwide,
    royalty-free, transferable right to use, reproduce, modify, distribute,
    sublicense and relicense the contribution as part of the Licensed Work under

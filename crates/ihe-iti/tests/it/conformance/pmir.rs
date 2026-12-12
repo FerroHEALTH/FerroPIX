@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The PMIR 1.6.0 corpus: each example of the vendored package but the audit
 //! records, read by the ITI-93 Consumer or the ITI-94 subscriber, or written

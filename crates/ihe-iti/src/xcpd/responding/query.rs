@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading a Cross Gateway Patient Discovery Request on the Responding
 //! Gateway side: a `PRPA_IN201305UV02` in a SOAP 1.2 envelope with its

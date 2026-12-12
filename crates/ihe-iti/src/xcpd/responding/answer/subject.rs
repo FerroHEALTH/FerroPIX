@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The subjects of an answer: the `RegistrationEvent` of each matching
 //! patient (Cases 1 and 2) and the `DetectedIssueEvent` of Cases 3 and 5.

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The BSN reaches Mitz, which is the transaction's purpose, and nothing else
 //! the client produces: no error's `Display`, `Debug` or source chain, no

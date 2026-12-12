@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The GF-Authentication access token request (Annex B §B.4; the IG's
 //! GFI-004; Nuts RFC021) against the harness Nuts node, with synthetic

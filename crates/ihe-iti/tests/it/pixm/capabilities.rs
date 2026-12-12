@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The capabilities interaction against a stub PIX Manager (FHIR R4 http.html
 //! §capabilities): `GET [base]/metadata` through the client's transport and

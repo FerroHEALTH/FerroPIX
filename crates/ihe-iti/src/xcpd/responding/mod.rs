@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The Responding Gateway side of ITI-55, Cross Gateway Patient Discovery
 //! (ITI TF-2 §3.55, Revision 20.1).

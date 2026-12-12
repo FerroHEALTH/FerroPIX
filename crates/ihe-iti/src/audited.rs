@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The audit record an audited FHIR client's answer waits on, under the
 //! recording bounds of [`ihe_atna::balp::recording`].

@@ -7,6 +7,16 @@ Non-Commercial Purposes under the Additional Use Grant in the License; any other
 production use requires a commercial license from the Licensor. Each version
 becomes available under the Apache License, Version 2.0 on its Change Date.
 
+By the Licensor's decision of 2026-12-12, the two published crates,
+ihe-iti (crates/ihe-iti) and nl-generic-functions
+(crates/nl-generic-functions), are licensed under either of the MIT License
+or the Apache License, Version 2.0, at your option (SPDX: MIT OR
+Apache-2.0), from version 0.42.1 on; see the LICENSE-MIT and LICENSE-APACHE
+files in each crate directory. Versions of those crates published before
+0.42.1 stay under the Business Source License 1.1 as published. The rest of
+this repository, the server and the console included, stays under the
+Business Source License 1.1.
+
 The specifications this software implements are published by their own bodies
 under their own terms, and vendored material keeps its upstream terms, recorded
 beside it.

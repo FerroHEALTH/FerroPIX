@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The client held to the vendored capability statements and Query Patient
 //! Resource Response Message profile (PDQm 3.2.0, §2:3.78.4.1.2,

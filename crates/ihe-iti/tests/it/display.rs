@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Whether a type implements `Display`, asked of a concrete type by method
 //! resolution: the inherent method applies when the bound holds, and the

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What every HTTP client of the crate does with one exchange, with feature
 //! `outbound`: the answer read up to a bound, and a failure to

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-94 as the Patient Identity Registry receives it: a `Subscription`
 //! read against the PMIR Subscription profile, with its criteria

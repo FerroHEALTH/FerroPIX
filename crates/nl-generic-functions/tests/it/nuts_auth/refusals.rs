@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Every flow that ends without a token, each a typed error, and the ones
 //! decided before the token request with nothing sent to the token endpoint.

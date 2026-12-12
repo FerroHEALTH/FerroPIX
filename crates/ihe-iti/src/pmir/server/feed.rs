@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! ITI-93 as the Patient Identity Registry receives it: the feed message
 //! read with its Patients, and the response written (§2:3.93.4.1.2,

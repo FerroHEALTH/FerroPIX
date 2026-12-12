@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! mCSD: the directory content reader, the ITI-90 and ITI-91 client against a
 //! stub directory, the client held to the vendored capability statements and

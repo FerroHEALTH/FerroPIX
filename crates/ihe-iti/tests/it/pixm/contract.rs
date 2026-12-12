@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The client held to the vendored `$ihe-pix` `OperationDefinition` and to the
 //! IG's own ITI-83 request example (PIXm 3.1.0, §2:3.83.4.1.2), asked by

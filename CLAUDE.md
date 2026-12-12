@@ -366,12 +366,19 @@ Discipline is unchanged for subagents: they obey the hard rules below.
 
 The project's own code and text are under the **Business Source License 1.1**
 (`LICENSE`, `NOTICE`), Licensor Cadasto B.V. (info@cadasto.com), Change
-License Apache 2.0 four years after each version. Every first-party file
-carries `SPDX-FileCopyrightText: Cadasto B.V.` and
-`SPDX-License-Identifier: BUSL-1.1` in its header, held by
-`scripts/checks/versions.sh`. A contribution is licensed under the same
-terms (CONTRIBUTING.md § Licensing of contributions), accepted by opening
-the pull request. Vendored
+License Apache 2.0 four years after each version, with one exception: the
+published crates `ihe-iti` and `nl-generic-functions` are under **MIT OR
+Apache-2.0** from 0.42.1 on (owner decision 2026-12-12; versions before it
+stay BUSL-1.1 as published). Each of the two crates sets
+`license = "MIT OR Apache-2.0"` and packages its own `LICENSE-MIT` and
+`LICENSE-APACHE`. Every first-party file carries
+`SPDX-FileCopyrightText: Cadasto B.V.` and
+`SPDX-License-Identifier: MIT OR Apache-2.0` under the two crate
+directories or `SPDX-License-Identifier: BUSL-1.1` everywhere else, held by
+`scripts/checks/versions.sh`. A contribution is licensed under the licence
+of the tree it lands in, with the relicensing grant to the Licensor
+(CONTRIBUTING.md § Licensing of contributions), accepted by opening the
+pull request. Vendored
 specifications keep their upstream terms, recorded in a `PROVENANCE.md`
 beside each tree.
 

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading the Cross Gateway Patient Discovery Response: a
 //! `PRPA_IN201306UV02` or a SOAP 1.2 fault, held to the five cases of

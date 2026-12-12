@@ -45,7 +45,7 @@ use serde_json::Value;
 use tower::ServiceExt as _;
 
 use super::wire::Wire;
-use super::{BSN_SYSTEM, app_role, fresh_key};
+use super::{BSN_SYSTEM, app_role, fixed_key, fresh_key};
 use crate::auth::{Issuer, bearer};
 use crate::support::Secrets;
 
@@ -158,7 +158,13 @@ impl Harness {
         // The budget's harness, of one connection, counts what the store sends.
         let wire = (pool == Some(1)).then(|| Wire::start(upstream(&url)));
         let url = wire.as_ref().map_or(url.clone(), |wire| wire.url(&url));
-        let mut db = super::settings(&url, &fresh_key(), true);
+        // The budget's harness seals under one key, so its HMAC indexes fill the same leaves.
+        let key = if pool == Some(1) {
+            fixed_key()
+        } else {
+            fresh_key()
+        };
+        let mut db = super::settings(&url, &key, true);
         if let Some(pool) = pool {
             db.pool_size = pool;
         }

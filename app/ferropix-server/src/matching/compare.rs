@@ -11,6 +11,7 @@
 //! counts. Every comparator is symmetric. No specification governs the
 //! comparators: our own design.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -62,7 +63,7 @@ pub enum Comparator {
 
 /// What one comparator found.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Comparison {
+pub struct Comparison<'a> {
     /// The comparator.
     pub comparator: Comparator,
     /// How the field compared.
@@ -70,11 +71,12 @@ pub struct Comparison {
     /// The comparator's reading, where it has one.
     pub reading: Option<f64>,
     /// The values compared, in the normalised form, when the field holds
-    /// a value the evidence may show.
-    pub values: Option<(String, String)>,
+    /// a value the evidence may show, borrowed from the subjects where they
+    /// hold it as compared.
+    pub values: Option<(Cow<'a, str>, Cow<'a, str>)>,
 }
 
-impl Comparison {
+impl Comparison<'_> {
     /// Returns a comparison of a field absent on one side or both.
     const fn absent(comparator: Comparator) -> Self {
         Self {
@@ -88,7 +90,7 @@ impl Comparison {
 
 /// Compares `field` of `a` and `b`.
 #[must_use]
-pub fn compare(field: Field, a: &Subject, b: &Subject) -> Comparison {
+pub fn compare<'a>(field: Field, a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
     match field {
         Field::FamilyName => family(a, b),
         Field::GivenNames => given(a, b),
@@ -98,22 +100,24 @@ pub fn compare(field: Field, a: &Subject, b: &Subject) -> Comparison {
         Field::Address => address(&a.addresses, &b.addresses),
         Field::Telephone => exact(&a.telephones, &b.telephones),
         Field::Email => exact(&a.emails, &b.emails),
-        Field::MothersMaidenName => jaro_winkler(
-            one(a.mothers_maiden_name.as_ref()),
-            one(b.mothers_maiden_name.as_ref()),
-            false,
-        ),
+        Field::MothersMaidenName => {
+            let (x, y) = (
+                a.mothers_maiden_name.as_deref(),
+                b.mothers_maiden_name.as_deref(),
+            );
+            jaro_winkler(slice(x.as_ref()), slice(y.as_ref()), false)
+        }
         Field::LocalIdentifier => identifiers(a, b),
     }
 }
 
 /// The family names, Jaro-Winkler with half credit between 0.85 and 0.92.
-fn family(a: &Subject, b: &Subject) -> Comparison {
-    let names = |subject: &Subject| -> Vec<String> {
+fn family<'a>(a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
+    let names = |subject: &'a Subject| -> Vec<&'a str> {
         subject
             .names
             .iter()
-            .filter_map(|name| name.family.clone())
+            .filter_map(|name| name.family.as_deref())
             .collect()
     };
     jaro_winkler(&names(a), &names(b), true)
@@ -121,7 +125,7 @@ fn family(a: &Subject, b: &Subject) -> Comparison {
 
 /// The best pair of `a` and `b` by Jaro-Winkler; with `partial`, a
 /// similarity between [`NAME_PARTIAL`] and [`NAME_AGREES`] agrees half.
-fn jaro_winkler(a: &[String], b: &[String], partial: bool) -> Comparison {
+fn jaro_winkler<'a>(a: &[&'a str], b: &[&'a str], partial: bool) -> Comparison<'a> {
     let best = best_pair(a, b, |x, y| strsim::jaro_winkler(x, y));
     let Some((similarity, x, y)) = best else {
         return Comparison::absent(Comparator::JaroWinkler);
@@ -137,26 +141,26 @@ fn jaro_winkler(a: &[String], b: &[String], partial: bool) -> Comparison {
         comparator: Comparator::JaroWinkler,
         agreement,
         reading: Some(similarity),
-        values: Some((x.clone(), y.clone())),
+        values: Some((Cow::Borrowed(*x), Cow::Borrowed(*y))),
     }
 }
 
 /// The given names: the first given name by Jaro-Winkler, or any given name
 /// equal; half credit for a similarity between 0.85 and 0.92 or for agreeing
 /// initials.
-fn given(a: &Subject, b: &Subject) -> Comparison {
-    let first = |subject: &Subject| -> Vec<String> {
+fn given<'a>(a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
+    let first = |subject: &'a Subject| -> Vec<&'a str> {
         subject
             .names
             .iter()
-            .filter_map(|name| name.given.first().cloned())
+            .filter_map(|name| name.given.first().map(String::as_str))
             .collect()
     };
-    let all = |subject: &Subject| -> BTreeSet<String> {
+    let all = |subject: &'a Subject| -> BTreeSet<&'a str> {
         subject
             .names
             .iter()
-            .flat_map(|name| name.given.iter().cloned())
+            .flat_map(|name| name.given.iter().map(String::as_str))
             .collect()
     };
     let mut comparison = jaro_winkler(&first(a), &first(b), true);
@@ -171,11 +175,11 @@ fn given(a: &Subject, b: &Subject) -> Comparison {
         .find(|name| name.chars().nth(1).is_some())
     {
         comparison.agreement = Agreement::Agree;
-        comparison.values = Some((shared.clone(), shared.clone()));
+        comparison.values = Some((Cow::Borrowed(*shared), Cow::Borrowed(*shared)));
         return comparison;
     }
     if comparison.agreement == Agreement::Disagree {
-        let initial = |name: &String| name.chars().next();
+        let initial = |name: &str| name.chars().next();
         let initials_agree = comparison
             .values
             .as_ref()
@@ -189,7 +193,7 @@ fn given(a: &Subject, b: &Subject) -> Comparison {
 
 /// The birth dates: equal to the day agrees; the day and month transposed,
 /// or one digit off, agrees half; a date not stated to the day is absent.
-fn birth(a: Option<Birth>, b: Option<Birth>) -> Comparison {
+fn birth(a: Option<Birth>, b: Option<Birth>) -> Comparison<'static> {
     let (Some(x), Some(y)) = (a.and_then(Birth::digits), b.and_then(Birth::digits)) else {
         return Comparison::absent(Comparator::Exact);
     };
@@ -207,19 +211,28 @@ fn birth(a: Option<Birth>, b: Option<Birth>) -> Comparison {
         comparator: Comparator::Exact,
         agreement,
         reading: None,
-        values: Some((x, y)),
+        values: Some((Cow::Owned(x), Cow::Owned(y))),
     }
 }
 
 /// Any value of `a` equal to any value of `b`.
-fn exact(a: &[String], b: &[String]) -> Comparison {
+fn exact<'a>(a: &'a [String], b: &'a [String]) -> Comparison<'a> {
     let (Some(first_a), Some(first_b)) = (a.first(), b.first()) else {
         return Comparison::absent(Comparator::Exact);
     };
     let shared = a.iter().find(|value| b.contains(value));
     let (agreement, values) = match shared {
-        Some(value) => (Agreement::Agree, (value.clone(), value.clone())),
-        None => (Agreement::Disagree, (first_a.clone(), first_b.clone())),
+        Some(value) => (
+            Agreement::Agree,
+            (Cow::Borrowed(value.as_str()), Cow::Borrowed(value.as_str())),
+        ),
+        None => (
+            Agreement::Disagree,
+            (
+                Cow::Borrowed(first_a.as_str()),
+                Cow::Borrowed(first_b.as_str()),
+            ),
+        ),
     };
     Comparison {
         comparator: Comparator::Exact,
@@ -231,15 +244,15 @@ fn exact(a: &[String], b: &[String]) -> Comparison {
 
 /// The postal codes: equal agrees, the first four characters equal agrees
 /// half.
-fn postal(a: &[String], b: &[String]) -> Comparison {
-    let prefix = |code: &str| code.chars().take(POSTAL_PREFIX).collect::<String>();
+fn postal<'a>(a: &'a [String], b: &'a [String]) -> Comparison<'a> {
+    let prefix = |code: &'a str| code.chars().take(POSTAL_PREFIX);
     let mut comparison = exact(a, b);
     comparison.comparator = Comparator::Prefix;
     if comparison.agreement == Agreement::Disagree {
         let partial = a.iter().find_map(|x| {
             b.iter()
-                .find(|y| x.chars().count() >= POSTAL_PREFIX && prefix(x) == prefix(y))
-                .map(|y| (x.clone(), y.clone()))
+                .find(|y| x.chars().count() >= POSTAL_PREFIX && prefix(x).eq(prefix(y)))
+                .map(|y| (Cow::Borrowed(x.as_str()), Cow::Borrowed(y.as_str())))
         });
         if let Some(values) = partial {
             comparison.agreement = Agreement::Partial;
@@ -251,7 +264,7 @@ fn postal(a: &[String], b: &[String]) -> Comparison {
 
 /// The addresses: the best pair by the share of the smaller address's words
 /// the other holds, agreeing at [`ADDRESS_AGREES`] or more.
-fn address(a: &[BTreeSet<String>], b: &[BTreeSet<String>]) -> Comparison {
+fn address(a: &[BTreeSet<String>], b: &[BTreeSet<String>]) -> Comparison<'static> {
     let best = best_pair(a, b, |x, y| {
         let shared = x.intersection(y).count();
         let smaller = x.len().min(y.len());
@@ -269,14 +282,14 @@ fn address(a: &[BTreeSet<String>], b: &[BTreeSet<String>]) -> Comparison {
             Agreement::Disagree
         },
         reading: Some(overlap),
-        values: Some((join(x), join(y))),
+        values: Some((Cow::Owned(join(x)), Cow::Owned(join(y)))),
     }
 }
 
 /// The identifiers in `local` domains both subjects carry one in: the same
 /// value in a shared domain agrees, different values disagree, no shared
 /// domain is absent.
-fn identifiers(a: &Subject, b: &Subject) -> Comparison {
+fn identifiers(a: &Subject, b: &Subject) -> Comparison<'static> {
     let domains = |subject: &Subject| -> BTreeSet<uuid::Uuid> {
         subject
             .local_identifiers
@@ -321,6 +334,11 @@ fn best_pair<'v, T>(
 
 /// Returns the one value `value` holds as a slice, or an empty one.
 fn one(value: Option<&String>) -> &[String] {
+    value.map(std::slice::from_ref).unwrap_or_default()
+}
+
+/// Returns the one text `value` holds as a slice, or an empty one.
+fn slice<'v, 'a>(value: Option<&'v &'a str>) -> &'v [&'a str] {
     value.map(std::slice::from_ref).unwrap_or_default()
 }
 

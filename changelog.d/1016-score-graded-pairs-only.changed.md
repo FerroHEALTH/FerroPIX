@@ -1,0 +1,1 @@
+- A revision grades every record it blocks with before it scores any, and builds the masked evidence only for the pairs graded above `certainly-not`, with the compared values borrowed from the stored features: a revision over a block of 309 records makes 10,967 heap allocations where it made 21,038, and allocates 1.76 MB where it allocated 2.20 MB.

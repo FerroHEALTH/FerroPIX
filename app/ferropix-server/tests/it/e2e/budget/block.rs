@@ -75,6 +75,11 @@ const MATES: usize = 282;
 /// Reading the blocked records from their block rows alone, the head version
 /// read by the candidates statement for the pairs it writes (#1021), leaves
 /// 288 buffers where 913 were read, and the ceiling fell to 2% above.
+/// Grading every blocked pair first and scoring with its evidence only the
+/// pairs graded above `certainly-not`, with the compared values borrowed
+/// from the subjects (#1016), leaves 10,967 allocations where 21,038 were
+/// made and 1,755,137 bytes allocated where 2,198,272 were, and the two
+/// ceilings fell to 2% above.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
@@ -84,8 +89,8 @@ const CASE: Case = Case {
         wal: 3443,
         audit: 0,
         answer: 173,
-        allocations: 21_687,
-        allocated: 2_245_098,
+        allocations: 11_186,
+        allocated: 1_790_240,
     },
     expected: StatusCode::OK,
     minted: false,

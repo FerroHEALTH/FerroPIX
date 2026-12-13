@@ -19,8 +19,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
-use crate::config::section::matching::BlockingKey;
-use crate::matching::blocking;
+use crate::matching::blocking::{self, Phonetic};
 use crate::matching::features::{self, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::StoreError;
@@ -302,8 +301,9 @@ fn read_domain((id, system, kind, sensitive, retired): DomainRow) -> Result<Doma
 /// `Debug` shows which keys are present, never a value.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Blocks {
-    /// `(birth year, phonetic key of the family name)`.
-    pub phonetic: Option<String>,
+    /// The phonetic key: `(birth year, Soundex of the family name)`, narrowed
+    /// by the birth month or the given-name initial.
+    pub phonetic: Option<Phonetic>,
     /// `(postal code, birth date)`.
     pub postal: Option<String>,
     /// The scoring features, written under [`FEATURES_VERSION`].
@@ -317,8 +317,8 @@ impl Blocks {
     /// Returns [`StoreError::Features`] when the features cannot be written.
     pub fn of(subject: &Subject) -> Result<Self, StoreError> {
         Ok(Self {
-            phonetic: blocking::text_key(BlockingKey::BirthYearFamilyPhonetic, subject),
-            postal: blocking::text_key(BlockingKey::PostalCodeBirthDate, subject),
+            phonetic: blocking::phonetic_key(subject),
+            postal: blocking::postal_key(subject),
             features: features::encode(subject)?,
         })
     }
@@ -377,9 +377,9 @@ pub(crate) async fn insert(
          ),
          block AS (
              INSERT INTO pix.record_block
-                 (record_id, domain_id, block_phonetic, block_postal, features,
-                  features_version, active, removed, person_id, carried)
-             SELECT id, $1, $6, $7, $8, $9, true, false, NULL, $10 FROM record
+                 (record_id, domain_id, block_phonetic, block_month, block_initial, block_postal,
+                  features, features_version, active, removed, person_id, carried)
+             SELECT id, $1, $6, $11, $12, $7, $8, $9, true, false, NULL, $10 FROM record
          )
          SELECT id FROM record",
     )
@@ -388,11 +388,13 @@ pub(crate) async fn insert(
     .bind(sealed)
     .bind(plain)
     .bind(keys.key_id().as_bytes().as_slice())
-    .bind(blocks.phonetic.as_deref())
+    .bind(blocks.phonetic.as_ref().map(Phonetic::block))
     .bind(blocks.postal.as_deref())
     .bind(blocks.features.as_slice())
     .bind(FEATURES_VERSION)
     .bind(carried)
+    .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
+    .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
     .fetch_one(&mut *connection)
     .await?;
     Ok(RecordId(id))

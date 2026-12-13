@@ -257,7 +257,7 @@ row reads in order without a sequence.
 |---|---|---|
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
-| `record_block` | `record_id`, `block_phonetic`, `block_postal` | one row per record: the two text blocking keys of section 5.2 of the head version, indexed, written by the statement that moves `head_version` (#724) |
+| `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at` | the Patient Master Identity; `id` is the FHIR `Patient.id` |
@@ -500,11 +500,30 @@ deployments. The grade follows the thresholds:
 | `possible` | at or above `possible_at` (default 0.60) | a candidate in the review queue, below the probable ones |
 | `certainly-not` | below | not queued; answered by ITI-119 only without `onlyCertainMatches` and within `count` |
 
-**Blocking.** A pair is scored only when it shares a blocking key: `(birth
-year, the phonetic key of the family name)`, `(postal code, birth date)`, or
-an identifier value shared across domains. The phonetic key is American
+**Blocking.** A pair is scored only when it shares a blocking key: the
+phonetic key, `(postal code, birth date)`, or an identifier value shared
+across domains. The phonetic key's block is the birth year and American
 Soundex over the last word of the folded family name, so a Dutch prefix
-(`van`, `de`, `van der`) does not decide the block. The two text keys live
+(`van`, `de`, `van der`) does not decide the block. Two records share the
+phonetic key when they share its block and agree on the birth month or on
+the initial of the first given name; a record that lacks its month or a
+given name shares it with its whole block, so a part a record does not
+state never parts it from one that does (#1021). The month or the initial
+cuts what a revision reads and scores about threefold: on the 1M-person
+capacity store a random record's block held 287 other records under the
+whole block and 93 under the narrowed key, and 291 shared buffers became
+104. The cost is recall on one kind of true pair. Over the testkit's
+labelled pairs (`ferropix_testkit::duplicates`, held by
+`tests/it/blocking_recall.rs`), each kind of variation keeps the recall the
+whole block gave it: 100% for a copy, a doubled, changed or dropped letter
+in the family name, a given name written as its initial, another or no
+given name, a mistyped day or month, a swapped day and month, a date to the
+year, a move, a move with another given name and a move with a mistyped
+month, and 0% for a mistyped year, which the whole block lost too. The one
+kind it gives up, from 100% to 0%, is a mistyped month together with
+another given name of another initial, with no shared identifier and the
+postal key missing it; the postal key needs the full date, so it never
+rescues a date error. The keys live
 on the head: `record_block` holds one row per record with the keys of its
 head version, written by the statement that moves `head_version` (the
 insert of a new record, the update of a revision), so a head never names a

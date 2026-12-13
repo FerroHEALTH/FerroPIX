@@ -30,7 +30,7 @@ use crate::matching::subject::{Birth, IdentifierKey, Name, Subject};
 /// The version of the features' form and of the normalisation behind them,
 /// raised by every change that alters what [`encode`] writes for a
 /// `Patient`, the blocking keys included.
-pub const FEATURES_VERSION: i16 = 2;
+pub const FEATURES_VERSION: i16 = 3;
 
 /// The birth date tag of a subject with none.
 const NO_BIRTH: u8 = 0;
@@ -370,7 +370,7 @@ mod tests {
                 "a change to the features' form or the normalisation behind them raises FEATURES_VERSION and updates this pin"
             );
         }
-        assert_eq!(2, FEATURES_VERSION);
+        assert_eq!(3, FEATURES_VERSION);
     }
 
     #[test]

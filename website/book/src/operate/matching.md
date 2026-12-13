@@ -138,11 +138,19 @@ table:
 
 - `birth_year_family_phonetic`: the birth year and the Soundex code of the
   last word of the family name, so a prefix such as `van der` does not
-  decide the block;
+  decide the block, narrowed by the birth month or the first letter of the
+  first given name: two records share the key when they agree on the month
+  or on that letter. A record without a full birth date or a given name
+  shares the key with every record of its birth year and Soundex code;
 - `postal_code_birth_date`: the postal code and the full birth date;
 - `shared_identifier`: an identifier both records carry.
 
-The store keeps the two text keys of each record's current version, so a
+The narrowing reads and scores about a third of the records the birth year
+and Soundex code alone would. It misses a true pair only when both the
+birth month and the given name's first letter differ, the postal code and
+birth date do not agree, and the two records share no identifier.
+
+The store keeps the keys of each record's current version, so a
 blocking read touches only the current records that carry the key. A record revised
 many times costs a blocking read no more than a record fed once. A feed reads
 the records of all its keys in one read, from that row alone: the store

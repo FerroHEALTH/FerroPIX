@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use ferropix_server::config::section::matching::{Field, Matching};
 use ferropix_server::feed::Feeder;
+use ferropix_server::matching::blocking::Phonetic;
 use ferropix_server::matching::features::FEATURES_VERSION;
 use ferropix_server::matching::subject::Subject;
 use ferropix_server::store::Store;
@@ -98,6 +99,8 @@ async fn load(store: &Store, twin: &str) {
         let mut hmacs = Vec::new();
         let mut values = Vec::new();
         let mut phonetic = Vec::new();
+        let mut month = Vec::new();
+        let mut initial = Vec::new();
         let mut postal = Vec::new();
         let mut features = Vec::new();
         for (offset, document) in chunk.iter().enumerate() {
@@ -109,7 +112,9 @@ async fn load(store: &Store, twin: &str) {
             hmacs.push(keys.hmac(domain.id.uuid(), &identifier).to_vec());
             values.push(value);
             let held = blocks(document);
-            phonetic.push(held.phonetic);
+            month.push(held.phonetic.as_ref().and_then(Phonetic::month));
+            initial.push(held.phonetic.as_ref().and_then(Phonetic::initial));
+            phonetic.push(held.phonetic.map(|key| key.block().to_owned()));
             postal.push(held.postal);
             features.push(held.features);
         }
@@ -123,14 +128,14 @@ async fn load(store: &Store, twin: &str) {
             "WITH t AS (
                  SELECT * FROM unnest(
                      $1::uuid[], $3::bytea[], $4::text[], $6::text[], $7::text[], $8::bytea[],
-                     $10::uuid[]
-                 ) AS t(r, h, v, p, q, f, o)
+                     $10::uuid[], $11::smallint[], $12::text[]
+                 ) AS t(r, h, v, p, q, f, o, m, i)
              ),
              block AS (
                  INSERT INTO pix.record_block
-                     (record_id, domain_id, block_phonetic, block_postal, features,
-                      features_version, active, removed, person_id)
-                 SELECT r, $2, p, q, f, $9, true, false, o FROM t
+                     (record_id, domain_id, block_phonetic, block_month, block_initial,
+                      block_postal, features, features_version, active, removed, person_id)
+                 SELECT r, $2, p, m, i, q, f, $9, true, false, o FROM t
              )
              INSERT INTO pix.source_record (id, domain_id, identifier_hmac, identifier_value, key_id)
              SELECT r, $2, h, v, $5 FROM t",
@@ -145,6 +150,8 @@ async fn load(store: &Store, twin: &str) {
         .bind(&features)
         .bind(FEATURES_VERSION)
         .bind(&persons)
+        .bind(&month)
+        .bind(&initial)
         .execute(&mut *transaction)
         .await
         .unwrap();
@@ -193,10 +200,16 @@ async fn a_feed_scores_only_the_pairs_its_blocking_keys_produce_among_100000_rec
         phonetic, postal, ..
     } = blocks(&twin);
     let sharing: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pix.record_block WHERE block_phonetic = $1 OR block_postal = $2",
+        "SELECT count(*) FROM pix.record_block
+         WHERE (block_phonetic = $1
+                AND (block_month = $3 OR block_initial = $4
+                     OR block_month IS NULL OR block_initial IS NULL))
+            OR block_postal = $2",
     )
-    .bind(&phonetic)
+    .bind(phonetic.as_ref().map(Phonetic::block))
     .bind(&postal)
+    .bind(phonetic.as_ref().and_then(Phonetic::month))
+    .bind(phonetic.as_ref().and_then(Phonetic::initial))
     .fetch_one(store.pool())
     .await
     .unwrap();

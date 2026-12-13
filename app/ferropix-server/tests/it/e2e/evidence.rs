@@ -66,7 +66,10 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.identifier_domain DROP COLUMN identifier_type",
         "ALTER TABLE pix.record_block DROP COLUMN active, DROP COLUMN removed,
              DROP COLUMN person_id, DROP COLUMN carried, DROP COLUMN domain_id,
-             DROP COLUMN features, ADD COLUMN features text",
+             DROP COLUMN features, ADD COLUMN features text,
+             DROP COLUMN block_month, DROP COLUMN block_initial",
+        "CREATE INDEX record_block_phonetic_idx ON pix.record_block (block_phonetic)
+             WHERE block_phonetic IS NOT NULL",
         "DROP INDEX pix.candidate_not_a_match_pair_idx",
         "ALTER TABLE pix.candidate DROP COLUMN evidence_hash",
         "CREATE UNIQUE INDEX candidate_one_open_per_pair ON pix.candidate (record_a, record_b)
@@ -130,7 +133,7 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 14 })
+            Err(StoreError::MigrationsPending { missing: 16 })
         ),
         "a server that does not migrate refuses to start"
     );

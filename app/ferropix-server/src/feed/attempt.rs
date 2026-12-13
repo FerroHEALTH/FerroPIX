@@ -7,7 +7,6 @@
 //! this split: our own design.
 
 use crate::config::section::domain::DomainKind;
-use crate::config::section::matching::BlockingKey;
 use crate::feed::link::{Current, Me};
 use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};
@@ -210,8 +209,8 @@ pub(super) fn me<'s>(
             .filter(|domain| domain.kind == DomainKind::Local)
             .map(|domain| domain.id.uuid())
             .collect(),
-        phonetic: blocking::text_key(BlockingKey::BirthYearFamilyPhonetic, subject),
-        postal: blocking::text_key(BlockingKey::PostalCodeBirthDate, subject),
+        phonetic: blocking::phonetic_key(subject),
+        postal: blocking::postal_key(subject),
         unchanged: false,
         current: Current::Unread,
     }

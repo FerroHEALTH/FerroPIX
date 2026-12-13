@@ -20,6 +20,7 @@ use std::collections::BTreeSet;
 
 use uuid::Uuid;
 
+use crate::matching::blocking::Phonetic;
 use crate::matching::subject::IdentifierKey;
 use crate::store::seal::SealError;
 
@@ -34,6 +35,23 @@ macro_rules! feed_columns {
     };
 }
 
+/// The block rows `b` of the phonetic block `$block` that agree with the
+/// birth month `$month` or the given-name initial `$initial`, or lack
+/// either: one probe of the phonetic index a branch (#1021).
+macro_rules! narrow {
+    ($block:literal, $month:literal, $initial:literal) => {
+        concat!(
+            "b.block_phonetic = ",
+            $block,
+            " AND (b.block_month = ",
+            $month,
+            " OR b.block_initial = ",
+            $initial,
+            " OR b.block_month IS NULL OR b.block_initial IS NULL)"
+        )
+    };
+}
+
 /// The heads whose key `$column` is `$value`, in another person than
 /// `$survivor` and other than `$record`, active, not removed and in a
 /// person: one index probe of the key and one block row a record (#1021).
@@ -42,14 +60,20 @@ macro_rules! feed_columns {
 /// unwritten; the candidates statement reads it for the pairs it writes.
 macro_rules! feed_heads {
     ($column:literal, $value:literal, $record:literal, $survivor:literal) => {
+        feed_where!(concat!("b.", $column, " = ", $value), $record, $survivor)
+    };
+}
+
+/// The heads whose block row meets `$condition`, in another person than
+/// `$survivor` and other than `$record`, active and not removed.
+macro_rules! feed_where {
+    ($condition:expr, $record:literal, $survivor:literal) => {
         concat!(
             feed_columns!(),
             "
              FROM pix.record_block b
-             WHERE b.",
-            $column,
-            " = ",
-            $value,
+             WHERE ",
+            $condition,
             " AND b.record_id <> ",
             $record,
             " AND b.person_id <> ",
@@ -89,34 +113,45 @@ macro_rules! feed_shared {
 /// every identifier the head carries, each record read from its block row
 /// alone (#1017).
 macro_rules! match_read {
-    ($column:literal) => {
+    ($condition:expr) => {
         concat!(
             "SELECT b.record_id AS id, b.person_id, b.features, b.features_version, b.carried
              FROM pix.record_block b
              JOIN pix.identifier_domain d ON d.id = b.domain_id
-             WHERE b.",
-            $column,
-            " = $1 AND b.active AND NOT b.removed AND b.person_id IS NOT NULL
+             WHERE ",
+            $condition,
+            " AND b.active AND NOT b.removed AND b.person_id IS NOT NULL
                AND d.retired_at IS NULL"
         )
     };
 }
 
-/// The feed's read by the phonetic key, `$1`, in another person than `$3`
-/// and other than `$2`, which [`FEED_BY_KEYS`] reads as one of its parts.
+/// The feed's read of the phonetic block `$1` narrowed by the month `$2`
+/// or the initial `$3`, in another person than `$5` and other than `$4`,
+/// which [`FEED_BY_KEYS`] reads as one of its parts.
 #[cfg(test)]
-const FEED_BY_PHONETIC: &str = feed_heads!("block_phonetic", "$1", "$2", "$3");
+const FEED_BY_PHONETIC: &str = feed_where!(narrow!("$1", "$2", "$3"), "$4", "$5");
+
+/// The feed's read of the whole phonetic block `$1`, which [`FEED_BY_KEYS`]
+/// reads as one of its parts for a key that lacks its month or initial.
+#[cfg(test)]
+const FEED_BY_BLOCK: &str = feed_heads!("block_phonetic", "$1", "$2", "$3");
 
 /// The feed's read by the postal key, which [`FEED_BY_KEYS`] reads as one
 /// of its parts.
 #[cfg(test)]
 const FEED_BY_POSTAL: &str = feed_heads!("block_postal", "$1", "$2", "$3");
 
-/// ITI-119's read by the phonetic key.
-pub const MATCH_BY_PHONETIC: &str = match_read!("block_phonetic");
+/// ITI-119's read of the phonetic block `$1` narrowed by the month `$2` or
+/// the initial `$3`.
+pub const MATCH_BY_PHONETIC: &str = match_read!(narrow!("$1", "$2", "$3"));
+
+/// ITI-119's read of the whole phonetic block `$1`, for an input whose key
+/// lacks its month or initial.
+pub const MATCH_BY_BLOCK: &str = match_read!("b.block_phonetic = $1");
 
 /// ITI-119's read by the postal key.
-pub const MATCH_BY_POSTAL: &str = match_read!("block_postal");
+pub const MATCH_BY_POSTAL: &str = match_read!("b.block_postal = $1");
 
 /// The feed's read of the current records in a person, other than `$3`,
 /// whose head carries one of the identifiers `($1, $2)`, as [`FEED_BY_KEYS`]
@@ -132,22 +167,63 @@ pub const FEED_BY_IDENTIFIER: &str =
      ORDER BY b.record_id";
 
 /// The feed's one read of every record that shares a blocking key with a
-/// version, in another person than `$6` and other than `$5`.
+/// version, in another person than `$9` and other than `$8`.
 ///
-/// It reads each record once, ordered by id: the heads whose phonetic key
-/// is `$1`, whose postal key is `$2`, and whose head carries one of the
-/// local identifiers `($3, $4)`. A null key, or no identifiers, reads
-/// nothing by that key, so a revision spends one statement on its blocks
-/// and not one a key (#1016). Each record is read from its head's block row
-/// alone (#1021).
+/// It reads each record once, ordered by id: the heads of the phonetic
+/// block `$1` narrowed by the month `$2` or the initial `$3`, the heads of
+/// the whole phonetic block `$4`, the heads whose postal key is `$5`, and
+/// the heads that carry one of the local identifiers `($6, $7)`.
+/// [`PhoneticBinds`] fills the first four. A null key, or no identifiers,
+/// reads nothing by that key, so a revision spends one statement on its
+/// blocks and not one a key (#1016). Each record is read from its head's
+/// block row alone (#1021).
 pub const FEED_BY_KEYS: &str = concat!(
-    feed_heads!("block_phonetic", "$1", "$5", "$6"),
+    feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
     " UNION ",
-    feed_heads!("block_postal", "$2", "$5", "$6"),
+    feed_heads!("block_phonetic", "$4", "$8", "$9"),
     " UNION ",
-    feed_shared!("$3", "$4", "$5", "$6"),
+    feed_heads!("block_postal", "$5", "$8", "$9"),
+    " UNION ",
+    feed_shared!("$6", "$7", "$8", "$9"),
     " ORDER BY id"
 );
+
+/// The values a read binds for a phonetic key.
+///
+/// A narrow key binds its block, month and initial to the narrowed read and
+/// nothing to the whole block; a key that lacks its month or initial binds
+/// its block to the whole block's read alone (`docs/architecture.md` §5.2).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PhoneticBinds<'k> {
+    /// The narrowed read's block.
+    pub narrow: Option<&'k str>,
+    /// The narrowed read's month.
+    pub month: Option<i16>,
+    /// The narrowed read's initial.
+    pub initial: Option<String>,
+    /// The whole block's read.
+    pub whole: Option<&'k str>,
+}
+
+impl<'k> PhoneticBinds<'k> {
+    /// Returns the values `key` binds.
+    #[must_use]
+    pub fn of(key: Option<&'k Phonetic>) -> Self {
+        match key {
+            Some(key) if key.is_narrow() => Self {
+                narrow: Some(key.block()),
+                month: key.month(),
+                initial: key.initial(),
+                whole: None,
+            },
+            Some(key) => Self {
+                whole: Some(key.block()),
+                ..Self::default()
+            },
+            None => Self::default(),
+        }
+    }
+}
 
 /// ITI-119's read of the records of unretired domains whose head carries one
 /// of the local identifiers `($1, $2)`, each read from its block row as

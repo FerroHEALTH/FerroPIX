@@ -452,8 +452,13 @@ impl Patient {
             bsn,
             family: FAMILY_NAMES[at % FAMILY_NAMES.len()].to_owned(),
             given: GIVEN_NAMES[index % GIVEN_NAMES.len()].to_owned(),
-            birth: (!at.is_multiple_of(8))
-                .then(|| format!("{}-0{}-1{}", 1960 + at % 3, 1 + at % 5, at % 4)),
+            birth: (!at.is_multiple_of(8)).then(|| {
+                if at % 11 == 3 {
+                    format!("{}", 1960 + at % 3)
+                } else {
+                    format!("{}-0{}-1{}", 1960 + at % 3, 1 + at % 5, at % 4)
+                }
+            }),
             postal: (!at.is_multiple_of(5)).then(|| POSTALS[at % POSTALS.len()].to_owned()),
         }
     }

@@ -418,3 +418,17 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn the_narrowed_phonetic_key_puts_each_pair_of_the_corpus_where_the_whole_block_put_it() {
+    use crate::blocking_recall::{blocked_narrow, blocked_whole};
+    for pair in corpus() {
+        let (a, b) = (pair.a.subject(), pair.b.subject());
+        assert_eq!(
+            blocked_whole(&a, &b),
+            blocked_narrow(&a, &b),
+            "{}",
+            pair.name
+        );
+    }
+}

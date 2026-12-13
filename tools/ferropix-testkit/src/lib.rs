@@ -28,6 +28,7 @@
 pub mod book;
 pub mod consumer;
 pub mod containers;
+pub mod duplicates;
 pub mod fixtures;
 pub mod guard;
 pub mod mllp;

@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::matching::blocking::Phonetic;
 use crate::matching::features::{FEATURES_VERSION, FeaturesError};
 use crate::matching::subject::Subject;
 use crate::store::record::{self, Blocks};
@@ -130,22 +131,26 @@ async fn pass(
     .await?;
     let mut records = Vec::with_capacity(heads.len());
     let mut phonetic = Vec::with_capacity(heads.len());
+    let mut month = Vec::with_capacity(heads.len());
+    let mut initial = Vec::with_capacity(heads.len());
     let mut postal = Vec::with_capacity(heads.len());
     let mut features = Vec::with_capacity(heads.len());
     for (id, text) in heads {
         let patient = demographics::patient(&text)?;
         let blocks = Blocks::of(&Subject::from_patient(&patient, BTreeSet::new()))?;
         records.push(id);
-        phonetic.push(blocks.phonetic);
+        month.push(blocks.phonetic.as_ref().and_then(Phonetic::month));
+        initial.push(blocks.phonetic.as_ref().and_then(Phonetic::initial));
+        phonetic.push(blocks.phonetic.map(|key| key.block().to_owned()));
         postal.push(blocks.postal);
         features.push(blocks.features);
     }
     let done = sqlx::query(
         "UPDATE pix.record_block b
-         SET block_phonetic = n.phonetic, block_postal = n.postal,
-             features = n.features, features_version = $5
-         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::bytea[])
-             AS n (record_id, phonetic, postal, features)
+         SET block_phonetic = n.phonetic, block_month = n.month, block_initial = n.initial,
+             block_postal = n.postal, features = n.features, features_version = $5
+         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::bytea[], $6::smallint[], $7::text[])
+             AS n (record_id, phonetic, postal, features, month, initial)
          WHERE b.record_id = n.record_id",
     )
     .bind(&records)
@@ -153,6 +158,8 @@ async fn pass(
     .bind(&postal)
     .bind(&features)
     .bind(FEATURES_VERSION)
+    .bind(&month)
+    .bind(&initial)
     .execute(&mut *transaction)
     .await?
     .rows_affected();

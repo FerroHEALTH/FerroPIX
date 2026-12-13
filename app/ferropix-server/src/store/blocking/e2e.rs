@@ -22,8 +22,12 @@ use uuid::Uuid;
 use super::oracle::{
     self, FeedRow, MatchRow, OldFeedRow, OldMatchRow, StoredFeedRow, StoredMatchRow,
 };
-use super::{FEED_BY_KEYS, FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_PHONETIC, MATCH_BY_POSTAL};
+use super::{
+    FEED_BY_BLOCK, FEED_BY_KEYS, FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_BLOCK,
+    MATCH_BY_PHONETIC, MATCH_BY_POSTAL, PhoneticBinds,
+};
 use crate::config::section::matching::{BlockingKey, Matching};
+use crate::matching::blocking::Phonetic;
 use crate::matching::features::FeaturesError;
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
@@ -136,7 +140,7 @@ async fn seed_old(pool: &PgPool) {
             .bind(record)
             .bind(i32::try_from(version).unwrap())
             .bind(&text)
-            .bind(phonetic)
+            .bind(phonetic.map(|key| key.block().to_owned()))
             .bind(postal)
             .execute(&mut *transaction)
             .await
@@ -182,7 +186,7 @@ async fn seed_old(pool: &PgPool) {
     transaction.commit().await.expect("the corpus commits");
 }
 
-/// Every text key value the store's versions give, phonetic or not.
+/// Every whole phonetic block and postal key the store's versions give.
 async fn values(pool: &PgPool) -> BTreeSet<(bool, String)> {
     let texts: Vec<String> =
         sqlx::query_scalar("SELECT demographics::text FROM pix.source_record_version")
@@ -192,10 +196,23 @@ async fn values(pool: &PgPool) -> BTreeSet<(bool, String)> {
     let mut values = BTreeSet::new();
     for text in texts {
         let (phonetic, postal) = oracle::keys(&text);
-        values.extend(phonetic.map(|value| (true, value)));
+        values.extend(phonetic.map(|key| (true, key.block().to_owned())));
         values.extend(postal.map(|value| (false, value)));
     }
     values
+}
+
+/// Every phonetic key the store's versions give.
+async fn phonetic_values(pool: &PgPool) -> BTreeSet<Phonetic> {
+    let texts: Vec<String> =
+        sqlx::query_scalar("SELECT demographics::text FROM pix.source_record_version")
+            .fetch_all(pool)
+            .await
+            .expect("the versions read");
+    texts
+        .iter()
+        .filter_map(|text| oracle::keys(text).0)
+        .collect()
 }
 
 /// What the four reads answer for every value, each feed read also with
@@ -282,8 +299,8 @@ async fn feed_rows(
     rows
 }
 
-/// Runs [`FEED_BY_KEYS`] with `value` as its phonetic key, or its postal
-/// key when not `phonetic`, and no other key, excluding `record` and
+/// Runs [`FEED_BY_KEYS`] with `value` as its whole phonetic block, or its
+/// postal key when not `phonetic`, and no other key, excluding `record` and
 /// `person`, sorted.
 async fn keyed_rows(
     pool: &PgPool,
@@ -292,14 +309,45 @@ async fn keyed_rows(
     record: Uuid,
     person: Uuid,
 ) -> Vec<FeedRow> {
-    let (by_phonetic, by_postal) = if phonetic {
+    let (by_block, by_postal) = if phonetic {
         (Some(value), None)
     } else {
         (None, Some(value))
     };
+    keyed(
+        pool,
+        PhoneticBinds {
+            whole: by_block,
+            ..PhoneticBinds::default()
+        },
+        by_postal,
+        record,
+        person,
+    )
+    .await
+}
+
+/// Runs [`FEED_BY_KEYS`] with the phonetic key `key` as the feed binds it,
+/// and no other key, excluding `record` and `person`, sorted.
+async fn keyed_narrow(pool: &PgPool, key: &Phonetic, record: Uuid, person: Uuid) -> Vec<FeedRow> {
+    keyed(pool, PhoneticBinds::of(Some(key)), None, record, person).await
+}
+
+/// Runs [`FEED_BY_KEYS`] with the phonetic binds `phonetic` and the postal
+/// key `postal`, excluding `record` and `person`, sorted.
+async fn keyed(
+    pool: &PgPool,
+    phonetic: PhoneticBinds<'_>,
+    postal: Option<&str>,
+    record: Uuid,
+    person: Uuid,
+) -> Vec<FeedRow> {
     let rows: Vec<StoredFeedRow> = sqlx::query_as(FEED_BY_KEYS)
-        .bind(by_phonetic)
-        .bind(by_postal)
+        .bind(phonetic.narrow)
+        .bind(phonetic.month)
+        .bind(phonetic.initial)
+        .bind(phonetic.whole)
+        .bind(postal)
         .bind(Vec::<Uuid>::new())
         .bind(Vec::<Vec<u8>>::new())
         .bind(record)
@@ -371,8 +419,8 @@ async fn the_migration_fills_every_head_and_the_reads_find_what_the_reads_over_e
     let new = answers(
         &pool,
         &values,
-        [FEED_BY_PHONETIC, FEED_BY_POSTAL],
-        [MATCH_BY_PHONETIC, MATCH_BY_POSTAL],
+        [FEED_BY_BLOCK, FEED_BY_POSTAL],
+        [MATCH_BY_BLOCK, MATCH_BY_POSTAL],
         false,
     )
     .await;
@@ -526,7 +574,7 @@ async fn agree(started: &Started, step: &str) {
         let at = usize::from(!phonetic);
         let all = feed_rows(
             pool,
-            [FEED_BY_PHONETIC, FEED_BY_POSTAL][at],
+            [FEED_BY_BLOCK, FEED_BY_POSTAL][at],
             &value,
             Uuid::nil(),
             Uuid::nil(),
@@ -540,7 +588,7 @@ async fn agree(started: &Started, step: &str) {
                 found,
                 feed_rows(
                     pool,
-                    [FEED_BY_PHONETIC, FEED_BY_POSTAL][at],
+                    [FEED_BY_BLOCK, FEED_BY_POSTAL][at],
                     &value,
                     record,
                     person,
@@ -555,13 +603,7 @@ async fn agree(started: &Started, step: &str) {
                 "the feed's one read of its keys after {step}"
             );
         }
-        let mut rows = match_rows(
-            pool,
-            [MATCH_BY_PHONETIC, MATCH_BY_POSTAL][at],
-            &value,
-            false,
-        )
-        .await;
+        let mut rows = match_rows(pool, [MATCH_BY_BLOCK, MATCH_BY_POSTAL][at], &value, false).await;
         rows.sort();
         assert_eq!(
             oracle::matched(&heads, phonetic, &value),
@@ -570,6 +612,62 @@ async fn agree(started: &Started, step: &str) {
         );
     }
     assert!(blocked > 0, "something blocks after {step}");
+    agree_narrow(pool, &heads, step).await;
+}
+
+/// Asserts that, for every phonetic key any version ever gave, the feed's
+/// reads and ITI-119's find exactly the heads whose key it shares; `step`
+/// names the point in the history.
+async fn agree_narrow(pool: &PgPool, heads: &[oracle::Head], step: &str) {
+    let (mut narrow, mut whole) = (0_usize, 0_usize);
+    for key in phonetic_values(pool).await {
+        let all = oracle::feed_narrow(heads, &key, Uuid::nil(), Uuid::nil());
+        let pairs = exclusions(&all);
+        for (record, person) in pairs {
+            let found = oracle::feed_narrow(heads, &key, record, person);
+            assert_eq!(
+                found,
+                keyed_narrow(pool, &key, record, person).await,
+                "the feed's one read of a phonetic key after {step}"
+            );
+            if key.is_narrow() {
+                let rows: Vec<StoredFeedRow> = sqlx::query_as(FEED_BY_PHONETIC)
+                    .bind(key.block())
+                    .bind(key.month())
+                    .bind(key.initial())
+                    .bind(record)
+                    .bind(person)
+                    .fetch_all(pool)
+                    .await
+                    .expect("the narrowed read runs");
+                let mut rows = oracle::current_feed_rows(rows);
+                rows.sort();
+                assert_eq!(found, rows, "the narrowed feed read after {step}");
+            }
+        }
+        let query = if key.is_narrow() {
+            narrow += usize::from(!all.is_empty());
+            sqlx::query_as(MATCH_BY_PHONETIC)
+                .bind(key.block())
+                .bind(key.month())
+                .bind(key.initial())
+        } else {
+            whole += usize::from(!all.is_empty());
+            sqlx::query_as(MATCH_BY_BLOCK).bind(key.block())
+        };
+        let rows: Vec<StoredMatchRow> = query.fetch_all(pool).await.expect("the match read runs");
+        let mut rows = oracle::current_match_rows(rows);
+        rows.sort();
+        assert_eq!(
+            oracle::matched_narrow(heads, &key),
+            rows,
+            "the match read of a phonetic key after {step}"
+        );
+    }
+    assert!(
+        narrow > 0 && whole > 0,
+        "narrowed and whole phonetic blocks are found after {step}"
+    );
 }
 
 #[tokio::test]
@@ -664,9 +762,14 @@ async fn match_rows(
 }
 
 /// The keys the record of `patient` holds: phonetic, postal.
-async fn held(started: &Started, patient: &Patient) -> (Option<String>, Option<String>) {
-    sqlx::query_as(
-        "SELECT b.block_phonetic, b.block_postal
+async fn held(started: &Started, patient: &Patient) -> (oracle::Parts, Option<String>) {
+    let (block, month, initial, postal): (
+        Option<String>,
+        Option<i16>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT b.block_phonetic, b.block_month, b.block_initial, b.block_postal
          FROM pix.source_record r
          JOIN pix.record_block b ON b.record_id = r.id
          JOIN pix.identifier_domain d ON d.id = r.domain_id
@@ -676,17 +779,19 @@ async fn held(started: &Started, patient: &Patient) -> (Option<String>, Option<S
     .bind(&patient.value)
     .fetch_one(started.store.pool())
     .await
-    .expect("the record reads")
+    .expect("the record reads");
+    ((block, month, initial), postal)
 }
 
 /// The keys `patient`'s demographics give.
-fn given(patient: &Patient) -> (Option<String>, Option<String>) {
-    oracle::keys(&demographics(
+fn given(patient: &Patient) -> (oracle::Parts, Option<String>) {
+    let (phonetic, postal) = oracle::keys(&demographics(
         &patient.family,
         &patient.given,
         patient.birth.as_deref(),
         patient.postal.as_deref(),
-    ))
+    ));
+    (oracle::parts(phonetic.as_ref()), postal)
 }
 
 #[tokio::test]
@@ -702,7 +807,7 @@ async fn every_writer_of_a_head_sets_the_keys_and_the_features_of_its_version() 
     let created = held(&started, &patient).await;
     assert_eq!(given(&patient), created, "an added record");
     oracle::assert_heads_hold_their_keys(started.store.pool()).await;
-    assert!(created.0.is_some() && created.1.is_some());
+    assert!(created.0.0.is_some() && created.0.1.is_some() && created.1.is_some());
 
     patient.postal = Some(String::from("2500CD"));
     feed(&started, &patient).await;

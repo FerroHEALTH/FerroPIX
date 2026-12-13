@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::config::section::matching::BlockingKey;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder};
+use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -105,8 +106,8 @@ pub(super) struct Me<'a> {
     /// The `local` domains of the store, which an identifier another
     /// record's head carries is compared in.
     pub local_domains: BTreeSet<Uuid>,
-    /// Its `(birth year, phonetic key)` blocking key.
-    pub phonetic: Option<String>,
+    /// Its phonetic blocking key.
+    pub phonetic: Option<Phonetic>,
     /// Its `(postal code, birth date)` blocking key.
     pub postal: Option<String>,
     /// Whether the version states the demographics of the head before it,
@@ -526,10 +527,15 @@ fn other_key(feeder: &Feeder, me: &Me<'_>, other: &Other) -> Option<BlockingKey>
             .local
             .iter()
             .any(|k| other.subject.local_identifiers.contains(k)),
-        text => {
-            let mine = crate::matching::blocking::text_key(*text, me.subject);
-            mine.is_some() && mine == crate::matching::blocking::text_key(*text, &other.subject)
-        }
+        BlockingKey::BirthYearFamilyPhonetic => me
+            .phonetic
+            .as_ref()
+            .zip(blocking::phonetic_key(&other.subject))
+            .is_some_and(|(mine, theirs)| mine.shares(&theirs)),
+        BlockingKey::PostalCodeBirthDate => me
+            .postal
+            .as_ref()
+            .is_some_and(|mine| Some(mine) == blocking::postal_key(&other.subject).as_ref()),
     })
 }
 

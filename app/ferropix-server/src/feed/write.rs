@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::{Context, Fed, FeedError};
+use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
 use crate::store::StoreError;
 use crate::store::blocking;
@@ -269,11 +270,12 @@ pub(super) async fn add_version(
                         WHERE p.record_id = $1 AND p.version = $6) AS unchanged
          ), block AS (
              UPDATE pix.record_block
-             SET block_phonetic = $8, block_postal = $9, features = $10, features_version = $11,
-                 removed = false, carried = $19
+             SET block_phonetic = $8, block_month = $20, block_initial = $21, block_postal = $9,
+                 features = $10, features_version = $11, removed = false, carried = $19
              WHERE NOT $7 AND record_id = $1
-               AND (block_phonetic, block_postal, features, features_version, removed, carried)
-                   IS DISTINCT FROM ($8, $9, $10, $11, false, $19)
+               AND (block_phonetic, block_month, block_initial, block_postal, features,
+                    features_version, removed, carried)
+                   IS DISTINCT FROM ($8, $20::smallint, $21, $9, $10, $11, false, $19)
          ), head AS (
              UPDATE pix.source_record SET head_version = $2, removed_at = NULL
              WHERE NOT $7 AND id = $1
@@ -298,7 +300,7 @@ pub(super) async fn add_version(
     .bind(context.request_id.as_deref())
     .bind(record.head)
     .bind(record.created)
-    .bind(blocks.phonetic.as_deref())
+    .bind(blocks.phonetic.as_ref().map(Phonetic::block))
     .bind(blocks.postal.as_deref())
     .bind(blocks.features.as_slice())
     .bind(FEATURES_VERSION)
@@ -310,6 +312,8 @@ pub(super) async fn add_version(
     .bind(action)
     .bind(&context.actor)
     .bind(packed(carried))
+    .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
+    .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
     .fetch_one(&mut *connection)
     .await?;
     // A created record has no head before it, so its demographics are new.

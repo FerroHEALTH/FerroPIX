@@ -11,6 +11,8 @@ mod audit;
 #[cfg(test)]
 mod auth;
 #[cfg(test)]
+mod blocking_recall;
+#[cfg(test)]
 mod book;
 #[cfg(test)]
 mod capability;

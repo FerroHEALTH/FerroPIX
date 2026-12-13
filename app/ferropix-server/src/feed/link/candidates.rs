@@ -12,7 +12,7 @@ use crate::config::section::matching::BlockingKey;
 use crate::feed::{FeedError, Feeder};
 use crate::matching::features;
 use crate::matching::subject::IdentifierKey;
-use crate::store::blocking::{FEED_BY_IDENTIFIER, FEED_BY_KEYS, carried_keys};
+use crate::store::blocking::{FEED_BY_IDENTIFIER, FEED_BY_KEYS, PhoneticBinds, carried_keys};
 use crate::store::record::{PersonId, RecordId};
 
 use super::{Head, Me, Other, store};
@@ -52,10 +52,11 @@ pub(super) async fn blocked(
     survivor: PersonId,
 ) -> Result<Vec<Other>, FeedError> {
     let configured = |key| feeder.blocking.contains(&key);
-    let phonetic = me
-        .phonetic
-        .as_deref()
-        .filter(|_| configured(BlockingKey::BirthYearFamilyPhonetic));
+    let phonetic = PhoneticBinds::of(
+        me.phonetic
+            .as_ref()
+            .filter(|_| configured(BlockingKey::BirthYearFamilyPhonetic)),
+    );
     let postal = me
         .postal
         .as_deref()
@@ -65,12 +66,15 @@ pub(super) async fn blocked(
     } else {
         &[]
     };
-    if phonetic.is_none() && postal.is_none() && shared.is_empty() {
+    if phonetic == PhoneticBinds::default() && postal.is_none() && shared.is_empty() {
         return Ok(Vec::new());
     }
     let (domains, hmacs) = split(shared);
     let rows: Vec<OtherRow<i64>> = sqlx::query_as(FEED_BY_KEYS)
-        .bind(phonetic)
+        .bind(phonetic.narrow)
+        .bind(phonetic.month)
+        .bind(phonetic.initial)
+        .bind(phonetic.whole)
         .bind(postal)
         .bind(&domains)
         .bind(&hmacs)

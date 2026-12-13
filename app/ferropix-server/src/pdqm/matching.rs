@@ -28,7 +28,9 @@ use crate::matching::scorer::{Grade, Scorer};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::pdqm::PdqError;
 use crate::store::StoreError;
-use crate::store::blocking::{MATCH_BY_PHONETIC, MATCH_BY_POSTAL, MATCH_BY_SHARED, carried_keys};
+use crate::store::blocking::{
+    MATCH_BY_BLOCK, MATCH_BY_PHONETIC, MATCH_BY_POSTAL, MATCH_BY_SHARED, carried_keys,
+};
 use crate::store::identifier::Rule;
 use crate::store::record;
 use crate::store::seal::Sealer;
@@ -91,16 +93,25 @@ pub async fn run(
     let mut candidates: BTreeMap<Uuid, CandidateRow> = BTreeMap::new();
     for key in keys {
         let rows: Vec<CandidateRow> = match key {
-            BlockingKey::BirthYearFamilyPhonetic | BlockingKey::PostalCodeBirthDate => {
-                let Some(value) = blocking::text_key(*key, &subject) else {
+            BlockingKey::BirthYearFamilyPhonetic => {
+                let Some(phonetic) = blocking::phonetic_key(&subject) else {
                     continue;
                 };
-                let statement = if *key == BlockingKey::BirthYearFamilyPhonetic {
-                    MATCH_BY_PHONETIC
+                let query = if phonetic.is_narrow() {
+                    sqlx::query_as(MATCH_BY_PHONETIC)
+                        .bind(phonetic.block())
+                        .bind(phonetic.month())
+                        .bind(phonetic.initial())
                 } else {
-                    MATCH_BY_POSTAL
+                    sqlx::query_as(MATCH_BY_BLOCK).bind(phonetic.block())
                 };
-                sqlx::query_as(statement)
+                query.fetch_all(&mut *connection).await.map_err(store)?
+            }
+            BlockingKey::PostalCodeBirthDate => {
+                let Some(value) = blocking::postal_key(&subject) else {
+                    continue;
+                };
+                sqlx::query_as(MATCH_BY_POSTAL)
                     .bind(value)
                     .fetch_all(&mut *connection)
                     .await

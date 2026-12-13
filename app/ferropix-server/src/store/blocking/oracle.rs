@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
-use crate::matching::blocking::text_key;
+use crate::matching::blocking::{Phonetic, phonetic_key, postal_key};
 use crate::matching::features::{self, FEATURES_VERSION};
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
@@ -95,12 +95,22 @@ fn subject(demographics: &str) -> Subject {
     Subject::from_patient(&patient, BTreeSet::new())
 }
 
-/// The two text keys `demographics` give: phonetic, postal.
-pub(super) fn keys(demographics: &str) -> (Option<String>, Option<String>) {
+/// The two keys `demographics` give: phonetic, postal.
+pub(super) fn keys(demographics: &str) -> (Option<Phonetic>, Option<String>) {
     let subject = subject(demographics);
+    (phonetic_key(&subject), postal_key(&subject))
+}
+
+/// The block, the month and the initial of a phonetic key, as the block row
+/// keeps them.
+pub(super) type Parts = (Option<String>, Option<i16>, Option<String>);
+
+/// The columns the block row keeps for `key`.
+pub(super) fn parts(key: Option<&Phonetic>) -> Parts {
     (
-        text_key(BlockingKey::BirthYearFamilyPhonetic, &subject),
-        text_key(BlockingKey::PostalCodeBirthDate, &subject),
+        key.map(|key| key.block().to_owned()),
+        key.and_then(Phonetic::month),
+        key.and_then(Phonetic::initial),
     )
 }
 
@@ -156,7 +166,7 @@ pub(super) fn current_match_rows(rows: Vec<StoredMatchRow>) -> Vec<MatchRow> {
 pub(super) struct Head {
     row: FeedRow,
     unretired: bool,
-    phonetic: Option<String>,
+    phonetic: Option<Phonetic>,
     postal: Option<String>,
 }
 
@@ -186,10 +196,11 @@ pub(super) async fn heads(pool: &PgPool) -> Vec<Head> {
         .collect()
 }
 
-/// The head's key of the kind `phonetic` names.
+/// The head's key of the kind `phonetic` names: its whole phonetic block,
+/// or its postal key.
 fn key(head: &Head, phonetic: bool) -> Option<&str> {
     if phonetic {
-        head.phonetic.as_deref()
+        head.phonetic.as_ref().map(Phonetic::block)
     } else {
         head.postal.as_deref()
     }
@@ -225,13 +236,45 @@ pub(super) fn matched(heads: &[Head], phonetic: bool, value: &str) -> Vec<MatchR
     found
 }
 
+/// What the feed's read of the phonetic key `wanted` must find, excluding
+/// `record` and `person`: every head whose key it shares.
+pub(super) fn feed_narrow(
+    heads: &[Head],
+    wanted: &Phonetic,
+    record: Uuid,
+    person: Uuid,
+) -> Vec<FeedRow> {
+    let mut found: Vec<FeedRow> = heads
+        .iter()
+        .filter(|head| head.phonetic.as_ref().is_some_and(|key| key.shares(wanted)))
+        .filter(|head| head.row.0 != record && head.row.1 != person)
+        .map(|head| head.row.clone())
+        .collect();
+    found.sort();
+    found
+}
+
+/// What ITI-119's read of the phonetic key `wanted` must find.
+pub(super) fn matched_narrow(heads: &[Head], wanted: &Phonetic) -> Vec<MatchRow> {
+    let mut found: Vec<MatchRow> = heads
+        .iter()
+        .filter(|head| head.unretired)
+        .filter(|head| head.phonetic.as_ref().is_some_and(|key| key.shares(wanted)))
+        .map(|head| head.row.clone())
+        .collect();
+    found.sort();
+    found
+}
+
 /// Asserts that every record, current or not, holds the keys and the
 /// scoring features its head version's demographics give, of
 /// [`FEATURES_VERSION`].
 pub(super) async fn assert_heads_hold_their_keys(pool: &PgPool) {
-    type Held = (Option<String>, Option<String>, Option<Vec<u8>>, Option<i16>);
+    type Held = (Parts, Option<String>, Option<Vec<u8>>, Option<i16>);
     type Row = (
         Uuid,
+        Option<String>,
+        Option<i16>,
         Option<String>,
         Option<String>,
         Option<Vec<u8>>,
@@ -239,8 +282,8 @@ pub(super) async fn assert_heads_hold_their_keys(pool: &PgPool) {
         String,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT r.id, b.block_phonetic, b.block_postal, b.features, b.features_version,
-                    v.demographics::text
+        "SELECT r.id, b.block_phonetic, b.block_month, b.block_initial, b.block_postal,
+                    b.features, b.features_version, v.demographics::text
              FROM pix.source_record r
              LEFT JOIN pix.record_block b ON b.record_id = r.id
              JOIN pix.source_record_version v
@@ -251,17 +294,19 @@ pub(super) async fn assert_heads_hold_their_keys(pool: &PgPool) {
     .expect("the records read");
     let wrong: BTreeMap<Uuid, Held> = rows
         .into_iter()
-        .filter_map(|(id, phonetic, postal, features, version, text)| {
-            let (want_phonetic, want_postal) = keys(&text);
-            let want: Held = (
-                want_phonetic,
-                want_postal,
-                Some(features_of(&text)),
-                Some(FEATURES_VERSION),
-            );
-            let held: Held = (phonetic, postal, features, version);
-            (want != held).then_some((id, held))
-        })
+        .filter_map(
+            |(id, block, month, initial, postal, features, version, text)| {
+                let (want_phonetic, want_postal) = keys(&text);
+                let want: Held = (
+                    parts(want_phonetic.as_ref()),
+                    want_postal,
+                    Some(features_of(&text)),
+                    Some(FEATURES_VERSION),
+                );
+                let held: Held = ((block, month, initial), postal, features, version);
+                (want != held).then_some((id, held))
+            },
+        )
         .collect();
     assert!(
         wrong.is_empty(),
@@ -286,7 +331,7 @@ pub(super) struct Scorable {
     record: Uuid,
     person: Uuid,
     unretired: bool,
-    phonetic: Option<String>,
+    phonetic: Option<Phonetic>,
     postal: Option<String>,
     /// Through the `Patient`, the path the features replaced.
     pub(super) given: Subject,
@@ -335,17 +380,21 @@ pub(super) fn blocked<'h>(
     input: &Subject,
 ) -> Vec<(&'h Scorable, BlockingKey)> {
     let mut found: BTreeMap<Uuid, (&Scorable, BlockingKey)> = BTreeMap::new();
+    let phonetic = phonetic_key(input);
+    let postal = postal_key(input);
     for key in keys {
-        let Some(value) = text_key(*key, input) else {
-            continue;
-        };
         for head in heads.iter().filter(|head| head.unretired) {
-            let held = if *key == BlockingKey::BirthYearFamilyPhonetic {
-                head.phonetic.as_deref()
-            } else {
-                head.postal.as_deref()
+            let shared = match key {
+                BlockingKey::BirthYearFamilyPhonetic => phonetic
+                    .as_ref()
+                    .zip(head.phonetic.as_ref())
+                    .is_some_and(|(mine, theirs)| mine.shares(theirs)),
+                BlockingKey::PostalCodeBirthDate => {
+                    postal.is_some() && postal.as_deref() == head.postal.as_deref()
+                }
+                BlockingKey::SharedIdentifier => false,
             };
-            if held == Some(value.as_str()) {
+            if shared {
                 found.entry(head.record).or_insert((head, *key));
             }
         }

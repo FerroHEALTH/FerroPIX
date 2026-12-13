@@ -122,7 +122,7 @@ async fn load(store: &Store, twin: &str) {
         sqlx::query(
             "WITH t AS (
                  SELECT * FROM unnest(
-                     $1::uuid[], $3::bytea[], $4::text[], $6::text[], $7::text[], $8::text[],
+                     $1::uuid[], $3::bytea[], $4::text[], $6::text[], $7::text[], $8::bytea[],
                      $10::uuid[]
                  ) AS t(r, h, v, p, q, f, o)
              ),

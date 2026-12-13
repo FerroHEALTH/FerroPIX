@@ -101,12 +101,32 @@ pub(crate) async fn assert_blocks_mirror(pool: &PgPool, after: &str) {
     );
 }
 
-/// Returns the one sealing key of every budget run, so every identifier's
-/// HMAC, and with it the index leaf it lands on, is the same in every run
-/// (#1021).
+/// Returns the one sealing key of every budget run, so with
+/// [`fix_domain_ids`] every identifier's HMAC, and with it the index leaf
+/// it lands on, is the same in every run (#1021).
 pub(crate) fn fixed_key() -> SealingKey {
     SealingKey::from_base64(&base64::engine::general_purpose::STANDARD.encode([7_u8; 32]))
         .expect("a fixed key reads")
+}
+
+/// Gives each domain of `seeds` a fixed id, in seed order, before the store
+/// holds anything that references one: an identifier's HMAC covers its
+/// domain's id, which `uuidv7()` draws at random, so the fixed key alone
+/// left the HMAC leaves moving from run to run (#1081).
+pub(crate) async fn fix_domain_ids(postgres: &Postgres, seeds: &[DomainSeed]) {
+    let admin = admin(postgres).await;
+    for (index, seed) in (1_u64..).zip(seeds) {
+        let id = uuid::Uuid::from_u64_pair(0x0190_0000_0000_7000, 0x8000_0000_0000_0000 | index);
+        let fixed = sqlx::query("UPDATE pix.identifier_domain SET id = $1 WHERE system = $2")
+            .bind(id)
+            .bind(&seed.system)
+            .execute(&admin)
+            .await
+            .expect("the domain's id is fixed")
+            .rows_affected();
+        assert_eq!(fixed, 1, "the seeded domain {} has one row", seed.system);
+    }
+    admin.close().await;
 }
 
 /// Returns a sealing key generated for this run.

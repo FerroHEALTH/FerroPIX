@@ -10,7 +10,7 @@
 //! heap allocation for its match flags (#1016). [`symmetric`] holds the
 //! characters and the flags in arrays, and answers two equal names at once.
 //! It computes the similarity exactly as `strsim` 0.11.1 does, operation for
-//! operation, so no score or grade moves; a name longer than [`STACK`]
+//! operation, so no score or grade moves; a name longer than 48
 //! characters is handed to `strsim` itself. No specification governs the
 //! comparison: our own design (`docs/architecture.md` §5.2).
 

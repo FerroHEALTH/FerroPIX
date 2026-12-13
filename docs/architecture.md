@@ -412,7 +412,11 @@ called by a statement trigger on `pix.link`, `pix.source_record` and
 `pix.identifier_domain` at the end of every statement that changes what a
 person serves, in that statement's transaction, so a search reads an index
 and never every person, and the copy is never out of step with what it
-copies. Nothing a read returns is written back.
+copies. Nothing a read returns is written back. A prefix criterion binds
+each value's folded prefix in the statement, so the planner estimates how
+many persons it finds and enters by the smaller criterion; an array of
+values joined in the statement hid that, and a search by family name and
+birth year read every person born that year (#1017).
 
 ## 5. Matching
 

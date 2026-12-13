@@ -216,13 +216,19 @@ fn push_criterion(
                     query.push(")");
                 }
                 StringMatch::StartsWith => {
-                    query.push("p.id IN (SELECT k.person_id FROM unnest(");
-                    query.push_bind(values);
+                    // NOTE: no specification governs this: our own design (#1017); a prefix
+                    // bound per value lets the planner estimate it, which an unnested array hides.
                     query.push(
-                        "::text[]) AS v(value) JOIN pix.person_search_key k ON k.folded ^@ pix.folded_key(",
+                        "p.id IN (SELECT k.person_id FROM pix.person_search_key k WHERE (false",
                     );
-                    query.push_bind(field);
-                    query.push("::\"char\", v.value) WHERE true");
+                    for value in values {
+                        query.push(" OR k.folded ^@ pix.folded_key(");
+                        query.push_bind(field);
+                        query.push("::\"char\", ");
+                        query.push_bind(value);
+                        query.push(")");
+                    }
+                    query.push(")");
                 }
                 _ => return Err(PdqError::Unsupported),
             }

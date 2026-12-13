@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::config::section::matching::Field;
-use crate::matching::subject::{Birth, IdentifierKey, Subject};
+use crate::matching::subject::{Birth, DayDigits, Subject};
 
 /// The Jaro-Winkler similarity at or above which a name agrees whole.
 pub const NAME_AGREES: f64 = 0.92;
@@ -100,33 +100,50 @@ pub fn compare<'a>(field: Field, a: &'a Subject, b: &'a Subject) -> Comparison<'
         Field::Address => address(&a.addresses, &b.addresses),
         Field::Telephone => exact(&a.telephones, &b.telephones),
         Field::Email => exact(&a.emails, &b.emails),
-        Field::MothersMaidenName => {
-            let (x, y) = (
-                a.mothers_maiden_name.as_deref(),
-                b.mothers_maiden_name.as_deref(),
-            );
-            jaro_winkler(slice(x.as_ref()), slice(y.as_ref()), false)
-        }
+        Field::MothersMaidenName => jaro_winkler(
+            a.mothers_maiden_name.as_deref().into_iter(),
+            &b.mothers_maiden_name.as_deref().into_iter(),
+            false,
+        ),
         Field::LocalIdentifier => identifiers(a, b),
+    }
+}
+
+/// Returns how `field` of `a` and `b` agrees, as [`compare`] finds it,
+/// without the values the evidence shows, so grading a pair allocates
+/// nothing (#1016).
+#[must_use]
+pub fn agreement(field: Field, a: &Subject, b: &Subject) -> Agreement {
+    match field {
+        Field::BirthDate => {
+            birth_digits(a.birth, b.birth).map_or(Agreement::Absent, |(agreement, _, _)| agreement)
+        }
+        Field::Address => best_address(&a.addresses, &b.addresses)
+            .map_or(Agreement::Absent, |(overlap, _, _)| {
+                address_agreement(overlap)
+            }),
+        _ => compare(field, a, b).agreement,
     }
 }
 
 /// The family names, Jaro-Winkler with half credit between 0.85 and 0.92.
 fn family<'a>(a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
-    let names = |subject: &'a Subject| -> Vec<&'a str> {
+    let names = |subject: &'a Subject| {
         subject
             .names
             .iter()
             .filter_map(|name| name.family.as_deref())
-            .collect()
     };
-    jaro_winkler(&names(a), &names(b), true)
+    jaro_winkler(names(a), &names(b), true)
 }
 
 /// The best pair of `a` and `b` by Jaro-Winkler; with `partial`, a
 /// similarity between [`NAME_PARTIAL`] and [`NAME_AGREES`] agrees half.
-fn jaro_winkler<'a>(a: &[&'a str], b: &[&'a str], partial: bool) -> Comparison<'a> {
-    let best = best_pair(a, b, |x, y| strsim::jaro_winkler(x, y));
+fn jaro_winkler<'a, I>(a: I, b: &I, partial: bool) -> Comparison<'a>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    let best = best_pair(a, b, crate::matching::jaro::symmetric);
     let Some((similarity, x, y)) = best else {
         return Comparison::absent(Comparator::JaroWinkler);
     };
@@ -141,7 +158,7 @@ fn jaro_winkler<'a>(a: &[&'a str], b: &[&'a str], partial: bool) -> Comparison<'
         comparator: Comparator::JaroWinkler,
         agreement,
         reading: Some(similarity),
-        values: Some((Cow::Borrowed(*x), Cow::Borrowed(*y))),
+        values: Some((Cow::Borrowed(x), Cow::Borrowed(y))),
     }
 }
 
@@ -149,33 +166,30 @@ fn jaro_winkler<'a>(a: &[&'a str], b: &[&'a str], partial: bool) -> Comparison<'
 /// equal; half credit for a similarity between 0.85 and 0.92 or for agreeing
 /// initials.
 fn given<'a>(a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
-    let first = |subject: &'a Subject| -> Vec<&'a str> {
+    let first = |subject: &'a Subject| {
         subject
             .names
             .iter()
             .filter_map(|name| name.given.first().map(String::as_str))
-            .collect()
     };
-    let all = |subject: &'a Subject| -> BTreeSet<&'a str> {
+    let all = |subject: &'a Subject| {
         subject
             .names
             .iter()
             .flat_map(|name| name.given.iter().map(String::as_str))
-            .collect()
     };
-    let mut comparison = jaro_winkler(&first(a), &first(b), true);
+    let mut comparison = jaro_winkler(first(a), &first(b), true);
     if comparison.agreement == Agreement::Absent {
         return comparison;
     }
-    let (all_a, all_b) = (all(a), all(b));
     // NOTE: no specification governs this: our own design; a one-letter given
     // name is an initial, which only the initials rule may credit.
-    if let Some(shared) = all_a
-        .intersection(&all_b)
-        .find(|name| name.chars().nth(1).is_some())
-    {
+    let shared = all(a)
+        .filter(|name| name.chars().nth(1).is_some() && all(b).any(|other| other == *name))
+        .min();
+    if let Some(shared) = shared {
         comparison.agreement = Agreement::Agree;
-        comparison.values = Some((Cow::Borrowed(*shared), Cow::Borrowed(*shared)));
+        comparison.values = Some((Cow::Borrowed(shared), Cow::Borrowed(shared)));
         return comparison;
     }
     if comparison.agreement == Agreement::Disagree {
@@ -194,12 +208,32 @@ fn given<'a>(a: &'a Subject, b: &'a Subject) -> Comparison<'a> {
 /// The birth dates: equal to the day agrees; the day and month transposed,
 /// or one digit off, agrees half; a date not stated to the day is absent.
 fn birth(a: Option<Birth>, b: Option<Birth>) -> Comparison<'static> {
-    let (Some(x), Some(y)) = (a.and_then(Birth::digits), b.and_then(Birth::digits)) else {
+    let Some((agreement, x, y)) = birth_digits(a, b) else {
         return Comparison::absent(Comparator::Exact);
     };
-    let transposed = matches!((a, b), (Some(a), Some(b))
-        if a.year == b.year && a.day.map(|(m, d)| (d, m)) == b.day);
-    let differing = x.chars().zip(y.chars()).filter(|(p, q)| p != q).count();
+    Comparison {
+        comparator: Comparator::Exact,
+        agreement,
+        reading: None,
+        values: Some((
+            Cow::Owned(x.as_str().to_owned()),
+            Cow::Owned(y.as_str().to_owned()),
+        )),
+    }
+}
+
+/// How the birth dates `a` and `b` agree, with their digits, when both are
+/// stated to the day.
+fn birth_digits(a: Option<Birth>, b: Option<Birth>) -> Option<(Agreement, DayDigits, DayDigits)> {
+    let (a, b) = (a?, b?);
+    let (x, y) = (a.day_digits()?, b.day_digits()?);
+    let transposed = a.year == b.year && a.day.map(|(m, d)| (d, m)) == b.day;
+    let differing = x
+        .as_str()
+        .chars()
+        .zip(y.as_str().chars())
+        .filter(|(p, q)| p != q)
+        .count();
     let agreement = if x == y {
         Agreement::Agree
     } else if transposed || differing == 1 {
@@ -207,12 +241,7 @@ fn birth(a: Option<Birth>, b: Option<Birth>) -> Comparison<'static> {
     } else {
         Agreement::Disagree
     };
-    Comparison {
-        comparator: Comparator::Exact,
-        agreement,
-        reading: None,
-        values: Some((Cow::Owned(x), Cow::Owned(y))),
-    }
+    Some((agreement, x, y))
 }
 
 /// Any value of `a` equal to any value of `b`.
@@ -265,24 +294,37 @@ fn postal<'a>(a: &'a [String], b: &'a [String]) -> Comparison<'a> {
 /// The addresses: the best pair by the share of the smaller address's words
 /// the other holds, agreeing at [`ADDRESS_AGREES`] or more.
 fn address(a: &[BTreeSet<String>], b: &[BTreeSet<String>]) -> Comparison<'static> {
-    let best = best_pair(a, b, |x, y| {
-        let shared = x.intersection(y).count();
-        let smaller = x.len().min(y.len());
-        ratio(shared, smaller)
-    });
-    let Some((overlap, x, y)) = best else {
+    let Some((overlap, x, y)) = best_address(a, b) else {
         return Comparison::absent(Comparator::TokenOverlap);
     };
     let join = |words: &BTreeSet<String>| words.iter().cloned().collect::<Vec<_>>().join(" ");
     Comparison {
         comparator: Comparator::TokenOverlap,
-        agreement: if overlap >= ADDRESS_AGREES {
-            Agreement::Agree
-        } else {
-            Agreement::Disagree
-        },
+        agreement: address_agreement(overlap),
         reading: Some(overlap),
         values: Some((Cow::Owned(join(x)), Cow::Owned(join(y)))),
+    }
+}
+
+/// The pair of addresses of `a` and `b` that shares the largest part of the
+/// smaller one's words, with that share.
+fn best_address<'v>(
+    a: &'v [BTreeSet<String>],
+    b: &'v [BTreeSet<String>],
+) -> Option<(f64, &'v BTreeSet<String>, &'v BTreeSet<String>)> {
+    best_pair(a.iter(), &b.iter(), |x, y| {
+        let shared = x.intersection(y).count();
+        let smaller = x.len().min(y.len());
+        ratio(shared, smaller)
+    })
+}
+
+/// How two addresses sharing `overlap` of the smaller one's words agree.
+fn address_agreement(overlap: f64) -> Agreement {
+    if overlap >= ADDRESS_AGREES {
+        Agreement::Agree
+    } else {
+        Agreement::Disagree
     }
 }
 
@@ -290,14 +332,11 @@ fn address(a: &[BTreeSet<String>], b: &[BTreeSet<String>]) -> Comparison<'static
 /// value in a shared domain agrees, different values disagree, no shared
 /// domain is absent.
 fn identifiers(a: &Subject, b: &Subject) -> Comparison<'static> {
-    let domains = |subject: &Subject| -> BTreeSet<uuid::Uuid> {
-        subject
-            .local_identifiers
-            .iter()
-            .map(IdentifierKey::domain)
-            .collect()
-    };
-    if domains(a).is_disjoint(&domains(b)) {
+    let shares_domain = a
+        .local_identifiers
+        .iter()
+        .any(|x| b.local_identifiers.iter().any(|y| x.domain() == y.domain()));
+    if !shares_domain {
         return Comparison::absent(Comparator::Identifier);
     }
     let shared = !a.local_identifiers.is_disjoint(&b.local_identifiers);
@@ -314,16 +353,21 @@ fn identifiers(a: &Subject, b: &Subject) -> Comparison<'static> {
 }
 
 /// The pair of `a` and `b` with the highest `measure`, the first such pair
-/// in order on a tie.
-fn best_pair<'v, T>(
-    a: &'v [T],
-    b: &'v [T],
+/// in order on a tie; `measure` answers the same both ways.
+fn best_pair<'v, T, A, B>(
+    a: A,
+    b: &B,
     measure: impl Fn(&T, &T) -> f64,
-) -> Option<(f64, &'v T, &'v T)> {
+) -> Option<(f64, &'v T, &'v T)>
+where
+    T: ?Sized + 'v,
+    A: Iterator<Item = &'v T>,
+    B: Iterator<Item = &'v T> + Clone,
+{
     let mut best: Option<(f64, &T, &T)> = None;
     for x in a {
-        for y in b {
-            let value = measure(x, y).max(measure(y, x));
+        for y in b.clone() {
+            let value = measure(x, y);
             if best.is_none_or(|(top, _, _)| value > top) {
                 best = Some((value, x, y));
             }
@@ -334,11 +378,6 @@ fn best_pair<'v, T>(
 
 /// Returns the one value `value` holds as a slice, or an empty one.
 fn one(value: Option<&String>) -> &[String] {
-    value.map(std::slice::from_ref).unwrap_or_default()
-}
-
-/// Returns the one text `value` holds as a slice, or an empty one.
-fn slice<'v, 'a>(value: Option<&'v &'a str>) -> &'v [&'a str] {
     value.map(std::slice::from_ref).unwrap_or_default()
 }
 

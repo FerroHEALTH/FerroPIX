@@ -23,6 +23,7 @@ pub mod compare;
 pub mod conflict;
 pub mod estimate;
 pub mod features;
+pub mod jaro;
 pub mod normalise;
 pub mod scorer;
 pub mod subject;

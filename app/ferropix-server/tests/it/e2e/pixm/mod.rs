@@ -45,7 +45,7 @@ use serde_json::Value;
 use tower::ServiceExt as _;
 
 use super::wire::Wire;
-use super::{BSN_SYSTEM, app_role, fixed_key, fresh_key};
+use super::{BSN_SYSTEM, app_role, fix_domain_ids, fixed_key, fresh_key};
 use crate::auth::{Issuer, bearer};
 use crate::support::Secrets;
 
@@ -171,6 +171,10 @@ impl Harness {
         let store = Store::start(&db, &seeds, Job::Migrate)
             .await
             .expect("the store starts");
+        // The budget's harness fixes the domain ids too, as each HMAC covers its domain's.
+        if pool == Some(1) {
+            fix_domain_ids(&postgres, &seeds).await;
+        }
         let issuer = Issuer::start().await;
         let secrets = Secrets::new();
         let mut settings = crate::auth::settings(&issuer, &secrets);

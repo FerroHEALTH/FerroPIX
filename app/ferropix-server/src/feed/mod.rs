@@ -392,11 +392,21 @@ impl Feeder {
         context: &Context,
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
-        let domains = record::domains(&mut *transaction).await?;
-        let (domain, value) = condition(&domains, revising.system, revising.value)?;
-        let carried = write::carried(patient, &domains, keys)?;
-        let own = keys.hmac(domain.id.uuid(), &value);
-        write::advisory(&mut *transaction, identity_keys(&own, &carried)).await?;
+        let (domains, identity) = attempt::identified(
+            &mut *transaction,
+            &self.store,
+            (revising.system, revising.value),
+            patient,
+        )
+        .await?;
+        let domains = &domains.list;
+        let attempt::Identity {
+            domain,
+            value,
+            carried,
+            own,
+        } = identity;
+        let domain = &domain;
         let fed = Fed::new(patient, &carried)?;
         let locked = match revising.master {
             Some(master) if master.known => write::lock(&mut *transaction, domain.id, &own)
@@ -421,7 +431,7 @@ impl Feeder {
             version,
             &fed.subject,
             &carried,
-            &domains,
+            domains,
             domain.kind == DomainKind::Master,
         );
         me.identity = revising.master.map(|master| master.identity);

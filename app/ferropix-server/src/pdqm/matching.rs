@@ -70,7 +70,7 @@ pub struct Matched {
 
 /// A candidate record: id, person, scoring features and their version, and
 /// the keys of every identifier its head carries.
-type CandidateRow = (Uuid, Uuid, Option<String>, Option<i16>, Option<Vec<u8>>);
+type CandidateRow = (Uuid, Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
 
 /// Matches `input` against the store with `scorer`, over the blocking keys
 /// `keys`, with `sealer` giving the HMAC of the input's identifiers.
@@ -131,8 +131,7 @@ pub async fn run(
     let domains: BTreeSet<Uuid> = local.iter().map(IdentifierKey::domain).collect();
     let mut best = Best::default();
     for (_, person, stored, version, keys) in candidates.into_values() {
-        let mut carried = carried_keys(keys.as_deref()).map_err(StoreError::Seal)?;
-        carried.retain(|key| domains.contains(&key.domain()));
+        let carried = carried_keys(keys.as_deref(), &domains).map_err(StoreError::Seal)?;
         let other =
             features::decode(stored.as_deref(), version, carried).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));

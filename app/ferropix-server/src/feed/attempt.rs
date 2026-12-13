@@ -13,12 +13,16 @@ use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};
 use crate::matching::blocking;
 use crate::matching::subject::{IdentifierKey, Subject};
+use crate::store::Store;
 use crate::store::StoreError;
 use crate::store::demographics;
 use crate::store::identifier::Rule;
-use crate::store::record::{self, Domain, PersonId, RecordId};
+use crate::store::record::{self, Domain, Domains, PersonId, RecordId};
+use crate::store::seal::Sealer;
+use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// The changes a feed made to persons: each merged person, then the person
@@ -82,6 +86,76 @@ pub(super) fn condition<'d>(
             source,
         })?;
     Ok((domain, value))
+}
+
+/// What a revision's identifier and the identifiers it carries are under
+/// the store's domains.
+#[derive(Debug)]
+pub(super) struct Identity {
+    /// The domain of the record's own identifier.
+    pub(super) domain: Domain,
+    /// Its value, as the domain's rule normalised it.
+    pub(super) value: crate::store::seal::IdentifierValue,
+    /// The identifiers the revision carries.
+    pub(super) carried: Vec<Carried>,
+    /// The HMAC of the record's own identifier.
+    pub(super) own: [u8; 32],
+}
+
+/// Returns the identity of the revision of `value` in `system` carrying
+/// `patient`'s identifiers, under `domains`.
+fn identify(
+    domains: &[Domain],
+    (system, value): (&str, &str),
+    patient: &Patient,
+    keys: &Sealer,
+) -> Result<Identity, FeedError> {
+    let (domain, value) = condition(domains, system, value)?;
+    let carried = crate::feed::write::carried(patient, domains, keys)?;
+    let own = keys.hmac(domain.id.uuid(), &value);
+    Ok(Identity {
+        domain: domain.clone(),
+        value,
+        carried,
+        own,
+    })
+}
+
+/// Takes the identity locks of the revision of `value` in `system` carrying
+/// `patient`'s identifiers, and returns the store's domains with the
+/// revision's identity under them.
+///
+/// The domains `store` keeps are checked in the statement that takes the
+/// locks (#1078); when the store's moved, or none are kept yet, they are read
+/// again and the locks taken under them. A lock taken under the domains read
+/// before may then be out of key order, which the database answers as a
+/// deadlock that the feed's next attempt retries.
+pub(super) async fn identified(
+    connection: &mut PgConnection,
+    store: &Store,
+    revised: (&str, &str),
+    patient: &Patient,
+) -> Result<(Arc<Domains>, Identity), FeedError> {
+    let keys = store.sealer();
+    let cache = store.domains();
+    if let Some(cached) = cache.cached() {
+        let attempt = identify(&cached.list, revised, patient, keys);
+        // NOTE: no specification governs this: our own design; a revision these domains
+        // refuse takes no lock, and is refused once the domains are known to be current.
+        let locks = attempt.as_ref().map_or_else(
+            |_refused| Vec::new(),
+            |found| identity_keys(&found.own, &found.carried),
+        );
+        let seen = crate::feed::write::advisory_seeing_domains(&mut *connection, locks).await?;
+        if seen == cached.fingerprint {
+            return attempt.map(|found| (cached, found));
+        }
+    }
+    let fresh = cache.read(&mut *connection).await?;
+    let found = identify(&fresh.list, revised, patient, keys)?;
+    crate::feed::write::advisory(&mut *connection, identity_keys(&found.own, &found.carried))
+        .await?;
+    Ok((fresh, found))
 }
 
 /// Returns the advisory keys of the record's own identifier and of every
@@ -150,7 +224,7 @@ type CarriedRow = (Uuid, Vec<u8>, Option<Vec<u8>>, Option<String>);
 /// carries, opened, and its number.
 pub(super) async fn current(
     connection: &mut PgConnection,
-    keys: &crate::store::seal::Sealer,
+    keys: &Sealer,
     record: RecordId,
     domains: &[Domain],
 ) -> Result<(Subject, Vec<Carried>, i32), FeedError> {

@@ -20,7 +20,7 @@ use super::{Head, Me, Other, store};
 /// A row of a read of other records: id, head version or the transaction
 /// that wrote the block row version read, person, scoring features and
 /// their version, and the keys of the identifiers its head carries.
-type OtherRow<H> = (Uuid, H, Uuid, Option<String>, Option<i16>, Option<Vec<u8>>);
+type OtherRow<H> = (Uuid, H, Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
 
 /// Returns the records whose current version carries one of `me`'s
 /// authoritative identifiers.
@@ -92,9 +92,8 @@ fn others<H>(
 ) -> Result<Vec<Other>, FeedError> {
     rows.into_iter()
         .map(|(record, given, person, stored, stored_version, keys)| {
-            let mut local = carried_keys(keys.as_deref())
+            let local = carried_keys(keys.as_deref(), &me.local_domains)
                 .map_err(|error| FeedError::Store(crate::store::StoreError::Seal(error)))?;
-            local.retain(|key| me.local_domains.contains(&key.domain()));
             let subject = features::decode(stored.as_deref(), stored_version, local)
                 .map_err(|error| FeedError::Store(error.into()))?;
             Ok(Other {

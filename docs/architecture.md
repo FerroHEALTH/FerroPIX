@@ -514,11 +514,14 @@ A blocking read probes the key's index and reads each record it finds
 through its own keys, so it touches only the current records that carry
 the key, whatever their history, and a feed scores tens of pairs and not
 the table (#724). The same row holds the head's scoring features, the
-normalised fields the scorer compares as compact JSON without the local
-identifiers (a domain's kind can change, so those are read from the
-identifiers the version carries), with the version of the normalisation
-they were written under. A candidate is scored from them, so no
-candidate's demographics are read or parsed (#747). The server writes them,
+normalised fields the scorer compares without the local identifiers (a
+domain's kind can change, so those are read from the identifiers the
+version carries), with the version of the layout and the normalisation
+they were written under. They are kept in a packed binary layout that
+reads in one pass, each list a count and its items and each text a length
+and its bytes, since a revision reads about 300 of them (#1078). A
+candidate is scored from them, so no candidate's demographics are read or
+parsed (#747). The server writes them,
 since the normalisation is its own: after the migrations it refills every
 head of another version, keys included, a thousand at a time under each
 record's feed lock, and a read that meets a stale head refuses instead of

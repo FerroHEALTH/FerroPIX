@@ -201,27 +201,35 @@ pub fn packed_keys<'k>(keys: impl IntoIterator<Item = (Uuid, &'k [u8; 32])>) -> 
     (!packed.is_empty()).then_some(packed)
 }
 
-/// The local identifier keys of one row of a read, from its `bytea` of
-/// 48-byte keys, null for a record with none.
+/// The identifier keys of one row of a read in the `domains` a comparison
+/// reads, from its `bytea` of 48-byte keys, null for a record with none.
+///
+/// A key of another domain is passed over as it is read, so a blocked
+/// record's set holds only what the scorer compares (#1078).
 ///
 /// # Errors
 ///
 /// Returns [`SealError::Malformed`] when the bytes are not whole keys.
-pub fn carried_keys(keys: Option<&[u8]>) -> Result<BTreeSet<IdentifierKey>, SealError> {
+pub fn carried_keys(
+    keys: Option<&[u8]>,
+    domains: &BTreeSet<Uuid>,
+) -> Result<BTreeSet<IdentifierKey>, SealError> {
     // A record with no local identifiers has no bytes.
     let keys = keys.unwrap_or_default();
     let (whole, rest) = keys.as_chunks::<48>();
     if !rest.is_empty() {
         return Err(SealError::Malformed);
     }
-    whole
-        .iter()
-        .map(|key| {
-            let (domain, hmac) = key.split_first_chunk::<16>().ok_or(SealError::Malformed)?;
+    let mut carried = BTreeSet::new();
+    for key in whole {
+        let (domain, hmac) = key.split_first_chunk::<16>().ok_or(SealError::Malformed)?;
+        let domain = Uuid::from_bytes(*domain);
+        if domains.contains(&domain) {
             let hmac: [u8; 32] = (*hmac).try_into().map_err(|_short| SealError::Malformed)?;
-            Ok(IdentifierKey::new(Uuid::from_bytes(*domain), hmac))
-        })
-        .collect()
+            carried.insert(IdentifierKey::new(domain, hmac));
+        }
+    }
+    Ok(carried)
 }
 
 #[cfg(test)]
@@ -231,10 +239,17 @@ mod oracle;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{carried_keys, packed_keys};
     use crate::matching::subject::IdentifierKey;
     use crate::store::seal::SealError;
     use uuid::Uuid;
+
+    /// The two domains the tests' keys are in.
+    fn both() -> BTreeSet<Uuid> {
+        [Uuid::from_u128(7), Uuid::from_u128(9)].into()
+    }
 
     #[test]
     fn packed_keys_read_back_and_a_head_with_none_packs_to_nothing() {
@@ -248,7 +263,7 @@ mod tests {
                 IdentifierKey::new(first.0, first.1),
                 IdentifierKey::new(second.0, second.1)
             ],
-            carried_keys(Some(&packed))
+            carried_keys(Some(&packed), &both())
                 .expect("whole keys")
                 .into_iter()
                 .collect::<Vec<_>>()
@@ -265,7 +280,7 @@ mod tests {
             bytes.extend_from_slice(domain.as_bytes());
             bytes.extend_from_slice(&hmac);
         }
-        let keys = carried_keys(Some(&bytes)).expect("whole keys");
+        let keys = carried_keys(Some(&bytes), &both()).expect("whole keys");
         assert_eq!(
             vec![
                 IdentifierKey::new(first.0, first.1),
@@ -273,13 +288,21 @@ mod tests {
             ],
             keys.into_iter().collect::<Vec<_>>()
         );
-        assert!(carried_keys(None).expect("none").is_empty());
+        assert!(carried_keys(None, &both()).expect("none").is_empty());
+        assert_eq!(
+            vec![IdentifierKey::new(second.0, second.1)],
+            carried_keys(Some(&bytes), &[second.0].into())
+                .expect("whole keys")
+                .into_iter()
+                .collect::<Vec<_>>(),
+            "a key of a domain the comparison does not read is passed over"
+        );
     }
 
     #[test]
     fn bytes_that_are_not_whole_keys_are_refused() {
         assert!(matches!(
-            carried_keys(Some(&[0_u8; 47])),
+            carried_keys(Some(&[0_u8; 47]), &both()),
             Err(SealError::Malformed)
         ));
     }

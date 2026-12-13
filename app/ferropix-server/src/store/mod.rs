@@ -77,6 +77,8 @@ pub struct Store {
     consumers: Option<std::sync::Arc<outbox::Notifying>>,
     /// The id of each identifier domain a PIX query read, by system.
     domain_ids: std::sync::Arc<xref::DomainIds>,
+    /// The identifier domains a feed reads, checked by each feed.
+    domains: std::sync::Arc<record::DomainCache>,
 }
 
 /// The job a store is started for, which decides the steps it runs.
@@ -173,6 +175,7 @@ impl Store {
             feed: None,
             consumers: None,
             domain_ids: std::sync::Arc::default(),
+            domains: std::sync::Arc::default(),
         })
     }
 
@@ -202,6 +205,12 @@ impl Store {
     #[must_use]
     pub fn domain_ids(&self) -> &xref::DomainIds {
         &self.domain_ids
+    }
+
+    /// Returns the identifier domains a feed reads, as this server keeps them.
+    #[must_use]
+    pub fn domains(&self) -> &record::DomainCache {
+        &self.domains
     }
 
     /// Returns this store announcing every change to a person as an ITI-93

@@ -68,23 +68,26 @@ pub(super) const OLD_MATCH_BY_POSTAL: &str = old_match_read!("block_postal");
 
 /// A row of the feed's read: record, person, scoring
 /// features.
-pub(super) type FeedRow = (Uuid, Uuid, String);
+pub(super) type FeedRow = (Uuid, Uuid, Vec<u8>);
 
 /// A row of the feed's old read: record, head version, person,
 /// demographics.
 pub(super) type OldFeedRow = (Uuid, i32, Uuid, String);
 
 /// A row of ITI-119's read: record, person, scoring features.
-pub(super) type MatchRow = (Uuid, Uuid, String);
+pub(super) type MatchRow = (Uuid, Uuid, Vec<u8>);
+
+/// A row of an old ITI-119 read: record, person, demographics.
+pub(super) type OldMatchRow = (Uuid, Uuid, String);
 
 /// A row of the feed's read as the store answers it: record, the
 /// transaction that wrote its block row, person, scoring features, their
 /// version.
-pub(super) type StoredFeedRow = (Uuid, i64, Uuid, Option<String>, Option<i16>);
+pub(super) type StoredFeedRow = (Uuid, i64, Uuid, Option<Vec<u8>>, Option<i16>);
 
 /// A row of ITI-119's read as the store answers it: record, person, scoring
 /// features, their version.
-pub(super) type StoredMatchRow = (Uuid, Uuid, Option<String>, Option<i16>);
+pub(super) type StoredMatchRow = (Uuid, Uuid, Option<Vec<u8>>, Option<i16>);
 
 /// The subject `demographics` give, without local identifiers.
 fn subject(demographics: &str) -> Subject {
@@ -102,13 +105,13 @@ pub(super) fn keys(demographics: &str) -> (Option<String>, Option<String>) {
 }
 
 /// The scoring features `demographics` give, through the `Patient`.
-pub(super) fn features_of(demographics: &str) -> String {
+pub(super) fn features_of(demographics: &str) -> Vec<u8> {
     features::encode(&subject(demographics)).expect("the features are written")
 }
 
 /// The features of a stored row, which must be of [`FEATURES_VERSION`] and
 /// read back as a subject.
-fn stored(features: Option<String>, version: Option<i16>) -> String {
+fn stored(features: Option<Vec<u8>>, version: Option<i16>) -> Vec<u8> {
     assert_eq!(
         Some(FEATURES_VERSION),
         version,
@@ -128,7 +131,7 @@ pub(super) fn old_feed_rows(rows: Vec<OldFeedRow>) -> Vec<FeedRow> {
 }
 
 /// The match rows of an old read, with the features its demographics give.
-pub(super) fn old_match_rows(rows: Vec<MatchRow>) -> Vec<MatchRow> {
+pub(super) fn old_match_rows(rows: Vec<OldMatchRow>) -> Vec<MatchRow> {
     rows.into_iter()
         .map(|(id, person, text)| (id, person, features_of(&text)))
         .collect()
@@ -226,12 +229,12 @@ pub(super) fn matched(heads: &[Head], phonetic: bool, value: &str) -> Vec<MatchR
 /// scoring features its head version's demographics give, of
 /// [`FEATURES_VERSION`].
 pub(super) async fn assert_heads_hold_their_keys(pool: &PgPool) {
-    type Held = (Option<String>, Option<String>, Option<String>, Option<i16>);
+    type Held = (Option<String>, Option<String>, Option<Vec<u8>>, Option<i16>);
     type Row = (
         Uuid,
         Option<String>,
         Option<String>,
-        Option<String>,
+        Option<Vec<u8>>,
         Option<i16>,
         String,
     );
@@ -293,7 +296,7 @@ pub(super) struct Scorable {
 
 /// Every current head, scorable both ways.
 pub(super) async fn scorable(pool: &PgPool) -> Vec<Scorable> {
-    type Row = (Uuid, Uuid, String, bool, Option<String>, Option<i16>);
+    type Row = (Uuid, Uuid, String, bool, Option<Vec<u8>>, Option<i16>);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT r.id, l.person_id, v.demographics::text, d.retired_at IS NULL,
                 b.features, b.features_version

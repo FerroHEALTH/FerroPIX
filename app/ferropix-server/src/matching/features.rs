@@ -5,30 +5,129 @@
 //!
 //! A head's features are the [`Subject`] its version's demographics give,
 //! without the local identifiers (a domain's kind can change, so they are
-//! read from the identifiers the version carries), written as compact JSON
-//! by the statement that moves the head. A candidate is scored from its
-//! features, so no candidate's demographics are read or parsed into a
-//! `Patient`. [`FEATURES_VERSION`] names the normalisation the features were
-//! written under; a head written under another one is refilled when the
-//! store starts, and a read never scores it. No specification governs the
-//! features: our own design (`docs/architecture.md` §5.2).
+//! read from the identifiers the version carries), written in the packed
+//! layout below by the statement that moves the head. A candidate is scored
+//! from its features, so no candidate's demographics are read or parsed into
+//! a `Patient`. [`FEATURES_VERSION`] names the layout and the normalisation
+//! the features were written under; a head written under another one is
+//! refilled when the store starts, and a read never scores it. No
+//! specification governs the features: our own design
+//! (`docs/architecture.md` §5.2).
+//!
+//! The layout reads in one pass with no parser (#1078). Each field follows
+//! in the order of [`Subject`]'s fields: a list is a count byte and its
+//! items, an optional value a presence byte and the value, a text a
+//! little-endian `u16` length and its UTF-8 bytes. A name is a presence byte
+//! for its family name, the name and its given names; the birth date a tag
+//! byte, `0` for none, `1` for a year, `2` for a year with its month and day,
+//! the year a little-endian `u16` and the month and the day a byte each; an
+//! address the list of its words in order. Nothing follows the last field.
 
 use std::collections::BTreeSet;
 
-use crate::matching::subject::{IdentifierKey, Subject};
+use crate::matching::subject::{Birth, IdentifierKey, Name, Subject};
 
 /// The version of the features' form and of the normalisation behind them,
 /// raised by every change that alters what [`encode`] writes for a
 /// `Patient`, the blocking keys included.
-pub const FEATURES_VERSION: i16 = 1;
+pub const FEATURES_VERSION: i16 = 2;
+
+/// The birth date tag of a subject with none.
+const NO_BIRTH: u8 = 0;
+
+/// The birth date tag of a date stated to the year.
+const BIRTH_YEAR: u8 = 1;
+
+/// The birth date tag of a date stated to the day.
+const BIRTH_DAY: u8 = 2;
 
 /// Returns the features of `subject`, its local identifiers left out.
 ///
 /// # Errors
-/// Returns [`FeaturesError::Unwritable`] when the JSON writer refuses the
-/// subject, which a subject of strings and numbers never causes.
-pub fn encode(subject: &Subject) -> Result<String, FeaturesError> {
-    serde_json::to_string(subject).map_err(|_json| FeaturesError::Unwritable)
+/// Returns [`FeaturesError::Unwritable`] when a list holds more than 255
+/// items or a text more than 65,535 bytes, which the layout cannot count.
+pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
+    let mut out = Vec::with_capacity(128);
+    let Subject {
+        names,
+        birth,
+        gender,
+        postal_codes,
+        addresses,
+        telephones,
+        emails,
+        mothers_maiden_name,
+        local_identifiers: _,
+    } = subject;
+    count(&mut out, names.len())?;
+    for Name { family, given } in names {
+        optional(&mut out, family.as_deref())?;
+        texts(&mut out, given)?;
+    }
+    match birth {
+        None => out.push(NO_BIRTH),
+        Some(Birth { year, day: None }) => {
+            out.push(BIRTH_YEAR);
+            out.extend_from_slice(&year.to_le_bytes());
+        }
+        Some(Birth {
+            year,
+            day: Some((month, day)),
+        }) => {
+            out.push(BIRTH_DAY);
+            out.extend_from_slice(&year.to_le_bytes());
+            out.extend_from_slice(&[*month, *day]);
+        }
+    }
+    optional(&mut out, gender.as_deref())?;
+    texts(&mut out, postal_codes)?;
+    count(&mut out, addresses.len())?;
+    for words in addresses {
+        texts(&mut out, words)?;
+    }
+    texts(&mut out, telephones)?;
+    texts(&mut out, emails)?;
+    optional(&mut out, mothers_maiden_name.as_deref())?;
+    Ok(out)
+}
+
+/// Writes the count of a list.
+fn count(out: &mut Vec<u8>, len: usize) -> Result<(), FeaturesError> {
+    out.push(u8::try_from(len).map_err(|_long| FeaturesError::Unwritable)?);
+    Ok(())
+}
+
+/// Writes one text.
+fn text(out: &mut Vec<u8>, value: &str) -> Result<(), FeaturesError> {
+    let len = u16::try_from(value.len()).map_err(|_long| FeaturesError::Unwritable)?;
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+
+/// Writes a list of texts.
+fn texts<'v>(
+    out: &mut Vec<u8>,
+    values: impl IntoIterator<Item = &'v String, IntoIter: ExactSizeIterator>,
+) -> Result<(), FeaturesError> {
+    let values = values.into_iter();
+    count(out, values.len())?;
+    for value in values {
+        text(out, value)?;
+    }
+    Ok(())
+}
+
+/// Writes an optional text.
+fn optional(out: &mut Vec<u8>, value: Option<&str>) -> Result<(), FeaturesError> {
+    match value {
+        None => out.push(0),
+        Some(value) => {
+            out.push(1);
+            text(out, value)?;
+        }
+    }
+    Ok(())
 }
 
 /// Reads the features `features`, written under `version`, into the subject
@@ -37,25 +136,121 @@ pub fn encode(subject: &Subject) -> Result<String, FeaturesError> {
 /// # Errors
 /// Returns [`FeaturesError::Stale`] when the head holds no features or holds
 /// features of another version than [`FEATURES_VERSION`], and
-/// [`FeaturesError::Malformed`] when they do not read.
+/// [`FeaturesError::Malformed`] when they do not read whole.
 pub fn decode(
-    features: Option<&str>,
+    features: Option<&[u8]>,
     version: Option<i16>,
     local: BTreeSet<IdentifierKey>,
 ) -> Result<Subject, FeaturesError> {
     let (Some(features), Some(FEATURES_VERSION)) = (features, version) else {
         return Err(FeaturesError::Stale { found: version });
     };
-    let mut subject: Subject =
-        serde_json::from_str(features).map_err(|_json| FeaturesError::Malformed)?;
-    subject.local_identifiers = local;
-    Ok(subject)
+    let mut reader = Reader(features);
+    let names = reader.list(|reader| {
+        Ok(Name {
+            family: reader.optional()?,
+            given: reader.list(Reader::text)?,
+        })
+    })?;
+    let birth = match reader.byte()? {
+        NO_BIRTH => None,
+        BIRTH_YEAR => Some(Birth {
+            year: reader.short()?,
+            day: None,
+        }),
+        BIRTH_DAY => Some(Birth {
+            year: reader.short()?,
+            day: Some((reader.byte()?, reader.byte()?)),
+        }),
+        _ => return Err(FeaturesError::Malformed),
+    };
+    let subject = Subject {
+        names,
+        birth,
+        gender: reader.optional()?,
+        postal_codes: reader.list(Reader::text)?,
+        addresses: reader.list(|reader| {
+            let mut words = BTreeSet::new();
+            for _ in 0..reader.byte()? {
+                words.insert(reader.text()?);
+            }
+            Ok(words)
+        })?,
+        telephones: reader.list(Reader::text)?,
+        emails: reader.list(Reader::text)?,
+        mothers_maiden_name: reader.optional()?,
+        local_identifiers: local,
+    };
+    if reader.0.is_empty() {
+        Ok(subject)
+    } else {
+        Err(FeaturesError::Malformed)
+    }
+}
+
+/// The features not read yet.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    /// Takes the next `n` bytes.
+    fn take(&mut self, n: usize) -> Result<&'a [u8], FeaturesError> {
+        let (head, rest) = self.0.split_at_checked(n).ok_or(FeaturesError::Malformed)?;
+        self.0 = rest;
+        Ok(head)
+    }
+
+    /// Takes one byte.
+    fn byte(&mut self) -> Result<u8, FeaturesError> {
+        let (&first, rest) = self.0.split_first().ok_or(FeaturesError::Malformed)?;
+        self.0 = rest;
+        Ok(first)
+    }
+
+    /// Takes a little-endian `u16`.
+    fn short(&mut self) -> Result<u16, FeaturesError> {
+        let (bytes, rest) = self
+            .0
+            .split_first_chunk::<2>()
+            .ok_or(FeaturesError::Malformed)?;
+        self.0 = rest;
+        Ok(u16::from_le_bytes(*bytes))
+    }
+
+    /// Takes one text.
+    fn text(&mut self) -> Result<String, FeaturesError> {
+        let len = self.short()?;
+        let bytes = self.take(usize::from(len))?;
+        let value = std::str::from_utf8(bytes).map_err(|_utf8| FeaturesError::Malformed)?;
+        Ok(value.to_owned())
+    }
+
+    /// Takes an optional text.
+    fn optional(&mut self) -> Result<Option<String>, FeaturesError> {
+        match self.byte()? {
+            0 => Ok(None),
+            1 => self.text().map(Some),
+            _ => Err(FeaturesError::Malformed),
+        }
+    }
+
+    /// Takes a list of items `item` reads.
+    fn list<T>(
+        &mut self,
+        mut item: impl FnMut(&mut Self) -> Result<T, FeaturesError>,
+    ) -> Result<Vec<T>, FeaturesError> {
+        let n = self.byte()?;
+        let mut items = Vec::with_capacity(usize::from(n));
+        for _ in 0..n {
+            items.push(item(self)?);
+        }
+        Ok(items)
+    }
 }
 
 /// Features that cannot be written or scored.
 ///
-/// It carries neither the features nor the parser's message, which may
-/// quote a value.
+/// It carries neither the features nor the reader's position, which may
+/// point at a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum FeaturesError {
     /// The head's features were written under another version, or not yet.
@@ -111,17 +306,62 @@ mod tests {
         Subject::from_patient(&demographics::patient(text).unwrap(), BTreeSet::new())
     }
 
+    /// The layout of one text: its little-endian `u16` length and its bytes.
+    fn text(value: &str) -> Vec<u8> {
+        let mut out = u16::try_from(value.len()).unwrap().to_le_bytes().to_vec();
+        out.extend_from_slice(value.as_bytes());
+        out
+    }
+
+    /// The layout of a present optional text.
+    fn some(value: &str) -> Vec<u8> {
+        [vec![1], text(value)].concat()
+    }
+
     #[test]
     fn the_encoding_of_the_corpus_is_pinned_and_a_change_raises_the_version() {
         let family = FAMILY_NAMES[0].to_lowercase();
         let given = GIVEN_NAMES[0].to_lowercase();
         let mother = FAMILY_NAMES[1].to_lowercase();
-        let expected = [
-            format!(
-                r#"{{"n":[{{"f":"van der {family}","g":["{given}","b"]}},{{"f":"x{family}"}}],"b":{{"y":1958,"d":[3,14]}},"s":"female","p":["1234AB","9999ZZ"],"a":[["1","bis","kade","voorbeeld"]],"t":["612345678","201234567"],"e":["a@example.org"],"m":"{mother}"}}"#
-            ),
-            String::from(r#"{"n":[{"g":["zoe","eva"]}],"b":{"y":1971}}"#),
-            String::from("{}"),
+        let expected: [Vec<u8>; 3] = [
+            [
+                vec![2],
+                some(&format!("van der {family}")),
+                vec![2],
+                text(&given),
+                text("b"),
+                some(&format!("x{family}")),
+                vec![0],
+                vec![2],
+                1958_u16.to_le_bytes().to_vec(),
+                vec![3, 14],
+                some("female"),
+                vec![2],
+                text("1234AB"),
+                text("9999ZZ"),
+                vec![1, 4],
+                text("1"),
+                text("bis"),
+                text("kade"),
+                text("voorbeeld"),
+                vec![2],
+                text("612345678"),
+                text("201234567"),
+                vec![1],
+                text("a@example.org"),
+                some(&mother),
+            ]
+            .concat(),
+            [
+                vec![1, 0, 2],
+                text("zoe"),
+                text("eva"),
+                vec![1],
+                1971_u16.to_le_bytes().to_vec(),
+                vec![0, 0, 0, 0, 0, 0],
+            ]
+            .concat(),
+            vec![0, 0, 0, 0, 0, 0, 0, 0],
         ];
         for (text, expected) in corpus().iter().zip(expected) {
             assert_eq!(
@@ -130,7 +370,7 @@ mod tests {
                 "a change to the features' form or the normalisation behind them raises FEATURES_VERSION and updates this pin"
             );
         }
-        assert_eq!(1, FEATURES_VERSION);
+        assert_eq!(2, FEATURES_VERSION);
     }
 
     #[test]
@@ -158,9 +398,34 @@ mod tests {
             }),
             decode(Some(&features), Some(FEATURES_VERSION + 1), BTreeSet::new()).map(|_| ())
         );
-        assert_eq!(
-            Err(FeaturesError::Malformed),
-            decode(Some(r#"{"z":1}"#), Some(FEATURES_VERSION), BTreeSet::new()).map(|_| ())
-        );
+        let malformed = [
+            features.get(..features.len() - 1).unwrap().to_vec(),
+            [features.clone(), vec![0]].concat(),
+            vec![0, 3, 0, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 2, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 1, 2, 0, 0xff, 0xfe, 0, 0, 0, 0, 0],
+            vec![0, 0, 1, 2, 0, b'o', b'k', 0, 0, 0, 0, 0, 0],
+        ];
+        for bytes in malformed {
+            assert_eq!(
+                Err(FeaturesError::Malformed),
+                decode(Some(&bytes), Some(FEATURES_VERSION), BTreeSet::new()).map(|_| ()),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_or_a_text_past_what_the_layout_counts_is_unwritable() {
+        let long = Subject {
+            telephones: vec![String::from("1"); 256],
+            ..Subject::default()
+        };
+        assert_eq!(Err(FeaturesError::Unwritable), encode(&long));
+        let wide = Subject {
+            gender: Some("x".repeat(65_536)),
+            ..Subject::default()
+        };
+        assert_eq!(Err(FeaturesError::Unwritable), encode(&wide));
     }
 }

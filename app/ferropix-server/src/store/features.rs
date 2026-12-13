@@ -144,7 +144,7 @@ async fn pass(
         "UPDATE pix.record_block b
          SET block_phonetic = n.phonetic, block_postal = n.postal,
              features = n.features, features_version = $5
-         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[])
+         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::bytea[])
              AS n (record_id, phonetic, postal, features)
          WHERE b.record_id = n.record_id",
     )

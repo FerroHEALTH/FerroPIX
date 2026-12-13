@@ -19,7 +19,9 @@ use ferropix_testkit::synthetic::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::oracle::{self, FeedRow, MatchRow, OldFeedRow, StoredFeedRow, StoredMatchRow};
+use super::oracle::{
+    self, FeedRow, MatchRow, OldFeedRow, OldMatchRow, StoredFeedRow, StoredMatchRow,
+};
 use super::{FEED_BY_KEYS, FEED_BY_PHONETIC, FEED_BY_POSTAL, MATCH_BY_PHONETIC, MATCH_BY_POSTAL};
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::matching::features::FeaturesError;
@@ -645,7 +647,7 @@ async fn match_rows(
     old: bool,
 ) -> Vec<MatchRow> {
     if old {
-        let rows: Vec<MatchRow> = sqlx::query_as(statement)
+        let rows: Vec<OldMatchRow> = sqlx::query_as(statement)
             .bind(value)
             .fetch_all(pool)
             .await

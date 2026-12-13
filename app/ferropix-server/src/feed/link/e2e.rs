@@ -80,7 +80,7 @@ async fn a_pair_is_written_only_for_the_block_row_it_was_scored_on() {
     )
     .await;
     let (mine, version) = head(&started, 0).await;
-    let features: (Option<String>, Option<i16>) = sqlx::query_as(
+    let features: (Option<Vec<u8>>, Option<i16>) = sqlx::query_as(
         "SELECT features, features_version FROM pix.record_block WHERE record_id = $1",
     )
     .bind(mine)

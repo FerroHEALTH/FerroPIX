@@ -185,6 +185,100 @@ where
 /// A domain row: id, system, kind, sensitive, retired.
 type DomainRow = (Uuid, String, String, bool, bool);
 
+/// The fingerprint of every domain row the store holds.
+///
+/// It is an MD5 over each row's id, system, kind, sensitive flag and
+/// retirement, in system order. A statement that reads it beside its own
+/// work tells whether the domains a server keeps are still the store's.
+pub const DOMAINS_FINGERPRINT: &str = "(SELECT md5(coalesce(string_agg(concat_ws('|', id, system, kind, \
+     sensitive, retired_at IS NOT NULL), ',' ORDER BY system), '')) FROM pix.identifier_domain)";
+
+/// Every domain the store holds, as [`domains`] reads them, with the
+/// [`DOMAINS_FINGERPRINT`] they were read under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Domains {
+    /// The fingerprint of the rows read.
+    pub fingerprint: String,
+    /// The domains, by system.
+    pub list: Vec<Domain>,
+}
+
+/// The domains a server keeps between feeds (#1078).
+///
+/// A feed checks them against the store's [`DOMAINS_FINGERPRINT`] in the
+/// statement that takes its identity locks, and reads them again when the
+/// store's moved, so a domain another server added, retired or changed is
+/// seen by the feed after its change as when each feed read them. No
+/// specification governs the cache: our own design.
+#[derive(Debug, Default)]
+pub struct DomainCache(std::sync::RwLock<Option<std::sync::Arc<Domains>>>);
+
+impl DomainCache {
+    /// Returns the domains kept, `None` before the first read.
+    #[must_use]
+    pub fn cached(&self) -> Option<std::sync::Arc<Domains>> {
+        self.0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reads the domains in `connection` and keeps them.
+    ///
+    /// # Errors
+    /// Returns what [`domains_seen`] returns.
+    pub async fn read(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<std::sync::Arc<Domains>, StoreError> {
+        let domains = std::sync::Arc::new(domains_seen(connection).await?);
+        *self
+            .0
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(domains.clone());
+        Ok(domains)
+    }
+}
+
+/// Reads every domain the store holds with their fingerprint, in one
+/// statement.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails, and
+/// [`StoreError::UnknownDomainKind`] for a kind the schema does not admit.
+pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, StoreError> {
+    type Row = (
+        String,
+        Option<Uuid>,
+        Option<String>,
+        Option<String>,
+        Option<bool>,
+        Option<bool>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL
+         FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint) AS f
+         LEFT JOIN pix.identifier_domain d ON true
+         ORDER BY d.system"
+    )))
+    .fetch_all(&mut *connection)
+    .await?;
+    let fingerprint = rows
+        .first()
+        .map(|row| row.0.clone())
+        .ok_or(sqlx::Error::RowNotFound)?;
+    let list = rows
+        .into_iter()
+        // NOTE: no specification governs this: our own design; the one row of a store
+        // with no domain holds the fingerprint alone, and names no domain.
+        .filter_map(|(_, id, system, kind, sensitive, retired)| {
+            Some((id?, system?, kind?, sensitive?, retired?))
+        })
+        .map(read_domain)
+        .collect::<Result<_, _>>()?;
+    Ok(Domains { fingerprint, list })
+}
+
 /// Reads one domain row.
 fn read_domain((id, system, kind, sensitive, retired): DomainRow) -> Result<Domain, StoreError> {
     let kind = match kind.as_str() {
@@ -213,7 +307,7 @@ pub struct Blocks {
     /// `(postal code, birth date)`.
     pub postal: Option<String>,
     /// The scoring features, written under [`FEATURES_VERSION`].
-    pub features: String,
+    pub features: Vec<u8>,
 }
 
 impl Blocks {
@@ -296,7 +390,7 @@ pub(crate) async fn insert(
     .bind(keys.key_id().as_bytes().as_slice())
     .bind(blocks.phonetic.as_deref())
     .bind(blocks.postal.as_deref())
-    .bind(blocks.features.as_str())
+    .bind(blocks.features.as_slice())
     .bind(FEATURES_VERSION)
     .bind(carried)
     .fetch_one(&mut *connection)

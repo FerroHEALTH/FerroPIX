@@ -107,6 +107,30 @@ pub(super) async fn advisory(
     Ok(())
 }
 
+/// Takes the transaction's advisory lock on each of `keys` as [`advisory`]
+/// does, and returns the store's [`record::DOMAINS_FINGERPRINT`] in the same
+/// statement, so a feed checks the domains it keeps for no round trip of
+/// its own (#1078).
+pub(super) async fn advisory_seeing_domains(
+    connection: &mut PgConnection,
+    mut keys: Vec<i64>,
+) -> Result<String, StoreError> {
+    keys.sort_unstable();
+    keys.dedup();
+    // NOTE: no specification governs this: our own design; the locks are taken in key order
+    // as `advisory` takes them, and the count makes the statement run the lock subquery.
+    let (_taken, fingerprint): (i64, String) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT (SELECT count(*) FROM (SELECT pg_advisory_xact_lock(key) \
+                 FROM unnest($1::bigint[]) AS key ORDER BY key) AS taken), \
+                {}",
+        record::DOMAINS_FINGERPRINT
+    )))
+    .bind(&keys)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(fingerprint)
+}
+
 /// A record locked for the transaction.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Locked {
@@ -276,7 +300,7 @@ pub(super) async fn add_version(
     .bind(record.created)
     .bind(blocks.phonetic.as_deref())
     .bind(blocks.postal.as_deref())
-    .bind(blocks.features.as_str())
+    .bind(blocks.features.as_slice())
     .bind(FEATURES_VERSION)
     .bind(domains)
     .bind(hmacs)

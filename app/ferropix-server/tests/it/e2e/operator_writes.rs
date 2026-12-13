@@ -18,7 +18,7 @@ use http::{Method, StatusCode, header};
 
 use super::BSN_SYSTEM;
 use super::operator::{Fed, document, get, post};
-use super::pixm::{Answer, Harness, LAB, fixture};
+use super::pixm::{Answer, Harness, LAB, SOURCE, fixture};
 use crate::auth::bearer;
 
 /// The profile every disclosure record claims.
@@ -344,6 +344,36 @@ async fn a_new_source_feeds_the_moment_the_change_commits_and_a_retired_domain_s
         "the domain updates",
     );
     assert_eq!(2, trail.actions.len());
+}
+
+/// A domain another server of the store retires is refused by this
+/// server's next feed, which keeps the domains between feeds and checks
+/// them in the statement that takes its identity locks (#1078).
+#[tokio::test]
+async fn a_domain_another_server_retires_is_refused_by_the_next_feed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    assert!(
+        feed_laboratory(&fed.harness, SOURCE)
+            .await
+            .status
+            .is_success(),
+        "the laboratory feeds, and the server keeps the domains"
+    );
+    let admin = super::admin(fed.harness.postgres()).await;
+    sqlx::query("UPDATE pix.identifier_domain SET retired_at = now() WHERE system = $1")
+        .bind(LABORATORY_DOMAIN)
+        .execute(&admin)
+        .await
+        .expect("the domain is retired behind the server");
+    admin.close().await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        feed_laboratory(&fed.harness, SOURCE).await.status,
+        "the next feed reads the domains again and refuses the retired one"
+    );
 }
 
 /// Feeds the laboratory's fixture as the client `client`, ITI-104.

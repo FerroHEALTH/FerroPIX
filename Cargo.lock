@@ -1295,9 +1295,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-secret"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19300614da2ee96deb154c40ff231a1d8296147e8194f7ab5472e21245095d87"
+checksum = "4d48edde6f326fdfd77b06e8938fe7ca28ae11a9924fb25f54c6e36206f27217"
 dependencies = [
  "secrecy",
  "serde",
@@ -2379,9 +2379,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.48.0"
+version = "0.48.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d6cddd6eff364fa61b45cfa08c4b38abe0a7ac030ae8eaebaa2cf1952d7c8f0"
+checksum = "fea1c1e8afc93b60d5c6df2a0393bb4960155bea614d688cfda52157a36caa04"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

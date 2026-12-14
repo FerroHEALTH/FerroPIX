@@ -404,7 +404,7 @@ if [[ -n "$was" && "$was" != "$want" ]]; then
   if ! newer "$was" "$want"; then
     echo "crate-version-guard: the product version moves backwards, $was to $want" >&2
     failed=1
-  elif ! read_head CHANGELOG.md | grep -qF "## [$want]"; then
+  elif ! grep -qF "## [$want]" < <(read_head CHANGELOG.md); then
     echo "crate-version-guard: the product version moves to $want, but CHANGELOG.md has no section for it" >&2
     failed=1
   fi
@@ -470,7 +470,7 @@ while IFS= read -r crate; do
   # inline table with `workspace = true`; its own requirement of that name
   # takes nothing from the table.
   for dep in $touched; do
-    if read_head "$manifest" | grep -qE "^${dep}(\.workspace[[:space:]]*=[[:space:]]*true|[[:space:]]*=[[:space:]]*\{.*workspace[[:space:]]*=[[:space:]]*true)"; then packaged=1; fi
+    if grep -qE "^${dep}(\.workspace[[:space:]]*=[[:space:]]*true|[[:space:]]*=[[:space:]]*\{.*workspace[[:space:]]*=[[:space:]]*true)" < <(read_head "$manifest"); then packaged=1; fi
   done
   if [[ "$old_ver" != "$new_ver" && "$old_ver" != 0.0.0 ]]; then
     if ! semver_step "$old_ver" "$new_ver"; then

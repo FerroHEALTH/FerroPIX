@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
-          tool: shellcheck@0.11.0
+          tool: shellcheck@0.12.0
       - name: shellcheck / Every tracked shell program is clean at severity=style
         if: ${{ !cancelled() }}
         run: git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity=style

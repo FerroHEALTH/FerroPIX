@@ -214,7 +214,7 @@ hand_written() {
   */vendor/* | */src/templates/*) return 1 ;;
   *) ;;
   esac
-  ! head -n1 "$file" | grep -q '@generated'
+  ! grep -q '@generated' < <(head -n1 "$file")
 }
 
 

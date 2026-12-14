@@ -203,7 +203,7 @@ curl --fail-with-body -s -X POST 'http://localhost:8080/fhir/Patient/_search' \
 # request (#986).
 delivered=0
 for _ in $(seq 1 30); do
-  if docker compose logs --no-log-prefix audit-sink 2> /dev/null | grep -q ' POST /fhir/AuditEvent 201$'; then
+  if grep -q ' POST /fhir/AuditEvent 201$' < <(docker compose logs --no-log-prefix audit-sink 2> /dev/null); then
     delivered=1
     break
   fi

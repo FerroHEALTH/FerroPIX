@@ -36,7 +36,7 @@ chart_version() {
 guard() {
   local base="$1" head="$2" fork old new
   fork="$(git merge-base "$base" "$head")"
-  if ! git diff --name-only "$fork" "$head" -- "$CHART/" | grep -q .; then
+  if ! grep -q . < <(git diff --name-only "$fork" "$head" -- "$CHART/"); then
     echo "chart-version-guard: no packaged chart content changed."
     return 0
   fi

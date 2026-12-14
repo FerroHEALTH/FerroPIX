@@ -364,7 +364,7 @@ while IFS= read -r file; do
     *) ;;
   esac
   [[ -f "$file" ]] || continue
-  head -n 25 "$file" | grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' ||
+  grep -q 'SPDX-FileCopyrightText: Cadasto B.V.' < <(head -n 25 "$file") ||
     drift "$file carries no SPDX-FileCopyrightText: Cadasto B.V. header"
   want="$(licence_of "$file")"
   while IFS= read -r claim; do
@@ -378,7 +378,7 @@ for dir in "${open_crates[@]}"; do
     drift "$dir/Cargo.toml does not set license = \"$open_licence\""
   for text in LICENSE-MIT LICENSE-APACHE; do
     [[ -f "$dir/$text" ]] || drift "$dir has no $text"
-    grep -E '^include = ' "$dir/Cargo.toml" | grep -qF "\"$text\"" ||
+    grep -qF "\"$text\"" < <(grep -E '^include = ' "$dir/Cargo.toml") ||
       drift "$dir/Cargo.toml does not package $text"
   done
 done

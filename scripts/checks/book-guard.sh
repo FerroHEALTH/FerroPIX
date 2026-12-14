@@ -152,7 +152,7 @@ if [[ "${#surfaces[@]}" -eq 0 ]]; then
   echo "book-guard: the change touches no user-visible surface."
   exit 0
 fi
-if git diff --name-only "$fork" "$head" -- website/book/src | grep -q .; then
+if grep -q . < <(git diff --name-only "$fork" "$head" -- website/book/src); then
   echo "book-guard: the change updates the book with its surfaces:"
   printf '  %s\n' ${surfaces[@]+"${surfaces[@]}"}
   exit 0

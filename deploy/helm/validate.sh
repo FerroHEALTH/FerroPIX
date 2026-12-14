@@ -131,7 +131,7 @@ check() {
     echo "validate: the chart renders without an issuer"
     faults=1
   fi
-  if helm template ferropix "$target" -f "$defaults" --set hostUsers=true | grep -q 'hostUsers:'; then
+  if grep -q 'hostUsers:' < <(helm template ferropix "$target" -f "$defaults" --set hostUsers=true); then
     echo "validate: hostUsers=true renders the field, which is the API default"
     faults=1
   fi
@@ -143,7 +143,7 @@ check() {
     echo "validate: the chart renders with supplementalGroupsPolicy=Loose"
     faults=1
   fi
-  if helm template ferropix "$target" -f "$defaults" --set supplementalGroupsPolicy= | grep -q 'supplementalGroupsPolicy:'; then
+  if grep -q 'supplementalGroupsPolicy:' < <(helm template ferropix "$target" -f "$defaults" --set supplementalGroupsPolicy=); then
     echo "validate: an empty supplementalGroupsPolicy renders the field"
     faults=1
   fi

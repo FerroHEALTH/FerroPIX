@@ -58,7 +58,7 @@ concurrency:
 env:
   # The nightly toolchain of the fuzz lane, the row of docs/VERSIONS.md that
   # scripts/checks/versions.sh holds this line to.
-  FUZZ_TOOLCHAIN: nightly-2026-10-19
+  FUZZ_TOOLCHAIN: nightly-2026-12-14
 
 jobs:
   inputs:

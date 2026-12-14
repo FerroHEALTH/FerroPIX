@@ -73,11 +73,11 @@ it, all four taken that way here on 2026-11-03.
 | Item | Pin | Repeated in |
 |---|---|---|
 | thirtyfour | `0.38.1` | `Cargo.toml` |
-| Chrome for Testing (Chrome and chromedriver) | `158.0.8127.88` | `.github/workflows/ci.yml`, `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `afabc2d0f866af4d9e209389f930ce34b5f2d365fb1b6c83874845cc123b0e2e` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `7f9653f99ff26c4649dd7dc771c0c5a28248d836dd8bae6e71227b3d35cfd642` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing (Chrome and chromedriver) | `159.0.8154.59` | `.github/workflows/ci.yml`, `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `2c0b1f0fb3d0cbbdbb53616616c28826126e50edf83ef6f52f2688278f8c5c17` | `scripts/release/journey-tools.sh` |
+| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `18a07cb9cc5585c70dd4fabd5b490825a74e43b73f49fda4e7881956a3d1da07` | `scripts/release/journey-tools.sh` |
 
 `scripts/checks/versions.sh` reads each pin back from the files its row
 names.
@@ -95,7 +95,7 @@ install it through cargo-binstall unchecked. Nothing built there ships.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Nightly toolchain (fuzz lane) | `nightly-2026-10-19` | `.github/workflows/fuzz.yml` |
+| Nightly toolchain (fuzz lane) | `nightly-2026-12-14` | `.github/workflows/fuzz.yml` |
 | cargo-fuzz | `0.13.2` | `.github/workflows/fuzz.yml` |
 
 ## Container images
@@ -116,7 +116,7 @@ design.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | the `POSTGRES` constant in `tools/ferropix-testkit/src/containers.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | the `POSTGRES_18` constant in `tools/ferropix-testkit/src/containers.rs` |
-| Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202` | the `STUB_PROVIDER` constant in `tools/ferropix-testkit/src/containers.rs` |
+| Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898` | the `STUB_PROVIDER` constant in `tools/ferropix-testkit/src/containers.rs` |
 
 ### The GHCR mirror
 
@@ -177,7 +177,7 @@ choice: our own design, FerroBRIDGE's set.
 |---|---|---|
 | distroless static base | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | PostgreSQL quickstart image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
-| Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202` | `compose.yaml` |
+| Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898` | `compose.yaml` |
 | Quickstart audit sink image | `ghcr.io/ferrohealth/ferropix-mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5` | `compose.yaml` |
 | Quickstart terminology server image | `ghcr.io/ferrohealth/ferroterm:0.6.1@sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578` | `compose.yaml` |
 | hadolint image | `v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d` | `.github/workflows/ci.yml` |

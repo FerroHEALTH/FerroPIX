@@ -409,8 +409,7 @@ impl Journey {
                 .driver
                 .current_url()
                 .await
-                .map(|url| url.to_string())
-                .unwrap_or_default();
+                .map_or_default(|url| url.to_string());
             if address.contains(needle) {
                 self.ready().await;
                 return address;

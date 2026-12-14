@@ -137,7 +137,7 @@ pub fn read(text: &str, authorities: &Authorities) -> Option<Written> {
         .iter()
         .find(|segment| segment.id() == "PID")
         .and_then(|pid| pid.field(3))
-        .map(|field| {
+        .map_or_default(|field| {
             field
                 .repetitions()
                 .iter()
@@ -147,8 +147,7 @@ pub fn read(text: &str, authorities: &Authorities) -> Option<Written> {
                     Some((system, value))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Some(Written {
         control_id: message.control_id()?.to_owned(),
         consumer: (field(5), field(6)),

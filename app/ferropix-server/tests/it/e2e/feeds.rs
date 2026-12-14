@@ -294,11 +294,8 @@ impl Patient {
         let address = self
             .postal
             .as_ref()
-            .map(|postal| format!(r#","address":[{{"postalCode":"{postal}"}}]"#))
-            .unwrap_or_default();
-        let link = link
-            .map(|l| format!(r#","link":[{l}]"#))
-            .unwrap_or_default();
+            .map_or_default(|postal| format!(r#","address":[{{"postalCode":"{postal}"}}]"#));
+        let link = link.map_or_default(|l| format!(r#","link":[{l}]"#));
         format!(
             r#"{{"resourceType":"Patient","identifier":[{}],"active":true,
             "name":[{{"family":"{}","given":["{}"]}}],"gender":"{}","birthDate":"{}"{address}{link}}}"#,

@@ -65,7 +65,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     reason = "the job's one answer goes to standard output"
 )]
 async fn config_check(loaded: &Loaded<Config>, settings: Settings) -> Result<ExitCode, Failure> {
-    ferrohealth_server::run::config_check(loaded)?;
+    let code = ferrohealth_server::run::config_check(loaded)?;
     let built = if settings
         .oidc
         .as_ref()
@@ -79,7 +79,7 @@ async fn config_check(loaded: &Loaded<Config>, settings: Settings) -> Result<Exi
     };
     built.map_err(Failure::refused_configuration)?;
     println!("ferropix-console: the configuration is valid");
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
 
 /// Runs `healthcheck` against the console this configuration describes.

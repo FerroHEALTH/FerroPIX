@@ -355,16 +355,14 @@ fn count(value: i64) -> u64 {
 
 /// The bytes of every record the spool under `spool` holds.
 fn spool_bytes(spool: &Path) -> u64 {
-    std::fs::read_dir(spool)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter_map(|entry| entry.metadata().ok())
-                .filter(std::fs::Metadata::is_file)
-                .map(|metadata| metadata.len())
-                .sum()
-        })
-        .unwrap_or_default()
+    std::fs::read_dir(spool).map_or_default(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.metadata().ok())
+            .filter(std::fs::Metadata::is_file)
+            .map(|metadata| metadata.len())
+            .sum()
+    })
 }
 
 /// Turns autovacuum off on every table of `harness`'s store before a case

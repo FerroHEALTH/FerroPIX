@@ -170,7 +170,7 @@ pub fn estimate_tables(
     reason = "the job's report goes to standard output"
 )]
 fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode, Failure> {
-    ferrohealth_server::run::config_check(loaded)?;
+    let code = ferrohealth_server::run::config_check(loaded)?;
     println!(
         "ferropix: the configuration is accepted ({} profile, {} seeded domain(s))",
         match settings.profile {
@@ -179,7 +179,7 @@ fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode
         },
         settings.domains.len()
     );
-    Ok(ExitCode::SUCCESS)
+    Ok(code)
 }
 
 /// Runs `healthcheck` and reports the outcome as one line.

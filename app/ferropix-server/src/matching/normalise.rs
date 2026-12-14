@@ -39,9 +39,7 @@ pub fn text(text: &str) -> Option<String> {
 /// Returns the words of `text` as [`text`] folds it.
 #[must_use]
 pub fn words(text: &str) -> Vec<String> {
-    self::text(text)
-        .map(|folded| folded.split(' ').map(str::to_owned).collect())
-        .unwrap_or_default()
+    self::text(text).map_or_default(|folded| folded.split(' ').map(str::to_owned).collect())
 }
 
 /// Returns `code` uppercased without whitespace, or `None` when empty.

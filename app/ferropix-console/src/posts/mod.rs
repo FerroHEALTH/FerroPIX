@@ -391,16 +391,14 @@ async fn everywhere(
         next: None,
         persons: Vec::new(),
     };
-    let systems = domains
-        .map(|domains| {
-            domains
-                .domains
-                .iter()
-                .filter(|domain| domain.retired_at.is_none())
-                .map(|domain| domain.system.clone())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let systems = domains.map_or_default(|domains| {
+        domains
+            .domains
+            .iter()
+            .filter(|domain| domain.retired_at.is_none())
+            .map(|domain| domain.system.clone())
+            .collect::<Vec<_>>()
+    });
     for system in systems {
         let search = IdentifierSearch {
             system,

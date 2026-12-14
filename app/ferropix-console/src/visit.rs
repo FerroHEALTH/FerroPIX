@@ -78,8 +78,7 @@ impl Visit {
         self.page
             .path
             .split_once('?')
-            .map(|(_, query)| query.split('#').next().unwrap_or_default())
-            .unwrap_or_default()
+            .map_or_default(|(_, query)| query.split('#').next().unwrap_or_default())
     }
 
     /// The query word `name` of the page.

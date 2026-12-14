@@ -367,8 +367,7 @@ impl Collected {
         let segment = self
             .segment
             .and_then(|(start, end)| text.get(start..end))
-            .map(|segment| segment.trim_start().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|segment| segment.trim_start().to_owned());
         let oid = |text: Option<String>| text.map(|text| Oid::new(&text)).transpose();
         Ok(ReceivedQuery {
             message_id,

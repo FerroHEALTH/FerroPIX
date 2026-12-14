@@ -110,8 +110,7 @@ impl Change {
             Self::Deleted { id, patient } => {
                 let identifiers = patient
                     .as_deref()
-                    .map(|patient| identity(patient).identifiers().to_vec())
-                    .unwrap_or_default();
+                    .map_or_default(|patient| identity(patient).identifiers().to_vec());
                 Event::Deleted(PatientIdentity::new(
                     Some(SecretString::from(id.clone())),
                     identifiers,

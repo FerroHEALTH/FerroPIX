@@ -248,7 +248,7 @@ pub enum NutsAuthError {
     /// The token endpoint refused the request with an RFC 6749 §5.2 error.
     #[error(
         "the token endpoint refused the request with {status}: {error}{}",
-        description.as_deref().map(|text| format!(" ({text})")).unwrap_or_default()
+        description.as_deref().map_or_default(|text| format!(" ({text})"))
     )]
     Refused {
         /// The status it answered.

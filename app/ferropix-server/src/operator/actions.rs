@@ -243,7 +243,7 @@ pub fn csv(actions: &[Action]) -> String {
         ];
         let line: Vec<String> = cells
             .iter()
-            .map(|cell| cell.map(field).unwrap_or_default())
+            .map(|cell| cell.map_or_default(field))
             .collect();
         text.push_str(&line.join(","));
         text.push_str("\r\n");
@@ -300,8 +300,7 @@ mod tests {
         assert_eq!(
             "a-1,view,'=steward,2026-10-24T10:00:00.000000Z,p-1,,,,,,\"asked, \"\"twice\"\"\nby phone\",",
             text.split_once("\r\n")
-                .map(|(_, rest)| rest.trim_end())
-                .unwrap_or_default()
+                .map_or_default(|(_, rest)| rest.trim_end())
         );
     }
 

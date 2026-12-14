@@ -86,6 +86,10 @@ fn versions(index: usize) -> usize {
 /// local domains (the second retired), records with long histories,
 /// removed and subsumed records, records with a closed link before their
 /// open one, and records with no open link.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn seed_old(pool: &PgPool) {
     let mut transaction = pool.begin().await.expect("a transaction");
     let mut domains = Vec::new();

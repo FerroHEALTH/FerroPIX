@@ -208,6 +208,10 @@ impl Pix {
     /// `method {base}/{route}` with the steward's token and, for a body, the
     /// JSON of `body`: the call's [`Probe`] and, for a `2xx` answer within
     /// [`BODY_LIMIT`], its body as text.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a request id is non-key randomness, a random version 4 UUID"
+    )]
     async fn send<B: serde::Serialize + Sync>(
         &self,
         method: Method,

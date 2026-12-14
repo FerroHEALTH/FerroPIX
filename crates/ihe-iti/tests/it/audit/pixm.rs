@@ -35,7 +35,7 @@ fn answer() -> String {
 async fn a_posted_query_is_recorded_as_the_consumer_audit_profile_fixes_it() {
     let server = posting_manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = posting_client(&server).audited(kept.clone());
+    let client = posting_client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -72,7 +72,7 @@ async fn a_posted_query_is_recorded_as_the_consumer_audit_profile_fixes_it() {
 async fn the_record_of_a_posted_query_is_the_raw_request_as_sent() {
     let server = posting_manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = posting_client(&server).audited(kept.clone());
+    let client = posting_client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -108,7 +108,7 @@ async fn the_record_of_a_posted_query_is_the_raw_request_as_sent() {
 async fn an_answered_query_is_recorded_as_the_consumer_audit_profile_fixes_it() {
     let server = manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -137,7 +137,7 @@ async fn an_answered_query_is_recorded_as_the_consumer_audit_profile_fixes_it() 
 async fn the_record_names_the_patient_and_the_request_toward_the_repository_only() {
     let server = manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -186,7 +186,7 @@ async fn the_record_names_the_patient_and_the_request_toward_the_repository_only
 #[tokio::test]
 async fn an_unreachable_manager_is_recorded_as_a_serious_failure() {
     let kept = Arc::new(Kept::default());
-    let client = unreachable_client().audited(kept.clone());
+    let client = unreachable_client().audited(Arc::<Kept>::clone(&kept));
     let error = client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -205,7 +205,7 @@ async fn a_refusal_is_recorded_as_a_minor_failure() {
     )
     .await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await
@@ -296,7 +296,7 @@ fn the_record_bytes_are_never_shown() {
 async fn a_query_made_for_a_user_names_them_from_their_token() {
     let server = manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &user(), PROMPT)
         .await
@@ -323,7 +323,7 @@ async fn a_query_made_for_a_user_names_them_from_their_token() {
 async fn a_query_the_system_makes_on_its_own_behalf_names_no_user() {
     let server = manager(200, FHIR_JSON, answer()).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .cross_reference(&red_source(), &[target(BLUE)], &OnBehalfOf::System, PROMPT)
         .await

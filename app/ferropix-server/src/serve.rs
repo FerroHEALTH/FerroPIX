@@ -130,7 +130,7 @@ pub async fn serve_settings(
         },
         Arc::clone(&window),
         started,
-        ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok()),
+        ci_run(),
     )
     .await;
     let (signal, stopped) = stop_signal(lifecycle.clone());
@@ -518,6 +518,16 @@ where
         listening,
         shutdown,
     )))
+}
+
+/// Returns the CI provider the usage report names a test run by, from the
+/// provider's own variables.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a CI provider's variables name the run, and are no configuration of FerroPIX"
+)]
+fn ci_run() -> Option<&'static str> {
+    ferrohealth_usage_report::section::ci_of(|name| std::env::var(name).ok())
 }
 
 #[cfg(test)]

@@ -387,6 +387,10 @@ impl NutsClient {
     /// the grant, credentials that do not answer the definition or have
     /// expired, a presentation or a proof that cannot be signed, an RFC 6749
     /// §5.2 refusal, and a token that is not `DPoP`-bound.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a presentation submission id is non-key randomness, a random version 4 UUID"
+    )]
     pub async fn request_access_token(
         &self,
         grant: &Grant,
@@ -535,6 +539,10 @@ fn json<T: DeserializeOwned>(answer: &Answer, step: Step) -> Result<T, NutsAuthE
 
 /// The Verifiable Presentation of every credential of `holder`, for the
 /// authorization server of `grant`, signed with the holder's key.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a jti and a nonce are non-key randomness, random version 4 UUIDs"
+)]
 fn sign(holder: &Holder, grant: &Grant) -> Result<SecretString, NutsAuthError> {
     let nbf = jiff::Timestamp::now().as_second();
     let lifetime = i64::try_from(PRESENTATION_LIFETIME.as_secs()).unwrap_or(i64::MAX);

@@ -171,6 +171,10 @@ impl Journey {
     /// Starts a headless Chrome session that refuses every one of FerroUI's
     /// script modules (`Network.setBlockedURLs` of the Chrome `DevTools`
     /// Protocol), as a browser whose modules never load.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) async fn start_withheld() -> Result<Self, Box<dyn Error>> {
         let session = Self::start_with(true).await?;
         let devtools = session.driver.cdp();
@@ -187,6 +191,10 @@ impl Journey {
     }
 
     /// Starts a session, withholding the modules when `withheld`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+    )]
     async fn start_with(withheld: bool) -> Result<Self, Box<dyn Error>> {
         let mut capabilities = DesiredCapabilities::chrome();
         // NOTE: Chrome's headless mode (developer.chrome.com/docs/chromium/headless):
@@ -467,6 +475,10 @@ impl Journey {
     /// under the narrowest window Chrome draws over the Chrome `DevTools`
     /// Protocol
     /// (<https://chromedevtools.github.io/devtools-protocol/tot/Emulation/#method-setDeviceMetricsOverride>).
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     pub(crate) async fn resize(&self, width: u32, height: u32) {
         let window = width.max(NARROWEST_WINDOW);
         self.driver
@@ -566,6 +578,10 @@ impl Journey {
     /// Writes a screenshot and the whole document to the failure directory,
     /// never raising: a browser that cannot answer is already the failure
     /// being reported.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+    )]
     async fn evidence(&self, what: &str, source: Option<&str>) -> String {
         let dir = std::env::var_os(FAILURES_ENV)
             .map_or_else(|| workspace().join(DEFAULT_FAILURES), PathBuf::from);

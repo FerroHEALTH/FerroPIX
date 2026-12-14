@@ -103,6 +103,10 @@ impl Respond for Tokens {
 }
 
 impl Tokens {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn answer(
         &self,
         state: &mut State,

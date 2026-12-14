@@ -367,6 +367,10 @@ async fn a_silent_mitz_times_out() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_that_cannot_be_obtained_is_unauthenticated_and_nothing_is_sent() {
     let tokens = MockServer::start().await;
     Mock::given(method("POST"))

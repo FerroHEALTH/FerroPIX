@@ -196,6 +196,10 @@ pub(super) struct Ids {
 
 impl Ids {
     /// Fresh identifiers, created now.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the message and query ids are non-key randomness, random version 4 UUIDs"
+    )]
     pub(super) fn fresh() -> Self {
         Self {
             message: Uuid::new_v4(),

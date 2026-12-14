@@ -17,6 +17,10 @@ pub struct Stamped {
 impl Stamped {
     /// Returns the stamp of an answer written now.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "an answer's stamp is non-key randomness, a random version 4 UUID"
+    )]
     pub fn now() -> Self {
         let uuid = uuid::Uuid::new_v4().simple().to_string();
         // NOTE: no specification governs this: our own design; twenty characters

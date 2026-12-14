@@ -40,7 +40,7 @@ pub async fn create(
     connection: &mut PgConnection,
     requested: &RequestedSubscription,
 ) -> Result<Subscription, StoreError> {
-    let id = Uuid::new_v4();
+    let id = Uuid::now_v7();
     let resource = stored(requested, id, "active");
     sqlx::query(
         "INSERT INTO pix.subscription (id, resource, status, criteria, endpoint)

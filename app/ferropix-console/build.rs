@@ -22,6 +22,10 @@ const CATALOG: &str = "locales/en/ferropix-console.ftl";
 /// The ids of the marks that are no message.
 const MARKS: &[&str] = &["number-group", "number-decimal"];
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads what Cargo sets in its environment"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=locales");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);

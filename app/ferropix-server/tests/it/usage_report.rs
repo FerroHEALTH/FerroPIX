@@ -313,7 +313,7 @@ async fn every_report_counts_by_route_group_and_names_no_patient_domain_host_or_
     assert!(!domains.is_empty(), "the server seeds a domain");
     let window = window();
     let backend = backend(&settings);
-    let log = RequestLog::default().with_recorder(window.clone());
+    let log = RequestLog::default().with_recorder(Arc::<Window>::clone(&window));
     let (app, _, _spool) = application_logged(settings, &backend, log).await;
     let bsn = ferropix_testkit::synthetic::bsn(1)
         .expect("the synthetic range holds a BSN")

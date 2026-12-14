@@ -27,6 +27,10 @@ impl<T> NoDisplay for Probe<T> {
 impl<T: Display> Probe<T> {
     /// Returns `true`: the type has `Display`.
     #[expect(dead_code, reason = "called only when a type under test has Display")]
+    #[expect(
+        clippy::same_name_method,
+        reason = "the probe's inherent method shadows the trait method only when the type under test has Display, which is the test"
+    )]
     pub(crate) fn displays(&self) -> bool {
         let Probe(_marker) = self;
         true

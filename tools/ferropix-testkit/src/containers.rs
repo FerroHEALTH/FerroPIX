@@ -63,6 +63,10 @@ const HEALTH_RETRIES: u32 = 30;
 /// trade: the gate keeps the ordinary suite offline, and the end-to-end run
 /// is where these tests do their work.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub fn e2e_enabled() -> bool {
     std::env::var(E2E_GATE).is_ok_and(|value| value == E2E_GATE_VALUE)
 }
@@ -155,6 +159,10 @@ pub const IMAGES: [PinnedImage; 3] = [POSTGRES, POSTGRES_18, STUB_PROVIDER];
 ///
 /// Returns [`HarnessError::PostgresRelease`] when the variable holds
 /// anything but `18` or `19`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub fn store_postgres() -> Result<PinnedImage, HarnessError> {
     match std::env::var(POSTGRES_RELEASE) {
         Err(std::env::VarError::NotPresent) => Ok(POSTGRES),

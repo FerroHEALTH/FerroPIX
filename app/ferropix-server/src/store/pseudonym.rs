@@ -64,6 +64,10 @@ pub struct Resolved {
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a pseudonym is fully random, so it carries no time and links to nothing"
+)]
 pub async fn resolve(
     connection: &mut PgConnection,
     person: PersonId,

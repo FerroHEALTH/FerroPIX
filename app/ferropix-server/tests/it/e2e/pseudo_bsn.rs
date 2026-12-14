@@ -40,6 +40,10 @@ fn with_pseudo_bsn() -> Vec<DomainSeed> {
 }
 
 /// The `Patient` of `value` in `system`, carrying `carried` too.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn patient(system: &str, value: &str, carried: (&str, &str)) -> Document {
     serde_json::from_value(serde_json::json!({
         "resourceType": "Patient",

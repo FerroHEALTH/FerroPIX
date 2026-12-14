@@ -75,7 +75,7 @@ fn pmir(file: &str) -> serde_json::Value {
 async fn each_subscription_interaction_is_recorded_as_its_audit_profile_fixes_it() {
     let server = registry().await;
     let kept = Arc::new(Kept::default());
-    let client = subscriber(&server).audited(kept.clone());
+    let client = subscriber(&server).audited(Arc::<Kept>::clone(&kept));
     let subscribed = client.subscribe(&request(), PROMPT).await.expect("created");
     client.status(&subscribed, PROMPT).await.expect("a status");
     client
@@ -133,7 +133,7 @@ async fn a_refused_create_is_recorded_without_a_subscription_id() {
         .mount(&server)
         .await;
     let kept = Arc::new(Kept::default());
-    let client = subscriber(&server).audited(kept.clone());
+    let client = subscriber(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .subscribe(&request(), PROMPT)
         .await
@@ -154,7 +154,7 @@ async fn the_search_by_channel_endpoint_is_recorded_on_the_balp_query_pattern() 
         .mount(&server)
         .await;
     let kept = Arc::new(Kept::default());
-    let client = subscriber(&server).audited(kept.clone());
+    let client = subscriber(&server).audited(Arc::<Kept>::clone(&kept));
     client.find(&request(), PROMPT).await.expect("an answer");
     let [exchange] = kept.taken().try_into().expect("one record");
     let record = written(&exchange);
@@ -204,7 +204,7 @@ fn create_record() -> (serde_json::Value, String) {
 async fn every_subscription_interaction_and_received_message_names_no_user() {
     let server = registry().await;
     let kept = Arc::new(Kept::default());
-    let client = subscriber(&server).audited(kept.clone());
+    let client = subscriber(&server).audited(Arc::<Kept>::clone(&kept));
     let subscribed = client.subscribe(&request(), PROMPT).await.expect("created");
     client.status(&subscribed, PROMPT).await.expect("a status");
     client

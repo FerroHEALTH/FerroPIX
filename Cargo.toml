@@ -163,7 +163,7 @@ opentelemetry-proto = { version = "0.33.1", default-features = false }
 tonic = { version = "0.14.6", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "env-filter", "json", "ansi"] }
 url = "2.5.8"
-uuid = { version = "1.26.1", default-features = false, features = ["v4", "std"] }
+uuid = { version = "1.26.1", default-features = false, features = ["v4", "v7", "std"] }
 wiremock = "0.6.5"
 # A test certificate authority, server and client certificates, generated at
 # run time for the XCPD delivery's mutual TLS test (app/ferropix-server).
@@ -222,6 +222,7 @@ unused_lifetimes = "warn"
 redundant_lifetimes = "warn"
 trivial_casts = "warn"
 trivial_numeric_casts = "warn"
+let_underscore_lock = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -295,6 +296,18 @@ mem_forget = "deny"
 pointer_format = "deny"
 empty_drop = "warn"
 deref_by_slicing = "warn"
+# Intent made visible: pointer clones, divergent loops, Err returns.
+clone_on_ref_ptr = "warn"
+infinite_loop = "warn"
+try_err = "warn"
+same_name_method = "warn"
+mixed_read_write_in_expression = "warn"
+debug_assert_with_mut_call = "warn"
+cfg_not_test = "warn"
+# Manifest hygiene (C-FEATURE): pinned versions, additive feature names.
+wildcard_dependencies = "deny"
+redundant_feature_names = "deny"
+negative_feature_names = "deny"
 
 # A clean 500 relies on catch_unwind, which only catches unwinding panics, and
 # tests ignore the panic setting, so abort would be untestable

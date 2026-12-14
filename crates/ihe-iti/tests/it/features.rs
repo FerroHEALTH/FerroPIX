@@ -83,6 +83,10 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// tests do the same; this crate keeps its own copy because the testkit
 /// depends on it, and a dev-dependency back on the testkit would unify the
 /// testkit's features of this crate into every test build of it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn private_cargo_home() -> tempfile::TempDir {
     let home = tempfile::tempdir().expect("a temporary cargo home");
     let shared = std::env::var_os("CARGO_HOME").map_or_else(

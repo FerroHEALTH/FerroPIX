@@ -39,6 +39,10 @@ const BROWSER: &str = "wasm32-unknown-unknown";
 
 /// The resolved graph `cargo metadata` answers for the workspace, every
 /// target included or only `platform`'s.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 fn metadata(platform: Option<&str>) -> Value {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");

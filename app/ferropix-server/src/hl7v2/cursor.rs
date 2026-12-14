@@ -90,6 +90,10 @@ impl Cursors {
 
     /// Keeps `place` and returns its pointer: 32 hexadecimal digits of a
     /// random UUID, the "unique alphanumeric value" of §3.21.4.2.2.7.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a continuation pointer is a unique random value (ITI-21, section 3.21.4.2.2.7), a random version 4 UUID"
+    )]
     pub fn keep(&self, place: Place) -> String {
         let pointer = Uuid::new_v4().simple().to_string();
         let now = Instant::now();

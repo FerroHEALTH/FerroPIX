@@ -54,6 +54,10 @@ fn packages() -> PackageSet<R4> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 async fn conformance_the_pdqm_answers_hold_to_patient_minimal() {
     // NOTE: no specification governs this: our own design; the package closure is
     // fetched by scripts/checks/conformance.sh, which sets FERROPIX_CONFORMANCE_OUT.

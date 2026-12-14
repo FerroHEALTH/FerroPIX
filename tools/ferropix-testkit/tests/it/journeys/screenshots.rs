@@ -129,6 +129,10 @@ fn output(image: &str, suffix: &str, width: u32) -> PathBuf {
 }
 
 /// Lays the page out in a window `height` CSS pixels tall at `width`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn window(journey: &Journey, width: u32, height: u32) {
     journey
         .driver()
@@ -143,6 +147,10 @@ async fn window(journey: &Journey, width: u32, height: u32) {
 
 /// Has the browser report `theme` as the system's colour scheme, so the
 /// controls the browser draws match the page.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn scheme(journey: &Journey, theme: &str) {
     journey
         .driver()
@@ -157,6 +165,10 @@ async fn scheme(journey: &Journey, theme: &str) {
 
 /// The height of the page's content, in whole CSS pixels from [`HEIGHT`] to
 /// [`TALLEST`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn content_height(journey: &Journey) -> u32 {
     let metrics = journey
         .driver()
@@ -200,6 +212,10 @@ async fn capture(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 async fn the_book_shows_every_console_page_in_light_and_dark() {
     if !std::env::var(SCREENSHOTS_GATE).is_ok_and(|value| value == "1") {
         return;

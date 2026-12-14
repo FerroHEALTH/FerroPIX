@@ -62,6 +62,10 @@ async fn manager_accepting(accepted: &str) -> MockServer {
 }
 
 /// A token response issuing `token` of `token_type` (RFC 6749 §5.1).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 fn issued(token: &str, token_type: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "access_token": token,
@@ -200,6 +204,10 @@ async fn a_second_401_stands() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_that_cannot_be_obtained_is_an_error_with_its_cause_and_nothing_is_sent() {
     let tokens = MockServer::start().await;
     Mock::given(method("POST"))

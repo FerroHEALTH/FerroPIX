@@ -841,6 +841,10 @@ mod tests {
         // NOTE: RFC 9881; every key is ML-DSA-65, the root of the stand-in's chain admits it and another
         // ML-DSA-65 root refuses it, so the platform verifier read SSL_CERT_FILE and verified ML-DSA.
         #[tokio::test]
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the parent test names the stand-in's port through the child process's environment"
+        )]
         async fn the_delivery_client_verifies_an_ml_dsa_chain_to_a_platform_root() {
             if let Ok(port) = std::env::var(PORT) {
                 deliver_through_the_platform(&port).await;

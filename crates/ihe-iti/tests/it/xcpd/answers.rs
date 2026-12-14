@@ -299,6 +299,10 @@ async fn a_gateway_silent_past_the_timeout_is_a_timeout() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_token_that_cannot_be_obtained_is_unauthenticated_and_nothing_is_sent() {
     let tokens = MockServer::start().await;
     Mock::given(method("POST"))

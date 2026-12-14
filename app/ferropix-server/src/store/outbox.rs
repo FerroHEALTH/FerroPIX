@@ -203,7 +203,7 @@ pub async fn enqueue<'c, E>(
 where
     E: PgExecutor<'c>,
 {
-    let id = Uuid::new_v4();
+    let id = Uuid::now_v7();
     let payload = IdentifierValue::new(message.payload.expose_secret().to_owned())
         .ok_or(SealError::Malformed)?;
     let ciphertext = sealer.seal(id, &payload)?;

@@ -217,6 +217,10 @@ impl MitzClient {
     /// A [`MitzError`] for every answer that is not a `Permit` or a `Deny`
     /// for each category asked about, about the patient and the data holder
     /// asked about, and for a failure to get an answer at all.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a message id is non-key randomness, a random version 4 UUID"
+    )]
     pub async fn ask(
         &self,
         question: &ClosedQuestion,

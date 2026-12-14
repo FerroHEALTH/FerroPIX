@@ -75,6 +75,10 @@ pub async fn announce(
 
 /// Writes the ITI-93 message of `changes` for each active subscription of
 /// `store` that matches them, and returns how many it wrote.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a message id and a history id are non-key randomness, random version 4 UUIDs"
+)]
 async fn feed(
     connection: &mut PgConnection,
     store: &Store,

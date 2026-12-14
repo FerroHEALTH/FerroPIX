@@ -33,6 +33,10 @@ fn tables() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn a_person_through_an_app_audienced_to_ferropix_is_read_and_another_audience_is_refused() {
     let issuer = Issuer::start().await;
     let secrets = Secrets::new();

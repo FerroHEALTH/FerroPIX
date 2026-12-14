@@ -102,7 +102,7 @@ async fn pixm_query() -> Exchange {
     let server = crate::pixm::posting_manager(200, FHIR_JSON, answer).await;
     let kept = Arc::new(Kept::default());
     crate::pixm::posting_client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .cross_reference(
             &crate::pixm::red_source(),
             &[crate::pixm::target(crate::pixm::BLUE)],
@@ -122,7 +122,7 @@ async fn pixm_feed_source(delete: bool) -> Exchange {
     if delete {
         let server = manager("DELETE", wiremock::ResponseTemplate::new(204)).await;
         source(&server)
-            .audited(kept.clone())
+            .audited(Arc::<Kept>::clone(&kept))
             .remove(
                 &red(crate::pixm::RED_VALUE),
                 &OnBehalfOf::System,
@@ -133,7 +133,7 @@ async fn pixm_feed_source(delete: bool) -> Exchange {
     } else {
         let server = manager("PUT", wiremock::ResponseTemplate::new(200)).await;
         source(&server)
-            .audited(kept.clone())
+            .audited(Arc::<Kept>::clone(&kept))
             .feed(
                 &red(crate::pixm::RED_VALUE),
                 &alissa(),
@@ -156,7 +156,7 @@ async fn pdqm_query() -> Exchange {
     .await;
     let kept = Arc::new(Kept::default());
     crate::pdqm::client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .search(
             &crate::pdqm::schmidt(),
             &OnBehalfOf::System,
@@ -175,7 +175,7 @@ async fn pdqm_match() -> Exchange {
         .only_certain_matches(true);
     let kept = Arc::new(Kept::default());
     crate::pdqm::client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .match_patient(&input, &OnBehalfOf::System, crate::pdqm::PROMPT)
         .await
         .expect("a match");
@@ -206,7 +206,7 @@ async fn pmir_subscription(n: usize) -> Exchange {
     )
     .expect("a request");
     let kept = Arc::new(Kept::default());
-    let client = crate::pmir::subscriber(&server).audited(kept.clone());
+    let client = crate::pmir::subscriber(&server).audited(Arc::<Kept>::clone(&kept));
     let subscribed = client
         .subscribe(&request, crate::pmir::PROMPT)
         .await

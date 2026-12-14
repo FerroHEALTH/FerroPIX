@@ -115,7 +115,7 @@ async fn an_event_the_recorder_refuses_fails_the_discovery() {
 async fn the_recorded_query_is_the_query_sent() {
     let kept = Arc::new(Kept::default());
     let server = answering("no-match.xml").await;
-    let audited = client(&server).audited(kept.clone());
+    let audited = client(&server).audited(Arc::<Kept>::clone(&kept));
     let _answer = audited
         .discover(
             &responding(&server),
@@ -159,7 +159,7 @@ async fn every_exchange_records_one_event_with_its_outcome() {
         (client_at(UNREACHABLE), unreachable),
     ] {
         let _answer = audited
-            .audited(kept.clone())
+            .audited(Arc::<Kept>::clone(&kept))
             .discover(&target, &asked, None, &OnBehalfOf::System, PROMPT)
             .await;
     }
@@ -207,7 +207,7 @@ async fn every_exchange_records_one_event_with_its_outcome() {
 async fn the_event_shows_no_identifier_and_no_userinfo() {
     let kept = Arc::new(Kept::default());
     let server = answering("no-match.xml").await;
-    let audited = client(&server).audited(kept.clone());
+    let audited = client(&server).audited(Arc::<Kept>::clone(&kept));
     let mut endpoint = Url::parse(&format!("{}{}", server.uri(), super::PATH)).expect("a URL");
     endpoint.set_username("svc").expect("a user");
     endpoint
@@ -234,7 +234,7 @@ async fn a_gateway_off_the_tables_origin_is_refused_before_anything_is_sent_or_r
     let configured = answering("no-match.xml").await;
     let other = answering("match.xml").await;
     let answer = client(&configured)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .discover(
             &responding(&other),
             &query(),
@@ -288,7 +288,7 @@ async fn the_dicom_message_fills_the_initiating_gateway_table() {
 
     let kept = Arc::new(Kept::default());
     let server = answering("no-match.xml").await;
-    let audited = client(&server).audited(kept.clone());
+    let audited = client(&server).audited(Arc::<Kept>::clone(&kept));
     let asked = query().sent_for(HomeCommunityId::new(oid("2.999.40")));
     let _answer = audited
         .discover(
@@ -372,7 +372,7 @@ fn user() -> OnBehalfOf {
 async fn the_event_of_a_discovery_made_for_a_user_names_them_and_shows_none_of_it() {
     let kept = Arc::new(Kept::default());
     let server = answering("no-match.xml").await;
-    let audited = client(&server).audited(kept.clone());
+    let audited = client(&server).audited(Arc::<Kept>::clone(&kept));
     let _answer = audited
         .discover(&responding(&server), &query(), None, &user(), PROMPT)
         .await;
@@ -391,7 +391,7 @@ async fn message_for(on_behalf: &OnBehalfOf) -> (String, AuditEvent) {
     use ihe_atna::atna::message::{AccessPoint, AuditSource};
     let kept = Arc::new(Kept::default());
     let server = answering("no-match.xml").await;
-    let audited = client(&server).audited(kept.clone());
+    let audited = client(&server).audited(Arc::<Kept>::clone(&kept));
     let _answer = audited
         .discover(&responding(&server), &query(), None, on_behalf, PROMPT)
         .await;

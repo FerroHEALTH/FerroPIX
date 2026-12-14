@@ -82,6 +82,10 @@ fn blocks(json: &str) -> Blocks {
 
 /// Loads `RECORDS` synthetic records into the practice domain, each in a
 /// person of its own, plus `twin`, a record equal to the probe's patient.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn load(store: &Store, twin: &str) {
     let domain = super::domain(store, PRACTICE_DOMAIN).await;
     let keys = store.sealer();

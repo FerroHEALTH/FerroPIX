@@ -52,6 +52,10 @@ struct Person {
 }
 
 impl Person {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the test's fixtures and wire assertions are JSON"
+    )]
     fn patient(&self) -> Patient {
         let mut object = serde_json::Map::new();
         object.insert("resourceType".into(), "Patient".into());

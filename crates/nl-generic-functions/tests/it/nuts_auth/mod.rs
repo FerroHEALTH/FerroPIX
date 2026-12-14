@@ -104,6 +104,10 @@ impl DpopProver for TestProver {
         "ES256"
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a fixture id is non-key randomness, a random version 4 UUID"
+    )]
     fn proof(&self, method: &http::Method, url: &Url) -> Result<String, ProofError> {
         let mut htu = url.clone();
         htu.set_query(None);

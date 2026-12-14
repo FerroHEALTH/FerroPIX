@@ -22,6 +22,10 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_ml_dsa_key_signs_the_client_assertion_with_ml_dsa_65() {
     let pkcs8 = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
         .expect("an ML-DSA-65 key pair")

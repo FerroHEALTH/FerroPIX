@@ -47,7 +47,7 @@ async fn a_directory_search_is_the_system_s_own_and_names_no_user() {
     let server = directory("Organization", "searchset").await;
     let kept = Arc::new(Kept::default());
     client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .find(CareService::Organization, &[], &mut budget())
         .await
         .expect("a search");
@@ -60,7 +60,7 @@ async fn a_directory_search_is_the_system_s_own_and_names_no_user() {
 async fn a_search_is_recorded_as_the_query_audit_profile_fixes_it() {
     let server = directory("Organization", "searchset").await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .find(
             CareService::Organization,
@@ -106,7 +106,7 @@ async fn a_search_is_recorded_as_the_query_audit_profile_fixes_it() {
 async fn a_history_is_recorded_as_the_updates_audit_profile_fixes_it() {
     let server = directory("Organization/_history", "history").await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .updates(
             CareService::Organization,
@@ -142,7 +142,7 @@ async fn a_refused_search_is_recorded_as_a_minor_failure() {
         .mount(&server)
         .await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .find(CareService::Endpoint, &[], &mut budget())
         .await

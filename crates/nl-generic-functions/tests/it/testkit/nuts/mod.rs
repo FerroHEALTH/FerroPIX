@@ -114,6 +114,10 @@ struct Subject<'a> {
 /// # Errors
 ///
 /// Returns [`KeyError`] when the key cannot sign.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 pub(crate) fn credential(
     (pem, kid): (&str, &str),
     issuer: &str,

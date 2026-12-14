@@ -292,6 +292,10 @@ async fn held(store: &Store, id: Uuid) -> bool {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_failure_at_the_second_change_rolls_back_the_first_and_keeps_no_record() {
     if !e2e_enabled() {
         return;
@@ -356,6 +360,10 @@ async fn a_failure_at_the_second_change_rolls_back_the_first_and_keeps_no_record
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_message_broken_by_a_deadlock_is_tried_again_whole_and_recorded_once() {
     if !e2e_enabled() {
         return;

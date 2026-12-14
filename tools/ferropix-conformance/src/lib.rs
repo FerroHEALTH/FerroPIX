@@ -149,6 +149,10 @@ fn passes(list: &str) -> BTreeSet<&str> {
 /// # Panics
 /// When an example the pass list records as passing fails or is gone, and
 /// when the list cannot be read or a file cannot be written.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the conformance run's output and update switches are environment variables of the test runner, which are no configuration"
+)]
 pub fn record(corpus: &str, title: &str, mut cases: Vec<Case>) {
     cases.sort_by(|left, right| left.id.cmp(&right.id));
     let list = render(title, &cases);

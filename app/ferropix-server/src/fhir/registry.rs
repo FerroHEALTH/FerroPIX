@@ -166,6 +166,10 @@ pub fn handler(
 }
 
 /// `POST {base}/fhir`: one feed message (§2:3.93.4.1, §2:3.93.4.2).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a response message id is non-key randomness, a random version 4 UUID"
+)]
 async fn receive(registry: Arc<Registry>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let call = Call::of_request(&parts, &registry.fhir_base);

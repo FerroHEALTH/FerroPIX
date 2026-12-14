@@ -27,7 +27,7 @@ use crate::pdqm::{
 async fn a_search_is_recorded_as_the_consumer_audit_profile_fixes_it() {
     let server = supplier(200, FHIR_JSON, crate::pdqm::vendored(EXAMPLE_BUNDLE)).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .search(&schmidt(), &OnBehalfOf::System, PROMPT)
         .await
@@ -64,7 +64,7 @@ async fn a_search_is_recorded_as_the_consumer_audit_profile_fixes_it() {
 #[tokio::test]
 async fn an_unreachable_supplier_is_recorded_as_a_serious_failure() {
     let kept = Arc::new(Kept::default());
-    let client = unreachable_client().audited(kept.clone());
+    let client = unreachable_client().audited(Arc::<Kept>::clone(&kept));
     client
         .search(&schmidt(), &OnBehalfOf::System, PROMPT)
         .await
@@ -112,7 +112,7 @@ fn match_input() -> MatchInput {
 async fn a_match_is_recorded_as_the_match_consumer_audit_profile_fixes_it() {
     let server = matcher().await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .match_patient(&match_input(), &OnBehalfOf::System, PROMPT)
         .await
@@ -204,7 +204,7 @@ async fn a_match_whose_record_is_not_stored_within_the_exchange_s_time_fails() {
 #[tokio::test]
 async fn an_unreachable_supplier_of_a_match_is_recorded_as_a_serious_failure() {
     let kept = Arc::new(Kept::default());
-    let client = unreachable_client().audited(kept.clone());
+    let client = unreachable_client().audited(Arc::<Kept>::clone(&kept));
     client
         .match_patient(&match_input(), &OnBehalfOf::System, PROMPT)
         .await
@@ -217,7 +217,7 @@ async fn an_unreachable_supplier_of_a_match_is_recorded_as_a_serious_failure() {
 async fn a_search_made_for_a_user_names_them_from_their_token() {
     let server = supplier(200, FHIR_JSON, crate::pdqm::vendored(EXAMPLE_BUNDLE)).await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .search(&schmidt(), &user(), PROMPT)
         .await
@@ -238,7 +238,7 @@ async fn a_search_made_for_a_user_names_them_from_their_token() {
 async fn a_match_made_for_a_user_names_them_from_their_token() {
     let server = matcher().await;
     let kept = Arc::new(Kept::default());
-    let client = client(&server).audited(kept.clone());
+    let client = client(&server).audited(Arc::<Kept>::clone(&kept));
     client
         .match_patient(&match_input(), &user(), PROMPT)
         .await
@@ -264,13 +264,13 @@ async fn a_search_and_a_match_the_system_makes_on_its_own_behalf_name_no_user() 
     let server = supplier(200, FHIR_JSON, crate::pdqm::vendored(EXAMPLE_BUNDLE)).await;
     let kept = Arc::new(Kept::default());
     client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .search(&schmidt(), &OnBehalfOf::System, PROMPT)
         .await
         .expect("a page");
     let matching = matcher().await;
     client(&matching)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .match_patient(&match_input(), &OnBehalfOf::System, PROMPT)
         .await
         .expect("a match");
@@ -290,7 +290,7 @@ async fn a_match_by_demographics_alone_records_no_patient_entity() {
         .birth_date(&SecretString::from("1970-01-02"))
         .expect("a date");
     client(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .match_patient(&input, &OnBehalfOf::System, PROMPT)
         .await
         .expect("a match");

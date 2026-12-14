@@ -78,6 +78,10 @@ fn enforced() -> bool {
 /// Fails with `report` when `over` and the ceilings are [`enforced`];
 /// otherwise writes `report` under `what` to the job summary
 /// (`GITHUB_STEP_SUMMARY`) and to standard error, as figures and no verdict.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 pub(crate) fn verdict(over: bool, what: &str, report: &str) {
     if enforced() {
         assert!(!over, "{what} is over its budget:\n{report}");

@@ -68,6 +68,10 @@ fn pki(directory: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn an_issuer_behind_a_private_authority_is_read_with_the_trusted_roots_and_not_without() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let (authority, certificate, key_file) = pki(directory.path());
@@ -139,6 +143,10 @@ async fn an_issuer_behind_a_private_authority_is_read_with_the_trusted_roots_and
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn under_introspection_an_opaque_token_is_checked_at_the_configured_endpoint() {
     let server = MockServer::start().await;
     let uri = server.uri();

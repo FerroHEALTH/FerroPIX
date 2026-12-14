@@ -131,6 +131,10 @@ pub struct Responder {
 /// # Errors
 ///
 /// The writer's error when the answer cannot be written.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a WS-Addressing message id is non-key randomness, a random version 4 UUID"
+)]
 pub fn envelope(
     query: &ReceivedQuery,
     responder: &Responder,
@@ -150,6 +154,10 @@ pub fn envelope(
 /// # Errors
 ///
 /// The writer's error when the acknowledgement cannot be written.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a WS-Addressing message id is non-key randomness, a random version 4 UUID"
+)]
 pub fn deferred_refused(query: &ReceivedQuery, responder: &Responder) -> std::io::Result<Vec<u8>> {
     let message = Uuid::new_v4();
     soap::write(

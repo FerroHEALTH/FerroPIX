@@ -41,6 +41,10 @@ fn example(name: &str) -> String {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn ihes_example_request_finds_the_patient_its_identifier_names() {
     if !e2e_enabled() {
         return;

@@ -52,6 +52,10 @@ fn files() -> Vec<String> {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test-run switch is an environment variable of the test runner, which is no configuration"
+)]
 async fn every_page_is_written_out_for_a_capture_when_asked() -> Result<(), Box<dyn Error>> {
     let Some(folder) = std::env::var_os("FERROPIX_CAPTURES").map(PathBuf::from) else {
         return Ok(());

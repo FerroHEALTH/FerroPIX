@@ -166,6 +166,10 @@ async fn a_client_id_is_sent_when_the_grant_names_one() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
 async fn a_demanded_nonce_is_answered_with_a_new_presentation() {
     let fixture = Fixture::start().await;
     let demanded = format!("synthetic-nonce-{}", uuid::Uuid::new_v4());

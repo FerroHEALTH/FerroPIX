@@ -21,6 +21,10 @@ use crate::support::{CLIENT_ID, REDIRECT_URI, console};
 
 /// A provider at a mock server publishing the ES256 key `es256` as `es`
 /// and the ML-DSA-65 key `ml_dsa` as `ml`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn provider(es256: &SigningKey, ml_dsa: &SigningKey) -> MockServer {
     let server = MockServer::start().await;
     let jwk = |key: &SigningKey, kid: &str| {
@@ -56,6 +60,10 @@ fn keys() -> Result<(SigningKey, SigningKey), Box<dyn Error>> {
 
 /// Exchanges a code for an ID Token `key` signs under `kid`, at the console
 /// whose `[jose]` lines are `jose`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
 async fn exchange(
     server: &MockServer,
     key: &SigningKey,

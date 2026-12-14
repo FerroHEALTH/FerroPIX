@@ -66,7 +66,7 @@ async fn a_feed_is_recorded_as_the_update_source_profile_fixes_it() {
     .await;
     let kept = Arc::new(Kept::default());
     source(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .feed(&red(RED_VALUE), &alissa(), &OnBehalfOf::System, PROMPT)
         .await
         .expect("applied");
@@ -103,7 +103,7 @@ async fn a_resolve_duplicate_is_recorded_as_an_update_of_the_subsumed_identifier
     let server = manager("PUT", ResponseTemplate::new(200)).await;
     let kept = Arc::new(Kept::default());
     source(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .resolve_duplicate(
             &red("IHERED-m94"),
             &red(RED_VALUE),
@@ -131,7 +131,7 @@ async fn a_remove_is_recorded_as_the_delete_source_profile_fixes_it() {
     let server = manager("DELETE", ResponseTemplate::new(204)).await;
     let kept = Arc::new(Kept::default());
     source(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .remove(&red(RED_VALUE), &OnBehalfOf::System, PROMPT)
         .await
         .expect("applied");
@@ -151,7 +151,7 @@ async fn a_rejection_is_a_minor_failure_and_no_answer_a_serious_one() {
     let server = manager("PUT", ResponseTemplate::new(422)).await;
     let kept = Arc::new(Kept::default());
     source(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .feed(&red(RED_VALUE), &alissa(), &OnBehalfOf::System, PROMPT)
         .await
         .expect_err("rejected");
@@ -159,7 +159,7 @@ async fn a_rejection_is_a_minor_failure_and_no_answer_a_serious_one() {
     assert_eq!(exchange.outcome, Outcome::MinorFailure);
     let kept = Arc::new(Kept::default());
     unreachable_source()
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .remove(&red(RED_VALUE), &OnBehalfOf::System, PROMPT)
         .await
         .expect_err("no Manager");
@@ -171,7 +171,7 @@ async fn a_rejection_is_a_minor_failure_and_no_answer_a_serious_one() {
 async fn a_message_refused_before_sending_is_not_recorded() {
     let kept = Arc::new(Kept::default());
     let error = unreachable_source()
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .feed(&red(RED_VALUE), &maiden(), &OnBehalfOf::System, PROMPT)
         .await
         .expect_err("refused");
@@ -196,7 +196,7 @@ async fn a_feed_made_for_a_user_names_them_from_their_token() {
     let server = manager("PUT", ResponseTemplate::new(200)).await;
     let kept = Arc::new(Kept::default());
     source(&server)
-        .audited(kept.clone())
+        .audited(Arc::<Kept>::clone(&kept))
         .feed(&red(RED_VALUE), &alissa(), &user(), PROMPT)
         .await
         .expect("applied");

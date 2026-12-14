@@ -234,7 +234,8 @@ impl DomainCache {
         *self
             .0
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(domains.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(std::sync::Arc::clone(&domains));
         Ok(domains)
     }
 }

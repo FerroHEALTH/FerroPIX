@@ -299,6 +299,17 @@ PostgreSQL test image	the PostgreSQL major version of the store
 PostgreSQL 18 test image	the oldest PostgreSQL major version the store runs on
 PostgreSQL quickstart image	the PostgreSQL major version of the store"
 
+# One "matrix label<TAB>reason" record per line: an image whose upstream
+# publishes a stable and a mainline line side by side, compared only within
+# the stable line, the even minor versions (nginx.org, "Mainline and stable").
+readonly STABLE_EVEN_MINOR="\
+Quickstart audit sink image	nginx's stable line, which the quickstart follows (#1065)"
+
+# even_minor: the tags read on stdin whose minor version is even.
+even_minor() {
+  awk -F'.' '$2 ~ /^[0-9]+/ && ($2 + 0) % 2 == 0'
+}
+
 # matrix_images [MATRIX]: one "label<TAB>repository<TAB>tag" record per row of
 # MATRIX whose pin cell is a single `repository:tag@sha256:digest` reference,
 # the shape of the container image table. An image of the GHCR mirror
@@ -686,6 +697,10 @@ self_test() {
   got="$(printf '%s\n' 3.9.16-eclipse-temurin-21 3.9-eclipse-temurin-21 4.0.0-rc-4-eclipse-temurin-21 \
     3.9.17-eclipse-temurin-25 | newest_release 3.9.16-eclipse-temurin-21)"
   expect 3.9.16-eclipse-temurin-21 "$got" "a suffix that holds the Java release"
+  got="$(printf '%s\n' 1.30.9-alpine 1.31.11-alpine 1.28.0-alpine 1.32.0-alpine | even_minor | newest_release 1.30.9-alpine)"
+  expect "1.32.0-alpine" "$got" "the newest tag of an even minor line"
+  got="$(printf '%s\n' 1.30.9-alpine 1.31.11-alpine | even_minor | newest_release 1.30.9-alpine)"
+  expect "1.30.9-alpine" "$got" "a mainline odd minor is never the newest stable tag"
   got="$(printf '%s\n' latest main | newest_release 2.5.12)"
   expect "" "$got" "a repository with no release of the pinned shape"
 
@@ -1220,6 +1235,9 @@ while IFS=$'\t' read -r label repository tag; do
   fi
 
   held="$(awk -F'\t' -v want="$label" '$1 == want { print $2; exit }' <<< "$HELD_LINES")"
+  if awk -F'\t' -v want="$label" '$1 == want { found = 1 } END { exit !found }' <<< "$STABLE_EVEN_MINOR"; then
+    tags="$(even_minor <<< "$tags")"
+  fi
   newest="$(newest_release "$tag" <<< "$tags")"
   compared="$newest"
   scope="newest stable tag"

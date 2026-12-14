@@ -252,8 +252,7 @@ async fn settle(
 /// for an assigning authority no system is configured for.
 fn wanted_domains(face: &Face, wanted: Option<&Field>) -> Vec<(usize, Option<String>)> {
     wanted
-        .map(Field::repetitions)
-        .unwrap_or_default()
+        .map_or_default(Field::repetitions)
         .iter()
         .enumerate()
         .filter(|(_index, repetition)| repetition.is_valued())

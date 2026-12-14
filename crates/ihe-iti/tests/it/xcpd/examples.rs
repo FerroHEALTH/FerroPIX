@@ -344,8 +344,7 @@ async fn the_initiating_gateway_reads_ihes_answers() {
         "34827K410",
         matches[0].patient_ids()[0]
             .extension()
-            .map(secrecy::ExposeSecret::expose_secret)
-            .unwrap_or_default()
+            .map_or_default(secrecy::ExposeSecret::expose_secret)
     );
     match discovered(enveloped(&example(
         "XCPDCrossGatewayPatientDiscoveryResponseForMoreDemographics.xml",

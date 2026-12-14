@@ -107,8 +107,7 @@ impl Consumer {
     pub fn received(&self) -> Vec<String> {
         self.received
             .lock()
-            .map(|received| received.clone())
-            .unwrap_or_default()
+            .map_or_default(|received| received.clone())
     }
 }
 

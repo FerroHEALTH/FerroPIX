@@ -210,7 +210,7 @@ pub async fn headers(store: &Store, id: Uuid) -> Result<Vec<String>, StoreError>
     .bind(id)
     .fetch_optional(store.pool())
     .await?;
-    Ok(headers.map(|headers| headers.0).unwrap_or_default())
+    Ok(headers.map_or_default(|headers| headers.0))
 }
 
 /// Sets the active subscription `id` to `error` with `text`, once its

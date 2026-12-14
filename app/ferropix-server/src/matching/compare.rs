@@ -378,7 +378,7 @@ where
 
 /// Returns the one value `value` holds as a slice, or an empty one.
 fn one(value: Option<&String>) -> &[String] {
-    value.map(std::slice::from_ref).unwrap_or_default()
+    value.map_or_default(std::slice::from_ref)
 }
 
 /// Returns `part / whole`, or `0` for an empty whole.

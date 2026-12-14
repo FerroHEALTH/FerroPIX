@@ -384,7 +384,7 @@ mod tests {
             history_truncated: _,
             pseudonyms,
         } = person;
-        let mut seen = leading.map(demographics).unwrap_or_default();
+        let mut seen = leading.map_or_default(demographics);
         for IdentifierRow {
             handle: _,
             domain,
@@ -449,7 +449,7 @@ mod tests {
             grade: _,
         } in persons
         {
-            seen += leading.map(demographics).unwrap_or_default();
+            seen += leading.map_or_default(demographics);
             for MaskedIdentifier { domain, masked: _ } in identifiers {
                 seen += domain_ref(&domain);
             }

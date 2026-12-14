@@ -61,16 +61,14 @@ fn search_submit(visit: &Visit) -> Html {
 /// The form of a search by one identifier, its domain chosen from
 /// `domains` when the server sent them.
 fn by_identifier(visit: &Visit, domains: Option<&Domains>) -> Html {
-    let choices: Vec<(String, String)> = domains
-        .map(|domains| {
-            domains
-                .domains
-                .iter()
-                .filter(|domain| domain.retired_at.is_none())
-                .map(|domain| (domain.system.clone(), domain.name.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let choices: Vec<(String, String)> = domains.map_or_default(|domains| {
+        domains
+            .domains
+            .iter()
+            .filter(|domain| domain.retired_at.is_none())
+            .map(|domain| (domain.system.clone(), domain.name.clone()))
+            .collect()
+    });
     let domain = if choices.is_empty() {
         Field::new("domain", visit.tr(Msg::Domain)).view(Html::raw(format!(
             "<select id=\"domain\" name=\"domain\" class=\"{SELECT}\" disabled><option value=\"\">{}</option></select>",
@@ -476,23 +474,21 @@ pub fn suggestions(
     let unfinished = domains
         .is_none()
         .then(|| tr(locale, Msg::SuggestDomainsUnread));
-    let domains = domains
-        .map(|domains| {
-            domains
-                .domains
-                .iter()
-                .filter(|domain| holds(&domain.name) || holds(&domain.system))
-                .map(|domain| {
-                    hit(
-                        format!("{}/{}", crate::app::DOMAINS, domain.id),
-                        domain.name.clone(),
-                        domain.system.clone(),
-                        Glyph::TAGS,
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let domains = domains.map_or_default(|domains| {
+        domains
+            .domains
+            .iter()
+            .filter(|domain| holds(&domain.name) || holds(&domain.system))
+            .map(|domain| {
+                hit(
+                    format!("{}/{}", crate::app::DOMAINS, domain.id),
+                    domain.name.clone(),
+                    domain.system.clone(),
+                    Glyph::TAGS,
+                )
+            })
+            .collect::<Vec<_>>()
+    });
     let preferences = crate::app::PREFERENCES;
     let settings = [
         (

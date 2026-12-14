@@ -380,8 +380,7 @@ fn parameters(qpd: Option<&Segment>) -> Result<Parameters, Settled> {
     let mut read = Parameters::default();
     let parameters = qpd
         .and_then(|qpd| qpd.field(3))
-        .map(|field| field.repetitions().to_vec())
-        .unwrap_or_default();
+        .map_or_default(|field| field.repetitions().to_vec());
     for (index, repetition) in parameters.iter().enumerate() {
         let at = || location("QPD", 1, 3, Some(index.saturating_add(1)), None);
         let Some(name) = repetition
@@ -390,17 +389,14 @@ fn parameters(qpd: Option<&Segment>) -> Result<Parameters, Settled> {
         else {
             continue;
         };
-        let values: Vec<&str> = repetition
-            .component(2)
-            .map(|component| {
-                component
-                    .subcomponents()
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|value| ferrobridge_hl7v2::parse::valued(value))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let values: Vec<&str> = repetition.component(2).map_or_default(|component| {
+            component
+                .subcomponents()
+                .iter()
+                .map(String::as_str)
+                .filter(|value| ferrobridge_hl7v2::parse::valued(value))
+                .collect()
+        });
         let Some(parameter) = parameter(name) else {
             return Err(Settled::error(vec![fault_at(
                 at(),
@@ -521,8 +517,7 @@ async fn criteria(face: &Face, message: &Message) -> Result<Option<Criteria>, Se
 async fn domains(face: &Face, qpd: Option<&Segment>) -> Result<Vec<String>, Settled> {
     let repetitions = qpd
         .and_then(|qpd| qpd.field(8))
-        .map(|field| field.repetitions().to_vec())
-        .unwrap_or_default();
+        .map_or_default(|field| field.repetitions().to_vec());
     if repetitions.iter().all(|repetition| !repetition.is_valued()) {
         return Ok(Vec::new());
     }

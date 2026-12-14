@@ -18,8 +18,8 @@ No specification governs this file; it is FerroPIX's own design.
 <!-- ANCHOR: toolchain -->
 | Item | Pin | Repeated in |
 |---|---|---|
-| Rust toolchain | `1.99.1` | `rust-toolchain.toml` |
-| Minimum supported Rust version | `1.98` | `Cargo.toml` `[workspace.package] rust-version` |
+| Rust toolchain | `1.100.1` | `rust-toolchain.toml` |
+| Minimum supported Rust version | `1.99` | `Cargo.toml` `[workspace.package] rust-version` |
 | Edition | `2024` | `Cargo.toml` `[workspace.package] edition`, `rustfmt.toml` |
 <!-- ANCHOR_END: toolchain -->
 

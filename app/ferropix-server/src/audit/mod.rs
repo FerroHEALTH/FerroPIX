@@ -380,8 +380,7 @@ impl HealthIndicator for Quarantine {
             .0
             .outbox
             .as_ref()
-            .map(ihe_atna::atna::forwarder::Outbox::depth)
-            .unwrap_or_default();
+            .map_or_default(ihe_atna::atna::forwarder::Outbox::depth);
         let state = if depth.quarantined > 0 {
             Outcome::down(format!(
                 "the audit outbox holds {} record(s) the repository refused, in pix.audit_quarantine, and {} waiting",

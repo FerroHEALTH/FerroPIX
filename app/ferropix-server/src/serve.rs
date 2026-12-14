@@ -388,8 +388,7 @@ fn backend(store: &store::Store, settings: &Settings) -> fhir::Backend {
             senders: settings
                 .hl7v2
                 .as_ref()
-                .map(|h| h.senders.clone())
-                .unwrap_or_default(),
+                .map_or_default(|h| h.senders.clone()),
         },
         development: settings.dev.is_some(),
     }

@@ -200,14 +200,13 @@ pub fn merge(
     let action = format!("/patients/{person}/merge");
     let other = preview
         .and_then(|read| read.as_ref().ok())
-        .map(|preview| {
+        .map_or_default(|preview| {
             if preview.survivor.id == person {
                 preview.merged.id.clone()
             } else {
                 preview.survivor.id.clone()
             }
-        })
-        .unwrap_or_default();
+        });
     let other_field = Field::new("merge-other", visit.tr(Msg::MergeOtherField)).view(Html::raw(format!(
         "<input id=\"merge-other\" name=\"other\" type=\"text\" class=\"{INPUT}\" required autocomplete=\"off\" spellcheck=\"false\" value=\"{}\">",
         Html::text(&other)

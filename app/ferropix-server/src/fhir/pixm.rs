@@ -467,8 +467,7 @@ impl Manager {
         let query = parts
             .uri
             .query()
-            .map(|query| format!("?{query}"))
-            .unwrap_or_default();
+            .map_or_default(|query| format!("?{query}"));
         url::Url::parse(&format!("{}{relative}{query}", self.public))
             .unwrap_or_else(|_unparsed| self.endpoint.clone())
     }

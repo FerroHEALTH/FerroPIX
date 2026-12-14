@@ -144,12 +144,11 @@ fn deferred_notice(visit: &Visit, deferred: Option<&Read<()>>) -> Html {
 
 /// The hidden fields that carry `filter` with another form of the page.
 fn kept(filter: &CandidateQuery) -> Html {
-    let grade = filter.grade.map(grade_key).unwrap_or_default();
+    let grade = filter.grade.map_or_default(grade_key);
     let domain = filter.domain.clone().unwrap_or_default();
     let days = filter
         .older_than_days
-        .map(|days| days.to_string())
-        .unwrap_or_default();
+        .map_or_default(|days| days.to_string());
     Html::join([
         hidden("grade", grade),
         hidden("domain", &domain),
@@ -173,7 +172,7 @@ fn filters(visit: &Visit, filter: &CandidateQuery) -> Html {
     ]
     .into_iter()
     .map(|grade| {
-        let value = grade.map(grade_key).unwrap_or_default();
+        let value = grade.map_or_default(grade_key);
         let words = grade.map_or_else(
             || visit.tr(Msg::QueueAnyGrade),
             |grade| grade_words(visit, grade),
@@ -188,8 +187,7 @@ fn filters(visit: &Visit, filter: &CandidateQuery) -> Html {
     .collect();
     let days = filter
         .older_than_days
-        .map(|days| days.to_string())
-        .unwrap_or_default();
+        .map_or_default(|days| days.to_string());
     let grade = Field::new("grade", visit.tr(Msg::ColGrade)).view(Html::raw(format!(
         "<select id=\"grade\" name=\"grade\" class=\"{SELECT}\">{grades}</select>"
     )));

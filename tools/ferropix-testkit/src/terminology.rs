@@ -503,8 +503,7 @@ impl Respond for Registry {
             .url
             .query_pairs()
             .find(|(name, _)| name == "value")
-            .map(|(_, value)| value.into_owned())
-            .unwrap_or_default();
+            .map_or_default(|(_, value)| value.into_owned());
         let entry: Vec<Found> = self
             .0
             .get(&value)

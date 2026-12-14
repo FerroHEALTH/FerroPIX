@@ -32,8 +32,7 @@ async fn at(journey: &Journey, wanted: &str) {
             .driver()
             .current_url()
             .await
-            .map(|url| url.path().to_owned())
-            .unwrap_or_default();
+            .map_or_default(|url| url.path().to_owned());
         if path == wanted {
             journey.ready().await;
             return;

@@ -89,8 +89,7 @@ impl Stderr {
         let kept = self
             .forward
             .take()
-            .map(|forward| forward.join().expect("the forwarding thread ends"))
-            .unwrap_or_default();
+            .map_or_default(|forward| forward.join().expect("the forwarding thread ends"));
         String::from_utf8_lossy(&kept).into_owned()
     }
 }

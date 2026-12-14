@@ -335,9 +335,7 @@ fn pdq_query(
     rcp2: &str,
     pointer: Option<&str>,
 ) -> String {
-    let dsc = pointer
-        .map(|pointer| format!("DSC|{pointer}|I\r"))
-        .unwrap_or_default();
+    let dsc = pointer.map_or_default(|pointer| format!("DSC|{pointer}|I\r"));
     format!(
         "{}\rQPD|IHE PDQ Query|{tag}|{qpd3}|||||{qpd8}\rRCP|I|{rcp2}\r{dsc}",
         msh("PORTAL", "NORTH", "QBP^Q22^QBP_Q21", control)

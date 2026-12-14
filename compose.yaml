@@ -362,7 +362,7 @@ services:
   # so the server reaches it on loopback (http://localhost:8280/r4), the one
   # place FerroPIX admits a plain `http` terminology server.
   terminology:
-    image: ghcr.io/ferrohealth/ferroterm:0.4.9@sha256:101080ef2c4378a9a55569726e058d76b8aa2541c58fca8b543601ff9d254065
+    image: ghcr.io/ferrohealth/ferroterm:0.6.1@sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578
     profiles: [hl7v2]
     restart: unless-stopped
     network_mode: service:issuer

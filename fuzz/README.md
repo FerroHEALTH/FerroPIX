@@ -50,7 +50,7 @@ carries any other name, so the generator leaves it alone.
 ## Running a target
 
 ```sh
-cargo +nightly-2026-10-19 fuzz run pdq_search fuzz/corpus/pdq_search fuzz/seeds/pdq_search -- -max_total_time=60
+cargo +nightly-2026-12-14 fuzz run pdq_search fuzz/corpus/pdq_search fuzz/seeds/pdq_search -- -max_total_time=60
 ```
 
 The lane is `.github/workflows/fuzz.yml`: weekly and on dispatch for five

@@ -146,8 +146,8 @@ pub const POSTGRES_RELEASE: &str = "FERROPIX_E2E_POSTGRES";
 pub const STUB_PROVIDER: PinnedImage = PinnedImage {
     item: "Stub OpenID Provider image",
     repository: "ghcr.io/navikt/mock-oauth2-server",
-    tag: "7.0.2",
-    digest: "sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
+    tag: "8.0.1",
+    digest: "sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898",
 };
 
 /// Every image the harness starts.

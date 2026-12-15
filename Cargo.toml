@@ -49,8 +49,9 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # in FerroBRIDGE's release plan (FerroHEALTH/FerroBRIDGE#1745), so each is
 # required by a caret range with its floor at the release this tree needs
 # (#543): two family crates on different patches of one then build together.
-# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.48, `ihe-iti`
-# 0.42 and the FerroBRIDGE crates below build on.
+# The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.48 and the
+# FerroBRIDGE crates below build on; `ihe-iti` and `nl-generic-functions` take
+# the 0.9 or the 0.10 line.
 fhir-types = { version = "0.9.0", default-features = false }
 # The FHIR R4 search value grammar of FerroBRIDGE, which every search value
 # and token is read and written with.

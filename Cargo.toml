@@ -52,7 +52,7 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # The generated FHIR model of FerroBRIDGE, on the line `ihe-atna` 0.48 and the
 # FerroBRIDGE crates below build on; `ihe-iti` and `nl-generic-functions` take
 # the 0.9 or the 0.10 line.
-fhir-types = { version = "0.9.0", default-features = false }
+fhir-types = { version = "0.10.0", default-features = false }
 # The FHIR R4 search value grammar of FerroBRIDGE, which every search value
 # and token is read and written with.
 fhir-search = { version = "0.2.1", default-features = false }
@@ -112,25 +112,25 @@ ferrohealth-usage-report = { version = "=0.10.0", default-features = false }
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
 # through. Verified against crates.io on 2026-12-14.
-ferrobridge-hl7v2 = { version = "0.54.0", default-features = false }
+ferrobridge-hl7v2 = { version = "0.57.0", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold
 # the PDQm answers to the MyHealth@EU Patient-minimal and PDQm Patient profiles
 # with, on the fhir-types line above. Verified against crates.io on
 # 2026-12-14.
-ferrobridge-validator = { version = "0.37.0", default-features = false }
+ferrobridge-validator = { version = "0.38.0", default-features = false }
 # FerroBRIDGE's FHIR terminology client, the one `ferrobridge-hl7v2` translates
 # every v2 table value through (`ConceptMap/$translate`), with `smart` for
 # the client built from `[terminology.endpoint]` over ferrohealth-smart's
 # outbound client, on a range that takes ferrohealth-smart 0.44. Verified
 # against crates.io on 2026-12-14.
-ferrobridge-term = { version = "0.36.0", default-features = false, features = ["client", "r4", "smart"] }
+ferrobridge-term = { version = "0.37.0", default-features = false, features = ["client", "r4", "smart"] }
 http = "1.5.0"
 # The audit trail of FerroHEALTH/FerroAUDIT (ITI-20 and BALP), whose `user`
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
 # Verified against crates.io on 2026-12-08.
-ihe-atna = { version = "=0.48.4", default-features = false }
+ihe-atna = { version = "=0.49.0", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.65.0", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

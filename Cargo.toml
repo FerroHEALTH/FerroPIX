@@ -80,7 +80,7 @@ ferrohealth-session = { version = "=0.42.0", default-features = false }
 # revocation sources over the family TLS and gives the healthcheck its
 # listener's versions. Verified against crates.io on 2026-12-06.
 ferrohealth-config = "=0.5.3"
-ferrohealth-secret = "=0.2.2"
+ferrohealth-secret = "=0.2.3"
 # 0.16.5 installs the family provider as the rustls process default in
 # `run::Run`; 0.17.0 adds `[server] compression_level`, 3 by default.
 # Verified against crates.io on 2026-12-14.
@@ -129,7 +129,7 @@ http = "1.5.0"
 # model the identity profiles share. The server pins it exactly, as a product
 # pins every family crate; `ihe-iti` takes its own caret requirement on it.
 # Verified against crates.io on 2026-12-08.
-ihe-atna = { version = "=0.48.0", default-features = false }
+ihe-atna = { version = "=0.48.4", default-features = false }
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 jsonschema = { version = "0.65.0", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }

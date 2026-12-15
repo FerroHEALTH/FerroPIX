@@ -153,6 +153,7 @@ way.
 | `server.forwarded_header` | `"forwarded"` | The header a trusted proxy names the client in: `"forwarded"` (RFC 7239) or `"x-forwarded-for"`. |
 | `server.compression` | `true` | Whether a response is compressed with gzip or Brotli when the client accepts one. |
 | `server.compression_min_size` | `"1KiB"` | The smallest response body that is compressed. |
+| `server.compression_level` | `3` | The level gzip and Brotli compress a response at, from `1` (fastest) to `9` (smallest); a level outside that range is refused at startup. |
 
 `[server.caller_rate]` is refused: FerroPIX mounts no per-caller rate limit.
 

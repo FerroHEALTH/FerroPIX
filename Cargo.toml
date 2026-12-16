@@ -60,8 +60,9 @@ fhir-search = { version = "0.2.1", default-features = false }
 # server, the outbound client of every integration and the RFC 8414 metadata
 # of the Nuts grant. The server pins it exactly, as a product pins every
 # family crate; the published crates take their own caret requirement on it.
-# 0.44 builds its `server-tls` on ferrohealth-server 0.17. Verified against
-# crates.io on 2026-12-14.
+# 0.44 builds its `server-tls` on ferrohealth-server 0.17. The server stays
+# on 0.44 while ferrobridge-term 0.37 takes `<0.45`. Verified against
+# crates.io on 2026-12-16.
 ferrohealth-smart = { version = "=0.44.0", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its

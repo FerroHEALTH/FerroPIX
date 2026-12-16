@@ -379,8 +379,7 @@ async fn an_id_token_not_signed_by_a_published_key_is_refused() -> Result<(), Bo
 }
 
 #[tokio::test]
-async fn an_answer_without_an_id_token_or_a_refusing_endpoint_is_a_bad_gateway()
--> Result<(), Box<dyn Error>> {
+async fn an_answer_without_an_id_token_is_a_bad_gateway() -> Result<(), Box<dyn Error>> {
     let (provider, state, service) = provider_console("", "").await?;
     let begun = begin(&service).await?;
     provider
@@ -388,12 +387,20 @@ async fn an_answer_without_an_id_token_or_a_refusing_endpoint_is_a_bad_gateway()
         .await?;
     let (response, _body) = complete(&service, &begun).await?;
     assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    assert_eq!(0, occupancy(&state)?.sessions);
+    Ok(())
+}
 
-    provider.reset().await?;
+// NOTE: RFC 6749 §5.2, `invalid_grant` refuses the sign-in's code, so the sign-in is refused.
+#[tokio::test]
+async fn a_refused_code_is_an_unauthorized_sign_in_that_asks_for_another()
+-> Result<(), Box<dyn Error>> {
+    let (provider, state, service) = provider_console("", "").await?;
     provider.refuse(400, "invalid_grant").await;
     let begun = begin(&service).await?;
-    let (response, _body) = complete(&service, &begun).await?;
-    assert_eq!(StatusCode::BAD_GATEWAY, response.status());
+    let (response, body) = complete(&service, &begun).await?;
+    assert_eq!(StatusCode::UNAUTHORIZED, response.status());
+    assert!(body.contains("sign in again"), "{body}");
     assert_eq!(0, occupancy(&state)?.sessions);
     Ok(())
 }

@@ -46,6 +46,7 @@ impl Pages for SignInPages {
             Stopped::StateMismatch => Msg::SignInStateMismatch,
             Stopped::NoCode => Msg::RedirectCarriesNoCode,
             Stopped::Rejected(OidcError::Authorization { .. }) => Msg::ProviderDidNotSignIn,
+            Stopped::Rejected(_) if why.retry() => Msg::SignInGrantRefused,
             Stopped::Rejected(_) => Msg::IdTokenDidNotVerify,
             Stopped::NotCompleted(_) => Msg::SignInNotCompleted,
             Stopped::Full => Msg::SessionsFull,

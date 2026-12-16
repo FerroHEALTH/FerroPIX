@@ -95,7 +95,7 @@ impl PinnedImage {
     ///
     /// ```
     /// let reference = ferropix_testkit::containers::POSTGRES.reference();
-    /// assert!(reference.starts_with("ghcr.io/ferrohealth/ferropix-mirror/postgres:19."));
+    /// assert!(reference.starts_with("ghcr.io/ferrohealth/mirror/postgres:19."));
     /// assert!(reference.contains("@sha256:"));
     /// ```
     #[must_use]
@@ -116,11 +116,10 @@ impl PinnedImage {
 /// PostgreSQL 19, the default store of FerroPIX (`docs/architecture.md`
 /// §4).
 ///
-/// The official image, digest for digest from the GHCR mirror of
-/// `docker/mirror/postgres-19`.
+/// The official image, digest for digest from the family GHCR mirror.
 pub const POSTGRES: PinnedImage = PinnedImage {
     item: "PostgreSQL test image",
-    repository: "ghcr.io/ferrohealth/ferropix-mirror/postgres",
+    repository: "ghcr.io/ferrohealth/mirror/postgres",
     tag: "19.0",
     digest: "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
 };
@@ -128,10 +127,10 @@ pub const POSTGRES: PinnedImage = PinnedImage {
 /// PostgreSQL 18, the oldest release the store runs on, which
 /// [`POSTGRES_RELEASE`] set to `18` starts in place of [`POSTGRES`].
 ///
-/// From the GHCR mirror of `docker/mirror/postgres-18`.
+/// The official image, digest for digest from the family GHCR mirror.
 pub const POSTGRES_18: PinnedImage = PinnedImage {
     item: "PostgreSQL 18 test image",
-    repository: "ghcr.io/ferrohealth/ferropix-mirror/postgres",
+    repository: "ghcr.io/ferrohealth/mirror/postgres",
     tag: "18.7",
     digest: "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
 };

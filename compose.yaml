@@ -169,7 +169,7 @@ services:
   # `up` runs it again over the read-only copy the first one wrote: `-f`
   # replaces the file, which needs no capability the service dropped.
   config:
-    image: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     entrypoint:
       - /bin/sh
       - -c
@@ -202,7 +202,7 @@ services:
   # `postgres` user, with no network. CHOWN alone is added back, to hand
   # PostgreSQL's key to that user.
   dev-tls:
-    image: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     entrypoint: ["sh", "/dev-tls.sh"]
     network_mode: none
     configs:
@@ -218,7 +218,7 @@ services:
       - no-new-privileges:true
 
   audit-sink:
-    image: ghcr.io/ferrohealth/ferropix-mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+    image: ghcr.io/ferrohealth/mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
     restart: unless-stopped
     # The image's nginx user, so no process runs as root.
     user: "101:101"
@@ -400,7 +400,7 @@ services:
   # postgres-hba config refuses every connection over the network without
   # TLS (THE DATABASE above).
   postgres:
-    image: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     restart: unless-stopped
     command:
       - postgres

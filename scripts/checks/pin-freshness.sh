@@ -78,8 +78,8 @@ actionlint	rhysd/actionlint
 hadolint	hadolint/hadolint"
 # The most pages of one tag list the read follows before it gives up.
 readonly MAX_TAG_PAGES=200
-# The GHCR mirror of the Docker Hub images (#1058).
-readonly MIRROR_PREFIX=ghcr.io/ferrohealth/ferropix-mirror/
+# The family GHCR mirror of the Docker Hub images (#1058).
+readonly MIRROR_PREFIX=ghcr.io/ferrohealth/mirror/
 
 # The fuzz lane's nightly: its row of docs/VERSIONS.md, the manifest of the
 # newest nightly, and the age past which a dated nightly is stale, one Rust
@@ -312,9 +312,8 @@ even_minor() {
 
 # matrix_images [MATRIX]: one "label<TAB>repository<TAB>tag" record per row of
 # MATRIX whose pin cell is a single `repository:tag@sha256:digest` reference,
-# the shape of the container image table. An image of the GHCR mirror
-# (scripts/mirror/images.sh) is read as its Docker Hub upstream, which the
-# mirror copies tag for tag.
+# the shape of the container image table. An image of the family GHCR mirror
+# is read as its Docker Hub upstream, which the mirror copies tag for tag.
 matrix_images() {
   awk -F'|' -v mirror="$MIRROR_PREFIX" '
     NF >= 4 {
@@ -721,7 +720,7 @@ self_test() {
     '| Hub image | `postgres:18.6@sha256:'"$(printf 'a%.0s' {1..64})"'` | x |' \
     '| Registry image | `ghcr.io/example/a:6.1.3@sha256:'"$(printf 'b%.0s' {1..64})"'` | x |' \
     '| Port image | `registry.example:5000/x/y:1.0@sha256:'"$(printf 'c%.0s' {1..64})"'` | x |' \
-    '| Mirror image | `ghcr.io/ferrohealth/ferropix-mirror/hadolint/hadolint:v2.15.1@sha256:'"$(printf 'e%.0s' {1..64})"'` | x |' \
+    '| Mirror image | `ghcr.io/ferrohealth/mirror/hadolint/hadolint:v2.15.1@sha256:'"$(printf 'e%.0s' {1..64})"'` | x |' \
     '| No digest | `example/b:1.2.3` | x |' \
     '| Prose | the image `example/c:1.0@sha256:'"$(printf 'd%.0s' {1..64})"'` and more | x |' > "$work/matrix.md"
   got="$(matrix_images "$work/matrix.md" | tr '\t' ' ' | paste -sd ';' -)"
@@ -734,7 +733,7 @@ self_test() {
 
   printf '%s\n' '      - uses: taiki-e/install-action@0000 # v2' '        with:' '          tool: zizmor@1.2.3' \
     '          tool: shellcheck@0.9.0' '            rhysd/actionlint:1.7.1@sha256:00 -color' \
-    '            ghcr.io/ferrohealth/ferropix-mirror/hadolint/hadolint:v2.3.4@sha256:00 hadolint' > "$work/ci.yml"
+    '            ghcr.io/ferrohealth/mirror/hadolint/hadolint:v2.3.4@sha256:00 hadolint' > "$work/ci.yml"
   got="$(ci_tools "$work/ci.yml" | cut -f1,3 | tr '\t' ' ' | paste -sd ';' -)"
   expect "zizmor 1.2.3;shellcheck 0.9.0;actionlint 1.7.1;hadolint 2.3.4" "$got" "the tool pins of a workflow"
   printf '%s\n' '          tool: cargo-nextest' > "$work/ci.yml"

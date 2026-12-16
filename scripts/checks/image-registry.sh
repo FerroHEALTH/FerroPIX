@@ -2,11 +2,12 @@
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
 # Image-registry guard: no container image the testkit, CI, the kind lane or
-# the quickstart pulls names Docker Hub, and every image of the GHCR mirror
-# they name is one the mirror holds (#1058). A Docker Hub pull broke CI
-# mid-download on 2026-12-11, so each such image is mirrored by digest from
-# docker/mirror/ (scripts/mirror/images.sh). No specification governs this:
-# our own design, after FerroTASK's guard.
+# the quickstart pulls names Docker Hub, and every image of the family GHCR
+# mirror they name is pinned by tag and digest (#1058). A Docker Hub pull
+# broke CI mid-download on 2026-12-11, so each such image is pulled from
+# ghcr.io/ferrohealth/mirror, which the FerroHEALTH/mirror repository fills
+# by digest. No specification governs this: our own design, after
+# FerroTASK's guard.
 #
 # It reads the tracked workflows and composite actions under .github/, every
 # tracked compose file, the kind lane's manifests under deploy/helm/ci/, and
@@ -18,10 +19,11 @@
 #
 # A reference names Docker Hub when its first path component is no registry
 # host (no `.` or `:`, not `localhost`) or is a Docker Hub host. A reference
-# under ghcr.io/ferrohealth/ferropix-mirror, written whole in a workflow or
-# as the `repository`, `tag` and `digest` of a testkit `PinnedImage`, must be
-# a mirror `scripts/mirror/images.sh list` prints. An `image:` built from a
-# `${{ }}` expression is not read.
+# under ghcr.io/ferrohealth/mirror, written whole in a workflow or as the
+# `repository`, `tag` and `digest` of a testkit `PinnedImage`, must carry a
+# tag and a full sha256 digest. A reference under a product's own
+# `ghcr.io/ferrohealth/<name>-mirror` is refused: the family mirror is the
+# one mirror. An `image:` built from a `${{ }}` expression is not read.
 #
 #   scripts/checks/image-registry.sh              the checkout
 #   scripts/checks/image-registry.sh --root DIR   another checkout
@@ -32,10 +34,11 @@
 
 set -euo pipefail
 
-readonly MIRROR='ghcr.io/ferrohealth/ferropix-mirror/'
+readonly MIRROR='ghcr.io/ferrohealth/mirror/'
+readonly PINNED='^ghcr\.io/ferrohealth/mirror/[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*@sha256:[0-9a-f]{64}$'
+readonly PRODUCT_MIRROR='^ghcr\.io/ferrohealth/[a-z0-9-]+-mirror/'
 
 self="${BASH_SOURCE[0]}"
-mirror_script="$(cd "$(dirname "$self")/../mirror" && pwd)/images.sh"
 
 # Whether the reference $1 (tag and digest allowed) names Docker Hub.
 on_docker_hub() {
@@ -79,30 +82,28 @@ workflow_refs() {
 }
 
 # Prints `file<TAB>line<TAB>reference` for every repository the Rust file $2
-# under the checkout $1 names, and, for a `PinnedImage` on the mirror, the
-# whole `repository:tag@digest` as its reference.
+# under the checkout $1 names. A `PinnedImage` on the family mirror is
+# printed once, as its whole `repository:tag@digest`, or as its bare
+# repository when the struct ends before its digest.
 rust_refs() {
   local root="$1" file="$2"
-  awk -v file="$file" '
+  awk -v file="$file" -v mirror="$MIRROR" '
     function str(s) { sub(/^[^"]*"/, "", s); sub(/".*$/, "", s); return s }
     /GenericImage::new\("[^"]*",/ { v = $0; sub(/^.*GenericImage::new\(/, "", v); print file "\t" NR "\t" str(v) }
-    /^[[:space:]]*repository:[[:space:]]*"/ { repo = str($0); at = NR; tag = ""; print file "\t" NR "\t" repo; next }
-    repo != "" && /^[[:space:]]*tag:[[:space:]]*"/ { tag = str($0); next }
-    repo != "" && /^[[:space:]]*digest:[[:space:]]*"/ {
-      if (tag != "" && index(repo, "ghcr.io/ferrohealth/ferropix-mirror/") == 1) print file "\t" at "\t" repo ":" tag "@" str($0)
-      repo = ""; next
+    /^[[:space:]]*repository:[[:space:]]*"/ {
+      repo = str($0); at = NR; tag = ""
+      if (index(repo, mirror) != 1) { print file "\t" NR "\t" repo; repo = "" }
+      next
     }
-    /^[[:space:]]*}/ { repo = "" }
+    repo != "" && /^[[:space:]]*tag:[[:space:]]*"/ { tag = str($0); next }
+    repo != "" && /^[[:space:]]*digest:[[:space:]]*"/ { print file "\t" at "\t" repo ":" tag "@" str($0); repo = ""; next }
+    repo != "" && /^[[:space:]]*}/ { print file "\t" at "\t" repo; repo = "" }
   ' "$root/$file"
 }
 
 # Lists every finding over the checkout at $1.
 scan() {
-  local root="$1" file line ref mirrors
-  mirrors="$(bash "$mirror_script" list --root "$root" 2>&1 | cut -f2)" || {
-    printf 'docker/mirror\t-\tthe mirror sources do not list: %s\n' "$mirrors"
-    return 0
-  }
+  local root="$1" file line ref
   {
     git -C "$root" ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' \
       '.github/actions/*.yml' '.github/actions/*.yaml' \
@@ -115,8 +116,10 @@ scan() {
   } | while IFS="$(printf '\t')" read -r file line ref; do
     if on_docker_hub "$ref"; then
       printf '%s:%s\tnames Docker Hub: %s\n' "$file" "$line" "$ref"
-    elif [[ "$ref" == "$MIRROR"*@sha256:* ]] && ! grep -qxF -- "$ref" <<<"$mirrors"; then
-      printf '%s:%s\tis no mirror docker/mirror/ holds: %s\n' "$file" "$line" "$ref"
+    elif [[ "$ref" =~ $PRODUCT_MIRROR ]]; then
+      printf '%s:%s\tnames a product mirror, not the family mirror: %s\n' "$file" "$line" "$ref"
+    elif [[ "$ref" == "$MIRROR"* && ! "$ref" =~ $PINNED ]]; then
+      printf '%s:%s\tis a family mirror image not pinned by tag and digest: %s\n' "$file" "$line" "$ref"
     fi
   done
 }
@@ -125,13 +128,13 @@ check() {
   local root="$1" found
   found="$(scan "$root")"
   if [[ -n "$found" ]]; then
-    echo "image-registry: a container image the testkit, CI, the kind lane or the quickstart pulls is not on the GHCR mirror:" >&2
+    echo "image-registry: a container image the testkit, CI, the kind lane or the quickstart pulls is not on the family GHCR mirror, pinned:" >&2
     printf '%s\n' "$found" | tr '\t' ' ' | sed 's/^/  /' >&2
-    echo "add its source to docker/mirror/<name>/Dockerfile, let mirror-images.yml copy it on main," >&2
-    echo "and pull ghcr.io/ferrohealth/ferropix-mirror/<path>:<tag>@<digest> (docs/VERSIONS.md)." >&2
+    echo "add its Docker Hub source to the FerroHEALTH/mirror repository, let its merge publish it," >&2
+    echo "and pull ghcr.io/ferrohealth/mirror/<path>:<tag>@<digest> (docs/VERSIONS.md)." >&2
     return 1
   fi
-  echo "image-registry: OK, no testkit, workflow, compose or kind image names Docker Hub, and every mirror image is mirrored."
+  echo "image-registry: OK, no testkit, workflow, compose or kind image names Docker Hub, and every family mirror image is pinned by tag and digest."
 }
 
 self_test() {
@@ -143,9 +146,8 @@ self_test() {
   tree="$work/repo"
   reset() {
     rm -rf "$tree"
-    mkdir -p "$tree/.github/workflows" "$tree/.github/actions/a" "$tree/tools/kit/src" "$tree/docker/mirror/pg"
+    mkdir -p "$tree/.github/workflows" "$tree/.github/actions/a" "$tree/tools/kit/src"
     git init -q "$tree"
-    printf 'FROM postgres:19.0@%s\n' "$d1" >"$tree/docker/mirror/pg/Dockerfile"
     printf 'jobs:\n  a:\n    steps:\n      - run: echo ok\n' >"$tree/.github/workflows/ci.yml"
     printf 'pub const P: PinnedImage = PinnedImage {\n    repository: "%spostgres",\n    tag: "19.0",\n    digest: "%s",\n};\n' "$MIRROR" "$d1" >"$tree/tools/kit/src/c.rs"
   }
@@ -171,8 +173,6 @@ self_test() {
   reset
   # shellcheck disable=SC2016 # the ${{ }} expression is workflow text, never expanded here
   printf '    services:\n      db:\n        image: ghcr.io/ferrohealth/ferroehr-postgres:1@%s # pinned\n      - run: docker run --rm %srhysd/actionlint:1@%s\n      x:\n        image: ${{ needs.a.outputs.image }}\n      - uses: docker://ghcr.io/o/i:1\n      - run: docker pull localhost:5000/i:1\n' "$d1" "$MIRROR" "$d1" >>"$tree/.github/workflows/ci.yml"
-  mkdir -p "$tree/docker/mirror/al"
-  printf 'FROM rhysd/actionlint:1@%s\n' "$d1" >"$tree/docker/mirror/al/Dockerfile"
   printf 'let i = GenericImage::new("quay.io/x/y", "1");\n' >>"$tree/tools/kit/src/c.rs"
   expect 0 "GHCR, quay, localhost, an expression and the mirror"
 
@@ -198,11 +198,29 @@ self_test() {
   printf 'assert_eq!(1, source.matches("GenericImage::new(").count());\n' >>"$tree/tools/kit/src/c.rs"
   expect 0 "a GenericImage::new( inside a string"
   reset
-  printf 'pub const Q: PinnedImage = PinnedImage {\n    repository: "%spostgres",\n    tag: "19.0",\n    digest: "%s",\n};\n' "$MIRROR" "$d2" >>"$tree/tools/kit/src/c.rs"
-  expect 1 "a testkit mirror image whose digest the mirror does not hold" "is no mirror docker/mirror/ holds: ${MIRROR}postgres:19.0@$d2"
+  printf 'pub const Q: PinnedImage = PinnedImage {\n    repository: "%spostgres",\n    tag: "18.7",\n    digest: "%s",\n};\n' "$MIRROR" "$d2" >>"$tree/tools/kit/src/c.rs"
+  expect 0 "a second testkit mirror image pinned by tag and digest"
   reset
-  printf '      - run: docker run %spostgres:18.7@%s\n' "$MIRROR" "$d1" >>"$tree/.github/workflows/ci.yml"
-  expect 1 "a workflow mirror image whose tag the mirror does not hold" "is no mirror docker/mirror/ holds"
+  printf 'pub const Q: PinnedImage = PinnedImage {\n    repository: "%spostgres",\n    tag: "19.0",\n    digest: "sha256:22",\n};\n' "$MIRROR" >>"$tree/tools/kit/src/c.rs"
+  expect 1 "a testkit mirror image with a short digest" "tools/kit/src/c.rs:7 is a family mirror image not pinned by tag and digest: ${MIRROR}postgres:19.0@sha256:22"
+  reset
+  printf 'pub const Q: PinnedImage = PinnedImage {\n    repository: "%spostgres",\n    tag: "",\n    digest: "%s",\n};\n' "$MIRROR" "$d1" >>"$tree/tools/kit/src/c.rs"
+  expect 1 "a testkit mirror image with no tag" "is a family mirror image not pinned by tag and digest: ${MIRROR}postgres:@$d1"
+  reset
+  printf 'pub const Q: Image = Image {\n    repository: "%spostgres",\n    tag: "19.0",\n};\n' "$MIRROR" >>"$tree/tools/kit/src/c.rs"
+  expect 1 "a testkit mirror image with no digest" "tools/kit/src/c.rs:7 is a family mirror image not pinned by tag and digest: ${MIRROR}postgres"
+  reset
+  printf '    services:\n      db:\n        image: %spostgres:19.0\n' "$MIRROR" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a workflow mirror image with no digest" "is a family mirror image not pinned by tag and digest: ${MIRROR}postgres:19.0"
+  reset
+  printf '      - run: docker run %spostgres@%s\n' "$MIRROR" "$d1" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a workflow mirror image with no tag" "is a family mirror image not pinned by tag and digest: ${MIRROR}postgres@$d1"
+  reset
+  printf '      - run: docker run ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@%s\n' "$d1" >>"$tree/.github/workflows/ci.yml"
+  expect 1 "a workflow image on a product mirror" "names a product mirror, not the family mirror: ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@"
+  reset
+  printf 'pub const Q: PinnedImage = PinnedImage {\n    repository: "ghcr.io/ferrohealth/ferrotask-mirror/postgres",\n    tag: "19.0",\n    digest: "%s",\n};\n' "$d1" >>"$tree/tools/kit/src/c.rs"
+  expect 1 "a testkit repository on a product mirror" "names a product mirror, not the family mirror: ghcr.io/ferrohealth/ferrotask-mirror/postgres"
   reset
   printf 'services:\n  db:\n    image: postgres:19.0@%s\n' "$d1" >"$tree/compose.yaml"
   expect 1 "a Docker Hub image in a compose file" "compose.yaml:3 names Docker Hub: postgres:19.0@"
@@ -218,13 +236,14 @@ self_test() {
   printf 'spec:\n  containers:\n    - name: db\n      image: %spostgres:19.0@%s\n' "$MIRROR" "$d1" >"$tree/deploy/helm/ci/kind/pg.yaml"
   expect 0 "a kind manifest on the mirror"
   reset
-  printf 'FROM postgres:19.0\n' >"$tree/docker/mirror/pg/Dockerfile"
-  expect 1 "a mirror source the helper refuses" "the mirror sources do not list"
+  mkdir -p "$tree/deploy/helm/ci/kind"
+  printf 'spec:\n  containers:\n    - name: db\n      image: %spostgres:19.0\n' "$MIRROR" >"$tree/deploy/helm/ci/kind/pg.yaml"
+  expect 1 "a kind manifest mirror image with no digest" "deploy/helm/ci/kind/pg.yaml:4 is a family mirror image not pinned by tag and digest"
 
   if [[ "$failed" -ne 0 ]]; then
     exit 1
   fi
-  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions and a constructor named in a string passed; Docker Hub refused under image:, docker://, docker run, docker pull, a compose file, a kind manifest, a testkit repository and a GenericImage; a mirror image the mirror does not hold refused by digest and by tag; a broken mirror source refused)."
+  echo "image-registry: self-test OK ($n cases: GHCR, other registries, localhost, expressions, a constructor named in a string and family mirror images pinned by tag and digest passed; Docker Hub refused under image:, docker://, docker run, docker pull, a compose file, a kind manifest, a testkit repository and a GenericImage; a family mirror image without a tag, without a digest or with a short digest refused in a workflow, the testkit and a kind manifest; a product mirror refused)."
 }
 
 root="$(cd "$(dirname "$self")/../.." && pwd)"

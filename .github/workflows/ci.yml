@@ -81,7 +81,7 @@ jobs:
       # ---- actionlint --------------------------------------------------
       - name: actionlint / Lint .github/workflows
         if: ${{ !cancelled() }}
-        # The official image from the GHCR mirror (docker/mirror/), pinned by
+        # The official image from the family GHCR mirror, pinned by
         # tag and digest; it bundles the shellcheck that
         # reads every run: block. SC2016 is excluded alone: every occurrence
         # here is a jq filter or a printf format.
@@ -89,7 +89,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/repo" --workdir /repo \
             -e SHELLCHECK_OPTS='-e SC2016' \
-            ghcr.io/ferrohealth/ferropix-mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            ghcr.io/ferrohealth/mirror/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color
 
       # ---- shellcheck --------------------------------------------------
@@ -119,7 +119,7 @@ jobs:
           printf 'checking: %s\n' "${files[@]}"
           docker run --rm \
             -v "$PWD:/repo" --workdir /repo \
-            ghcr.io/ferrohealth/ferropix-mirror/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
+            ghcr.io/ferrohealth/mirror/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d \
             hadolint --config .hadolint.yaml "${files[@]}"
 
   # The committed guards in one job: each guard is a step that runs
@@ -157,9 +157,6 @@ jobs:
           for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness stray-literals usage-report-off conformance post-quantum vex-coverage image-registry; do
             bash "scripts/checks/$guard.sh" --self-test
           done
-      - name: self-tests / The image mirror maps each Docker Hub source under GHCR and checks every copy's digest
-        if: ${{ !cancelled() }}
-        run: bash scripts/mirror/images.sh --self-test
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
         if: ${{ !cancelled() }}
         run: bash scripts/lib/apt-install.sh --self-test
@@ -266,8 +263,8 @@ jobs:
 
       # ---- image-registry ----------------------------------------------
       # No image the testkit, a workflow, a composite action, a compose file
-      # or the kind lane pulls names Docker Hub, and every image of the GHCR
-      # mirror they name is one docker/mirror/ holds (#1058).
+      # or the kind lane pulls names Docker Hub, and every image of the
+      # family mirror (ghcr.io/ferrohealth/mirror) is pinned by tag and digest (#1058).
       - name: image-registry
         if: ${{ !cancelled() }}
         run: bash scripts/checks/image-registry.sh

@@ -6,7 +6,7 @@ description = "The IHE IT Infrastructure (ITI) identity profiles: PIXm (ITI-83, 
 # The crate's own version line, continued from FerroFED's 0.0.38 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.45.0"
+version = "0.45.1"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -188,13 +188,13 @@ async-trait = { workspace = true, optional = true }
 # patch of any of them reaches a product's lockfile.
 ferrohealth-smart = { version = ">=0.42.0, <0.46", default-features = false, optional = true }
 fhir-search = { workspace = true, optional = true }
-# A range over the fhir-types 0.9 and 0.10 lines and the ihe-atna 0.48 and
-# 0.49 lines built on them, which this crate builds on alike, so a product
+# A range over the fhir-types 0.9 and 0.10 lines and the ihe-atna 0.48 to
+# 0.50 lines built on them, which this crate builds on alike, so a product
 # moves to fhir-types 0.10 with its FerroBRIDGE crates while another is still
 # on 0.9; a patch of any of them reaches a product's lockfile.
 fhir-types = { version = ">=0.9.0, <0.11", default-features = false, optional = true }
 http = { workspace = true, optional = true }
-ihe-atna = { version = ">=0.48.0, <0.50", default-features = false, optional = true }
+ihe-atna = { version = ">=0.48.0, <0.51", default-features = false, optional = true }
 jiff = { workspace = true, optional = true }
 quick-xml = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true, features = ["rustls"] }

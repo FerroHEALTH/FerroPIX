@@ -352,6 +352,8 @@ provider-did-not-sign-in = the identity provider did not sign you in
 redirect-carries-no-code = the redirect carries no authorization code
 # The answer when the ID Token did not verify.
 id-token-did-not-verify = the identity provider's ID Token did not verify
+# The answer when the provider refused the sign-in's code at its token endpoint.
+sign-in-grant-refused = the identity provider refused the sign-in's code; sign in again
 # The answer when the sign-in could not be completed.
 sign-in-not-completed = the sign-in could not be completed at the identity provider
 # The answer when the session pool is full.

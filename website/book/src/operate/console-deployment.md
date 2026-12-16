@@ -123,6 +123,15 @@ presents (RFC 8705 §2), and `min_version` the lowest TLS version (`"1.3"`,
 the default, or `"1.2"`). `timeout` (default `"10s"`) bounds one call to
 the provider.
 
+A confidential console authenticates at the token endpoint with
+`client_secret` or `client_secret_file`, or by `private_key_jwt` (SMART App
+Launch 2.2.0, Client Authentication: Asymmetric) with `private_key` or
+`private_key_file` and the `kid` its public key is registered under (its
+RFC 7638 thumbprint when unset), never both. With a private key every code
+exchange, refresh and revocation carries a fresh RFC 7523 assertion, and the
+console does not start when the provider does not list `private_key_jwt` or
+no signing algorithm the key signs with.
+
 `issuer`, `redirect_uri` and `post_logout_redirect_uri` take no userinfo:
 the console refuses one written as `https://user:password@…` and does not
 start, and the refusal names the key, never the URL. Any rendering of the
@@ -155,6 +164,10 @@ identifier domain, only when the provider granted the token `[pix]
 admin_scope`: the scopes the token answer names, or the scopes the console
 asked for when the answer names none (RFC 6749 §5.1). Ask for the scope in
 `[oidc] scopes`. The server checks the scope again on every write.
+When the provider refuses the sign-in's code at its token endpoint
+(`invalid_grant`: the code expired or does not match its PKCE verifier), the
+console answers `401` and asks the steward to sign in again (RFC 6749 §5.2);
+a provider that cannot complete the sign-in is a `502`.
 Sign out ends the session, revokes its token when the provider has a
 revocation endpoint (RFC 7009), and, when the provider publishes one, signs
 the steward out there too. When the provider cannot renew an access token

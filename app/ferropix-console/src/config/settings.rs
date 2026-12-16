@@ -8,7 +8,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use ferrohealth_server::section::TlsSection;
-use ferrohealth_session::config::{OidcSection, SessionSettings};
+use ferrohealth_session::config::oidc::OidcSection;
+use ferrohealth_session::config::session::SessionSettings;
 use ferrohealth_smart::jws::algorithm::Algorithm;
 use ferrohealth_ui::i18n::Locale;
 use url::Url;
@@ -53,7 +54,7 @@ pub struct PixSettings {
 #[derive(Debug, Clone)]
 pub struct OidcSettings {
     /// The checked section, which builds the console's relying party.
-    pub checked: ferrohealth_session::config::OidcSettings,
+    pub checked: ferrohealth_session::config::client::OidcSettings,
     /// The console's redirection endpoint, whose origin is the console's.
     redirect_uri: Url,
     /// Whether the section names the authorization, token and key-set

@@ -130,7 +130,7 @@ mirror and copies it with `skopeo copy --all --preserve-digests`;
 FerroPIX holds no copy lane. `scripts/checks/image-registry.sh` refuses an
 image on Docker Hub in the testkit, a workflow, a composite action, a
 compose file or a kind manifest, and a mirror reference not pinned by tag
-and digest. The pin-freshness lane reads each mirror row against its Docker
+and digest or not served by GHCR at them. The pin-freshness lane reads each mirror row against its Docker
 Hub upstream.
 
 To refresh a mirror, bump its source in FerroHEALTH/mirror first, where

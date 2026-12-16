@@ -264,7 +264,8 @@ jobs:
       # ---- image-registry ----------------------------------------------
       # No image the testkit, a workflow, a composite action, a compose file
       # or the kind lane pulls names Docker Hub, and every image of the
-      # family mirror (ghcr.io/ferrohealth/mirror) is pinned by tag and digest (#1058).
+      # family mirror (ghcr.io/ferrohealth/mirror) is pinned by tag and digest
+      # and served by GHCR at them (#1058).
       - name: image-registry
         if: ${{ !cancelled() }}
         run: bash scripts/checks/image-registry.sh

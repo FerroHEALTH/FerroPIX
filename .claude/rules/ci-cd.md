@@ -75,7 +75,7 @@ placeholder tree). The
   the pulls need no login. The `image-registry` guard in `ci.yml` refuses
   a Docker Hub image in the testkit, a workflow, a composite action, a
   compose file or the kind manifests, and a mirror reference not pinned by
-  tag and digest.
+  tag and digest or not served by GHCR at that tag and digest.
 - `.github/workflows/ratchet-tighten.yml`: daily and on dispatch, from
   `main` only, runs the `--update` of the ratchet guards
   (`scripts/checks/duplication.sh` and `file-length.sh`) and opens, or

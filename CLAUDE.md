@@ -194,7 +194,7 @@ The build order is the milestones:
   `writing-style.sh`, `pin-freshness.sh`, every unwatched pin against
   its newest upstream release, `image-registry.sh`, no image the testkit,
   CI, the kind lane or the quickstart pulls on Docker Hub, each from the
-  GHCR mirror `scripts/mirror/images.sh` fills (#1058), and `conformance.sh`, the corpus tests of
+  family GHCR mirror `ghcr.io/ferrohealth/mirror` pinned by tag and digest (#1058), and `conformance.sh`, the corpus tests of
   `ihe-iti` over the vendored IG examples held to the pass lists under
   `conformance/`, which render the README's shields.io badges, #162), and
   `fast.sh`, the default local gate: rustfmt, clippy, nextest and the
@@ -241,8 +241,7 @@ The build order is the milestones:
   request that lowers the ratchet counts on `main`, or pushes its branch
   for a maintainer to open when Actions may not), `fuzz.yml` (weekly and on a pull request that
   touches a target's inputs, uploads a crash input, advisory), the weekly published-image
-  scan (`image-scan.yml`), `mirror-images.yml` (copies each Docker Hub
-  image under `docker/mirror/` to the GHCR mirror by digest, #1058),
+  scan (`image-scan.yml`),
   Dependabot, the Docs workflow, the release lane
   (`release.yml` calling the reusable `release-build.yml`,
   `release-image.yml`, `release-console.yml`, `release-crate.yml` and

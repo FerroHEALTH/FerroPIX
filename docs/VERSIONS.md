@@ -114,37 +114,31 @@ design.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| PostgreSQL test image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | the `POSTGRES` constant in `tools/ferropix-testkit/src/containers.rs` |
-| PostgreSQL 18 test image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | the `POSTGRES_18` constant in `tools/ferropix-testkit/src/containers.rs` |
+| PostgreSQL test image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | the `POSTGRES` constant in `tools/ferropix-testkit/src/containers.rs` |
+| PostgreSQL 18 test image | `ghcr.io/ferrohealth/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | the `POSTGRES_18` constant in `tools/ferropix-testkit/src/containers.rs` |
 | Stub OpenID Provider image | `ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898` | the `STUB_PROVIDER` constant in `tools/ferropix-testkit/src/containers.rs` |
 
 ### The GHCR mirror
 
 No image a test, CI or the quickstart pulls comes from Docker Hub, whose
-pulls broke CI mid-download (#1058). Each Docker Hub image is mirrored to
-`ghcr.io/ferrohealth/ferropix-mirror` under its Docker Hub path, with its
-tag and the digest of its image index unchanged, so a mirror row here is the
-upstream image's own pin on GHCR, public and pulled with no credential. The
-source of each mirror is the one `FROM image:tag@sha256:digest` line of
-`docker/mirror/<name>/Dockerfile`, and `.github/workflows/mirror-images.yml`
-copies every source with `skopeo copy --all --preserve-digests` through
-`scripts/mirror/images.sh` on each change to `docker/mirror/` on main, then
-reads the digest back. `scripts/checks/image-registry.sh` refuses an image
-on Docker Hub in the testkit, a workflow, a composite action, a compose file
-or a kind manifest, and a mirror reference whose tag and digest no source
-names. The pin-freshness lane reads each mirror row against its Docker Hub
-upstream.
+pulls broke CI mid-download (#1058). Each Docker Hub image comes from the
+family mirror, `ghcr.io/ferrohealth/mirror`, under its Docker Hub path,
+with its tag and the digest of its image index unchanged, so a mirror row
+here is the upstream image's own pin on GHCR, public and pulled with no
+credential. The FerroHEALTH/mirror repository holds the source of each
+mirror and copies it with `skopeo copy --all --preserve-digests`;
+FerroPIX holds no copy lane. `scripts/checks/image-registry.sh` refuses an
+image on Docker Hub in the testkit, a workflow, a composite action, a
+compose file or a kind manifest, and a mirror reference not pinned by tag
+and digest or not served by GHCR at them. The pin-freshness lane reads each mirror row against its Docker
+Hub upstream.
 
-To refresh a mirror, change its source: Dependabot's docker ecosystem over
-`/docker/mirror/*` proposes each bump (PostgreSQL majors are a deliberate
-change), or edit the `FROM` line by hand. In the same pull request, move
-every reference and its row here to the new tag and digest; the guard holds
-the two together. The mirror holds the new digest once `mirror-images.yml`
-runs: a maintainer dispatches it on the pull request's branch
-(`gh workflow run mirror-images.yml --ref <branch>`) so the `e2e` job can
-pull it, and the merge to main runs it again. A copy keeps the upstream
-digest and every reference pins that digest, so a dispatch on a branch
-changes nothing main pulls.
+To refresh a mirror, bump its source in FerroHEALTH/mirror first, where
+Dependabot proposes each bump (PostgreSQL majors are a deliberate change).
+Once its merge has published the new digest, move every reference and its
+row here to the new tag and digest in one pull request. A copy keeps the
+upstream digest and every reference pins that digest, so the image a
+reference pulls is the one its row names.
 
 ## The images and the release lanes
 
@@ -159,7 +153,7 @@ development OpenID Provider is the testkit's stub provider. Its audit sink
 is nginx 1.30.9 on Alpine, the newest release of nginx's stable line (an
 even minor) when it was resolved, on 2026-12-11, from Docker Hub by the
 digest of its image index, and pulled from the GHCR mirror. A shipped
-default takes the stable line, so Dependabot ignores the mainline (an odd
+default takes the stable line, so the mirror's Dependabot ignores the mainline (an odd
 minor) (#1065); nginx is published under the 2-clause BSD licence (#986). Trivy is
 installed by `scripts/release/install-trivy.sh` at the version each
 workflow's `TRIVY_VERSION` names, from the GitHub release tarball
@@ -176,9 +170,9 @@ choice: our own design, FerroBRIDGE's set.
 | Item | Pin | Repeated in |
 |---|---|---|
 | distroless static base | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
-| PostgreSQL quickstart image | `ghcr.io/ferrohealth/ferropix-mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
+| PostgreSQL quickstart image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
 | Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898` | `compose.yaml` |
-| Quickstart audit sink image | `ghcr.io/ferrohealth/ferropix-mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5` | `compose.yaml` |
+| Quickstart audit sink image | `ghcr.io/ferrohealth/mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5` | `compose.yaml` |
 | Quickstart terminology server image | `ghcr.io/ferrohealth/ferroterm:0.6.1@sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578` | `compose.yaml` |
 | hadolint image | `v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d` | `.github/workflows/ci.yml` |
 | Trivy | `0.77.0` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |

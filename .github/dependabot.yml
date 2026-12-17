@@ -17,33 +17,6 @@ updates:
     commit-message:
       prefix: "ci"
 
-  # The sources of the GHCR mirror of the images the testkit, CI and the
-  # quickstart pull, pinned by digest (docker/mirror/<name>/Dockerfile,
-  # scripts/mirror/images.sh). A merged bump is mirrored by
-  # .github/workflows/mirror-images.yml, and the pull request that takes it
-  # moves the references to the new tag and digest (docs/VERSIONS.md). A
-  # major move of PostgreSQL changes the release under test, so it is a
-  # deliberate change, never a bump.
-  - package-ecosystem: "docker"
-    directories:
-      - "/docker/mirror/*"
-    labels:
-      - "dependencies"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    ignore:
-      - dependency-name: "postgres"
-        update-types: ["version-update:semver-major"]
-      # The quickstart's audit sink follows nginx's stable line (even
-      # minors); the mainline (odd minors) carries untested features
-      # (#1065). Move this range to each new mainline minor.
-      - dependency-name: "nginx"
-        versions: [">=1.31, <1.32"]
-    commit-message:
-      prefix: "ci"
-
   - package-ecosystem: "cargo"
     directory: "/"
     labels:

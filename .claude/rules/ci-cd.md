@@ -67,17 +67,15 @@ placeholder tree). The
   job (`--family`) reads every `ghcr.io/ferrohealth/*` image of another
   product in `docs/VERSIONS.md` against that product's latest release and
   image index digest, and opens or rewrites one issue per image behind.
-- `.github/workflows/mirror-images.yml`: on a change to `docker/mirror/`
-  on `main` and on dispatch, copies each Docker Hub image a
-  `docker/mirror/<name>/Dockerfile` names to
-  `ghcr.io/ferrohealth/ferropix-mirror` with `skopeo copy --all
-  --preserve-digests` and reads the digest back
-  (`scripts/mirror/images.sh`, #1058). A pull request checks the sources
-  and pushes nothing. The packages are public, so the testkit, CI and the
-  quickstart pull them with no login; Dependabot's docker ecosystem watches
-  the sources. The `image-registry` guard in `ci.yml` refuses a Docker Hub
-  image in the testkit, a workflow, a composite action, a compose file or
-  the kind manifests, and a mirror reference no source names.
+- The family mirror: every Docker Hub image the testkit, CI, the kind lane
+  and the quickstart pull comes from `ghcr.io/ferrohealth/mirror/<Docker
+  Hub path>`, which the FerroHEALTH/mirror repository publishes with each
+  image's tag and digest kept (#1058). FerroPIX holds no mirror lane: a new
+  image or a bump starts as a source there. The packages are public, so
+  the pulls need no login. The `image-registry` guard in `ci.yml` refuses
+  a Docker Hub image in the testkit, a workflow, a composite action, a
+  compose file or the kind manifests, and a mirror reference not pinned by
+  tag and digest or not served by GHCR at that tag and digest.
 - `.github/workflows/ratchet-tighten.yml`: daily and on dispatch, from
   `main` only, runs the `--update` of the ratchet guards
   (`scripts/checks/duplication.sh` and `file-length.sh`) and opens, or

@@ -39,7 +39,7 @@ toml = { version = "1.1.6", default-features = false, features = ["std", "parse"
 # The console's UI: the FerroUI components, drawn on the server and pinned
 # exactly, moved in lockstep with every console (.claude/rules/console-ui.md),
 # and the console's own Fluent catalog. Verified against crates.io on
-# 2026-12-16.
+# 2026-12-17.
 ferrohealth-ui = "=0.6.14"
 fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
 # The synthetic test keys of the Nuts tests, at the version FerroFED pins.
@@ -112,7 +112,7 @@ ferrohealth-usage-report = { version = "=0.10.0", default-features = false }
 # parser, the original-mode acknowledgment and the message writer, over the
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
-# through. Verified against crates.io on 2026-12-16.
+# through. Verified against crates.io on 2026-12-17.
 ferrobridge-hl7v2 = { version = "0.59.0", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold

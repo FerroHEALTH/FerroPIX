@@ -1419,7 +1419,11 @@ the **score breakdown**: one bar per field with the weight it
 added or removed, the comparator's reading ("Jaro-Winkler 0.94"), the
 total, and the thresholds drawn on the scale so the grade is visible; above
 both, the two persons' other identifiers (masked) and the blocking key that
-produced the pair. The decision bar is sticky at the foot: *Link* (`l`),
+produced the pair. The document also names what a link would do (the
+older person survives, the newer person's identifiers move, and a domain
+with a record in both persons holds two identifiers after it) and the other
+pairs in the queue that hold either record, each with its score and the
+fields that differ, whose persons count as shown. The decision bar is sticky at the foot: *Link* (`l`),
 *Not a match* (`n`), *Defer* (`d`), each opening the reason field (`r`),
 and *Next* (`]`) and *Previous* (`[`) through the queue in its order. A
 decision posts `POST /operator/candidates/{id}/decide` with the versions

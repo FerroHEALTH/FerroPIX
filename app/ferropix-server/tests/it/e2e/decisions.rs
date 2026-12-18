@@ -576,3 +576,46 @@ async fn a_pair_read_records_a_view_of_each_of_its_two_persons() {
         "an unknown candidate records no view"
     );
 }
+
+#[tokio::test]
+async fn a_pair_names_the_other_pairs_of_its_records_and_what_a_link_moves() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    pair(&harness, 14, "Hazelaar").await;
+    fed(
+        &harness,
+        PRACTICE_DOMAIN,
+        "P-14",
+        &patient(PRACTICE_DOMAIN, "P-14", "Hazelaar", "Ada", "1971-03-15"),
+    )
+    .await;
+    let rows = queue(&harness, "").await.rows;
+    assert!(rows.len() >= 2, "the hospital record pairs twice");
+    assert_eq!(Some("female"), rows[0].a.summary.gender.as_deref());
+    let read = candidate(&harness, &rows[0].id).await;
+    assert!(
+        !read.others.is_empty(),
+        "the other pair of a shared record is named"
+    );
+    let other = &read.others[0];
+    assert_ne!(read.id, other.id);
+    assert_ne!(
+        read.a.person, other.person,
+        "its other record is a third person"
+    );
+    assert_ne!(
+        read.b.person, other.person,
+        "its other record is a third person"
+    );
+    assert_eq!(Some("Ada Hazelaar"), other.summary.name.as_deref());
+    let older = read.a.person.clone().min(read.b.person.clone());
+    assert_eq!(
+        older, read.link.survivor,
+        "the older person survives a link"
+    );
+    assert_eq!(1, read.link.moves.len(), "the newer person's record moves");
+    assert!(read.link.shared.is_empty(), "no domain holds both persons");
+    assert_eq!(1, read.a.records);
+}

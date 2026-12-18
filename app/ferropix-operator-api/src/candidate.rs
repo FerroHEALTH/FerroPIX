@@ -14,7 +14,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::patient::{Demographics, DomainRef, Grade, Masked, PersonStatus};
+use crate::patient::{Demographics, DomainRef, Grade, Masked, PersonStatus, Summary};
+use crate::person::IdentifierRow;
 
 /// The most candidates one page of the queue lists.
 pub const PAGE: u32 = 50;
@@ -62,12 +63,9 @@ pub struct CandidateQuery {
 pub struct Side {
     /// The record's domain.
     pub domain: DomainRef,
-    /// The leading name, family name and given names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// The birth date as FHIR writes it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub birth_date: Option<String>,
+    /// The name, birth date and sex the record states at the candidate's
+    /// version.
+    pub summary: Summary,
 }
 
 /// One row of the queue.
@@ -199,8 +197,64 @@ pub struct CandidateRecord {
     pub person: String,
     /// Whether that person is active or merged.
     pub person_status: PersonStatus,
-    /// Every identifier of that person, masked.
-    pub identifiers: Vec<PersonIdentifier>,
+    /// Every identifier of that person's live records and every
+    /// authoritative identifier they carry, masked.
+    pub identifiers: Vec<IdentifierRow>,
+    /// How many live records that person holds.
+    pub records: u64,
+}
+
+/// Which record of a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairSide {
+    /// The first record, `a`.
+    A,
+    /// The second record, `b`.
+    B,
+}
+
+/// Another pair in the queue that scored against one of this pair's
+/// records.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OtherPair {
+    /// The pair's id.
+    pub id: String,
+    /// Which of this pair's records it shares.
+    pub shares: PairSide,
+    /// The person of its other record.
+    pub person: String,
+    /// Its other record's domain.
+    pub domain: DomainRef,
+    /// The name, birth date and sex its other record states at the pair's
+    /// version.
+    pub summary: Summary,
+    /// The score.
+    pub score: f64,
+    /// The grade.
+    pub grade: Grade,
+    /// The fields whose values differ or agree only in part.
+    pub differs: Vec<String>,
+    /// When the pair was queued, RFC 3339 UTC.
+    pub created_at: String,
+}
+
+/// What linking the pair would do: nothing to the persons when both records
+/// are in one, else a merge of the newer person into the older.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkEffect {
+    /// The person both records are in after the link.
+    pub survivor: String,
+    /// The identifiers that move to the survivor, masked.
+    pub moves: Vec<PersonIdentifier>,
+    /// The domains in which both persons hold a record, which hold two
+    /// identifiers after the link.
+    pub shared: Vec<DomainRef>,
+    /// The identifiers of authoritative domains the survivor holds after the
+    /// link, masked.
+    pub authoritative: Vec<PersonIdentifier>,
 }
 
 /// The `[matching]` thresholds, drawn on the score's scale.
@@ -237,6 +291,11 @@ pub struct Candidate {
     pub thresholds: Thresholds,
     /// Whether a link merges two persons into one.
     pub merges: bool,
+    /// What a link would do to the two persons.
+    pub link: LinkEffect,
+    /// The other pairs in the queue that scored against either record, the
+    /// highest score first.
+    pub others: Vec<OtherPair>,
     /// When the candidate was queued, RFC 3339 UTC.
     pub created_at: String,
     /// Who decided, when the candidate was decided.

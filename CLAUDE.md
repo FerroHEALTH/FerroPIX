@@ -54,7 +54,10 @@ common pages and every generic block are the library's, and a gap is an
 issue on FerroUI. Sign-in is `ferrohealth-session`'s, with the tokens held
 in the server-side session. `.claude/rules/console-ui.md` keeps what is
 particular to this console: its shape, its privacy guarantees and their
-tests, its server boundary and its CI screens.
+tests, its server boundary and its CI screens. `AGENTS.md` names the
+console's agent setup from FerroUI's agent kit: the playbook
+`.claude/rules/console-laravel.md`, the Laravel for Rust skills, the
+family's console skills and the `ui-implementer` and `ui-reviewer` agents.
 
 ## The design is recorded in `docs/architecture.md`
 

@@ -193,11 +193,12 @@ pub const FEED_BY_KEYS: &str = concat!(feed_keyed!(), " ORDER BY id");
 ///
 /// Tier `0` holds each current record in a person, other than `$8`, whose
 /// head carries one of the authoritative identifiers `($10, $11)`, with its
-/// head version. Tier `1` holds what [`feed_keyed`] reads, with the
-/// transaction that wrote the block row version read. [`PhoneticBinds`]
-/// fills `$1` to `$4`. A null key, or no identifiers, reads nothing by that
-/// key, so a revision spends one statement on both tiers (#1078). Each
-/// record is read from its head's block row alone (#1021).
+/// head version. Tier `1` holds each record that shares a blocking key with
+/// the version, in a person other than `$9`, with the transaction that
+/// wrote the block row version read. [`PhoneticBinds`] fills `$1` to `$4`.
+/// A null key, or no identifiers, reads nothing by that key, so a revision
+/// spends one statement on both tiers (#1078). Each record is read from its
+/// head's block row alone (#1021).
 pub const FEED_OTHERS: &str = concat!(
     "SELECT 0 AS tier, d.* FROM (
          SELECT DISTINCT ON (b.record_id) b.record_id AS id, r.head_version::bigint AS head,

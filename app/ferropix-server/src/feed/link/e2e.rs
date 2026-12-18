@@ -13,14 +13,36 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use uuid::Uuid;
 
-use super::candidates::blocked;
+use super::candidates::read;
 use super::merge::candidates;
 use super::{Other, score_pair};
 use crate::feed::attempt;
 use crate::matching::features;
 use crate::matching::scorer::Scored;
+use crate::matching::subject::Subject;
 use crate::store::record::{self, RecordId};
 use crate::testing::{Fed, Started, context, feed, identifiers, start};
+
+/// The records [`read`] finds sharing a blocking key with `me` in another
+/// person than `survivor`, each read whole.
+async fn blocked(
+    connection: &mut sqlx::PgConnection,
+    started: &Started,
+    me: &super::Me<'_>,
+    survivor: record::PersonId,
+) -> Vec<Other> {
+    read(connection, &started.feeder, me, Some(survivor))
+        .await
+        .expect("the blocking read runs")
+        .blocked
+        .iter()
+        .map(|row| {
+            let mut subject = Subject::default();
+            row.read_into(&mut subject, me).expect("the features read");
+            row.other(subject)
+        })
+        .collect()
+}
 
 /// A hospital patient born on 1961-04-12, female, of the family the
 /// suite's block shares.
@@ -95,19 +117,18 @@ async fn a_pair_is_written_only_for_the_block_row_it_was_scored_on() {
             .expect("the domain reads")
             .expect("the domain is seeded"),
     ];
+    let local_domains = record::local_domains(&domains);
     let me = attempt::me(
         RecordId::from_uuid(mine),
         version,
         &subject,
         &[],
-        &domains,
+        &local_domains,
         false,
     );
 
     let mut connection = started.store.pool().acquire().await.expect("a connection");
-    let stale = blocked(&mut connection, &started.feeder, &me, survivor)
-        .await
-        .expect("the blocking read runs");
+    let stale = blocked(&mut connection, &started, &me, survivor).await;
     assert_eq!(1, stale.len(), "the other record shares the block");
     feed(
         &started,
@@ -129,9 +150,7 @@ async fn a_pair_is_written_only_for_the_block_row_it_was_scored_on() {
         "a pair scored on a block row the other's revision replaced is left to that revision"
     );
 
-    let fresh = blocked(&mut connection, &started.feeder, &me, survivor)
-        .await
-        .expect("the blocking read runs");
+    let fresh = blocked(&mut connection, &started, &me, survivor).await;
     let pairs: Vec<(&Other, Scored)> = fresh
         .iter()
         .map(|other| (other, score_pair(&started.feeder, &me, other)))

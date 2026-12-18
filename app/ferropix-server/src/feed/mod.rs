@@ -399,7 +399,6 @@ impl Feeder {
             patient,
         )
         .await?;
-        let domains = &domains.list;
         let attempt::Identity {
             domain,
             value,
@@ -431,7 +430,7 @@ impl Feeder {
             version,
             &fed.subject,
             &carried,
-            domains,
+            &domains.local,
             domain.kind == DomainKind::Master,
         );
         me.identity = revising.master.map(|master| master.identity);
@@ -538,12 +537,13 @@ impl Feeder {
             link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context).await?;
             merged.push(former);
         }
+        let local_domains = record::local_domains(&domains);
         let me = me(
             kept.id,
             version,
             &subject,
             &survivor_carried,
-            &domains,
+            &local_domains,
             domain.kind == DomainKind::Master,
         );
         let linked = link::cross_reference(&mut *transaction, self, &me, context).await?;

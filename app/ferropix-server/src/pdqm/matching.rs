@@ -87,8 +87,8 @@ pub async fn run(
     keys: &[BlockingKey],
     input: &Patient,
 ) -> Result<Matched, PdqError> {
-    let local = local_keys(&mut *connection, sealer, input).await?;
-    let subject = Subject::from_patient(input, local.clone());
+    let subject = Subject::from_patient(input, local_keys(&mut *connection, sealer, input).await?);
+    let local = &subject.local_identifiers;
     let few_fields = subject.stated() < FEW_FIELDS;
     let mut candidates: BTreeMap<Uuid, CandidateRow> = BTreeMap::new();
     for key in keys {
@@ -121,9 +121,9 @@ pub async fn run(
                 if local.is_empty() {
                     continue;
                 }
-                let (domains, hmacs): (Vec<Uuid>, Vec<Vec<u8>>) = local
+                let (domains, hmacs): (Vec<Uuid>, Vec<&[u8]>) = local
                     .iter()
-                    .map(|key| (key.domain(), key.hmac().to_vec()))
+                    .map(|key| (key.domain(), key.hmac().as_slice()))
                     .unzip();
                 sqlx::query_as(MATCH_BY_SHARED)
                     .bind(&domains)
@@ -141,10 +141,11 @@ pub async fn run(
     // input's domains, so a record's identifiers elsewhere are left out.
     let domains: BTreeSet<Uuid> = local.iter().map(IdentifierKey::domain).collect();
     let mut best = Best::default();
+    let mut other = Subject::default();
     for (_, person, stored, version, keys) in candidates.into_values() {
-        let carried = carried_keys(keys.as_deref(), &domains).map_err(StoreError::Seal)?;
-        let other =
-            features::decode(stored.as_deref(), version, carried).map_err(StoreError::from)?;
+        carried_keys(keys.as_deref(), &domains, &mut other.local_identifiers)
+            .map_err(StoreError::Seal)?;
+        features::decode_into(&mut other, stored.as_deref(), version).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));
     }
     let found = best.found();

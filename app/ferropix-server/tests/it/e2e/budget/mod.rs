@@ -417,14 +417,14 @@ const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
-            statements: 11,
+            statements: 9,
             nested: 1,
             blocks: 129,
             wal: 3264,
             audit: 0,
             answer: 173,
-            allocations: 1_072,
-            allocated: 513_639,
+            allocations: 1_041,
+            allocated: 508_225,
         },
         expected: StatusCode::OK,
         minted: false,
@@ -520,8 +520,8 @@ const CASES: [Case; 7] = [
             audit: 2738,
             // NOTE: #785, draft EEHRxF Annexes Table 26: every identifier carries its type (+534 bytes).
             answer: 1601,
-            allocations: 1_016,
-            allocated: 178_535,
+            allocations: 959,
+            allocated: 173_264,
         },
         expected: StatusCode::OK,
         minted: false,

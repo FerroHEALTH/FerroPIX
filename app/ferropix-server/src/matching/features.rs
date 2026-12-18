@@ -134,25 +134,52 @@ fn optional(out: &mut Vec<u8>, value: Option<&str>) -> Result<(), FeaturesError>
 /// with `local` its local identifiers.
 ///
 /// # Errors
-/// Returns [`FeaturesError::Stale`] when the head holds no features or holds
-/// features of another version than [`FEATURES_VERSION`], and
-/// [`FeaturesError::Malformed`] when they do not read whole.
+/// Returns what [`decode_into`] returns.
 pub fn decode(
     features: Option<&[u8]>,
     version: Option<i16>,
     local: BTreeSet<IdentifierKey>,
 ) -> Result<Subject, FeaturesError> {
+    let mut subject = Subject {
+        local_identifiers: local,
+        ..Subject::default()
+    };
+    decode_into(&mut subject, features, version)?;
+    Ok(subject)
+}
+
+/// Reads the features `features`, written under `version`, into `subject`,
+/// keeping its local identifiers and reusing the room its texts and lists
+/// hold, so a subject read over and over allocates only to grow.
+///
+/// # Errors
+/// Returns [`FeaturesError::Stale`] when the head holds no features or holds
+/// features of another version than [`FEATURES_VERSION`], and
+/// [`FeaturesError::Malformed`] when they do not read whole. `subject` is
+/// then partly read.
+pub fn decode_into(
+    subject: &mut Subject,
+    features: Option<&[u8]>,
+    version: Option<i16>,
+) -> Result<(), FeaturesError> {
     let (Some(features), Some(FEATURES_VERSION)) = (features, version) else {
         return Err(FeaturesError::Stale { found: version });
     };
     let mut reader = Reader(features);
-    let names = reader.list(|reader| {
-        Ok(Name {
-            family: reader.optional()?,
-            given: reader.list(Reader::text)?,
-        })
-    })?;
-    let birth = match reader.byte()? {
+    let n = usize::from(reader.byte()?);
+    subject.names.truncate(n);
+    for at in 0..n {
+        if let Some(name) = subject.names.get_mut(at) {
+            reader.optional(&mut name.family)?;
+            reader.texts(&mut name.given)?;
+        } else {
+            let mut name = Name::default();
+            reader.optional(&mut name.family)?;
+            reader.texts(&mut name.given)?;
+            subject.names.push(name);
+        }
+    }
+    subject.birth = match reader.byte()? {
         NO_BIRTH => None,
         BIRTH_YEAR => Some(Birth {
             year: reader.short()?,
@@ -164,25 +191,24 @@ pub fn decode(
         }),
         _ => return Err(FeaturesError::Malformed),
     };
-    let subject = Subject {
-        names,
-        birth,
-        gender: reader.optional()?,
-        postal_codes: reader.list(Reader::text)?,
-        addresses: reader.list(|reader| {
+    reader.optional(&mut subject.gender)?;
+    reader.texts(&mut subject.postal_codes)?;
+    let n = usize::from(reader.byte()?);
+    subject.addresses.truncate(n);
+    for at in 0..n {
+        if let Some(words) = subject.addresses.get_mut(at) {
+            reader.words(words)?;
+        } else {
             let mut words = BTreeSet::new();
-            for _ in 0..reader.byte()? {
-                words.insert(reader.text()?);
-            }
-            Ok(words)
-        })?,
-        telephones: reader.list(Reader::text)?,
-        emails: reader.list(Reader::text)?,
-        mothers_maiden_name: reader.optional()?,
-        local_identifiers: local,
-    };
+            reader.words(&mut words)?;
+            subject.addresses.push(words);
+        }
+    }
+    reader.texts(&mut subject.telephones)?;
+    reader.texts(&mut subject.emails)?;
+    reader.optional(&mut subject.mothers_maiden_name)?;
     if reader.0.is_empty() {
-        Ok(subject)
+        Ok(())
     } else {
         Err(FeaturesError::Malformed)
     }
@@ -217,33 +243,49 @@ impl<'a> Reader<'a> {
     }
 
     /// Takes one text.
-    fn text(&mut self) -> Result<String, FeaturesError> {
+    fn text(&mut self) -> Result<&'a str, FeaturesError> {
         let len = self.short()?;
         let bytes = self.take(usize::from(len))?;
-        let value = std::str::from_utf8(bytes).map_err(|_utf8| FeaturesError::Malformed)?;
-        Ok(value.to_owned())
+        std::str::from_utf8(bytes).map_err(|_utf8| FeaturesError::Malformed)
     }
 
-    /// Takes an optional text.
-    fn optional(&mut self) -> Result<Option<String>, FeaturesError> {
+    /// Takes an optional text into `slot`.
+    fn optional(&mut self, slot: &mut Option<String>) -> Result<(), FeaturesError> {
         match self.byte()? {
-            0 => Ok(None),
-            1 => self.text().map(Some),
-            _ => Err(FeaturesError::Malformed),
+            0 => *slot = None,
+            1 => {
+                let value = self.text()?;
+                match slot {
+                    Some(held) => value.clone_into(held),
+                    None => *slot = Some(value.to_owned()),
+                }
+            }
+            _ => return Err(FeaturesError::Malformed),
         }
+        Ok(())
     }
 
-    /// Takes a list of items `item` reads.
-    fn list<T>(
-        &mut self,
-        mut item: impl FnMut(&mut Self) -> Result<T, FeaturesError>,
-    ) -> Result<Vec<T>, FeaturesError> {
-        let n = self.byte()?;
-        let mut items = Vec::with_capacity(usize::from(n));
-        for _ in 0..n {
-            items.push(item(self)?);
+    /// Takes a list of texts into `list`.
+    fn texts(&mut self, list: &mut Vec<String>) -> Result<(), FeaturesError> {
+        let n = usize::from(self.byte()?);
+        list.truncate(n);
+        for at in 0..n {
+            let value = self.text()?;
+            match list.get_mut(at) {
+                Some(held) => value.clone_into(held),
+                None => list.push(value.to_owned()),
+            }
         }
-        Ok(items)
+        Ok(())
+    }
+
+    /// Takes the words of one address into `words`.
+    fn words(&mut self, words: &mut BTreeSet<String>) -> Result<(), FeaturesError> {
+        words.clear();
+        for _ in 0..self.byte()? {
+            words.insert(self.text()?.to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -276,7 +318,7 @@ mod tests {
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES};
     use uuid::Uuid;
 
-    use super::{FEATURES_VERSION, FeaturesError, decode, encode};
+    use super::{FEATURES_VERSION, FeaturesError, decode, decode_into, encode};
     use crate::matching::subject::{IdentifierKey, Subject};
     use crate::store::demographics;
 
@@ -382,6 +424,51 @@ mod tests {
             expected.local_identifiers = local.clone();
             let read = decode(Some(&features), Some(FEATURES_VERSION), local.clone()).unwrap();
             assert!(expected == read, "the features of {text} read back");
+        }
+    }
+
+    #[test]
+    fn a_subject_read_into_again_holds_only_the_features_read_last() {
+        let local: BTreeSet<IdentifierKey> = [IdentifierKey::new(Uuid::nil(), [7; 32])].into();
+        let corpus = corpus();
+        let mut reused = Subject {
+            local_identifiers: local.clone(),
+            ..Subject::default()
+        };
+        for text in corpus.iter().chain(corpus.iter().rev()).chain(&corpus) {
+            let mut expected = subject(text);
+            let features = encode(&expected).unwrap();
+            expected.local_identifiers = local.clone();
+            decode_into(&mut reused, Some(&features), Some(FEATURES_VERSION)).unwrap();
+            assert!(
+                expected == reused,
+                "the features of {text} read over another subject"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subject_read_into_again_allocates_only_for_its_address_words() {
+        for text in corpus() {
+            let read = subject(&text);
+            // Each word of an address and the set's one node.
+            let words: usize = read
+                .addresses
+                .iter()
+                .filter(|words| !words.is_empty())
+                .map(|words| words.len() + 1)
+                .sum();
+            let features = encode(&read).unwrap();
+            let mut reused = Subject::default();
+            decode_into(&mut reused, Some(&features), Some(FEATURES_VERSION)).unwrap();
+            let again = allocation_counter::measure(|| {
+                decode_into(&mut reused, Some(&features), Some(FEATURES_VERSION)).unwrap();
+            });
+            assert_eq!(
+                u64::try_from(words).unwrap(),
+                again.count_total,
+                "the features of {text} read again into the room they filled"
+            );
         }
     }
 

@@ -4,12 +4,10 @@
 //! The budget of an ITI-104 revision whose record shares its probabilistic
 //! block with many others (#752): the hospital patient's family name and
 //! birth year carried by [`NEAR`] records that grade a candidate against it
-//! and [`MATES`] that grade `certainly-not`, so a revision scores and grades
-//! about as many pairs as one in the capacity store of a million persons
-//! (309 scored, 27 graded `possible` or better). The FHIR case's store holds
-//! no such pair, so this case is what holds the work a revision does per
-//! scored pair to a ceiling. No specification governs a request's cost: our
-//! own design.
+//! and [`MATES`] that the narrowed read leaves out. The FHIR case's store
+//! holds no such pair, so this case is what holds the work a revision does
+//! per graded pair to a ceiling. No specification governs a request's cost:
+//! our own design.
 
 use std::fmt::Write as _;
 
@@ -43,14 +41,14 @@ const MATES: usize = 282;
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
-        statements: 12,
+        statements: 10,
         nested: 1,
         blocks: 247,
         wal: 3443,
         audit: 0,
         answer: 173,
-        allocations: 11_186,
-        allocated: 1_790_240,
+        allocations: 2_029,
+        allocated: 626_345,
     },
     expected: StatusCode::OK,
     minted: false,

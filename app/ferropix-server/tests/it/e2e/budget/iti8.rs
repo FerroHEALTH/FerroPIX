@@ -19,14 +19,14 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// (#713), and the allocations 2% above three macOS runs, which CI's Linux
 /// runner stays under (#721).
 const CEILING: Ceiling = Ceiling {
-    statements: 11,
+    statements: 10,
     nested: 1,
     blocks: 82,
     wal: 2307,
     audit: 0,
     answer: 106,
-    allocations: 3738,
-    allocated: 774_484,
+    allocations: 3727,
+    allocated: 772_580,
 };
 
 /// The terminology requests one ITI-8 revision sends: its translations go

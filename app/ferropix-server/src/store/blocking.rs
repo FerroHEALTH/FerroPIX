@@ -248,11 +248,15 @@ pub const FEED_BY_KEYS: &str = concat!(
 );
 
 /// The feed's one read of the other records a version is weighed against,
-/// as [`feed_others`] reads them, tier first and then id.
+/// tier first and then id.
 ///
-/// [`PhoneticBinds`] fills `$1` to `$4`, `$5` is the postal key, `($6, $7)`
-/// the local identifiers, `$8` the version's record, `$9` its person, and
-/// `($10, $11)` its authoritative identifiers. A null key, or no
+/// Tier `0` holds each current record in a person, other than the
+/// version's record `$8`, whose head carries one of the authoritative
+/// identifiers `($10, $11)`, with its head version. Tier `1` holds each
+/// record that shares a blocking key with the version, in a person other
+/// than `$9`, with the transaction that wrote the block row version read.
+/// [`PhoneticBinds`] fills `$1` to `$4`, `$5` is the postal key and
+/// `($6, $7)` the local identifiers. A null key, or no
 /// identifiers, reads nothing by that key, so a revision spends one
 /// statement on both tiers (#1078). Each record is read from its head's
 /// block row alone (#1021).

@@ -41,13 +41,13 @@ const MATES: usize = 282;
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
-        statements: 10,
+        statements: 9,
         nested: 1,
         blocks: 247,
         wal: 3443,
         audit: 0,
         answer: 173,
-        allocations: 2_029,
+        allocations: 2_017,
         allocated: 626_345,
     },
     expected: StatusCode::OK,

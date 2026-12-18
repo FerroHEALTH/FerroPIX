@@ -8,28 +8,58 @@ pub mod errors;
 pub mod language;
 pub mod merges;
 pub mod overview;
+pub mod pairs;
 pub mod persons;
+pub mod queue;
 pub mod search;
 
 use laravel::prelude::*;
+use serde::de::DeserializeOwned;
+use serde::de::IntoDeserializer as _;
 use uuid::Uuid;
 
 use ferropix_operator_api::domain::Domains;
 
 use crate::pix::{AccessToken, Pix, PixError};
 
-/// The person id the matched route's `{person}` names, as FerroPIX mints
-/// it; anything else answers `404` before the server is asked.
+/// The id the matched route's parameter `name` holds (a person, a pair or
+/// a merge), as FerroPIX mints it; anything else answers `404` before the
+/// server is asked.
 ///
 /// # Errors
 /// Fails with `404` for a parameter that is no UUID.
-pub fn person_id(request: &Request) -> laravel::Result<String> {
+pub fn route_id(request: &Request, name: &str) -> laravel::Result<String> {
     request
-        .route("person")
-        // NOTE: a parameter that is no UUID names no person, so it answers 404.
+        .route(name)
+        // NOTE: a parameter that is no UUID names nothing FerroPIX holds, so it answers 404.
         .and_then(|id| Uuid::try_parse(id).ok())
         .map(|id| id.to_string())
         .or_abort(404)
+}
+
+/// The id a form posted, as FerroPIX mints it.
+///
+/// # Errors
+/// Fails with `422` for text that is no UUID.
+pub fn minted(text: &str) -> laravel::Result<String> {
+    // NOTE: text that is no UUID names nothing FerroPIX holds, so it is refused.
+    Uuid::try_parse(text.trim())
+        .map(|id| id.to_string())
+        .map_err(|_not_an_id| laravel::abort(422))
+}
+
+/// The filter value `word` from an address or a form, read as the operator
+/// API spells it; no value, or an empty one, filters nothing.
+///
+/// # Errors
+/// Fails with `422` for a word the filter does not know.
+pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<Option<T>> {
+    match word.filter(|word| !word.is_empty()) {
+        None => Ok(None),
+        Some(word) => T::deserialize(word.into_deserializer())
+            .map(Some)
+            .map_err(|_unknown: serde::de::value::Error| laravel::abort(422)),
+    }
 }
 
 /// The identifier domains, at most a hundred, that a filter or a search

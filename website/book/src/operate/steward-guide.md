@@ -19,20 +19,28 @@ between waits in the review queue at `/queue`: the probable pairs first,
 then by score, then the longest wait. Each row shows both leading names,
 their birth dates and domains, the score and the grade.
 
-- `j` and `k` move the focused row, and Enter opens the pair.
-- At a glance opens the pair in a side panel, with Open to decide and
-  Defer.
-- The filters narrow the queue by grade, domain system, days waiting, or
-  to the pairs deferred until a later day.
+- **Review next pair** opens the first pair of the list.
+- A pair's id opens it in a side panel beside the list, with its fields
+  side by side, the reason and the three decisions. **Open full
+  comparison** opens its page.
+- `j` and `k` move along the list, Enter opens the focused pair and `x`
+  closes it.
+- The filters narrow the queue by grade, source, days waiting, or to the
+  pairs deferred until a later day. They identify no one, so they sit in
+  the address you can bookmark.
 
 ## Compare and decide
 
-The pair's page puts the two records side by side, the rows that differ
-first, and explains the score: each field's weight, the total, and where
-the score falls between the thresholds. Below them are the two patients
-the records are in, with their identifiers masked.
+The pair's page has three tabs. **Compare** puts the two records side by
+side, the fields that differ first, with what linking would do and why the
+pair scored as it did: each field's weight and the review and auto-link
+thresholds. **Identifiers** shows the two persons the records are in,
+with their identifiers masked, and what a link would move or keep.
+**Other candidates** lists the other open pairs either record is in.
 
-You decide in the bar at the foot of the page, always with a reason:
+You decide in the bar at the foot of the page, always with a reason. The
+keys `l`, `n` and `d` start a decision, and `[` and `]` go to the previous
+and next pair.
 
 - **Link:** the records are one patient. When they sit in two
   patients, linking merges the second into the first, and the console asks
@@ -45,7 +53,7 @@ Previous and Next lead to the neighbouring pairs. After a decision the next
 pair opens. If another steward decided the
 pair first, or a source changed a record's demographics after you opened
 it, the server refuses with `409` and nothing is written: the bar says so
-and offers the next pair or a reload. A feed that changes only a record's
+and offers a reload. A feed that changes only a record's
 identifiers or other fields the matcher does not compare leaves your
 decision standing, and leaves the pair's score, evidence and versions as
 they were.
@@ -78,3 +86,18 @@ back and needs your reason.
 
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
+
+## The merges
+
+**Merges** (`/merges`) lists every merge, the newest first, with both
+persons, the kind (a steward's, a source's, or the matcher's on a shared
+identifier or on its score), who made it, when and whether it stands.
+Filter by kind, maker and state, or type a merge id, a name or the start
+of a person id: the typed text is posted. Each row's menu opens the merge,
+the survivor or its history, and undoes the merge when it is the
+survivor's latest.
+
+A merge's page shows the retired person and the survivor, who decided it
+and why, the pair it came from, and what it changed: the identifiers that
+moved, the pseudonyms re-pointed, the sources told and the pairs it
+closed.

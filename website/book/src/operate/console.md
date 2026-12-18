@@ -34,8 +34,8 @@ Every signed-in page sits in one frame:
   Windows and Linux) or the search button to jump to any page by its name.
 - `?` lists the keyboard shortcuts.
 
-The overview and the person pages are built on this frame; the other
-pages are being rebuilt on it, and the tracker lists them on
+The overview, the review queue, the pairs, the merges and the person
+pages are built on this frame; the other pages are being rebuilt on it, and the tracker lists them on
 [#1120](https://github.com/FerroHEALTH/FerroPIX/issues/1120).
 
 ## The overview

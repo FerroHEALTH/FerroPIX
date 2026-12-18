@@ -67,3 +67,49 @@ test('no response is stored by a cache', async ({ page }) => {
     const answer = await page.goto('/sign-in');
     expect(answer?.headers()['cache-control']).toBe('no-store');
 });
+
+const PERSON = '0193f2a4-7c1e-7000-8000-000000000001';
+
+test('the persons list', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/persons');
+    await expect(page.getByRole('heading', { level: 1, name: 'Persons' })).toBeVisible();
+    await capture(page, 'persons');
+});
+
+test('a person, its identifiers', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Jordan A. Sample' })).toBeVisible();
+    await capture(page, 'person');
+});
+
+test('a person, its records', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}?tab=records`);
+    await capture(page, 'person-records');
+});
+
+test('a person, its history', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}?tab=history`);
+    await capture(page, 'person-history');
+});
+
+test('a person, the merge sheet', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}`);
+    await page.getByRole('button', { name: 'Merge with…' }).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await capture(page, 'person-merge');
+});
+
+test('find a person, with results', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/search');
+    await page.getByLabel('Family name').fill('Sample');
+    await page.getByLabel('Family name').press('Enter');
+    await expect(page.getByText('3 persons match')).toBeVisible();
+    expect(page.url()).not.toContain('Sample');
+    await capture(page, 'search');
+});

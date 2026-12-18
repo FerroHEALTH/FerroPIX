@@ -52,30 +52,29 @@ they were.
 
 ## Merge
 
-A merge joins two patients when you know they are one, outside the queue.
-On the surviving patient's page choose Merge into…, and name the other
-patient by the id FerroPIX gave it, from a search or a pair. The preview
-shows, before anything is written:
+A merge joins two persons when you know they are one, outside the queue.
+On a person's page choose **Merge with…**, name the other person by the id
+FerroPIX gave it, from a search or a pair, and choose which person to
+keep. **Preview** shows, before anything is written:
 
-- both patients, the older surviving unless you swap them;
+- both persons, the one you keep surviving;
 - the identifiers that move to the survivor;
 - the pseudonyms that then resolve to the survivor, whose values never
   change ([Pseudonyms](../integrate/pseudonyms.md));
 - the PMIR subscriptions that are told ([The PMIR Registry](../integrate/pmir-registry.md));
 - the candidates between the two patients that close as linked.
 
-Merge… asks in a dialog with your reason. The merge carries the versions the
-preview read, so a patient that changed in the meantime is refused with
-`409` and the preview is read again.
+**Merge** needs your reason. The merge carries the versions the preview
+read, so a person that changed in the meantime is refused with `409`, and
+you preview again.
 
-## Unmerge
+## Undo a merge
 
-A merge can be reverted while it is the survivor's latest. On the
-survivor's page choose Unmerge…: the page shows the merge with the reason
-it was made for and what the revert moves back. When a later merge of the
-survivor stands, the page names it, and that merge is reverted first, so
-reverts unwind in order (the local unmerge policy PMIR 1.6.0 §2:3.93.4.1.3
-admits). The revert, too, asks in a dialog with your reason.
+A merge can be undone while it is the survivor's latest, so undos unwind
+in order (the local unmerge policy PMIR 1.6.0 §2:3.93.4.1.3 admits). On
+the survivor's page choose **Undo latest merge**, or **Undo this merge**
+on that merge in its History tab. The dialog shows what the undo moves
+back and needs your reason.
 
-The patient's History tab shows the merge and its revert, and the audit
+The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).

@@ -1,18 +1,22 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import type { ShellProduct } from '@ferrohealth/ui';
+import { ProductMark, familyProducts, type FamilyProduct, type ShellProduct } from '@ferrohealth/ui';
 
-import mark from '../../images/ferropix-icon.svg';
 import type { Sibling } from '@/types/global';
 
-/** The FerroPIX mark. */
-export function Mark() {
-    return <img src={mark} alt="" />;
+/** Whether `id` names a product of the family, whose mark the library draws. */
+function isFamily(id: string): id is FamilyProduct {
+    return (familyProducts as readonly string[]).includes(id);
 }
 
 /** FerroPIX as the shell names it. */
-export const product: ShellProduct = { id: 'ferropix', name: 'FerroPIX', logo: <Mark />, href: '/' };
+export const product: ShellProduct = {
+    id: 'ferropix',
+    name: 'FerroPIX',
+    logo: <ProductMark product="ferropix" />,
+    href: '/',
+};
 
 /** The products the site runs, FerroPIX first, for the switcher. */
 export function siblings(products: readonly Sibling[]): ShellProduct[] {
@@ -20,6 +24,11 @@ export function siblings(products: readonly Sibling[]): ShellProduct[] {
         product,
         ...products
             .filter((sibling) => sibling.id !== product.id)
-            .map((sibling) => ({ id: sibling.id, name: sibling.name, logo: null, href: sibling.url })),
+            .map((sibling) => ({
+                id: sibling.id,
+                name: sibling.name,
+                logo: isFamily(sibling.id) ? <ProductMark product={sibling.id} /> : null,
+                href: sibling.url,
+            })),
     ];
 }

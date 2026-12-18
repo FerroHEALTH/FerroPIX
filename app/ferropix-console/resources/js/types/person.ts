@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+// The operator API's person documents (`ferropix-operator-api`), as the console reads them.
+
+import type { Grade } from '@/types/overview';
+
+export type DomainKind = 'local' | 'authoritative' | 'master';
+export type Channel = 'fhir' | 'v2' | 'pmir';
+export type PersonStatus = 'active' | 'merged';
+export type RecordState = 'active' | 'subsumed' | 'removed';
+export type LinkKind = 'feed' | 'deterministic' | 'probabilistic' | 'steward' | 'source' | 'merge';
+
+export interface DomainRef {
+    id: string;
+    system: string;
+    name: string;
+    kind: DomainKind;
+}
+
+export interface Summary {
+    name?: string;
+    birth_date?: string;
+    gender?: string;
+}
+
+export interface Name {
+    family?: string;
+    given?: string[];
+}
+
+export interface Demographics {
+    names?: Name[];
+    birth_date?: string;
+    gender?: string;
+    addresses?: { lines?: string[]; city?: string; postal_code?: string; country?: string }[];
+    telecom?: { system?: string; value: string }[];
+}
+
+export type IdentifierHandle = { record: string } | { carried: string };
+
+export interface IdentifierRow {
+    handle: IdentifierHandle;
+    domain: DomainRef;
+    masked: string;
+    state: RecordState;
+    last_fed?: string;
+    link?: { kind: LinkKind; made_by: string; made_at: string };
+}
+
+export interface SourceRecord {
+    id: string;
+    domain: DomainRef;
+    version: number;
+    received_at: string;
+    channel: Channel;
+    state: RecordState;
+    demographics: Demographics;
+}
+
+export type HistoryEvent =
+    | { version: { record: string; version: number; channel: Channel } }
+    | { linked: { record: string; kind: LinkKind } }
+    | { unlinked: { record: string } }
+    | { merged: { merge: string; survivor: string; merged: string } }
+    | { unmerged: { merge: string; survivor: string; merged: string } }
+    | { action: { kind: string } };
+
+export interface HistoryEntry {
+    at: string;
+    actor?: string;
+    reason?: string;
+    event: HistoryEvent;
+}
+
+export interface PseudonymRow {
+    domain: string;
+    namespace: string;
+    name: string;
+    masked?: string;
+}
+
+export interface Person {
+    id: string;
+    status: PersonStatus;
+    merged_into?: string;
+    created_at: string;
+    leading?: Demographics;
+    identifiers: IdentifierRow[];
+    records: SourceRecord[];
+    history: HistoryEntry[];
+    history_truncated: boolean;
+    pseudonyms: PseudonymRow[];
+}
+
+export type PersonState = 'active' | 'inactive' | 'merged';
+
+export interface PersonRow {
+    id: string;
+    state: PersonState;
+    summary: Summary;
+    records: number;
+    domains: DomainRef[];
+    changed_at: string;
+}
+
+export interface Persons {
+    total: number;
+    offset: number;
+    next?: number;
+    rows: PersonRow[];
+}
+
+export interface Hit {
+    id: string;
+    status: PersonStatus;
+    leading?: Demographics;
+    identifiers: { domain: DomainRef; masked: string }[];
+    score?: number;
+    grade?: Grade;
+}
+
+export interface Results {
+    total: number;
+    offset: number;
+    next?: number;
+    persons: Hit[];
+}
+
+export interface Party {
+    id: string;
+    version: string;
+    name?: string;
+    created_at: string;
+}
+
+export interface Preview {
+    survivor: Party;
+    merged: Party;
+    revert?: string;
+    reason?: string;
+    first_revert?: string;
+    identifiers: { domain: DomainRef; masked: string }[];
+    pseudonyms: { namespace: string; name: string; masked: string }[];
+    subscriptions: number;
+    candidates: string[];
+}
+
+export interface Revealed {
+    value: string;
+    system: string;
+    seconds: number;
+    action: string;
+}
+
+/** The leading name of `demographics`: the given names, then the family name. */
+export function leadingName(demographics?: Demographics): string | undefined {
+    const name = demographics?.names?.[0];
+    if (!name) {
+        return undefined;
+    }
+    const text = [...(name.given ?? []), name.family ?? ''].join(' ').trim();
+    return text === '' ? undefined : text;
+}

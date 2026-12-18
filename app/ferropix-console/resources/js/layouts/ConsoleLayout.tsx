@@ -27,7 +27,7 @@ import type { ReactNode } from 'react';
 
 import { useConsoleMessages, languages } from '@/lang';
 import { product, siblings } from '@/lib/brand';
-import { changeLanguage, isSignedIn, signOut } from '@/lib/session';
+import { changeLanguage, csrfToken, isSignedIn } from '@/lib/session';
 
 /** An Inertia visit for every link the shell draws. Prefetch stays off: a hover is no audited read. */
 function InertiaLink(props: Readonly<LinkProps>) {
@@ -132,7 +132,7 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                     languages,
                     language: locale ?? 'en',
                     onLanguageChange: changeLanguage,
-                    onSignOut: signOut,
+                    signOut: { action: '/logout', fields: { _token: csrfToken() } },
                 }}
                 crumbs={crumbs}
                 commands={useCommands(nav)}

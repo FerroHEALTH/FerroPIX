@@ -15,6 +15,8 @@ mod boundary;
 #[cfg(test)]
 mod overview;
 #[cfg(test)]
+mod persons;
+#[cfg(test)]
 mod post_quantum;
 #[cfg(test)]
 mod privacy;

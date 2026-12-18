@@ -4,8 +4,8 @@
 //! A steward's merge and its revert, and the preview of either
 //! (`docs/architecture.md` §4.3, §12.3 and §12.4).
 //!
-//! The preview answers the whole effect and writes nothing, and records a
-//! Patient Read of each person it shows. A merge and a revert carry the
+//! The preview answers the whole effect and changes nothing, and records a
+//! `view` steward action and a BALP Patient Read of each person it shows. A merge and a revert carry the
 //! versions the steward read and a reason; each is one steward action and
 //! one BALP Patient Update of the person it leaves standing, written before
 //! the transaction commits. A revert that is not of the survivor's latest
@@ -79,6 +79,10 @@ pub async fn preview(operator: &Operator, request: Request) -> Response {
         Ok(None) => return problem::refuse(Kind::NotFound, NOT_FOUND),
         Err(error) => return wire::failed(&error),
     };
+    let shown = [&preview.survivor.id, &preview.merged.id];
+    if let Err(error) = wire::record_views(operator, &parts, &shown).await {
+        return wire::failed(&error);
+    }
     let call = records::Call::of_request(&parts, &operator.endpoint);
     let exchanges = [&preview.survivor.id, &preview.merged.id]
         .iter()

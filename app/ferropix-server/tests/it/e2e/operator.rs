@@ -54,6 +54,29 @@ pub(crate) async fn post(harness: &Harness, uri: &str, body: &str) -> Answer {
         .await
 }
 
+/// The subject of the synthetic steward's token, the actor of what it does.
+pub(crate) const STEWARD: &str = "synthetic-subject-17";
+
+/// The actors of the `view` steward actions of `person`, oldest first.
+pub(crate) async fn viewers(harness: &Harness, person: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT actor FROM pix.steward_action
+         WHERE kind = 'view' AND person_id = $1::uuid ORDER BY at, id",
+    )
+    .bind(person)
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the views read")
+}
+
+/// Counts every `view` steward action.
+pub(crate) async fn views(harness: &Harness) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM pix.steward_action WHERE kind = 'view'")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the views count")
+}
+
 /// Asserts no identifier value of the fed patients is in `text`.
 fn holds_no_identifier(text: &str, values: &[&str], label: &str) {
     for value in values {
@@ -126,6 +149,7 @@ async fn an_identifier_search_finds_the_person_by_its_own_or_a_carried_identifie
     }
     let fed = Fed::start().await;
     let before = fed.harness.records().await;
+    let viewed = viewers(&fed.harness, &fed.person).await.len();
     let answer = post(
         &fed.harness,
         "/operator/search/identifier",
@@ -147,6 +171,10 @@ async fn an_identifier_search_finds_the_person_by_its_own_or_a_carried_identifie
         fed.harness.records().await,
         "one Patient Query record"
     );
+    let after = viewers(&fed.harness, &fed.person).await;
+    assert_eq!(viewed + 1, after.len(), "one view of the person found");
+    assert_eq!(Some(STEWARD), after.last().map(String::as_str));
+    let all = views(&fed.harness).await;
     let none: Results = document(
         &post(
             &fed.harness,
@@ -158,6 +186,11 @@ async fn an_identifier_search_finds_the_person_by_its_own_or_a_carried_identifie
     );
     assert_eq!((0, 0), (none.total, none.persons.len()));
     assert_eq!(before + 2, fed.harness.records().await, "one Query record");
+    assert_eq!(
+        all,
+        views(&fed.harness).await,
+        "a search that finds no one records no view"
+    );
     let unknown = post(
         &fed.harness,
         "/operator/search/identifier",
@@ -173,6 +206,7 @@ async fn a_demographics_search_scores_and_grades_the_person() {
         return;
     }
     let fed = Fed::start().await;
+    let viewed = viewers(&fed.harness, &fed.person).await.len();
     let answer = post(
         &fed.harness,
         "/operator/search/demographics",
@@ -185,6 +219,9 @@ async fn a_demographics_search_scores_and_grades_the_person() {
     assert_eq!(fed.person, scored.persons[0].id);
     assert!(scored.persons[0].score.is_some_and(|score| score > 0.0));
     assert!(scored.persons[0].grade.is_some());
+    let after = viewers(&fed.harness, &fed.person).await;
+    assert_eq!(viewed + 1, after.len(), "one view of the person scored");
+    assert_eq!(Some(STEWARD), after.last().map(String::as_str));
 }
 
 #[tokio::test]
@@ -194,6 +231,7 @@ async fn the_person_shows_its_identifiers_masked_its_records_and_history_and_rec
     }
     let fed = Fed::start().await;
     let before = fed.harness.records().await;
+    let viewed = viewers(&fed.harness, &fed.person).await.len();
     let answer = get(&fed.harness, &format!("/operator/persons/{}", fed.person)).await;
     fed.holds_no_identifier(&answer.body, "the person");
     let person: Person = document(&answer, "person");
@@ -240,8 +278,12 @@ async fn the_person_shows_its_identifiers_masked_its_records_and_history_and_rec
         .await,
         "the trail",
     );
-    assert_eq!(1, trail.actions.len(), "the one view");
-    assert_eq!("synthetic-subject-17", trail.actions[0].actor);
+    assert_eq!(
+        viewed + 1,
+        trail.actions.len(),
+        "the view of the page, beside the search's"
+    );
+    assert!(trail.actions.iter().all(|action| action.actor == STEWARD));
     let missing = get(
         &fed.harness,
         "/operator/persons/00000000-0000-7000-8000-000000000000",

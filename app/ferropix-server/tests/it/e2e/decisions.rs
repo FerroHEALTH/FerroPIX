@@ -5,8 +5,8 @@
 //! behind `FERROPIX_E2E`: a link merges the two persons, a decision on a
 //! stale read is `409`, a not-a-match pair stays out of the queue until a
 //! record's demographics change, a deferral comes back on its day, and the
-//! queue lists in its order under its filters and records a view of each
-//! person it shows.
+//! queue lists in its order under its filters, and the queue and a pair
+//! record a view of each person they show.
 //!
 //! Every name, date and identifier is synthetic.
 
@@ -16,7 +16,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use fhir_types::codec::Value as Document;
 use http::StatusCode;
 
-use super::operator::{document, get, post};
+use super::operator::{STEWARD, document, get, post, viewers};
 use super::pixm::{Answer, Harness, synthetic_seeds};
 
 /// The `Patient` body of `value` in `system` with the given demographics,
@@ -520,9 +520,7 @@ async fn a_queue_read_records_a_view_of_each_person_it_shows_and_an_empty_page_n
         "one view per person the page shows"
     );
     assert!(
-        viewed
-            .iter()
-            .all(|(_person, actor)| actor == "synthetic-subject-17"),
+        viewed.iter().all(|(_person, actor)| actor == STEWARD),
         "the steward is the actor of every view"
     );
     let before = harness.records().await;
@@ -537,5 +535,44 @@ async fn a_queue_read_records_a_view_of_each_person_it_shows_and_an_empty_page_n
         before + 1,
         harness.records().await,
         "one BALP Query with no patient"
+    );
+}
+
+#[tokio::test]
+async fn a_pair_read_records_a_view_of_each_of_its_two_persons() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    pair(&harness, 12, "Westerbroek").await;
+    let id = queue(&harness, "").await.rows[0].id.clone();
+    let before = all_actions(&harness, "view").await;
+    let read = candidate(&harness, &id).await;
+    assert_ne!(
+        read.a.person, read.b.person,
+        "the records sit in two persons"
+    );
+    assert_eq!(
+        before + 2,
+        all_actions(&harness, "view").await,
+        "one view per person the pair shows"
+    );
+    for person in [&read.a.person, &read.b.person] {
+        assert_eq!(
+            Some(STEWARD),
+            viewers(&harness, person).await.last().map(String::as_str),
+            "the steward viewed the person"
+        );
+    }
+    let unknown = get(
+        &harness,
+        "/operator/candidates/0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, unknown.status);
+    assert_eq!(
+        before + 2,
+        all_actions(&harness, "view").await,
+        "an unknown candidate records no view"
     );
 }

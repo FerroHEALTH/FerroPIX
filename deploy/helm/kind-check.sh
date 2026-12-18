@@ -62,6 +62,8 @@ kubectl --namespace "$namespace" create secret generic ferropix-data-key \
   --from-literal=data-key="$(openssl rand -base64 32)"
 kubectl --namespace "$namespace" create secret generic ferropix-console-oidc \
   --from-literal=client-secret="$(openssl rand -hex 16)"
+kubectl --namespace "$namespace" create secret generic ferropix-console-app-key \
+  --from-literal=app-key="base64:$(openssl rand -base64 32)"
 
 helm lint "$here/ferropix" -f "$here/ci/kind-values.yaml"
 # Prints the state and the last log lines of every pod, for a failed check.
@@ -91,7 +93,7 @@ status=0
 curl --fail --silent --show-error http://127.0.0.1:18080/health > /dev/null || status=1
 curl --fail --silent --show-error http://127.0.0.1:18080/health/readiness || status=1
 echo
-curl --fail --silent --show-error http://127.0.0.1:13000/health > /dev/null || status=1
+curl --fail --silent --show-error http://127.0.0.1:13000/up > /dev/null || status=1
 kill "$forward" "$console" 2> /dev/null || true
 read -r tls13 all < <(kubectl --namespace "$namespace" exec deployment/postgres -c postgres -- \
   psql -U postgres -d ferropix -tA -F ' ' -c "SELECT count(*) FILTER (WHERE s.ssl AND s.version = 'TLSv1.3'), count(*)

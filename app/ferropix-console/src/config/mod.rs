@@ -1,173 +1,102 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The console's configuration, read by `ferrohealth-config`.
+//! The console's own file: `[site]`, what the frame names, `[pix]`, the FerroPIX server it is a client of,
+//! and `ferrohealth-session`'s `[oidc]` and `[session]`.
 //!
-//! The layers are the defaults, a TOML file, the `FERROPIX_CONSOLE__`
-//! environment overrides and the `--set` arguments, and every secret is
-//! reachable through a `<key>_file` sibling read at start.
-//!
-//! [`Config`] is the tree as written, every default in its struct's
-//! `Default` impl; [`Config::load`] reads it and
-//! [`Config::resolve`](crate::config::Config::resolve) turns it into the
-//! checked [`settings::Settings`] the server runs on. An override names its
-//! key by path, `FERROPIX_CONSOLE__PIX__BASE_URL` for `[pix]
-//! base_url`, and `RUST_LOG` sets `telemetry.filter`. No specification
-//! governs the configuration: our own design.
+//! The file is the one `FERROPIX_CONSOLE_CONFIG` names, with
+//! `FERROPIX_CONSOLE__<SECTION>__<KEY>` overrides and the `_file` rule for
+//! every secret (`ferrohealth-config`). What Laravel for Rust owns (the
+//! listener, `APP_KEY`, `APP_URL`, the log) is read from its own `APP_*`,
+//! `SERVER_*` and `LOG_*` variables. No specification governs the shape:
+//! our own design.
 //!
 //! ```toml
-//! [server]
-//! listen = "0.0.0.0:3000"
-//! locale = "en"
+//! [site]
+//! organisation = "Acme Hospital"
+//! profile_url = "https://smart.example.org/profile"
+//! products = [{ id = "ferroterm", name = "FerroTERM", url = "https://term.example.org/" }]
 //!
 //! [pix]
 //! base_url = "https://pix.example.org/"
 //! timeout = "30s"
+//! admin_scope = "__ferropix.admin"
 //!
 //! [oidc]
-//! issuer = "https://idp.example.org/realms/ferropix"
+//! issuer = "https://idp.example.org/realms/console"
 //! client_id = "ferropix-console"
-//! client_secret_file = "/run/secrets/console-client-secret"
+//! client_secret_file = "/run/secrets/oidc-client"
 //! redirect_uri = "https://console.example.org/auth/callback"
-//! post_logout_redirect_uri = "https://console.example.org/"
-//! offline_access = true
-//! ```
 //!
-//! `[oidc]` and `[session]` are the sections of `ferrohealth-session`: with
-//! `issuer` alone the provider's endpoints are discovered when the console
-//! starts, and each endpoint written takes the place of the discovered one.
+//! [session]
+//! store = "memory"
+//! idle_timeout = "30min"
+//! absolute_timeout = "12h"
+//! ```
 
 pub mod error;
-pub mod retired;
-pub mod settings;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
-use ferrohealth_config::loader::{Loaded, Loader};
+use ferrohealth_config::loader::Loader;
 use ferrohealth_config::units::Duration as Span;
-use ferrohealth_server::cli::ConfigArgs;
-use ferrohealth_server::section::TlsSection;
+use ferrohealth_session::config::client::OidcSettings;
 use ferrohealth_session::config::oidc::OidcSection;
-use ferrohealth_session::config::session::SessionSection;
-use ferrohealth_smart::jws::algorithm::Algorithm;
-use ferrohealth_telemetry::section::TelemetrySection;
+use ferrohealth_session::config::session::{SessionSection, SessionSettings};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::config::error::Error;
 
-/// The prefix of every environment override and of
-/// `FERROPIX_CONSOLE_CONFIG`.
+/// The prefix of the console's variables: `FERROPIX_CONSOLE_CONFIG` names
+/// the file and `FERROPIX_CONSOLE__` overrides a key.
 pub const PREFIX: &str = "FERROPIX_CONSOLE";
 
-/// Returns the loader of the console's configuration: the
-/// `FERROPIX_CONSOLE` namespace, with `RUST_LOG` as the alias of
-/// `telemetry.filter`.
-///
-/// # Errors
-/// Returns [`Error::Load`] when the namespace is refused, which it never is
-/// for [`PREFIX`].
-pub fn loader() -> Result<Loader, Error> {
-    Ok(Loader::new(PREFIX)?.alias("RUST_LOG", "telemetry.filter"))
-}
-
-impl Config {
-    /// Reads the configuration of the running process: the file `args`
-    /// names (or `FERROPIX_CONSOLE_CONFIG` does), the environment, and the
-    /// `--set` pairs of `args`, last.
-    ///
-    /// # Errors
-    /// Returns [`Error::Load`] with every refusal of the loader.
-    pub fn load(args: &ConfigArgs) -> Result<Loaded<Self>, Error> {
-        Ok(loader()?.load_with(args.config.as_deref(), &args.sets)?)
-    }
-
-    /// Reads `text` as the configuration file and applies `environment`
-    /// over it, for a test that states both (setting a variable is `unsafe`
-    /// in edition 2024).
-    ///
-    /// # Errors
-    /// Returns [`Error::Load`] with every refusal of the loader.
-    pub fn from_sources(
-        text: Option<&str>,
-        environment: &BTreeMap<String, String>,
-    ) -> Result<Self, Error> {
-        let loaded = loader()?.load_sources::<Self>(text, None, environment)?;
-        Ok(loaded.into_parts().0)
-    }
-}
-
-/// The configuration tree as written.
+/// The console's file as written.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// `[server]`: where the console listens and the language a page falls
-    /// back to.
-    pub server: Server,
+    /// `[site]`: the organisation, the steward's profile and the products the
+    /// site runs beside FerroPIX.
+    pub site: Site,
     /// `[pix]`: the FerroPIX server the console is a client of.
     pub pix: Pix,
-    /// `[session]`: the store and the lifetimes of the sign-in sessions.
-    pub session: SessionSection,
-    /// `[telemetry]`: the console log of `ferrohealth-telemetry`.
-    pub telemetry: TelemetrySection,
-    /// `[oidc]`: the OpenID Provider operators sign in with; without it the
+    /// `[oidc]`: the OpenID Provider stewards sign in at; without it the
     /// console offers no sign-in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oidc: Option<OidcSection>,
-    /// `[jose]`: whether the sign-in's ID Token verifies with ML-DSA alone.
-    pub jose: Jose,
+    /// `[session]`: the store and the lifetimes of a steward's session.
+    pub session: SessionSection,
 }
 
-/// `[jose]`.
+/// `[site]`, which every page's frame shows. It holds no secret and no
+/// identity, so it reaches the browser as written.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Jose {
-    /// Whether the console accepts an ID Token signed with ML-DSA alone
-    /// (RFC 9964 §5): ML-DSA-44, ML-DSA-65 or ML-DSA-87. Off, it accepts
-    /// those beside the classical algorithms.
-    pub post_quantum_only: bool,
-}
-
-impl Jose {
-    /// The algorithms an ID Token of the sign-in may be signed with: the
-    /// three ML-DSA parameter sets under `post_quantum_only`, else every
-    /// asymmetric algorithm `ferrohealth-smart` verifies, ML-DSA among them.
-    #[must_use]
-    pub fn id_token_algorithms(&self) -> Vec<Algorithm> {
-        Algorithm::all()
-            .iter()
-            .copied()
-            .filter(|algorithm| !self.post_quantum_only || algorithm.is_ml_dsa())
-            .collect()
-    }
-}
-
-/// `[server]`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Server {
-    /// The socket address the console listens on.
-    pub listen: String,
-    /// The BCP 47 tag of the locale a page renders in when the request's
-    /// `Accept-Language` names no language the console's catalog holds.
-    pub locale: String,
-    /// The certificate and key the listener serves TLS with, the
-    /// `[server.tls]` table of `ferrohealth-server`; unset, the console
-    /// serves plain HTTP.
+pub struct Site {
+    /// The organisation's name, under the product in the sidebar.
+    pub organisation: String,
+    /// The steward's profile page at FerroSMART, the user menu's Profile.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tls: Option<TlsSection>,
+    pub profile_url: Option<String>,
+    /// The other FerroHEALTH products the site runs, for the switcher.
+    pub products: Vec<Sibling>,
 }
 
-impl Default for Server {
-    fn default() -> Self {
-        Self {
-            listen: String::from("127.0.0.1:3000"),
-            locale: String::from("en"),
-            tls: None,
-        }
-    }
+/// A FerroHEALTH product beside FerroPIX.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sibling {
+    /// Its id, such as `ferroterm`.
+    pub id: String,
+    /// Its name, such as `FerroTERM`.
+    pub name: String,
+    /// Its console's address.
+    pub url: String,
 }
 
-/// `[pix]`.
+/// `[pix]` as written.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pix {
@@ -176,8 +105,8 @@ pub struct Pix {
     pub base_url: String,
     /// How long one call to the server may take.
     pub timeout: Span,
-    /// The scope the server's `[operator] admin_scope` names: the console draws
-    /// an administrator's forms only when the provider granted it.
+    /// The scope the server's `[operator] admin_scope` names: the console
+    /// offers an administrator's actions only when the provider granted it.
     pub admin_scope: String,
 }
 
@@ -188,5 +117,167 @@ impl Default for Pix {
             timeout: Span::from_secs(30),
             admin_scope: String::from("__ferropix.admin"),
         }
+    }
+}
+
+/// The checked settings the console runs on.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// What the frame names.
+    pub site: Site,
+    /// The FerroPIX server.
+    pub pix: PixSettings,
+    /// The session's store and lifetimes.
+    pub session: SessionSettings,
+    /// The provider, when one is configured.
+    pub oidc: Option<OidcSettings>,
+}
+
+/// `[pix]` checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PixSettings {
+    /// The server's root, ending in `/`.
+    pub base: Url,
+    /// How long one call may take.
+    pub timeout: Duration,
+    /// The scope that makes a steward an administrator.
+    pub admin_scope: String,
+}
+
+impl Config {
+    /// Reads the file `FERROPIX_CONSOLE_CONFIG` names and the process
+    /// environment; without the variable only the defaults and the
+    /// environment stand.
+    ///
+    /// # Errors
+    /// Returns [`Error::Load`] with every refusal of the loader.
+    pub fn load() -> Result<Self, Error> {
+        Ok(Loader::new(PREFIX)?.load::<Self>(None)?.into_parts().0)
+    }
+
+    /// Reads `text` as the file and `environment` over it, for a test that
+    /// states both.
+    ///
+    /// # Errors
+    /// Returns [`Error::Load`] with every refusal of the loader.
+    pub fn from_sources(
+        text: Option<&str>,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<Self, Error> {
+        Ok(Loader::new(PREFIX)?
+            .load_sources::<Self>(text, None, environment)?
+            .into_parts()
+            .0)
+    }
+
+    /// Checks every section into the settings the console runs on.
+    ///
+    /// # Errors
+    /// Returns [`Error::Url`] or [`Error::UrlShape`] for a `pix.base_url`
+    /// that is not an http or https root, [`Error::Zero`] for a zero
+    /// timeout, and [`Error::Session`] for a refused `[oidc]` or
+    /// `[session]`.
+    pub fn resolve(&self) -> Result<Settings, Error> {
+        let base = base_url("pix.base_url", &self.pix.base_url)?;
+        let timeout = match self.pix.timeout.as_millis() {
+            0 => {
+                return Err(Error::Zero { key: "pix.timeout" });
+            }
+            millis => Duration::from_millis(millis),
+        };
+        if let Some(profile) = &self.site.profile_url {
+            base_url("site.profile_url", profile)?;
+        }
+        for sibling in &self.site.products {
+            base_url("site.products.url", &sibling.url)?;
+        }
+        let oidc = self
+            .oidc
+            .as_ref()
+            .map(|oidc| {
+                oidc.check_with_tls(&ferrohealth_smart::config::ServerTls)
+                    .map_err(Error::from)
+            })
+            .transpose()?;
+        Ok(Settings {
+            site: self.site.clone(),
+            pix: PixSettings {
+                base,
+                timeout,
+                admin_scope: self.pix.admin_scope.clone(),
+            },
+            session: self.session.check()?,
+            oidc,
+        })
+    }
+}
+
+fn base_url(key: &'static str, text: &str) -> Result<Url, Error> {
+    let mut url = Url::parse(text).map_err(|source| Error::Url { key, source })?;
+    let shape = |reason| Error::UrlShape { key, reason };
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(shape("must be an http or https URL"));
+    }
+    if url.host().is_none() {
+        return Err(shape("must name a host"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(shape("must not carry userinfo"));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(shape("must not carry a query or a fragment"));
+    }
+    // NOTE: RFC 3986 §5.2.3: a reference merges with the base path up to its
+    // last `/`, so the base ends in one or its last segment would be dropped.
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resolved(text: &str) -> Result<Settings, Error> {
+        Config::from_sources(Some(text), &BTreeMap::new())?.resolve()
+    }
+
+    #[test]
+    fn the_base_url_gains_its_closing_slash() {
+        let settings = resolved("[pix]\nbase_url = \"https://pix.example.org/api\"\n")
+            .expect("the file is valid");
+        assert_eq!("https://pix.example.org/api/", settings.pix.base.as_str());
+    }
+
+    #[test]
+    fn a_base_url_with_userinfo_is_refused() {
+        let refused = resolved("[pix]\nbase_url = \"https://a:b@pix.example.org/\"\n");
+        assert!(
+            matches!(
+                refused,
+                Err(Error::UrlShape {
+                    key: "pix.base_url",
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_zero_timeout_is_refused() {
+        let refused = resolved("[pix]\ntimeout = \"0s\"\n");
+        assert!(
+            matches!(refused, Err(Error::Zero { key: "pix.timeout" })),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_is_refused() {
+        let refused = Config::from_sources(Some("[pix]\nbase = \"x\"\n"), &BTreeMap::new());
+        assert!(matches!(refused, Err(Error::Load(_))), "{refused:?}");
     }
 }

@@ -74,7 +74,8 @@ it pins before it publishes the chart.
 No credential is a value of the chart. The PostgreSQL URL, the sealing key
 and the console's OIDC client secret are Secrets you create; the chart
 mounts each as a file and the configuration names it by its `_file` key, so
-a chart without them refuses to render.
+a chart without them refuses to render. The console's `APP_KEY` is a
+Secret you create too, which the chart hands the console as a variable.
 
 | Value | Default | What it sets |
 |---|---|---|
@@ -92,7 +93,7 @@ a chart without them refuses to render.
 | `extraContainers` | none | Containers beside the server, such as a TLS proxy. |
 | `hostUsers` | `false` | Whether the server's and the console's pods share the node's user namespace. `false` gives each pod its own, which needs nodes whose container runtime and kernel support user namespaces; a pod on a node without them does not start. |
 | `supplementalGroupsPolicy` | `Strict` | `Strict` gives a container only the groups the pod spec names, never those of the image's `/etc/group`; `Merge` is the Kubernetes default, and an empty value sets no field. |
-| `console.enabled`, `console.config`, `console.clientSecret.existingSecret` | `false`, an OIDC example, none | The console, its configuration as a map (the server's Service is its default `pix.base_url`), and the Secret of its client secret. |
+| `console.enabled`, `console.url`, `console.config`, `console.clientSecret.existingSecret`, `console.appKey.existingSecret` | `false`, an example address, an OIDC example, none, none | The console, its address (`APP_URL`), its configuration as a map (the server's Service is its default `pix.base_url`), the Secret of its OIDC client secret, and the Secret of its `APP_KEY` (`base64:` and 32 random bytes). |
 
 Every container runs as user 65532 with a read-only root filesystem, no
 privilege escalation, every capability dropped and the `RuntimeDefault`
@@ -102,8 +103,7 @@ container as environment variables. Before Kubernetes 1.33 the feature gates
 of `hostUsers` and `supplementalGroupsPolicy` are off by default, and the API
 server drops both fields. The server's startup
 and readiness probes ask `/health/readiness` and its liveness probe
-`/health/liveness`; the console's ask `/health/readiness` and
-`/health/liveness`. `deploy/helm/validate.sh` lints and renders the chart and holds
+`/health/liveness`; the console's both ask `/up`. `deploy/helm/validate.sh` lints and renders the chart and holds
 the manifests to the Kubernetes schemas with `kubeconform`, and
 `deploy/helm/kind-check.sh` installs it on a throwaway kind cluster with
 the published images, against a PostgreSQL serving TLS 1.3 alone under a

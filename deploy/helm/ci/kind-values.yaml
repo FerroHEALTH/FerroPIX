@@ -74,6 +74,7 @@ extraContainers:
         drop: ["ALL"]
 console:
   enabled: true
+  url: "http://localhost:3000"
   config:
     oidc:
       issuer: "http://localhost:8180/ferropix"
@@ -86,3 +87,5 @@ console:
       secure_cookie: false
   clientSecret:
     existingSecret: ferropix-console-oidc
+  appKey:
+    existingSecret: ferropix-console-app-key

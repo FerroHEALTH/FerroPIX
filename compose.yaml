@@ -37,10 +37,12 @@
 #
 # THE CONSOLE. The `console` profile runs the operator console
 # (ghcr.io/ferrohealth/ferropix-console) beside the server, signed in through
-# the same development issuer; it needs a fifth secret file, the console's
-# client secret, which the issuer accepts whatever it holds:
+# the same development issuer; it needs the console's client secret, which
+# the issuer accepts whatever it holds, and the key it seals its cookies
+# with, Laravel for Rust's APP_KEY:
 #
 #   openssl rand -hex 16 > secrets/console-oidc-client-secret
+#   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 #   docker compose --profile console up --wait
 #   open http://localhost:3000/
 #
@@ -315,7 +317,8 @@ services:
   # namespace as the server does, because it too admits a plain `http`
   # provider only on loopback, and reaches the server there. Its healthcheck
   # runs `ferropix-console healthcheck`, the image's HEALTHCHECK repeated for
-  # Podman (HEALTH above).
+  # Podman (HEALTH above). Its APP_KEY comes from secrets/console.env; without
+  # it the console refuses to start.
   console:
     image: ghcr.io/ferrohealth/ferropix-console:${FERROPIX_VERSION:-0.0.62}
     profiles: [console]
@@ -324,10 +327,14 @@ services:
     depends_on:
       ferropix:
         condition: service_healthy
+    env_file:
+      - path: ./secrets/console.env
+        required: false
     environment:
+      APP_URL: http://localhost:3000
       # The image sets the same value; repeated so `docker compose config`
-      # shows the address the console binds.
-      FERROPIX_CONSOLE__SERVER__LISTEN: 0.0.0.0:3000
+      # shows the port the console binds.
+      SERVER_PORT: "3000"
       FERROPIX_CONSOLE__PIX__BASE_URL: http://localhost:8080/
       FERROPIX_CONSOLE__OIDC__ISSUER: http://localhost:8180/ferropix
       FERROPIX_CONSOLE__OIDC__AUTHORIZATION_ENDPOINT: http://localhost:8180/ferropix/authorize
@@ -337,7 +344,7 @@ services:
       FERROPIX_CONSOLE__OIDC__CLIENT_ID: ferropix-console
       FERROPIX_CONSOLE__OIDC__CLIENT_SECRET_FILE: /run/secrets/console-oidc-client-secret
       FERROPIX_CONSOLE__OIDC__REDIRECT_URI: http://localhost:3000/auth/callback
-      FERROPIX_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI: http://localhost:3000/
+      FERROPIX_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI: http://localhost:3000/signed-out
       # Plain http on loopback, which the console admits nowhere else; behind
       # an https proxy, leave it unset so the session cookie carries Secure.
       FERROPIX_CONSOLE__SESSION__SECURE_COOKIE: "false"

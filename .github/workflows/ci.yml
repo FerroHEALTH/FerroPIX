@@ -154,7 +154,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness stray-literals usage-report-off conformance post-quantum vex-coverage image-registry; do
+          for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness usage-report-off conformance post-quantum vex-coverage image-registry; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
@@ -204,15 +204,6 @@ jobs:
       - name: comment-style
         if: ${{ !cancelled() }}
         run: bash scripts/checks/comment-style.sh --all
-
-      # ---- stray-literals ----------------------------------------------
-      # Every word the operator console draws is a message of its catalog under
-      # app/ferropix-console/locales/; a literal that reads as words is refused,
-      # and one no reader sees is allowed with its reason in
-      # scripts/checks/stray-literals.allow. It reads the checkout alone.
-      - name: stray-literals
-        if: ${{ !cancelled() }}
-        run: bash scripts/checks/stray-literals.sh app/ferropix-console/src
 
       # ---- versions ----------------------------------------------------
       # The pin matrix, the vendored trees and the licence headers.
@@ -766,55 +757,61 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
-  # The operator console's browser journeys (#97, #98; no specification
-  # governs them: our own design). Each journey checks FERROPIX_JOURNEYS
-  # first and returns at once without it, so the nextest job needs no
-  # browser; this job sets the gate and drives headless Chrome through
-  # chromedriver, both at the Chrome for Testing release docs/VERSIONS.md
-  # pins, against the console run in process over the test OpenID Provider
-  # and a stand-in server, with FerroUI's script modules running and with
-  # them withheld.
-  journeys:
-    name: journeys
+  # The operator console (#1120; no specification governs it: our own
+  # design): the Node lane (Vite Plus lint and format, the type check, the
+  # build, npm audit) and the Playwright screens, each page
+  # captured on a desktop and a phone and held to WCAG 2.2 AA by axe, against
+  # the console over invented data (examples/screens.rs). The screens are an
+  # artifact a reviewer checks against the design.
+  console:
+    name: console
     needs: detect
     if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
-    env:
-      FERROPIX_JOURNEYS: "1"
+    defaults:
+      run:
+        working-directory: app/ferropix-console
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferropix-console/.node-version
+          package-manager-cache: false
+      - name: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Lint and format (Vite Plus)
+        run: npm run check
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run types:check
+      - name: Build the bundle
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
       - uses: ./.github/actions/setup-rust
         with:
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
-        with:
-          tool: cargo-nextest
-      - name: Install Chrome and chromedriver
-        id: chrome
-        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-        with:
-          chrome-version: 159.0.8154.59
-          install-chromedriver: true
-      # Each journey starts a chromedriver of its own on a port the system
-      # picks and stops it with its session, so they run in parallel.
-      - name: Run the journeys
-        env:
-          FERROPIX_CHROME: ${{ steps.chrome.outputs.chrome-path }}
-          FERROPIX_CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
-        run: cargo nextest run --locked -p ferropix-testkit -E 'test(/^journeys::/)'
-      # A failed wait leaves a screenshot and the whole document; a passing
-      # run writes nothing, so this attaches only where there is something to
-      # look at.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Built ahead so the 10-minute server timeout covers the start alone.
+      - name: Build the screens example
+        run: cargo build --locked -p ferropix-console --example screens
+      - name: The screens, with axe
+        run: npm run test:e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
-          name: journey-failures
-          path: target/journey-failures
+          name: console-screens
+          path: |
+            app/ferropix-console/screens
+            app/ferropix-console/playwright-report
           if-no-files-found: ignore
           retention-days: 14
 
@@ -974,8 +971,10 @@ jobs:
       - name: docker/console/Dockerfile builds from a staged tree
         run: |
           set -euo pipefail
-          mkdir -p dist/console/linux_amd64
+          mkdir -p dist/console/linux_amd64/public/build dist/console/linux_amd64/resources/views
           : > dist/console/linux_amd64/ferropix-console
+          : > dist/console/linux_amd64/public/build/manifest.json
+          : > dist/console/linux_amd64/resources/views/app.html
           docker buildx build --check -f docker/console/Dockerfile .
           docker buildx build --platform linux/amd64 --load -t ferropix-console:dry-run -f docker/console/Dockerfile .
           id="$(docker create ferropix-console:dry-run)"
@@ -983,8 +982,10 @@ jobs:
           docker rm "$id" > /dev/null
           grep -qE '^-r-xr-xr-x 0/0 .* usr/local/bin/ferropix-console$' <<< "$listing" \
             || { echo "::error::the console image lacks its binary, root-owned 0555" >&2; exit 1; }
-          ! grep -qE ' site/' <<< "$listing" \
-            || { echo "::error::the console image carries a site bundle it no longer serves" >&2; exit 1; }
+          grep -qE '^-r-xr-xr-x 0/0 .* app/resources/views/app.html$' <<< "$listing" \
+            || { echo "::error::the console image lacks its root view, root-owned and read-only" >&2; exit 1; }
+          grep -qE ' app/public/build/manifest.json$' <<< "$listing" \
+            || { echo "::error::the console image lacks the pages' bundle" >&2; exit 1; }
           [ "$(docker image inspect --format '{{.Config.User}}' ferropix-console:dry-run)" = "65532:65532" ] \
             || { echo "::error::the console image does not run as 65532:65532" >&2; exit 1; }
           docker image rm ferropix-console:dry-run > /dev/null
@@ -1029,8 +1030,10 @@ jobs:
       - name: Build the console image from the staged tree
         run: |
           set -euo pipefail
-          mkdir -p dist/console/linux_amd64
+          mkdir -p dist/console/linux_amd64/public dist/console/linux_amd64/resources
           install -m 0555 target/x86_64-unknown-linux-musl/debug/ferropix-console dist/console/linux_amd64/ferropix-console
+          cp -R app/ferropix-console/public/. dist/console/linux_amd64/public/
+          cp -R app/ferropix-console/resources/views dist/console/linux_amd64/resources/views
           docker buildx build --platform linux/amd64 --load \
             -t "ghcr.io/ferrohealth/ferropix-console:${FERROPIX_VERSION}" -f docker/console/Dockerfile .
       - name: Install helm
@@ -1256,7 +1259,7 @@ jobs:
       - fuzz-lockfile
       - fmt
       - clippy
-      - journeys
+      - console
       - test
       - conformance
       - e2e

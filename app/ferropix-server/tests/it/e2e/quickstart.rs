@@ -18,10 +18,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::Request;
 use axum::middleware::{self, Next};
+use ferrohealth_session::clock::Clock;
 use ferropix_server::fhir::Backend;
 use ferropix_server::store::{Job, Store};
 use ferropix_testkit::containers::{Postgres, e2e_enabled, postgres, stub_provider_configured};
 use http::{StatusCode, header};
+use laravel::Application;
+use laravel::testing::MakesHttpRequests as _;
 use tokio::net::TcpListener;
 
 use super::{app_role, fresh_key};
@@ -60,20 +63,6 @@ fn compose_issuer_config() -> String {
 
 /// The server's answers to the operator API, by path, in the order sent.
 type Seen = Arc<Mutex<Vec<(String, StatusCode)>>>;
-
-/// Returns the value of the cookie `name` that `response` sets, as a
-/// `Cookie` header pair.
-fn cookie(response: &reqwest::Response, name: &str) -> String {
-    response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .filter_map(|value| value.split(';').next())
-        .find(|pair| pair.starts_with(&format!("{name}=")) && *pair != format!("{name}="))
-        .unwrap_or_else(|| panic!("the response sets {name}"))
-        .to_owned()
-}
 
 /// Returns the `Location` of the redirect `response`.
 fn location(response: &reqwest::Response) -> String {
@@ -152,53 +141,44 @@ async fn quickstart_server(issuer: &str) -> (String, Seen, Postgres, tempfile::T
     (server, seen, postgres, spool)
 }
 
-/// Starts the console as the compose `console` profile configures it, at
-/// `issuer` and over the server at `server`, and returns its base URL.
-async fn compose_console(issuer: &str, server: &str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("a loopback port for the console");
-    let address = listener.local_addr().expect("an address");
-    let console = format!("http://{address}");
+/// The console's address as compose publishes it, which the provider sends
+/// the steward back to.
+const CONSOLE: &str = "http://localhost:3000";
+
+/// The console's session cookie, `Secure` off on loopback.
+const SESSION_COOKIE: &str = "ferropix_console_session";
+
+/// The console as the compose `console` profile configures it, at `issuer`
+/// and over the server at `server`, driven in process.
+async fn compose_console(issuer: &str, server: &str) -> Application {
     let text = format!(
-        "[server]\nlisten = \"{address}\"\n\n\
-         [pix]\nbase_url = \"{server}/\"\n\n\
+        "[pix]\nbase_url = \"{server}/\"\n\n\
          [session]\nsecure_cookie = false\n\n\
          [oidc]\nissuer = \"{issuer}\"\nauthorization_endpoint = \"{issuer}/authorize\"\n\
          token_endpoint = \"{issuer}/token\"\njwks_uri = \"{issuer}/jwks\"\n\
          end_session_endpoint = \"{issuer}/endsession\"\nclient_id = \"{CONSOLE_CLIENT}\"\n\
-         client_secret = \"synthetic\"\nredirect_uri = \"{console}/auth/callback\"\n\
-         post_logout_redirect_uri = \"{console}/\"\n"
+         client_secret = \"synthetic\"\nredirect_uri = \"{CONSOLE}/auth/callback\"\n\
+         post_logout_redirect_uri = \"{CONSOLE}/signed-out\"\n"
     );
-    let state = ferropix_console::server::ConsoleState::new(
-        ferropix_console::config::Config::from_sources(Some(&text), &BTreeMap::new())
-            .expect("the console configuration reads")
-            .resolve()
-            .expect("the console configuration resolves"),
-    )
-    .await
-    .expect("the console's state builds");
-    let lifecycle = state.lifecycle().clone();
-    tokio::spawn(ferropix_console::server::serve(
-        listener,
-        ferropix_console::server::router(state),
-        None,
-        lifecycle,
-        std::future::pending(),
-    ));
-    console
+    let settings = app::config::Config::from_sources(Some(&text), &BTreeMap::new())
+        .expect("the console configuration reads")
+        .resolve()
+        .expect("the console configuration resolves");
+    let sign_in = app::sign_in::sign_in(&settings, Clock::system())
+        .await
+        .expect("the console reads its provider");
+    let pix = app::pix::Pix::new(&settings.pix).expect("the console's client builds");
+    app::testing::configure(settings.site, sign_in, pix).create()
 }
 
 /// Signs the steward in at `console` through the login form of `issuer`,
-/// as a browser does, and returns the session cookie.
-async fn sign_in(browser: &reqwest::Client, console: &str, issuer: &str) -> String {
-    let begun = browser
-        .get(format!("{console}/login"))
-        .send()
-        .await
-        .expect("the console answers /login");
-    let sign_in = cookie(&begun, "ferropix_console_sign_in");
-    let authorize = location(&begun);
+/// as a browser does, and returns the session cookie's value.
+async fn sign_in(browser: &reqwest::Client, console: &Application, issuer: &str) -> String {
+    let begun = console.get("/login?return=%2F").await;
+    let authorize = begun
+        .header("location")
+        .expect("the console sends the steward to the provider")
+        .to_owned();
     assert!(
         authorize.starts_with(&format!("{issuer}/authorize?")),
         "{authorize}"
@@ -215,23 +195,19 @@ async fn sign_in(browser: &reqwest::Client, console: &str, issuer: &str) -> Stri
         .await
         .expect("the provider answers its login form");
     let callback = location(&logged_in);
-    assert!(
-        callback.starts_with(&format!("{console}/auth/callback?")),
-        "{callback}"
-    );
-    let returned = browser
-        .get(&callback)
-        .header(header::COOKIE, &sign_in)
-        .send()
-        .await
-        .expect("the console answers its callback");
+    let back = callback
+        .strip_prefix(CONSOLE)
+        .filter(|path| path.starts_with("/auth/callback?"))
+        .unwrap_or_else(|| panic!("the provider returns to the console: {callback}"));
+    let returned = console.get(back).with_cookies_from(&begun).await;
     assert_eq!(
         StatusCode::SEE_OTHER,
         returned.status(),
         "the console holds the ID Token to its client and begins a session"
     );
-    assert_eq!("/", location(&returned));
-    cookie(&returned, "ferropix_console_session")
+    returned
+        .cookie(SESSION_COOKIE)
+        .expect("the console sets its session cookie")
 }
 
 #[tokio::test]
@@ -251,17 +227,17 @@ async fn a_steward_signs_in_to_the_console_through_the_quickstart_issuer() {
         .expect("an HTTP client");
     let session = sign_in(&browser, &console, &issuer).await;
 
-    let dashboard = browser
-        .get(format!("{console}/"))
-        .header(header::COOKIE, &session)
-        .send()
-        .await
-        .expect("the console draws the dashboard");
-    assert_eq!(StatusCode::OK, dashboard.status());
+    let overview = console
+        .get("/")
+        .cookie(SESSION_COOKIE, &session)
+        .header("x-inertia", "true")
+        .await;
+    overview.assert_ok();
+    overview.assert_inertia().component("Overview");
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert!(
         seen.iter().any(|(path, _)| path == "/operator/overview"),
-        "the dashboard reads the overview: {seen:?}"
+        "the overview reads the server: {seen:?}"
     );
     for (path, status) in &seen {
         assert_eq!(

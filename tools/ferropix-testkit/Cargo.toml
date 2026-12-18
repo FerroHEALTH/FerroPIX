@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 [package]
 name = "ferropix-testkit"
-description = "Test support for the FerroPIX suites: the container harness behind FERROPIX_E2E, the synthetic fixtures and their guard, the test OpenID Provider and the console's browser journeys; never shipped"
+description = "Test support for the FerroPIX suites: the container harness behind FERROPIX_E2E, the synthetic fixtures and their guard, the test OpenID Provider and the console's operator fixtures; never shipped"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -55,16 +55,6 @@ rcgen.workspace = true
 tokio-rustls.workspace = true
 
 [dev-dependencies]
-# The browser journeys run the console in process, against its release site
-# bundle, and drive headless Chrome through a chromedriver of their own.
-ferropix-console = { path = "../../app/ferropix-console" }
-# The filled stack's documents are read back into the operator API's types.
-ferropix-operator-api = { path = "../../app/ferropix-operator-api" }
-# A journey reads what the console it runs in process writes to the
-# standard error, through a pipe.
-rustix = { workspace = true, features = ["stdio", "pipe"] }
-tempfile.workspace = true
-thirtyfour.workspace = true
 # The end-to-end case connects to the started PostgreSQL and reads its
 # version.
 sqlx.workspace = true

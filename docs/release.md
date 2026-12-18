@@ -24,21 +24,14 @@ On the branch `release/vX.Y.Z`:
    version (the console image line takes the same default), the file each
    release attaches as the quickstart;
   `scripts/checks/versions.sh` refuses them apart.
-3. **Take the console screenshots again.** The book's screenshots name the
-   release they show, so the guard in the testkit fails after the bump until
-   they are taken at the new version: install the browser
-   (`scripts/release/journey-tools.sh target/journey-tools`), and run
-   `FERROPIX_SCREENSHOTS=1 cargo nextest run -p ferropix-testkit -E
-   'test(the_book_shows_every_console_page)'`. Look at the images before you
-   commit them.
-4. **Cut the changelog.** Run `scripts/release/changelog.sh --assemble X.Y.Z
+3. **Cut the changelog.** Run `scripts/release/changelog.sh --assemble X.Y.Z
    YYYY-MM-DD`: it writes `## [X.Y.Z] - YYYY-MM-DD` under a fresh, empty
    `## [Unreleased]` from the fragments under `changelog.d/`, section by
    section, ends each entry with its issue, and `git rm`s the fragments
    (`changelog.d/README.md`). The date is the day of the cut: the release
    notes count the support period from it. Read the section as the release
    notes, and reread the reason of a Security section (§ Security entries).
-5. **The gates pass.** The crate-version guard checks that the product
+4. **The gates pass.** The crate-version guard checks that the product
    line, the crate lines, the lock and the changelog section agree.
 
 ## Security entries
@@ -142,7 +135,7 @@ to achieve SLSA v1 Build Level 3").
 | `github-release` | in `release.yml` | the draft, and the quickstart: the tag's `compose.yaml`, self-contained with every file it needs inlined as a Compose config (`scripts/quickstart/compose-configs.sh --check` refuses a stale copy), and its `.sha256sum` |
 | `build-binaries` | `release-build.yml`, once per target (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`), each on a runner of its own architecture | `ferropix-vX.Y.Z-<target>.tar.gz` built with `cargo auditable` and no cache, its `.sha256sum`, a CycloneDX source SBOM and an SPDX build SBOM, and the provenance and both SBOMs attested, attached as `.sigstore.json` bundles and an `.intoto.jsonl` |
 | `build-image` | `release-image.yml` | verifies both musl tarballs against `release-build.yml` before it unpacks them, stages them with `scripts/release/stage-dist.sh tree`, builds `docker/Dockerfile` for `linux/amd64` and `linux/arm64` with no cache, pushes `ghcr.io/ferrohealth/ferropix` by digest with no tag, attests the index and both manifests (SLSA provenance, an SPDX SBOM per manifest) as OCI referrers, and verifies its own output as a consumer would |
-| `build-console` | `release-console.yml` | the operator console: its `binary` job builds the musl binary per architecture with `cargo auditable`, FerroUI's stylesheet and script modules inside it, and attests the tarball and its SPDX SBOM, attached to the draft; its `image` job verifies each against `release-console.yml`, builds `docker/console/Dockerfile` for both platforms, pushes `ghcr.io/ferrohealth/ferropix-console` by digest and attests the index and both manifests as `release-image.yml` does |
+| `build-console` | `release-console.yml` | the operator console: its `binary` job builds the pages' bundle with Vite and the musl binary per architecture with `cargo auditable`, packs the binary with `public/` and `resources/views/`, and attests the tarball and its SPDX SBOM (the crates and the npm packages), attached to the draft; its `image` job verifies each against `release-console.yml`, builds `docker/console/Dockerfile` for both platforms, pushes `ghcr.io/ferrohealth/ferropix-console` by digest and attests the index and both manifests as `release-image.yml` does |
 | `crate` | `release-crate.yml` | each listed `.crate`, its checksum and its attestation |
 | `vulnerability-record` | in `release.yml` | Trivy over both pushed images (both platforms each) and the server tarballs at every severity, fixed or not; `scripts/checks/vex-coverage.sh` refuses the release while a finding has no OpenVEX judgement under `security/vex/`, and the record (each finding joined with its statement) and the raw reports are attached to the draft |
 | `scan-and-tag` | `scan-and-tag.yml` | the gate of `trivy.yaml` (HIGH and CRITICAL with a fix) on each digest, then the tags `X.Y.Z` and, for a release that is not a pre-release, `X.Y` and `latest`, each verified after it is applied |

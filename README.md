@@ -68,11 +68,6 @@ is across their own systems and their partners', for integrators and
 regional exchanges that link records between organisations, and for the
 data stewards who resolve possible duplicates in the operator console.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/book/src/operate/img/console/dashboard-dark.png">
-  <img src="website/book/src/operate/img/console/dashboard.png" alt="The FerroPIX operator console dashboard">
-</picture>
-
 ## What it implements
 
 Each transaction follows the IHE ITI Technical Framework and its
@@ -133,6 +128,7 @@ openssl rand -hex 16 > secrets/ferropix-db-password
 printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem' \
   "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 openssl rand -hex 16 > secrets/console-oidc-client-secret
+printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 ```
 
 <!-- tour:start -->
@@ -225,7 +221,7 @@ Every release publishes, from one tag:
   both under the Restricted Pod Security Standard with the images pinned by
   the digests the release scanned;
 - static `ferropix` and `ferropix-console` binaries for `x86_64` and
-  `aarch64` Linux on the [GitHub release](https://github.com/FerroHEALTH/FerroPIX/releases).
+  `aarch64` Linux, the console's with its pages' bundle beside it, on the [GitHub release](https://github.com/FerroHEALTH/FerroPIX/releases).
 
 The server runs beside PostgreSQL 19 (or 18, the oldest it accepts), the authorization server whose tokens
 it reads, an ATNA audit repository and, for the HL7 v2 face, a FHIR R4

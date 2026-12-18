@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The book's generated reference: the command-line page, rendered from the
-//! `clap` definitions of `ferropix` and `ferropix-console`, and the table of
+//! `clap` definitions of `ferropix`, and the table of
 //! problem types on the problem types page, rendered from
 //! [`ferropix_server::problem::Kind`].
 //!
@@ -81,18 +81,15 @@ fn render_cli() -> String {
          <!-- SPDX-FileCopyrightText: Cadasto B.V. -->\n\
          <!-- SPDX-License-Identifier: BUSL-1.1 -->\n\n\
          # Command-line reference\n\n\
-         **Audience:** operators. Every command and option of the `ferropix` and\n\
-         `ferropix-console` binaries, as `<binary> <command> --help` prints it.\n\
+         **Audience:** operators. Every command and option of the `ferropix`\n\
+         binary, as `ferropix <command> --help` prints it.\n\
          [Configuration](../operate/configuration.md) describes the configuration\n\
-         every command reads, and a refused configuration exits 78 (`EX_CONFIG`).\n\n\
+         every command reads, and a refused configuration exits 78 (`EX_CONFIG`).\n\
+         The console's commands are on\n\
+         [Running the console](../operate/console-deployment.md).\n\n\
          <!-- toc -->\n\n",
     );
     binary(&mut out, "The server", ferropix_server::cli::Cli::command());
-    binary(
-        &mut out,
-        "The console",
-        ferropix_console::cli::Cli::command(),
-    );
     out.trim_end().to_owned() + "\n"
 }
 // REUSE-IgnoreEnd
@@ -160,11 +157,23 @@ fn the_cli_reference_names_every_job() {
         "ferropix db migrate",
         "ferropix db reseal",
         "ferropix matching estimate",
-        "ferropix-console serve",
+    ] {
+        assert!(page.contains(&format!("### `{job}`")), "{job}");
+    }
+}
+
+/// The console's page, which lists the console binary's jobs.
+const CONSOLE_PAGE: &str = "website/book/src/operate/console-deployment.md";
+
+#[test]
+fn the_console_page_names_every_console_job() {
+    let page = std::fs::read_to_string(path(CONSOLE_PAGE)).expect("the console page");
+    for job in [
+        "ferropix-console",
         "ferropix-console config check",
         "ferropix-console healthcheck",
     ] {
-        assert!(page.contains(&format!("### `{job}`")), "{job}");
+        assert!(page.contains(&format!("| `{job}` |")), "{job}");
     }
 }
 

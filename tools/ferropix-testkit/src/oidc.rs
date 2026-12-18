@@ -10,10 +10,9 @@
 //! answers the token endpoint's authorization code and refresh token grants
 //! (RFC 6749 §4.1.3, §6) with the [`TokenAnswer`] a test mounts, or refuses
 //! them (RFC 6749 §5.2). Its authorization and end-session endpoints answer
-//! nothing until [`Provider::approve`] makes them sign a real browser in, as
-//! the console's browser journeys need; until then the console redirects a
-//! browser there and a test reads the redirect. No specification governs
-//! the harness: our own design.
+//! nothing until [`Provider::approve`] makes them sign a browser in; until
+//! then the console redirects a browser there and a test reads the
+//! redirect. No specification governs the harness: our own design.
 #![expect(
     clippy::disallowed_types,
     reason = "a JWT's claims and the token endpoint's answer are a JSON wire seam"

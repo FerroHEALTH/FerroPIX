@@ -80,7 +80,7 @@ console are that open part, and they are FerroPIX's own design.
 | `hl7v2-types`, `ferrobridge-hl7v2` | FerroBRIDGE's published line, pinned exactly | the v2 tables, the MLLP codec, the parser, the acknowledgment and the message writer; FerroPIX writes no second parser and no second writer (`CLAUDE.md` §Scope) |
 | `ihe-atna` | the FerroAUDIT line, pinned exactly | the BALP `AuditEvent` builder, the audit spool and the forwarder over the audit outbox |
 | `ferrohealth-smart` | the FerroSMART line, pinned exactly | the resource-server side of SMART App Launch and OAuth 2.0: token checks, issuer metadata, Basic users; and the console's OpenID Connect relying-party client |
-| `ferrohealth-ui` | the FerroUI line, pinned exactly | every component the console draws (`.claude/memory/ferroui-lockstep.md`) |
+| `@ferrohealth/ui`, `laravel-rust`, `ferrohealth-session` | the FerroUI, Laravel for Rust and FerroSMART lines, pinned exactly | the console's frame and components, its app and its steward sign-in (section 12.1, `.claude/memory/ferroui-lockstep.md`) |
 | PostgreSQL | 19 | the one store (section 4); `uuidv7()` for every database-minted id, `UNIQUE … WITHOUT OVERLAPS` for the temporal link table |
 | Netherlands Generic Functions | `fhir.nl.gf` 0.3.0 | the BSN, the pseudonymised BSN and the NVI (section 8) |
 
@@ -122,8 +122,9 @@ flowchart TB
   `ghcr.io/ferrohealth/ferropix-console`. A pure HTTP client of the operator
   API. It links `ferropix-operator-api` (the serde types of every operator
   document, so a field renamed on one side fails the other's build, the
-  shape FerroBRIDGE #777 fixed) and `ferrohealth-ui`, and no other workspace
-  crate; a dependency-closure test holds it to that.
+  shape FerroBRIDGE #777 fixed), and no other workspace crate; a
+  dependency-closure test holds it to that. Its pages are drawn with the
+  npm package `@ferrohealth/ui` (section 12.7).
 - **`crates/ihe-iti`** gains the server sides as features (`pixm-server`,
   `pdqm-server`, `pmir-server`): the typed request readers and response
   writers of each transaction, the operation and search parameter decoding,
@@ -1239,8 +1240,8 @@ FerroPIX lacks these lanes, each added as its own issue (section 14):
 |---|---|---|
 | `sonar.yml` | SonarQube Cloud over the Rust tier and the shell, YAML and JSON the Rust gates never read; advisory, gates no merge | the second opinion the family runs; `sonar-project.properties` scopes it |
 | `fuzz.yml` | `cargo fuzz` for a bounded time, weekly and on a pull request that touches a target's input | the server parses untrusted input on every request: the `Parameters` and `Patient` bodies, the search parameters, the MLLP frame and the v2 message; a panic is a defect, an `Err` is the parser's job |
-| `pin-freshness.yml` | reads the newest upstream release of every pin no Dependabot ecosystem watches (the FHIR packages, the IHE pages' digests, the container images, the distroless digest, Chrome for Testing) and opens one issue when one is behind; its `family` job reads each other product's `ghcr.io/ferrohealth/*` image against that product's latest release and index digest and opens one issue per image behind | the corpora and the images are pinned by digest and nothing else watches them |
-| `journeys` (in `ci.yml`) | the console's browser journeys and the painted-contrast battery behind `FERROPIX_JOURNEYS`, with FerroUI's script modules running and withheld | section 12.5 |
+| `pin-freshness.yml` | reads the newest upstream release of every pin no Dependabot ecosystem watches (the FHIR packages, the IHE pages' digests, the container images, the distroless digest) and opens one issue when one is behind; its `family` job reads each other product's `ghcr.io/ferrohealth/*` image against that product's latest release and index digest and opens one issue per image behind | the corpora and the images are pinned by digest and nothing else watches them |
+| `console` (in `ci.yml`) | the console's Node lane and its Playwright screens with axe over invented data | sections 12.5 and 12.6 |
 
 ## 12. The operator console
 
@@ -1263,69 +1264,86 @@ recorded, every decision with a reason, and every destructive step shown
 in full before it is confirmed.
 
 It is not a CRUD page over the tables, and it is not a patient portal. It
-links no workspace crate beside `ferropix-operator-api` and draws every
-element with `ferrohealth-ui` in the library's FerroPIX brand, Plum & Iron
-(`Brand::Pix`, section 12.7 gap 7); a component the library lacks is
-filed and built there (section 12.7). It holds no token in the browser: the steward
-signs in at the console's server (OpenID Connect Core 1.0 §3.1,
-authorization code with PKCE, through `ferrohealth_smart::oidc`), the session lives on the console's server
-behind one `HttpOnly` cookie, and the console calls the operator API with
-the steward's own token, so the server records the steward as the actor of
-every action. Every server function is a `POST` and checks the session
-first. Nothing patient-related is kept in browser storage, a URL query or a
-cache (`Cache-Control: no-store` on every page and answer).
+is a Laravel for Rust app (`app/ferropix-console`) with Inertia and React,
+the family's console stack (owner decision 2026-12-18): it links no
+workspace crate beside `ferropix-operator-api`, and its pages draw with
+FerroUI's `@ferrohealth/ui` (shadcn on Base UI) in the FerroPIX theme. A
+generic part the library lacks is built there, never in the console
+(section 12.7). It holds no token in the browser: the steward signs in at
+the console's server through `ferrohealth-session` (OpenID Connect Core 1.0
+§3.1, authorization code with PKCE), the session lives on the console's
+server behind one `HttpOnly` cookie with an opaque id, and the console
+calls the operator API with the steward's own token, so the server records
+the steward as the actor of every action. Laravel's cookie session carries
+only the CSRF token, the language and a one-time notice. Every response is
+`Cache-Control: no-store`, Inertia's history encryption is on and the key
+is rotated at sign-out, nothing prefetches on hover, and the policy allows
+a script only by this request's nonce. The pages render in the browser,
+with no server-side rendering, so the image carries no Node runtime.
+
+Every page's props come from a typed view model that names what the page
+shows and nothing beside it: an identifier reaches the browser masked, and
+a revealed value never is a prop. A reveal is a JSON call whose answer the
+page holds in React state alone, so it never enters the history or a
+reload.
 
 **The one identifier a URL may carry is a person id**, the `uuidv7`
-FerroPIX minted, which names no one outside FerroPIX, as FerroEHR's console
-carries an `ehr_id` in `/ehrs/{ehr_id}`. A business identifier (a BSN, a
-hospital number), a name or a birth date never travels in a URL: the search
-posts, the results live in the page, and the listings keep their page, size
-and sort in the session (`StateSource::Session`). A page that shows a
-person records a `steward_action` of kind `view`, so the trail says who
-looked.
+FerroPIX minted, which names no one outside FerroPIX, and the other ids
+FerroPIX mints (a candidate, a merge, a domain). A business identifier (a
+BSN, a hospital number), a name or a birth date never travels in a URL:
+the search posts, the results live in the page, and a filter value that
+identifies no one (a grade, a source, a page) may sit in the query string.
+A page that shows a person records a `steward_action` of kind `view`, so
+the trail says who looked.
 
 ### 12.2 Information architecture
 
-The shell is the library's: a top bar with the global search field, the
-server's status pill and the steward's menu, which holds the theme (the top
-bar carries no theme toggle, FerroUI family rule 5); a grouped navigation
-beside the page from 64 rem, a drawer below it; the footer with the product,
-its version and the manufacturer. The groups, as the reviewed design in
-FerroUI's `design/consoles/ferropix/` draws them:
+The frame is the library's `AppShell`, the family's chrome: the sidebar
+with the product switcher (the FerroHEALTH products the site runs, from
+`[site] products`), the page groups, Settings and Help at its foot and the
+steward's menu (Profile at FerroSMART, Preferences, Language, Theme,
+Keyboard shortcuts, Log out) below them; the top bar with the sidebar
+toggle, the breadcrumb, the server's status and the ⌘K command menu. On a
+phone the sidebar is the menu sheet. The groups, as the approved design
+draws them:
 
 | Group | Entry | Route | For |
 |---|---|---|---|
-| Work | Dashboard | `/` | the day's state: queue depth, match rates, feed activity, the listeners |
+| Work | Overview | `/` | the day's state: queue depth, feeds, the listeners and what needs attention |
 | Work | Review queue | `/queue`, `/queue/{candidate}` | the possible duplicates, oldest and likeliest first, and the comparison of one pair |
+| Work | Merges | `/merges`, `/merges/{merge}` | every merge, and one merge with what it moved and its unmerge |
 | Patients | Search | `/search` | by identifier (posted) or by demographics |
-| Patients | Patient | `/patients/{person}` | every identifier per domain, the source records side by side, the history, the pseudonyms; the merge and unmerge from here |
-| Registry | Sources | `/sources`, `/sources/{source}` | every system allowed to feed, its channel and how it is admitted (#120) |
-| Registry | Identifier domains | `/domains`, `/domains/{domain}` | the assigning authorities, each with its one Source and its feed activity |
-| Registry | Pseudonymisation domains | `/pseudonym-domains` | the namespaces and their counts |
-| Trail | Audit trail | `/audit` | every steward action, filtered by actor, kind, person and time |
-| Console | Configuration | `/configuration` | the thresholds, weights, blocking keys and rules in effect (#121) |
-| Console | About | `/about` | the server's `CapabilityStatement`, versions, the manufacturer |
-| | Your preferences | `/preferences` | behind the steward's name: FerroUI's three tabs, with the reveal duration and hide on leave in Appearance |
+| Patients | Persons | `/persons`, `/persons/{person}` | every person, and one person's identifiers, records and history; the merge and unmerge are sheets here |
+| Registry | Sources | `/sources`, `/sources/{source}` | every system allowed to feed, its channel and its health (#120) |
+| Registry | Identifier domains | `/domains`, `/domains/{domain}` | the assigning authorities, each with its one Source |
+| Registry | Pseudonym domains | `/pseudonym-domains`, `/pseudonym-domains/{domain}` | the namespaces, their counts and a resolve |
+| Trail | Audit trail | `/audit` | every steward action, filtered by actor, kind and time |
+| Console | Matching | `/matching` | the thresholds, weights, blocking keys and rules in effect (#121) |
+| (foot) | Settings | `/settings` | the server's settings from its file, each with its origin |
+| (foot) | Help | `/help` | the guide, what is new, reporting a problem, and About |
+| (menu) | Preferences | `/preferences` | the steward's own choices |
 | | Sign in | `/sign-in` | the provider's action starts the sign-in at `GET /login` |
 
-The global search field takes one thing: an identifier, a name, or a birth
-date. The console reads its shape (an eleven-proof number is a BSN, two
-words are a name, a date is a date), posts it, and lands on the search
-results with the field pre-filled, so "find this patient" is one keystroke
-(`/`) and one Enter from anywhere.
+The ⌘K menu opens every page by its name and finds a person: the console
+posts what was typed and lands on the search results, so "find this
+patient" is one keystroke and one Enter from anywhere. `?` opens the
+legend of the current page's shortcuts.
 
 ### 12.3 The core workflows and their screens
 
-Each screen below names what it reads (the operator API), the FerroUI
-components it draws with, its empty, loading and error states, its keyboard
-path and how it reflows on a phone. Section 12.6 shows the screens.
+Each screen below names what it reads (the operator API), what it shows,
+its empty, loading and error states, its keyboard path and how it reflows
+on a phone; the approved design (#1120) draws each, and section 12.6
+shows the screens as built.
 
-**Sign-in** (`/login`). The library's `sign_in` card with the provider
-button and, under `[dev]`, the Basic form; the notice names a refused
-sign-in by its cause (`401`) or an unreachable provider (`502`), as
-FerroFED's does. No patient data is drawn before a session exists.
+**Sign-in** (`/sign-in`). The library's sign-in page with the provider
+button, which starts the code flow at `GET /login`; a sign-in
+`ferrohealth-session` stops is the stopped page with its cause and, where
+trying again can help, a retry. The signed-out and session-expired pages
+clear the encrypted history. No patient data is drawn before a session
+exists.
 
-**Dashboard** (`/`). Reads `GET /operator/overview`. Four stat cards
+**Overview** (`/`). Reads `GET /operator/overview`. Four stat cards
 (`stat_card`): the open queue (with the number waiting more than seven
 days), the auto-link rate over the last 24 hours, the records fed today,
 and the subscriptions in error. Below them: a `line_chart` of queue depth
@@ -1354,7 +1372,7 @@ the `refusal` with the server's problem details (D40). Keyboard: `/`
 focuses the field, Tab between segments, Enter posts, `j`/`k` walk the
 rows, Enter opens. Phone: the form stacks, the table stacks to cards.
 
-**Patient** (`/patients/{person}`). Reads `GET /operator/persons/{id}`.
+**Person** (`/persons/{person}`). Reads `GET /operator/persons/{id}`.
 The page header carries the leading name, birth date and gender, the
 person id as a `chip` with a `copy_button`, and the actions: *Merge into…*,
 *Unmerge* (when the latest merge is revertible), *Resolve pseudonym*. Three
@@ -1364,11 +1382,10 @@ person id as a `chip` with a `copy_button`, and the actions: *Merge into…*,
   identifier masked with its reveal, the record's state (`active`,
   `subsumed`, `removed`), when it was last fed, and the link's kind and
   who made it.
-- *Records*: the source records side by side in the **record compare**
-  (section 12.7, gap 1): one column per domain, one row per demographic
+- *Records*: the source records side by side in the **record compare**: one column per domain, one row per demographic
   field, each cell marked agree, differ or absent against the leading
   record, so a steward sees at a glance where the domains disagree.
-- *History*: the **timeline** (gap 3) of every version, link, merge and
+- *History*: the **timeline** of every version, link, merge and
   steward action on this person, newest first, each entry with its actor,
   time, kind and reason, and a `disclosure` that opens the version's fields.
 - *Pseudonyms*: the pseudonymisation domains and whether this person has a
@@ -1383,7 +1400,7 @@ Phone: the compare becomes one record at a time with a segmented switch of
 domains and the agree and differ marks kept.
 
 **Review queue** (`/queue`). Reads `GET /operator/candidates` with the
-filters (grade, domain, age, deferred). The **work-list** (gap 6): a dense
+filters (grade, domain, age, deferred). The **work-list**: a dense
 `data_table` in the compact density by default, one row per candidate: the
 two leading names, birth dates, the domains, the score as a short bar with
 its number, the grade pill, and the age; `j`/`k` move the focused row,
@@ -1395,10 +1412,10 @@ per candidate, with the score bar and the grade, and the row actions in a
 menu.
 
 **Compare and decide** (`/queue/{candidate}`). Reads `GET
-/operator/candidates/{id}`. The screen is the **record compare** (gap 1)
+/operator/candidates/{id}`. The screen is the **record compare**
 of the two records with every field in a row, each row marked agree,
 differ or absent, in words and tone, the differing rows first; beside it,
-the **score breakdown** (gap 2): one bar per field with the weight it
+the **score breakdown**: one bar per field with the weight it
 added or removed, the comparator's reading ("Jaro-Winkler 0.94"), the
 total, and the thresholds drawn on the scale so the grade is visible; above
 both, the two persons' other identifiers (masked) and the blocking key that
@@ -1415,8 +1432,8 @@ the effect listed, the library's `danger_dialog`. Empty: no candidate is a
 compare stacks to one record at a time with the marks; the breakdown
 below; the decision bar stays sticky with the three actions.
 
-**Merge and unmerge** (`/patients/{person}/merge`,
-`/patients/{person}/unmerge`). The merge screen takes the other person
+**Merge and unmerge** (sheets on the person page, and `/merges/{merge}`).
+The merge sheet takes the other person
 (from a search or a candidate), draws the **preview of the effect** before
 anything is posted: `GET /operator/merges/preview` answers the full effect
 and the screen shows it as a `change_table` (which identifiers move, which
@@ -1455,12 +1472,11 @@ the reason, the request id. A row's `disclosure` shows the action's detail
 answers CSV for the filter, audited itself. Empty, loading and error as the
 queue. Phone: cards.
 
-**Your preferences** (`/preferences`, `/preferences/language`,
-`/preferences/keyboard`). FerroUI's three tabs (Appearance, Language and
-region, Keyboard), with the console's own rows, the reveal duration (10, 15
-or 30 seconds, the server capping every reveal at 30) and hide on leave,
-inside Appearance; each preference its own cookie, a plain form post drawn
-on the server so the first paint is right (FerroUI family rule 9).
+**Preferences** (`/preferences`). The library's preferences page with the
+console's own rows, the reveal duration (10, 15 or 30 seconds, the server
+capping every reveal at 30) and hide on leave; each preference its own
+cookie, so the first paint is right. The keyboard shortcuts are the `?`
+legend.
 
 ### 12.4 The operator API the console reads
 
@@ -1501,261 +1517,57 @@ domains. No specification governs this: our own design (#120, #121).
 - **Every screen has its empty, loading and error state**, each named in
   section 12.3: an empty state says what the absence means and what to do;
   a loading state is the library's skeleton in the shape of the content;
-  an error is the library's `refusal` with the server's issues, never a
+  a refusal is the library's status page with the request id, never a
   blank, and a `409` is a notice with a reload, never a silent retry.
-- **Accessibility is WCAG 2.2 Level AA** in light and dark, the library's
-  bar: 4.5:1 for text and 3:1 for control edges and the focus ring, held by
-  `tests/it/contrast.rs` over the brand theme and by the painted battery of
-  the journeys; no meaning rides on colour alone (agree and differ are
-  words and marks, a grade is a word); every control is keyboard operable
-  with a visible focus ring; the focus order follows the reading order and
-  a dialog returns the focus to its trigger; every table has its caption,
-  headers and `aria-sort`; every identifier chip, mask and reveal has its
-  accessible name; the page reflows at 320 px with no sideways scroll (SC
-  1.4.10); the sticky bars never cover the focus (SC 2.4.11); a live region
-  announces a decision's outcome and a reveal's expiry (`role="status"`).
+- **Accessibility is WCAG 2.2 Level AA** in light and dark: every page is
+  captured in CI at 1440 px and on a phone and held to WCAG 2.2 A and AA by
+  axe, and the captures are read against the design before a merge. No
+  meaning rides on colour alone (agree and differ are words and marks, a
+  grade is a word); every control is keyboard operable with a visible
+  focus ring; a dialog or sheet returns the focus to its trigger; every
+  table has its caption and headers; every mask and reveal has its
+  accessible name.
 - **Keyboard-driven, with a legend.** The shortcuts of section 12.3 are
   single keys that act only when no field has the focus; `?` opens the
-  **shortcut legend** (gap 5), a dialog listing every shortcut of the
-  current screen with its `<kbd>` keys; every shortcut has a visible
-  control that does the same thing.
-- **Responsive at 1440 and 390 px**, light and dark: the compare and the
-  breakdown sit side by side from 64 rem and stack below; the queue is a
-  table above and cards below; the forms reflow to one column; each screen
-  is captured at both widths in both themes by the journeys and the
-  captures are read before a merge, the family's rule.
-- **Density for a steward who works a queue all day:** the queue and the
-  compare default to the compact density; the stat cards, the forms and
-  the audit trail default to comfortable; the switch is in Your preferences and
-  the choice is a cookie drawn on the server.
+  library's shortcuts dialog listing every shortcut of the current page;
+  every shortcut has a visible control that does the same thing.
 - **Identifiers are masked by default**, shown as the domain, a mask and
   the last three characters (`BSN ••••••123`), with a *Reveal* control that
-  posts `POST /operator/persons/{id}/reveal` with a reason, shows the
-  value for the configured duration with a visible countdown, and is
-  recorded as a disclosure in the audit trail and in BALP; the reveal is a
-  server round trip, never a client-side unmask, so a value the steward did
-  not reveal never reaches the page. The search field's value is masked as
-  typed and sent by `POST`. A copy copies the revealed value only.
-- **Plain language, ready for i18n.** Every string the console draws is a
-  message of `app/ferropix-console/locales/en/ferropix-console.ftl` (Fluent),
-  written in plain words ("These two records look like the same patient",
-  never "candidate pair grade probable"); a pseudo-locale journey stretches
-  every string to catch truncation; a Dutch catalog is one file with no
-  code change, and the library's own words follow the page's locale.
-- **One thing is loudest per screen** (the lesson of FerroTERM #515):
-  the compare on the decision screen, the queue on the queue, the
-  identifiers on the patient. Help sits behind the help switch, never
-  under every field; absence is a mark with a `title`, never a sentence
-  in every cell; a name leads and an identifier follows it, quieter.
+  posts `POST /operator/persons/{id}/reveal` with a reason, shows the value
+  for the configured duration with a visible countdown, and is recorded as
+  a disclosure in the audit trail and in BALP; a value the steward did not
+  reveal never reaches the page. A copy copies the revealed value only.
+- **Plain language, in every language the console ships.** Every word the
+  console draws is a key of its typed catalogs under
+  `app/ferropix-console/resources/js/lang/` (English and Dutch), written in
+  plain words ("These two records look like the same patient", never
+  "candidate pair grade probable"); the library's own words follow the
+  page's language.
+- **One thing is loudest per screen**: the compare on the decision screen,
+  the queue on the queue, the identifiers on the person. One primary
+  button per screen; the rest in a More menu, a destructive step in red.
 
 ### 12.6 The screens
 
-The screens as the console draws them, taken by the book's capture
-(`tools/ferropix-testkit/tests/it/journeys/screenshots.rs`) against the
-filled stand-in, at 1440 CSS pixels wide in the light theme. Every other
-screen, the dark theme and the sign-in pages are in the book's
-[operator console page](../website/book/src/operate/console.md).
+The `console` job of `ci.yml` runs the console over invented data
+(`app/ferropix-console/examples/screens.rs`) and captures every page with
+Playwright at 1440 px and on a phone (`tests/e2e/screens.spec.ts`); the
+captures are the job's `console-screens` artifact, read against the
+approved design before a merge. The book's
+[operator console page](../website/book/src/operate/console.md) shows them.
 
-**Dashboard**
+### 12.7 FerroUI's parts
 
-![The dashboard screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/dashboard.png)
-
-**Search**
-
-![The search screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/search.png)
-
-**Patient**
-
-![The patient screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/patient.png)
-
-**Review queue**
-
-![The review queue screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/queue.png)
-
-**Compare and decide**
-
-![The compare and decide screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/queue-pair.png)
-
-**Merge preview**
-
-![The merge preview screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/patient-merge.png)
-
-**Identifier domains**
-
-![The identifier domains screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/domains.png)
-
-**Audit trail**
-
-![The audit trail screen of the operator console, over the synthetic documents](../website/book/src/operate/img/console/audit.png)
-
-### 12.7 FerroUI component inventory and gaps
-
-Checked against `ferrohealth-ui` 0.2.1 on `main` (2026-10-21): every public
-view and widget, the stylesheet's classes, and the gallery. From FerroUI
-0.6.0 every `island` and `widget` part named below lives under `view`, drawn
-on the server, with its behaviour in FerroUI's script modules; FerroUI's
-`docs/migration-0.6.md` maps each to its successor, and the console takes
-them at the pin of `docs/VERSIONS.md`.
-
-**What each screen draws with (existing components):**
-
-| Screen | FerroUI components |
-|---|---|
-| Shell | `view::shell::{shell, topbar_with, lockup, drawer_button, footer_about, skip_link}`, `widget::nav::sidebar`, `view::search::search_box`, `view::status::pill`, `widget::theme::theme_toggle`, `view::menu::operator_menu`, `widget::toast::{provide_toasts, toast_region}` |
-| Sign-in | `view::sign_in::{sign_in, Provider, Basic, Notice}`, `view::shell::centred_about` |
-| Dashboard | `view::surface::{stat_card, stat_grid, card, table_card, card_action, definitions}`, `view::chart::{figures, activity_chart}`, `widget::chart::line_chart`, `view::status::{status, pill}`, `view::empty::{empty_quiet, skeleton}`, `view::refusal::refusal` |
-| Search | `view::segmented::segmented_form`, `view::form::{Field, field, keyed_field, fieldset}`, `widget::combobox::combobox`, `table::view::{data_table, Column}`, `widget::pager::session_pager`, `view::surface::chip`, `view::empty::empty_state` |
-| Patient | `view::surface::{page_heading, Header, Crumb, chip, definitions, disclosure}`, `widget::copy::copy_button`, `view::tabs::keyed_tabs`, `table::view::data_table`, `view::time::timestamp`, `view::button::{label, Variant}`, `view::dialog::{confirm_trigger, danger_dialog}` |
-| Review queue | `table::view::{data_table, Column, Listing}`, `table::model::{Paging, Sort, StateSource}`, `widget::filter::table_filter`, `widget::pager::session_pager`, `view::status::pill`, `widget::side_panel::{side_panel, side_panel_trigger}`, `view::chart::proportion` (the short score bar) |
-| Compare and decide | `view::layout::{main_aside, action_bar}`, `view::form::{Field, field}`, `view::notice::notice`, `view::dialog::danger_dialog`, `widget::dialog::modal_dialog`, `view::button::label` |
-| Merge and unmerge | `view::change::{change_table, Change}`, `view::segmented::choice_group`, `view::form::field`, `view::dialog::danger_dialog`, `view::surface::well` |
-| Domains, pseudonymisation domains | `table::view::data_table`, `view::surface::{page_heading, editor_heading, Mode, definitions, card}`, `view::form::{field, check_field, fieldset}`, `widget::help::{provide_help, help_switch, help_line}`, `view::chart::activity_chart` |
-| Audit trail | `table::view::data_table`, `widget::pager::session_pager`, `view::status::badge`, `view::time::timestamp`, `view::surface::disclosure`, `view::form::field` (the filters) |
-| Your preferences | `view::preferences::{preferences_page, preference_row, select_preference, switch_preference}` |
-| About | `view::surface::{definitions, card}`, `view::code::code_panel` (the `CapabilityStatement`) |
-| Every screen | `view::empty::{empty_state, skeleton, busy}`, `view::refusal::{refusal, fault}`, `i18n::{Locale, Message, provide_locale}` |
-
-**Not a gap, after checking.** A confirm-with-preview dialog is composed
-from what exists: `widget::dialog::modal_dialog` with `Width::Wide` and
-`danger: true`, a `change_table` as its body, and the console's reason
-field and confirming button as its actions; the record compare (gap 1) can
-stand in the body for a merge preview. A queue's "next after deciding" is
-the console's own navigation. A sticky decision bar is `action_bar` with
-the console's sticky placement, which the stylesheet's layer already
-allows for a card footer.
-
-**The gaps**, each to be filed on FerroHEALTH/FerroUI and built there,
-generic, in the gallery for every brand, light and dark, with its states
-captured and its roles in the contrast test. The API shapes follow the
-library's rules: `view` functions are plain functions returning a typed
-view with no reactive props; a `widget` takes `Signal<T>` and reports
-through a callback; no component writes a `style` attribute or a `<style>`
-element (strict CSP, `style-src 'self'`); every word is a message of the
-library's catalog or taken from the console as a string.
-
-1. **Record compare** (`view::compare`). Several records side by side with
-   per-field agree, differ and absent marks against a leading record.
-   ```rust
-   pub struct CompareField { pub key: String, pub label: Cow<'static, str> }
-   pub struct CompareRecord { pub key: String, pub title: String, pub values: Vec<Option<AnyView>> }
-   pub enum Verdict { Agree, Differ, Absent, Unmarked }
-   pub struct Compare<'a> { pub caption: Cow<'static, str>, pub fields: &'a [CompareField],
-       pub leading: &'a CompareRecord, pub others: &'a [CompareRecord],
-       pub verdict: &'a dyn Fn(&str, usize) -> Verdict, pub differ_first: bool }
-   pub fn compare(table: Compare<'_>) -> AnyView;
-   pub fn compare_stacked(table: Compare<'_>, shown: usize) -> AnyView;
-   ```
-   Classes `fui-compare`, `fui-compare-leading`, `fui-compare-agree`,
-   `fui-compare-differ`, `fui-compare-absent`; a `<table>` with the field
-   as the row header, the mark as a word in visually hidden text and a
-   glyph beside the value (`✓`, `≠`, `–`), the differ rows first when
-   asked, the leading column sticky from 64 rem, and the stacked form one
-   record at a time under a segmented switch below it. States: two to six
-   records; a record with no value in a field; every field agreeing (the
-   caption says so). Accessibility: `aria-sort` is not used (not a sort);
-   each mark has `title` and hidden text; the tones are `--ok`, `--warn`
-   and `--muted`, never colour alone.
-2. **Score breakdown** (`view::score`). The contributions of the fields of
-   a score, the total, and the thresholds on one scale.
-   ```rust
-   pub struct Contribution { pub label: String, pub reading: Option<String>, pub weight: f64 }
-   pub struct Threshold { pub label: String, pub at: f64 }
-   pub struct Score { pub caption: Cow<'static, str>, pub total: f64, pub score: f64,
-       pub grade: String, pub contributions: Vec<Contribution>, pub thresholds: Vec<Threshold> }
-   pub fn score_breakdown(score: &Score) -> AnyView;
-   pub fn score_bar(score: f64, grade: &str) -> AnyView;
-   ```
-   Classes `fui-score`, `fui-score-row`, `fui-score-bar-add`,
-   `fui-score-bar-remove`, `fui-score-scale`, `fui-score-mark`; the bars
-   are SVG drawn in Rust in the `--ok` and `--bad` tones with the number
-   beside each, the scale shows the thresholds as labelled marks and the
-   score as a point, the compact `score_bar` is the queue's cell. States:
-   a positive and a negative weight, a zero, a score at a threshold.
-   Accessibility: the SVG carries `role="img"` and a sentence as its
-   accessible name ("Score 0.91, probable: birth date +6.0, …"); numbers
-   are in the `fui-num` face.
-3. **Timeline** (`view::timeline`). Events in time order with an actor, a
-   kind, a time and an optional body.
-   ```rust
-   pub struct Event { pub key: String, pub at: String, pub kind: String, pub tone: Tone,
-       pub actor: Option<String>, pub title: String, pub body: Option<AnyView> }
-   pub fn timeline(label: impl Into<Cow<'static, str>>, events: &[Event]) -> AnyView;
-   ```
-   Classes `fui-timeline`, `fui-timeline-event`, `fui-timeline-dot`,
-   `fui-timeline-rail`; an `<ol>` with a rail, each event's dot in its
-   tone with the kind as a `badge`, the time through `timestamp`, the body
-   in a `disclosure`. States: one event; an event with no actor; fifty
-   events (no cap in height). Accessibility: the list order is the reading
-   order, the dot is decorative, the kind is a word.
-4. **Masked identifier with reveal** (`widget::identifier`). A domain
-   label, a masked value with its last characters, and a reveal control
-   whose unmasking is the console's server round trip.
-   ```rust
-   pub struct Identifier { pub id: String, pub domain: String, pub masked: String,
-       pub revealed: Signal<Option<String>>, pub expires_in_s: Signal<Option<u32>> }
-   pub fn identifier(identifier: Identifier, on_reveal: Callback<()>) -> AnyView;
-   pub fn identifier_static(domain: &str, masked: &str) -> AnyView;
-   ```
-   Classes `fui-identifier`, `fui-identifier-domain`, `fui-identifier-mask`,
-   `fui-identifier-value`, `fui-identifier-reveal`, `fui-identifier-countdown`;
-   the domain as a chip, the masked value in the code face with the mask
-   glyphs, a small secondary *Reveal* button with the eye glyph, the
-   revealed value with a countdown and a `copy_button` that is enabled
-   only while revealed. The widget never holds the value before the
-   console's callback supplies it, so a page source carries no identifier.
-   States: masked; revealing (busy); revealed with the countdown; refused;
-   the static form for a listing. Accessibility: the mask is announced as
-   "masked, ends in 123"; the reveal is a toggle with `aria-pressed`; the
-   countdown is a polite live region at 10 and 0 seconds.
-5. **Keyboard shortcut legend** (`widget::shortcuts`, `view::kbd`). The
-   `<kbd>` element and the legend dialog listing a screen's shortcuts.
-   ```rust
-   pub fn kbd(keys: &str) -> AnyView;
-   pub struct Shortcut { pub keys: String, pub does: String }
-   pub struct ShortcutGroup { pub title: String, pub shortcuts: Vec<Shortcut> }
-   pub fn shortcut_legend(groups: Vec<ShortcutGroup>, open: Signal<bool>, on_dismiss: Callback<()>) -> AnyView;
-   pub fn shortcut_hint(shortcuts: &[Shortcut]) -> AnyView;
-   ```
-   Classes `fui-kbd`, `fui-shortcuts`, `fui-shortcuts-group`,
-   `fui-shortcut-hint`; the legend is a `modal_dialog` with a
-   `definitions`-like grid of keys and words, opened by `?` through the
-   console's listener, and the hint is the one-line foot of a listing. The
-   library binds no key itself (the console owns its listeners); it draws
-   the keys. States: open and closed; a group of one. Accessibility: `<kbd>`
-   with the key name, the dialog returns the focus.
-6. **Work-list** (`widget::worklist`). A dense listing with a focused row
-   moved by the keyboard, a selection, and a sticky foot with the actions.
-   ```rust
-   pub struct WorkList<'a> { pub table: DataTable<'a>, pub focused: RwSignal<Option<String>>,
-       pub on_open: Callback<String>, pub foot: AnyView }
-   pub fn worklist(list: WorkList<'_>) -> AnyView;
-   ```
-   Classes `fui-worklist`, `fui-worklist-focused`, `fui-worklist-foot`; the
-   table is `data_table` with a `data-key` per row, the focused row carries
-   `aria-current="true"` and the sunken ground, `j`/`k` and the arrow keys
-   move it while the table has the focus, Enter runs `on_open`, the foot is
-   sticky below the rows inside the card and never covers the focused row.
-   States: focus on the first, the last, a row scrolled out of view; the
-   compact density. Accessibility: the table is `role="grid"` with the
-   roving tabindex pattern (WAI-ARIA Authoring Practices, grid), one tab
-   stop for the whole list.
-7. **The FerroPIX brand** (`themes/ferropix.css`, `Brand::Pix`). The
-   library's `Brand` enum and `themes/` hold four brands (Bridge, Fed, Ehr,
-   Term) and no FerroPIX. The Plum & Iron theme sets the five custom
-   properties of a brand file in its three blocks: light `--accent:
-   #6B21A8` (`--ferropix-plum` of `assets/brand/tokens.css`), dark
-   `--accent: #C084FC` (`--ferropix-plum-light`), with `--accent-hover`,
-   `--accent-ink`, `--accent-tint` and `--focus` derived as the other
-   brands derive theirs; `Brand::Pix` joins the enum, `Brand::theme` and
-   the gallery's brand switch, every role pairing of the brand joins
-   `tests/it/contrast.rs` at WCAG 2.2 AA, and the gallery's screenshots
-   and state captures are taken in the brand, light and dark. The console
-   then loads the library's theme as its second stylesheet and keeps no
-   theme file of its own.
-
-A FerroPIX console issue that draws one of these is blocked by its FerroUI
-issue, written as a sentence in the FerroPIX issue body, since a cross-
-repository edge is no native relationship.
+The console draws its frame, its common pages and every generic block from
+`@ferrohealth/ui` at the pin of `docs/VERSIONS.md`: `AppShell` (sidebar,
+top bar, command menu, shortcuts dialog), the sign-in, signed-out and
+session-expired pages, the 403, 404 and unavailable pages, `PageHeader`,
+`StatCards`, `ChartCard`, `NeedsAttention`, `DataTable`, `MaskedIdentifier`,
+`PersonSummary`, `AuditTrail`, `PreferencesPage`, `HelpPage` and the shadcn
+primitives. What is FerroPIX's own is the theme, the pages' composition and
+their words. A generic part the library lacks is asked of FerroUI and built
+there; the console never hand-builds one. No specification governs this:
+our own design.
 
 ## 13. Workspace layout
 
@@ -1765,8 +1577,8 @@ repository edge is no native relationship.
 | `crates/nl-generic-functions` | the Dutch functions | `ihe-iti` with `soap`, for the SOAP 1.2 envelope of the Mitz question (ITI TF-2 Appendix V) |
 | `app/ferropix-operator-api` | the serde types of the health and operator documents | |
 | `app/ferropix-server` | the server: configuration, store, matching, the three faces, audit, health, the operator API | `ihe-iti`, `nl-generic-functions`, `ferropix-operator-api` |
-| `app/ferropix-console` | the console | `ferropix-operator-api` only |
-| `tools/ferropix-testkit` | the PostgreSQL and stub-provider containers behind `FERROPIX_E2E`, the MLLP sender, the synthetic fixtures (no real identifier, ever), the browser journeys behind `FERROPIX_JOURNEYS` and the screenshots behind `FERROPIX_SCREENSHOTS` | path-only dev-dependency |
+| `app/ferropix-console` | the console (Laravel for Rust, Inertia and React) | `ferropix-operator-api` |
+| `tools/ferropix-testkit` | the PostgreSQL and stub-provider containers behind `FERROPIX_E2E`, the MLLP sender, the synthetic fixtures (no real identifier, ever) | path-only dev-dependency |
 | `fuzz/` | the fuzz targets of section 11 | |
 
 `ferropix-*` members are `publish = false`; `ihe-iti` and
@@ -1791,7 +1603,7 @@ The milestones carry the order; every issue cites the section it builds.
   MLLP listener with ITI-8, ITI-9 and ITI-21 (section 7), the console with
   its sign-in, shell, dashboard, search, patient record, domains, audit
   trail and settings (section 12), the FerroUI components it needs
-  (section 12.7), its image and release lane, the console and journeys CI
+  (section 12.7), its image and release lane, the console CI
   lanes, and the Helm chart.
 - **v0.0.5, PMIR, review and pseudonyms:** the PMIR Registry with the feed
   sender and ITI-94 (section 6.3), the review queue, the compare and decide

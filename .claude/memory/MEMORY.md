@@ -54,8 +54,8 @@
 - [Worker wait loops](worker-wait-loops.md): no self-matching `pgrep -f`;
   poll at most every 60 seconds
 - [FerroUI lockstep](ferroui-lockstep.md): the operator console
-  `ferropix-console` (owner 2026-10-21, built on FerroUI 0.3.2 in v0.0.3) is
-  in the library's FerroPIX brand, server-rendered like every console, moves in
+  `ferropix-console` (owner 2026-10-21) is in the library's FerroPIX brand,
+  React on `@ferrohealth/ui` like every console since 2026-12-18, moves in
   lockstep with the others, and every gap is filed and built in FerroUI
 - [The book stays current](book-same-pr.md): ferropix.eu documents only what
   the code does, changes in the same PR, links the tracker for the planned,

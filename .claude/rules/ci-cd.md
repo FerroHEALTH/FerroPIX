@@ -141,7 +141,7 @@ or doctest. The compile stays in the queue: two pull
 requests that each passed alone can break a test binary together, and
 clippy runs there for the same reason (owner decision 2026-12-09, #1040,
 after two pull requests that each passed clippy put a lint failure on
-FerroEHR's `main`). The journeys, conformance, e2e, the quickstart, rustdoc,
+FerroEHR's `main`). The console, conformance, e2e, the quickstart, rustdoc,
 the publish dry run and the performance gate are skipped at job level, so
 they start no runner, the feature matrix skips its test step, and all run on the pull request and on every
 push to `main`; cargo-semver-checks runs on the pull request.

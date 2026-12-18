@@ -10,9 +10,6 @@
 #      named in a row of the corpus table of docs/VERSIONS.md.
 #   3. Tool pins: each row REPEATED_ROWS names is carried word for word by
 #      every file its "Repeated in" cell names.
-#   3b. FerroUI: the root Cargo.toml pins ferrohealth-ui at the pin of the
-#      FerroUI row word for word, and the tag that row reads the FerroUI
-#      documents at is `v` plus the pinned version.
 #   4. The quickstart: the image tags compose.yaml defaults to are the
 #      [workspace.package] version of the root Cargo.toml, and so is the
 #      appVersion of the Helm chart, the default tag of its images.
@@ -51,12 +48,10 @@ pin() {
 readonly REPEATED_ROWS=(
   "Nightly toolchain (fuzz lane)"
   "cargo-fuzz"
-  "thirtyfour"
-  "Chrome for Testing (Chrome and chromedriver)"
-  "Chrome for Testing, \`chrome-linux64.zip\` SHA-256"
-  "Chrome for Testing, \`chrome-mac-arm64.zip\` SHA-256"
-  "Chrome for Testing, \`chromedriver-linux64.zip\` SHA-256"
-  "Chrome for Testing, \`chromedriver-mac-arm64.zip\` SHA-256"
+  "Laravel for Rust (\`laravel-rust\`)"
+  "FerroUI (\`@ferrohealth/ui\`)"
+  "Node.js"
+  "Playwright"
   "distroless static base"
   "PostgreSQL quickstart image"
   "Quickstart issuer image"
@@ -176,17 +171,6 @@ self_test() {
   sed -i.bak '/^appVersion:/d' "$d/deploy/helm/ferropix/Chart.yaml" && rm "$d/deploy/helm/ferropix/Chart.yaml.bak"
   expect 1 "a chart without an appVersion"
   case_dir
-  # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
-  printf '| FerroUI (`ferrohealth-ui`) | `=0.5.2` | `Cargo.toml`; the FerroUI documents read at the tag `v0.5.2` |\n' >> "$d/docs/VERSIONS.md"
-  printf '[workspace.dependencies]\nferrohealth-ui = "=0.5.2"\n' >> "$d/Cargo.toml"
-  expect 0 "a FerroUI row on the workspace pin"
-  sed -i.bak 's/"=0.5.2"/"=0.5.3"/' "$d/Cargo.toml" && rm "$d/Cargo.toml.bak"
-  expect 1 "a FerroUI row behind the workspace pin"
-  sed -i.bak 's/"=0.5.3"/"=0.5.2"/' "$d/Cargo.toml" && rm "$d/Cargo.toml.bak"
-  # shellcheck disable=SC2016 # the backticks are Markdown in the fixture
-  sed -i.bak 's/tag `v0.5.2`/tag `v0.4.0`/' "$d/docs/VERSIONS.md" && rm "$d/docs/VERSIONS.md.bak"
-  expect 1 "a FerroUI tag off the pinned version"
-  case_dir
   mkdir -p "$d/fuzz/seeds/pix_query"
   printf 'sourceIdentifier=urn%%3Aoid%%3A2.999.1%%7C1' > "$d/fuzz/seeds/pix_query/gen-a.txt"
   expect 0 "a fuzz seed without the header"
@@ -303,17 +287,6 @@ for item in "${REPEATED_ROWS[@]}"; do
   done < <(repeats "$item")
 done
 
-# 3b. FerroUI: the workspace pin and the tag of its documents. The row's
-#     pin carries the `=` of an exact requirement, the tag does not.
-ferroui_row="FerroUI (\`ferrohealth-ui\`)"
-want="$(pin "$ferroui_row")"
-if [[ -n "$want" && -f Cargo.toml ]]; then
-  got="$(toml_value Cargo.toml ferrohealth-ui)"
-  [[ "$got" == "$want" ]] || drift "Cargo.toml pins ferrohealth-ui at ${got:-nothing}, docs/VERSIONS.md $want"
-  tag="$(repeats "$ferroui_row" | grep -E '^v[0-9]' | head -n 1 || true)"
-  [[ "$tag" == "v${want#=}" ]] || drift "docs/VERSIONS.md reads the FerroUI documents at the tag ${tag:-none}, wanted v${want#=}"
-fi
-
 # 3c. Trivy: the install script pins a sha256 for the version of its row,
 #     so a bump that forgets the checksum fails here and not in a release.
 want="$(pin Trivy)"
@@ -360,7 +333,7 @@ licence_of() {
 }
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | */LICENSE-MIT | */LICENSE-APACHE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */img/console/captured-version.txt | docs/specs/* | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
+    LICENSE | */LICENSE | */LICENSE-MIT | */LICENSE-APACHE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */.node-version | docs/specs/* | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue

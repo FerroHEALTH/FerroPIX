@@ -121,6 +121,7 @@ openssl rand -hex 16 > secrets/ferropix-db-password
 printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem' \
   "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 openssl rand -hex 16 > secrets/console-oidc-client-secret
+printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 # ANCHOR_END: secrets
 
 # ANCHOR: start
@@ -217,5 +218,5 @@ fi
 # ANCHOR: console
 docker compose --profile console up --wait
 # ANCHOR_END: console
-curl --fail-with-body -s -o /dev/null http://localhost:3000/health/readiness
+curl --fail-with-body -s -o /dev/null http://localhost:3000/up
 echo "tour: every step answered as the book describes."

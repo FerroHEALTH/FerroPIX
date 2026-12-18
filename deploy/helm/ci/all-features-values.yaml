@@ -49,6 +49,8 @@ console:
   enabled: true
   clientSecret:
     existingSecret: ferropix-console-oidc
+  appKey:
+    existingSecret: ferropix-console-app-key
 extraVolumes:
   - name: extra
     emptyDir: {}

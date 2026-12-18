@@ -150,17 +150,20 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                     helpHref: '/help',
                     active: within(page.url, '/settings') ? 'settings' : within(page.url, '/help') ? 'help' : undefined,
                 }}
-                user={{
-                    name: operator?.name ?? t.roles[operator?.role ?? 'steward'],
-                    role: t.roles[operator?.role ?? 'steward'],
-                }}
                 account={{
-                    profileHref: site?.profile_url ?? '/preferences',
+                    viewer: {
+                        kind: 'person',
+                        user: {
+                            name: operator?.name ?? t.roles[operator?.role ?? 'steward'],
+                            role: t.roles[operator?.role ?? 'steward'],
+                        },
+                        profileHref: site?.profile_url ?? '/preferences',
+                        signOut: { action: '/logout', fields: { _token: csrfToken() } },
+                    },
                     preferencesHref: '/preferences',
                     languages,
                     language: locale ?? 'en',
                     onLanguageChange: changeLanguage,
-                    signOut: { action: '/logout', fields: { _token: csrfToken() } },
                 }}
                 crumbs={crumbs}
                 commands={useCommands(nav)}

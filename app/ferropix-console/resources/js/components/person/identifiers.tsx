@@ -46,8 +46,8 @@ export function Identifiers({
                         <TableHead>{p.domain}</TableHead>
                         <TableHead>{p.identifier}</TableHead>
                         <TableHead>{p.state}</TableHead>
-                        <TableHead>{p.lastFed}</TableHead>
-                        <TableHead>{p.linkedBy}</TableHead>
+                        <TableHead className="hidden md:table-cell">{p.lastFed}</TableHead>
+                        <TableHead className="hidden md:table-cell">{p.linkedBy}</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -66,10 +66,10 @@ export function Identifiers({
                                 <TableCell>
                                     <StatusBadge tone={tones[row.state]}>{p.states[row.state]}</StatusBadge>
                                 </TableCell>
-                                <TableCell className="whitespace-nowrap">
+                                <TableCell className="hidden whitespace-nowrap md:table-cell">
                                     {row.last_fed ? format.moment(row.last_fed) : p.never}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className="hidden md:table-cell">
                                     {row.link
                                         ? t.history.links[row.link.kind]
                                         : handle.kind === 'carried'
@@ -120,7 +120,7 @@ export function Identifiers({
                 <ol className="flex flex-col gap-1 text-sm">
                     {person.history.slice(0, 5).map((entry, index) => (
                         <li key={`${entry.at}-${index}`} className="flex gap-4">
-                            <time dateTime={entry.at} className="w-36 shrink-0 text-muted-foreground">
+                            <time dateTime={entry.at} className="shrink-0 whitespace-nowrap text-muted-foreground">
                                 {format.moment(entry.at)}
                             </time>
                             <span>{title(entry, person.id)}</span>

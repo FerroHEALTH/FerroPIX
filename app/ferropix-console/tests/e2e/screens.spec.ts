@@ -108,7 +108,7 @@ test('find a person, with results', async ({ page }) => {
     await signIn(page);
     await page.goto('/search');
     await page.getByLabel('Family name').fill('Sample');
-    await page.getByRole('button', { name: 'Search' }).first().click();
+    await page.getByLabel('Family name').press('Enter');
     await expect(page.getByText('3 persons match')).toBeVisible();
     expect(page.url()).not.toContain('Sample');
     await capture(page, 'search');

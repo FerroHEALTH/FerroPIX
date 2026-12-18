@@ -125,9 +125,9 @@ export function MergeSheet({
                     <SheetDescription>{m.description}</SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 overflow-y-auto px-4">
-                    <form onSubmit={ask} className="grid gap-2">
-                        <Label htmlFor="merge-other">{m.into}</Label>
-                        <div className="flex gap-2">
+                    <form onSubmit={ask} className="flex flex-col gap-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="merge-other">{m.into}</Label>
                             <Input
                                 id="merge-other"
                                 value={other}
@@ -136,9 +136,6 @@ export function MergeSheet({
                                 autoComplete="off"
                                 required
                             />
-                            <Button type="submit" variant="outline">
-                                {m.preview}
-                            </Button>
                         </div>
                         <ChoiceField
                             legend={m.keep}
@@ -153,6 +150,9 @@ export function MergeSheet({
                                 setPreview(null);
                             }}
                         />
+                        <Button type="submit" variant="outline" className="self-start">
+                            {m.preview}
+                        </Button>
                     </form>
                     {refused ? <ErrorState title={m.refused} /> : null}
                     {preview ? (

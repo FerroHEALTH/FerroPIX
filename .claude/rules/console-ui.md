@@ -15,6 +15,12 @@ pins are in the console's stack table of `docs/VERSIONS.md`. No
 specification governs the rendering stack: the owner's decision of
 2026-12-18 for every FerroHEALTH console.
 
+The framework, the family's choices and their traps are the playbook,
+`.claude/rules/console-laravel.md`; the components are FerroUI's
+`docs/api.md`. Both come with FerroUI's agent kit, beside the Laravel for
+Rust skills and the `ui-implementer` and `ui-reviewer` agents
+(`AGENTS.md`). This file keeps what is particular to FerroPIX.
+
 ## 1. The library leads the UI
 
 - **The shell, the common pages and every generic block are
@@ -28,9 +34,9 @@ specification governs the rendering stack: the owner's decision of
 - **A gap is an issue on FerroHEALTH/FerroUI**, named on the FerroPIX issue
   that waits on it: never a local copy, a wrapper, a stylesheet override or
   a second component. Until the release lands, the page uses what exists.
-- **`@ferrohealth/ui` is pinned exactly** in `package.json` at the version
-  of `docs/VERSIONS.md`; `package-lock.json` is committed and CI installs
-  with `npm ci`. A `file:` or git dependency is never committed.
+- **`@ferrohealth/ui` is pinned exactly** at the version of
+  `docs/VERSIONS.md`, as every console dependency is (playbook section 2;
+  `.claude/hooks/versions_guard.sh --all` holds it in CI).
 
 ## 2. The shape
 

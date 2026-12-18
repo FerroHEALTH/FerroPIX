@@ -218,6 +218,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/checks/bash-compat.sh
 
+      # ---- console pins ------------------------------------------------
+      # Every console dependency is an exact version, and the Laravel for Rust
+      # skills of `.agents/skills/` match the pinned framework (FerroUI's agent kit).
+      - name: console-pins
+        if: ${{ !cancelled() }}
+        run: bash .claude/hooks/versions_guard.sh --all
+
       # ---- file-length -------------------------------------------------
       - name: file-length
         if: ${{ !cancelled() }}

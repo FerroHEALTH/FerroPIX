@@ -26,22 +26,17 @@ authors = ["Ruben Talstra"]
 # crate FerroEHR's budget counts with. Verified against crates.io on 2026-11-22.
 allocation-counter = "0.8.1"
 async-trait = "0.1.92"
-# The operator console's HTTP service (app/ferropix-console): axum, with
-# tower's middleware and tower-http's compression, at the versions
-# FerroBRIDGE's and FerroUI's consoles resolve. Verified against crates.io on
-# 2026-10-23.
+# The server.s HTTP service: axum with tower.s middleware. Verified against
+# crates.io on 2026-10-23.
 axum = "0.8.9"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", default-features = false }
 tracing = "0.1.44"
 clap = { version = "4.6.7", features = ["derive"] }
 toml = { version = "1.1.6", default-features = false, features = ["std", "parse", "display", "serde"] }
-# The console's UI: the FerroUI components, drawn on the server and pinned
-# exactly, moved in lockstep with every console (.claude/rules/console-ui.md),
-# and the console's own Fluent catalog. Verified against crates.io on
-# 2026-12-17.
-ferrohealth-ui = "=0.6.14"
-fluent-templates = { version = "0.15.1", default-features = false, features = ["macros", "walkdir"] }
+# The operator console (app/ferropix-console): Laravel for Rust with Inertia,
+# pinned exactly because each 0.x minor breaks its API, with OpenTelemetry for
+# its traces. Verified against crates.io on 2026-12-18.
+laravel-rust = { version = "=0.4.0", features = ["opentelemetry"] }
 # The synthetic test keys of the Nuts tests, at the version FerroFED pins.
 aws-lc-rs = { version = "1.18.1", default-features = false, features = ["aws-lc-sys"] }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
@@ -65,11 +60,10 @@ fhir-search = { version = "0.2.1", default-features = false }
 ferrohealth-smart = { version = "=0.45.0", default-features = false }
 # The console sign-in and session of FerroHEALTH/FerroSMART: the `[oidc]`
 # and `[session]` sections, the session store with its lifetimes and its
-# refresh, and with `axum` the four sign-in routes and the middleware every
-# page sits behind. Pinned exactly, as a product pins every family crate, at
-# the release on ferrohealth-smart 0.45. Verified against crates.io on
-# 2026-12-16.
-ferrohealth-session = { version = "=0.43.0", default-features = false }
+# refresh, and with `axum` the sign-in handlers and the layer a Laravel for
+# Rust console appends to its `web` group. Pinned exactly, as a product pins
+# every family crate. Verified against crates.io on 2026-12-18.
+ferrohealth-session = { version = "=0.45.0", default-features = false }
 # The configuration loader and the secret types of FerroHEALTH/FerroSYS: the
 # defaults, the TOML file, the `<PREFIX>__` overrides and `--set`, with
 # provenance and the key-or-file rule for secrets, and the `--config` and
@@ -174,19 +168,16 @@ wiremock = "0.6.5"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 # The TLS server of that test, requiring a client certificate.
 tokio-rustls = "0.26.6"
+# The console installs the family provider as the process default every
+# reqwest client is built over (app/ferropix-console). Verified against
+# crates.io on 2026-12-18.
+rustls = { version = "0.23.48", default-features = false, features = ["std"] }
 # The testkit's container harness behind FERROPIX_E2E (tools/ferropix-testkit)
 # and the PostgreSQL client its end-to-end case connects with, at the
 # versions FerroFED and FerroBRIDGE pin. Verified against crates.io on
 # 2026-10-24.
 testcontainers = "0.28.0"
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
-# The operator console's browser journeys (tools/ferropix-testkit, #98): the
-# WebDriver client at the version FerroBRIDGE pins, and the
-# process-group kill that stops each journey's chromedriver with the Chrome
-# it started. Verified against crates.io on 2026-10-28.
-thirtyfour = { version = "0.38.1", default-features = false, features = ["reqwest", "cdp"] }
-rustix = { version = "1.1.5", default-features = false, features = ["std", "process"] }
-
 # The forwarder ratchet's detector (tools/forwarders, #403): it parses the
 # hand-written Rust as source text, at the versions FerroEHR's detector
 # takes; anyhow because it is a binary. Verified against crates.io on
@@ -320,5 +311,3 @@ negative_feature_names = "deny"
 panic = "unwind"
 overflow-checks = true
 debug = "line-tables-only"
-
-

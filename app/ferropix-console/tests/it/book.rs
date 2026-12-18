@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use ferropix_console::config::Config;
+use app::config::Config;
 
 #[test]
 fn every_console_block_of_the_book_is_a_configuration_the_console_reads() {

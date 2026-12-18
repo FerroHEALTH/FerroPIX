@@ -86,9 +86,7 @@ exceptions = [
   # profiles' invariants on, which the conformance corpora alone take.
   { allow = ["BUSL-1.1"], crate = "ferrobridge-validator" },
   { allow = ["BUSL-1.1"], crate = "ferrobridge-fhirpath" },
-  # The FerroUI components the operator console draws with, and the console
-  # itself, which is never published.
-  { allow = ["BUSL-1.1"], crate = "ferrohealth-ui" },
+  # The operator console, which is never published.
   { allow = ["BUSL-1.1"], crate = "ferropix-console" },
   # The server and its wire types, which are never published.
   { allow = ["BUSL-1.1"], crate = "ferropix-server" },

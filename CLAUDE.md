@@ -45,19 +45,16 @@ FerroPIX in prose, `ferropix` in identifiers.
   built in FerroUI, never drawn by hand here. An identifier lookup uses
   `POST`, so a BSN never sits in a URL (#52).
 
-The console, `app/ferropix-console`, is built on `ferrohealth-ui`
-(pinned exactly at the version the FerroUI row of `docs/VERSIONS.md`
-names), and FerroUI leads its UI: the FerroUI repository holds the
-components, the design (`design/`, the only design source, with this
-console's pages under `design/consoles/ferropix/`) and the component rules,
-and its consumer guide `docs/consoles.md`, read at the tag of the pin, says
-how a console uses them. The server draws every page whole as one document,
-with FerroUI's small script modules adding behaviour on top and every page
-working without them; there is no Leptos and no WebAssembly (FerroUI 0.6,
-FerroHEALTH/FerroUI#510). `.claude/rules/console-ui.md` points at them
-and keeps only what is particular to this console: its routes, its session
-and server boundary, its client of the FerroPIX server, its configuration
-and headers, its journeys, its captures and its words.
+The console, `app/ferropix-console`, is a Laravel for Rust app whose pages
+are React components that Inertia hands their props, drawn with
+`@ferrohealth/ui`, FerroUI's React library on shadcn (owner decision
+2026-12-18, #1120), pinned exactly at the version the console's stack
+table of `docs/VERSIONS.md` names. FerroUI leads its UI: the shell, the
+common pages and every generic block are the library's, and a gap is an
+issue on FerroUI. Sign-in is `ferrohealth-session`'s, with the tokens held
+in the server-side session. `.claude/rules/console-ui.md` keeps what is
+particular to this console: its shape, its privacy guarantees and their
+tests, its server boundary and its CI screens.
 
 ## The design is recorded in `docs/architecture.md`
 
@@ -67,8 +64,7 @@ and its transaction boundaries, the matching in three tiers with the steward
 in the middle, the FHIR face (PIXm, PDQm, PMIR) and the HL7 v2 face,
 pseudonyms, authorization and audit, the two images and the release, the CI
 lanes, and the console: its information architecture, every screen with its
-states and screenshots, and the FerroUI component inventory with the gaps
-filed on FerroUI. Every decision names its ground or says "no specification
+states, and the FerroUI parts it is drawn with. Every decision names its ground or says "no specification
 governs this: our own design"; keep that labelling in code and docs.
 
 The build order is the milestones:
@@ -148,15 +144,14 @@ The build order is the milestones:
 - `app/ferropix-operator-api`: the health and operator documents as serde
   types (#64), which the server writes and the console reads, `publish =
   false`.
-- `app/ferropix-console`: the operator console (#119), its own binary
-  `ferropix-console`, `publish = false`: every page an axum handler draws
-  whole on the server with `ferrohealth-ui` in its FerroPIX brand, FerroUI's
-  stylesheet and script modules served from its own router, the OIDC
-  sign-in and the server-side session, the `FERROPIX_CONSOLE__`
-  configuration with `_file` secrets, the browser security headers and the
-  same-origin check of `ferrohealth-server`'s `console`, the client of
-  the FerroPIX server (`src/pix.rs`), every page of the design with its
-  refused state, and the boundary test (`tests/it/boundary.rs`).
+- `app/ferropix-console`: the operator console (#1120), its own binary
+  `ferropix-console`, `publish = false`: a Laravel for Rust app with
+  Inertia and React pages on `@ferrohealth/ui` in its FerroPIX brand,
+  the OIDC sign-in and server-side session of `ferrohealth-session`, the
+  `FERROPIX_CONSOLE__` configuration with `_file` secrets, a nonce-based
+  Content-Security-Policy and `no-store` on every answer, the client of
+  the FerroPIX server (`src/pix.rs`), and the CI screens over invented
+  data (`examples/screens.rs`, `tests/e2e/`).
 - `tools/ferropix-testkit`: the test support, `publish = false`, taken as a
   path-only dev-dependency (#65): PostgreSQL 19 (18 under `FERROPIX_E2E_POSTGRES=18`) and the stub OpenID
   Provider behind `FERROPIX_E2E` (CI's `e2e` job sets it), each image
@@ -165,10 +160,8 @@ The build order is the milestones:
   names; the `Patient`, `Parameters` and `Bundle` fixtures of each
   transaction under `fixtures/fhir/`; the guard that refuses a fixture
   holding a value outside the synthetic set; `oidc`, the test OpenID
-  Provider the console's suites sign in at; and the console's browser
-  journeys behind `FERROPIX_JOURNEYS` (`tests/it/journeys/`, CI's
-  `journeys` job), over the Chrome for Testing release `docs/VERSIONS.md`
-  pins.
+  Provider the console's suites sign in at; and the operator API
+  fixtures under `fixtures/operator/`.
 - `tools/forwarders`: the forwarder ratchet's detector, `publish = false`
   (#403): it parses the hand-written Rust with `syn` and lists every
   function whose whole body forwards to one other call, for
@@ -417,10 +410,10 @@ pull request under their own `CLAUDE.md`.
   authenticated subject) and `ferrohealth-authz` (the policy decision).
 - **FerroAUDIT**: the shared audit crates, `ihe-atna` (the whole audit
   trail, ATNA and BALP) and `ehds-logging` (the EHDS access record).
-- **FerroUI** (`../FerroUI`): the shared console component library,
-  `ferrohealth-ui`, which the operator console draws with, pinned exactly
-  and moved in lockstep with the other consoles; a component it lacks is
-  filed and built there (`.claude/memory/ferroui-lockstep.md`).
+- **FerroUI** (`../FerroUI`): the shared console library,
+  `@ferrohealth/ui` on npm, which the operator console draws with, pinned
+  exactly and moved in lockstep with the other consoles; a component it
+  lacks is filed and built there (`.claude/memory/ferroui-lockstep.md`).
 
 ## References
 

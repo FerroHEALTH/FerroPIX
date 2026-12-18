@@ -123,7 +123,7 @@ check() (
       fi
       # The same render with one key the contract does not hold.
       local key="config.server.${UNKNOWN}=1"
-      [[ "$container" == console ]] && key="console.config.server.${UNKNOWN}=1"
+      [[ "$container" == console ]] && key="console.config.pix.${UNKNOWN}=1"
       if run_check "$(helm template ferropix "$chart" --namespace ferropix -f "$values" --set "$key")" \
         "$container" "$image" "$work/$name-$container-unknown" > "$work/out" 2>&1; then
         echo "config-check: $image accepts the unknown key ${key%=1}, so its config check proves nothing"

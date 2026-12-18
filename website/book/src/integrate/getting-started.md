@@ -132,8 +132,7 @@ The `console` profile adds the operator console on `http://localhost:3000/`:
 ```
 
 Sign in with any user name at the development issuer's form. The
-dashboard counts what you fed, and Search finds the patient by its
-identifier or demographics
+overview counts what you fed
 ([The operator console](../operate/console.md)).
 
 ## Stop it

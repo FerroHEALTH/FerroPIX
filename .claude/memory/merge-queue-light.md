@@ -21,7 +21,7 @@ unit tests run (`--lib`, or `--bins` for a binary-only package). The
 compile stays in the queue: on 2026-11-25 two FerroBRIDGE pull requests
 that each passed alone merged on top of a third and broke a test binary on
 `main`. Every other lane (the full test matrix, doctests, rustdoc,
-msrv, coverage, e2e containers, browser journeys, perf and CPU gates,
+msrv, coverage, e2e containers, the console screens, perf and CPU gates,
 conformance corpora, fuzz, publish dry runs) carries
 `github.event_name != 'merge_group'` in its job condition, so it starts no
 runner. The required check keeps its name and reads a skipped lane as a

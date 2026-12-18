@@ -12,25 +12,16 @@
 slow-timeout = { period = "30s", terminate-after = 2 }
 
 # The tests that run a child cargo: the ihe-iti feature tests, a cargo tree
-# per feature, and the console's dependency boundary, a cargo metadata. Each
-# child takes the package cache lock, so beside a full parallel run on a
-# laptop it waits on that lock and the CPU (#416): they share one group that
+# per feature. Each child takes the package cache lock, so beside a full
+# parallel run on a laptop it waits on that lock and the CPU (#416): they share one group that
 # runs two at a time, and each gets three minutes.
 [test-groups]
 cargo = { max-threads = 2 }
 
 [[profile.default.overrides]]
-filter = '(package(ihe-iti) & test(/^features::/)) | (package(ferropix-console) & test(/^boundary::/))'
+filter = 'package(ihe-iti) & test(/^features::/)'
 slow-timeout = { period = "30s", terminate-after = 6 }
 test-group = "cargo"
-
-# The console's browser journeys walk every screen in a real browser, the
-# battery in two themes, so each gets ten minutes; each starts a Chrome of
-# its own, so no more than four run at once.
-[[profile.default.overrides]]
-filter = 'package(ferropix-testkit) & test(/^journeys::/)'
-slow-timeout = { period = "60s", terminate-after = 10 }
-threads-required = 2
 
 # The blocking case loads 100000 records into its own PostgreSQL: about 17
 # seconds alone, near a minute on a CI runner beside the other container

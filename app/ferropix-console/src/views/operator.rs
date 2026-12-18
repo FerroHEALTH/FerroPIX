@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The signed-in steward as every page shows them: a name and a role,
+//! never a token or a scope list.
+
+use ferrohealth_session::record::{Credential, Held, Session};
+use serde::Serialize;
+
+use crate::pix::AccessToken;
+
+/// The steward's role, as the console's actions read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// A data steward.
+    Steward,
+    /// An administrator, whom the provider granted the admin scope.
+    Admin,
+}
+
+/// The signed-in steward.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Operator {
+    /// The name the provider gave.
+    pub name: Option<String>,
+    /// The role.
+    pub role: Role,
+}
+
+impl Operator {
+    /// The steward of a live session, `None` for any other.
+    #[must_use]
+    pub fn of(held: &Held, admin_scope: &str) -> Option<Self> {
+        let Held::SignedIn(session) = held else {
+            return None;
+        };
+        Some(Self::from_session(session, admin_scope))
+    }
+
+    /// The steward of `session`, an administrator when it holds
+    /// `admin_scope`.
+    #[must_use]
+    pub fn from_session(session: &Session, admin_scope: &str) -> Self {
+        let admin = session
+            .scopes()
+            .iter()
+            .any(|granted| granted == admin_scope);
+        Self {
+            name: session.operator().map(str::to_owned),
+            role: if admin { Role::Admin } else { Role::Steward },
+        }
+    }
+}
+
+/// The access token of a live session; `None` for any other, and for a
+/// Basic sign-in, which carries no token for the server.
+#[must_use]
+pub fn token(held: &Held) -> Option<AccessToken> {
+    match held {
+        Held::SignedIn(session) => match session.credential() {
+            Credential::Bearer(token) => Some(AccessToken::new(token.clone())),
+            Credential::Basic { .. } => None,
+        },
+        Held::TokenExpired | Held::Ended | Held::Absent => None,
+    }
+}

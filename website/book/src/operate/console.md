@@ -7,195 +7,71 @@
 console shows. [Running the console](console-deployment.md) covers its
 image, configuration and sign-in.
 
-The FerroPIX Console is the data steward's tool: the review queue, search,
-the patient record, the registry of sources and identifier domains, the
-configuration and the audit trail. It is its own program, `ferropix-console`,
-a client of the FerroPIX server that keeps no patient data of its own. It is
-drawn with FerroUI, the component library every FerroHEALTH console shares,
-in the FerroPIX brand ({{dep:ferrohealth-ui}}).
+The FerroPIX console is the data steward's tool. It is its own program,
+`ferropix-console`, a client of the FerroPIX server that keeps no patient
+data of its own. It is drawn with FerroUI, the component library every
+FerroHEALTH console shares, in the FerroPIX brand.
 
-The console reads the FerroPIX server's [operator API](operator-api.md),
-whose documents it compiles against, once per page before it draws it, with
-your own access token. A page never shows a row the server did not send:
-when the server refused the connection, did not answer in time or refused
-the console, the page says so in place, with the title and the detail of
-the server's [problem](problems.md), and one refused part never blanks a
-page.
+The console reads the FerroPIX server's [operator API](operator-api.md)
+with your own access token. A page never shows a row the server did not
+send: when the server refused the console, the page says you have no
+access, and when it could not be reached or did not answer, the page says
+FerroPIX is not available, with **Try again** and the request's id for a
+support call.
 
-The console's server draws every page whole, so a link, a search, a filter
-or a reveal loads one complete page the server drew with what it read. Small
-script modules of FerroUI add the keyboard, the side panels and the session
-warning on top; every page works without them, each action being a plain
-link or form post.
+## The frame
 
-## Searching from the top bar
+Every signed-in page sits in one frame:
 
-As you type in the top bar's field, its panel offers the console's pages,
-the identifier domains and your preferences whose names hold the words. It
-never offers a person: a patient search runs only when you press Enter or
-choose the panel's last row, Search patients for "…", and every patient
-search is a posted, audited query. The words travel in the request's body,
-never in an address.
+- **The sidebar** names FerroPIX and your organisation, with a switcher to
+  the other FerroHEALTH products your site runs. Its groups are Work
+  (Overview, Review queue, Merges), Patients (Search, Persons), Registry
+  (Sources, Domains), Trail (Audit trail) and Console (Matching), then
+  Settings and Help, then your name and role. Your menu holds your profile,
+  your preferences, the language, the theme, the keyboard shortcuts and
+  **Log out**. On a phone the sidebar is a menu sheet.
+- **The top bar** shows where you are and the search: press ⌘K (Ctrl K on
+  Windows and Linux) or the search button to jump to any page by its name.
+- `?` lists the keyboard shortcuts.
 
-## Keyboard shortcuts
+The pages besides the overview are being rebuilt on this frame; the
+tracker lists them on
+[#1120](https://github.com/FerroHEALTH/FerroPIX/issues/1120).
 
-`?` opens the list of shortcuts on every screen, and so does Keyboard
-shortcuts in your menu. `/` puts the focus in the search, `j` and `k` (or
-the arrow keys) walk a list and Enter opens the row, and `1` to `4` open the
-patient record's Identifiers, Records, History and Pseudonyms tabs. In the
-review queue `o` or `d` opens the focused pair in its side panel, to look at
-it or defer it. On a pair, `l` links (or asks first when the link merges),
-`n` decides Not a match, `d` defers, `r` puts the focus in the reason, and
-`[` and `]` lead to the previous and the next pair. Shortcuts never act
-while you type in a field, and a phone shows none.
+## The overview
 
-## The pages
+The overview at `/` counts the open pairs in the review queue and those
+waiting more than a week, the records linked over 24 hours and the versions
+fed today. Two charts show the queue's depth over 14 days and the feeds per
+hour by channel (FHIR, HL7 v2 and PMIR), and a table lists the oldest open
+pairs with their score, grade and time queued.
 
-The [steward's guide](steward-guide.md) walks the review work in the order
-you do it.
+## Signing in and out
 
-| Page | What it shows |
-|---|---|
-| Dashboard, `/` | The open queue with the pairs waiting more than seven days, the share of records linked automatically over 24 hours, the versions fed today and the subscriptions in error; the queue's depth and the feeds per hour by channel as charts, each with its figures table; the HTTP listener, the MLLP listener from its `hl7v2_listener` indicator and the feed sender from the `outbox` indicator (Off when the indicator is absent); the oldest pairs in the queue. |
-| Review queue, `/queue` | The pairs the scorer found worth a look, the grade first, then the score, then the longest wait: both leading names, their birth dates and domains, the score with its bar, the grade and the time queued. `j` and `k` move the focused row and Enter opens the pair; At a glance opens it in a side panel, with Open to decide and Defer (a date and your reason). The filters (grade, domain system, days waiting, the deferred pairs) and the paging are posted, so none of them reaches an address. |
-| Compare and decide, `/queue/{candidate}` | The two records side by side, the rows that differ first; the score breakdown with each field's weight, the total and the thresholds on one scale; the blocking key and any hard conflict; each record's patient with its identifiers, masked. The docked bar decides with your reason: Link, Not a match or Defer with the date the pair comes back, and Previous and Next lead to the neighbouring pairs. A link that merges two patients asks first in a dialog that names the effect. The decision carries the versions the page showed, so a pair someone decided first comes back as stale, with the next pair and a reload as the ways on, and nothing is sent without a reason. |
-| Search, `/search` | By identifier (the domain chosen from the server's domains, the value masked as you type) and by demographics, each posted, so nothing you type reaches an address. The results open each patient; a demographics search adds the grade and score. The top bar's field reads what you typed: a date or a name searches by demographics with the field filled, anything else is an identifier searched in every domain. |
-| Patient, `/patients/{person}` | The leading demographics, then four tabs: the identifiers per domain, masked, each with its reveal; the source records side by side, each field marked against the leading demographics; the history on a timeline; the pseudonyms, masked, with a link to Resolve a pseudonym. A reveal asks your reason, is recorded by the server as a privacy disclosure, and shows the value for the seconds Your preferences set. |
-| Merge, `/patients/{person}/merge` | Merge into… on the patient's page: name the other patient by its id, then the preview shows both patients with the older surviving (one press swaps them), the identifiers that move, the pseudonyms that then resolve to the survivor, the subscriptions told and the candidates closed. Merge… asks in a dialog that names how many identifiers move and takes your reason; nothing is posted before it confirms. A patient that changed after the preview comes back as stale, with the preview read again. |
-| Unmerge, `/patients/{person}/unmerge` | Unmerge… on the patient's page, while a merge into it stands: the merge with its reason, what the revert moves back, and Unmerge…, which asks with your reason. When a later merge of the survivor has to be reverted first, the page names it and offers no revert. |
-| Sources, `/sources` | Every system allowed to feed, its channel, how it is admitted, the domains that name it and its last activity, and one source's last messages. Sources are set in the server's configuration file. |
-| Identifier domains, `/domains` | Every domain with its system, kind, Source, record count and last feed, and one domain with its last feeds. An administrator adds a domain, renames one, gives it another Source or retires it, each with a reason; the server's refusal shows in place. |
-| Pseudonymisation domains, `/pseudonym-domains` | Every pseudonymisation domain with its namespace, its consumer, how many pseudonyms it holds and its state, and Resolve a pseudonym: the domain, the pseudonym and your reason, posted, answered with the patient it belongs to and recorded by the server as a disclosure. The pseudonym never reaches an address and the answer never shows it. An administrator adds a domain, renames one, names another consumer or retires it, each with a reason. |
-| Configuration, `/configuration` | The matching thresholds, field weights, blocking keys and the built-in deterministic rules, read-only, each value marked when the environment set it or nothing did. |
-| Audit trail, `/audit` | The steward actions, newest first, under posted filters (actor, kind, person, dates), each row with its reason, its references and its request id, and the export of the filtered rows as CSV, itself an audited action. |
+The console signs you in at your organisation's OpenID Provider. The pages
+around the session are:
 
-The console ships as its own container image, published by every release
-([Running the console](console-deployment.md)).
-
-## What each page looks like
-
-Every page below is drawn from synthetic documents, at 1440 pixels wide in
-the light theme, with a link to the dark one.
-
-![The sign-in page a visitor reads](img/console/sign-in.png)
-
-The sign-in page a visitor reads. [Dark theme](img/console/sign-in-dark.png).
-
-![The sign-in page after you signed out](img/console/signed-out.png)
-
-The sign-in page after you signed out. [Dark theme](img/console/signed-out-dark.png).
-
-![The sign-in page after your session expired](img/console/expired.png)
-
-The sign-in page after your session expired. [Dark theme](img/console/expired-dark.png).
-
-![The dashboard](img/console/dashboard.png)
-
-The dashboard. [Dark theme](img/console/dashboard-dark.png).
-
-![The review queue](img/console/queue.png)
-
-The review queue. [Dark theme](img/console/queue-dark.png).
-
-![A pair to compare and decide](img/console/queue-pair.png)
-
-A pair to compare and decide. [Dark theme](img/console/queue-pair-dark.png).
-
-![Search by identifier](img/console/search.png)
-
-Search by identifier. [Dark theme](img/console/search-dark.png).
-
-![Search by demographics](img/console/search-demographics.png)
-
-Search by demographics. [Dark theme](img/console/search-demographics-dark.png).
-
-![A patient's record on its identifiers tab](img/console/patient.png)
-
-A patient's record on its identifiers tab. [Dark theme](img/console/patient-dark.png).
-
-![Merge, naming the other patient](img/console/patient-merge.png)
-
-Merge, naming the other patient. [Dark theme](img/console/patient-merge-dark.png).
-
-![Unmerge, with the preview of the revert](img/console/patient-unmerge.png)
-
-Unmerge, with the preview of the revert. [Dark theme](img/console/patient-unmerge-dark.png).
-
-![The sources](img/console/sources.png)
-
-The sources. [Dark theme](img/console/sources-dark.png).
-
-![One source with its last messages](img/console/source.png)
-
-One source with its last messages. [Dark theme](img/console/source-dark.png).
-
-![The identifier domains](img/console/domains.png)
-
-The identifier domains. [Dark theme](img/console/domains-dark.png).
-
-![One identifier domain with its last feeds](img/console/domain.png)
-
-One identifier domain with its last feeds. [Dark theme](img/console/domain-dark.png).
-
-![The pseudonymisation domains and Resolve a pseudonym](img/console/pseudonym-domains.png)
-
-The pseudonymisation domains and Resolve a pseudonym. [Dark theme](img/console/pseudonym-domains-dark.png).
-
-![The matching configuration](img/console/configuration.png)
-
-The matching configuration. [Dark theme](img/console/configuration-dark.png).
-
-![The audit trail](img/console/audit.png)
-
-The audit trail. [Dark theme](img/console/audit-dark.png).
-
-![About](img/console/about.png)
-
-About. [Dark theme](img/console/about-dark.png). It names the server's
-software and FHIR version as its `CapabilityStatement` declares them, and the
-FerroUI release the console is built on, and it
-offers that `CapabilityStatement` for download.
-
-![Your preferences](img/console/preferences.png)
-
-Your preferences. [Dark theme](img/console/preferences-dark.png).
-
-![The language preference](img/console/preferences-language.png)
-
-The language preference. [Dark theme](img/console/preferences-language-dark.png).
-
-![The keyboard preference](img/console/preferences-keyboard.png)
-
-The keyboard preference. [Dark theme](img/console/preferences-keyboard-dark.png).
-
-![The page an unknown address draws](img/console/not-found.png)
-
-The page an unknown address draws. [Dark theme](img/console/not-found-dark.png).
+- **Sign in**, which sends you to the provider.
+- **Signed out**, after **Log out**: the session ended and the browser
+  holds none of its pages.
+- **Session expired**, after you were inactive for too long.
+- **The sign-in stopped**, which says why the provider's answer could not
+  start a session, with **Try again**.
 
 ## What the console never does
 
-- It puts no identifier other than the person id FerroPIX minted in an
-  address: a search posts what was typed, and the identifier field is masked
-  as it is typed. The eye inside the field shows the identifier only while
-  you hold it (pointer, touch, Space or Enter); without the page's scripts
-  the eye is disabled and the field stays masked.
-- It keeps nothing in browser storage, and every page is `Cache-Control:
-  no-store`.
-- It runs no script but FerroUI's modules from its own address: every
-  response carries a Content-Security-Policy that admits scripts and
-  stylesheets from the console's own origin alone, with no inline script or
-  style.
+- It puts no identifier other than the person id FerroPIX mints in an
+  address. A search posts what was typed, and only filter values that
+  identify no one, such as a grade or a page, go in a query string.
+- It keeps no page of patient data in a cache: every answer is
+  `Cache-Control: no-store`, and the page state the browser keeps for the
+  back button is encrypted and discarded at sign-out.
+- It sends no token to the browser: the session lives on the console's
+  server, and the browser holds an opaque cookie.
+- It sends no address of its own to another site: every answer carries
+  `Referrer-Policy: no-referrer`.
+- It runs no script but its own bundle: every answer carries a
+  Content-Security-Policy that admits a script only with the page's nonce.
 
-## Your preferences
-
-The theme, the density, reduced motion, the language, the first day of the
-week, the shortcut hints, how long a revealed identifier stays and whether
-leaving a page hides it are each a cookie of their own, set in Your
-preferences behind your name and read when each page is drawn. They are only
-for you, in this browser, and name no patient.
-
-A language cookie naming `qps` draws the console in its pseudo-locale:
-every word accented and two fifths longer, in brackets. It ships no
-catalog, and Your preferences never offers it; it is how the console's
-browser journeys find a word that skipped the catalog and a layout with no
-room for a longer translation.
+The console ships as its own container image, published by every release
+([Running the console](console-deployment.md)).

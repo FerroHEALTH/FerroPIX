@@ -7,8 +7,8 @@ This file is the single source of truth for every version pin in FerroPIX.
 When it and a file that repeats a pin disagree, that is drift. Fix the
 disagreement; never let either side win silently.
 `scripts/checks/versions.sh` reads the toolchain rows back against
-`rust-toolchain.toml` and the root `Cargo.toml`, the console's build tools
-against the files that install them, and every vendored tree under
+`rust-toolchain.toml` and the root `Cargo.toml`, the tool and console pins
+against the files that carry them, and every vendored tree under
 `docs/specs/` against a row of the corpus table.
 
 No specification governs this file; it is FerroPIX's own design.
@@ -38,46 +38,22 @@ pins, so every book in the family builds with the same tools.
 | lychee | `0.24.2` | `scripts/site/toolchain.sh` reads it |
 | mermaid | `11.6.0`, tag `mermaid@11.6.0` | `scripts/vendor/mermaid.sh` pins its sha256, recorded in `website/book/vendor/mermaid/PROVENANCE.md` |
 
-## The console's component library
+## The console's stack
 
-The operator console draws with FerroUI, pinned exactly and moved in
-lockstep with every FerroHEALTH console on each release
-(`.claude/rules/console-ui.md`). The console's binary serves FerroUI's
-stylesheet and script modules, so the console has no build tool of its own
-beside cargo. `scripts/checks/versions.sh` holds the root
-`Cargo.toml` pin to this row and the tag the FerroUI documents are read at
-to `v` plus the pinned version.
-
-| Item | Pin | Repeated in |
-|---|---|---|
-| FerroUI (`ferrohealth-ui`) | `=0.6.14` | `Cargo.toml` `[workspace.dependencies]`; `app/ferropix-console/src/pages/about.rs` (`FERROUI`, held to the pin by its test); the FerroUI documents read at the tag `v0.6.14` |
-
-## The console's browser journeys
-
-The browser journeys (`tools/ferropix-testkit`, #98) drive the console in
-headless Chrome over WebDriver, through chromedriver, with the `thirtyfour`
-client, a test-only dependency of the testkit. Chrome and chromedriver come
-as one Chrome for Testing release, which `browser-actions/setup-chrome`
-installs in the `journeys` job of `ci.yml`, so the browser and its driver
-always match. The weekly `scripts/checks/pin-freshness.sh` reports a newer Stable
-release.
-
-For a local run, `scripts/release/journey-tools.sh target/journey-tools`
-installs the same release into `target/journey-tools`, where the journeys
-look first. It takes each download URL from the Chrome for Testing JSON API
-and checks each zip against the SHA-256 below before it unpacks it. Chrome
-for Testing publishes no SHA-256; each digest is the one the family took of
-a download whose MD5 equals the `x-goog-hash` the storage bucket serves with
-it, all four taken that way here on 2026-11-03.
+The operator console (`app/ferropix-console`) is a Laravel for Rust app with
+Inertia and React, drawn with FerroUI's `@ferrohealth/ui`, pinned exactly and
+moved in lockstep with every FerroHEALTH console on each release
+(`.claude/rules/console-ui.md`). `npm ci` installs what `package-lock.json`
+locks; the rows below are the pins a person moves by hand. Playwright's
+browser is the Chromium build its locked release names, installed in the
+`console` job of `ci.yml`.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| thirtyfour | `0.38.1` | `Cargo.toml` |
-| Chrome for Testing (Chrome and chromedriver) | `159.0.8154.59` | `.github/workflows/ci.yml`, `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-linux64.zip` SHA-256 | `90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chrome-mac-arm64.zip` SHA-256 | `f5ee4cd641f1c3b0b15ec3f5126881fc08a9bf61a35c84b869379c842b6da0b4` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-linux64.zip` SHA-256 | `2c0b1f0fb3d0cbbdbb53616616c28826126e50edf83ef6f52f2688278f8c5c17` | `scripts/release/journey-tools.sh` |
-| Chrome for Testing, `chromedriver-mac-arm64.zip` SHA-256 | `18a07cb9cc5585c70dd4fabd5b490825a74e43b73f49fda4e7881956a3d1da07` | `scripts/release/journey-tools.sh` |
+| Laravel for Rust (`laravel-rust`) | `=0.4.0` | `Cargo.toml` |
+| FerroUI (`@ferrohealth/ui`) | `0.8.0` | `app/ferropix-console/package.json` |
+| Node.js | `26.15.0` | `app/ferropix-console/.node-version` |
+| Playwright | `1.66.1` | `app/ferropix-console/package.json` |
 
 `scripts/checks/versions.sh` reads each pin back from the files its row
 names.

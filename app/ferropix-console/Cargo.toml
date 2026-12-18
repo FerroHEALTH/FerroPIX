@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 [package]
 name = "ferropix-console"
-description = "The FerroPIX Console, the data steward's operator console: every page drawn on the server with FerroUI, with a backend-for-frontend over the FerroPIX server"
+description = "The FerroPIX Console, the data steward's operator console: a Laravel for Rust app with Inertia and React over the FerroPIX server's operator API"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,9 @@ authors.workspace = true
 # The application is never published.
 publish = false
 
+# Laravel for Rust names an application's own library `app`.
 [lib]
+name = "app"
 path = "src/lib.rs"
 
 [[bin]]
@@ -21,71 +23,41 @@ name = "ferropix-console"
 path = "src/main.rs"
 
 [dependencies]
-# The pages are FerroUI's components drawn on the server, and FerroUI's
-# router serves its stylesheet, its themes and its script modules
-# (FerroUI `docs/consoles.md`, "How a console builds").
-ferrohealth-ui.workspace = true
-fluent-templates.workspace = true
-http.workspace = true
-serde.workspace = true
-# The capability statement About reads its software and version from.
-serde_json.workspace = true
+# The console app: routing, the web group's cookies and forgery check,
+# Inertia with history encryption, the CSP nonce and the request log.
+laravel-rust.workspace = true
 # The operator API's documents, as the server writes them.
 ferropix-operator-api = { path = "../ferropix-operator-api" }
-# The readiness document's states the dashboard draws, and the health
-# routes' registry and lifecycle.
-ferrohealth-health = { workspace = true, features = ["registry"] }
-# The random session ids.
-axum.workspace = true
-clap.workspace = true
-# The time of a call to the server, shown beside its outcome.
-jiff.workspace = true
-# The OpenID Connect relying party the operator signs in with: the
-# authorization request with PKCE, the code exchange, the ID Token check, the
-# refresh grant and the end-session URL.
+# The sign-in and the session: the code flow with PKCE, the server-side
+# store that keeps every token in this process, and its handlers and layer.
 ferrohealth-session = { workspace = true, features = ["axum"] }
 ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
-# The configuration loader, the secret types and the `--config` and `--set`
-# arguments the family shares.
+# The `[pix]`, `[oidc]` and `[session]` file the console reads, with its
+# `FERROPIX_CONSOLE__` overrides and the `_file` rule for secrets.
 ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
-# The subcommands, the probe and the drain the family shares, and with
-# `console` the browser security headers and the same-origin check.
-ferrohealth-server = { workspace = true, features = ["console"] }
-# The `[telemetry]` section, the console log and the panic hook the family
-# shares.
-ferrohealth-telemetry.workspace = true
-# The calls to the FerroPIX server and to the OpenID Provider.
+# The family TLS provider, X25519MLKEM768 first, installed as the process
+# default every client of the console is built over.
+ferrohealth-server.workspace = true
+rustls.workspace = true
+axum.workspace = true
+http.workspace = true
+jiff.workspace = true
 reqwest = { workspace = true, features = ["rustls", "json"] }
-secrecy = { workspace = true, features = ["serde"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
-# FerroUI's stylesheet and script modules are served brotli- or
-# gzip-compressed, as the request's Accept-Encoding chooses.
-tower-http = { workspace = true, features = ["compression-br", "compression-gzip"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
 url.workspace = true
 # The request id the console sends with each call to the server.
 uuid.workspace = true
 
 [dev-dependencies]
-aws-lc-rs.workspace = true
-base64.workspace = true
-# The test OpenID Provider the sign-in, refresh and sign-out tests sign in at.
+# The test OpenID Provider the sign-in tests sign in at.
 ferropix-testkit = { path = "../../tools/ferropix-testkit" }
-# `test-clock` gives the session tests a time they move, so a timeout is
-# reached without waiting for it; it is enabled for the tests alone.
-ferrohealth-session = { workspace = true, features = ["axum", "test-clock"] }
-jiff.workspace = true
-jsonwebtoken.workspace = true
-serde_json.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "test-util", "net", "io-util"] }
-# The key exchange groups the post-quantum cases name, and the TLS client
-# they reach the console's listener with.
-tokio-rustls.workspace = true
-tower.workspace = true
-tracing-subscriber.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
 wiremock.workspace = true
 
 [lints]

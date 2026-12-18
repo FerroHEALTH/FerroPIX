@@ -144,9 +144,15 @@ console:
     digest: ""
     pullPolicy: IfNotPresent
   replicaCount: 1
-  # The console's configuration file, rendered as TOML. `pix.base_url`
-  # defaults to the server's Service.
+  # The console's address, Laravel for Rust's APP_URL: it answers only this
+  # host, and the OIDC redirect URI lies under it.
+  url: "https://console.example.org"
+  # The console's file, rendered as TOML. `pix.base_url` defaults to the
+  # server's Service; `site` names the organisation and the products the
+  # sidebar's switcher lists.
   config:
+    site:
+      organisation: ""
     oidc:
       issuer: "https://issuer.example.org"
       authorization_endpoint: "https://issuer.example.org/authorize"
@@ -158,6 +164,11 @@ console:
   clientSecret:
     existingSecret: ""
     key: client-secret
+  # The key Laravel for Rust seals its cookies with, `base64:` and 32 random
+  # bytes, held in the Secret `existingSecret` under `key`.
+  appKey:
+    existingSecret: ""
+    key: app-key
   service:
     type: ClusterIP
     port: 3000

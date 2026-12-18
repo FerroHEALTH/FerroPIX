@@ -6,6 +6,9 @@ SPDX-License-Identifier: BUSL-1.1
 {{- if not .Values.console.clientSecret.existingSecret }}
 {{- fail "console.clientSecret.existingSecret must name the Secret that holds the OIDC client secret" }}
 {{- end }}
+{{- if not .Values.console.appKey.existingSecret }}
+{{- fail "console.appKey.existingSecret must name the Secret that holds the console's APP_KEY" }}
+{{- end }}
 {{- $config := deepCopy .Values.console.config }}
 {{- $pix := default dict (get $config "pix") }}
 {{- if not (hasKey $pix "base_url") }}
@@ -15,9 +18,6 @@ SPDX-License-Identifier: BUSL-1.1
 {{- $oidc := default dict (get $config "oidc") }}
 {{- $_ := set $oidc "client_secret_file" "/run/secrets/ferropix-console/client-secret" }}
 {{- $_ := set $config "oidc" $oidc }}
-{{- $server := default dict (get $config "server") }}
-{{- $_ := set $server "listen" "0.0.0.0:3000" }}
-{{- $_ := set $config "server" $server }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -58,21 +58,27 @@ spec:
         - name: console
           image: {{ include "ferropix.image" (list .Values.console.image .Chart) | quote }}
           imagePullPolicy: {{ .Values.console.image.pullPolicy }}
-          args: ["serve"]
           env:
             - name: FERROPIX_CONSOLE_CONFIG
               value: /etc/ferropix-console/console.toml
+            - name: APP_URL
+              value: {{ .Values.console.url | quote }}
+            - name: APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.console.appKey.existingSecret }}
+                  key: {{ .Values.console.appKey.key }}
           ports:
             - name: http
               containerPort: 3000
           readinessProbe:
             httpGet:
-              path: /health/readiness
+              path: /up
               port: http
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /health/liveness
+              path: /up
               port: http
             periodSeconds: 15
           securityContext:

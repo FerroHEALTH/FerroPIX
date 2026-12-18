@@ -124,9 +124,11 @@ ferropix-testkit = { path = "../../tools/ferropix-testkit" }
 # the PDQm answers are held to the MyHealth@EU and PDQm profiles with.
 ferropix-conformance = { path = "../../tools/ferropix-conformance" }
 ferrobridge-validator.workspace = true
-# The quickstart case signs a steward in to the console, run in process
+# The quickstart case signs a steward in to the console, driven in process
 # beside the server (#497).
 ferropix-console = { path = "../ferropix-console" }
+ferrohealth-session.workspace = true
+laravel-rust.workspace = true
 # Every usage report the server builds, validated against the vendored
 # FerroPULSE report envelope v2.
 jsonschema.workspace = true

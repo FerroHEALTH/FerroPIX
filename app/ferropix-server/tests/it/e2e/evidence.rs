@@ -55,6 +55,41 @@ async fn feed(harness: &Harness) {
     }
 }
 
+/// The record trigger function as 0032 made it, before 0063 had it touch
+/// each person it serves.
+const SERVE_RECORDS_CHANGED: &str = r"CREATE OR REPLACE FUNCTION pix.serve_records_changed() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+DECLARE
+    persons uuid[];
+BEGIN
+    SELECT ARRAY(
+        SELECT DISTINCT l.person_id
+        FROM after_change n
+        JOIN before_change o ON o.id = n.id
+        JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
+        LEFT JOIN pix.person_served s ON s.person_id = l.person_id
+        LEFT JOIN pix.source_record_version ov
+            ON ov.record_id = o.id AND ov.version = o.head_version
+        LEFT JOIN pix.source_record_version nv
+            ON nv.record_id = n.id AND nv.version = n.head_version
+        WHERE (o.head_version, o.active, o.removed_at)
+              IS DISTINCT FROM (n.head_version, n.active, n.removed_at)
+          AND NOT coalesce(
+              s.record_id = n.id
+              AND o.active = n.active AND o.removed_at IS NOT DISTINCT FROM n.removed_at
+              AND pix.searched(ov.demographics) = pix.searched(nv.demographics),
+              false
+          )
+    ) INTO persons;
+    IF cardinality(persons) > 0 THEN
+        PERFORM pix.serve(persons);
+    END IF;
+    RETURN NULL;
+END
+$$";
+
 /// Sets the store back to where 0044 left it, with `candidates` and `links`
 /// holding their evidence as JSON again.
 async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[(Uuid, Evidence)]) {
@@ -74,6 +109,15 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.candidate DROP COLUMN evidence_hash",
         "CREATE UNIQUE INDEX candidate_one_open_per_pair ON pix.candidate (record_a, record_b)
              WHERE status IN ('open', 'deferred')",
+        "DROP TRIGGER link_opened_touched ON pix.link",
+        "DROP TRIGGER link_changed_touched ON pix.link",
+        "DROP TRIGGER person_status_touched ON pix.person",
+        "DROP FUNCTION pix.touch_links_opened(), pix.touch_links_changed(), pix.touch_person()",
+        SERVE_RECORDS_CHANGED,
+        "DROP FUNCTION pix.touch(uuid[])",
+        "ALTER TABLE pix.person DROP COLUMN changed_at",
+        "ALTER TABLE pix.merge DROP COLUMN xact",
+        "ALTER TABLE pix.outbox DROP COLUMN xact",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {
         sqlx::query(statement)
@@ -133,7 +177,7 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 18 })
+            Err(StoreError::MigrationsPending { missing: 20 })
         ),
         "a server that does not migrate refuses to start"
     );

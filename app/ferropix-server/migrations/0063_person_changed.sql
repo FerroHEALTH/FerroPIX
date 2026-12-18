@@ -3,12 +3,13 @@
 
 -- The time each person last changed, which the operator API's person list
 -- is ordered by, newest first, through an index (#1132). A person changes
--- when a link of it opens, closes or moves, when a record it holds takes
--- another head version, activity or removal, and when its status changes.
--- Statement triggers beside the pix.serve triggers of 0032 keep it, writing
--- each person at most once per transaction, so a feed that touches a person
--- twice writes it once. The rows made before this file read their time
--- from the history the links and the versions keep.
+-- when a link of it opens, closes or moves, when a record it holds changes
+-- what the person shows (pix.serve recomputes it), and when its status
+-- changes. Statement triggers beside the pix.serve triggers of 0032 keep
+-- it, writing each person at most once per transaction; a revision that
+-- changes nothing the person shows writes nothing, as in 0032. The rows
+-- made before this file read their time from the history the links and the
+-- versions keep.
 --
 -- A merge and an outbox row each record the transaction that wrote them, so
 -- a merge names exactly the notifications its own transaction wrote. No
@@ -86,10 +87,11 @@ BEGIN
 END
 $$;
 
--- The persons of the open links of the records a statement gave another
--- head version, activity or removal; a rewrite of a sealed identifier alone
--- changes no person.
-CREATE FUNCTION pix.touch_records_changed() RETURNS trigger
+-- The persons pix.serve recomputes for a statement on their records: a
+-- revision that changes nothing a search or the served row reads changes
+-- nothing the person shows, so it neither recomputes nor touches it and
+-- runs one statement, as in 0032.
+CREATE OR REPLACE FUNCTION pix.serve_records_changed() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
 AS $$
@@ -101,10 +103,22 @@ BEGIN
         FROM after_change n
         JOIN before_change o ON o.id = n.id
         JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
+        LEFT JOIN pix.person_served s ON s.person_id = l.person_id
+        LEFT JOIN pix.source_record_version ov
+            ON ov.record_id = o.id AND ov.version = o.head_version
+        LEFT JOIN pix.source_record_version nv
+            ON nv.record_id = n.id AND nv.version = n.head_version
         WHERE (o.head_version, o.active, o.removed_at)
               IS DISTINCT FROM (n.head_version, n.active, n.removed_at)
+          AND NOT coalesce(
+              s.record_id = n.id
+              AND o.active = n.active AND o.removed_at IS NOT DISTINCT FROM n.removed_at
+              AND pix.searched(ov.demographics) = pix.searched(nv.demographics),
+              false
+          )
     ) INTO persons;
     IF cardinality(persons) > 0 THEN
+        PERFORM pix.serve(persons);
         PERFORM pix.touch(persons);
     END IF;
     RETURN NULL;
@@ -129,10 +143,6 @@ CREATE TRIGGER link_opened_touched AFTER INSERT ON pix.link
 CREATE TRIGGER link_changed_touched AFTER UPDATE ON pix.link
     REFERENCING OLD TABLE AS before_change NEW TABLE AS after_change
     FOR EACH STATEMENT EXECUTE FUNCTION pix.touch_links_changed();
-
-CREATE TRIGGER source_record_touched AFTER UPDATE ON pix.source_record
-    REFERENCING OLD TABLE AS before_change NEW TABLE AS after_change
-    FOR EACH STATEMENT EXECUTE FUNCTION pix.touch_records_changed();
 
 CREATE TRIGGER person_status_touched BEFORE UPDATE OF status, merged_into ON pix.person
     FOR EACH ROW WHEN ((OLD.status, OLD.merged_into) IS DISTINCT FROM (NEW.status, NEW.merged_into))

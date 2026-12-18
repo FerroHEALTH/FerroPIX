@@ -96,11 +96,7 @@ async fn a_document_carries_its_nonce_in_the_policy_and_on_its_scripts() {
 #[tokio::test]
 async fn every_page_encrypts_its_history() {
     let console = Console::start().await.expect("the console starts");
-    let page = console
-        .app
-        .get("/sign-in")
-        .header("x-inertia", "true")
-        .await;
+    let page = console.app.get("/sign-in").await;
     assert!(
         page.assert_inertia().page().encrypt_history,
         "the page encrypts its history"

@@ -27,11 +27,7 @@ async fn a_cookie_that_names_no_session_is_sent_to_the_expired_page() {
 #[tokio::test]
 async fn the_sign_in_page_is_its_inertia_page() {
     let console = Console::start().await.expect("the console starts");
-    let page = console
-        .app
-        .get("/sign-in")
-        .header("x-inertia", "true")
-        .await;
+    let page = console.app.get("/sign-in").await;
     page.assert_ok();
     page.assert_inertia().component("Auth/SignIn");
 }
@@ -55,7 +51,7 @@ async fn the_signed_out_and_expired_pages_clear_the_history() {
         ("/signed-out", "Auth/SignedOut"),
         ("/session-expired", "Auth/SessionExpired"),
     ] {
-        let page = console.app.get(path).header("x-inertia", "true").await;
+        let page = console.app.get(path).await;
         page.assert_ok();
         let page = page.assert_inertia();
         page.component(component);
@@ -84,11 +80,7 @@ async fn a_sign_out_ends_the_session() {
 #[tokio::test]
 async fn an_unknown_path_answers_the_not_found_page() {
     let console = Console::start().await.expect("the console starts");
-    let page = console
-        .app
-        .get("/no-such-page")
-        .header("x-inertia", "true")
-        .await;
+    let page = console.app.get("/no-such-page").await;
     page.assert_not_found();
     page.assert_inertia().component("Error");
 }

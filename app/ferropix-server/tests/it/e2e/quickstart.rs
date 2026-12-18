@@ -227,11 +227,7 @@ async fn a_steward_signs_in_to_the_console_through_the_quickstart_issuer() {
         .expect("an HTTP client");
     let session = sign_in(&browser, &console, &issuer).await;
 
-    let overview = console
-        .get("/")
-        .cookie(SESSION_COOKIE, &session)
-        .header("x-inertia", "true")
-        .await;
+    let overview = console.get("/").cookie(SESSION_COOKIE, &session).await;
     overview.assert_ok();
     overview.assert_inertia().component("Overview");
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();

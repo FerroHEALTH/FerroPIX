@@ -39,12 +39,7 @@ async fn the_overview_reads_the_server_with_the_stewards_token() {
         .expect(1)
         .mount(&console.pix)
         .await;
-    let page = console
-        .app
-        .get("/")
-        .cookie(SESSION_COOKIE, &session)
-        .header("x-inertia", "true")
-        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
     page.assert_ok();
     page.assert_inertia().component("Overview").has("overview");
 }
@@ -61,12 +56,7 @@ async fn a_refused_read_answers_its_status_on_the_error_page() {
         ))
         .mount(&console.pix)
         .await;
-    let page = console
-        .app
-        .get("/")
-        .cookie(SESSION_COOKIE, &session)
-        .header("x-inertia", "true")
-        .await;
+    let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
     page.assert_forbidden();
     page.assert_inertia().component("Error");
 }
@@ -84,7 +74,6 @@ async fn an_unreachable_server_answers_503() {
         .app
         .get("/")
         .cookie(SESSION_COOKIE, &session)
-        .header("x-inertia", "true")
         .await
         .assert_status(503);
 }

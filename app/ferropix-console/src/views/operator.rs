@@ -4,7 +4,12 @@
 //! The signed-in steward as every page shows them: a name and a role,
 //! never a token or a scope list.
 
+use std::future::ready;
+
+use axum::extract::FromRequestParts;
 use ferrohealth_session::record::{Credential, Held, Session};
+use http::request::Parts;
+use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::pix::AccessToken;
@@ -63,5 +68,28 @@ pub fn token(held: &Held) -> Option<AccessToken> {
             Credential::Basic { .. } => None,
         },
         Held::TokenExpired | Held::Ended | Held::Absent => None,
+    }
+}
+
+/// The signed-in steward's access token, which every handler that calls the
+/// server takes as an extractor; a request without one answers `401`.
+#[derive(Debug)]
+pub struct Steward(pub AccessToken);
+
+impl<S: Send + Sync> FromRequestParts<S> for Steward {
+    type Rejection = laravel::Error;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = laravel::Result<Self>> + Send {
+        ready(
+            parts
+                .extensions
+                .get::<Held>()
+                .and_then(token)
+                .map(Self)
+                .or_abort(401),
+        )
     }
 }

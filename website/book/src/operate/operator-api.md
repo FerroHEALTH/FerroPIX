@@ -188,7 +188,7 @@ formula starts with `'`.
 | either search | none | one Patient Query record per person found, or one Query record when none was, with the raw request |
 | `POST /operator/persons/{id}/reveal` | `reveal` | Privacy Disclosure at the source |
 | `POST /operator/actions/export` | `export` | an Export event |
-| `GET /operator/candidates` | none | one Patient Query record per person the page shows, with the raw request |
+| `GET /operator/candidates` | `view` of each person the page shows, none for an empty page | one Patient Query record per person the page shows, or one Query record when it shows none, with the raw request |
 | `GET /operator/candidates/{id}` | none | a Patient Read of each of the two persons |
 | `POST /operator/candidates/{id}/decide` | `link`, `not-a-match` or `defer`, with your reason | a Patient Update of the person the records end in |
 | `GET /operator/merges/preview` | none | a Patient Read of each of the two persons |

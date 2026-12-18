@@ -464,7 +464,10 @@ struct Case {
 /// higher of CI's Linux run and macOS (#752).
 /// Reading the blocked records from their heads' block rows (#1021), after
 /// the cuts of #1016 below, leaves an ITI-104 revision 143 buffers where it
-/// read 193, and the ceiling fell to 2% above.
+/// read 193, and the ceiling fell to 2% above. The narrowed phonetic read
+/// probing the index once for each part and the shared identifier read
+/// leaving the revision's own record out before its joins (#1021) leave it
+/// 130 buffers where it read 143, and the ceiling fell by the drop.
 /// The version, its identifiers, its head and its action written in one
 /// statement, the blocking keys read in one, the record's person read with
 /// its lock and the persons ranked as they are checked (#1016) leave an
@@ -492,7 +495,7 @@ const CASES: [Case; 7] = [
         ceiling: Ceiling {
             statements: 11,
             nested: 1,
-            blocks: 146,
+            blocks: 133,
             wal: 3264,
             audit: 0,
             answer: 173,

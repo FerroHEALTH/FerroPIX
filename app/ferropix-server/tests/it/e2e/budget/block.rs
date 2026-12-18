@@ -84,12 +84,16 @@ const MATES: usize = 282;
 /// evidence hash (#1021) answers whether a pair is left as it is with no
 /// candidate's heap page: 273 buffers where 288 were read, and the ceiling
 /// fell to 2% above.
+/// The narrowed phonetic read probing the index once for each part, so it
+/// fetches only the block rows it returns, and the shared identifier read
+/// leaving the revision's own record out before its joins (#1021), leave
+/// 242 buffers where 273 were read, and the ceiling fell by the drop.
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 279,
+        blocks: 248,
         wal: 3443,
         audit: 0,
         answer: 173,

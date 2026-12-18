@@ -32,7 +32,7 @@ use crate::store::record::{PersonId, RecordId};
 mod candidates;
 pub(in crate::feed) mod merge;
 
-use self::candidates::{blocked, deterministic};
+use self::candidates::Blocked;
 use self::merge::{Moved, Recording, candidates, merge_moving};
 
 /// The kinds of link the feed opens, as the schema spells them.
@@ -101,11 +101,9 @@ pub(super) struct Me<'a> {
     pub subject: &'a Subject,
     /// The identifiers it carries in `authoritative` domains.
     pub authoritative: Vec<IdentifierKey>,
-    /// The identifiers it carries in `local` domains.
-    pub local: Vec<IdentifierKey>,
     /// The `local` domains of the store, which an identifier another
     /// record's head carries is compared in.
-    pub local_domains: BTreeSet<Uuid>,
+    pub local_domains: &'a BTreeSet<Uuid>,
     /// Its phonetic blocking key.
     pub phonetic: Option<Phonetic>,
     /// Its `(postal code, birth date)` blocking key.
@@ -174,15 +172,37 @@ pub(super) async fn cross_reference(
     me: &Me<'_>,
     context: &Context,
 ) -> Result<Linked, FeedError> {
+    let current = match me.current {
+        Current::Read(current) => current,
+        Current::Unread => open_person(connection, me.record).await?,
+    };
+    let read = candidates::read(connection, feeder, me, current).await?;
     let mut linked = Linked::default();
-    let joined = join(connection, feeder, me, context, &mut linked).await?;
-    let survivor = probabilistic(connection, feeder, me, joined, context, &mut linked).await?;
+    let joined = join(
+        connection,
+        feeder,
+        me,
+        (current, &read.deterministic),
+        context,
+        &mut linked,
+    )
+    .await?;
+    let survivor = probabilistic(
+        connection,
+        feeder,
+        me,
+        (joined, &read.blocked),
+        context,
+        &mut linked,
+    )
+    .await?;
     linked.person = Some(survivor);
     Ok(linked)
 }
 
-/// The deterministic tier: links `me` into the person that survives the
-/// others its authoritative identifiers name, merges those into it, records
+/// The deterministic tier: links `me`, in the person `current` before it,
+/// into the person that survives the others its authoritative identifiers
+/// name in `matches`, merges those into it, records
 /// a candidate for each record a hard conflict holds apart, and returns the
 /// person `me` is in and whether it is a master identity.
 ///
@@ -195,17 +215,13 @@ async fn join(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
+    (current, matches): (Option<PersonId>, &[Other]),
     context: &Context,
     linked: &mut Linked,
 ) -> Result<(PersonId, bool), FeedError> {
-    let current = match me.current {
-        Current::Read(current) => current,
-        Current::Unread => open_person(connection, me.record).await?,
-    };
-    let matches = deterministic(connection, me).await?;
     let mut conflicted: BTreeSet<PersonId> = BTreeSet::new();
     let mut conflicting = Vec::new();
-    for other in &matches {
+    for other in matches {
         let found = conflict::conflicts(me.subject, &other.subject);
         if !found.is_empty() {
             conflicted.insert(other.person);
@@ -298,10 +314,11 @@ async fn join(
     Ok((survivor, survivor_master))
 }
 
-/// The probabilistic tier: scores `me` against every record in another
-/// person that shares a blocking key with it, records each pair graded
-/// `possible` or better as a candidate, or with `auto_link` merges the
-/// persons of a `certain` pair, and returns the person `me` is in.
+/// The probabilistic tier: scores `me` against each record of `blocked`
+/// outside the person `joined` names and the persons merged into it,
+/// records each pair graded `possible` or better as a candidate, or with
+/// `auto_link` merges the persons of a `certain` pair, and returns the
+/// person `me` is in.
 ///
 /// Whether each person is a master identity is read once for every person
 /// a graded pair names, and the candidates are written together, before
@@ -313,7 +330,7 @@ async fn probabilistic(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
-    joined: (PersonId, bool),
+    (joined, blocked): ((PersonId, bool), &[Blocked]),
     context: &Context,
     linked: &mut Linked,
 ) -> Result<PersonId, FeedError> {
@@ -322,15 +339,13 @@ async fn probabilistic(
     // records into it, so after one it is read with each pair again.
     let mut plain = !survivor_master;
     let mut merged_away: BTreeSet<PersonId> = BTreeSet::new();
-    let others = blocked(connection, feeder, me, survivor).await?;
-    let pairs: Vec<(&Other, Grade)> = others
-        .iter()
-        .map(|other| (other, grade_pair(feeder, me, other)))
-        .collect();
+    let pairs = graded(feeder, me, blocked, |person| {
+        person != survivor && !linked.merged.contains(&person)
+    })?;
     let mut graded: Vec<PersonId> = pairs
         .iter()
-        .filter(|(other, grade)| *grade != Grade::CertainlyNot && other.person != survivor)
-        .map(|(other, _)| other.person)
+        .filter(|(_, other)| other.is_some())
+        .map(|(person, _)| *person)
         .collect();
     let mut masters: Option<BTreeMap<PersonId, bool>> = None;
     if !graded.is_empty() && !plain {
@@ -345,14 +360,14 @@ async fn probabilistic(
         );
     }
     let mut pending: Vec<(&Other, Scored)> = Vec::new();
-    for (other, grade) in pairs {
-        if other.person == survivor || merged_away.contains(&other.person) {
+    for (person, other) in &pairs {
+        if *person == survivor || merged_away.contains(person) {
             continue;
         }
         linked.scored = linked.scored.saturating_add(1);
-        if grade == Grade::CertainlyNot {
+        let Some(other) = other else {
             continue;
-        }
+        };
         let mut scored = score_pair(feeder, me, other);
         scored.evidence.blocking_key = other_key(feeder, me, other);
         let mut pair = [other.person, survivor];
@@ -413,6 +428,31 @@ async fn probabilistic(
         .candidates
         .extend(candidates(connection, me, &pending, context).await?);
     Ok(survivor)
+}
+
+/// Grades `me` against each record of `blocked` in a person `kept` keeps,
+/// and returns each record's person, with the record when the pair grades
+/// `possible` or better.
+///
+/// A record graded `certainly-not` is read into a subject the next record
+/// reuses, so its texts cost no allocation (#1078).
+fn graded(
+    feeder: &Feeder,
+    me: &Me<'_>,
+    blocked: &[Blocked],
+    kept: impl Fn(PersonId) -> bool,
+) -> Result<Vec<(PersonId, Option<Other>)>, FeedError> {
+    let mut subject = Subject::default();
+    let mut pairs = Vec::with_capacity(blocked.len());
+    for row in blocked.iter().filter(|row| kept(row.person)) {
+        row.read_into(&mut subject, me)?;
+        let graded = grade_pair(feeder, me, row.record, &subject) != Grade::CertainlyNot;
+        pairs.push((
+            row.person,
+            graded.then(|| row.other(std::mem::take(&mut subject))),
+        ));
+    }
+    Ok(pairs)
 }
 
 /// Returns `persons` in the order they survive one another, each with
@@ -499,13 +539,13 @@ pub(super) async fn lock_persons(
     }
 }
 
-/// Grades `me` against `other` as [`score_pair`] scores them, without the
-/// evidence.
-fn grade_pair(feeder: &Feeder, me: &Me<'_>, other: &Other) -> Grade {
-    if me.record < other.record {
-        feeder.scorer.grade_of(me.subject, &other.subject)
+/// Grades `me` against the record `other` of demographics `subject` as
+/// [`score_pair`] scores them, without the evidence.
+fn grade_pair(feeder: &Feeder, me: &Me<'_>, other: RecordId, subject: &Subject) -> Grade {
+    if me.record < other {
+        feeder.scorer.grade_of(me.subject, subject)
     } else {
-        feeder.scorer.grade_of(&other.subject, me.subject)
+        feeder.scorer.grade_of(subject, me.subject)
     }
 }
 
@@ -523,10 +563,10 @@ fn score_pair(feeder: &Feeder, me: &Me<'_>, other: &Other) -> Scored {
 /// `other` share.
 fn other_key(feeder: &Feeder, me: &Me<'_>, other: &Other) -> Option<BlockingKey> {
     feeder.blocking.iter().copied().find(|key| match key {
-        BlockingKey::SharedIdentifier => me
-            .local
-            .iter()
-            .any(|k| other.subject.local_identifiers.contains(k)),
+        BlockingKey::SharedIdentifier => !me
+            .subject
+            .local_identifiers
+            .is_disjoint(&other.subject.local_identifiers),
         BlockingKey::BirthYearFamilyPhonetic => me
             .phonetic
             .as_ref()

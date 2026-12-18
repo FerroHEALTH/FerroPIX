@@ -12,6 +12,7 @@
 //! one probe of the `(domain_id, identifier_hmac)` index. No specification
 //! governs the storage: our own design (`docs/architecture.md` §4.2).
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde_json::value::RawValue;
@@ -200,6 +201,9 @@ pub struct Domains {
     pub fingerprint: String,
     /// The domains, by system.
     pub list: Vec<Domain>,
+    /// The ids of the `local` domains, which the scorer compares a record's
+    /// identifiers in.
+    pub local: BTreeSet<Uuid>,
 }
 
 /// The domains a server keeps between feeds (#1078).
@@ -275,8 +279,22 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
             Some((id?, system?, kind?, sensitive?, retired?))
         })
         .map(read_domain)
-        .collect::<Result<_, _>>()?;
-    Ok(Domains { fingerprint, list })
+        .collect::<Result<Vec<Domain>, _>>()?;
+    let local = local_domains(&list);
+    Ok(Domains {
+        fingerprint,
+        list,
+        local,
+    })
+}
+
+/// Returns the ids of the `local` domains of `list`.
+#[must_use]
+pub fn local_domains(list: &[Domain]) -> BTreeSet<Uuid> {
+    list.iter()
+        .filter(|domain| domain.kind == DomainKind::Local)
+        .map(|domain| domain.id.uuid())
+        .collect()
 }
 
 /// Reads one domain row.

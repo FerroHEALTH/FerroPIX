@@ -56,22 +56,23 @@ macro_rules! narrow {
     };
 }
 
-/// The heads whose key `$column` is `$value`, in another person than
-/// `$survivor` and other than `$record`, active, not removed and in a
-/// person: one index probe of the key and one block row a record (#1021).
-/// The head version stays on the record, which every revision writes anyway,
-/// so a revision that changes nothing the block row holds leaves the row
-/// unwritten; the candidates statement reads it for the pairs it writes.
+/// The heads whose key `$column` is `$value`, in a person other than
+/// `$person` and other than `$record`, active and not removed: one index
+/// probe of the key and one block row a record (#1021). The head version
+/// stays on the record, which every revision writes anyway, so a revision
+/// that changes nothing the block row holds leaves the row unwritten; the
+/// candidates statement reads it for the pairs it writes.
 macro_rules! feed_heads {
-    ($column:literal, $value:literal, $record:literal, $survivor:literal) => {
-        feed_where!(concat!("b.", $column, " = ", $value), $record, $survivor)
+    ($column:literal, $value:literal, $record:literal, $person:literal) => {
+        feed_where!(concat!("b.", $column, " = ", $value), $record, $person)
     };
 }
 
-/// The heads whose block row meets `$condition`, in another person than
-/// `$survivor` and other than `$record`, active and not removed.
+/// The heads whose block row meets `$condition`, in a person other than
+/// `$person`, which may be null, and other than `$record`, active and not
+/// removed.
 macro_rules! feed_where {
-    ($condition:expr, $record:literal, $survivor:literal) => {
+    ($condition:expr, $record:literal, $person:literal) => {
         concat!(
             feed_columns!(),
             "
@@ -80,14 +81,14 @@ macro_rules! feed_where {
             $condition,
             " AND b.record_id <> ",
             $record,
-            " AND b.person_id <> ",
-            $survivor,
-            " AND b.active AND NOT b.removed"
+            " AND b.person_id IS DISTINCT FROM ",
+            $person,
+            " AND b.person_id IS NOT NULL AND b.active AND NOT b.removed"
         )
     };
 }
 
-/// The current records in another person than `$survivor`, other than
+/// The current records in a person other than `$person`, other than
 /// `$record`, whose head carries one of the local identifiers `($domains,
 /// $hmacs)`, read as [`feed_heads`] reads them.
 ///
@@ -95,7 +96,7 @@ macro_rules! feed_where {
 /// planner does not carry an inequality across a join, and a revision's own
 /// record carries its identifiers in every version (#1021).
 macro_rules! feed_shared {
-    ($domains:literal, $hmacs:literal, $record:literal, $survivor:literal) => {
+    ($domains:literal, $hmacs:literal, $record:literal, $person:literal) => {
         concat!(
             feed_columns!(),
             "
@@ -111,9 +112,28 @@ macro_rules! feed_shared {
             $record,
             " AND b.record_id <> ",
             $record,
-            " AND b.person_id <> ",
-            $survivor,
-            " AND b.active AND NOT b.removed"
+            " AND b.person_id IS DISTINCT FROM ",
+            $person,
+            " AND b.person_id IS NOT NULL AND b.active AND NOT b.removed"
+        )
+    };
+}
+
+/// Every record that shares a blocking key with a version, other than
+/// `$8`, in a person other than `$9`: the heads of the phonetic block `$1`
+/// narrowed by the month `$2` or the initial `$3`, the heads of the whole
+/// phonetic block `$4`, the heads whose postal key is `$5`, and the heads
+/// that carry one of the local identifiers `($6, $7)`, each once.
+macro_rules! feed_keyed {
+    () => {
+        concat!(
+            feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
+            " UNION ",
+            feed_heads!("block_phonetic", "$4", "$8", "$9"),
+            " UNION ",
+            feed_heads!("block_postal", "$5", "$8", "$9"),
+            " UNION ",
+            feed_shared!("$6", "$7", "$8", "$9")
         )
     };
 }
@@ -164,39 +184,37 @@ pub const MATCH_BY_BLOCK: &str = match_read!("b.block_phonetic = $1");
 /// ITI-119's read by the postal key.
 pub const MATCH_BY_POSTAL: &str = match_read!("b.block_postal = $1");
 
-/// The feed's read of the current records in a person, other than `$3`,
-/// whose head carries one of the identifiers `($1, $2)`, as [`FEED_BY_KEYS`]
-/// reads them, each once and ordered by id.
-pub const FEED_BY_IDENTIFIER: &str =
-    "SELECT DISTINCT ON (b.record_id) b.record_id AS id, r.head_version, b.person_id,
-            b.features, b.features_version, b.carried
-     FROM pix.carried_identifier c
-     JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
-     JOIN pix.record_block b ON b.record_id = r.id
-     WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest($1::uuid[], $2::bytea[]))
-       AND b.record_id <> $3 AND b.person_id IS NOT NULL AND b.active AND NOT b.removed
-     ORDER BY b.record_id";
+/// The rows of tier `1` of [`FEED_OTHERS`], ordered by id.
+#[cfg(test)]
+pub const FEED_BY_KEYS: &str = concat!(feed_keyed!(), " ORDER BY id");
 
-/// The feed's one read of every record that shares a blocking key with a
-/// version, in another person than `$9` and other than `$8`.
+/// The feed's one read of the other records a version is weighed against,
+/// tier first and then id.
 ///
-/// It reads each record once, ordered by id: the heads of the phonetic
-/// block `$1` narrowed by the month `$2` or the initial `$3`, the heads of
-/// the whole phonetic block `$4`, the heads whose postal key is `$5`, and
-/// the heads that carry one of the local identifiers `($6, $7)`.
-/// [`PhoneticBinds`] fills the first four. A null key, or no identifiers,
-/// reads nothing by that key, so a revision spends one statement on its
-/// blocks and not one a key (#1016). Each record is read from its head's
-/// block row alone (#1021).
-pub const FEED_BY_KEYS: &str = concat!(
-    feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
-    " UNION ",
-    feed_heads!("block_phonetic", "$4", "$8", "$9"),
-    " UNION ",
-    feed_heads!("block_postal", "$5", "$8", "$9"),
-    " UNION ",
-    feed_shared!("$6", "$7", "$8", "$9"),
-    " ORDER BY id"
+/// Tier `0` holds each current record in a person, other than `$8`, whose
+/// head carries one of the authoritative identifiers `($10, $11)`, with its
+/// head version. Tier `1` holds each record that shares a blocking key with
+/// the version, in a person other than `$9`, with the transaction that
+/// wrote the block row version read. [`PhoneticBinds`] fills `$1` to `$4`.
+/// A null key, or no identifiers, reads nothing by that key, so a revision
+/// spends one statement on both tiers (#1078). Each record is read from its
+/// head's block row alone (#1021).
+pub const FEED_OTHERS: &str = concat!(
+    "SELECT 0 AS tier, d.* FROM (
+         SELECT DISTINCT ON (b.record_id) b.record_id AS id, r.head_version::bigint AS head,
+                b.person_id, b.features, b.features_version, b.carried
+         FROM pix.carried_identifier c
+         JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+         JOIN pix.record_block b ON b.record_id = r.id
+         WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest($10::uuid[], $11::bytea[]))
+           AND b.record_id <> $8 AND b.person_id IS NOT NULL AND b.active AND NOT b.removed
+         ORDER BY b.record_id
+     ) d
+     UNION ALL
+     SELECT 1, k.* FROM (",
+    feed_keyed!(),
+    ") k
+     ORDER BY tier, id"
 );
 
 /// The values a read binds for a phonetic key.
@@ -288,8 +306,9 @@ pub fn packed_keys<'k>(keys: impl IntoIterator<Item = (Uuid, &'k [u8; 32])>) -> 
     (!packed.is_empty()).then_some(packed)
 }
 
-/// The identifier keys of one row of a read in the `domains` a comparison
-/// reads, from its `bytea` of 48-byte keys, null for a record with none.
+/// Reads the identifier keys of one row of a read in the `domains` a
+/// comparison reads, from its `bytea` of 48-byte keys, null for a record
+/// with none, into `carried`, which keeps nothing else.
 ///
 /// A key of another domain is passed over as it is read, so a blocked
 /// record's set holds only what the scorer compares (#1078).
@@ -300,14 +319,15 @@ pub fn packed_keys<'k>(keys: impl IntoIterator<Item = (Uuid, &'k [u8; 32])>) -> 
 pub fn carried_keys(
     keys: Option<&[u8]>,
     domains: &BTreeSet<Uuid>,
-) -> Result<BTreeSet<IdentifierKey>, SealError> {
+    carried: &mut BTreeSet<IdentifierKey>,
+) -> Result<(), SealError> {
+    carried.clear();
     // A record with no local identifiers has no bytes.
     let keys = keys.unwrap_or_default();
     let (whole, rest) = keys.as_chunks::<48>();
     if !rest.is_empty() {
         return Err(SealError::Malformed);
     }
-    let mut carried = BTreeSet::new();
     for key in whole {
         let (domain, hmac) = key.split_first_chunk::<16>().ok_or(SealError::Malformed)?;
         let domain = Uuid::from_bytes(*domain);
@@ -316,7 +336,7 @@ pub fn carried_keys(
             carried.insert(IdentifierKey::new(domain, hmac));
         }
     }
-    Ok(carried)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -335,6 +355,17 @@ mod tests {
     use crate::store::seal::SealError;
     use uuid::Uuid;
 
+    /// The keys `keys` hold in `domains`, read into a set that held a key of
+    /// its own before.
+    fn read(
+        keys: Option<&[u8]>,
+        domains: &BTreeSet<Uuid>,
+    ) -> Result<BTreeSet<IdentifierKey>, SealError> {
+        let mut carried: BTreeSet<IdentifierKey> =
+            [IdentifierKey::new(Uuid::from_u128(7), [1_u8; 32])].into();
+        carried_keys(keys, domains, &mut carried).map(|()| carried)
+    }
+
     /// The two domains the tests' keys are in.
     fn both() -> BTreeSet<Uuid> {
         [Uuid::from_u128(7), Uuid::from_u128(9)].into()
@@ -352,7 +383,7 @@ mod tests {
                 IdentifierKey::new(first.0, first.1),
                 IdentifierKey::new(second.0, second.1)
             ],
-            carried_keys(Some(&packed), &both())
+            read(Some(&packed), &both())
                 .expect("whole keys")
                 .into_iter()
                 .collect::<Vec<_>>()
@@ -369,7 +400,7 @@ mod tests {
             bytes.extend_from_slice(domain.as_bytes());
             bytes.extend_from_slice(&hmac);
         }
-        let keys = carried_keys(Some(&bytes), &both()).expect("whole keys");
+        let keys = read(Some(&bytes), &both()).expect("whole keys");
         assert_eq!(
             vec![
                 IdentifierKey::new(first.0, first.1),
@@ -377,10 +408,10 @@ mod tests {
             ],
             keys.into_iter().collect::<Vec<_>>()
         );
-        assert!(carried_keys(None, &both()).expect("none").is_empty());
+        assert!(read(None, &both()).expect("none").is_empty());
         assert_eq!(
             vec![IdentifierKey::new(second.0, second.1)],
-            carried_keys(Some(&bytes), &[second.0].into())
+            read(Some(&bytes), &[second.0].into())
                 .expect("whole keys")
                 .into_iter()
                 .collect::<Vec<_>>(),
@@ -391,7 +422,7 @@ mod tests {
     #[test]
     fn bytes_that_are_not_whole_keys_are_refused() {
         assert!(matches!(
-            carried_keys(Some(&[0_u8; 47]), &both()),
+            read(Some(&[0_u8; 47]), &both()),
             Err(SealError::Malformed)
         ));
     }

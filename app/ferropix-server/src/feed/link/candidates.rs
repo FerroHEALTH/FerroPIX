@@ -5,7 +5,9 @@
 //! its authoritative identifiers, and those sharing a blocking key with
 //! it in another person, read in one statement (#1078).
 
-use sqlx::PgConnection;
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::Query;
+use sqlx::{FromRow as _, PgConnection, Postgres};
 use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
@@ -35,7 +37,7 @@ type OtherRow = (
 /// read yet, so a pair graded `certainly-not` reads them into a subject
 /// that is reused.
 #[derive(Debug)]
-pub(super) struct Blocked {
+pub(in crate::feed) struct Blocked {
     /// The record.
     pub record: RecordId,
     /// The transaction that wrote the version of its block row read.
@@ -68,13 +70,97 @@ impl Blocked {
 
 /// What the read of the other records found.
 #[derive(Debug, Default)]
-pub(super) struct Read {
+pub(in crate::feed) struct Read {
     /// The records whose current version carries one of the version's
     /// authoritative identifiers, ordered by id.
-    pub deterministic: Vec<Other>,
+    pub(super) deterministic: Vec<Other>,
     /// The records in a person other than the version's that share one of
     /// the configured blocking keys with it, each once, ordered by id.
-    pub blocked: Vec<Blocked>,
+    pub(super) blocked: Vec<Blocked>,
+}
+
+/// The values [`FEED_OTHERS`] binds for a version, `$1` to `$11`.
+#[derive(Debug)]
+pub(in crate::feed) struct Binds<'m> {
+    /// The phonetic key's values.
+    phonetic: PhoneticBinds<'m>,
+    /// The postal key.
+    postal: Option<&'m str>,
+    /// The domains of the local identifiers it blocks on.
+    domains: Vec<Uuid>,
+    /// Their HMACs.
+    hmacs: Vec<&'m [u8]>,
+    /// The version's record.
+    record: Uuid,
+    /// The person whose records the blocking read leaves out.
+    person: Option<Uuid>,
+    /// The domains of its authoritative identifiers.
+    authoritative: Vec<Uuid>,
+    /// Their HMACs.
+    authoritative_hmacs: Vec<&'m [u8]>,
+}
+
+impl<'m> Binds<'m> {
+    /// Returns what the read of the records the deterministic tier and the
+    /// probabilistic tier of `me` weigh binds, the second in a person other
+    /// than `current`, or `None` when `me` has no key to read by.
+    pub(in crate::feed) fn of(
+        feeder: &Feeder,
+        me: &'m Me<'_>,
+        current: Option<PersonId>,
+    ) -> Option<Self> {
+        let configured = |key| feeder.blocking.contains(&key);
+        let phonetic = PhoneticBinds::of(
+            me.phonetic
+                .as_ref()
+                .filter(|_| configured(BlockingKey::BirthYearFamilyPhonetic)),
+        );
+        let postal = me
+            .postal
+            .as_deref()
+            .filter(|_| configured(BlockingKey::PostalCodeBirthDate));
+        let shared = configured(BlockingKey::SharedIdentifier)
+            .then_some(&me.subject.local_identifiers)
+            .filter(|keys| !keys.is_empty());
+        if me.authoritative.is_empty()
+            && phonetic == PhoneticBinds::default()
+            && postal.is_none()
+            && shared.is_none()
+        {
+            return None;
+        }
+        let (domains, hmacs) = split(shared.into_iter().flatten());
+        let (authoritative, authoritative_hmacs) = split(&me.authoritative);
+        Some(Self {
+            phonetic,
+            postal,
+            domains,
+            hmacs,
+            record: me.record.uuid(),
+            person: current.map(PersonId::uuid),
+            authoritative,
+            authoritative_hmacs,
+        })
+    }
+
+    /// Binds the values to `query`, in the order of [`FEED_OTHERS`].
+    pub(in crate::feed) fn bind<'q>(
+        &'q self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query
+            .bind(self.phonetic.narrow)
+            .bind(self.phonetic.month)
+            .bind(self.phonetic.initial.as_deref())
+            .bind(self.phonetic.whole)
+            .bind(self.postal)
+            .bind(&self.domains)
+            .bind(&self.hmacs)
+            .bind(self.record)
+            .bind(self.person)
+            .bind(&self.authoritative)
+            .bind(&self.authoritative_hmacs)
+    }
 }
 
 /// Reads the records the deterministic tier and the probabilistic tier of
@@ -85,48 +171,29 @@ pub(super) async fn read(
     me: &Me<'_>,
     current: Option<PersonId>,
 ) -> Result<Read, FeedError> {
-    let configured = |key| feeder.blocking.contains(&key);
-    let phonetic = PhoneticBinds::of(
-        me.phonetic
-            .as_ref()
-            .filter(|_| configured(BlockingKey::BirthYearFamilyPhonetic)),
-    );
-    let postal = me
-        .postal
-        .as_deref()
-        .filter(|_| configured(BlockingKey::PostalCodeBirthDate));
-    let shared = configured(BlockingKey::SharedIdentifier)
-        .then_some(&me.subject.local_identifiers)
-        .filter(|keys| !keys.is_empty());
-    if me.authoritative.is_empty()
-        && phonetic == PhoneticBinds::default()
-        && postal.is_none()
-        && shared.is_none()
-    {
+    let Some(binds) = Binds::of(feeder, me, current) else {
         return Ok(Read::default());
-    }
-    let (domains, hmacs) = split(shared.into_iter().flatten());
-    let (authoritative, authoritative_hmacs) = split(&me.authoritative);
-    let rows: Vec<OtherRow> = sqlx::query_as(FEED_OTHERS)
-        .bind(phonetic.narrow)
-        .bind(phonetic.month)
-        .bind(phonetic.initial)
-        .bind(phonetic.whole)
-        .bind(postal)
-        .bind(&domains)
-        .bind(&hmacs)
-        .bind(me.record.uuid())
-        .bind(current.map(PersonId::uuid))
-        .bind(&authoritative)
-        .bind(&authoritative_hmacs)
+    };
+    let rows = binds
+        .bind(sqlx::query(FEED_OTHERS))
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
+    others(&rows, me)
+}
+
+/// Reads `rows`, each in the shape of a row of [`FEED_OTHERS`], for `me`.
+///
+/// # Errors
+/// Returns [`FeedError::Store`] when a row does not read.
+pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedError> {
     let mut read = Read {
         deterministic: Vec::new(),
         blocked: Vec::with_capacity(rows.len()),
     };
-    for (tier, record, head, person, features, version, keys) in rows {
+    for row in rows {
+        let (tier, record, head, person, features, version, keys) =
+            OtherRow::from_row(row).map_err(store)?;
         let record = RecordId::from_uuid(record);
         let person = PersonId::from_uuid(person);
         if tier == 0 {

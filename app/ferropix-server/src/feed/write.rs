@@ -8,10 +8,12 @@
 //! own design.
 
 use fhir_types::r4::patient::Patient;
-use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
@@ -214,54 +216,11 @@ pub(super) async fn lock_or_insert(
     })
 }
 
-/// Inserts the next version of `record` with the identifiers `carried`
-/// it holds, makes it the head with its blocking keys, scoring features
-/// `blocks` and identifiers on its block row, a removed record coming back
-/// with it, and inserts the steward
-/// action of kind `action` when one is given, all in one statement; returns
-/// the version's number and whether it states the demographics of the head
-/// before it, the equivalence a steward's decision is held to
-/// (`docs/architecture.md` §5.3).
-///
-/// A record [`lock_or_insert`] created already holds `blocks` and names
-/// version 1 as its head. Each identifier is sealed in a sensitive domain
-/// and plain in another.
-pub(super) async fn add_version(
-    connection: &mut PgConnection,
-    keys: &Sealer,
-    written: Version<'_>,
-    context: &Context,
-) -> Result<(i32, bool), StoreError> {
-    let Version {
-        record,
-        demographics,
-        blocks,
-        carried,
-        action,
-    } = written;
-    let version = record
-        .head
-        .checked_add(1)
-        .ok_or(StoreError::VersionOverflow)?;
-    let mut domains = Vec::with_capacity(carried.len());
-    let mut hmacs = Vec::with_capacity(carried.len());
-    let mut sealed = Vec::with_capacity(carried.len());
-    let mut plain = Vec::with_capacity(carried.len());
-    for identifier in carried {
-        let domain = identifier.domain.uuid();
-        domains.push(domain);
-        hmacs.push(identifier.hmac.as_slice());
-        if identifier.sensitive {
-            sealed.push(Some(keys.seal(domain, &identifier.value)?));
-            plain.push(None);
-        } else {
-            sealed.push(None);
-            plain.push(Some(identifier.value.expose()));
-        }
-    }
-    // NOTE: no specification governs this: our own design; each data-modifying CTE runs
-    // to its end whether read or not, and the foreign keys are checked when the statement ends.
-    let unchanged: Option<bool> = sqlx::query_scalar(
+/// The statements of [`add_version`] before its last `SELECT`: the version,
+/// the head's block row, the head, the identifiers it carries and the
+/// steward action.
+macro_rules! version_written {
+    () => {
         "WITH written AS (
              INSERT INTO pix.source_record_version
                  (record_id, version, demographics, channel, request_id)
@@ -291,33 +250,116 @@ pub(super) async fn add_version(
              INSERT INTO pix.steward_action (kind, actor, record_id, request_id)
              SELECT $17, $18, $1, $5 WHERE $17 IS NOT NULL
          )
-         SELECT unchanged FROM written",
-    )
-    .bind(record.id.uuid())
-    .bind(version)
-    .bind(demographics.expose())
-    .bind(context.channel.as_str())
-    .bind(context.request_id.as_deref())
-    .bind(record.head)
-    .bind(record.created)
-    .bind(blocks.phonetic.as_ref().map(Phonetic::block))
-    .bind(blocks.postal.as_deref())
-    .bind(blocks.features.as_slice())
-    .bind(FEATURES_VERSION)
-    .bind(domains)
-    .bind(hmacs)
-    .bind(sealed)
-    .bind(plain)
-    .bind(keys.key_id().as_bytes().as_slice())
-    .bind(action)
-    .bind(&context.actor)
-    .bind(packed(carried))
-    .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
-    .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
-    .fetch_one(&mut *connection)
-    .await?;
+         SELECT -1 AS tier, NULL::uuid AS id, NULL::bigint AS head, NULL::uuid AS person_id,
+                NULL::bytea AS features, NULL::smallint AS features_version,
+                NULL::bytea AS carried, (SELECT unchanged FROM written) AS unchanged"
+    };
+}
+
+/// [`add_version`]'s statement that reads nothing beside the version.
+const ADD_VERSION: &str = version_written!();
+
+/// [`add_version`]'s statement that also reads the other records, in the
+/// rows after its first, as [`blocking::FEED_OTHERS`] reads them with its
+/// values bound from `$22`. The read sees the store as the statement
+/// starts, so its rows are the ones a read after the version would give
+/// for every record but the version's own, which it leaves out (#1078).
+const ADD_VERSION_READING: &str = concat!(
+    version_written!(),
+    " UNION ALL SELECT o.*, NULL FROM (",
+    blocking::feed_others!(
+        "$22", "$23", "$24", "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32"
+    ),
+    ") o ORDER BY tier, id"
+);
+
+/// Inserts the next version of `record` with the identifiers `carried`
+/// it holds, makes it the head with its blocking keys, scoring features
+/// `blocks` and identifiers on its block row, a removed record coming back
+/// with it, and inserts the steward action of kind `action` when one is
+/// given, all in one statement, which reads the other records `reading`
+/// binds too; returns the version's number, whether it states the
+/// demographics of the head before it, the equivalence a steward's
+/// decision is held to (`docs/architecture.md` §5.3), and the rows of the
+/// read.
+///
+/// A record [`lock_or_insert`] created already holds `blocks` and names
+/// version 1 as its head. Each identifier is sealed in a sensitive domain
+/// and plain in another.
+pub(super) async fn add_version(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    written: Version<'_>,
+    context: &Context,
+    reading: Option<&Binds<'_>>,
+) -> Result<(i32, bool, Vec<PgRow>), StoreError> {
+    let Version {
+        record,
+        demographics,
+        blocks,
+        carried,
+        action,
+    } = written;
+    let version = record
+        .head
+        .checked_add(1)
+        .ok_or(StoreError::VersionOverflow)?;
+    let mut domains = Vec::with_capacity(carried.len());
+    let mut hmacs = Vec::with_capacity(carried.len());
+    let mut sealed = Vec::with_capacity(carried.len());
+    let mut plain = Vec::with_capacity(carried.len());
+    for identifier in carried {
+        let domain = identifier.domain.uuid();
+        domains.push(domain);
+        hmacs.push(identifier.hmac.as_slice());
+        if identifier.sensitive {
+            sealed.push(Some(keys.seal(domain, &identifier.value)?));
+            plain.push(None);
+        } else {
+            sealed.push(None);
+            plain.push(Some(identifier.value.expose()));
+        }
+    }
+    let statement = if reading.is_some() {
+        ADD_VERSION_READING
+    } else {
+        ADD_VERSION
+    };
+    // NOTE: no specification governs this: our own design; each data-modifying CTE runs
+    // to its end whether read or not, and the foreign keys are checked when the statement ends.
+    let query = sqlx::query(statement)
+        .bind(record.id.uuid())
+        .bind(version)
+        .bind(demographics.expose())
+        .bind(context.channel.as_str())
+        .bind(context.request_id.as_deref())
+        .bind(record.head)
+        .bind(record.created)
+        .bind(blocks.phonetic.as_ref().map(Phonetic::block))
+        .bind(blocks.postal.as_deref())
+        .bind(blocks.features.as_slice())
+        .bind(FEATURES_VERSION)
+        .bind(domains)
+        .bind(hmacs)
+        .bind(sealed)
+        .bind(plain)
+        .bind(keys.key_id().as_bytes().as_slice())
+        .bind(action)
+        .bind(&context.actor)
+        .bind(packed(carried))
+        .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
+        .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial));
+    let mut rows = match reading {
+        Some(binds) => binds.bind(query),
+        None => query,
+    }
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter();
+    let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
+    let unchanged: Option<bool> = first.try_get("unchanged")?;
     // A created record has no head before it, so its demographics are new.
-    Ok((version, unchanged.unwrap_or(false)))
+    Ok((version, unchanged.unwrap_or(false), rows.collect()))
 }
 
 /// The keys of `carried`, ordered by domain and HMAC, as a head's block row

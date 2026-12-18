@@ -29,10 +29,10 @@ use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::record::{PersonId, RecordId};
 
-mod candidates;
+pub(in crate::feed) mod candidates;
 pub(in crate::feed) mod merge;
 
-use self::candidates::Blocked;
+use self::candidates::{Blocked, Read};
 use self::merge::{Moved, Recording, candidates, merge_moving};
 
 /// The kinds of link the feed opens, as the schema spells them.
@@ -164,19 +164,24 @@ enum Head {
     Unread(i64),
 }
 
-/// Runs both tiers over `me` for `feeder`, recording each system action as
-/// `context`'s.
+/// Runs both tiers over `me` for `feeder`, over the other records `read`
+/// when the version's statement read them and over a read of its own
+/// otherwise, recording each system action as `context`'s.
 pub(super) async fn cross_reference(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
+    read: Option<Read>,
     context: &Context,
 ) -> Result<Linked, FeedError> {
     let current = match me.current {
         Current::Read(current) => current,
         Current::Unread => open_person(connection, me.record).await?,
     };
-    let read = candidates::read(connection, feeder, me, current).await?;
+    let read = match read {
+        Some(read) => read,
+        None => candidates::read(connection, feeder, me, current).await?,
+    };
     let mut linked = Linked::default();
     let joined = join(
         connection,

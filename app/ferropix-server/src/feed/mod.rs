@@ -41,6 +41,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pixm::server::feed::{Merge, Removal, Revision};
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::audit::records::Call;
@@ -51,6 +52,7 @@ use crate::feed::attempt::{
     Resolving, Revising, announced, condition, current, identity_keys, local_keys, me,
 };
 use crate::feed::link::MergeKind;
+use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
@@ -422,21 +424,31 @@ impl Feeder {
         {
             return Err(FeedError::Subsumed);
         }
-        let (version, unchanged) = self
-            .write_version(&mut *transaction, &locked, &fed, Some("feed"), context)
-            .await?;
         let mut me = me(
             locked.id,
-            version,
+            locked.head,
             &fed.subject,
             &carried,
             &domains.local,
             domain.kind == DomainKind::Master,
         );
         me.identity = revising.master.map(|master| master.identity);
-        me.unchanged = unchanged;
         me.current = link::Current::Read(locked.person);
-        let linked = link::cross_reference(&mut *transaction, self, &me, context).await?;
+        let binds = Binds::of(self, &me, locked.person);
+        let (version, unchanged, rows) = self
+            .write_version(
+                &mut *transaction,
+                (&locked, &fed),
+                Some("feed"),
+                binds.as_ref(),
+                context,
+            )
+            .await?;
+        let read = candidates::others(&rows, &me)?;
+        me.version = version;
+        me.unchanged = unchanged;
+        let linked =
+            link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
@@ -483,7 +495,7 @@ impl Feeder {
         let fed = Fed::new(patient, &carried)?;
         let locked =
             write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
-        self.write_version(&mut *transaction, &locked, &fed, None, context)
+        self.write_version(&mut *transaction, (&locked, &fed), None, None, context)
             .await?;
         let action = write::recorded(
             &mut *transaction,
@@ -546,7 +558,7 @@ impl Feeder {
             &local_domains,
             domain.kind == DomainKind::Master,
         );
-        let linked = link::cross_reference(&mut *transaction, self, &me, context).await?;
+        let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;
         merged.extend(linked.merged);
         let changes = announced(linked.person, &merged, false);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
@@ -562,16 +574,17 @@ impl Feeder {
 
     /// Writes the next version of `locked` from `fed`, with its blocking
     /// keys, the identifiers it carries and the system action of kind
-    /// `action` when one is given, and returns its number and whether it
-    /// states the demographics of the head before it.
+    /// `action` when one is given, reading the other records `reading`
+    /// binds in the same statement, and returns its number, whether it
+    /// states the demographics of the head before it, and the rows read.
     async fn write_version(
         &self,
         connection: &mut PgConnection,
-        locked: &write::Locked,
-        fed: &Fed<'_>,
+        (locked, fed): (&write::Locked, &Fed<'_>),
         action: Option<&'static str>,
+        reading: Option<&Binds<'_>>,
         context: &Context,
-    ) -> Result<(i32, bool), FeedError> {
+    ) -> Result<(i32, bool, Vec<PgRow>), FeedError> {
         let stored = demographics::stored(fed.patient)?;
         let written = write::Version {
             record: locked,
@@ -580,7 +593,7 @@ impl Feeder {
             carried: fed.carried,
             action,
         };
-        Ok(write::add_version(connection, self.store.sealer(), written, context).await?)
+        Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
     }
 }
 

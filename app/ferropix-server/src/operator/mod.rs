@@ -389,3 +389,34 @@ where
     .await?;
     Ok(id)
 }
+
+/// Writes one steward action of kind `view` per person of `persons`, by
+/// `actor` in the request `request_id`, in one statement; an empty
+/// `persons` writes none.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Store`] when the statement fails.
+pub async fn record_views<'c, E>(
+    executor: E,
+    actor: &str,
+    request_id: Option<&str>,
+    persons: &[uuid::Uuid],
+) -> Result<(), OperatorError>
+where
+    E: sqlx::PgExecutor<'c>,
+{
+    if persons.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO pix.steward_action (kind, actor, person_id, request_id)
+         SELECT 'view', $1, person, $2 FROM unnest($3::uuid[]) AS person",
+    )
+    .bind(actor)
+    .bind(request_id)
+    .bind(persons)
+    .execute(executor)
+    .await?;
+    Ok(())
+}

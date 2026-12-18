@@ -6,7 +6,8 @@
 //!
 //! The queue lists the open candidates and the deferred ones whose date has
 //! come, the grade first, then the score, then the age; reading it records a
-//! BALP Patient Query per person it shows, and reading one candidate a
+//! `view` steward action and a BALP Patient Query per person it shows, and
+//! none for a page that shows no one, and reading one candidate a
 //! Patient Read of each of its two persons. A decision carries the versions
 //! the steward read and a reason, and is refused `409` when the candidate
 //! was decided or a record moved since; it is one steward action and one
@@ -34,7 +35,9 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Context;
 use crate::feed::steward::{self, DecideError};
 use crate::operator::person::{UTC, carried, records as person_records};
-use crate::operator::{Operator, OperatorError, demographics, domain_kind, grade, snapshot, wire};
+use crate::operator::{
+    Operator, OperatorError, demographics, domain_kind, grade, record_views, snapshot, wire,
+};
 use crate::problem::{self, Kind};
 use crate::store::record::Channel;
 
@@ -76,6 +79,20 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(read) => read,
         Err(error) => return wire::failed(&error),
     };
+    // NOTE: docs/architecture.md §12.1, a page that shows a person records a
+    // `view` steward action, one per person as BALP 1.1.4 §1:52.4.1.6 records.
+    let actor = wire::actor(&parts);
+    let request_id = wire::request_id(&parts);
+    if let Err(error) = record_views(
+        operator.store.pool(),
+        &actor,
+        request_id.as_deref(),
+        &persons,
+    )
+    .await
+    {
+        return wire::failed(&error);
+    }
     let references: Vec<String> = persons
         .iter()
         .map(|person| format!("Patient/{person}"))

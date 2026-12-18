@@ -5,7 +5,8 @@
 //! behind `FERROPIX_E2E`: a link merges the two persons, a decision on a
 //! stale read is `409`, a not-a-match pair stays out of the queue until a
 //! record's demographics change, a deferral comes back on its day, and the
-//! queue lists in its order under its filters.
+//! queue lists in its order under its filters and records a view of each
+//! person it shows.
 //!
 //! Every name, date and identifier is synthetic.
 
@@ -476,4 +477,65 @@ async fn the_queue_lists_by_grade_score_and_age_under_its_filters() {
     )
     .await;
     assert_eq!(StatusCode::NOT_FOUND, unknown.status);
+}
+
+#[tokio::test]
+async fn a_queue_read_records_a_view_of_each_person_it_shows_and_an_empty_page_none() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (n, family) in [(10, "Oosterwolde"), (11, "Haarbrinke")] {
+        pair(&harness, n, family).await;
+    }
+    let listed = queue(&harness, "").await;
+    assert_eq!(2, listed.total);
+    let shown: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT l.person_id::text
+         FROM pix.candidate c
+         JOIN pix.link l ON l.record_id IN (c.record_a, c.record_b) AND upper_inf(l.valid)
+         ORDER BY 1",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the persons shown read");
+    assert_eq!(
+        4,
+        shown.len(),
+        "each record of the two pairs sits in its own person"
+    );
+    let viewed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT person_id::text, actor FROM pix.steward_action
+         WHERE kind = 'view' ORDER BY person_id",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the views read");
+    assert_eq!(
+        shown,
+        viewed
+            .iter()
+            .map(|(person, _actor)| person.clone())
+            .collect::<Vec<_>>(),
+        "one view per person the page shows"
+    );
+    assert!(
+        viewed
+            .iter()
+            .all(|(_person, actor)| actor == "synthetic-subject-17"),
+        "the steward is the actor of every view"
+    );
+    let before = harness.records().await;
+    let empty = queue(&harness, "?older_than_days=1").await;
+    assert!(empty.rows.is_empty(), "no candidate is a day old");
+    assert_eq!(
+        4,
+        all_actions(&harness, "view").await,
+        "a page that shows no one records no view"
+    );
+    assert_eq!(
+        before + 1,
+        harness.records().await,
+        "one BALP Query with no patient"
+    );
 }

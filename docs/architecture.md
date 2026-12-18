@@ -1343,19 +1343,21 @@ trying again can help, a retry. The signed-out and session-expired pages
 clear the encrypted history. No patient data is drawn before a session
 exists.
 
-**Overview** (`/`). Reads `GET /operator/overview`. Four stat cards
-(`stat_card`): the open queue (with the number waiting more than seven
-days), the auto-link rate over the last 24 hours, the records fed today,
-and the subscriptions in error. Below them: a `line_chart` of queue depth
-over 30 days and an `activity_chart` of feeds per hour by channel (FHIR,
-v2, PMIR), both in role tones; the listeners card (`definitions`): the HTTP
-face, the MLLP listener (`status` pill, last message, senders seen) and the
-feed sender's backlog; and the "Oldest in the queue" `table_card` with a
-`card_action` to the queue. Empty: a quiet empty state on each card ("No
-candidates waiting"). Loading: `skeleton` lines in each card. Error: a
-`refusal` in place of the card that failed and the others drawn, so one
-down indicator never blanks the page. Phone: one column, the stat cards as
-compact tiles.
+**Overview** (`/`). Reads `GET /operator/overview`, which names no
+patient. `StatCards`: the open pairs (with those waiting more than seven
+days), the auto-link rate over 24 hours, the records fed today (with the
+sources fed and the HL7 v2 messages refused) and the merges of seven days
+(with their stewards and those undone). `NeedsAttention`: pairs waiting
+over a week, a notification destination whose deliveries fail, and the
+subscriptions in error. Two `ChartCard`s: the queue depth over 30 or 7
+days and the feeds per hour by channel (FHIR, v2, PMIR). The listeners
+card (`DefinitionList`): the HTTP API with its port and its requests in
+the last whole minute (an in-memory count the request log feeds), the
+MLLP listener with its port and last message, the senders seen today
+against those admitted, and the notification backlog by destination (an
+endpoint's host or a consumer's name, never a full address). "Oldest in
+the queue" lists the pairs by id, grade, score and days waiting, each
+linking to its pair. Phone: one column, the stat cards as a compact list.
 
 **Search** (`/search`). A `segmented_form` with two segments: *By
 identifier* (the domain as a `combobox`, the value as a masked

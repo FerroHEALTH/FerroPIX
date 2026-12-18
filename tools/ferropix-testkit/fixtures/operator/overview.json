@@ -7,7 +7,37 @@
   "records_created_24h": 10,
   "records_linked_24h": 4,
   "versions_fed_today": 31,
+  "sources_fed_today": 3,
+  "sources": 4,
+  "v2_refused_today": 1,
+  "merges": {
+    "made": 2,
+    "stewards": 1,
+    "undone": 0
+  },
   "subscriptions_in_error": 1,
+  "notifications": [
+    {
+      "channel": "pmir",
+      "destination": "subscriber.example.org",
+      "waiting": 3,
+      "failing": 1,
+      "abandoned_24h": 0,
+      "oldest": "2026-10-25T08:12:00Z"
+    }
+  ],
+  "listeners": {
+    "http": {
+      "port": 8080,
+      "requests_last_minute": 40
+    },
+    "mllp": {
+      "port": 2575,
+      "last_message": "2026-10-25T09:58:00Z",
+      "senders_seen_today": 1,
+      "senders": 2
+    }
+  },
   "queue_depth": [
     {
       "day": "2026-10-24",

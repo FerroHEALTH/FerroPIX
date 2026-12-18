@@ -3,9 +3,11 @@
 
 //! The dashboard document, `GET {base}/operator/overview`.
 //!
-//! It holds the review queue, the records fed and linked, the subscriptions
-//! in error, the queue depth over 30 days, the feeds per hour by channel over
-//! 24 hours and the oldest candidates. It names no patient.
+//! It holds the review queue, the records fed and linked, the sources fed
+//! and the HL7 v2 messages refused today, the merges of the week, the
+//! subscriptions in error, the notification backlog per destination, the
+//! listeners, the queue depth over 30 days, the feeds per hour by channel
+//! over 24 hours and the oldest candidates. It names no patient.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,9 @@ pub const FEED_HOURS: usize = 24;
 /// The most candidates [`Overview::oldest`] lists.
 pub const OLDEST: usize = 5;
 
+/// The days [`Overview::merges`] covers, today included.
+pub const MERGE_DAYS: u32 = 7;
+
 /// What `GET {base}/operator/overview` answers with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,8 +38,24 @@ pub struct Overview {
     pub records_linked_24h: u64,
     /// The record versions received since midnight UTC, on every channel.
     pub versions_fed_today: u64,
+    /// The sources that fed a record or sent an HL7 v2 message since
+    /// midnight UTC.
+    pub sources_fed_today: u64,
+    /// The sources the configuration admits: the FHIR clients of every
+    /// issuer and the HL7 v2 senders.
+    pub sources: u64,
+    /// The HL7 v2 messages received since midnight UTC that FerroPIX
+    /// acknowledged with an error or a rejection (`AE`, `AR`, `CE` or `CR`).
+    pub v2_refused_today: u64,
+    /// The merges of the last [`MERGE_DAYS`] days.
+    pub merges: Merges,
     /// The PMIR subscriptions in the `error` state.
     pub subscriptions_in_error: u64,
+    /// The notifications not yet delivered, per destination, ordered by
+    /// channel and destination.
+    pub notifications: Vec<Backlog>,
+    /// The listeners.
+    pub listeners: Listeners,
     /// The open candidates at the end of each of the last
     /// [`QUEUE_DAYS`] days (UTC), the oldest day first.
     pub queue_depth: Vec<DayCount>,
@@ -93,4 +114,86 @@ pub struct QueueEntry {
     pub score: f64,
     /// The grade of the score.
     pub grade: Grade,
+}
+
+/// The merges of the last [`MERGE_DAYS`] days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Merges {
+    /// The merges made, by a steward or by a rule.
+    pub made: u64,
+    /// The stewards who made one of them.
+    pub stewards: u64,
+    /// The merges undone.
+    pub undone: u64,
+}
+
+/// Who delivers a notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationChannel {
+    /// An XCPD asynchronous answer, posted to its reply endpoint.
+    Xcpd,
+    /// An ITI-93 message to a PMIR subscriber.
+    Pmir,
+    /// An ITI-10 notification to an HL7 v2 consumer.
+    Hl7v2,
+}
+
+/// The notifications not yet delivered to one destination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backlog {
+    /// Who delivers them.
+    pub channel: NotificationChannel,
+    /// Where they go: the host of an HTTP endpoint, or the name the
+    /// configuration gives an HL7 v2 consumer.
+    pub destination: String,
+    /// The notifications waiting for delivery.
+    pub waiting: u64,
+    /// Of those, the notifications whose last attempt failed.
+    pub failing: u64,
+    /// The notifications abandoned in the last 24 hours, their attempts
+    /// spent.
+    pub abandoned_24h: u64,
+    /// When the oldest waiting notification was written, RFC 3339 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<String>,
+}
+
+/// The server's listeners.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listeners {
+    /// The HTTP API.
+    pub http: HttpListener,
+    /// The HL7 v2 MLLP listener, `None` when the face is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mllp: Option<MllpListener>,
+}
+
+/// The HTTP API's listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HttpListener {
+    /// The port it binds.
+    pub port: u16,
+    /// The requests it finished in the last whole minute.
+    pub requests_last_minute: u64,
+}
+
+/// The HL7 v2 MLLP listener.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MllpListener {
+    /// The port it binds.
+    pub port: u16,
+    /// When the last message arrived, RFC 3339 UTC, `None` before the
+    /// first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message: Option<String>,
+    /// The admitted senders that sent a message since midnight UTC.
+    pub senders_seen_today: u64,
+    /// The senders the configuration admits.
+    pub senders: u64,
 }

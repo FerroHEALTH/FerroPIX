@@ -27,6 +27,8 @@ use http::request::Parts;
 
 use crate::problem;
 
+pub mod rate;
+
 /// The path of the Prometheus exposition under `{base}`.
 pub const METRICS: &str = "/metrics";
 

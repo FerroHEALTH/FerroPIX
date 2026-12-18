@@ -8,7 +8,9 @@
 
 use ferropix_operator_api::actions::{Actions, EXPORT_NEXT};
 use ferropix_operator_api::domain::{DomainPage, Domains};
-use ferropix_operator_api::overview::{FEED_HOURS, Overview, QUEUE_DAYS};
+use ferropix_operator_api::overview::{
+    Backlog, FEED_HOURS, HttpListener, NotificationChannel, Overview, QUEUE_DAYS,
+};
 use ferropix_operator_api::patient::PersonStatus;
 use ferropix_operator_api::person::{IdentifierHandle, Person, RecordState};
 use ferropix_operator_api::search::Results;
@@ -140,6 +142,147 @@ async fn the_overview_counts_the_records_the_links_and_the_feeds_of_the_store() 
     let fhir: u64 = overview.feeds_per_hour.iter().map(|hour| hour.fhir).sum();
     assert_eq!(2, fhir);
     assert_eq!(0, overview.queue.open);
+}
+
+#[tokio::test]
+async fn the_overview_counts_the_sources_fed_against_those_admitted() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
+    let sources: Sources = document(&get(&fed.harness, "/operator/sources").await, "sources");
+    assert_eq!(
+        u64::try_from(sources.sources.len()).expect("a count"),
+        overview.sources
+    );
+    assert_eq!(1, overview.sources_fed_today, "{SOURCE} fed both records");
+    assert_eq!(0, overview.merges.made);
+    assert_eq!(
+        HttpListener {
+            port: 8080,
+            requests_last_minute: 0,
+        },
+        overview.listeners.http,
+        "the harness serves without the request log's rate"
+    );
+}
+
+#[tokio::test]
+async fn the_overview_counts_refused_messages_and_the_senders_seen_today() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    for (control, sender, ack) in [
+        ("C-1", "EAST|ADT", "AA"),
+        ("C-2", "EAST|ADT", "AR"),
+        ("C-3", "WEST|LAB", "AE"),
+    ] {
+        sqlx::query(
+            "INSERT INTO pix.v2_receipt (control_id, sending_facility, ack_code) VALUES ($1, $2, $3)",
+        )
+        .bind(control)
+        .bind(sender)
+        .bind(ack)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("a receipt written");
+    }
+    let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
+    assert_eq!(2, overview.v2_refused_today, "an AR and an AE");
+    let mllp = overview.listeners.mllp.expect("the HL7 v2 face runs");
+    assert_eq!(2575, mllp.port);
+    assert_eq!(
+        (1, 1),
+        (mllp.senders_seen_today, mllp.senders),
+        "WEST|LAB is no admitted sender"
+    );
+    assert!(mllp.last_message.is_some());
+    assert_eq!(2, overview.sources_fed_today, "{SOURCE} and EAST|ADT");
+}
+
+#[tokio::test]
+async fn the_overview_names_each_backlog_by_its_host_or_its_consumer() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    for (channel, destination, consumer, failure, abandoned) in [
+        (
+            "xcpd",
+            "https://gateway.example.org/reply?ticket=synthetic-7",
+            None,
+            None,
+            false,
+        ),
+        (
+            "xcpd",
+            "https://gateway.example.org/reply?ticket=synthetic-8",
+            None,
+            Some("503"),
+            false,
+        ),
+        (
+            "xcpd",
+            "https://gateway.example.org/reply?ticket=synthetic-9",
+            None,
+            Some("503"),
+            true,
+        ),
+        ("hl7v2", "pharmacy", Some("pharmacy"), None, false),
+    ] {
+        sqlx::query(
+            "INSERT INTO pix.outbox
+                 (channel, destination, media_type, payload_sealed, key_id, max_attempts,
+                  consumer, last_failure, abandoned_at)
+             VALUES ($1, $2, 'text/plain', '\\x00', '\\x00000000000000000000000000000000', 3,
+                     $3, $4, CASE WHEN $5 THEN now() END)",
+        )
+        .bind(channel)
+        .bind(destination)
+        .bind(consumer)
+        .bind(failure)
+        .bind(abandoned)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("a notification written");
+    }
+    let answer = get(&fed.harness, "/operator/overview").await;
+    assert!(
+        !answer.body.contains("synthetic-"),
+        "a full address: {}",
+        answer.body
+    );
+    let overview: Overview = document(&answer, "overview");
+    let shape: Vec<(NotificationChannel, &str, u64, u64, u64, bool)> = overview
+        .notifications
+        .iter()
+        .map(|backlog: &Backlog| {
+            (
+                backlog.channel,
+                backlog.destination.as_str(),
+                backlog.waiting,
+                backlog.failing,
+                backlog.abandoned_24h,
+                backlog.oldest.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (
+                NotificationChannel::Xcpd,
+                "gateway.example.org",
+                2,
+                1,
+                1,
+                true
+            ),
+            (NotificationChannel::Hl7v2, "pharmacy", 1, 0, 0, true),
+        ],
+        shape
+    );
 }
 
 #[tokio::test]

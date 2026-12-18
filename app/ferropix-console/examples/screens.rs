@@ -17,7 +17,10 @@ use app::config::Config;
 use app::pix::Pix;
 use app::sign_in::sign_in;
 use ferrohealth_session::clock::Clock;
-use ferropix_operator_api::overview::{DayCount, HourFeeds, Overview, Queue, QueueEntry};
+use ferropix_operator_api::overview::{
+    Backlog, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
+    NotificationChannel, Overview, Queue, QueueEntry,
+};
 use ferropix_operator_api::patient::Grade;
 use ferropix_testkit::oidc::Provider;
 use wiremock::matchers::{method, path};
@@ -39,7 +42,35 @@ fn overview() -> Overview {
         records_created_24h: 184,
         records_linked_24h: 161,
         versions_fed_today: 2_412,
+        sources_fed_today: 5,
+        sources: 5,
+        v2_refused_today: 23,
+        merges: Merges {
+            made: 214,
+            stewards: 4,
+            undone: 3,
+        },
         subscriptions_in_error: 1,
+        notifications: vec![Backlog {
+            channel: NotificationChannel::Hl7v2,
+            destination: String::from("Pharmacy"),
+            waiting: 18,
+            failing: 18,
+            abandoned_24h: 2,
+            oldest: Some(String::from("2026-12-18T08:40:00Z")),
+        }],
+        listeners: Listeners {
+            http: HttpListener {
+                port: 8080,
+                requests_last_minute: 212,
+            },
+            mllp: Some(MllpListener {
+                port: 2575,
+                last_message: Some(String::from("2026-12-18T10:59:56Z")),
+                senders_seen_today: 4,
+                senders: 4,
+            }),
+        },
         queue_depth: (4..=17)
             .map(|day| DayCount {
                 day: format!("2026-12-{day:02}"),
@@ -55,10 +86,26 @@ fn overview() -> Overview {
             })
             .collect(),
         oldest: [
-            ("C-10470", "2026-12-04T09:12:00Z", 0.71),
-            ("C-10472", "2026-12-05T10:40:00Z", 0.74),
-            ("C-10474", "2026-12-06T08:05:00Z", 0.76),
-            ("C-10479", "2026-12-09T15:30:00Z", 0.79),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010470",
+                "2026-12-04T09:12:00Z",
+                0.71,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010472",
+                "2026-12-05T10:40:00Z",
+                0.74,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010474",
+                "2026-12-06T08:05:00Z",
+                0.76,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010479",
+                "2026-12-09T15:30:00Z",
+                0.79,
+            ),
         ]
         .into_iter()
         .map(|(candidate, created_at, score)| QueueEntry {

@@ -156,7 +156,7 @@ pub async fn serve_settings(
         ),
         None => None,
     };
-    let log = request_log(&telemetry_section, &telemetry, window);
+    let log = request_log(&telemetry_section, &telemetry, window, &backend);
     let health = Health::new(health, lifecycle.clone());
     let app = http::router(&server, health, Some(guarded), log, Some(telemetry));
     let served = serve_http(listener, app, &server, lifecycle, stopped).await;
@@ -194,15 +194,20 @@ async fn serve_http(
 
 /// Returns the request log of the HTTP listener: the query values `section`
 /// allows, the duration histogram of `telemetry`, and the usage report's
-/// `window` fed with every finished request.
+/// `window` and the request rate of `backend` fed with every finished
+/// request.
 fn request_log(
     section: &TelemetrySection,
     telemetry: &Telemetry,
     window: Arc<ferrohealth_usage_report::window::Window>,
+    backend: &fhir::Backend,
 ) -> RequestLog {
     RequestLog::new(&section.logged_query_parameters)
         .with_metrics(&telemetry.meter(METER))
         .with_recorder(window)
+        .with_recorder(Arc::<http::rate::RequestRate>::clone(
+            &backend.configured.rate,
+        ))
 }
 
 /// Waits for the MLLP listener's drain and the outbox sender's message in
@@ -376,8 +381,8 @@ async fn sent(sender: tokio::task::JoinHandle<()>, drain: std::time::Duration) {
 
 /// Returns what the FHIR routes and the operator API read from `settings`:
 /// the store, the matching settings, the deprecated PDQm search parameters,
-/// where each setting came from with the HL7 v2 senders, and whether the
-/// `[dev]` table is set.
+/// where each setting came from with the HL7 v2 senders, the listeners'
+/// ports and a new HTTP request rate, and whether the `[dev]` table is set.
 fn backend(store: &store::Store, settings: &Settings) -> fhir::Backend {
     fhir::Backend {
         store: store.clone(),
@@ -389,6 +394,9 @@ fn backend(store: &store::Store, settings: &Settings) -> fhir::Backend {
                 .hl7v2
                 .as_ref()
                 .map_or_default(|h| h.senders.clone()),
+            http_port: settings.server.listen.port(),
+            mllp_port: settings.hl7v2.as_ref().map(|h| h.listen.port()),
+            rate: Arc::default(),
         },
         development: settings.dev.is_some(),
     }

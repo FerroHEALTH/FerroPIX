@@ -417,14 +417,14 @@ const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
-            statements: 9,
+            statements: 8,
             nested: 1,
             blocks: 129,
             wal: 3264,
             audit: 0,
             answer: 173,
-            allocations: 1_041,
-            allocated: 508_225,
+            allocations: 1_029,
+            allocated: 505_903,
         },
         expected: StatusCode::OK,
         minted: false,

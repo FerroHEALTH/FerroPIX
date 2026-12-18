@@ -64,7 +64,11 @@ macro_rules! narrow {
 /// candidates statement reads it for the pairs it writes.
 macro_rules! feed_heads {
     ($column:literal, $value:literal, $record:literal, $person:literal) => {
-        feed_where!(concat!("b.", $column, " = ", $value), $record, $person)
+        $crate::store::blocking::feed_where!(
+            concat!("b.", $column, " = ", $value),
+            $record,
+            $person
+        )
     };
 }
 
@@ -74,7 +78,7 @@ macro_rules! feed_heads {
 macro_rules! feed_where {
     ($condition:expr, $record:literal, $person:literal) => {
         concat!(
-            feed_columns!(),
+            $crate::store::blocking::feed_columns!(),
             "
              FROM pix.record_block b
              WHERE ",
@@ -98,7 +102,7 @@ macro_rules! feed_where {
 macro_rules! feed_shared {
     ($domains:literal, $hmacs:literal, $record:literal, $person:literal) => {
         concat!(
-            feed_columns!(),
+            $crate::store::blocking::feed_columns!(),
             "
              FROM pix.carried_identifier c
              JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
@@ -120,23 +124,75 @@ macro_rules! feed_shared {
 }
 
 /// Every record that shares a blocking key with a version, other than
-/// `$8`, in a person other than `$9`: the heads of the phonetic block `$1`
-/// narrowed by the month `$2` or the initial `$3`, the heads of the whole
-/// phonetic block `$4`, the heads whose postal key is `$5`, and the heads
-/// that carry one of the local identifiers `($6, $7)`, each once.
+/// `$record`, in a person other than `$person`: the heads of the phonetic
+/// block `$narrow` narrowed by the month `$month` or the initial
+/// `$initial`, the heads of the whole phonetic block `$whole`, the heads
+/// whose postal key is `$postal`, and the heads that carry one of the local
+/// identifiers `($domains, $hmacs)`, each once.
 macro_rules! feed_keyed {
-    () => {
+    (
+        $narrow:literal, $month:literal, $initial:literal, $whole:literal, $postal:literal,
+        $domains:literal, $hmacs:literal, $record:literal, $person:literal
+    ) => {
         concat!(
-            feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
+            $crate::store::blocking::feed_where!(
+                $crate::store::blocking::narrow!($narrow, $month, $initial),
+                $record,
+                $person
+            ),
             " UNION ",
-            feed_heads!("block_phonetic", "$4", "$8", "$9"),
+            $crate::store::blocking::feed_heads!("block_phonetic", $whole, $record, $person),
             " UNION ",
-            feed_heads!("block_postal", "$5", "$8", "$9"),
+            $crate::store::blocking::feed_heads!("block_postal", $postal, $record, $person),
             " UNION ",
-            feed_shared!("$6", "$7", "$8", "$9")
+            $crate::store::blocking::feed_shared!($domains, $hmacs, $record, $person)
         )
     };
 }
+
+/// The feed's read of the other records a version is weighed against, with
+/// no order: tier `0` holds each current record in a person, other than
+/// `$record`, whose head carries one of the authoritative identifiers
+/// `($authoritative, $authoritative_hmacs)`, with its head version, and
+/// tier `1` what [`feed_keyed`] reads, with the transaction that wrote the
+/// block row version read.
+macro_rules! feed_others {
+    (
+        $narrow:literal, $month:literal, $initial:literal, $whole:literal, $postal:literal,
+        $domains:literal, $hmacs:literal, $record:literal, $person:literal,
+        $authoritative:literal, $authoritative_hmacs:literal
+    ) => {
+        concat!(
+            "SELECT 0 AS tier, d.* FROM (
+                 SELECT DISTINCT ON (b.record_id) b.record_id AS id,
+                        r.head_version::bigint AS head, b.person_id, b.features,
+                        b.features_version, b.carried
+                 FROM pix.carried_identifier c
+                 JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+                 JOIN pix.record_block b ON b.record_id = r.id
+                 WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest(",
+            $authoritative,
+            "::uuid[], ",
+            $authoritative_hmacs,
+            "::bytea[]))
+                   AND b.record_id <> ",
+            $record,
+            " AND b.person_id IS NOT NULL AND b.active AND NOT b.removed
+                 ORDER BY b.record_id
+             ) d
+             UNION ALL
+             SELECT 1, k.* FROM (",
+            $crate::store::blocking::feed_keyed!(
+                $narrow, $month, $initial, $whole, $postal, $domains, $hmacs, $record, $person
+            ),
+            ") k"
+        )
+    };
+}
+
+pub(crate) use {
+    feed_columns, feed_heads, feed_keyed, feed_others, feed_shared, feed_where, narrow,
+};
 
 /// ITI-119's read of the heads of unretired domains whose block row meets
 /// `$condition`: id, person, scoring features and their version, and the
@@ -186,35 +242,28 @@ pub const MATCH_BY_POSTAL: &str = match_read!("b.block_postal = $1");
 
 /// The rows of tier `1` of [`FEED_OTHERS`], ordered by id.
 #[cfg(test)]
-pub const FEED_BY_KEYS: &str = concat!(feed_keyed!(), " ORDER BY id");
+pub const FEED_BY_KEYS: &str = concat!(
+    feed_keyed!("$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9"),
+    " ORDER BY id"
+);
 
 /// The feed's one read of the other records a version is weighed against,
 /// tier first and then id.
 ///
-/// Tier `0` holds each current record in a person, other than `$8`, whose
-/// head carries one of the authoritative identifiers `($10, $11)`, with its
-/// head version. Tier `1` holds each record that shares a blocking key with
-/// the version, in a person other than `$9`, with the transaction that
-/// wrote the block row version read. [`PhoneticBinds`] fills `$1` to `$4`.
-/// A null key, or no identifiers, reads nothing by that key, so a revision
-/// spends one statement on both tiers (#1078). Each record is read from its
-/// head's block row alone (#1021).
+/// Tier `0` holds each current record in a person, other than the
+/// version's record `$8`, whose head carries one of the authoritative
+/// identifiers `($10, $11)`, with its head version. Tier `1` holds each
+/// record that shares a blocking key with the version, in a person other
+/// than `$9`, with the transaction that wrote the block row version read.
+/// [`PhoneticBinds`] fills `$1` to `$4`, `$5` is the postal key and
+/// `($6, $7)` the local identifiers. A null key, or no identifiers, reads
+/// nothing by that key, so a revision spends one statement on both tiers
+/// (#1078). Each record is read from its head's block row alone (#1021).
 pub const FEED_OTHERS: &str = concat!(
-    "SELECT 0 AS tier, d.* FROM (
-         SELECT DISTINCT ON (b.record_id) b.record_id AS id, r.head_version::bigint AS head,
-                b.person_id, b.features, b.features_version, b.carried
-         FROM pix.carried_identifier c
-         JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
-         JOIN pix.record_block b ON b.record_id = r.id
-         WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest($10::uuid[], $11::bytea[]))
-           AND b.record_id <> $8 AND b.person_id IS NOT NULL AND b.active AND NOT b.removed
-         ORDER BY b.record_id
-     ) d
-     UNION ALL
-     SELECT 1, k.* FROM (",
-    feed_keyed!(),
-    ") k
-     ORDER BY tier, id"
+    feed_others!(
+        "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11"
+    ),
+    " ORDER BY tier, id"
 );
 
 /// The values a read binds for a phonetic key.

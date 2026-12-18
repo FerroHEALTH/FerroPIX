@@ -41,5 +41,5 @@ for shot in "$work"/screens/desktop/*.png; do
   cp "$dark" "$IMG/$page-dark.png"
 done
 sha="$(gh run view "$RUN" --repo "$REPO" --json headSha --jq .headSha)"
-printf 'run %s, commit %s\n' "$RUN" "$sha" > "$IMG/captured.txt"
+printf '# SPDX-FileCopyrightText: Cadasto B.V.\n# SPDX-License-Identifier: BUSL-1.1\nrun %s, commit %s\n' "$RUN" "$sha" > "$IMG/captured.txt"
 echo "console-screens: $(find "$IMG" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ') captures from run $RUN"

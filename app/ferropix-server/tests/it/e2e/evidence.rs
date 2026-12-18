@@ -133,7 +133,7 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 16 })
+            Err(StoreError::MigrationsPending { missing: 18 })
         ),
         "a server that does not migrate refuses to start"
     );

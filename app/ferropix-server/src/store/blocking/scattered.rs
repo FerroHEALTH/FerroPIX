@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The cost of the feed's narrowed phonetic read over a store whose blocks
-//! are spread over the heap, behind `FERROPIX_E2E`: under a custom and a
-//! generic plan it touches a shared buffer for each row it returns and the
-//! index pages of its branches, never the rest of the block (#1021).
+//! The cost of the narrowed phonetic reads, the feed's and ITI-119's, over a
+//! store whose blocks are spread over the heap, behind `FERROPIX_E2E`: under
+//! a custom and a generic plan each touches a shared buffer for each row it
+//! returns and a few index pages, never the rest of the block (#1021,
+//! #1115).
 
 use std::fmt::Write as _;
 
@@ -12,7 +13,7 @@ use ferropix_testkit::containers::{e2e_enabled, postgres};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::FEED_BY_KEYS;
+use super::{FEED_BY_KEYS, MATCH_BY_PHONETIC};
 use crate::store::schema::migrator;
 use crate::testing::app_url;
 
@@ -24,29 +25,41 @@ const SCATTERED_BLOCKS: i32 = 30;
 /// The records of each block of the scattered store.
 const SCATTERED_RECORDS: i32 = 240;
 
-/// The most shared buffers the feed's one read may touch over the rows it
-/// returns: the index pages of its branches, 8 and 10 as measured on the
-/// scattered store under either plan. With the month, the initial and their
-/// absences joined in one condition, the read touched 178 buffers for 37 and
-/// 39 rows, every row of the block (#1021).
-const NARROWED_OVERHEAD: f64 = 10.0;
+/// The most shared buffers a narrowed read may touch over the rows it
+/// returns: its index pages and the unretired domains, as measured (#1115).
+const NARROWED_OVERHEAD: f64 = 3.0;
+
+/// The identifier domains the scattered rows are in, in turn.
+const SCATTERED_DOMAINS: i32 = 4;
 
 /// Writes the block rows of the scattered store: record `k` of each block
 /// has the birth month `1 + k % 12` and the initial of letter `(k / 12) %
-/// 20`, and a few lack their month or their initial.
+/// 20`, and a few lack their month or their initial. The rows are in
+/// [`SCATTERED_DOMAINS`] unretired domains in turn.
 async fn scatter(pool: &PgPool) {
+    sqlx::query(
+        "INSERT INTO pix.identifier_domain (system, name, kind, source_client_id, identifier_type)
+         SELECT format('urn:oid:2.999.%s', n), format('domain %s', n), 'local', 'scattered', 'PI'
+         FROM generate_series(1, $1) AS n",
+    )
+    .bind(SCATTERED_DOMAINS)
+    .execute(pool)
+    .await
+    .expect("the domains are written");
     sqlx::query(
         "INSERT INTO pix.record_block (record_id, block_phonetic, block_month, block_initial,
                                        active, removed, person_id, domain_id, features,
                                        features_version)
          SELECT uuidv7(), format('1961|B%s', i % $1), CASE WHEN k % 40 <> 39 THEN 1 + k % 12 END,
                 CASE WHEN k % 50 <> 49 THEN chr(97 + (k / 12) % 20) END, true, false, uuidv7(),
-                uuidv7(), decode(repeat('ab', 90), 'hex'), 3
+                (SELECT d.id FROM pix.identifier_domain d ORDER BY d.id OFFSET i % $3 LIMIT 1),
+                decode(repeat('ab', 90), 'hex'), 3
          FROM generate_series(0, $1 * $2 - 1) AS i, LATERAL (SELECT i / $1 AS k) AS record
          ORDER BY i",
     )
     .bind(SCATTERED_BLOCKS)
     .bind(SCATTERED_RECORDS)
+    .bind(SCATTERED_DOMAINS)
     .execute(pool)
     .await
     .expect("the scattered rows are written");
@@ -78,12 +91,47 @@ struct PlanNode {
     read: f64,
 }
 
-/// Returns the rows and the shared buffers of [`FEED_BY_KEYS`] for the
-/// narrowed key `(block, month, initial)` and no other key, prepared and
-/// run under the plan cache mode `mode` on one connection, the second of
-/// two runs.
+/// A narrowed read measured: its name, the types of its parameters, its
+/// statement, and the arguments it takes after the narrowed key.
+struct Read {
+    /// The name the report gives it.
+    name: &'static str,
+    /// The types of its parameters.
+    parameters: &'static str,
+    /// The statement.
+    statement: &'static str,
+    /// The arguments after the block, the month and the initial.
+    rest: String,
+}
+
+/// The two narrowed reads: [`FEED_BY_KEYS`] for the narrowed key alone, and
+/// [`MATCH_BY_PHONETIC`].
+fn reads() -> [Read; 2] {
+    [
+        Read {
+            name: "the feed",
+            parameters: "text, smallint, text, text, text, uuid[], bytea[], uuid, uuid",
+            statement: FEED_BY_KEYS,
+            rest: format!(
+                ", NULL, NULL, '{{}}', '{{}}', '{nil}', '{nil}'",
+                nil = Uuid::nil()
+            ),
+        },
+        Read {
+            name: "ITI-119",
+            parameters: "text, smallint, text",
+            statement: MATCH_BY_PHONETIC,
+            rest: String::new(),
+        },
+    ]
+}
+
+/// Returns the rows and the shared buffers of `read` for the narrowed key
+/// `(block, month, initial)`, prepared and run under the plan cache mode
+/// `mode` on one connection, the second of two runs.
 async fn narrowed_cost(
     pool: &PgPool,
+    read: &Read,
     mode: &str,
     block: &str,
     month: i16,
@@ -93,7 +141,8 @@ async fn narrowed_cost(
     for statement in [
         format!("SET plan_cache_mode = {mode}"),
         format!(
-            "PREPARE narrowed (text, smallint, text, text, text, uuid[], bytea[], uuid, uuid) AS {FEED_BY_KEYS}"
+            "PREPARE narrowed ({}) AS {}",
+            read.parameters, read.statement
         ),
     ] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
@@ -102,8 +151,8 @@ async fn narrowed_cost(
             .expect("the read is prepared");
     }
     let explain = format!(
-        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE narrowed('{block}', {month}, '{initial}', NULL, NULL, '{{}}', '{{}}', '{nil}', '{nil}')",
-        nil = Uuid::nil()
+        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE narrowed('{block}', {month}, '{initial}'{})",
+        read.rest
     );
     let mut cost = (0.0, 0.0);
     for _ in 0..2 {
@@ -123,7 +172,7 @@ async fn narrowed_cost(
 }
 
 #[tokio::test]
-async fn the_narrowed_feed_read_fetches_only_the_rows_it_returns() {
+async fn the_narrowed_reads_fetch_only_the_rows_they_return() {
     if !e2e_enabled() {
         return;
     }
@@ -148,11 +197,15 @@ async fn the_narrowed_feed_read_fetches_only_the_rows_it_returns() {
         .fetch_one(&pool)
         .await
         .expect("the oracle counts");
-        for mode in ["force_custom_plan", "force_generic_plan"] {
-            let (rows, buffers) = narrowed_cost(&pool, mode, block, month, initial).await;
+        for (read, mode) in reads()
+            .iter()
+            .flat_map(|read| ["force_custom_plan", "force_generic_plan"].map(|mode| (read, mode)))
+        {
+            let (rows, buffers) = narrowed_cost(&pool, read, mode, block, month, initial).await;
+            let name = read.name;
             assert!(
                 (expected - rows).abs() < 0.5,
-                "the read of {block} under {mode} returns {rows} rows, not {expected}"
+                "{name}'s read of {block} under {mode} returns {rows} rows, not {expected}"
             );
             let mark = if buffers > rows + NARROWED_OVERHEAD {
                 over = true;
@@ -162,7 +215,7 @@ async fn the_narrowed_feed_read_fetches_only_the_rows_it_returns() {
             };
             writeln!(
                 report,
-                "  {block} under {mode}: {rows} rows, {buffers} buffers (ceiling {}){mark}",
+                "  {name}, {block} under {mode}: {rows} rows, {buffers} buffers (ceiling {}){mark}",
                 rows + NARROWED_OVERHEAD
             )
             .expect("a String takes it");
@@ -170,6 +223,6 @@ async fn the_narrowed_feed_read_fetches_only_the_rows_it_returns() {
     }
     assert!(
         !over,
-        "the narrowed read fetches more than the rows it returns:\n{report}"
+        "a narrowed read fetches more than the rows it returns:\n{report}"
     );
 }

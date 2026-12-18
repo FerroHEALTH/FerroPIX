@@ -14,35 +14,14 @@ use ferropix_testkit::containers::e2e_enabled;
 use super::{Ceiling, Meter, REQUESTS, WARMUP, counted, hold_statistics, runtime, verdict};
 use crate::e2e::hl7v2::{V2, adt, code};
 
-/// The ceiling of one ITI-8 revision: the statements as measured, and the
-/// shared buffers, the WAL and the bytes 2% above the values measured on
-/// 2026-11-21 (#713). The search keys (#722) cost a revision one nested
-/// statement and 16 shared buffers, the trigger that compares what a search
-/// reads. Dropping the hot tables' unread keys (#730) lowered the WAL from
-/// 1925 to 1629 bytes, and the blocking keys kept beside the record head
-/// (#724) to 1547, for 2 shared buffers more (108 to 110). Keeping the BALP
-/// record in the message's own transaction (#742) costs one statement (18
-/// to 19), the WAL 1547 to 2261 bytes and the buffers 110 to 114, the
-/// record's heap and index pages, and the spool takes none of its 1,444
-/// bytes. The allocations and the bytes allocated are 2% above the values
-/// of three macOS runs (#721), which CI's Linux runner stays under, and
-/// count the test's own MLLP client beside the face. Reading the local
-/// identifiers in the blocking read (#752) cost one statement, a buffer,
-/// 14 allocations and 1,873 bytes allocated less, and each ceiling fell by
-/// as much. The version written in one statement, the keys read in one, the
-/// record's person read with its lock and the persons ranked as they are
-/// checked (#1016) leave 12 statements where 18 were sent, and 72
-/// allocations and 15,051 bytes allocated less, and each ceiling fell by as
-/// much. Reading the blocked records from their heads' block rows (#1021)
-/// leaves 96 buffers where 113 were read, and the ceiling fell to 2% above.
-/// The narrowed phonetic read probing the index once for each part and the
-/// shared identifier read leaving the revision's own record out before its
-/// joins (#1021) leave 84 buffers where 96 were read, and the ceiling fell
-/// by the drop.
+/// The ceiling of one ITI-8 revision: the statements as measured, the shared
+/// buffers, the WAL and the bytes at most 2% above the values measured
+/// (#713), and the allocations 2% above three macOS runs, which CI's Linux
+/// runner stays under (#721).
 const CEILING: Ceiling = Ceiling {
     statements: 12,
     nested: 1,
-    blocks: 86,
+    blocks: 82,
     wal: 2307,
     audit: 0,
     answer: 106,

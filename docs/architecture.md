@@ -512,12 +512,12 @@ state never parts it from one that does (#1021). The month or the initial
 cuts what a revision reads and scores about threefold: on the 1M-person
 capacity store a random record's block held 287 other records under the
 whole block and 93 under the narrowed key, and 291 shared buffers became
-104. The feed's narrowed read probes the phonetic index once for each
-part, the month, the initial and each part a record lacks, so it fetches
-only the rows it returns under any plan; one condition joining the parts
-with `OR` fetched and filtered every row of the whole block (#1021). The
-cost is recall on one kind of true pair. Over the testkit's
-labelled pairs (`ferropix_testkit::duplicates`, held by
+104. The phonetic index keeps an absent month as `0` and an absent
+initial as `''`, so the narrowed reads of the feed and of ITI-119 ask for
+the month or its absence in one array probe and for the initial or its
+absence in another. The planner joins the two bitmaps and fetches only the
+rows they return (#1021, #1115). The cost is recall on one kind of true
+pair. Over the testkit's labelled pairs (`ferropix_testkit::duplicates`, held by
 `tests/it/blocking_recall.rs`), each kind of variation keeps the recall the
 whole block gave it: 100% for a copy, a doubled, changed or dropped letter
 in the family name, a given name written as its initial, another or no

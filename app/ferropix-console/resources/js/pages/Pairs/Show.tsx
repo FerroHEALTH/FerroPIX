@@ -7,7 +7,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { Compare } from '@/components/pair/compare';
-import { DecisionBar, pairName } from '@/components/pair/decide';
+import { DecisionBar, shortId } from '@/components/pair/decide';
 import { OtherPairs, PairIdentifiers } from '@/components/pair/persons';
 import { useConsoleMessages } from '@/lang';
 import type { Decided, Pair } from '@/types/pair';
@@ -37,7 +37,7 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
     const p = t.pair;
     const format = useFormat();
     const line = usePairLine();
-    const name = pairName(pair.id);
+    const name = shortId(pair.id);
     setLayoutProps({ crumbs: [{ title: t.queue.title, href: '/queue' }, { title: name }] });
 
     const href = (to: Tab) => (to === 'compare' ? `/pairs/${pair.id}` : `/pairs/${pair.id}?tab=${to}`);

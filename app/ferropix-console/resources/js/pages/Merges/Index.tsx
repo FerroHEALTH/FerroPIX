@@ -17,6 +17,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { MergeIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
@@ -25,11 +26,6 @@ import type { MergeKind, MergeParty, MergeRow, MergeState, Merges } from '@/type
 type Filters = { kind?: MergeKind; actor?: string; state?: MergeState; page: number };
 
 const kinds: readonly MergeKind[] = ['steward', 'source', 'deterministic', 'probabilistic'];
-
-/** A merge's short name: the first block of its id. */
-export function mergeName(id: string): string {
-    return id.split('-')[0] ?? id;
-}
 
 /** One person of a merge, with a link to it. */
 function Party({ party }: Readonly<{ party: MergeParty }>) {
@@ -90,7 +86,7 @@ export default function MergesIndex({
             enableSorting: false,
             cell: ({ row }) => (
                 <AppLink href={`/merges/${row.original.id}`} className="font-mono underline">
-                    {mergeName(row.original.id)}
+                    {shortId(row.original.id)}
                 </AppLink>
             ),
         },

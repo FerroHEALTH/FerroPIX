@@ -20,7 +20,7 @@ import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { OtherPair, Pair, PairRecord, PersonIdentifier } from '@/types/pair';
 
-import { pairName } from './decide';
+import { shortId } from './decide';
 
 /** One record's person: its id, its records and every identifier it holds. */
 function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
@@ -121,7 +121,7 @@ export function OtherPairs({ pair }: Readonly<{ pair: Pair }>) {
         <TableRow key={other.id}>
             <TableCell>
                 <AppLink href={`/pairs/${other.id}`} className="font-mono underline">
-                    {pairName(other.id)}
+                    {shortId(other.id)}
                 </AppLink>
             </TableCell>
             <TableCell>

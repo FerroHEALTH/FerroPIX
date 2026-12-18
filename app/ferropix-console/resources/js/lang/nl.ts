@@ -237,7 +237,8 @@ export const nl: ConsoleMessages = {
         otherIdentifiers: (domain: string) => `Persoon van ${domain}, andere identificaties`,
         none: 'Geen',
         ifLink: 'Als u koppelt',
-        ifLinkMerges: (moves: string) => `De twee personen worden één. ${moves} identificaties verhuizen.`,
+        ifLinkMerges: (count: number, shown: string) =>
+            `De twee personen worden één. ${shown} ${count === 1 ? 'identificatie verhuist' : 'identificaties verhuizen'}.`,
         ifLinkJoins: 'Het record komt bij de persoon van het andere record.',
         why: (score: string) => `Waarom ${score}`,
         review: (score: string) => `Beoordelen ${score}`,
@@ -277,8 +278,8 @@ export const nl: ConsoleMessages = {
         deferDescription: 'Het paar verlaat de rij tot de dag die u kiest.',
         until: 'Tot',
         linkTitle: 'Deze records koppelen?',
-        linkMerges: (moves: string) =>
-            `De twee personen worden één. ${moves} identificaties verhuizen naar de blijvende persoon, en de bronnen worden ingelicht.`,
+        linkMerges: (count: number, shown: string) =>
+            `De twee personen worden één. ${shown} ${count === 1 ? 'identificatie verhuist' : 'identificaties verhuizen'} naar de blijvende persoon, en de bronnen worden ingelicht.`,
         linkJoins: 'Het record komt bij de persoon van het andere record.',
         refused: 'Het besluit is geweigerd.',
         changed: 'Een van de records is gewijzigd sinds u het paar opende. Laad het opnieuw en besluit nogmaals.',
@@ -327,8 +328,10 @@ export const nl: ConsoleMessages = {
         logged: 'Deze pagina toont namen en geboortedata. Uw inzage wordt vastgelegd in het auditspoor.',
         retired: 'Samengevoegd (opgeheven)',
         survivor: 'Blijvend',
-        moved: (count: string) => `${count} identificaties verhuisd`,
-        after: (count: string) => `${count} identificaties na de samenvoeging`,
+        moved: (count: number, shown: string) =>
+            `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} verhuisd`,
+        after: (count: number, shown: string) =>
+            `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} na de samenvoeging`,
         decision: 'Besluit',
         kind: 'Soort',
         madeBy: 'Gemaakt door',

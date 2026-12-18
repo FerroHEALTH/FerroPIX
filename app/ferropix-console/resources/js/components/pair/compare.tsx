@@ -4,6 +4,7 @@
 import { StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { sexWord } from '@/lib/words';
 import type { Agreement, FieldEvidence, Pair, PairRecord } from '@/types/pair';
 
 const tones = { agree: 'ok', partial: 'warn', disagree: 'bad', absent: 'neutral' } as const;
@@ -32,6 +33,16 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
     const t = useConsoleMessages();
     const name = useFieldName();
     const none = t.pair.none;
+    const format = useFormat();
+    const shown = (field: string, value?: string) => {
+        if (value === undefined) {
+            return <span className="text-muted-foreground">{none}</span>;
+        }
+        if (field === 'birth_date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+            return format.date(value);
+        }
+        return field === 'gender' ? sexWord(t, value) : value;
+    };
     return (
         <Table>
             <TableHeader>
@@ -46,9 +57,9 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
                 {byConcern(pair.evidence.fields).map((field) => (
                     <TableRow key={field.field}>
                         <TableCell className="font-medium">{name(field.field)}</TableCell>
-                        <TableCell>{field.a ?? <span className="text-muted-foreground">{none}</span>}</TableCell>
+                        <TableCell>{shown(field.field, field.a)}</TableCell>
                         <TableCell>
-                            {field.b ?? <span className="text-muted-foreground">{none}</span>}
+                            {shown(field.field, field.b)}
                             {compact && field.agreement !== 'absent' ? (
                                 <span className="sr-only">{`, ${t.agreement[field.agreement]}`}</span>
                             ) : null}
@@ -110,7 +121,9 @@ export function IfLink({ pair }: Readonly<{ pair: Pair }>) {
                 {p.ifLink}
             </h2>
             <p className="text-sm">
-                {pair.merges ? p.ifLinkMerges(format.number(pair.link.moves.length)) : p.ifLinkJoins}
+                {pair.merges
+                    ? p.ifLinkMerges(pair.link.moves.length, format.number(pair.link.moves.length))
+                    : p.ifLinkJoins}
             </p>
         </section>
     );

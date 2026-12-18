@@ -19,9 +19,9 @@ import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
 import type { Decided, Pair, Verdict } from '@/types/pair';
 
-/** The pair's short name: the first block of its id. */
-export function pairName(id: string): string {
-    return id.split('-')[0] ?? id;
+/** A short name for a minted id: its last eight characters, which differ between ids minted together. */
+export function shortId(id: string): string {
+    return id.slice(-8);
 }
 
 /** The day a week from today, `YYYY-MM-DD`, the deferral's first offer. */
@@ -58,7 +58,7 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
                 b_version: String(pair.b.version),
                 reason: reason.trim(),
             });
-            const name = pairName(pair.id);
+            const name = shortId(pair.id);
             if (verdict === 'link') {
                 toast.success(d.linked(name), {
                     description: pair.merges ? d.linkedMerge : undefined,
@@ -147,7 +147,11 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
                 open={asking === 'link'}
                 onOpenChange={(open) => setAsking(open ? 'link' : null)}
                 title={d.linkTitle}
-                description={pair.merges ? d.linkMerges(format.number(pair.link.moves.length)) : d.linkJoins}
+                description={
+                    pair.merges
+                        ? d.linkMerges(pair.link.moves.length, format.number(pair.link.moves.length))
+                        : d.linkJoins
+                }
                 confirmLabel={d.link}
                 onConfirm={() => void decide('link')}
                 processing={processing}

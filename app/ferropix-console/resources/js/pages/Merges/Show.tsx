@@ -16,14 +16,12 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { HistoryIcon, Undo2Icon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import { pairName } from '@/components/pair/decide';
+import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { MergeParty, MergeRecord, Notice } from '@/types/merge';
 import type { PersonIdentifier } from '@/types/pair';
-
-import { mergeName } from './Index';
 
 /** One person of the merge, in a card with what the merge did to it. */
 function PartyCard({ title, party, line }: Readonly<{ title: string; party: MergeParty; line: string }>) {
@@ -58,7 +56,7 @@ export default function Show({ merge }: Readonly<{ merge: MergeRecord }>) {
     const format = useFormat();
     const [undoing, setUndoing] = useState(false);
     const row = merge.merge;
-    const name = mergeName(row.id);
+    const name = shortId(row.id);
     const undoable = row.state === 'active' && row.latest;
     setLayoutProps({ crumbs: [{ title: t.merges.title, href: '/merges' }, { title: name }] });
 
@@ -79,7 +77,7 @@ export default function Show({ merge }: Readonly<{ merge: MergeRecord }>) {
     const fromPair: ReactNode = merge.candidate ? (
         <span>
             <AppLink href={`/pairs/${merge.candidate}`} className="font-mono underline">
-                {pairName(merge.candidate)}
+                {shortId(merge.candidate)}
             </AppLink>
             {merge.score === undefined ? null : `, ${m.score(format.number(Math.round(merge.score * 100)))}`}
         </span>
@@ -123,11 +121,15 @@ export default function Show({ merge }: Readonly<{ merge: MergeRecord }>) {
             />
             <LoggedNote>{m.logged}</LoggedNote>
             <div className="grid gap-4 md:grid-cols-2">
-                <PartyCard title={m.retired} party={row.merged} line={m.moved(format.number(merge.moved.length))} />
+                <PartyCard
+                    title={m.retired}
+                    party={row.merged}
+                    line={m.moved(merge.moved.length, format.number(merge.moved.length))}
+                />
                 <PartyCard
                     title={m.survivor}
                     party={row.survivor}
-                    line={m.after(format.number(merge.survivor_identifiers))}
+                    line={m.after(merge.survivor_identifiers, format.number(merge.survivor_identifiers))}
                 />
             </div>
             <div className="grid gap-6 lg:grid-cols-2">

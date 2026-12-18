@@ -24,7 +24,7 @@ import { CheckCheckIcon, GitCompareIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { FieldTable } from '@/components/pair/compare';
-import { DecisionBar, pairName } from '@/components/pair/decide';
+import { DecisionBar, shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
@@ -67,9 +67,9 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
         router.get('/queue', queryOf(filters, decided.next), { preserveScroll: true });
     return (
         <Sheet open onOpenChange={(open) => (open ? undefined : close())}>
-            <SheetContent className="w-full gap-0 sm:max-w-xl">
+            <SheetContent className="w-full gap-0 sm:max-w-2xl">
                 <SheetHeader>
-                    <SheetTitle>{q.peekTitle(pairName(pair.id))}</SheetTitle>
+                    <SheetTitle>{q.peekTitle(shortId(pair.id))}</SheetTitle>
                     <SheetDescription>
                         {q.peekLine(format.number(Math.round(pair.score * 100)), t.grades[pair.grade].toLowerCase())}
                     </SheetDescription>
@@ -151,7 +151,7 @@ export default function Queue({
                     data-pair={row.original.id}
                     className="font-mono underline"
                 >
-                    {pairName(row.original.id)}
+                    {shortId(row.original.id)}
                 </AppLink>
             ),
         },

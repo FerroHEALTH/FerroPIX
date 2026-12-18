@@ -235,7 +235,8 @@ export const en = {
         otherIdentifiers: (domain: string) => `${domain} person, other identifiers`,
         none: 'None',
         ifLink: 'If you link',
-        ifLinkMerges: (moves: string) => `The two persons become one. ${moves} identifiers move.`,
+        ifLinkMerges: (count: number, shown: string) =>
+            `The two persons become one. ${shown} ${count === 1 ? 'identifier moves' : 'identifiers move'}.`,
         ifLinkJoins: 'The record joins the person the other record is in.',
         why: (score: string) => `Why ${score}`,
         review: (score: string) => `Review ${score}`,
@@ -275,8 +276,8 @@ export const en = {
         deferDescription: 'The pair leaves the queue until the day you choose.',
         until: 'Until',
         linkTitle: 'Link these records?',
-        linkMerges: (moves: string) =>
-            `The two persons become one. ${moves} identifiers move to the survivor, and the sources are told.`,
+        linkMerges: (count: number, shown: string) =>
+            `The two persons become one. ${shown} ${count === 1 ? 'identifier moves' : 'identifiers move'} to the survivor, and the sources are told.`,
         linkJoins: 'The record joins the person the other record is in.',
         refused: 'The decision was refused.',
         changed: 'One of the records changed since you opened the pair. Reload it and decide again.',
@@ -320,8 +321,9 @@ export const en = {
         logged: 'This page shows names and birth dates. Your view is logged in the audit trail.',
         retired: 'Merged (retired)',
         survivor: 'Survivor',
-        moved: (count: string) => `${count} identifiers moved`,
-        after: (count: string) => `${count} identifiers after the merge`,
+        moved: (count: number, shown: string) => `${shown} ${count === 1 ? 'identifier' : 'identifiers'} moved`,
+        after: (count: number, shown: string) =>
+            `${shown} ${count === 1 ? 'identifier' : 'identifiers'} after the merge`,
         decision: 'Decision',
         kind: 'Kind',
         madeBy: 'Made by',

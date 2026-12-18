@@ -134,7 +134,7 @@ test('the review queue, a pair beside it', async ({ page }) => {
 test('a pair, compared', async ({ page }) => {
     await signIn(page);
     await page.goto(`/pairs/${PAIR}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Pair 0193f2b0' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Pair 00010491' })).toBeVisible();
     await capture(page, 'pair');
 });
 
@@ -169,7 +169,7 @@ test('the merges', async ({ page }) => {
 test('a merge', async ({ page }) => {
     await signIn(page);
     await page.goto(`/merges/${MERGE}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Merge 0193f2a5' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Merge 0000000b' })).toBeVisible();
     await capture(page, 'merge');
 });
 

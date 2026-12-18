@@ -36,11 +36,6 @@ function daysSince(iso: string): number {
     return Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
 }
 
-/** Whole seconds since `iso`, at least zero. */
-function secondsSince(iso: string): number {
-    return Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-}
-
 /** The periods the queue depth chart offers, in days. */
 const PERIODS = { '30d': 30, '7d': 7 } as const;
 
@@ -194,7 +189,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                                     value: mllp
                                         ? o.mllpLine(
                                               String(mllp.port),
-                                              mllp.last_message ? n(secondsSince(mllp.last_message)) : null,
+                                              mllp.last_message ? format.moment(mllp.last_message) : null,
                                           )
                                         : o.mllpOff,
                                     aside: mllp ? (

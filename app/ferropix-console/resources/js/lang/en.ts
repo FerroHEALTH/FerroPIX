@@ -78,8 +78,8 @@ export const en = {
         listening: 'Listening',
         off: 'Off',
         mllpOff: 'The HL7 v2 face is off',
-        mllpLine: (port: string, seconds: string | null) =>
-            seconds === null ? `port ${port}, no message yet` : `port ${port}, last message ${seconds} s ago`,
+        mllpLine: (port: string, last: string | null) =>
+            last === null ? `port ${port}, no message yet` : `port ${port}, last message ${last}`,
         senders: 'Senders seen today',
         sendersLine: (seen: string, admitted: string) => `${seen} of ${admitted} admitted`,
         backlog: 'Notification backlog',

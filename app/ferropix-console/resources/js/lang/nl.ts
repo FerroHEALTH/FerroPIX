@@ -80,10 +80,8 @@ export const nl: ConsoleMessages = {
         listening: 'Luistert',
         off: 'Uit',
         mllpOff: 'De HL7 v2-ingang staat uit',
-        mllpLine: (port: string, seconds: string | null) =>
-            seconds === null
-                ? `poort ${port}, nog geen bericht`
-                : `poort ${port}, laatste bericht ${seconds} s geleden`,
+        mllpLine: (port: string, last: string | null) =>
+            last === null ? `poort ${port}, nog geen bericht` : `poort ${port}, laatste bericht ${last}`,
         senders: 'Afzenders vandaag gezien',
         sendersLine: (seen: string, admitted: string) => `${seen} van ${admitted} toegelaten`,
         backlog: 'Achterstand meldingen',

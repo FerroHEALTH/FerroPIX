@@ -49,11 +49,16 @@ test('the session-expired page', async ({ page }) => {
 test('the sign-out lands on the signed-out page', async ({ page }, info) => {
     await signIn(page);
     if (info.project.name === 'phone') {
+        // The phone shell lists the user's items flat in the opened menu.
         await page.getByRole('button', { name: 'Open the menu' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Log out' }).click();
+    } else {
+        await page
+            .getByRole('button', { name: /Data steward|Administrator/ })
+            .last()
+            .click();
+        await page.getByRole('menuitem', { name: 'Log out' }).click();
     }
-    const menu = page.getByRole('button', { name: /Data steward|Administrator/ }).last();
-    await menu.click();
-    await page.getByRole('menuitem', { name: /Log out|Sign out/ }).click();
     await page.waitForURL('/signed-out');
     await capture(page, 'signed-out');
 });

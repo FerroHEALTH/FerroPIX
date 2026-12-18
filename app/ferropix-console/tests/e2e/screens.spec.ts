@@ -113,3 +113,70 @@ test('find a person, with results', async ({ page }) => {
     expect(page.url()).not.toContain('Sample');
     await capture(page, 'search');
 });
+
+const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
+const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
+
+test('the review queue', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/queue');
+    await expect(page.getByRole('heading', { level: 1, name: 'Review queue' })).toBeVisible();
+    await capture(page, 'queue');
+});
+
+test('the review queue, a pair beside it', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/queue?pair=${PAIR}`);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await capture(page, 'queue-pair');
+});
+
+test('a pair, compared', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${PAIR}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Pair 0193f2b0' })).toBeVisible();
+    await capture(page, 'pair');
+});
+
+test('a pair, its identifiers', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${PAIR}?tab=identifiers`);
+    await capture(page, 'pair-identifiers');
+});
+
+test('a pair, the other candidates', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${PAIR}?tab=others`);
+    await capture(page, 'pair-others');
+});
+
+test('a pair, the link named before it is confirmed', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${PAIR}`);
+    await page.getByLabel('Reason').fill('Same patient, the phone number changed');
+    await page.getByRole('button', { name: 'Link records' }).click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await capture(page, 'pair-link');
+});
+
+test('the merges', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/merges');
+    await expect(page.getByRole('heading', { level: 1, name: 'Merges' })).toBeVisible();
+    await capture(page, 'merges');
+});
+
+test('a merge', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/merges/${MERGE}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Merge 0193f2a5' })).toBeVisible();
+    await capture(page, 'merge');
+});
+
+test('a merge, the undo dialog', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/merges/${MERGE}`);
+    await page.getByRole('button', { name: 'Undo merge' }).first().click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await capture(page, 'merge-undo');
+});

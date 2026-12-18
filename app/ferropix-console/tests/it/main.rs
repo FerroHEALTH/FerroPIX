@@ -14,6 +14,7 @@ mod book;
 mod boundary;
 #[cfg(test)]
 mod overview;
+#[cfg(test)]
 mod persons;
 #[cfg(test)]
 mod post_quantum;
@@ -21,5 +22,7 @@ mod post_quantum;
 mod privacy;
 #[cfg(test)]
 mod sign_in;
+#[cfg(test)]
+mod steward;
 #[cfg(test)]
 mod support;

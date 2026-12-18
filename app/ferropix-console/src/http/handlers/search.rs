@@ -8,8 +8,6 @@
 //! again with the persons the server found. The fields travel in the body
 //! only, and the server records the search and every person it shows.
 
-use axum::extract::Extension;
-use ferrohealth_session::record::Held;
 use ferropix_operator_api::search::{DemographicsSearch, IdentifierSearch, Results};
 use http::Method;
 use laravel::inertia::{self, props};
@@ -17,7 +15,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{domains, refused};
 use crate::pix::Pix;
-use crate::views::operator::token;
+use crate::views::operator::Steward;
 
 /// The persons a search page lists.
 const LIMIT: u32 = 20;
@@ -52,8 +50,7 @@ pub struct IdentifierForm {
 ///
 /// # Errors
 /// Fails with the status of a refused read of the domains.
-pub async fn show(pix: Inject<Pix>, Extension(held): Extension<Held>) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
+pub async fn show(pix: Inject<Pix>, Steward(token): Steward) -> laravel::Result<Response> {
     let domains = domains(&pix, &token).await?;
     Ok(inertia::render(
         "Search",
@@ -68,10 +65,9 @@ pub async fn show(pix: Inject<Pix>, Extension(held): Extension<Held>) -> laravel
 /// Fails with the status of a refused search.
 pub async fn demographics(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let form: DemographicsForm = request.parse()?;
     let filled = |field: Option<String>| {
         field
@@ -110,10 +106,9 @@ pub async fn demographics(
 /// Fails with the status of a refused search.
 pub async fn identifier(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let form: IdentifierForm = request.parse()?;
     let body = IdentifierSearch {
         system: form.system,

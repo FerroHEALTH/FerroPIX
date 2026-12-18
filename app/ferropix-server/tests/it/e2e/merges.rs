@@ -19,7 +19,13 @@ use super::operator::{STEWARD, document, get, post, viewers, views};
 use super::pixm::{Answer, Harness, synthetic_seeds};
 
 /// Feeds `value` in `system` as a patient of its own and returns its person.
-async fn person(harness: &Harness, system: &str, value: &str, family: &str, birth: &str) -> String {
+pub(super) async fn person(
+    harness: &Harness,
+    system: &str,
+    value: &str,
+    family: &str,
+    birth: &str,
+) -> String {
     fed(
         harness,
         system,
@@ -40,7 +46,7 @@ async fn person(harness: &Harness, system: &str, value: &str, family: &str, birt
 }
 
 /// Reads the preview of merging `merged` into `survivor`.
-async fn preview(harness: &Harness, survivor: &str, merged: &str) -> Preview {
+pub(super) async fn preview(harness: &Harness, survivor: &str, merged: &str) -> Preview {
     document(
         &get(
             harness,
@@ -52,7 +58,7 @@ async fn preview(harness: &Harness, survivor: &str, merged: &str) -> Preview {
 }
 
 /// Reads the preview of reverting `merge`.
-async fn revert_preview(harness: &Harness, merge: &str) -> Preview {
+pub(super) async fn revert_preview(harness: &Harness, merge: &str) -> Preview {
     document(
         &get(harness, &format!("/operator/merges/preview?revert={merge}")).await,
         "the revert preview",
@@ -60,7 +66,7 @@ async fn revert_preview(harness: &Harness, merge: &str) -> Preview {
 }
 
 /// Merges as `seen` previewed it.
-async fn merge(harness: &Harness, seen: &Preview) -> Answer {
+pub(super) async fn merge(harness: &Harness, seen: &Preview) -> Answer {
     post(
         harness,
         "/operator/merges",
@@ -73,7 +79,7 @@ async fn merge(harness: &Harness, seen: &Preview) -> Answer {
 }
 
 /// Reverts `merge` as `seen` previewed it.
-async fn revert(harness: &Harness, merge: &str, seen: &Preview) -> Answer {
+pub(super) async fn revert(harness: &Harness, merge: &str, seen: &Preview) -> Answer {
     post(
         harness,
         &format!("/operator/merges/{merge}/revert"),

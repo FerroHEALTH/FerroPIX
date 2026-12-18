@@ -25,9 +25,7 @@ use ferropix_operator_api::candidate::{
 };
 use ferropix_operator_api::patient::{DomainRef, Grade, PersonStatus};
 use http::StatusCode;
-use http::request::Parts;
 use ihe_atna::balp::Outcome;
-use secrecy::SecretString;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -77,22 +75,8 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(read) => read,
         Err(error) => return wire::failed(&error),
     };
-    if let Err(error) = wire::record_views(operator, &parts, &persons).await {
-        return wire::failed(&error);
-    }
-    let references: Vec<String> = persons
-        .iter()
-        .map(|person| format!("Patient/{person}"))
-        .collect();
-    let call = records::Call::of_request(&parts, &operator.endpoint);
-    let exchanges = records::operator::steward_search(
-        &call,
-        &raw(operator, &parts),
-        &references,
-        Outcome::Success,
-    );
-    if let Err(error) = wire::record(operator, &parts, exchanges).await {
-        return wire::unaudited(&error);
+    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
+        return *refused;
     }
     outcome::body(StatusCode::OK, &page, wire::JSON)
 }
@@ -252,19 +236,6 @@ fn feed_error(error: &crate::feed::FeedError) -> &'static str {
     "decision"
 }
 
-/// The raw request of a queue read, for its audit record.
-fn raw(operator: &Operator, parts: &Parts) -> SecretString {
-    let base = operator.endpoint.as_str().trim_end_matches('/');
-    let rest = parts
-        .uri
-        .path_and_query()
-        .map_or("/candidates", |path| path.as_str())
-        .trim_start_matches("/operator");
-    let url =
-        url::Url::parse(&format!("{base}{rest}")).unwrap_or_else(|_| operator.endpoint.clone());
-    records::raw_request(&url, None)
-}
-
 /// One queue row as the store holds it.
 #[derive(sqlx::FromRow)]
 struct QueueRow {
@@ -400,11 +371,6 @@ fn side(
     stored: &str,
 ) -> Result<Side, OperatorError> {
     let demographics = demographics::stored(stored)?;
-    let leading = demographics.names.first().map(|name| {
-        let mut words: Vec<&str> = name.given.iter().map(String::as_str).collect();
-        words.extend(name.family.as_deref());
-        words.join(" ")
-    });
     Ok(Side {
         domain: DomainRef {
             id: domain.to_string(),
@@ -412,7 +378,7 @@ fn side(
             name,
             kind: domain_kind(kind)?,
         },
-        name: leading.filter(|name| !name.is_empty()),
+        name: demographics::leading_name(&demographics),
         birth_date: demographics.birth_date,
     })
 }

@@ -280,6 +280,32 @@ pub enum Grade {
     Certain,
 }
 
+/// What a list row shows of a person: the leading name, the birth date and
+/// the sex its demographics state.
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Summary {
+    /// The leading name, given names then the family name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The birth date as FHIR writes it, at its precision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_date: Option<String>,
+    /// The FHIR R4 administrative gender code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gender: Option<String>,
+}
+
+impl fmt::Debug for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Summary")
+            .field("name", &self.name.as_ref().map(|_| REDACTED))
+            .field("birth_date", &self.birth_date.as_ref().map(|_| REDACTED))
+            .field("gender", &self.gender)
+            .finish()
+    }
+}
+
 /// Whether a person is the cross-reference or was merged into another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

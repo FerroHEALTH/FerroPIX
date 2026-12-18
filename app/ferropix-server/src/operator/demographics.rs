@@ -4,7 +4,7 @@
 //! The demographics a document shows, read from a FHIR R4 `Patient`: the
 //! stored version of a record, or the one the PDQm Supplier serves.
 
-use ferropix_operator_api::patient::{Address, Demographics, Name, Telecom};
+use ferropix_operator_api::patient::{Address, Demographics, Name, Summary, Telecom};
 use fhir_types::r4::patient::Patient;
 
 use crate::store::demographics::{self, DemographicsError};
@@ -72,6 +72,35 @@ pub fn of(patient: &Patient) -> Demographics {
 /// Returns [`DemographicsError`] when the text is no `Patient`.
 pub fn stored(stored: &str) -> Result<Demographics, DemographicsError> {
     demographics::patient(stored).map(|patient| of(&patient))
+}
+
+/// Returns the leading name of `demographics`: the given names, then the
+/// family name, of its first name, or `None` when it states none.
+#[must_use]
+pub fn leading_name(demographics: &Demographics) -> Option<String> {
+    let name = demographics.names.first()?;
+    let mut words: Vec<&str> = name.given.iter().map(String::as_str).collect();
+    words.extend(name.family.as_deref());
+    let joined = words.join(" ");
+    (!joined.is_empty()).then_some(joined)
+}
+
+/// Returns what a list row shows of the stored JSON text `stored`, or an
+/// empty summary when there is none.
+///
+/// # Errors
+///
+/// Returns [`DemographicsError`] when the text is no `Patient`.
+pub fn summary(stored: Option<&str>) -> Result<Summary, DemographicsError> {
+    let Some(stored) = stored else {
+        return Ok(Summary::default());
+    };
+    let demographics = self::stored(stored)?;
+    Ok(Summary {
+        name: leading_name(&demographics),
+        birth_date: demographics.birth_date,
+        gender: demographics.gender,
+    })
 }
 
 #[cfg(test)]

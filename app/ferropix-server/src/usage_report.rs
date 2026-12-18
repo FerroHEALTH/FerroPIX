@@ -388,6 +388,11 @@ mod tests {
                 Group::PmirSubscription,
             ),
             (Method::GET, "/operator/overview", Group::Operator),
+            (Method::GET, "/operator/persons", Group::Operator),
+            (Method::POST, "/operator/persons/filter", Group::Operator),
+            (Method::GET, "/operator/merges", Group::Operator),
+            (Method::POST, "/operator/merges/filter", Group::Operator),
+            (Method::GET, "/operator/merges/{id}", Group::Operator),
             (
                 Method::POST,
                 "/operator/candidates/{id}/decide",

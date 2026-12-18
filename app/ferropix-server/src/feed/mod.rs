@@ -426,7 +426,10 @@ impl Feeder {
         }
         let mut me = me(
             locked.id,
-            locked.head,
+            locked
+                .head
+                .checked_add(1)
+                .ok_or(StoreError::VersionOverflow)?,
             &fed.subject,
             &carried,
             &domains.local,
@@ -435,7 +438,7 @@ impl Feeder {
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         let binds = Binds::of(self, &me, locked.person);
-        let (version, unchanged, rows) = self
+        let (_version, unchanged, rows) = self
             .write_version(
                 &mut *transaction,
                 (&locked, &fed),
@@ -445,7 +448,6 @@ impl Feeder {
             )
             .await?;
         let read = candidates::others(&rows, &me)?;
-        me.version = version;
         me.unchanged = unchanged;
         let linked =
             link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;

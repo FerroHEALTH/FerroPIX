@@ -256,10 +256,9 @@ pub const FEED_BY_KEYS: &str = concat!(
 /// record that shares a blocking key with the version, in a person other
 /// than `$9`, with the transaction that wrote the block row version read.
 /// [`PhoneticBinds`] fills `$1` to `$4`, `$5` is the postal key and
-/// `($6, $7)` the local identifiers. A null key, or no
-/// identifiers, reads nothing by that key, so a revision spends one
-/// statement on both tiers (#1078). Each record is read from its head's
-/// block row alone (#1021).
+/// `($6, $7)` the local identifiers. A null key, or no identifiers, reads
+/// nothing by that key, so a revision spends one statement on both tiers
+/// (#1078). Each record is read from its head's block row alone (#1021).
 pub const FEED_OTHERS: &str = concat!(
     feed_others!(
         "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11"

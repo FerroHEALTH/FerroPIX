@@ -10,8 +10,6 @@
 //! as JSON, which the page holds in React state only. What a steward typed
 //! travels in a body, never in an address.
 
-use axum::extract::Extension;
-use ferrohealth_session::record::Held;
 use ferropix_operator_api::person::Person;
 use ferropix_operator_api::persons::{PersonFilter, PersonState, Persons};
 use ferropix_operator_api::reveal::{Reveal, Revealed, Target};
@@ -20,9 +18,9 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{domains, person_id, refused};
+use crate::http::handlers::{domains, filter_word, refused, route_id};
 use crate::pix::Pix;
-use crate::views::operator::token;
+use crate::views::operator::Steward;
 
 /// The rows a page of the list holds.
 const PAGE: u32 = 25;
@@ -63,18 +61,6 @@ struct Filters {
     page: u32,
 }
 
-/// Reads `state` as the list's state filter, refusing a word it does not
-/// know with `422`.
-fn state_of(state: Option<&str>) -> laravel::Result<Option<PersonState>> {
-    match state.filter(|state| !state.is_empty()) {
-        None => Ok(None),
-        Some("active") => Ok(Some(PersonState::Active)),
-        Some("inactive") => Ok(Some(PersonState::Inactive)),
-        Some("merged") => Ok(Some(PersonState::Merged)),
-        Some(_) => Err(laravel::abort(422)),
-    }
-}
-
 /// The offset of `page` at [`PAGE`] rows a page.
 fn offset_of(page: u32) -> u32 {
     page.saturating_sub(1).saturating_mul(PAGE)
@@ -87,12 +73,11 @@ fn offset_of(page: u32) -> u32 {
 /// read.
 pub async fn index(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let query: ListQuery = request.query().await?;
-    let state = state_of(query.state.as_deref())?;
+    let state = filter_word::<PersonState>(query.state.as_deref())?;
     let page = query.page.max(1);
     let domain = query.domain.filter(|domain| !domain.is_empty());
     let mut asked: Vec<(&str, String)> = vec![
@@ -129,16 +114,15 @@ pub async fn index(
 /// status of a refused read.
 pub async fn filter(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
     let form: ListForm = request.parse()?;
     let text = form.text.trim().to_owned();
     if text.is_empty() {
         return Ok(Redirect::to("/persons").status(303).into_response());
     }
-    let state = state_of(form.state.as_deref())?;
+    let state = filter_word::<PersonState>(form.state.as_deref())?;
     let page = form.page.unwrap_or(1).max(1);
     let domain = form.domain.filter(|domain| !domain.is_empty());
     let body = PersonFilter {
@@ -186,11 +170,10 @@ pub struct ShowQuery {
 /// of a refused read.
 pub async fn show(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
-    let id = person_id(&request)?;
+    let id = route_id(&request, "person")?;
     let query: ShowQuery = request.query().await?;
     let tab = match query.tab.as_str() {
         "records" | "history" => query.tab,
@@ -223,11 +206,10 @@ pub struct RevealForm {
 /// handle kind, and with the status of a refused reveal.
 pub async fn reveal(
     pix: Inject<Pix>,
-    Extension(held): Extension<Held>,
+    Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let token = token(&held).or_abort(401)?;
-    let id = person_id(&request)?;
+    let id = route_id(&request, "person")?;
     let form: RevealForm = request.parse()?;
     let target = match form.kind.as_str() {
         "record" => Target::Record(form.id),

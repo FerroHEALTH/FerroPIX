@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { Button, DataTableFacet, useFormat } from '@ferrohealth/ui';
+import { AppLink, Button, DataTableFacet, buttonVariants, useFormat } from '@ferrohealth/ui';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -106,6 +106,14 @@ export function History({ person, onUndo }: Readonly<{ person: Person; onUndo: (
                         <time dateTime={entry.at} className="whitespace-nowrap text-muted-foreground">
                             {format.moment(entry.at)}
                         </time>
+                        {'merged' in entry.event ? (
+                            <AppLink
+                                href={`/merges/${entry.event.merged.merge}`}
+                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                            >
+                                {h.openMerge}
+                            </AppLink>
+                        ) : null}
                         {'merged' in entry.event && entry.event.merged.merge === latest ? (
                             <Button variant="outline" size="sm" onClick={onUndo}>
                                 {h.undo}

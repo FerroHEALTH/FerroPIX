@@ -104,7 +104,35 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
     const { operator, session, site, locale } = page.props;
     const t = useConsoleMessages();
     const nav = useNav(page.url);
-    const shortcuts: ShortcutGroup[] = [];
+    const k = t.shortcuts;
+    const shortcuts: ShortcutGroup[] = [
+        {
+            heading: k.queue,
+            shortcuts: [
+                { label: k.nextRow, keys: ['j'] },
+                { label: k.previousRow, keys: ['k'] },
+                { label: k.open, keys: ['Enter'] },
+                { label: k.close, keys: ['x'] },
+            ],
+        },
+        {
+            heading: k.pair,
+            shortcuts: [
+                { label: k.link, keys: ['l'] },
+                { label: k.notAMatch, keys: ['n'] },
+                { label: k.defer, keys: ['d'] },
+                { label: k.previousPair, keys: ['['] },
+                { label: k.nextPair, keys: [']'] },
+            ],
+        },
+    ];
+    const goTo = [
+        { key: 'o', href: '/', label: k.goOverview },
+        { key: 'q', href: '/queue', label: k.goQueue },
+        { key: 'm', href: '/merges', label: k.goMerges },
+        { key: 's', href: '/search', label: k.goSearch },
+        { key: 'p', href: '/persons', label: k.goPersons },
+    ];
     useSessionWatch({
         session: session ?? null,
         isSignedIn,
@@ -122,21 +150,26 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                     helpHref: '/help',
                     active: within(page.url, '/settings') ? 'settings' : within(page.url, '/help') ? 'help' : undefined,
                 }}
-                user={{
-                    name: operator?.name ?? t.roles[operator?.role ?? 'steward'],
-                    role: t.roles[operator?.role ?? 'steward'],
-                }}
                 account={{
-                    profileHref: site?.profile_url ?? '/preferences',
+                    viewer: {
+                        kind: 'person',
+                        user: {
+                            name: operator?.name ?? t.roles[operator?.role ?? 'steward'],
+                            role: t.roles[operator?.role ?? 'steward'],
+                        },
+                        profileHref: site?.profile_url ?? '/preferences',
+                        signOut: { action: '/logout', fields: { _token: csrfToken() } },
+                    },
                     preferencesHref: '/preferences',
                     languages,
                     language: locale ?? 'en',
                     onLanguageChange: changeLanguage,
-                    signOut: { action: '/logout', fields: { _token: csrfToken() } },
                 }}
                 crumbs={crumbs}
                 commands={useCommands(nav)}
                 shortcuts={shortcuts}
+                singleKeyShortcuts
+                goTo={goTo}
                 onNavigate={(href) => router.visit(href)}
             >
                 {children}

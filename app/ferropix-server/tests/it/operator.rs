@@ -23,7 +23,7 @@ use crate::auth::{Issuer, application, bearer, send, settings};
 use crate::support::Secrets;
 
 /// The operator routes this build serves, by interaction.
-pub(crate) const SERVED: [&str; 26] = [
+pub(crate) const SERVED: [&str; 29] = [
     "operator-reveal",
     "operator-domain-create",
     "operator-domain-update",
@@ -31,6 +31,9 @@ pub(crate) const SERVED: [&str; 26] = [
     "operator-dependencies",
     "operator-search",
     "operator-person",
+    "operator-persons",
+    "operator-merges",
+    "operator-merge-read",
     "operator-domains",
     "operator-domain",
     "operator-matching",
@@ -128,7 +131,7 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
         }
         checked += 1;
     }
-    assert_eq!(27, checked, "every served route was driven");
+    assert_eq!(32, checked, "every served route was driven");
 }
 
 #[tokio::test]

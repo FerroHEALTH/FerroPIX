@@ -20,6 +20,9 @@
 //! - [`actions`]: the audit trail and its export.
 //! - [`candidates`]: the review queue, one candidate and the steward's
 //!   decision.
+//! - [`persons`]: every person, the latest change first, and [`merged`] the
+//!   merges made and one merge, with [`listing`] the paging and the text
+//!   filter they share.
 //! - [`merges`]: a steward's merge, its revert and the preview of either.
 //!
 //! Every answer is a [`ferropix_operator_api`] document in JSON, never kept
@@ -38,10 +41,13 @@ pub mod change;
 pub mod configuration;
 pub mod demographics;
 pub mod domains;
+pub mod listing;
 pub mod matching;
+pub mod merged;
 pub mod merges;
 pub mod overview;
 pub mod person;
+pub mod persons;
 pub mod pseudonyms;
 pub mod reveal;
 pub mod search;
@@ -163,6 +169,9 @@ pub fn handler(
     operator: &Arc<Operator>,
 ) -> Option<MethodRouter> {
     if let Some(handler) = pseudonyms::handler(route, filter, operator) {
+        return Some(handler);
+    }
+    if let Some(handler) = listing::handler(route, filter, operator) {
         return Some(handler);
     }
     let operator = Arc::clone(operator);

@@ -340,23 +340,19 @@ async fn party(
     .fetch_one(&mut *connection)
     .await?;
     let name = match row.1 {
-        Some(stored) => demographics::stored(&stored)?.names.first().map(|name| {
-            let mut words: Vec<&str> = name.given.iter().map(String::as_str).collect();
-            words.extend(name.family.as_deref());
-            words.join(" ")
-        }),
+        Some(stored) => demographics::leading_name(&demographics::stored(&stored)?),
         None => None,
     };
     Ok(Some(Party {
         id: person.to_string(),
         version,
-        name: name.filter(|name| !name.is_empty()),
+        name,
         created_at: row.0,
     }))
 }
 
 /// Reads every identifier of `person`, masked.
-async fn identifiers_of(
+pub(super) async fn identifiers_of(
     connection: &mut PgConnection,
     sealer: &Sealer,
     person: Uuid,
@@ -385,7 +381,7 @@ type RecordIdentifier = (
 );
 
 /// Reads the identifiers of the records `ids`, masked.
-async fn records_of(
+pub(super) async fn records_of(
     connection: &mut PgConnection,
     sealer: &Sealer,
     ids: &[Uuid],
@@ -415,7 +411,7 @@ async fn records_of(
 }
 
 /// Reads the pseudonyms `person` holds, masked.
-async fn pseudonyms_of(
+pub(super) async fn pseudonyms_of(
     connection: &mut PgConnection,
     person: Uuid,
 ) -> Result<Vec<PseudonymMove>, OperatorError> {

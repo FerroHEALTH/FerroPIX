@@ -24,6 +24,7 @@ mod gate;
 mod hl7v2;
 mod indicator;
 mod leak;
+mod lists;
 mod merges;
 mod notify;
 mod operator;

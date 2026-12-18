@@ -16,11 +16,12 @@ use axum::response::Response;
 use ferrohealth_smart::resource::Access;
 use http::request::Parts;
 use http::{StatusCode, header};
-use ihe_atna::balp::Exchange;
+use ihe_atna::balp::{Exchange, Outcome};
+use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
-use crate::audit::Unrecorded;
 use crate::audit::reserve::{Pending, UNAUDITED};
+use crate::audit::{Unrecorded, records};
 use crate::operator::{Operator, OperatorError};
 use crate::problem::{self, Kind};
 use ferrohealth_telemetry::request_log::RequestId;
@@ -203,6 +204,57 @@ pub fn path_id(parts: &Parts) -> Option<uuid::Uuid> {
         return None;
     }
     path.split('/').nth(position).and_then(uuid)
+}
+
+/// Records a list read that showed `persons`.
+///
+/// It writes a `view` steward action per person, then one BALP Patient Query
+/// record per person, or one Query record when it showed none, each carrying
+/// the raw request with the posted `body` (BALP 1.1.4 §1:52.4.1.4,
+/// §1:52.4.1.6).
+///
+/// # Errors
+///
+/// Returns the answer of a read whose actions or records could not be
+/// stored.
+pub async fn record_shown<T: std::fmt::Display>(
+    operator: &Operator,
+    parts: &Parts,
+    body: Option<&[u8]>,
+    persons: &[T],
+) -> Result<(), Box<Response>> {
+    record_views(operator, parts, persons)
+        .await
+        .map_err(|error| Box::new(failed(&error)))?;
+    let references: Vec<String> = persons
+        .iter()
+        .map(|person| format!("Patient/{person}"))
+        .collect();
+    let call = records::Call::of_request(parts, &operator.endpoint);
+    let exchanges = records::operator::steward_search(
+        &call,
+        &raw(operator, parts, body),
+        &references,
+        Outcome::Success,
+    );
+    record(operator, parts, exchanges)
+        .await
+        .map_err(|error| Box::new(unaudited(&error)))
+}
+
+/// The raw request of a read, for its audit record: the request line under
+/// the operator API's base, and the media type and the `body` it posted.
+fn raw(operator: &Operator, parts: &Parts, body: Option<&[u8]>) -> SecretString {
+    let base = operator.endpoint.as_str().trim_end_matches('/');
+    let rest = parts
+        .uri
+        .path_and_query()
+        .map_or("", |path| path.as_str())
+        .trim_start_matches("/operator");
+    let url =
+        url::Url::parse(&format!("{base}{rest}")).unwrap_or_else(|_| operator.endpoint.clone());
+    let body = body.map(|bytes| SecretString::from(String::from_utf8_lossy(bytes).into_owned()));
+    records::raw_request(&url, body.as_ref().map(|body| (JSON, body)))
 }
 
 /// Writes one steward action of kind `view` per person of `persons` a read

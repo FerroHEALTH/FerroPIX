@@ -74,14 +74,21 @@ use crate::store::demographics::DemographicsError;
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
 
-/// What the configuration says beyond the matching section: where each
-/// setting came from, and the HL7 v2 senders.
+/// What the operator API shows of the running server beyond the matching
+/// section: where each setting came from, the HL7 v2 senders, the ports the
+/// listeners bind and the HTTP request rate.
 #[derive(Debug, Clone, Default)]
 pub struct Configured {
     /// Where each setting came from.
     pub provenance: ferrohealth_config::provenance::Provenance,
     /// The HL7 v2 senders, empty when the face is off.
     pub senders: Vec<crate::config::section::hl7v2::Sender>,
+    /// The port the HTTP listener binds.
+    pub http_port: u16,
+    /// The port the MLLP listener binds, `None` when the HL7 v2 face is off.
+    pub mllp_port: Option<u16>,
+    /// The requests the HTTP listener finishes.
+    pub rate: Arc<crate::http::rate::RequestRate>,
 }
 
 /// What every operator route reads.

@@ -5,7 +5,11 @@
 //!
 //! The counts and the two series are read from the store as it is: the
 //! queue from `candidate`, the feeds from `source_record_version`, the links
-//! from `link` and the subscriptions from `subscription`. Every day and hour
+//! from `link`, the subscriptions from `subscription`, the sources fed from
+//! `steward_action` and `v2_receipt`, the merges from `merge` and the
+//! backlog from `outbox`. The ports and the HTTP request rate are the
+//! running server's. A backlog names its destination by an endpoint's host
+//! or a consumer's configured name, never a full address. Every day and hour
 //! is UTC. The document names no patient, so reading it writes no audit
 //! record. What the dashboard counts is our own design: no specification
 //! governs it.
@@ -13,11 +17,15 @@
 use crate::outcome;
 use axum::response::Response;
 use ferropix_operator_api::overview::{
-    DayCount, FEED_HOURS, HourFeeds, OLDEST, Overview, QUEUE_DAYS, Queue, QueueEntry,
+    Backlog, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
+    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, QueueEntry,
 };
+use ferropix_operator_api::patient::Channel;
 use http::StatusCode;
 use sqlx::PgConnection;
+use std::collections::BTreeMap;
 
+use crate::operator::sources::{FEED_KINDS, admitted};
 use crate::operator::{Operator, OperatorError, count, grade, snapshot, wire};
 
 /// The counts of the dashboard's stat cards: open, waiting over a week,
@@ -58,6 +66,8 @@ pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
     )
     .fetch_one(&mut *snapshot)
     .await?;
+    let activity = activity(operator, &mut snapshot).await?;
+    let notifications = notifications(&mut snapshot).await?;
     let queue_depth = queue_depth(&mut snapshot).await?;
     let feeds_per_hour = feeds_per_hour(&mut snapshot).await?;
     let oldest = oldest(&mut snapshot).await?;
@@ -71,11 +81,175 @@ pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
         records_created_24h: count(created),
         records_linked_24h: count(linked),
         versions_fed_today: count(fed),
+        sources_fed_today: activity.sources_fed_today,
+        sources: activity.sources,
+        v2_refused_today: activity.v2_refused_today,
+        merges: activity.merges,
         subscriptions_in_error: count(in_error),
+        notifications,
+        listeners: Listeners {
+            http: HttpListener {
+                port: operator.configured.http_port,
+                requests_last_minute: operator.configured.rate.last_minute(),
+            },
+            mllp: operator.configured.mllp_port.map(|port| MllpListener {
+                port,
+                last_message: activity.last_message,
+                senders_seen_today: activity.senders_seen_today,
+                senders: activity.senders,
+            }),
+        },
         queue_depth,
         feeds_per_hour,
         oldest,
     })
+}
+
+/// What the sources, the HL7 v2 receipts and the merges add to the
+/// dashboard.
+struct Activity {
+    /// The admitted sources that fed since midnight UTC.
+    sources_fed_today: u64,
+    /// The sources the configuration admits.
+    sources: u64,
+    /// The HL7 v2 messages refused since midnight UTC.
+    v2_refused_today: u64,
+    /// The merges of the last [`MERGE_DAYS`] days.
+    merges: Merges,
+    /// When the last HL7 v2 message arrived, RFC 3339 UTC.
+    last_message: Option<String>,
+    /// The admitted HL7 v2 senders seen since midnight UTC.
+    senders_seen_today: u64,
+    /// The HL7 v2 senders the configuration admits.
+    senders: u64,
+}
+
+/// The counts [`activity`] reads: the FHIR clients fed today, the senders
+/// seen today, the messages refused today, the last message, the merges
+/// made, their stewards and the merges undone.
+type ActivityRow = (i64, i64, i64, Option<String>, i64, i64, i64);
+
+/// Reads the sources fed, the HL7 v2 messages refused and the merges, each
+/// source counted only while the configuration admits it.
+async fn activity(
+    operator: &Operator,
+    connection: &mut PgConnection,
+) -> Result<Activity, OperatorError> {
+    let admitted = admitted(operator);
+    let names = |channel: Channel| -> Vec<String> {
+        admitted
+            .values()
+            .filter(|source| source.channel == channel)
+            .map(|source| source.name.clone())
+            .collect()
+    };
+    let (clients, senders) = (names(Channel::Fhir), names(Channel::V2));
+    let (clients_fed, senders_seen, refused, last_message, made, stewards, undone): ActivityRow =
+        sqlx::query_as(
+            "SELECT
+                 (SELECT count(DISTINCT actor) FROM pix.steward_action
+                  WHERE kind = ANY($1) AND actor = ANY($2)
+                    AND at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
+                 (SELECT count(DISTINCT sending_facility) FROM pix.v2_receipt
+                  WHERE sending_facility = ANY($3)
+                    AND received_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
+                 (SELECT count(*) FROM pix.v2_receipt
+                  WHERE ack_code IN ('AE', 'AR', 'CE', 'CR')
+                    AND received_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
+                 (SELECT to_char(max(received_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                  FROM pix.v2_receipt),
+                 (SELECT count(*) FROM pix.merge WHERE made_at >= now() - make_interval(days => $4)),
+                 (SELECT count(DISTINCT made_by) FROM pix.merge
+                  WHERE kind = 'steward' AND made_at >= now() - make_interval(days => $4)),
+                 (SELECT count(*) FROM pix.merge WHERE reverted_at >= now() - make_interval(days => $4))",
+        )
+        .bind(FEED_KINDS.as_slice())
+        .bind(&clients)
+        .bind(&senders)
+        .bind(i32::try_from(MERGE_DAYS).map_err(|_overflow| OperatorError::Unadmitted("day count"))?)
+        .fetch_one(&mut *connection)
+        .await?;
+    Ok(Activity {
+        sources_fed_today: count(clients_fed).saturating_add(count(senders_seen)),
+        sources: u64::try_from(admitted.len()).unwrap_or(u64::MAX),
+        v2_refused_today: count(refused),
+        merges: Merges {
+            made: count(made),
+            stewards: count(stewards),
+            undone: count(undone),
+        },
+        last_message,
+        senders_seen_today: count(senders_seen),
+        senders: u64::try_from(senders.len()).unwrap_or(u64::MAX),
+    })
+}
+
+/// Reads the notifications not yet delivered and those abandoned in the
+/// last 24 hours, per channel and destination.
+async fn notifications(connection: &mut PgConnection) -> Result<Vec<Backlog>, OperatorError> {
+    let rows: Vec<(String, String, i64, i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT channel, destination,
+                count(*) FILTER (WHERE delivered_at IS NULL AND abandoned_at IS NULL),
+                count(*) FILTER (WHERE delivered_at IS NULL AND abandoned_at IS NULL
+                                   AND last_failure IS NOT NULL),
+                count(*) FILTER (WHERE abandoned_at >= now() - interval '24 hours'),
+                to_char(min(created_at) FILTER (WHERE delivered_at IS NULL AND abandoned_at IS NULL)
+                        AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+         FROM pix.outbox
+         WHERE (delivered_at IS NULL AND abandoned_at IS NULL)
+            OR abandoned_at >= now() - interval '24 hours'
+         GROUP BY channel, destination",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut backlog = BTreeMap::<(NotificationChannel, String), Backlog>::new();
+    for (stored, destination, waiting, failing, abandoned, oldest) in rows {
+        let channel = notification_channel(&stored)?;
+        let destination = destination_name(channel, &destination)?;
+        let entry = backlog
+            .entry((channel, destination.clone()))
+            .or_insert_with(|| Backlog {
+                channel,
+                destination,
+                waiting: 0,
+                failing: 0,
+                abandoned_24h: 0,
+                oldest: None,
+            });
+        entry.waiting = entry.waiting.saturating_add(count(waiting));
+        entry.failing = entry.failing.saturating_add(count(failing));
+        entry.abandoned_24h = entry.abandoned_24h.saturating_add(count(abandoned));
+        entry.oldest = match (entry.oldest.take(), oldest) {
+            (Some(held), Some(read)) => Some(held.min(read)),
+            (held, read) => held.or(read),
+        };
+    }
+    Ok(backlog.into_values().collect())
+}
+
+/// Returns the channel the outbox spells `stored`.
+fn notification_channel(stored: &str) -> Result<NotificationChannel, OperatorError> {
+    match stored {
+        "xcpd" => Ok(NotificationChannel::Xcpd),
+        "pmir" => Ok(NotificationChannel::Pmir),
+        "hl7v2" => Ok(NotificationChannel::Hl7v2),
+        _ => Err(OperatorError::Unadmitted("notification channel")),
+    }
+}
+
+/// Returns the name the dashboard shows a destination by: the host of an
+/// HTTP endpoint, or the configured name of an HL7 v2 consumer.
+fn destination_name(
+    channel: NotificationChannel,
+    destination: &str,
+) -> Result<String, OperatorError> {
+    match channel {
+        NotificationChannel::Hl7v2 => Ok(destination.to_owned()),
+        NotificationChannel::Xcpd | NotificationChannel::Pmir => url::Url::parse(destination)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .ok_or(OperatorError::Unadmitted("notification destination")),
+    }
 }
 
 /// Reads the open candidates at the end of each of the last

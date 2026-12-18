@@ -33,7 +33,7 @@ use crate::problem::{self, Kind};
 pub const NO_SUCH_SOURCE: &str = "no source has this id";
 
 /// The steward action kinds a FHIR feed records.
-const FEED_KINDS: [&str; 3] = ["feed", "resolve-duplicate", "remove"];
+pub const FEED_KINDS: [&str; 3] = ["feed", "resolve-duplicate", "remove"];
 
 /// Answers every source.
 pub async fn list(operator: &Operator) -> Response {
@@ -98,12 +98,9 @@ pub fn sender_name(sender: &Sender) -> String {
     format!("{}|{}", sender.facility, sender.application)
 }
 
-/// Reads every source, ordered by id.
-///
-/// # Errors
-///
-/// Returns [`OperatorError`] when the store cannot be read.
-pub async fn read_all(operator: &Operator) -> Result<Vec<Source>, OperatorError> {
+/// Returns every source the configuration admits, by id, with no activity.
+#[must_use]
+pub fn admitted(operator: &Operator) -> BTreeMap<String, Source> {
     let domains = operator.sources.domains();
     let fed_by = |client: &str| -> Vec<String> {
         domains
@@ -141,6 +138,16 @@ pub async fn read_all(operator: &Operator) -> Result<Vec<Source>, OperatorError>
             last_activity: None,
         });
     }
+    sources
+}
+
+/// Reads every source, ordered by id.
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when the store cannot be read.
+pub async fn read_all(operator: &Operator) -> Result<Vec<Source>, OperatorError> {
+    let mut sources = admitted(operator);
     let fhir: BTreeMap<String, String> = sqlx::query_as::<_, (String, String)>(
         "SELECT actor, to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
          FROM pix.steward_action WHERE kind = ANY($1) GROUP BY actor",

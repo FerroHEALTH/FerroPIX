@@ -22,7 +22,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 
 | Route | Scope | Answers |
 |---|---|---|
-| `GET /operator/overview` | steward | The dashboard: the open queue, the records created and linked in the last 24 hours, the versions fed today, the subscriptions in error, the queue depth over 30 days, the feeds per hour by channel over 24 hours and the five oldest candidates. |
+| `GET /operator/overview` | steward | The dashboard: the open queue, the records created and linked in the last 24 hours, the versions fed today, the sources fed today against those admitted, the HL7 v2 messages refused today, the merges of the last 7 days with their stewards and those undone, the subscriptions in error, the notifications waiting per destination (an endpoint by its host, a consumer by its name), the listeners (the HTTP port and its requests in the last whole minute, the MLLP port, its last message and the senders seen today), the queue depth over 30 days, the feeds per hour by channel over 24 hours and the five oldest candidates. |
 | `GET /operator/dependencies` | steward | The readiness document with the last outcome of every upstream ([Operations](operations.md)). |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |

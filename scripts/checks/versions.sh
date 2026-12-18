@@ -333,7 +333,7 @@ licence_of() {
 }
 while IFS= read -r file; do
   case "$file" in
-    LICENSE | */LICENSE | */LICENSE-MIT | */LICENSE-APACHE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */.node-version | docs/specs/* | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
+    LICENSE | */LICENSE | */LICENSE-MIT | */LICENSE-APACHE | NOTICE | Cargo.lock | */Cargo.lock | *.json | *.png | *.ico | */.node-version | docs/specs/* | .agents/skills/[a-z]*/* | .agents/skills/LICENSE.md | website/book/vendor/mermaid/mermaid.min.js | */testdata/* | */fixtures/* | fuzz/seeds/* | changelog.d/[0-9]*.md | perf/messages/*) continue ;;
     *) ;;
   esac
   [[ -f "$file" ]] || continue

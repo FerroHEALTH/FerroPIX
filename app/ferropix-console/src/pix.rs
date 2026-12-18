@@ -136,8 +136,11 @@ impl Pix {
         segments: &[&str],
         query: &[(&str, String)],
     ) -> Result<T, PixError> {
-        self.call::<(), T>(Method::GET, token, segments, query, None)
-            .await
+        let mut url = self.url(segments);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        Self::answer(token, self.http.get(url)).await
     }
 
     /// Sends `body` with `method` to `segments` and reads the answer.
@@ -151,33 +154,28 @@ impl Pix {
         segments: &[&str],
         body: &B,
     ) -> Result<T, PixError> {
-        self.call(method, token, segments, &[], Some(body)).await
+        let request = self.http.request(method, self.url(segments)).json(body);
+        Self::answer(token, request).await
     }
 
-    async fn call<B: Serialize + Sync, T: DeserializeOwned>(
-        &self,
-        method: Method,
-        token: &AccessToken,
-        segments: &[&str],
-        query: &[(&str, String)],
-        body: Option<&B>,
-    ) -> Result<T, PixError> {
+    /// The address of `segments` under the server's root.
+    fn url(&self, segments: &[&str]) -> Url {
         let mut url = self.base.clone();
         if let Ok(mut path) = url.path_segments_mut() {
             path.pop_if_empty().extend(segments);
         }
-        if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
-        }
-        let mut request = self
-            .http
-            .request(method, url)
-            .bearer_auth(token.0.expose())
-            .header(REQUEST_ID, uuid::Uuid::now_v7().to_string());
-        if let Some(body) = body {
-            request = request.json(body);
-        }
+        url
+    }
+
+    /// Sends `request` with the steward's token and a fresh request id, and
+    /// reads the answer as `T` or as the refusal it is.
+    async fn answer<T: DeserializeOwned>(
+        token: &AccessToken,
+        request: reqwest::RequestBuilder,
+    ) -> Result<T, PixError> {
         let response = request
+            .bearer_auth(token.0.expose())
+            .header(REQUEST_ID, uuid::Uuid::now_v7().to_string())
             .send()
             .await
             .map_err(|source| PixError::Unreachable {

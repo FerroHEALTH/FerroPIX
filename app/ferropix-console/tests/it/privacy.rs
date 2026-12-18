@@ -102,3 +102,20 @@ async fn every_page_encrypts_its_history() {
         "the page encrypts its history"
     );
 }
+
+#[tokio::test]
+async fn the_policy_lets_the_sign_out_form_reach_the_providers_end_session_endpoint() {
+    let console = Console::start().await.expect("the console starts");
+    let page = console.app.get("/sign-in").await;
+    let policy = page
+        .header("content-security-policy")
+        .expect("a policy")
+        .to_owned();
+    let end_session =
+        url::Url::parse(&console.provider.end_session_endpoint()).expect("an endpoint");
+    let origin = end_session.origin().ascii_serialization();
+    assert!(
+        policy.contains(&format!("form-action 'self' {origin};")),
+        "{policy}"
+    );
+}

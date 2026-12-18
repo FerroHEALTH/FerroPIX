@@ -51,13 +51,16 @@ impl Console {
              authorization_endpoint = \"{authorization}\"\n\
              token_endpoint = \"{token}\"\n\
              jwks_uri = \"{jwks}\"\n\
+             end_session_endpoint = \"{end}\"\n\
              client_id = \"{CLIENT_ID}\"\n\
-             redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n",
+             redirect_uri = \"http://127.0.0.1:3000/auth/callback\"\n\
+             post_logout_redirect_uri = \"http://127.0.0.1:3000/signed-out\"\n",
             server = pix.uri(),
             issuer = provider.issuer(),
             authorization = provider.authorization_endpoint(),
             token = provider.token_endpoint(),
             jwks = provider.jwks_uri(),
+            end = provider.end_session_endpoint(),
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;

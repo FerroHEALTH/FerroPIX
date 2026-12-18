@@ -46,8 +46,11 @@ test('the session-expired page', async ({ page }) => {
     await capture(page, 'session-expired');
 });
 
-test('the sign-out lands on the signed-out page', async ({ page }) => {
+test('the sign-out lands on the signed-out page', async ({ page }, info) => {
     await signIn(page);
+    if (info.project.name === 'phone') {
+        await page.getByRole('button', { name: 'Open the menu' }).click();
+    }
     const menu = page.getByRole('button', { name: /Data steward|Administrator/ }).last();
     await menu.click();
     await page.getByRole('menuitem', { name: /Log out|Sign out/ }).click();

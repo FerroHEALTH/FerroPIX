@@ -9,6 +9,8 @@ use ferrohealth_session::record::Held;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
+use crate::sign_in::SIGNED_OUT;
+
 /// `GET /sign-in`: the sign-in page; a steward who is signed in goes home.
 ///
 /// # Errors
@@ -20,22 +22,19 @@ pub async fn sign_in(request: Request) -> laravel::Result<Response> {
     Ok(page("Auth/SignIn"))
 }
 
-/// `GET /signed-out`: the page a sign-out lands on. It clears the
-/// encrypted history, so the back button shows no page of the session.
+/// `GET /signed-out` and `GET /session-expired`: the page a sign-out, or a
+/// request whose session ended, lands on. Each clears the encrypted
+/// history, so the back button shows no page of the session.
 ///
 /// # Errors
 /// Fails when the page cannot be rendered.
-pub async fn signed_out() -> laravel::Result<Response> {
-    Ok(page("Auth/SignedOut"))
-}
-
-/// `GET /session-expired`: the page a request whose session ended lands
-/// on, clearing the history as a sign-out does.
-///
-/// # Errors
-/// Fails when the page cannot be rendered.
-pub async fn expired() -> laravel::Result<Response> {
-    Ok(page("Auth/SessionExpired"))
+pub async fn ended(request: Request) -> laravel::Result<Response> {
+    let component = if request.uri().path() == SIGNED_OUT {
+        "Auth/SignedOut"
+    } else {
+        "Auth/SessionExpired"
+    };
+    Ok(page(component))
 }
 
 fn page(component: &str) -> Response {

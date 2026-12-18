@@ -80,12 +80,13 @@ pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, pix: Pix) -> Applica
             logging.continue_incoming_traces(false);
         })
         .with_middleware({
+            let policy = ContentSecurityPolicy::new(sign_in.party());
             let shared = HandleInertiaRequests {
                 site,
                 admin_scope: pix.admin_scope().to_owned(),
             };
             move |middleware, config| {
-                middleware.append(ContentSecurityPolicy::for_debug(config.app.debug));
+                middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
                 middleware.web(move |web| {
                     web.append(layer(SessionLayer::new(sign_in)))

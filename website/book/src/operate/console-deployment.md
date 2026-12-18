@@ -90,7 +90,7 @@ form of its key, the shape a container runtime mounts a secret in; the
 file's trailing line ending is removed. An unknown key, in the file or a
 variable, is refused, and a refusal names the key, never its value.
 
-```toml
+```toml,console
 [site]
 organisation = "Acme Hospital"
 profile_url = "https://smart.example.org/profile"

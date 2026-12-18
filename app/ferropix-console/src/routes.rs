@@ -23,8 +23,8 @@ pub fn web(route: &mut Router) {
     route.post(LOGOUT, logout::<ConsolePages>);
     route.on(&[Method::GET, Method::POST], SESSION, watch::<ConsolePages>);
     route.get(SIGN_IN, auth::sign_in);
-    route.get(SIGNED_OUT, auth::signed_out);
-    route.get(EXPIRED, auth::expired);
+    route.get(SIGNED_OUT, auth::ended);
+    route.get(EXPIRED, auth::ended);
     route.put("/language", language::update);
     route.middleware(signed_in).group(|route| {
         route.get("/", overview::show);

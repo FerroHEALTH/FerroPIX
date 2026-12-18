@@ -40,11 +40,32 @@ pages are built on this frame; the other pages are being rebuilt on it, and the 
 
 ## The overview
 
-The overview at `/` counts the open pairs in the review queue and those
-waiting more than a week, the records linked over 24 hours and the versions
-fed today. Two charts show the queue's depth over 14 days and the feeds per
-hour by channel (FHIR, HL7 v2 and PMIR), and a table lists the oldest open
-pairs with their score, grade and time queued.
+![The overview](img/console/overview.png)
+
+The overview at `/` opens with four figures: the open pairs and those
+waiting more than 7 days, the auto-link rate (the records the scorer
+linked alone of those created in 24 hours), the records fed today with
+the sources that fed them and the HL7 v2 messages refused, and the merges
+of the last 7 days with the stewards who made them and those undone.
+**Review queue** opens the queue.
+
+Below them, **Needs attention** lists what waits on you: pairs waiting
+more than 7 days, a destination whose notifications are failing, and
+subscriptions in error. It is absent when nothing waits. Two charts show
+the queue's depth over 30 or 7 days and the records fed per hour by
+channel (FHIR, HL7 v2 and PMIR). The listeners card shows the HTTP API
+with its port and its requests in the last whole minute, the MLLP
+listener with its port and its last message, the HL7 v2 senders seen
+today against those admitted, and the notifications waiting with their
+destinations. **Oldest in the queue** lists the pairs waiting longest,
+each opening its pair, with its grade, score and days waiting.
+
+The overview names no patient. A notification destination is named by
+its host or, for an HL7 v2 consumer, by its configured name. [Dark
+theme](img/console/overview-dark.png).
+
+The book's screenshots are the CI captures of one run, copied in by
+`scripts/site/console-screens.sh <run-id>`.
 
 ## Finding and reading a person
 

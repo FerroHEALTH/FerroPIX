@@ -68,6 +68,11 @@ is across their own systems and their partners', for integrators and
 regional exchanges that link records between organisations, and for the
 data stewards who resolve possible duplicates in the operator console.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/book/src/operate/img/console/overview-dark.png">
+  <img src="website/book/src/operate/img/console/overview.png" alt="The overview page of the FerroPIX operator console">
+</picture>
+
 ## What it implements
 
 Each transaction follows the IHE ITI Technical Framework and its

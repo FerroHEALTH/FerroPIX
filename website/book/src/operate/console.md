@@ -34,8 +34,8 @@ Every signed-in page sits in one frame:
   Windows and Linux) or the search button to jump to any page by its name.
 - `?` lists the keyboard shortcuts.
 
-The pages besides the overview are being rebuilt on this frame; the
-tracker lists them on
+The overview and the person pages are built on this frame; the other
+pages are being rebuilt on it, and the tracker lists them on
 [#1120](https://github.com/FerroHEALTH/FerroPIX/issues/1120).
 
 ## The overview
@@ -45,6 +45,26 @@ waiting more than a week, the records linked over 24 hours and the versions
 fed today. Two charts show the queue's depth over 14 days and the feeds per
 hour by channel (FHIR, HL7 v2 and PMIR), and a table lists the oldest open
 pairs with their score, grade and time queued.
+
+## Finding and reading a person
+
+- **Find a person** (`/search`) searches by demographics (family name,
+  given name, birth date, sex, postcode) or by an identifier in one domain.
+  The fields are posted, never put in the address, and the server records
+  the search and every person it shows.
+- **Persons** (`/persons`) lists every person, the latest change first,
+  with name, birth date, sex, id, live records, sources and state. Filter
+  by source and state, or type a name or the start of a person id: the
+  typed text is posted.
+- **A person** (`/persons/{id}`) shows who the person is and has three
+  tabs. Identifiers lists each identifier masked, with its state, last
+  feed and how it was linked, the person's pseudonyms and the latest
+  changes. Records sets every record side by side, each field marked
+  against the leading record. History lists every event, filtered by kind
+  and actor. Each opening of a person is recorded with your name.
+- **Reveal** on a masked identifier or pseudonym asks your reason, shows
+  the value for 15 seconds and records the reveal. The value never enters
+  the page's data or the browser history.
 
 ## Signing in and out
 

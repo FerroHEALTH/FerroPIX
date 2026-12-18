@@ -14,6 +14,7 @@ mod book;
 mod boundary;
 #[cfg(test)]
 mod overview;
+mod persons;
 #[cfg(test)]
 mod post_quantum;
 #[cfg(test)]

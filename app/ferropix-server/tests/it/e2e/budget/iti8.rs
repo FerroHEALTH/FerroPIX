@@ -35,10 +35,14 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// allocations and 15,051 bytes allocated less, and each ceiling fell by as
 /// much. Reading the blocked records from their heads' block rows (#1021)
 /// leaves 96 buffers where 113 were read, and the ceiling fell to 2% above.
+/// The narrowed phonetic read probing the index once for each part and the
+/// shared identifier read leaving the revision's own record out before its
+/// joins (#1021) leave 84 buffers where 96 were read, and the ceiling fell
+/// by the drop.
 const CEILING: Ceiling = Ceiling {
     statements: 12,
     nested: 1,
-    blocks: 98,
+    blocks: 86,
     wal: 2307,
     audit: 0,
     answer: 106,

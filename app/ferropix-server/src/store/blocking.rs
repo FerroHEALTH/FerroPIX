@@ -35,19 +35,25 @@ macro_rules! feed_columns {
     };
 }
 
-/// The block rows `b` of the phonetic block `$block` that agree with the
-/// birth month `$month` or the given-name initial `$initial`, or lack
-/// either: one probe of the phonetic index a branch (#1021).
-macro_rules! narrow {
-    ($block:literal, $month:literal, $initial:literal) => {
+/// The read `$read` of the block rows `b` of the phonetic block `$block`
+/// that agree with the birth month `$month` or the given-name initial
+/// `$initial`, or lack either, with the rest of `$read`'s arguments `$arg`.
+///
+/// Each part is its own branch, a condition on the columns of the phonetic
+/// index alone, so every branch is one probe that fetches only the rows it
+/// returns. The month, the initial and the two absences joined by `OR` in
+/// one condition read every row of the whole block and filter it, whatever
+/// the plan (#1021).
+macro_rules! narrowed {
+    ($read:ident, $block:literal, $month:literal, $initial:literal $(, $arg:literal)*) => {
         concat!(
-            "b.block_phonetic = ",
-            $block,
-            " AND (b.block_month = ",
-            $month,
-            " OR b.block_initial = ",
-            $initial,
-            " OR b.block_month IS NULL OR b.block_initial IS NULL)"
+            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_month = ", $month) $(, $arg)*),
+            " UNION ",
+            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_initial = ", $initial) $(, $arg)*),
+            " UNION ",
+            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_month IS NULL") $(, $arg)*),
+            " UNION ",
+            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_initial IS NULL") $(, $arg)*)
         )
     };
 }
@@ -86,6 +92,10 @@ macro_rules! feed_where {
 /// The current records in another person than `$survivor`, other than
 /// `$record`, whose head carries one of the local identifiers `($domains,
 /// $hmacs)`, read as [`feed_heads`] reads them.
+///
+/// The identifier's own rows leave `$record` out before the joins: the
+/// planner does not carry an inequality across a join, and a revision's own
+/// record carries its identifiers in every version (#1021).
 macro_rules! feed_shared {
     ($domains:literal, $hmacs:literal, $record:literal, $survivor:literal) => {
         concat!(
@@ -99,7 +109,9 @@ macro_rules! feed_shared {
             "::uuid[], ",
             $hmacs,
             "::bytea[]))
-               AND b.record_id <> ",
+               AND c.record_id <> ",
+            $record,
+            " AND b.record_id <> ",
             $record,
             " AND b.person_id <> ",
             $survivor,
@@ -130,7 +142,7 @@ macro_rules! match_read {
 /// or the initial `$3`, in another person than `$5` and other than `$4`,
 /// which [`FEED_BY_KEYS`] reads as one of its parts.
 #[cfg(test)]
-const FEED_BY_PHONETIC: &str = feed_where!(narrow!("$1", "$2", "$3"), "$4", "$5");
+const FEED_BY_PHONETIC: &str = narrowed!(feed_where, "$1", "$2", "$3", "$4", "$5");
 
 /// The feed's read of the whole phonetic block `$1`, which [`FEED_BY_KEYS`]
 /// reads as one of its parts for a key that lacks its month or initial.
@@ -144,7 +156,10 @@ const FEED_BY_POSTAL: &str = feed_heads!("block_postal", "$1", "$2", "$3");
 
 /// ITI-119's read of the phonetic block `$1` narrowed by the month `$2` or
 /// the initial `$3`.
-pub const MATCH_BY_PHONETIC: &str = match_read!(narrow!("$1", "$2", "$3"));
+pub const MATCH_BY_PHONETIC: &str = match_read!(concat!(
+    "b.block_phonetic = $1 AND (b.block_month = $2 OR b.block_initial = $3",
+    " OR b.block_month IS NULL OR b.block_initial IS NULL)"
+));
 
 /// ITI-119's read of the whole phonetic block `$1`, for an input whose key
 /// lacks its month or initial.
@@ -178,7 +193,7 @@ pub const FEED_BY_IDENTIFIER: &str =
 /// blocks and not one a key (#1016). Each record is read from its head's
 /// block row alone (#1021).
 pub const FEED_BY_KEYS: &str = concat!(
-    feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
+    narrowed!(feed_where, "$1", "$2", "$3", "$8", "$9"),
     " UNION ",
     feed_heads!("block_phonetic", "$4", "$8", "$9"),
     " UNION ",
@@ -312,6 +327,8 @@ pub fn carried_keys(
 mod e2e;
 #[cfg(test)]
 mod oracle;
+#[cfg(test)]
+mod scattered;
 
 #[cfg(test)]
 mod tests {

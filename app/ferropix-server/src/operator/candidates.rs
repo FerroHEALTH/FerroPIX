@@ -21,9 +21,10 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::candidate::{
     Candidate, CandidateQuery, CandidateRecord, CandidateRow, Candidates, Decided, Decision,
-    Evidence, PAGE, PersonIdentifier, Side, Status, Thresholds, Verdict,
+    Evidence, PAGE, Side, Status, Thresholds, Verdict,
 };
 use ferropix_operator_api::patient::{DomainRef, Grade, PersonStatus};
+use ferropix_operator_api::person::IdentifierRow;
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
 use sqlx::PgConnection;
@@ -33,7 +34,9 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Context;
 use crate::feed::steward::{self, DecideError};
 use crate::operator::person::{UTC, carried, records as person_records};
-use crate::operator::{Operator, OperatorError, demographics, domain_kind, grade, snapshot, wire};
+use crate::operator::{
+    Operator, OperatorError, demographics, domain_kind, grade, pair, snapshot, wire,
+};
 use crate::problem::{self, Kind};
 use crate::store::record::Channel;
 
@@ -55,13 +58,13 @@ pub const NO_DAY: &str =
 const REASON: usize = 500;
 
 /// The order of the queue: the grade first, then the score, then the age.
-const QUEUE_ORDER: &str =
+pub(super) const QUEUE_ORDER: &str =
     "CASE c.grade WHEN 'certain' THEN 3 WHEN 'probable' THEN 2 ELSE 1 END DESC,
      c.score DESC, c.created_at, c.id";
 
 /// Which candidates the queue holds: the open ones and the deferred ones
 /// whose date has come.
-const IN_QUEUE: &str =
+pub(super) const IN_QUEUE: &str =
     "(c.status = 'open' OR (c.status = 'deferred' AND c.deferred_until <= now()))";
 
 /// Answers one page of the queue the request's filters admit.
@@ -93,6 +96,8 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
         Err(error) => return wire::failed(&error),
     };
     let mut persons = vec![candidate.a.person.clone(), candidate.b.person.clone()];
+    persons.extend(candidate.others.iter().map(|other| other.person.clone()));
+    persons.sort_unstable();
     persons.dedup();
     if let Err(error) = wire::record_views(operator, &parts, &persons).await {
         return wire::failed(&error);
@@ -370,7 +375,6 @@ fn side(
     kind: &str,
     stored: &str,
 ) -> Result<Side, OperatorError> {
-    let demographics = demographics::stored(stored)?;
     Ok(Side {
         domain: DomainRef {
             id: domain.to_string(),
@@ -378,8 +382,7 @@ fn side(
             name,
             kind: domain_kind(kind)?,
         },
-        name: demographics::leading_name(&demographics),
-        birth_date: demographics.birth_date,
+        summary: demographics::summary(Some(stored))?,
     })
 }
 
@@ -422,6 +425,8 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
     let b = record(&mut snapshot, sealer, fields.record_b, fields.b_version).await?;
     let (previous, next) = neighbours(&mut snapshot, id).await?;
     let merges = a.person != b.person;
+    let link = pair::link(&a, &b);
+    let others = pair::others(&mut snapshot, id, fields.record_a, fields.record_b).await?;
     Ok(Some(Candidate {
         id: id.to_string(),
         status: status(&fields.status)?,
@@ -436,6 +441,8 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
             possible: operator.matching.possible_at,
         },
         merges,
+        link,
+        others,
         created_at: fields.created_at,
         decided_by: fields.decided_by,
         decided_at: fields.decided_at,
@@ -487,14 +494,9 @@ async fn record(
     .await?;
     let (own, _records) = person_records(connection, sealer, fields.person).await?;
     let carried = carried(connection, sealer, fields.person).await?;
-    let identifiers = own
-        .into_iter()
-        .chain(carried)
-        .map(|row| PersonIdentifier {
-            domain: row.domain,
-            masked: row.masked,
-        })
-        .collect();
+    let live: Vec<IdentifierRow> = own.into_iter().filter(|row| row.link.is_some()).collect();
+    let records = u64::try_from(live.len()).unwrap_or(u64::MAX);
+    let identifiers = live.into_iter().chain(carried).collect();
     Ok(CandidateRecord {
         id: id.to_string(),
         version,
@@ -513,6 +515,7 @@ async fn record(
             _ => return Err(OperatorError::Unadmitted("person status")),
         },
         identifiers,
+        records,
     })
 }
 
@@ -578,7 +581,7 @@ const fn grade_code(grade: Grade) -> &'static str {
 /// Reads the stored evidence as the document's: the scorer's evidence
 /// unpacked, then read through its JSON form, so the document is the one
 /// the evidence stored as JSON read as.
-fn evidence(stored: Option<&[u8]>) -> Result<Evidence, OperatorError> {
+pub(super) fn evidence(stored: Option<&[u8]>) -> Result<Evidence, OperatorError> {
     let unadmitted = || OperatorError::Unadmitted("candidate evidence");
     let unpacked = crate::store::evidence::unpack(stored.ok_or_else(unadmitted)?)
         .map_err(|_unread| unadmitted())?;

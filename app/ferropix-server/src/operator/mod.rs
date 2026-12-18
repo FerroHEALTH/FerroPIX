@@ -19,7 +19,8 @@
 //!   [`configuration`] its settings with where each came from.
 //! - [`actions`]: the audit trail and its export.
 //! - [`candidates`]: the review queue, one candidate and the steward's
-//!   decision.
+//!   decision. [`pair`] adds what a link would do and the other pairs of
+//!   either record.
 //! - [`persons`]: every person, the latest change first, and [`merged`] the
 //!   merges made and one merge, with [`listing`] the paging and the text
 //!   filter they share.
@@ -46,6 +47,7 @@ pub mod matching;
 pub mod merged;
 pub mod merges;
 pub mod overview;
+pub mod pair;
 pub mod person;
 pub mod persons;
 pub mod pseudonyms;

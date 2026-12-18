@@ -185,23 +185,23 @@ formula starts with `'`.
 | Route | Steward action | BALP record |
 |---|---|---|
 | `GET /operator/persons/{id}` | `view` | Patient Read |
-| either search | none | one Patient Query record per person found, or one Query record when none was, with the raw request |
+| either search | `view` of each person on the page, none when it finds no one | one Patient Query record per person found, or one Query record when none was, with the raw request |
 | `POST /operator/persons/{id}/reveal` | `reveal` | Privacy Disclosure at the source |
 | `POST /operator/actions/export` | `export` | an Export event |
 | `GET /operator/candidates` | `view` of each person the page shows, none for an empty page | one Patient Query record per person the page shows, or one Query record when it shows none, with the raw request |
-| `GET /operator/candidates/{id}` | none | a Patient Read of each of the two persons |
+| `GET /operator/candidates/{id}` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/candidates/{id}/decide` | `link`, `not-a-match` or `defer`, with your reason | a Patient Update of the person the records end in |
-| `GET /operator/merges/preview` | none | a Patient Read of each of the two persons |
+| `GET /operator/merges/preview` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
 
 The server stores the BALP record before it sends the answer, and answers
 `503` with the problem [`audit-unavailable`](problems.md#audit-unavailable)
-when it cannot. A search writes no steward
-action: its BALP record is the trail. The dashboard, the domain and source
-reads, the matching configuration and the trail name no patient and record
-nothing.
+when it cannot. A read that shows a person writes its `view` steward
+action before its BALP record, one per person shown. The dashboard, the
+domain and source reads, the matching configuration and the trail name no
+patient and record nothing.
 
 ## Sources and configuration are set in the file
 

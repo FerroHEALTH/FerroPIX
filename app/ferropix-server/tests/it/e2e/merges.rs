@@ -15,7 +15,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use http::StatusCode;
 
 use super::decisions::{fed, patient, queue};
-use super::operator::{document, get, post};
+use super::operator::{STEWARD, document, get, post, viewers, views};
 use super::pixm::{Answer, Harness, synthetic_seeds};
 
 /// Feeds `value` in `system` as a patient of its own and returns its person.
@@ -281,4 +281,44 @@ async fn a_feed_between_the_preview_and_the_merge_makes_it_409() {
     assert_eq!(StatusCode::NOT_FOUND, unknown.status);
     let malformed = get(&harness, &format!("/operator/merges/preview?survivor={a}")).await;
     assert_eq!(StatusCode::BAD_REQUEST, malformed.status);
+}
+
+#[tokio::test]
+async fn a_preview_records_a_view_of_each_of_its_two_persons() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let a = person(&harness, HOSPITAL_DOMAIN, "H-5", "Rietmolen", "1984-06-07").await;
+    let b = person(
+        &harness,
+        LABORATORY_DOMAIN,
+        "L-5",
+        "Rietmolen",
+        "1984-06-07",
+    )
+    .await;
+    let (a_before, b_before) = (
+        viewers(&harness, &a).await.len(),
+        viewers(&harness, &b).await.len(),
+    );
+    let all = views(&harness).await;
+    preview(&harness, &a, &b).await;
+    assert_eq!(all + 2, views(&harness).await, "one view per person shown");
+    for (person, before) in [(&a, a_before), (&b, b_before)] {
+        let after = viewers(&harness, person).await;
+        assert_eq!(before + 1, after.len(), "one view of the person");
+        assert_eq!(Some(STEWARD), after.last().map(String::as_str));
+    }
+    let refused = get(
+        &harness,
+        &format!("/operator/merges/preview?survivor={a}&merged={a}"),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, refused.status);
+    assert_eq!(
+        all + 2,
+        views(&harness).await,
+        "a refused preview records no view"
+    );
 }

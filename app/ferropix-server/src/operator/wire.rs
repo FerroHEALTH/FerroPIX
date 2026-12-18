@@ -204,3 +204,39 @@ pub fn path_id(parts: &Parts) -> Option<uuid::Uuid> {
     }
     path.split('/').nth(position).and_then(uuid)
 }
+
+/// Writes one steward action of kind `view` per person of `persons` a read
+/// shows, each its id, by the caller of `parts`, in one statement; an empty
+/// `persons` writes none.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Unadmitted`] when a person id is no uuid, and
+/// [`OperatorError::Store`] when the statement fails.
+pub async fn record_views<T: std::fmt::Display>(
+    operator: &Operator,
+    parts: &Parts,
+    persons: &[T],
+) -> Result<(), OperatorError> {
+    if persons.is_empty() {
+        return Ok(());
+    }
+    let persons = persons
+        .iter()
+        .map(|person| uuid(&person.to_string()))
+        .collect::<Option<Vec<uuid::Uuid>>>()
+        .ok_or(OperatorError::Unadmitted("person id"))?;
+    // NOTE: docs/architecture.md §12.1, a page that shows a person records a
+    // `view` steward action, one per person as BALP 1.1.4 §1:52.4.1.6 records.
+    sqlx::query(
+        "INSERT INTO pix.steward_action (kind, actor, person_id, request_id)
+         SELECT 'view', $1, person, $2
+         FROM (SELECT DISTINCT unnest($3::uuid[]) AS person) AS shown",
+    )
+    .bind(actor(parts))
+    .bind(request_id(parts))
+    .bind(persons)
+    .execute(operator.store.pool())
+    .await?;
+    Ok(())
+}

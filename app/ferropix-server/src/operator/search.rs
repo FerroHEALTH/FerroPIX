@@ -15,9 +15,9 @@
 //! Each person is shown with the demographics the PDQm Supplier serves and
 //! its identifiers masked. A search that runs writes one BALP Patient Query
 //! record per person found, or one Query record when none was, with its raw
-//! request (BALP 1.1.4 §1:52.4.1.4, §1:52.4.1.6), before it answers; a
-//! request refused before it runs writes none. No search writes a steward
-//! action: the BALP trail holds it. These rules are our own design.
+//! request (BALP 1.1.4 §1:52.4.1.4, §1:52.4.1.6), and a `view` steward action
+//! per person on the page, before it answers; a request refused before it
+//! runs writes neither. These rules are our own design.
 
 use crate::outcome::body;
 use http::StatusCode;
@@ -234,6 +234,10 @@ async fn answer(
         Ok(persons) => persons,
         Err(error) => return wire::failed(&error),
     };
+    let shown: Vec<Uuid> = page.iter().map(|(person, _)| *person).collect();
+    if let Err(error) = wire::record_views(operator, parts, &shown).await {
+        return wire::failed(&error);
+    }
     let references: Vec<String> = page
         .iter()
         .map(|(person, _)| format!("Patient/{person}"))

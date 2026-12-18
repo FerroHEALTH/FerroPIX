@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The merges: a steward's merge of two persons and its revert
-//! (`GET {base}/operator/merges/preview`, `POST {base}/operator/merges` and
-//! `POST {base}/operator/merges/{id}/revert`), and the merges made
-//! (`GET {base}/operator/merges`, `POST {base}/operator/merges/filter` and
-//! `GET {base}/operator/merges/{id}`).
+//! The merges: a steward's merge and its revert, and the merges made.
+//!
+//! `GET {base}/operator/merges/preview`, `POST {base}/operator/merges` and
+//! `POST {base}/operator/merges/{id}/revert` preview, make and revert a
+//! merge; `GET {base}/operator/merges`, `POST {base}/operator/merges/filter`
+//! and `GET {base}/operator/merges/{id}` read the merges made.
 //!
 //! The preview answers the whole effect and writes nothing; the merge and
 //! the revert carry the versions the steward read, so a decision made on a

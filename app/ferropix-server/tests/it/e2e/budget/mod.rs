@@ -408,94 +408,18 @@ struct Case {
 }
 
 /// The ceilings of the FHIR face's hot requests: the statements as
-/// measured, and the shared buffers, the WAL and the bytes 2% above the
-/// values measured (#713). The search keys (#722) lowered ITI-78 from 1062
-/// to 101 buffers and from 202 to 0 nested statements, and ITI-119 from
-/// 1044 to 587 buffers; their price is the one nested statement an ITI-104
-/// revision now spends on the trigger that keeps the keys. Dropping the hot
-/// tables' unread keys (#730) lowered an ITI-104 revision's WAL from 2898 to
-/// 2439 bytes, and with the domains read once (#715) an ITI-78 search reads
-/// 84 buffers. The blocking keys kept beside the record head (#724) lowered
-/// ITI-104 from 1106 to 194 buffers and from 2443 to 2277 WAL bytes, and
-/// ITI-119 from 588 to 118 buffers. The scoring features kept beside the
-/// head (#747) lowered ITI-104 to 190 buffers and ITI-119 to 114. Keeping a
-/// revision's BALP record in its own transaction (#742) costs it one
-/// statement (19 to 20) and raises its WAL from 2277 to 3197 bytes, the
-/// record compressed and sealed in `pix.audit_outbox`, in exchange for the
-/// spool's 2,036 bytes and their flush, which it no longer writes. The cases
-/// run over a store pool of one connection (#749): the pages a table fills
-/// depend on how many backends insert into it, which the pool's rotation
-/// decided at a timing of the host's, so the reads now measure 76, 75, 76 and 113 buffers.
-/// Leaving an open candidate unchanged when a revision states the
-/// demographics of its head before (#752) reads that head's demographics,
-/// which raised an ITI-104 revision from 194 to 196 buffers, a price the
-/// orchestrator accepted for the block case's drop from 3412 to 2540.
-/// Reading the local identifiers in the blocking read (#752) took a
-/// statement from ITI-104 and ITI-119, 1 and 25 buffers, 31 and 17
-/// allocations and 5,908 and 2,712 bytes allocated, and each ceiling fell
-/// by as much.
-/// Reading the person's open records once for its own and its carried
-/// identifiers, and the subsumed-record check from the chain already read
-/// (#762), lowered ITI-83 GET and POST from 76 and 75 buffers to 41 and 40,
-/// ITI-78 from 76 to 45 and ITI-119 from 88 to 57, and each ceiling fell by
-/// as much.
-/// The allocations and the bytes allocated are 2% above the higher of the
-/// values on CI's Linux runner and of three macOS runs (#721): the counts
-/// were the same in each run, the bytes within 0.1%, and Linux counts 17 to
-/// 86 more allocations a request, most of them where a read writes the spool.
-/// Each case sends one token, as a client sends its token until it expires,
-/// so the guard verifies its signature once and keeps the verdict (#712):
-/// that took 60 allocations and 2,724 to 3,199 bytes allocated off every
-/// request of every case, and each ceiling fell by as much. The case with a
-/// token signed for each request keeps ITI-83 GET's ceilings from before,
-/// which held the guard's whole check. ihe-atna 0.25 writes a read's
-/// refusal only when its record is withdrawn and every record's bytes with no
-/// JSON value between, and ferrohealth-telemetry 0.5.1 formats no span fields
-/// (#766): an ITI-83 GET allocates 354 times where it allocated 764, and
-/// each case's two ceilings are again 2% above the higher of CI's Linux run
-/// and three macOS runs of the same tree.
-/// ITI-83 builds its caller's record once per request where it built it
-/// twice (#752): 4 allocations and 89 to 121 bytes allocated off each ITI-83
-/// case, and each ceiling fell by as much.
-/// fhir-types 0.9 builds no key string for a schema field or choice variant
-/// its XML codec looks up and the object does not carry
-/// (FerroHEALTH/FerroBRIDGE#2608): an ITI-83 POST allocates 523 times under a
-/// ceiling of 1,182, and every case's two ceilings are again 2% above the
-/// higher of CI's Linux run and macOS (#752).
-/// Reading the blocked records from their heads' block rows (#1021), after
-/// the cuts of #1016 below, leaves an ITI-104 revision 143 buffers where it
-/// read 193, and the ceiling fell to 2% above. The narrowed phonetic read
-/// probing the index once for each part and the shared identifier read
-/// leaving the revision's own record out before its joins (#1021) leave it
-/// 130 buffers where it read 143, and the ceiling fell by the drop.
-/// The version, its identifiers, its head and its action written in one
-/// statement, the blocking keys read in one, the record's person read with
-/// its lock and the persons ranked as they are checked (#1016) leave an
-/// ITI-104 revision 11 statements where it sent 18, and 88 allocations and
-/// 17,822 bytes allocated less, and each ceiling fell by as much.
-///
-/// Reading the identifiers of a page's persons in one statement, and the
-/// domains only for an identifier criterion (#1017), took a statement and 25
-/// allocations from ITI-78 and ITI-119, each ceiling falling by as much, and
-/// a search answering ten persons sends 6 statements where it sent 16.
-///
-/// The statements are counted on the wire (#1025), and every ceiling held:
-/// the one statement the old count missed, the prepared `SET TRANSACTION`
-/// of a PDQm read, went with #1017. Before it, ITI-78 and ITI-119 sent 8
-/// statements under a ceiling of 7.
-///
-/// Reading each blocked record of an ITI-119 match from its head's block
-/// row, which keeps the record's domain, and rating each pair without its
-/// evidence (#1017), leaves the match 39 buffers where it read 56, and 42
-/// allocations and 2,995 bytes allocated less; the buffer ceiling fell to
-/// 2% above and the other two by as much.
+/// measured, the shared buffers, the WAL and the bytes at most 2% above the
+/// values measured (#713), and the allocations and the bytes allocated 2%
+/// above the higher of CI's Linux runner and three macOS runs (#721). The
+/// cases run over a store pool of one connection, since the pages a table
+/// fills depend on how many backends insert into it (#749).
 const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
             statements: 11,
             nested: 1,
-            blocks: 133,
+            blocks: 129,
             wal: 3264,
             audit: 0,
             answer: 173,
@@ -590,7 +514,7 @@ const CASES: [Case; 7] = [
         ceiling: Ceiling {
             statements: 6,
             nested: 0,
-            blocks: 40,
+            blocks: 39,
             wal: 0,
             // NOTE: FerroHEALTH/FerroAUDIT#279, the XrequestId display the code system gives (+10 bytes).
             audit: 2738,

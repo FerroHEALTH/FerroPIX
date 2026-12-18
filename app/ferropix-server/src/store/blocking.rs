@@ -35,25 +35,23 @@ macro_rules! feed_columns {
     };
 }
 
-/// The read `$read` of the block rows `b` of the phonetic block `$block`
-/// that agree with the birth month `$month` or the given-name initial
-/// `$initial`, or lack either, with the rest of `$read`'s arguments `$arg`.
+/// The block rows `b` of the phonetic block `$block` that agree with the
+/// birth month `$month` or the given-name initial `$initial`, or lack
+/// either.
 ///
-/// Each part is its own branch, a condition on the columns of the phonetic
-/// index alone, so every branch is one probe that fetches only the rows it
-/// returns. The month, the initial and the two absences joined by `OR` in
-/// one condition read every row of the whole block and filter it, whatever
-/// the plan (#1021).
-macro_rules! narrowed {
-    ($read:ident, $block:literal, $month:literal, $initial:literal $(, $arg:literal)*) => {
+/// Each side is one array probe of `record_block_phonetic_idx`, which keeps
+/// an absent month as `0` and an absent initial as `''`, so the planner can
+/// join the two bitmaps and fetch only the rows they return (#1115).
+macro_rules! narrow {
+    ($block:literal, $month:literal, $initial:literal) => {
         concat!(
-            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_month = ", $month) $(, $arg)*),
-            " UNION ",
-            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_initial = ", $initial) $(, $arg)*),
-            " UNION ",
-            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_month IS NULL") $(, $arg)*),
-            " UNION ",
-            $read!(concat!("b.block_phonetic = ", $block, " AND b.block_initial IS NULL") $(, $arg)*)
+            "b.block_phonetic = ",
+            $block,
+            " AND (coalesce(b.block_month, 0::smallint) = ANY(ARRAY[",
+            $month,
+            ", 0::smallint]) OR coalesce(b.block_initial, '') = ANY(ARRAY[",
+            $initial,
+            ", '']))"
         )
     };
 }
@@ -120,20 +118,21 @@ macro_rules! feed_shared {
     };
 }
 
-/// ITI-119's read of the heads of unretired domains whose key `$column` is
-/// `$1`: id, person, scoring features and their version, and the keys of
-/// every identifier the head carries, each record read from its block row
-/// alone (#1017).
+/// ITI-119's read of the heads of unretired domains whose block row meets
+/// `$condition`: id, person, scoring features and their version, and the
+/// keys of every identifier the head carries, each record read from its
+/// block row alone (#1017). It reads the unretired domains once, before the
+/// rows (#1115).
 macro_rules! match_read {
     ($condition:expr) => {
         concat!(
             "SELECT b.record_id AS id, b.person_id, b.features, b.features_version, b.carried
              FROM pix.record_block b
-             JOIN pix.identifier_domain d ON d.id = b.domain_id
              WHERE ",
             $condition,
             " AND b.active AND NOT b.removed AND b.person_id IS NOT NULL
-               AND d.retired_at IS NULL"
+               AND b.domain_id = ANY(ARRAY(
+                   SELECT d.id FROM pix.identifier_domain d WHERE d.retired_at IS NULL))"
         )
     };
 }
@@ -142,7 +141,7 @@ macro_rules! match_read {
 /// or the initial `$3`, in another person than `$5` and other than `$4`,
 /// which [`FEED_BY_KEYS`] reads as one of its parts.
 #[cfg(test)]
-const FEED_BY_PHONETIC: &str = narrowed!(feed_where, "$1", "$2", "$3", "$4", "$5");
+const FEED_BY_PHONETIC: &str = feed_where!(narrow!("$1", "$2", "$3"), "$4", "$5");
 
 /// The feed's read of the whole phonetic block `$1`, which [`FEED_BY_KEYS`]
 /// reads as one of its parts for a key that lacks its month or initial.
@@ -156,10 +155,7 @@ const FEED_BY_POSTAL: &str = feed_heads!("block_postal", "$1", "$2", "$3");
 
 /// ITI-119's read of the phonetic block `$1` narrowed by the month `$2` or
 /// the initial `$3`.
-pub const MATCH_BY_PHONETIC: &str = match_read!(concat!(
-    "b.block_phonetic = $1 AND (b.block_month = $2 OR b.block_initial = $3",
-    " OR b.block_month IS NULL OR b.block_initial IS NULL)"
-));
+pub const MATCH_BY_PHONETIC: &str = match_read!(narrow!("$1", "$2", "$3"));
 
 /// ITI-119's read of the whole phonetic block `$1`, for an input whose key
 /// lacks its month or initial.
@@ -193,7 +189,7 @@ pub const FEED_BY_IDENTIFIER: &str =
 /// blocks and not one a key (#1016). Each record is read from its head's
 /// block row alone (#1021).
 pub const FEED_BY_KEYS: &str = concat!(
-    narrowed!(feed_where, "$1", "$2", "$3", "$8", "$9"),
+    feed_where!(narrow!("$1", "$2", "$3"), "$8", "$9"),
     " UNION ",
     feed_heads!("block_phonetic", "$4", "$8", "$9"),
     " UNION ",

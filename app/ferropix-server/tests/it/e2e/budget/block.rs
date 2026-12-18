@@ -38,62 +38,14 @@ const NEAR: usize = 27;
 const MATES: usize = 282;
 
 /// The ceiling of a revision over the block: the statements as measured,
-/// and the shared buffers, the WAL, the bytes and the allocations 2% above
-/// the values of three runs (#752): 128 statements, 3412 buffers, 34,696 WAL
-/// bytes and 23,230 allocations, 108 of the statements spent on the 27
-/// graded pairs (four each: the persons' survival order, the steward's
-/// decision, the candidate and its steward action). A revision that states
-/// the demographics of its head before leaves each open candidate it scores
-/// the same as it is and records no action for it (#752): 101 statements,
-/// 2540 buffers, 4799 WAL bytes and 22,897 allocations. The graded pairs'
-/// masters read once and their candidates and steward actions written in
-/// one statement (#752) leave 22 statements, 2358 buffers, 4802 WAL bytes
-/// and 21,886 allocations. Reading the local identifiers in the blocking
-/// read (#752) leaves 20 statements, 2041 buffers and 21,785 allocations,
-/// and each ceiling fell by the drop. Writing the evidence in the packed
-/// layout and not as JSON (#752) took 111 allocations and 211,887 bytes
-/// allocated more off, and the two ceilings fell by as much. Sending one
-/// token for every request (#712) took 60 allocations and 1,855 bytes
-/// allocated off, and the two ceilings fell by as much. ihe-atna 0.25 and
-/// ferrohealth-telemetry 0.5.1 (#766) took 170 allocations and 22,081 bytes
-/// allocated off, and the two ceilings fell by as much. The version, its
-/// identifiers, its head and its action written in one statement, the keys
-/// read in one, the record's person read with its lock, the persons ranked
-/// as they are checked, and no read of the graded persons' masters while
-/// the survivor is none (#1016) leave 12 statements where 20 were sent; the
-/// open candidates a revision leaves as they are, passed over before the
-/// insert, take no row lock: 3375 WAL bytes where 4845 were written, 1987
-/// buffers where 2041 were read, and 195 allocations and 112,072 bytes
-/// allocated off, and each ceiling fell to 2% above, or by the drop.
-/// Reading each blocked record's person, flags and identifiers from its
-/// head's block row (#1021) leaves 961 buffers where 1987 were read, and the
-/// ceiling fell to 2% above.
-/// Asking whether a pair was held apart by a steward only for the pairs the
-/// candidates statement writes, by the pair index of those decisions
-/// (#1021), leaves 913 buffers where 961 were read, the statement reading
-/// 70 where it read 118, and the ceiling fell to 2% above.
-/// Reading the blocked records from their block rows alone, the head version
-/// read by the candidates statement for the pairs it writes (#1021), leaves
-/// 288 buffers where 913 were read, and the ceiling fell to 2% above.
-/// Grading every blocked pair first and scoring with its evidence only the
-/// pairs graded above `certainly-not`, with the compared values borrowed
-/// from the subjects (#1016), leaves 10,967 allocations where 21,038 were
-/// made and 1,755,137 bytes allocated where 2,198,272 were, and the two
-/// ceilings fell to 2% above.
-/// The open pair index carrying each candidate's status, score, grade and
-/// evidence hash (#1021) answers whether a pair is left as it is with no
-/// candidate's heap page: 273 buffers where 288 were read, and the ceiling
-/// fell to 2% above.
-/// The narrowed phonetic read probing the index once for each part, so it
-/// fetches only the block rows it returns, and the shared identifier read
-/// leaving the revision's own record out before its joins (#1021), leave
-/// 242 buffers where 273 were read, and the ceiling fell by the drop.
+/// and the shared buffers, the WAL, the bytes and the allocations at most
+/// 2% above the values measured (#752).
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
         statements: 12,
         nested: 1,
-        blocks: 248,
+        blocks: 247,
         wal: 3443,
         audit: 0,
         answer: 173,

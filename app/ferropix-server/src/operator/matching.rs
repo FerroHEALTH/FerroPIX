@@ -187,7 +187,11 @@ mod tests {
         assert_eq!("prefix", field("postal_code").comparator);
         assert_eq!(Some(Partial::Transposed), field("birth_date").partial);
         assert_eq!(None, field("gender").partial);
-        assert!(read.fields.iter().all(|field| field.origin == Origin::Default));
+        assert!(
+            read.fields
+                .iter()
+                .all(|field| field.origin == Origin::Default)
+        );
         assert_eq!(1, read.blocking_keys.len());
         assert_eq!(7, read.blocking_keys[0].pairs);
         assert_eq!(Origin::Default, read.origins.auto_link);

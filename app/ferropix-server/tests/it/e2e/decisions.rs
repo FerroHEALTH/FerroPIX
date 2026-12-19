@@ -649,9 +649,16 @@ async fn the_matching_document_names_the_thresholds_keys_and_every_field_and_is_
         );
         let read: Matching = document(&answer, "the matching document");
         assert!((read.link_at - harness.matching.link_at).abs() < f64::EPSILON);
-        assert_eq!(harness.matching.blocking_keys.len(), read.blocking_keys.len());
+        assert_eq!(
+            harness.matching.blocking_keys.len(),
+            read.blocking_keys.len()
+        );
         assert_eq!(10, read.fields.len());
-        assert!(read.fields.iter().all(|field| field.origin == Origin::Default));
+        assert!(
+            read.fields
+                .iter()
+                .all(|field| field.origin == Origin::Default)
+        );
         for key in &read.blocking_keys {
             let expected = u64::from(key.key == found);
             assert_eq!(expected, key.pairs, "{}", key.key);

@@ -444,6 +444,7 @@ export const en = {
         title: 'Sources',
         description: 'Systems allowed to feed FerroPIX, problems first.',
         configuration: 'View configuration',
+        notMeasured: 'Not measured',
         summary: (count: number, shown: string, messages: string, rejected: string) =>
             `${count === 1 ? '1 source' : `${shown} sources`} · ${messages} messages today · ${rejected} rejected`,
         worst: (lag: string, name: string) => `worst lag ${lag} (${name})`,

@@ -452,6 +452,7 @@ export const nl: ConsoleMessages = {
         title: 'Bronnen',
         description: 'Systemen die FerroPIX mogen voeden, problemen eerst.',
         configuration: 'Configuratie bekijken',
+        notMeasured: 'Niet gemeten',
         summary: (count: number, shown: string, messages: string, rejected: string) =>
             `${count === 1 ? '1 bron' : `${shown} bronnen`} · ${messages} berichten vandaag · ${rejected} geweigerd`,
         worst: (lag: string, name: string) => `grootste vertraging ${lag} (${name})`,

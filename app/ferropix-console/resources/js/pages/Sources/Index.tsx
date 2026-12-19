@@ -115,11 +115,12 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
             id: 'lag',
             header: s.lag,
             enableSorting: false,
-            cell: ({ row }) => (
-                <span className="tabular-nums">
-                    {row.original.lag_seconds === undefined ? s.none : t.duration(row.original.lag_seconds, n)}
-                </span>
-            ),
+            cell: ({ row }) =>
+                row.original.lag_seconds === undefined ? (
+                    <span className="text-muted-foreground">{s.notMeasured}</span>
+                ) : (
+                    <span className="tabular-nums">{t.duration(row.original.lag_seconds, n)}</span>
+                ),
         },
         {
             id: 'health',

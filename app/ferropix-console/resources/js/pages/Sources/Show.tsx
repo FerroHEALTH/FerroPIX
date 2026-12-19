@@ -139,7 +139,7 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
                 summary={s.perHourSummary(n(total))}
                 formatX={(hour) => hour.slice(11, 16)}
             />
-            <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
+            <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
                 <Card>
                     <CardHeader>
                         <h2 className="text-base font-semibold">{s.recent}</h2>

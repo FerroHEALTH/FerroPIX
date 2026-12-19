@@ -254,8 +254,8 @@ pub async fn lags(
 ) -> Result<BTreeMap<String, u64>, OperatorError> {
     let rows: Vec<(String, Option<i64>)> = sqlx::query_as(
         "SELECT s,
-                (SELECT greatest(0, round(extract(epoch FROM received_at - sent_at)))::bigint
-                 FROM pix.v2_receipt WHERE sending_facility = s AND sent_at IS NOT NULL
+                (SELECT lag_seconds::bigint
+                 FROM pix.v2_receipt WHERE sending_facility = s AND lag_seconds IS NOT NULL
                  ORDER BY received_at DESC LIMIT 1)
          FROM unnest($1::text[]) AS s",
     )
@@ -337,8 +337,7 @@ async fn today(source: &Source, connection: &mut PgConnection) -> Result<Today, 
     .await?;
     let (usual, last_rejected, unknown): (Option<i64>, Option<String>, i64) =
         sqlx::query_as(
-            "SELECT CASE WHEN count(sent_at) > 0 THEN greatest(0, round(percentile_cont(0.5) WITHIN GROUP (
-                        ORDER BY extract(epoch FROM received_at - sent_at))))::bigint END,
+            "SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY lag_seconds))::bigint,
                     to_char(max(received_at) FILTER (WHERE ack_code IN ('AE', 'AR', 'CE', 'CR'))
                             AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
                     count(*) FILTER (WHERE error_code = '204')
@@ -398,8 +397,7 @@ async fn messages(
         let rows: Vec<V2Row> = sqlx::query_as(
             "SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), ack_code, control_id,
                     event, person_id, error_code,
-                    CASE WHEN sent_at IS NOT NULL
-                         THEN greatest(0, round(extract(epoch FROM received_at - sent_at)))::bigint END
+                    lag_seconds::bigint
              FROM pix.v2_receipt WHERE sending_facility = $1
              ORDER BY received_at DESC, control_id LIMIT $2",
             )

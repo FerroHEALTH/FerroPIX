@@ -65,8 +65,8 @@ pub struct Receipt<'a> {
 pub async fn record(pool: &PgPool, receipt: &Receipt<'_>) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO pix.v2_receipt
-             (control_id, sending_facility, ack_code, sent_at, event, person_id, error_code)
-         VALUES ($1, $2, $3, $4::text::timestamptz, $5, $6, $7) ON CONFLICT DO NOTHING",
+             (control_id, sending_facility, ack_code, lag_seconds, event, person_id, error_code)
+         VALUES ($1, $2, $3, greatest(0, round(extract(epoch FROM now() - $4::text::timestamptz)))::integer, $5, $6, $7) ON CONFLICT DO NOTHING",
     )
     .bind(receipt.control_id)
     .bind(receipt.sender)

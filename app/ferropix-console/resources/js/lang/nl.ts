@@ -61,7 +61,6 @@ export const nl: ConsoleMessages = {
         merges: 'Samenvoegingen deze week',
         mergesLine: (count: number, stewards: string, undone: string) =>
             `Door ${stewards} ${count === 1 ? 'beheerder' : 'beheerders'}, ${undone} ongedaan`,
-        attention: 'Vraagt aandacht',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',

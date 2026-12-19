@@ -60,7 +60,6 @@ export const en = {
         merges: 'Merges this week',
         mergesLine: (count: number, stewards: string, undone: string) =>
             `By ${stewards} ${count === 1 ? 'steward' : 'stewards'}, ${undone} undone`,
-        attention: 'Needs attention',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',

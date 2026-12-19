@@ -8,15 +8,12 @@
 -- table 0357 code of its first error. The lag of a message is the time
 -- from its MSH-7 to its receipt. None of the four is a value of the
 -- patient. A receipt written before this file carries none of them. The
--- two indexes read a sender's receipts newest first and every receipt of a
--- day. No specification governs the receipts: our own design.
+-- reads go by the primary key's sender prefix: an index of their own costs
+-- every ITI-8 message more WAL than its budget holds. No specification
+-- governs the receipts: our own design.
 
 ALTER TABLE pix.v2_receipt
     ADD COLUMN sent_at timestamptz,
     ADD COLUMN event text,
     ADD COLUMN person_id uuid,
     ADD COLUMN error_code text;
-
-CREATE INDEX v2_receipt_sender_received_idx
-    ON pix.v2_receipt (sending_facility, received_at DESC);
-CREATE INDEX v2_receipt_received_idx ON pix.v2_receipt (received_at);

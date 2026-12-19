@@ -12,7 +12,7 @@
 )]
 
 use axum::body::Body;
-use ferropix_operator_api::configuration::{Configuration, Mode, Origin};
+use ferropix_operator_api::configuration::Configuration;
 use ferropix_server::auth::table::{Need, ROUTES};
 use ferropix_server::problem::{self, Kind};
 use http::{Method, Request, StatusCode, header};
@@ -202,7 +202,7 @@ async fn a_demographics_search_that_states_no_field_is_refused_before_it_runs() 
 }
 
 #[tokio::test]
-async fn the_configuration_is_shown_in_file_mode_with_each_origin_and_is_never_cached() {
+async fn the_running_settings_leave_matching_and_domains_out_and_are_never_cached() {
     let issuer = Issuer::start().await;
     let secrets = Secrets::new();
     let (app, _, _spool) = application(settings(&issuer, &secrets)).await;
@@ -231,21 +231,25 @@ async fn the_configuration_is_shown_in_file_mode_with_each_origin_and_is_never_c
             .await
             .expect("the body reads");
         let document: Configuration = serde_json::from_slice(&bytes).expect("the document reads");
-        assert_eq!(Mode::File, document.mode);
-        let names: Vec<&str> = document.sections.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["thresholds", "weights", "blocking", "rules"]);
-        let rules = document.sections.last().expect("the rules");
-        assert!(
-            rules
-                .settings
-                .iter()
-                .all(|rule| rule.origin == Origin::BuiltIn)
-        );
+        let tables: Vec<Option<&str>> = document
+            .sections
+            .iter()
+            .map(|section| section.table.as_deref())
+            .collect();
         assert_eq!(
-            20,
-            document.sections[1].settings.len(),
-            "m and u of every field"
+            None,
+            tables.first().copied().flatten(),
+            "the top-level keys come first"
         );
+        for table in ["server", "auth", "trust", "db", "audit", "operator"] {
+            assert!(tables.contains(&Some(table)), "[{table}] is shown");
+        }
+        for table in ["matching", "domain", "pseudonym_domain"] {
+            assert!(
+                !tables.contains(&Some(table)),
+                "[{table}] has its own document"
+            );
+        }
     }
 }
 

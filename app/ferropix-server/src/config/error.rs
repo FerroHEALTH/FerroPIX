@@ -21,6 +21,10 @@ pub enum Error {
     /// empty.
     #[error(transparent)]
     Secret(#[from] ferrohealth_secret::file::SecretError),
+    /// The loaded tree does not serialize as a TOML table, which the
+    /// operator API shows the running settings from.
+    #[error("the configuration does not render as TOML")]
+    Render(#[source] toml::ser::Error),
     /// A secret is set under its key while `profile = "production"`.
     #[error("{key} is set inline, which profile = \"production\" refuses; set {key}_file")]
     InlineSecret {

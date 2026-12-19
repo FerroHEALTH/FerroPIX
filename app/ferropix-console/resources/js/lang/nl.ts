@@ -439,12 +439,6 @@ export const nl: ConsoleMessages = {
         undo: 'Ongedaan maken',
     },
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
-    origins: {
-        file: 'Uit bestand',
-        environment: 'Uit omgeving',
-        default: 'Standaard',
-        built_in: 'Ingebouwd',
-    },
     sources: {
         title: 'Bronnen',
         description: 'Systemen die FerroPIX mogen voeden, problemen eerst.',

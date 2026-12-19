@@ -16,7 +16,8 @@
 //!   steward's mint and the audited reverse resolution.
 //! - [`sources`]: the systems allowed to feed, read from the configuration.
 //! - [`matching`]: the matching configuration in effect, and
-//!   [`configuration`] its settings with where each came from.
+//!   [`configuration`] the rest of the running settings with where each
+//!   came from.
 //! - [`actions`]: the audit trail and its export.
 //! - [`candidates`]: the review queue, one candidate and the steward's
 //!   decision. [`pair`] adds what a link would do and the other pairs of
@@ -74,13 +75,16 @@ use crate::store::demographics::DemographicsError;
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
 
-/// What the operator API shows of the running server beyond the matching
-/// section: where each setting came from, the HL7 v2 senders, the ports the
-/// listeners bind and the HTTP request rate.
+/// What the operator API shows of the running server.
+///
+/// The running tree and where each setting came from, the HL7 v2 senders,
+/// the ports the listeners bind and the HTTP request rate.
 #[derive(Debug, Clone, Default)]
 pub struct Configured {
     /// Where each setting came from.
     pub provenance: ferrohealth_config::provenance::Provenance,
+    /// The running tree as it serializes, its secrets redacted.
+    pub running: toml::Table,
     /// The HL7 v2 senders, empty when the face is off.
     pub senders: Vec<crate::config::section::hl7v2::Sender>,
     /// The port the HTTP listener binds.

@@ -209,6 +209,7 @@ impl Harness {
                 deprecated: settings.pdqm.deprecated,
                 configured: ferropix_server::operator::Configured {
                     provenance: ferrohealth_config::provenance::Provenance::default(),
+                    running: settings.running.clone(),
                     senders: vec![ferropix_server::config::section::hl7v2::Sender {
                         application: String::from("ADT"),
                         facility: String::from("EAST"),

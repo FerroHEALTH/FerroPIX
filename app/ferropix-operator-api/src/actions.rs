@@ -16,8 +16,8 @@ pub const MAX_LIMIT: u32 = 200;
 /// The most actions one export answers.
 pub const EXPORT_LIMIT: u32 = 10_000;
 
-/// The header an export names the `after` of the rest with, when it was cut
-/// at [`EXPORT_LIMIT`].
+/// The header an export names the `offset` of the rest with, when it was
+/// cut at [`EXPORT_LIMIT`].
 pub const EXPORT_NEXT: &str = "x-ferropix-next";
 
 /// One action of the trail.
@@ -68,9 +68,8 @@ pub struct Action {
 pub struct Actions {
     /// The actions of this page.
     pub actions: Vec<Action>,
-    /// The `after` of the next page, when actions follow this one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next: Option<String>,
+    /// The actions the filter matches, on every page.
+    pub total: u64,
 }
 
 /// The filter of the trail: the query of `GET {base}/operator/actions` and
@@ -96,9 +95,9 @@ pub struct ActionFilter {
     /// Only actions before this instant, RFC 3339.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    /// The id of the last action of the page before.
+    /// The matching actions to skip, the newest first.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
+    pub offset: Option<u32>,
     /// The actions a page holds, at most [`MAX_LIMIT`], or
     /// [`EXPORT_LIMIT`] for an export.
     #[serde(skip_serializing_if = "Option::is_none")]

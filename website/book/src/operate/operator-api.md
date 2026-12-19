@@ -43,7 +43,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/sources` | steward or administrator | Every system allowed to feed: each FHIR client an issuer lists in its `clients` and each `[[hl7v2.senders]]` entry, with its channel, how it is admitted, the domains that name it, its last activity, its messages today, an HL7 v2 sender's refusals today and its lag (the seconds from its last message's MSH-7 to its receipt), and its health (`slow` past 60 seconds, else `healthy`). |
 | `GET /operator/sources/{id}` | steward or administrator | One source with its day (the messages per hour from midnight UTC, accepted and refused, the trigger events, the median lag, the last refusal and the refusals for an unknown identifier), the settings that admit it with their origin, and its last 20 messages: time, channel, what it asked, its outcome (`applied`, or the HL7 v2 acknowledgment code), and for an HL7 v2 message its control id, trigger event, first error code and lag, and the person its record is in. An HL7 v2 sender's id is its facility and application joined by `.`. |
 | `GET /operator/matching` | steward or administrator | The thresholds and automatic linking in effect with where each came from; the blocking keys with the pairs each found in the last 30 days, queued or linked on their score; and every field with its comparator, its weights, what agrees in part (a similarity range, agreeing initials, a transposed date or a prefix) and where its weights came from. |
-| `GET /operator/configuration` | steward or administrator | The matching configuration in file mode: the thresholds, the weights, the blocking keys and the built-in deterministic rules, each setting with where its value came from (`file`, `environment`, `default`, `built_in`) and the file named once. |
+| `GET /operator/configuration` | steward or administrator | The running settings as `ferropix config check` renders them, grouped by top-level table: each key with its value written as TOML and where it came from (`file`, `environment`, `default`), the file named once. A secret shows as `***` and a URL with its credentials masked. `[matching]`, `[[domain]]` and `[[pseudonym_domain]]` are left out, since the matching and domain documents carry them. |
 | `GET /operator/candidates` | steward | A page of 50 of the review queue: the open candidates and the deferred ones whose day has come, the grade first, then the score, then the age, each with the two records' domains, leading names and birth dates. `grade`, `domain` (a system), `older_than_days` and `deferred=true` (the deferred candidates whose day has not come) filter it, `offset` pages it. |
 | `GET /operator/candidates/{id}` | steward | One candidate: the score, the grade and the evidence of every field, the two records at the versions the score was computed on with their persons' identifiers masked, the thresholds, whether a link merges two persons and what it would do (the surviving person, the identifiers that move, the domains both persons hold a record in, the authoritative identifiers after it), the other pairs in the queue that hold either record with their score and the fields that differ, and the candidates before and after it in the queue. |
 | `POST /operator/candidates/{id}/decide` | steward | Your decision with the two versions you read and your reason: `link`, `not-a-match`, or `defer` with an `until` day after today. |
@@ -165,9 +165,10 @@ page.
 
 Every list is bounded. The domains page by system: pass the `next` of one
 page as `after` for the following one (`limit` 50 by default, at most 200).
-The trail pages the same way by action id (50 by default, at most 200).
-An export answers at most 10,000 actions and, when more follow, names the
-`after` of the rest in its `x-ferropix-next` header.
+The trail pages by `offset` and `limit` (50 by default, at most 200), the
+newest first, and every page carries `total`, the actions the filter
+matches. An export answers at most 10,000 actions and, when more follow,
+names the `offset` of the rest in its `x-ferropix-next` header.
 
 ## The audit trail
 

@@ -431,12 +431,6 @@ export const en = {
         undo: 'Undo merge',
     },
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
-    origins: {
-        file: 'From file',
-        environment: 'From environment',
-        default: 'Default',
-        built_in: 'Built in',
-    },
     sources: {
         title: 'Sources',
         description: 'Systems allowed to feed FerroPIX, problems first.',

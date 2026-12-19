@@ -26,12 +26,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import type { Domain } from '@/types/domain';
-import type { Origin, SourceMessage, SourcePage } from '@/types/source';
-
-/** The badge of an origin the library draws; a built-in value has none. */
-function OriginBadge({ origin }: Readonly<{ origin: Origin }>) {
-    return origin === 'built_in' ? null : <SettingSourceBadge source={origin} />;
-}
+import type { SourceMessage, SourcePage } from '@/types/source';
 
 /** The tone of a message's outcome. */
 function outcomeTone(message: SourceMessage) {
@@ -78,7 +73,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
         id: setting.key,
         label: s.keys[setting.key] ?? setting.key,
         value: <span className="font-mono text-sm">{setting.value}</span>,
-        aside: <OriginBadge origin={setting.origin} />,
+        aside: <SettingSourceBadge source={setting.origin} />,
     }));
     const checks: Definition[] = v2
         ? [

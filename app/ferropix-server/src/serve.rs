@@ -390,6 +390,7 @@ fn backend(store: &store::Store, settings: &Settings) -> fhir::Backend {
         deprecated: settings.pdqm.deprecated,
         configured: operator::Configured {
             provenance: settings.provenance.clone(),
+            running: settings.running.clone(),
             senders: settings
                 .hl7v2
                 .as_ref()

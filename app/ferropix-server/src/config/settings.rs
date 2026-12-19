@@ -66,6 +66,8 @@ pub struct Settings {
     /// Where each setting came from: the provenance of the load, which the
     /// run path sets; the default (every key a default) until it does.
     pub provenance: ferrohealth_config::provenance::Provenance,
+    /// The tree as it serializes, its secrets redacted.
+    pub running: toml::Table,
 }
 
 impl Config {
@@ -76,7 +78,8 @@ impl Config {
     /// Returns [`Error::DevUnderProduction`] for a `[dev]` table under
     /// production, [`Error::DevTableRequired`] for Basic users without the
     /// `[dev]` table, [`Error::NotLoopback`] for a listener `[dev] loopback`
-    /// refuses, and every [`Error`] each section's resolution returns.
+    /// refuses, [`Error::Render`] for a tree that does not serialize as a
+    /// TOML table, and every [`Error`] each section's resolution returns.
     pub fn resolve(&self) -> Result<Settings, Error> {
         if self.dev.is_some() && self.profile == Profile::Production {
             return Err(Error::DevUnderProduction);
@@ -158,6 +161,7 @@ impl Config {
             usage_report: self.usage_report.clone(),
             dev: self.dev.clone(),
             provenance: ferrohealth_config::provenance::Provenance::default(),
+            running: toml::Table::try_from(self).map_err(Error::Render)?,
         })
     }
 }

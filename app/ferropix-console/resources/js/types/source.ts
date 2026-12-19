@@ -5,7 +5,7 @@
 export type Channel = 'fhir' | 'v2' | 'pmir';
 
 /** Where a setting's value came from, as `ferropix_operator_api::configuration::Origin` writes it. */
-export type Origin = 'file' | 'environment' | 'default' | 'built_in';
+export type Origin = 'file' | 'environment' | 'default';
 
 /** `ferropix_operator_api::configuration::Setting`. */
 export type ServerSetting = { key: string; value: string; origin: Origin };

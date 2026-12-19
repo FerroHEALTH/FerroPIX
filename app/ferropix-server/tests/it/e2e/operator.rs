@@ -642,14 +642,14 @@ async fn the_trail_is_paged_and_its_export_is_csv_recorded_as_an_action() {
         "a page",
     );
     assert_eq!(1, first.actions.len());
-    let after = first.next.clone().expect("more actions follow");
+    assert!(first.total >= 2, "more actions follow: {}", first.total);
     let second: Actions = document(
-        &get(
-            &fed.harness,
-            &format!("/operator/actions?limit=1&after={after}"),
-        )
-        .await,
+        &get(&fed.harness, "/operator/actions?limit=1&offset=1").await,
         "the next page",
+    );
+    assert_eq!(
+        first.total, second.total,
+        "every page counts the whole trail"
     );
     assert_ne!(first.actions[0].id, second.actions[0].id);
     let before = fed.harness.records().await;
@@ -664,7 +664,14 @@ async fn the_trail_is_paged_and_its_export_is_csv_recorded_as_an_action() {
     );
     assert!(export.body.starts_with("id,kind,actor,at,person,"));
     assert_eq!(2, export.body.lines().count(), "the header and one action");
-    assert!(export.headers.contains_key(EXPORT_NEXT));
+    assert_eq!(
+        Some("1"),
+        export
+            .headers
+            .get(EXPORT_NEXT)
+            .and_then(|value| value.to_str().ok()),
+        "the export names the offset of the rest"
+    );
     fed.holds_no_identifier(&export.body, "the export");
     assert_eq!(before + 1, fed.harness.records().await, "one Export record");
     let exports: Actions = document(

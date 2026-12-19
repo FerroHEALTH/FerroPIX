@@ -5,10 +5,10 @@
 //! system actions the newest first, and `POST {base}/operator/actions/export`,
 //! the same filter answered as CSV.
 //!
-//! The filter narrows by actor, kind, person and time; a page continues
-//! after the id of the last action of the page before, and holds at most
-//! [`MAX_LIMIT`] actions, an export at most [`EXPORT_LIMIT`] with the cursor
-//! of the rest in [`EXPORT_NEXT`]. An export is itself a steward action and
+//! The filter narrows by actor, kind, person and time; a page skips `offset`
+//! actions, holds at most [`MAX_LIMIT`] and counts every action the filter
+//! matches, and an export holds at most [`EXPORT_LIMIT`] with the offset of
+//! the rest in [`EXPORT_NEXT`]. An export is itself a steward action and
 //! writes a BALP Export record before it answers, so the trail records who
 //! took it away. A cell that a spreadsheet would read as a formula is
 //! prefixed with `'`. These rules are our own design.
@@ -25,7 +25,7 @@ use ihe_atna::balp::Outcome;
 use uuid::Uuid;
 
 use crate::audit::records;
-use crate::operator::{Operator, OperatorError, Recorded, record_action, wire};
+use crate::operator::{Operator, OperatorError, Recorded, count, record_action, snapshot, wire};
 use crate::problem::{self, Kind};
 
 /// The media type of an export (RFC 4180 §3).
@@ -43,12 +43,10 @@ struct Filter {
     person: Option<Uuid>,
     from: Option<String>,
     to: Option<String>,
-    after: Option<Uuid>,
 }
 
 impl Filter {
-    /// Reads `filter`, or `None` when a person, a cursor or an instant does
-    /// not read.
+    /// Reads `filter`, or `None` when a person or an instant does not read.
     fn of(filter: &ActionFilter) -> Option<Self> {
         let instant = |text: &Option<String>| -> Option<Option<String>> {
             match text {
@@ -59,19 +57,16 @@ impl Filter {
                     .map(|instant| Some(instant.to_string())),
             }
         };
-        let id = |text: &Option<String>| -> Option<Option<Uuid>> {
-            match text {
-                None => Some(None),
-                Some(text) => wire::uuid(text).map(Some),
-            }
+        let person = match &filter.person {
+            None => None,
+            Some(text) => Some(wire::uuid(text)?),
         };
         Some(Self {
             actor: filter.actor.clone(),
             kind: filter.kind.clone(),
-            person: id(&filter.person)?,
+            person,
             from: instant(&filter.from)?,
             to: instant(&filter.to)?,
-            after: id(&filter.after)?,
         })
     }
 }
@@ -123,12 +118,10 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         return problem::refuse(Kind::InvalidRequest, wire::NOT_THE_QUERY);
     };
     let limit = filter.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    match page(operator, &read, limit).await {
-        Ok((actions, more)) => {
-            let next = more
-                .then(|| actions.last().map(|action| action.id.clone()))
-                .flatten();
-            outcome::body(StatusCode::OK, &Actions { actions, next }, wire::JSON)
+    let offset = filter.offset.unwrap_or(0);
+    match page(operator, &read, offset, limit).await {
+        Ok((actions, total)) => {
+            outcome::body(StatusCode::OK, &Actions { actions, total }, wire::JSON)
         }
         Err(error) => wire::failed(&error),
     }
@@ -145,7 +138,8 @@ pub async fn export(operator: &Operator, request: Request) -> Response {
         return problem::refuse(Kind::InvalidRequest, wire::NOT_THE_QUERY);
     };
     let limit = filter.limit.unwrap_or(EXPORT_LIMIT).clamp(1, EXPORT_LIMIT);
-    let (actions, more) = match page(operator, &read, limit).await {
+    let offset = filter.offset.unwrap_or(0);
+    let (actions, total) = match page(operator, &read, offset, limit).await {
         Ok(page) => page,
         Err(error) => return wire::failed(&error),
     };
@@ -166,9 +160,8 @@ pub async fn export(operator: &Operator, request: Request) -> Response {
     if let Err(error) = wire::record(operator, &parts, vec![exchange]).await {
         return wire::unaudited(&error);
     }
-    let next = more
-        .then(|| actions.last().map(|action| action.id.clone()))
-        .flatten();
+    let taken = u64::try_from(actions.len()).unwrap_or(u64::MAX);
+    let next = u64::from(offset).saturating_add(taken);
     let mut response = (StatusCode::OK, Body::from(csv(&actions))).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(CSV));
@@ -177,49 +170,63 @@ pub async fn export(operator: &Operator, request: Request) -> Response {
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"ferropix-actions.csv\""),
     );
-    if let Some(value) = next.and_then(|next| HeaderValue::from_str(&next).ok()) {
-        headers.insert(EXPORT_NEXT, value);
+    if next < total {
+        headers.insert(EXPORT_NEXT, HeaderValue::from(next));
     }
     response
 }
 
-/// Reads at most `limit` actions `filter` admits, the newest first, and
-/// whether more follow.
+/// The `WHERE` clause of a filter, its values bound as `$1` to `$5`.
+macro_rules! trail_filter {
+    () => {
+        "WHERE ($1::text IS NULL OR actor = $1)
+           AND ($2::text IS NULL OR kind = $2)
+           AND ($3::uuid IS NULL OR person_id = $3)
+           AND ($4::text IS NULL OR at >= $4::timestamptz)
+           AND ($5::text IS NULL OR at < $5::timestamptz)"
+    };
+}
+
+/// Reads at most `limit` actions `filter` admits after skipping `offset`,
+/// the newest first, and the actions it admits in all, from one snapshot.
 async fn page(
     operator: &Operator,
     filter: &Filter,
+    offset: u32,
     limit: u32,
-) -> Result<(Vec<Action>, bool), OperatorError> {
-    let rows: Vec<ActionRow> = sqlx::query_as(
+) -> Result<(Vec<Action>, u64), OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let rows: Vec<ActionRow> = sqlx::query_as(concat!(
         "SELECT id, kind, actor,
                 to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at,
                 person_id, record_id, candidate_id, merge_id, domain_id,
                 pseudonym_domain_id, reason, request_id
-         FROM pix.steward_action
-         WHERE ($1::text IS NULL OR actor = $1)
-           AND ($2::text IS NULL OR kind = $2)
-           AND ($3::uuid IS NULL OR person_id = $3)
-           AND ($4::text IS NULL OR at >= $4::timestamptz)
-           AND ($5::text IS NULL OR at < $5::timestamptz)
-           AND ($6::uuid IS NULL OR id < $6)
-         ORDER BY id DESC
-         LIMIT $7",
-    )
+         FROM pix.steward_action ",
+        trail_filter!(),
+        " ORDER BY id DESC LIMIT $6 OFFSET $7"
+    ))
     .bind(filter.actor.as_deref())
     .bind(filter.kind.as_deref())
     .bind(filter.person)
     .bind(filter.from.as_deref())
     .bind(filter.to.as_deref())
-    .bind(filter.after)
-    .bind(i64::from(limit).saturating_add(1))
-    .fetch_all(operator.store.pool())
+    .bind(i64::from(limit))
+    .bind(i64::from(offset))
+    .fetch_all(&mut *snapshot)
     .await?;
-    let size = usize::try_from(limit).unwrap_or(usize::MAX);
-    let more = rows.len() > size;
-    Ok((
-        rows.into_iter().take(size).map(Action::from).collect(),
-        more,
+    let (total,): (i64,) = sqlx::query_as(concat!(
+        "SELECT count(*) FROM pix.steward_action ",
+        trail_filter!()
     ))
+    .bind(filter.actor.as_deref())
+    .bind(filter.kind.as_deref())
+    .bind(filter.person)
+    .bind(filter.from.as_deref())
+    .bind(filter.to.as_deref())
+    .fetch_one(&mut *snapshot)
+    .await?;
+    snapshot.commit().await?;
+    Ok((rows.into_iter().map(Action::from).collect(), count(total)))
 }
 
 /// Returns `actions` as CSV with its header row (RFC 4180 §2).
@@ -305,15 +312,11 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_whose_person_cursor_or_instant_does_not_read_is_refused() {
+    fn a_filter_whose_person_or_instant_does_not_read_is_refused() {
         assert!(Filter::of(&ActionFilter::default()).is_some());
         for filter in [
             ActionFilter {
                 person: Some(String::from("not-a-uuid")),
-                ..ActionFilter::default()
-            },
-            ActionFilter {
-                after: Some(String::from("x")),
                 ..ActionFilter::default()
             },
             ActionFilter {

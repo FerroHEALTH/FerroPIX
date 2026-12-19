@@ -1,115 +1,98 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `GET {base}/operator/configuration`: the matching configuration, read
-//! only, each setting with where its value came from.
+//! `GET {base}/operator/configuration`: the server's running settings, read
+//! only, each key with where its value came from.
 //!
-//! FerroPIX keeps no configuration store: the matching settings are read
-//! from the file at start, so the console draws them in file mode, every tab
-//! read-only with the file named once, and a change is made in the file and
-//! takes effect at the next start (FerroUI 0.3.7 `design/COMPONENTS.md`
-//! rule 13). The sections are the thresholds, the field weights, the
-//! blocking keys and the deterministic rules, which are built in
-//! (`docs/architecture.md` §5.1). No specification governs the API: our
-//! own design.
+//! FerroPIX keeps no configuration store: the tree is read from the file
+//! and the environment at start, and a change takes effect at the next
+//! start. The document is the tree `ferropix config check` renders, grouped
+//! by its top-level tables: each value is written as TOML from the tree's
+//! own serialization, whose secret types write `***` in place of a secret
+//! and mask a URL's credentials. The tables another document carries are
+//! left out: `[matching]` (`GET /operator/matching`) and `[[domain]]` and
+//! `[[pseudonym_domain]]` (the domain documents). No specification governs
+//! the API: our own design.
+
+use std::collections::BTreeMap;
 
 use crate::outcome::body;
 use axum::response::Response;
-use ferropix_operator_api::configuration::{Configuration, Mode, Origin, Section, Setting};
+use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
 use http::StatusCode;
 
 use ferrohealth_config::provenance::{Provenance, Source};
 
-use crate::config::section::matching::Matching;
-use crate::matching::scorer::{FIELDS, default_weights};
-use crate::operator::{Operator, matching, wire};
+use crate::operator::{Operator, wire};
 
-/// The deterministic rules, built in: their names and what they hold.
-pub const RULES: [(&str, &str); 3] = [
-    (
-        "deterministic.authoritative_identifier",
-        "two records carrying one identifier of an authoritative domain are one patient",
-    ),
-    (
-        "deterministic.hard_conflict",
-        "a birth year or a stated gender that differs turns the link into a candidate",
-    ),
-    (
-        "deterministic.local_domains",
-        "an identifier of a local domain never links records across domains",
-    ),
-];
+/// The top-level tables another operator document carries.
+const SHOWN_ELSEWHERE: [&str; 3] = ["matching", "domain", "pseudonym_domain"];
 
-/// Answers the configuration in effect.
+/// Answers the running settings.
 #[must_use]
 pub fn answer(operator: &Operator) -> Response {
     body(
         StatusCode::OK,
-        &document(&operator.matching, &operator.configured.provenance),
+        &document(
+            &operator.configured.running,
+            &operator.configured.provenance,
+        ),
         wire::JSON,
     )
 }
 
-/// Returns the configuration document of `matching`, its settings marked by
-/// `provenance`.
+/// Returns the configuration document of the serialized tree `running`,
+/// each key marked by `provenance`.
 #[must_use]
-pub fn document(matching: &Matching, provenance: &Provenance) -> Configuration {
-    let setting = |key: &str, value: String| Setting {
-        key: key.to_owned(),
-        value,
-        origin: origin_of(provenance.source(key)),
+pub fn document(running: &toml::Table, provenance: &Provenance) -> Configuration {
+    let setting = |key: String, value: &toml::Value| Setting {
+        value: value.to_string(),
+        origin: origin_of(provenance.source(&key)),
+        key,
     };
-    let thresholds = vec![
-        setting("matching.link_at", matching.link_at.to_string()),
-        setting("matching.review_at", matching.review_at.to_string()),
-        setting("matching.possible_at", matching.possible_at.to_string()),
-        setting("matching.auto_link", matching.auto_link.to_string()),
-    ];
-    let mut weights = Vec::new();
-    for field in FIELDS {
-        let held = matching
-            .fields
-            .get(&field)
-            .copied()
-            .unwrap_or_else(|| default_weights(field));
-        let key = format!("matching.fields.{}", field.key());
-        weights.push(setting(&format!("{key}.m"), held.m.to_string()));
-        weights.push(setting(&format!("{key}.u"), held.u.to_string()));
+    let mut top = Vec::new();
+    let mut tables: BTreeMap<&str, Vec<Setting>> = BTreeMap::new();
+    for (name, value) in running {
+        if SHOWN_ELSEWHERE.contains(&name.as_str()) {
+            continue;
+        }
+        match value {
+            toml::Value::Table(table) => {
+                let mut settings = Vec::new();
+                leaves(name, table, &mut |key, value| {
+                    settings.push(setting(key, value));
+                });
+                tables.insert(name, settings);
+            }
+            other => top.push(setting(name.clone(), other)),
+        }
     }
-    let keys: Vec<String> = matching
-        .blocking_keys
-        .iter()
-        .map(|key| format!("\"{}\"", matching::blocking_key(*key)))
-        .collect();
-    let blocking = vec![setting(
-        "matching.blocking_keys",
-        format!("[{}]", keys.join(", ")),
-    )];
-    let rules = RULES
-        .iter()
-        .map(|(key, value)| Setting {
-            key: (*key).to_owned(),
-            value: (*value).to_owned(),
-            origin: Origin::BuiltIn,
-        })
-        .collect();
+    let mut sections = Vec::with_capacity(tables.len() + 1);
+    if !top.is_empty() {
+        sections.push(Section {
+            table: None,
+            settings: top,
+        });
+    }
+    sections.extend(tables.into_iter().map(|(name, settings)| Section {
+        table: Some(name.to_owned()),
+        settings,
+    }));
     Configuration {
-        mode: Mode::File,
         file: file_name(provenance),
-        sections: vec![
-            section("thresholds", thresholds),
-            section("weights", weights),
-            section("blocking", blocking),
-            section("rules", rules),
-        ],
+        sections,
     }
 }
 
-/// One section.
-fn section(name: &str, settings: Vec<Setting>) -> Section {
-    Section {
-        name: name.to_owned(),
-        settings,
+/// Hands every leaf below the table `prefix` holds to `visit`, by its
+/// dotted key, in key order; an array of tables is one leaf.
+fn leaves(prefix: &str, table: &toml::Table, visit: &mut impl FnMut(String, &toml::Value)) {
+    for (name, value) in table {
+        let key = format!("{prefix}.{name}");
+        match value {
+            toml::Value::Table(inner) => leaves(&key, inner, visit),
+            other => visit(key, other),
+        }
     }
 }
 
@@ -137,48 +120,121 @@ pub const fn origin_of(source: Source) -> Origin {
 
 #[cfg(test)]
 mod tests {
-    use ferropix_operator_api::configuration::{Mode, Origin};
+    use ferropix_operator_api::configuration::{Configuration, Origin};
 
     use std::collections::BTreeMap;
     use std::path::Path;
 
     use super::document;
-    use crate::config::section::matching::Matching;
     use crate::config::{Config, loader};
 
-    #[test]
-    fn every_setting_names_its_origin_and_the_rules_are_built_in() {
-        let environment = BTreeMap::from([(
-            String::from("FERROPIX__MATCHING__AUTO_LINK"),
-            String::from("false"),
-        )]);
+    /// Returns the document of the tree `file` and `environment` load.
+    fn loaded(file: &str, environment: &[(&str, &str)]) -> Configuration {
+        let environment = environment
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect::<BTreeMap<_, _>>();
         let loaded = loader()
             .expect("the namespace is valid")
             .load_sources::<Config>(
-                Some("[matching]\nlink_at = 0.95\n"),
+                Some(file),
                 Some(Path::new("/etc/ferropix/ferropix.toml")),
                 &environment,
             )
             .expect("the tree loads");
-        let read = document(&Matching::default(), loaded.provenance());
-        assert_eq!(read.mode, Mode::File);
+        let running = toml::Table::try_from(loaded.settings()).expect("the tree serializes");
+        document(&running, loaded.provenance())
+    }
+
+    #[test]
+    fn every_key_is_grouped_by_its_table_with_its_origin() {
+        let read = loaded(
+            "public_base_url = \"https://pix.example.org\"\n[server]\nlisten = \"0.0.0.0:8080\"\n",
+            &[("FERROPIX__OPERATOR__ENABLED", "false")],
+        );
         assert_eq!(read.file.as_deref(), Some("ferropix.toml"));
-        let names: Vec<&str> = read.sections.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["thresholds", "weights", "blocking", "rules"]);
+        let top = read.sections.first().expect("the top of the file");
+        assert_eq!(None, top.table, "the top-level keys come first");
+        let tables: Vec<&str> = read
+            .sections
+            .iter()
+            .filter_map(|section| section.table.as_deref())
+            .collect();
+        let mut sorted = tables.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, tables, "the tables follow by name");
         let origin = |key: &str| {
             read.sections
                 .iter()
                 .flat_map(|section| &section.settings)
                 .find(|setting| setting.key == key)
-                .map(|setting| setting.origin)
+                .map(|setting| (setting.origin, setting.value.as_str()))
         };
-        assert_eq!(origin("matching.link_at"), Some(Origin::File));
-        assert_eq!(origin("matching.auto_link"), Some(Origin::Environment));
-        assert_eq!(origin("matching.review_at"), Some(Origin::Default));
-        assert_eq!(origin("matching.fields.gender.m"), Some(Origin::Default));
         assert_eq!(
-            origin("deterministic.authoritative_identifier"),
-            Some(Origin::BuiltIn)
+            Some((Origin::File, "\"https://pix.example.org\"")),
+            origin("public_base_url")
         );
+        assert_eq!(
+            Some((Origin::File, "\"0.0.0.0:8080\"")),
+            origin("server.listen")
+        );
+        assert_eq!(
+            Some((Origin::Environment, "false")),
+            origin("operator.enabled")
+        );
+        assert_eq!(
+            Some(Origin::Default),
+            origin("db.pool_size").map(|(o, _)| o)
+        );
+    }
+
+    #[test]
+    fn the_tables_other_documents_carry_are_left_out() {
+        let read = loaded(
+            "[matching]\nlink_at = 0.95\n[[domain]]\nsystem = \"urn:oid:2.999.1\"\nname = \"East\"\nkind = \"local\"\n",
+            &[],
+        );
+        for table in ["matching", "domain", "pseudonym_domain"] {
+            assert!(
+                read.sections
+                    .iter()
+                    .all(|section| section.table.as_deref() != Some(table)),
+                "[{table}] has its own document"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_from_the_file_or_the_environment_is_never_shown() {
+        let read = loaded(
+            "[auth.issuer.idp]\nissuer = \"https://user:Qz7file@idp.example.org\"\n",
+            &[(
+                "FERROPIX__DB__URL",
+                "postgres://ferropix:Qz7environment@db.example.org/ferropix",
+            )],
+        );
+        let text = serde_json::to_string(&read).expect("the document writes");
+        assert!(!text.contains("Qz7file"), "the file's secret stays out");
+        assert!(
+            !text.contains("Qz7environment"),
+            "the environment's secret stays out"
+        );
+        let value = |key: &str| {
+            read.sections
+                .iter()
+                .flat_map(|section| &section.settings)
+                .find(|setting| setting.key == key)
+                .map(|setting| (setting.origin, setting.value.clone()))
+        };
+        assert_eq!(
+            Some((
+                Origin::Environment,
+                String::from("\"postgres://***@db.example.org/ferropix\"")
+            )),
+            value("db.url")
+        );
+        let issuer = value("auth.issuer.idp.issuer").expect("the issuer");
+        assert_eq!(Origin::File, issuer.0);
+        assert!(issuer.1.contains("***"), "the userinfo is masked");
     }
 }

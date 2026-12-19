@@ -26,7 +26,9 @@
 //! rows at a time ([`crate::store::schema::apply`]). No specification governs
 //! the stored form: our own design.
 
-use sqlx::PgPool;
+use std::collections::BTreeMap;
+
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::config::section::matching::{BlockingKey, Field};
@@ -467,6 +469,50 @@ pub async fn refill(pool: &PgPool, batch: i64) -> Result<u64, StoreError> {
         moved = moved.saturating_add(rows);
     }
     Ok(moved)
+}
+
+/// Counts the pairs each blocking key produced in the last `days` days:
+/// the candidates and the probabilistic links whose stored evidence names
+/// the key.
+///
+/// # Errors
+///
+/// Returns [`StoreError::Query`] when the statement fails and
+/// [`StoreError::Evidence`] when stored evidence is of another layout
+/// version or names a key code no key has.
+pub async fn pairs_by_key(
+    connection: &mut PgConnection,
+    days: i32,
+) -> Result<BTreeMap<BlockingKey, u64>, StoreError> {
+    let rows: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT substring(evidence FROM 1 FOR 3), count(*) FROM (
+             SELECT evidence FROM pix.candidate
+              WHERE created_at > now() - make_interval(days => $1)
+             UNION ALL
+             SELECT evidence FROM pix.link
+              WHERE kind = 'probabilistic' AND evidence IS NOT NULL
+                AND lower(valid) > now() - make_interval(days => $1)
+         ) AS found
+         GROUP BY 1",
+    )
+    .bind(days)
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut pairs = BTreeMap::new();
+    for (head, found) in rows {
+        // The layout opens with the version, the grade and the blocking key.
+        let [version, _, code] = head.as_slice() else {
+            return Err(EvidenceError::Length.into());
+        };
+        if *version != VERSION {
+            return Err(EvidenceError::Version(*version).into());
+        }
+        if let Some(key) = key_of(*code)? {
+            let counted: &mut u64 = pairs.entry(key).or_default();
+            *counted = counted.saturating_add(found.unsigned_abs());
+        }
+    }
+    Ok(pairs)
 }
 
 #[cfg(test)]

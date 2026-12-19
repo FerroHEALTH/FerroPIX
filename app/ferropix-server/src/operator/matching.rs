@@ -15,20 +15,20 @@ use ferropix_operator_api::matching::{
     BlockingKey as KeyFacts, FieldWeights, Matching, Origins, PAIRS_DAYS, Partial,
 };
 use http::StatusCode;
-use sqlx::PgConnection;
 
 use crate::config::section::matching::{BlockingKey, Field};
 use crate::matching::compare::{self, NAME_AGREES, NAME_PARTIAL, POSTAL_PREFIX};
 use crate::matching::scorer::{FIELDS, default_weights};
 use crate::operator::configuration::origin_of;
-use crate::operator::{Operator, OperatorError, count, snapshot, wire};
+use crate::operator::{Operator, OperatorError, snapshot, wire};
+use crate::store::evidence;
 
 /// Answers the matching configuration in effect with the pairs each
 /// blocking key found.
 pub async fn answer(operator: &Operator) -> Response {
     let read = async {
         let mut snapshot = snapshot(&operator.store).await?;
-        let pairs = pairs(&mut snapshot).await?;
+        let pairs = evidence::pairs_by_key(&mut snapshot, PAIRS_DAYS.cast_signed()).await?;
         snapshot.commit().await?;
         Ok::<_, OperatorError>(pairs)
     };
@@ -42,39 +42,13 @@ pub async fn answer(operator: &Operator) -> Response {
     }
 }
 
-/// Returns the pairs each blocking key produced in the last
-/// [`PAIRS_DAYS`] days, queued for review or linked on their score.
-///
-/// # Errors
-/// Returns [`OperatorError`] when the store cannot be read.
-pub async fn pairs(connection: &mut PgConnection) -> Result<BTreeMap<String, u64>, OperatorError> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT key, count(*) FROM (
-             SELECT evidence->>'blocking_key' AS key FROM pix.candidate
-              WHERE created_at > now() - make_interval(days => $1)
-             UNION ALL
-             SELECT evidence->>'blocking_key' FROM pix.link
-              WHERE kind = 'probabilistic' AND lower(valid) > now() - make_interval(days => $1)
-         ) AS found
-         WHERE key IS NOT NULL
-         GROUP BY key",
-    )
-    .bind(PAIRS_DAYS.cast_signed())
-    .fetch_all(&mut *connection)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(key, pairs)| (key, count(pairs)))
-        .collect())
-}
-
 /// Returns the document of `matching`, each value marked by `provenance`,
 /// each blocking key with its `pairs`.
 #[must_use]
 pub fn document(
     matching: &crate::config::section::matching::Matching,
     provenance: &Provenance,
-    pairs: &BTreeMap<String, u64>,
+    pairs: &BTreeMap<BlockingKey, u64>,
 ) -> Matching {
     let origin = |key: &str| origin_of(provenance.source(key));
     Matching {
@@ -92,12 +66,9 @@ pub fn document(
         blocking_keys: matching
             .blocking_keys
             .iter()
-            .map(|key| {
-                let key = blocking_key(*key);
-                KeyFacts {
-                    key: key.to_owned(),
-                    pairs: pairs.get(key).copied().unwrap_or(0),
-                }
+            .map(|key| KeyFacts {
+                key: blocking_key(*key).to_owned(),
+                pairs: pairs.get(key).copied().unwrap_or(0),
             })
             .collect(),
         fields: FIELDS
@@ -173,7 +144,7 @@ mod tests {
             blocking_keys: vec![BlockingKey::SharedIdentifier],
             ..Matching::default()
         };
-        let pairs = BTreeMap::from([(String::from("shared_identifier"), 7)]);
+        let pairs = BTreeMap::from([(BlockingKey::SharedIdentifier, 7)]);
         let read = document(&matching, &Provenance::default(), &pairs);
         assert_eq!(10, read.fields.len());
         let field = |name: &str| {

@@ -80,14 +80,14 @@ pub async fn show(
         .sources
         .into_iter()
         .filter(|source| {
-            source.id == page.domain.source_client_id || source.domains.contains(&page.domain.system)
+            source.id == page.domain.source_client_id
+                || source.domains.contains(&page.domain.system)
         })
         .collect();
-    Ok(inertia::render(
-        "Domains/Show",
-        props! { page => page, sources => feeding },
+    Ok(
+        inertia::render("Domains/Show", props! { page => page, sources => feeding })
+            .into_response(),
     )
-    .into_response())
 }
 
 /// `GET /domains/new`: the form of a new domain, for an administrator.
@@ -210,4 +210,3 @@ fn yes(text: &str) -> laravel::Result<bool> {
         _ => Err(laravel::abort(422)),
     }
 }
-

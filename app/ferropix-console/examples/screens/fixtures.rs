@@ -43,9 +43,24 @@ pub(super) fn persons() -> serde_json::Value {
 }
 
 pub(super) fn person() -> serde_json::Value {
-    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let gp = domain(
+        "0193f2c0-0000-7000-8000-000000000012",
+        "urn:oid:2.999.10.2",
+        "GP network",
+        "local",
+    );
+    let lab = domain(
+        "0193f2c0-0000-7000-8000-000000000013",
+        "urn:oid:2.999.10.3",
+        "Laboratory",
+        "local",
+    );
     let bsn = domain(
         "0193f2c0-0000-7000-8000-000000000010",
         "urn:oid:2.999.10.0",
@@ -98,7 +113,12 @@ pub(super) fn person() -> serde_json::Value {
 }
 
 pub(super) fn results() -> serde_json::Value {
-    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
     let hit = |n: u8, given: &str, family: &str, born: &str, score: f64, grade: &str| {
         json!({
             "id": format!("0193f2a4-7c1e-7000-8000-00000000000{n}"), "status": "active",
@@ -116,9 +136,24 @@ pub(super) fn results() -> serde_json::Value {
 
 /// The open pairs of the queue.
 pub(super) fn candidates() -> serde_json::Value {
-    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let gp = domain(
+        "0193f2c0-0000-7000-8000-000000000012",
+        "urn:oid:2.999.10.2",
+        "GP network",
+        "local",
+    );
+    let lab = domain(
+        "0193f2c0-0000-7000-8000-000000000013",
+        "urn:oid:2.999.10.3",
+        "Laboratory",
+        "local",
+    );
     let rows = [
         (
             "Jordan Sample",
@@ -179,9 +214,24 @@ pub(super) fn candidates() -> serde_json::Value {
 
 /// The pair the queue opens and the compare page shows.
 pub(super) fn candidate() -> serde_json::Value {
-    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let gp = domain(
+        "0193f2c0-0000-7000-8000-000000000012",
+        "urn:oid:2.999.10.2",
+        "GP network",
+        "local",
+    );
+    let lab = domain(
+        "0193f2c0-0000-7000-8000-000000000013",
+        "urn:oid:2.999.10.3",
+        "Laboratory",
+        "local",
+    );
     let bsn = domain(
         "0193f2c0-0000-7000-8000-000000000010",
         "urn:oid:2.999.10.0",

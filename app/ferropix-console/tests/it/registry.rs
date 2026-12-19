@@ -183,13 +183,17 @@ async fn the_pseudonym_domains_and_one_domain_read_the_server() {
         .mount(&console.pix)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}")))
-        .respond_with(ResponseTemplate::new(200).set_body_json(PseudonymDomainPage {
-            domain: pseudonym_domain(),
-            added_this_month: 1,
-            repointed_this_month: 0,
-            latest: Vec::new(),
-        }))
+        .and(path(format!(
+            "/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(PseudonymDomainPage {
+                domain: pseudonym_domain(),
+                added_this_month: 1,
+                repointed_this_month: 0,
+                latest: Vec::new(),
+            }),
+        )
         .expect(1)
         .mount(&console.pix)
         .await;
@@ -208,7 +212,9 @@ async fn the_pseudonym_domains_and_one_domain_read_the_server() {
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
-    page.assert_inertia().component("Pseudonyms/Show").has("page");
+    page.assert_inertia()
+        .component("Pseudonyms/Show")
+        .has("page");
 }
 
 #[tokio::test]

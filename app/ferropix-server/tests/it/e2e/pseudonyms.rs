@@ -202,7 +202,10 @@ fn resolve(value: &str) -> String {
 async fn merged_page(harness: &Harness) {
     let page = domain_page(harness).await;
     assert_eq!(2, page.added_this_month, "two pseudonyms minted this month");
-    assert_eq!(1, page.repointed_this_month, "the merged person's re-points");
+    assert_eq!(
+        1, page.repointed_this_month,
+        "the merged person's re-points"
+    );
     assert_eq!(1, page.domain.resolutions_30d);
     assert_eq!(
         vec!["Synthfamily asked by phone"],
@@ -217,7 +220,10 @@ async fn merged_page(harness: &Harness) {
 /// resolved again.
 async fn reverted_page(harness: &Harness, pseudonym: &str) {
     let page = domain_page(harness).await;
-    assert_eq!(0, page.repointed_this_month, "an undone merge re-points nothing");
+    assert_eq!(
+        0, page.repointed_this_month,
+        "an undone merge re-points nothing"
+    );
     assert_eq!(2, page.domain.resolutions_30d);
     assert_eq!(2, page.latest.len(), "the newest first, both listed");
     assert!(

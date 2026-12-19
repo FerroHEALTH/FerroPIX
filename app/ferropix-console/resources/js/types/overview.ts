@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
+import type { PairRow } from '@/types/pair';
+
 /** A match grade, as `ferropix_operator_api::patient::Grade` writes it. */
 export type Grade = 'certainly-not' | 'possible' | 'probable' | 'certain';
 
@@ -33,5 +35,5 @@ export type Overview = {
     };
     queue_depth: { day: string; open: number }[];
     feeds_per_hour: { hour: string; fhir: number; v2: number; pmir: number }[];
-    oldest: { candidate: string; created_at: string; score: number; grade: Grade }[];
+    oldest: PairRow[];
 };

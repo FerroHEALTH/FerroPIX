@@ -243,7 +243,7 @@ fn feed_error(error: &crate::feed::FeedError) -> &'static str {
 
 /// One queue row as the store holds it.
 #[derive(sqlx::FromRow)]
-struct QueueRow {
+pub(super) struct QueueRow {
     id: Uuid,
     score: f64,
     grade: String,
@@ -263,18 +263,12 @@ struct QueueRow {
     total: i64,
 }
 
-/// Reads the page of the queue `query` admits, and the persons it shows.
-async fn read_queue(
-    operator: &Operator,
-    query: &CandidateQuery,
-) -> Result<(Candidates, Vec<Uuid>), OperatorError> {
-    let mut snapshot = snapshot(&operator.store).await?;
-    let which = if query.deferred {
-        "(c.status = 'deferred' AND c.deferred_until > now())"
-    } else {
-        IN_QUEUE
-    };
-    let rows: Vec<QueueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+/// The `SELECT` of a [`QueueRow`] from candidate `c`, its two records at
+/// the versions it was scored on and their domains, which a `WHERE`, an
+/// `ORDER BY` and a `LIMIT` follow. It names the format of a time as
+/// `{UTC}`.
+macro_rules! queue_rows {
+    () => {
         "SELECT c.id, c.score, c.grade, c.status,
                 to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at,
                 to_char(c.deferred_until AT TIME ZONE 'UTC', '{UTC}') AS deferred_until,
@@ -290,46 +284,16 @@ async fn read_queue(
          JOIN pix.source_record rb ON rb.id = c.record_b
          JOIN pix.identifier_domain db ON db.id = rb.domain_id
          JOIN pix.source_record_version vb ON vb.record_id = c.record_b AND vb.version = c.b_version
-         WHERE {which}
-           AND ($1::text IS NULL OR c.grade = $1)
-           AND ($2::text IS NULL OR da.system = $2 OR db.system = $2)
-           AND ($3::integer IS NULL OR c.created_at <= now() - make_interval(days => $3))
-         ORDER BY {QUEUE_ORDER}
-         LIMIT $4 OFFSET $5"
-    )))
-    .bind(query.grade.map(grade_code))
-    .bind(query.domain.as_deref())
-    .bind(
-        query
-            .older_than_days
-            .and_then(|days| i32::try_from(days).ok()),
-    )
-    .bind(i64::from(PAGE))
-    .bind(i64::from(query.offset))
-    .fetch_all(&mut *snapshot)
-    .await?;
-    let total = rows
-        .first()
-        .map_or(0, |row| crate::operator::count(row.total));
-    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let persons: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT l.person_id
-         FROM pix.candidate c
-         JOIN pix.link l ON l.record_id IN (c.record_a, c.record_b) AND upper_inf(l.valid)
-         WHERE c.id = ANY($1)
-         ORDER BY l.person_id",
-    )
-    .bind(&ids)
-    .fetch_all(&mut *snapshot)
-    .await?;
-    let last_decision_at: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT to_char(max(decided_at) AT TIME ZONE 'UTC', '{UTC}') FROM pix.candidate"
-    )))
-    .fetch_one(&mut *snapshot)
-    .await?;
-    let mut candidates = Vec::with_capacity(rows.len());
-    for row in rows {
-        candidates.push(CandidateRow {
+         "
+    };
+}
+pub(super) use queue_rows;
+
+impl TryFrom<QueueRow> for CandidateRow {
+    type Error = OperatorError;
+
+    fn try_from(row: QueueRow) -> Result<Self, Self::Error> {
+        Ok(Self {
             id: row.id.to_string(),
             a: side(
                 row.a_domain,
@@ -350,8 +314,82 @@ async fn read_queue(
             status: status(&row.status)?,
             created_at: row.created_at,
             deferred_until: row.deferred_until,
-        });
+        })
     }
+}
+
+/// Reads the persons the records of the candidates of `rows` are linked
+/// to now, each once: the persons those rows show.
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when the store cannot be read.
+pub(super) async fn shown_persons(
+    connection: &mut PgConnection,
+    rows: &[QueueRow],
+) -> Result<Vec<Uuid>, OperatorError> {
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT l.person_id
+         FROM pix.candidate c
+         JOIN pix.link l ON l.record_id IN (c.record_a, c.record_b) AND upper_inf(l.valid)
+         WHERE c.id = ANY($1)
+         ORDER BY l.person_id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *connection)
+    .await?)
+}
+
+/// Reads the page of the queue `query` admits, and the persons it shows.
+async fn read_queue(
+    operator: &Operator,
+    query: &CandidateQuery,
+) -> Result<(Candidates, Vec<Uuid>), OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let which = if query.deferred {
+        "(c.status = 'deferred' AND c.deferred_until > now())"
+    } else {
+        IN_QUEUE
+    };
+    let rows: Vec<QueueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        concat!(
+            queue_rows!(),
+            "WHERE {which}
+           AND ($1::text IS NULL OR c.grade = $1)
+           AND ($2::text IS NULL OR da.system = $2 OR db.system = $2)
+           AND ($3::integer IS NULL OR c.created_at <= now() - make_interval(days => $3))
+         ORDER BY {QUEUE_ORDER}
+         LIMIT $4 OFFSET $5"
+        ),
+        which = which,
+        QUEUE_ORDER = QUEUE_ORDER,
+        UTC = UTC,
+    )))
+    .bind(query.grade.map(grade_code))
+    .bind(query.domain.as_deref())
+    .bind(
+        query
+            .older_than_days
+            .and_then(|days| i32::try_from(days).ok()),
+    )
+    .bind(i64::from(PAGE))
+    .bind(i64::from(query.offset))
+    .fetch_all(&mut *snapshot)
+    .await?;
+    let total = rows
+        .first()
+        .map_or(0, |row| crate::operator::count(row.total));
+    let persons = shown_persons(&mut snapshot, &rows).await?;
+    let last_decision_at: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT to_char(max(decided_at) AT TIME ZONE 'UTC', '{UTC}') FROM pix.candidate"
+    )))
+    .fetch_one(&mut *snapshot)
+    .await?;
+    let candidates = rows
+        .into_iter()
+        .map(CandidateRow::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
     let shown = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
     let next = (u64::from(query.offset).saturating_add(shown) < total)
         .then(|| query.offset.saturating_add(PAGE));

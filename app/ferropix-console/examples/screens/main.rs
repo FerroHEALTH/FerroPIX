@@ -17,11 +17,12 @@ use app::config::Config;
 use app::pix::Pix;
 use app::sign_in::sign_in;
 use ferrohealth_session::clock::Clock;
+use ferropix_operator_api::candidate::{CandidateRow, Side, Status};
 use ferropix_operator_api::overview::{
     Backlog, Behind, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
-    NotificationChannel, Overview, Queue, QueueEntry,
+    NotificationChannel, Overview, Queue,
 };
-use ferropix_operator_api::patient::Grade;
+use ferropix_operator_api::patient::{DomainKind, DomainRef, Grade, Summary};
 use ferropix_testkit::oidc::Provider;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -90,37 +91,83 @@ fn overview() -> Overview {
                 pmir: 5 + hour % 6,
             })
             .collect(),
-        oldest: [
-            (
-                "0193f2b0-1a2b-7000-8000-000000010470",
-                "2026-12-04T09:12:00Z",
-                0.71,
-            ),
-            (
-                "0193f2b0-1a2b-7000-8000-000000010472",
-                "2026-12-05T10:40:00Z",
-                0.74,
-            ),
-            (
-                "0193f2b0-1a2b-7000-8000-000000010474",
-                "2026-12-06T08:05:00Z",
-                0.76,
-            ),
-            (
-                "0193f2b0-1a2b-7000-8000-000000010479",
-                "2026-12-09T15:30:00Z",
-                0.79,
-            ),
-        ]
-        .into_iter()
-        .map(|(candidate, created_at, score)| QueueEntry {
-            candidate: candidate.to_owned(),
-            created_at: created_at.to_owned(),
-            score,
-            grade: Grade::Probable,
-        })
-        .collect(),
+        oldest: oldest(),
     }
+}
+
+/// The four pairs waiting longest, with their persons and sources.
+fn oldest() -> Vec<CandidateRow> {
+    let domain = |name: &str| {
+        let n = match name {
+            "Hospital EHR" => 1,
+            "GP network" => 2,
+            "Laboratory" => 3,
+            _ => 4,
+        };
+        DomainRef {
+            id: format!("0193f2c0-0000-7000-8000-0000000000{}", 10 + n),
+            system: format!("urn:oid:2.999.10.{n}"),
+            name: name.to_owned(),
+            kind: DomainKind::Local,
+        }
+    };
+    [
+        (
+            "10470",
+            "2026-12-04T09:12:00Z",
+            0.71,
+            ("Tim Dummy", "2012-10-03", "male"),
+            ("Laboratory", "GP network"),
+        ),
+        (
+            "10472",
+            "2026-12-05T10:40:00Z",
+            0.74,
+            ("Eva Specimen", "1939-04-11", "female"),
+            ("GP network", "Hospital EHR"),
+        ),
+        (
+            "10474",
+            "2026-12-06T08:05:00Z",
+            0.76,
+            ("Max Mock", "1983-12-22", "male"),
+            ("Hospital EHR", "Pharmacy"),
+        ),
+        (
+            "10479",
+            "2026-12-09T15:30:00Z",
+            0.79,
+            ("Sam Proef", "1966-05-05", "female"),
+            ("GP network", "Laboratory"),
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(number, created_at, score, (name, born, gender), (a, b))| {
+            let summary = Summary {
+                name: Some(name.to_owned()),
+                birth_date: Some(born.to_owned()),
+                gender: Some(gender.to_owned()),
+            };
+            CandidateRow {
+                id: format!("0193f2b0-1a2b-7000-8000-0000000{number}"),
+                a: Side {
+                    domain: domain(a),
+                    summary: summary.clone(),
+                },
+                b: Side {
+                    domain: domain(b),
+                    summary,
+                },
+                score,
+                grade: Grade::Probable,
+                status: Status::Open,
+                created_at: created_at.to_owned(),
+                deferred_until: None,
+            }
+        },
+    )
+    .collect()
 }
 
 /// The invented person every person page shows.

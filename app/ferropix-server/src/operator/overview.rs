@@ -10,43 +10,51 @@
 //! backlog from `outbox`. The ports and the HTTP request rate are the
 //! running server's. A backlog names its destination by an endpoint's host
 //! or a consumer's configured name, never a full address. Every day and hour
-//! is UTC. The document names no patient, so reading it writes no audit
-//! record. What the dashboard counts is our own design: no specification
-//! governs it.
+//! is UTC. The oldest pairs carry their records' persons as the review queue
+//! lists them, so reading the document is a read of those persons and
+//! writes the queue's records: a `view` action and a BALP query record per
+//! person shown. What the dashboard counts is our own design: no
+//! specification governs it.
 
 use crate::outcome;
+use axum::extract::Request;
 use axum::response::Response;
+use ferropix_operator_api::candidate::CandidateRow;
 use ferropix_operator_api::overview::{
     Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
-    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, QueueEntry,
+    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue,
 };
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::SLOW_LAG_SECONDS;
 use http::StatusCode;
 use sqlx::PgConnection;
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
+use crate::operator::candidates::{QueueRow, queue_rows, shown_persons};
+use crate::operator::person::UTC;
 use crate::operator::sources::{FEED_KINDS, admitted, lags};
-use crate::operator::{Operator, OperatorError, count, grade, snapshot, wire};
+use crate::operator::{Operator, OperatorError, count, snapshot, wire};
 
 /// The counts of the dashboard's stat cards: open, waiting over a week,
 /// deferred, created, linked, fed today, subscriptions in error.
 type Counts = (i64, i64, i64, i64, i64, i64, i64);
 
-/// Answers the dashboard.
-pub async fn answer(operator: &Operator) -> Response {
-    match read(operator).await {
-        Ok(overview) => outcome::body(StatusCode::OK, &overview, wire::JSON),
-        Err(error) => wire::failed(&error),
+/// Answers the dashboard, and records the persons its oldest pairs show.
+pub async fn answer(operator: &Operator, request: Request) -> Response {
+    let (parts, _body) = request.into_parts();
+    let (overview, persons) = match read(operator).await {
+        Ok(read) => read,
+        Err(error) => return wire::failed(&error),
+    };
+    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
+        return *refused;
     }
+    outcome::body(StatusCode::OK, &overview, wire::JSON)
 }
 
-/// Reads the dashboard.
-///
-/// # Errors
-///
-/// Returns [`OperatorError`] when the store cannot be read.
-pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
+/// Reads the dashboard, and the persons its oldest pairs show.
+async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let (open, waiting, deferred, created, linked, fed, in_error): Counts = sqlx::query_as(
         "SELECT
@@ -71,9 +79,9 @@ pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
     let notifications = notifications(&mut snapshot).await?;
     let queue_depth = queue_depth(&mut snapshot).await?;
     let feeds_per_hour = feeds_per_hour(&mut snapshot).await?;
-    let oldest = oldest(&mut snapshot).await?;
+    let (oldest, persons) = oldest(&mut snapshot).await?;
     snapshot.commit().await?;
-    Ok(Overview {
+    let overview = Overview {
         queue: Queue {
             open: count(open),
             waiting_over_week: count(waiting),
@@ -104,7 +112,8 @@ pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
         queue_depth,
         feeds_per_hour,
         oldest,
-    })
+    };
+    Ok((overview, persons))
 }
 
 /// What the sources, the HL7 v2 receipts and the merges add to the
@@ -337,28 +346,26 @@ async fn feeds_per_hour(connection: &mut PgConnection) -> Result<Vec<HourFeeds>,
         .collect())
 }
 
-/// Reads the open candidates waiting longest, at most [`OLDEST`].
-async fn oldest(connection: &mut PgConnection) -> Result<Vec<QueueEntry>, OperatorError> {
+/// Reads the open candidates waiting longest, at most [`OLDEST`], as the
+/// review queue lists them, and the persons they show.
+async fn oldest(
+    connection: &mut PgConnection,
+) -> Result<(Vec<CandidateRow>, Vec<Uuid>), OperatorError> {
     let limit = i64::try_from(OLDEST).map_err(|_overflow| OperatorError::Unadmitted("limit"))?;
-    let rows: Vec<(uuid::Uuid, String, f64, String)> = sqlx::query_as(
-        "SELECT id,
-                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-                score, grade
-         FROM pix.candidate WHERE status = 'open'
-         ORDER BY created_at, id
-         LIMIT $1",
-    )
+    let rows: Vec<QueueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        concat!(
+            queue_rows!(),
+            "WHERE c.status = 'open' ORDER BY c.created_at, c.id LIMIT $1"
+        ),
+        UTC = UTC,
+    )))
     .bind(limit)
     .fetch_all(&mut *connection)
     .await?;
-    rows.into_iter()
-        .map(|(id, created_at, score, stored)| {
-            Ok(QueueEntry {
-                candidate: id.to_string(),
-                created_at,
-                score,
-                grade: grade(&stored)?,
-            })
-        })
-        .collect()
+    let persons = shown_persons(connection, &rows).await?;
+    let rows = rows
+        .into_iter()
+        .map(CandidateRow::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((rows, persons))
 }

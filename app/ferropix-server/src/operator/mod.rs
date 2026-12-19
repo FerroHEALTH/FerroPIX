@@ -191,9 +191,9 @@ pub fn handler(
     }
     let operator = Arc::clone(operator);
     let handler = match (route.method.clone(), route.path) {
-        (Method::GET, "/operator/overview") => on(filter, move || {
+        (Method::GET, "/operator/overview") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
-            async move { overview::answer(&operator).await }
+            async move { overview::answer(&operator, request).await }
         }),
         (Method::POST, "/operator/search/identifier") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);

@@ -7,11 +7,13 @@
 //! and the HL7 v2 messages refused today, the sources behind, the merges of
 //! the week, the subscriptions in error, the notification backlog per destination, the
 //! listeners, the queue depth over 30 days, the feeds per hour by channel
-//! over 24 hours and the oldest candidates. It names no patient.
+//! over 24 hours and the oldest candidates, each with its two records'
+//! sources and persons as the review queue lists them, so reading it is a
+//! read of those persons.
 
 use serde::{Deserialize, Serialize};
 
-use crate::patient::Grade;
+use crate::candidate::CandidateRow;
 
 /// The days the queue depth series covers, today included.
 pub const QUEUE_DAYS: usize = 30;
@@ -65,8 +67,9 @@ pub struct Overview {
     /// The versions received in each of the last [`FEED_HOURS`] hours, the
     /// oldest hour first.
     pub feeds_per_hour: Vec<HourFeeds>,
-    /// The open candidates waiting longest, at most [`OLDEST`].
-    pub oldest: Vec<QueueEntry>,
+    /// The open candidates waiting longest, at most [`OLDEST`], as the
+    /// review queue lists them.
+    pub oldest: Vec<CandidateRow>,
 }
 
 /// A source behind: its last message lagged more than [`SLOW_LAG_SECONDS`](crate::source::SLOW_LAG_SECONDS).
@@ -115,20 +118,6 @@ pub struct HourFeeds {
     pub v2: u64,
     /// The versions received through PMIR.
     pub pmir: u64,
-}
-
-/// One candidate of the queue, as the dashboard lists it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueueEntry {
-    /// The candidate's id.
-    pub candidate: String,
-    /// When the candidate was queued, RFC 3339 UTC.
-    pub created_at: String,
-    /// The score, in `[0, 1]`.
-    pub score: f64,
-    /// The grade of the score.
-    pub grade: Grade,
 }
 
 /// The merges of the last [`MERGE_DAYS`] days.

@@ -533,16 +533,16 @@ async fn a_sender_carries_its_lag_its_day_and_its_messages() {
     }
     let fed = Fed::start().await;
     for (control, ack, lag, event, error, ago) in [
-        ("C-1", "AA", Some(10.0), "A04", None, 30.0),
-        ("C-2", "AE", Some(20.0), "A08", Some("204"), 20.0),
-        ("C-3", "AA", Some(240.0), "A04", None, 10.0),
+        ("C-1", "AA", Some(10_i32), "A04", None, 30.0),
+        ("C-2", "AE", Some(20_i32), "A08", Some("204"), 20.0),
+        ("C-3", "AA", Some(240_i32), "A04", None, 10.0),
         ("C-4", "AA", None, "A04", None, 5.0),
     ] {
         sqlx::query(
             "INSERT INTO pix.v2_receipt
-                 (control_id, sending_facility, ack_code, event, error_code, received_at, sent_at)
+                 (control_id, sending_facility, ack_code, event, error_code, received_at, lag_seconds)
              VALUES ($1, 'EAST|ADT', $2, $3, $4, now() - make_interval(secs => $5),
-                     now() - make_interval(secs => $5 + $6))",
+                     $6)",
         )
         .bind(control)
         .bind(ack)

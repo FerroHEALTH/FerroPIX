@@ -1,11 +1,21 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { AuditTrail, Button, DataTableFacet, Input, PageHeader, type AuditEntry, type PageSize } from '@ferrohealth/ui';
+import {
+    AuditTrail,
+    Button,
+    DataTableFacet,
+    Input,
+    PageHeader,
+    useFormat,
+    type AuditEntry,
+    type PageSize,
+} from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { DownloadIcon, HistoryIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
+import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { csrfToken } from '@/lib/session';
 import type { Action, Actions } from '@/types/console';
@@ -33,6 +43,7 @@ export default function Audit({
 }: Readonly<{ actions: Actions; filters: Filters; filtered: boolean }>) {
     const t = useConsoleMessages();
     const a = t.audit;
+    const format = useFormat();
     const [person, setPerson] = useState('');
     setLayoutProps({ crumbs: [{ title: a.title }] });
 
@@ -48,6 +59,7 @@ export default function Audit({
     };
     const subjects = (action: Action) =>
         [
+            action.person ? { id: 'person', label: a.subject, value: <code>{action.person}</code> } : null,
             action.record ? { id: 'record', label: a.record, value: <code>{action.record}</code> } : null,
             action.candidate ? { id: 'candidate', label: a.candidate, value: <code>{action.candidate}</code> } : null,
             action.merge ? { id: 'merge', label: a.merge, value: <code>{action.merge}</code> } : null,
@@ -58,10 +70,10 @@ export default function Audit({
         ].filter((detail) => detail !== null);
     const entries: AuditEntry[] = actions.actions.map((action) => ({
         id: action.id,
-        at: action.at,
+        at: format.moment(action.at),
         actor: action.actor,
         action: t.actionKinds[action.kind] ?? action.kind,
-        subject: action.person,
+        subject: action.person ? shortId(action.person) : undefined,
         reason: action.reason,
         requestId: action.request_id ?? a.noRequest,
         details: subjects(action),

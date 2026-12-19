@@ -1,16 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import {
-    useFormat,
-    useShellActions,
-    type CommandEntry,
-    type CommandSection,
-    type NavGroup,
-    type ShellActions,
-} from '@ferrohealth/ui';
+import { useFormat, type CommandEntry, type CommandSection, type NavGroup } from '@ferrohealth/ui';
 import { CircleHelpIcon, GitCompareIcon, KeyboardIcon, Settings2Icon, UserIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { postJson } from '@/lib/fetch';
@@ -20,19 +13,12 @@ import type { PersonRow } from '@/types/person';
 /** What the menu's person search holds: nothing asked, the persons found, or that it failed. */
 type Found = { state: 'idle' } | { state: 'found'; text: string; rows: PersonRow[] } | { state: 'failed' };
 
-/** Hands the shell's actions to the frame around it, which the command menu's entries call. */
-export function ShellBridge({ actions }: Readonly<{ actions: RefObject<ShellActions | null> }>) {
-    const shell = useShellActions();
-    useEffect(() => {
-        actions.current = shell;
-    }, [actions, shell]);
-    return null;
-}
-
 /** Whether `entry` reads as `query` in its title or keywords. */
 function matches(entry: CommandEntry, query: string): boolean {
     const wanted = query.trim().toLowerCase();
-    return [entry.title, ...(entry.keywords ?? [])].some((word) => word.toLowerCase().includes(wanted));
+    return [entry.action === 'shortcuts' ? '' : entry.title, ...(entry.keywords ?? [])].some((word) =>
+        word.toLowerCase().includes(wanted),
+    );
 }
 
 /**
@@ -43,12 +29,10 @@ export function useCommands(nav: readonly NavGroup[]): {
     sections: CommandSection[];
     query: string;
     setQuery: (query: string) => void;
-    shell: RefObject<ShellActions | null>;
 } {
     const t = useConsoleMessages();
     const c = t.commands;
     const format = useFormat();
-    const shell = useRef<ShellActions | null>(null);
     const [query, setQuery] = useState('');
     const [found, setFound] = useState<Found>({ state: 'idle' });
     useEffect(() => {
@@ -78,15 +62,10 @@ export function useCommands(nav: readonly NavGroup[]): {
     );
     const actions: CommandEntry[] = [
         { id: 'next-pair', title: c.nextPair, href: '/queue', icon: <GitCompareIcon aria-hidden="true" /> },
-        {
-            id: 'shortcuts',
-            title: c.shortcuts,
-            onSelect: () => shell.current?.showShortcuts(),
-            icon: <KeyboardIcon aria-hidden="true" />,
-        },
         { id: 'preferences', title: c.preferences, href: '/preferences', icon: <Settings2Icon aria-hidden="true" /> },
         { id: 'settings', title: c.settings, href: '/settings', icon: <Settings2Icon aria-hidden="true" /> },
         { id: 'help', title: c.help, href: '/help', icon: <CircleHelpIcon aria-hidden="true" /> },
+        { id: 'shortcuts', action: 'shortcuts', keywords: [c.shortcuts], icon: <KeyboardIcon aria-hidden="true" /> },
     ];
     const wanted = (entries: CommandEntry[]) =>
         query.trim() === '' ? entries : entries.filter((entry) => matches(entry, query));
@@ -117,5 +96,5 @@ export function useCommands(nav: readonly NavGroup[]): {
         { heading: c.goTo, entries: wanted(pages) },
         { heading: c.actions, entries: wanted(actions) },
     ].filter((section) => section.entries.length > 0 || section.note !== undefined);
-    return { sections, query, setQuery, shell };
+    return { sections, query, setQuery };
 }

@@ -4,6 +4,7 @@
 import {
     AuditTrail,
     Button,
+    DataTableDateRange,
     DataTableFacet,
     Input,
     PageHeader,
@@ -74,6 +75,7 @@ export default function Audit({
         actor: action.actor,
         action: t.actionKinds[action.kind] ?? action.kind,
         subject: action.person ? shortId(action.person) : undefined,
+        subjectHref: action.person ? `/persons/${action.person}` : undefined,
         reason: action.reason,
         requestId: action.request_id ?? a.noRequest,
         details: subjects(action),
@@ -150,24 +152,12 @@ export default function Audit({
                             onChange={(selected) => visit({ kind: selected.at(-1) ?? null })}
                             clearLabel={a.clear}
                         />
-                        <label className="flex items-center gap-2 text-sm">
-                            {a.from}
-                            <Input
-                                type="date"
-                                value={filters.from ?? ''}
-                                onChange={(event) => visit({ from: event.target.value || null })}
-                                className="w-40"
-                            />
-                        </label>
-                        <label className="flex items-center gap-2 text-sm">
-                            {a.to}
-                            <Input
-                                type="date"
-                                value={filters.to ?? ''}
-                                onChange={(event) => visit({ to: event.target.value || null })}
-                                className="w-40"
-                            />
-                        </label>
+                        <DataTableDateRange
+                            title={a.days}
+                            value={filters.from && filters.to ? { from: filters.from, to: filters.to } : null}
+                            onChange={(range) => visit({ from: range?.from ?? null, to: range?.to ?? null })}
+                            clearLabel={a.clear}
+                        />
                     </div>
                 }
             />

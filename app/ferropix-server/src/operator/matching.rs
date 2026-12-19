@@ -18,7 +18,7 @@ use http::StatusCode;
 
 use crate::config::section::matching::{BlockingKey, Field};
 use crate::matching::compare::{self, NAME_AGREES, NAME_PARTIAL, POSTAL_PREFIX};
-use crate::matching::scorer::{FIELDS, default_weights};
+use crate::matching::scorer::{FIELDS, default_weights, log_weights};
 use crate::operator::configuration::origin_of;
 use crate::operator::{Operator, OperatorError, snapshot, wire};
 use crate::store::evidence;
@@ -79,11 +79,14 @@ pub fn document(
                     .get(&field)
                     .copied()
                     .unwrap_or_else(|| default_weights(field));
+                let (agree, disagree) = log_weights(weights);
                 FieldWeights {
                     field: field.key().to_owned(),
                     comparator: compare::comparator(field).name().to_owned(),
                     m: weights.m,
                     u: weights.u,
+                    agree,
+                    disagree,
                     partial: partial(field),
                     origin: origin(&format!("matching.fields.{}.m", field.key())),
                 }
@@ -154,6 +157,14 @@ mod tests {
                 .expect("the field is listed")
         };
         assert!((field("gender").u - 0.4).abs() < f64::EPSILON);
+        assert!(
+            (field("gender").agree - (0.9_f64 / 0.4).log2()).abs() < 1e-12,
+            "the weight a scorer adds when the field agrees"
+        );
+        assert!(
+            (field("gender").disagree - (0.1_f64 / 0.6).log2()).abs() < 1e-12,
+            "the weight a scorer adds when the field differs"
+        );
         assert_eq!("jaro-winkler", field("family_name").comparator);
         assert_eq!("prefix", field("postal_code").comparator);
         assert_eq!(Some(Partial::Transposed), field("birth_date").partial);

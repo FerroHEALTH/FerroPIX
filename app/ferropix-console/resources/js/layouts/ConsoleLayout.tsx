@@ -1,16 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import {
-    AppShell,
-    LinkProvider,
-    useSessionWatch,
-    type CommandSection,
-    type Crumb,
-    type LinkProps,
-    type NavGroup,
-    type ShortcutGroup,
-} from '@ferrohealth/ui';
+import { AppShell, LinkProvider, useSessionWatch, type Crumb, type LinkProps, type NavGroup } from '@ferrohealth/ui';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Building2Icon,
@@ -26,8 +17,10 @@ import {
 import type { ReactNode } from 'react';
 
 import { useConsoleMessages, languages } from '@/lang';
+import { ShellBridge, useCommands } from '@/layouts/commands';
 import { product, siblings } from '@/lib/brand';
 import { changeLanguage, csrfToken, isSignedIn } from '@/lib/session';
+import { goToKeys, shortcutGroups } from '@/lib/shortcuts';
 
 /** An Inertia visit for every link the shell draws. Prefetch stays off: a hover is no audited read. */
 function InertiaLink(props: Readonly<LinkProps>) {
@@ -86,53 +79,14 @@ function useNav(url: string): NavGroup[] {
     ];
 }
 
-/** The ⌘K menu's pages: every sidebar page, by its title. */
-function useCommands(nav: readonly NavGroup[]): CommandSection[] {
-    return nav.map((group) => ({
-        heading: group.label ?? '',
-        entries: group.items.flatMap((item) =>
-            item.items
-                ? item.items.map((sub) => ({ id: sub.href, title: sub.title, href: sub.href, icon: item.icon }))
-                : [{ id: item.href, title: item.title, href: item.href, icon: item.icon }],
-        ),
-    }));
-}
-
 /** The console frame around every signed-in page. */
 export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Crumb[]; children: ReactNode }>) {
     const page = usePage();
-    const { operator, session, site, locale } = page.props;
+    const { operator, session, site, locale, preferences } = page.props;
     const t = useConsoleMessages();
     const nav = useNav(page.url);
     const k = t.shortcuts;
-    const shortcuts: ShortcutGroup[] = [
-        {
-            heading: k.queue,
-            shortcuts: [
-                { label: k.nextRow, keys: ['j'] },
-                { label: k.previousRow, keys: ['k'] },
-                { label: k.open, keys: ['Enter'] },
-                { label: k.close, keys: ['x'] },
-            ],
-        },
-        {
-            heading: k.pair,
-            shortcuts: [
-                { label: k.link, keys: ['l'] },
-                { label: k.notAMatch, keys: ['n'] },
-                { label: k.defer, keys: ['d'] },
-                { label: k.previousPair, keys: ['['] },
-                { label: k.nextPair, keys: [']'] },
-            ],
-        },
-    ];
-    const goTo = [
-        { key: 'o', href: '/', label: k.goOverview },
-        { key: 'q', href: '/queue', label: k.goQueue },
-        { key: 'm', href: '/merges', label: k.goMerges },
-        { key: 's', href: '/search', label: k.goSearch },
-        { key: 'p', href: '/persons', label: k.goPersons },
-    ];
+    const commands = useCommands(nav);
     useSessionWatch({
         session: session ?? null,
         isSignedIn,
@@ -166,12 +120,15 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                     onLanguageChange: changeLanguage,
                 }}
                 crumbs={crumbs}
-                commands={useCommands(nav)}
-                shortcuts={shortcuts}
-                singleKeyShortcuts
-                goTo={goTo}
+                commands={commands.sections}
+                commandQuery={commands.query}
+                onCommandQueryChange={commands.setQuery}
+                shortcuts={shortcutGroups(k)}
+                singleKeyShortcuts={preferences?.singleKeyShortcuts ?? true}
+                goTo={goToKeys(k)}
                 onNavigate={(href) => router.visit(href)}
             >
+                <ShellBridge actions={commands.shell} />
                 {children}
             </AppShell>
         </LinkProvider>

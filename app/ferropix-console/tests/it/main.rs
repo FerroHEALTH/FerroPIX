@@ -12,6 +12,7 @@
 mod book;
 #[cfg(test)]
 mod boundary;
+mod console_pages;
 #[cfg(test)]
 mod overview;
 #[cfg(test)]

@@ -31,12 +31,12 @@ Every signed-in page sits in one frame:
   your preferences, the language, the theme, the keyboard shortcuts and
   **Log out**. On a phone the sidebar is a menu sheet.
 - **The top bar** shows where you are and the search: press ⌘K (Ctrl K on
-  Windows and Linux) or the search button to jump to any page by its name.
+  Windows and Linux) or the search button to jump to any page by its name,
+  or type two letters of a name or a person id to open a person. The
+  server records the persons the menu shows.
 - `?` lists the keyboard shortcuts.
 
-The overview, the review queue, the pairs, the merges, the person pages
-and the sources are built on this frame; the other pages are being rebuilt on it, and the tracker lists them on
-[#1120](https://github.com/FerroHEALTH/FerroPIX/issues/1120).
+Every page is built on this frame.
 
 ## The overview
 
@@ -155,8 +155,54 @@ are logged, and the pseudonym never returns to the page.
   against the leading record. History lists every event, filtered by kind
   and actor. Each opening of a person is recorded with your name.
 - **Reveal** on a masked identifier or pseudonym asks your reason, shows
-  the value for 15 seconds and records the reveal. The value never enters
+  the value for the time your preferences name (15 seconds unless you
+  chose another) and records the reveal. The value never enters
   the page's data or the browser history.
+
+## The audit trail
+
+**Audit trail** (`/audit`) lists every steward and system action, the
+newest first: when, who, the action, the person it concerns by the id
+FerroPIX minted, the reason and the request. Filter by actor, action, person
+id and day; the person id is posted, never put in the address. Pick a row to see the pair, merge, record or domain it touched.
+The pager shows the range and the total the filter matches. **Export CSV**
+downloads the trail the filter admits, at most 10,000 actions, and the
+server records the export as an action of its own.
+
+## Matching
+
+**Matching** (`/matching`) shows the thresholds, the field weights and
+the blocking keys the server matches with, each marked with where its value
+came from (the file, the environment or the default). A field's weights are
+what it adds to a score when it agrees and when it differs, with what makes
+it agree in part. A blocking key shows how it is normalised and the pairs it
+queued in the last 30 days. The page is read-only: change the server's file
+and restart it ([Matching](matching.md)).
+
+## Settings
+
+**Settings** (`/settings`) shows how the server runs: every setting of its
+file and environment by table, with its origin, and every secret as `***`.
+The matching section and the domains have their own pages, so Settings
+leaves them out. The page is read-only ([Configuration](configuration.md)).
+
+## Preferences
+
+**Preferences** (`/preferences`) keeps your display choices in this
+browser: the theme, the density, the language, the date format, the time
+zone, whether single keys act as shortcuts, and how long a revealed
+identifier stays shown (10, 15 or 30 seconds; the server caps a reveal at
+30). They outlive a sign-out and hold nothing about a patient.
+
+## Help
+
+**Help** (`/help`) searches the book, points at the first tasks, lists the
+keyboard shortcuts and holds the diagnostic to copy into a support ticket:
+the versions and the last request ids, never a name or an identifier.
+**About** shows the server's version, commit, build day and start, the
+console's version and components, the specifications FerroPIX implements,
+the state of every dependency, and the capability statement
+`GET /fhir/metadata` answers.
 
 ## Signing in and out
 

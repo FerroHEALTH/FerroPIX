@@ -1,0 +1,428 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The audit trail, Matching, Settings, Help, Preferences and the command
+//! menu's person search over a `wiremock` FerroPIX server: each reads the
+//! server with the steward's token, a refusal answers its status and never
+//! an empty page, and a filter the console cannot read is refused before
+//! the server is asked.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wiremock bodies, the forms and the matchers are the wire seam these tests check"
+)]
+
+use ferropix_operator_api::actions::{Action, Actions};
+use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
+use ferropix_operator_api::matching::{FieldWeights, Matching, Origins};
+use ferropix_operator_api::persons::Persons;
+use http::StatusCode;
+use laravel::testing::MakesHttpRequests as _;
+use serde_json::json;
+use wiremock::matchers::{body_partial_json, header, method, path, query_param};
+use wiremock::{Mock, ResponseTemplate};
+
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
+
+/// A person id FerroPIX minted, invented for these cases.
+const PERSON: &str = "0193f2a4-7c1e-7000-8000-000000000001";
+
+fn action() -> Action {
+    Action {
+        id: String::from("0193f2b1-0000-7000-8000-000000000009"),
+        kind: String::from("link"),
+        actor: String::from("steward-1"),
+        at: String::from("2026-12-18T09:00:00.000000Z"),
+        person: Some(String::from(PERSON)),
+        record: None,
+        candidate: None,
+        merge: None,
+        domain: None,
+        pseudonym_domain: None,
+        reason: Some(String::from("same person")),
+        request_id: Some(String::from("0193f2b1-0000-7000-8000-00000000000a")),
+    }
+}
+
+#[tokio::test]
+async fn a_posted_person_filter_reads_its_page_by_offset_and_is_not_drawn_back() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/actions"))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .and(query_param("offset", "50"))
+        .and(query_param("limit", "25"))
+        .and(query_param("kind", "link"))
+        .and(query_param("person", PERSON))
+        .and(query_param("from", "2026-12-01T00:00:00Z"))
+        .and(query_param("to", "2026-12-19T00:00:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Actions {
+            actions: vec![action()],
+            total: 51,
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .post("/audit")
+        .form(json!({
+            "kind": "link", "person": PERSON, "from": "2026-12-01", "to": "2026-12-18", "page": "3",
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Audit")
+        .has("actions")
+        .equals("filters.page", 3)
+        .equals("filters.size", 25)
+        .equals("filtered", true)
+        .missing("filters.person");
+}
+
+#[tokio::test]
+async fn a_trail_filter_the_console_cannot_read_answers_422_and_asks_nothing() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .post("/audit")
+        .form(json!({ "person": "not-an-id" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(422);
+    for address in ["/audit?from=18-12-2026", "/audit?size=30"] {
+        console
+            .app
+            .get(address)
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(422);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_trail_answers_the_servers_status() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/actions"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .get("/audit")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(403);
+}
+
+#[tokio::test]
+async fn an_export_posts_the_filter_and_answers_the_csv_as_an_attachment() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/actions/export"))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .and(body_partial_json(json!({ "actor": "steward-1" })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/csv")
+                .set_body_string("id,kind,actor,at,person,reason,request\n"),
+        )
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let export = console
+        .app
+        .post("/audit/export")
+        .form(json!({ "actor": " steward-1 " }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    export.assert_ok();
+    assert_eq!(Some("no-store"), export.header("cache-control"));
+    export.assert_download("ferropix-actions.csv");
+    assert!(export.text().starts_with("id,kind,actor"));
+}
+
+#[tokio::test]
+async fn matching_and_settings_read_their_documents() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/matching"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Matching {
+            link_at: 0.95,
+            review_at: 0.8,
+            possible_at: 0.6,
+            auto_link: true,
+            origins: Origins {
+                link_at: Origin::File,
+                review_at: Origin::File,
+                possible_at: Origin::Default,
+                auto_link: Origin::Default,
+                blocking_keys: Origin::Default,
+            },
+            blocking_keys: Vec::new(),
+            fields: vec![FieldWeights {
+                field: String::from("gender"),
+                comparator: String::from("exact"),
+                m: 0.9,
+                u: 0.4,
+                agree: 1.17,
+                disagree: -2.58,
+                partial: None,
+                origin: Origin::Default,
+            }],
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Configuration {
+            file: Some(String::from("ferropix.toml")),
+            sections: vec![Section {
+                table: Some(String::from("server")),
+                settings: vec![Setting {
+                    key: String::from("server.listen"),
+                    value: String::from("\"0.0.0.0:8080\""),
+                    origin: Origin::File,
+                }],
+            }],
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    for (address, component, prop) in [
+        ("/matching", "Matching", "matching"),
+        ("/settings", "Settings", "configuration"),
+    ] {
+        let page = console
+            .app
+            .get(address)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        page.assert_ok();
+        page.assert_inertia().component(component).has(prop);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_settings_read_answers_503_for_a_failing_server() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/configuration"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .get("/settings")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(503);
+}
+
+/// The dependencies document the server answers, every value invented.
+fn dependencies() -> serde_json::Value {
+    json!({
+        "server": {
+            "version": "0.0.64",
+            "commit": "a41c7e2",
+            "started_at": "2026-12-18T06:12:00Z",
+        },
+        "readiness": {
+            "state": "up",
+            "phase": "serving",
+            "indicators": [{ "name": "store", "state": "up" }],
+        },
+        "upstreams": [],
+    })
+}
+
+#[tokio::test]
+async fn help_shows_a_refused_capability_statement_as_a_failure() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/dependencies"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(dependencies()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/fhir/metadata"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .get("/help")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Help")
+        .has("dependencies")
+        .equals("capability.state", "failed")
+        .equals("capability.status", 503);
+}
+
+#[tokio::test]
+async fn help_fails_with_the_servers_dependencies() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/dependencies"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/fhir/metadata"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "resourceType": "CapabilityStatement",
+        })))
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .get("/help")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(403);
+}
+
+#[tokio::test]
+async fn saved_preferences_are_shared_with_every_page() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let saved = console
+        .app
+        .put("/preferences")
+        .json(json!({
+            "language": "nl",
+            "density": "compact",
+            "dateFormat": "iso",
+            "timeZone": "Europe/Amsterdam",
+            "singleKeyShortcuts": false,
+            "revealSeconds": 30,
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    saved.assert_status(303);
+    assert!(
+        saved.cookie(app::preferences::COOKIE).is_some(),
+        "the choices are kept in their cookie"
+    );
+    let page = console
+        .app
+        .get("/preferences")
+        .with_cookies_from(&saved)
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Preferences")
+        .equals("locale", "nl")
+        .equals("preferences.density", "compact")
+        .equals("preferences.dateFormat", "iso")
+        .equals("preferences.timeZone", "Europe/Amsterdam")
+        .equals("preferences.singleKeyShortcuts", false)
+        .equals("preferences.revealSeconds", 30);
+}
+
+#[tokio::test]
+async fn a_choice_the_console_does_not_offer_is_refused() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    for (field, value) in [
+        ("revealSeconds", json!(60)),
+        ("timeZone", json!("Mars/Olympus")),
+        ("density", json!("cosy")),
+        ("language", json!("fr")),
+    ] {
+        let mut chosen = json!({
+            "language": "en",
+            "density": "comfortable",
+            "dateFormat": "medium",
+            "timeZone": null,
+            "singleKeyShortcuts": true,
+            "revealSeconds": 15,
+        });
+        chosen[field] = value;
+        let refused = console
+            .app
+            .put("/preferences")
+            .json(chosen)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        assert_ne!(
+            StatusCode::SEE_OTHER,
+            refused.status(),
+            "{field} takes no value the console does not offer"
+        );
+        assert!(
+            refused.cookie(app::preferences::COOKIE).is_none(),
+            "a refused {field} keeps no cookie"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_command_menu_finds_persons_by_the_typed_text() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/persons/filter"))
+        .and(header("authorization", format!("Bearer {ACCESS}").as_str()))
+        .and(body_partial_json(
+            json!({ "text": "jor", "offset": 0, "limit": 5 }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Persons {
+            total: 0,
+            offset: 0,
+            next: None,
+            rows: Vec::new(),
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let found = console
+        .app
+        .post("/commands/persons")
+        .form(json!({ "text": " jor " }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    found.assert_ok();
+    assert_eq!(Some("no-store"), found.header("cache-control"));
+    assert_eq!(json!([]), found.json());
+}
+
+#[tokio::test]
+async fn a_blank_command_search_is_refused_and_asks_nothing() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&console.pix)
+        .await;
+    let found = console
+        .app
+        .post("/commands/persons")
+        .form(json!({ "text": "  " }))
+        .header("accept", "application/json")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    found.assert_status(422);
+}

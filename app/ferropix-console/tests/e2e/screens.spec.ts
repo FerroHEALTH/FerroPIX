@@ -4,10 +4,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-/** Saves the page as `screens/<project>/<name>.png` and holds it to WCAG 2.2 AA. */
+/**
+ * Saves the page as `screens/<project>/<name>.png` and holds it to WCAG 2.2 AA. A page with a dialog or a
+ * menu open is drawn as the viewport, where its overlay covers the page.
+ */
 async function capture(page: Page, name: string) {
     await page.waitForLoadState('networkidle');
-    await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: true });
+    const overlaid = (await page.locator('[role="dialog"], [role="alertdialog"], [role="menu"]').count()) > 0;
+    await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: !overlaid });
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations, `axe on ${name}`).toEqual([]);
 }
@@ -236,4 +240,73 @@ test('resolving a pseudonym asks for a reason', async ({ page }) => {
     await page.getByRole('button', { name: 'Resolve a pseudonym' }).click();
     await expect(page.getByRole('dialog', { name: 'Resolve a pseudonym' })).toBeVisible();
     await capture(page, 'pseudonym-resolve');
+});
+
+test('the audit trail, one action picked', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/audit');
+    await expect(page.getByRole('heading', { level: 1, name: 'Audit trail' })).toBeVisible();
+    await capture(page, 'audit');
+});
+
+test('matching', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/matching');
+    await expect(page.getByRole('heading', { level: 1, name: 'Matching' })).toBeVisible();
+    await capture(page, 'matching');
+});
+
+test('the settings', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/settings');
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    await capture(page, 'settings');
+});
+
+test('the preferences', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/preferences');
+    await expect(page.getByRole('heading', { level: 1, name: 'Preferences' })).toBeVisible();
+    await capture(page, 'preferences');
+});
+
+test('help with about', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/help');
+    await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+    await capture(page, 'help');
+});
+
+test('the shortcuts dialog', async ({ page }, info) => {
+    test.skip(info.project.name === 'phone', 'a phone has no keyboard shortcuts');
+    await signIn(page);
+    await page.keyboard.press('?');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await capture(page, 'shortcuts');
+});
+
+test('the command menu finds persons', async ({ page }, info) => {
+    test.skip(info.project.name === 'phone', 'a phone opens the menu from its sheet');
+    await signIn(page);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('dialog').getByRole('combobox').fill('jor');
+    await expect(page.getByRole('dialog').getByText('Opening a person is logged.')).toBeVisible();
+    await capture(page, 'command-menu');
+});
+
+test('the user menu', async ({ page }, info) => {
+    if (info.project.name === 'phone') {
+        await signIn(page);
+        await page.getByRole('button', { name: 'Open the menu' }).click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await capture(page, 'phone-menu');
+        return;
+    }
+    await signIn(page);
+    await page
+        .getByRole('button', { name: /Data steward|Administrator/ })
+        .last()
+        .click();
+    await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
+    await capture(page, 'user-menu');
 });

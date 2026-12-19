@@ -167,12 +167,43 @@ impl Pix {
         url
     }
 
-    /// Sends `request` with the steward's token and a fresh request id, and
-    /// reads the answer as `T` or as the refusal it is.
+    /// Posts `body` to `segments` and reads the answer as text, such as a CSV
+    /// export.
+    ///
+    /// # Errors
+    /// Returns the [`PixError`] of the call.
+    pub async fn post_for_text<B: Serialize + Sync>(
+        &self,
+        token: &AccessToken,
+        segments: &[&str],
+        body: &B,
+    ) -> Result<String, PixError> {
+        let request = self.http.post(self.url(segments)).json(body);
+        Self::succeeded(token, request)
+            .await?
+            .text()
+            .await
+            .map_err(PixError::Decode)
+    }
+
+    /// Sends `request` and reads the answer as `T` or as the refusal it is.
     async fn answer<T: DeserializeOwned>(
         token: &AccessToken,
         request: reqwest::RequestBuilder,
     ) -> Result<T, PixError> {
+        Self::succeeded(token, request)
+            .await?
+            .json::<T>()
+            .await
+            .map_err(PixError::Decode)
+    }
+
+    /// Sends `request` with the steward's token and a fresh request id, and
+    /// gives the answer when it succeeded, else the refusal it is.
+    async fn succeeded(
+        token: &AccessToken,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, PixError> {
         let response = request
             .bearer_auth(token.0.expose())
             .header(REQUEST_ID, uuid::Uuid::now_v7().to_string())
@@ -184,7 +215,7 @@ impl Pix {
             })?;
         let status = response.status();
         if status.is_success() {
-            return response.json::<T>().await.map_err(PixError::Decode);
+            return Ok(response);
         }
         // NOTE: RFC 9457 §3.1.1: only the problem's type is kept, never its detail or
         // the body, which may quote what the request named.

@@ -567,8 +567,18 @@ async fn the_overview_names_its_oldest_pairs_and_records_each_person_they_show()
         .collect();
     assert_eq!(
         vec![
-            (HOSPITAL_DOMAIN, LABORATORY_DOMAIN, Some("1971-03-14"), Some("female")),
-            (HOSPITAL_DOMAIN, LABORATORY_DOMAIN, Some("1971-03-15"), Some("female")),
+            (
+                HOSPITAL_DOMAIN,
+                LABORATORY_DOMAIN,
+                Some("1971-03-14"),
+                Some("female")
+            ),
+            (
+                HOSPITAL_DOMAIN,
+                LABORATORY_DOMAIN,
+                Some("1971-03-15"),
+                Some("female")
+            ),
         ],
         shown,
         "the oldest pairs first, each with its sources and its persons"

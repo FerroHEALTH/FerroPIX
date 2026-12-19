@@ -89,6 +89,8 @@ pub struct Configured {
     pub mllp_port: Option<u16>,
     /// The requests the HTTP listener finishes.
     pub rate: Arc<crate::http::rate::RequestRate>,
+    /// When the server started serving.
+    pub started_at: jiff::Timestamp,
 }
 
 /// What every operator route reads.
@@ -249,7 +251,7 @@ pub fn handler(
         }),
         (Method::GET, "/operator/matching") => on(filter, move || {
             let operator = Arc::clone(&operator);
-            async move { matching::answer(&operator) }
+            async move { matching::answer(&operator).await }
         }),
         (Method::GET, "/operator/sources") => on(filter, move || {
             let operator = Arc::clone(&operator);

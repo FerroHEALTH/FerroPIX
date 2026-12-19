@@ -217,6 +217,7 @@ impl Harness {
                     http_port: 8080,
                     mllp_port: Some(2575),
                     rate: Arc::default(),
+                    started_at: jiff::Timestamp::now(),
                 },
                 development: false,
             },

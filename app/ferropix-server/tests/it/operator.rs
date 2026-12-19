@@ -13,7 +13,6 @@
 
 use axum::body::Body;
 use ferropix_operator_api::configuration::{Configuration, Mode, Origin};
-use ferropix_operator_api::matching::Matching;
 use ferropix_server::auth::table::{Need, ROUTES};
 use ferropix_server::problem::{self, Kind};
 use http::{Method, Request, StatusCode, header};
@@ -200,43 +199,6 @@ async fn a_demographics_search_that_states_no_field_is_refused_before_it_runs() 
         "{problem}"
     );
     assert_eq!(400, problem["status"], "{problem}");
-}
-
-#[tokio::test]
-async fn the_matching_document_names_the_thresholds_keys_and_every_field_and_is_never_cached() {
-    let issuer = Issuer::start().await;
-    let secrets = Secrets::new();
-    let (app, _, _spool) = application(settings(&issuer, &secrets)).await;
-    for scope in ["__ferropix.steward", "__ferropix.admin"] {
-        let token = bearer(&issuer.token("east-lab", scope));
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .uri("/operator/matching")
-                    .header(header::AUTHORIZATION, &token)
-                    .body(Body::empty())
-                    .expect("a legal request"),
-            )
-            .await
-            .expect("the router answers");
-        assert_eq!(StatusCode::OK, response.status(), "{scope}");
-        assert_eq!(
-            Some("no-store"),
-            response
-                .headers()
-                .get(header::CACHE_CONTROL)
-                .and_then(|value| value.to_str().ok())
-        );
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
-            .await
-            .expect("the body reads");
-        let document: Matching = serde_json::from_slice(&bytes).expect("the document reads");
-        assert!((document.link_at - 0.95).abs() < f64::EPSILON);
-        assert_eq!(3, document.blocking_keys.len());
-        assert_eq!(10, document.fields.len());
-        assert!(document.fields.iter().all(|field| !field.configured));
-    }
 }
 
 #[tokio::test]

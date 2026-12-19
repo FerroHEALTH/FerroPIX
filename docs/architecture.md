@@ -1126,10 +1126,11 @@ the audit spool's headroom, the audit outbox's quarantine, the MLLP listener's s
 backlog) and answers `503` with the family's readiness document while one
 is down, while the server boots and from the moment it drains, naming each
 indicator and never its detail; `GET {base}/health` answers the state
-alone. `GET {base}/operator/dependencies` is the readiness document with
-every detail and the ATNA repository's and each subscriber's last outcome,
-behind the steward scope, so an anonymous reader learns no endpoint, the ruling FerroFED made
-as its decision A83. The container `HEALTHCHECK` is `ferropix healthcheck`.
+alone. `GET {base}/operator/dependencies` names the server (its version, the
+commit it was built from with that commit's time, and its start) and carries
+the readiness document with every detail and the ATNA repository's and each
+subscriber's last outcome, behind the steward scope, so an anonymous reader
+learns no endpoint, the ruling FerroFED made as its decision A83. The container `HEALTHCHECK` is `ferropix healthcheck`.
 
 The registry holds the indicators of the subsystems that exist, each added
 with its subsystem; each check is bounded to two seconds and a check past
@@ -1518,7 +1519,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET`, `POST`, `PATCH /operator/domains…` | the identifier domains with their creator and whether they match exactly, per domain its feeds per day over 30 days and the person of each feed (writes behind the admin scope) |
 | `GET`, `POST /operator/pseudonym-domains…`, `POST /operator/pseudonyms/resolve` | the pseudonymisation domains with their resolutions over 30 days and, per domain, the pseudonyms added and re-pointed this month and the latest resolutions; and the resolutions |
 | `GET /operator/sources`, `GET /operator/sources/{id}` | the systems allowed to feed, read from the configuration, with their domains, their messages today, an HL7 v2 sender's lag (from its last MSH-7 to its receipt) and health, a source's day and its last messages |
-| `GET /operator/matching` | the thresholds and weights in effect |
+| `GET /operator/matching` | the thresholds, keys and weights in effect, each with its origin, and the pairs each key found in 30 days |
 | `GET /operator/configuration` | the matching configuration with each setting's origin, file mode |
 | `GET /operator/actions`, `POST /operator/actions/export` | the audit trail and its export |
 

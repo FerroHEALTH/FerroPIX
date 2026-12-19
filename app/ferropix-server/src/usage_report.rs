@@ -43,7 +43,7 @@ pub const NOTICE: Notice = Notice {
 };
 
 /// The commit this binary was built from, as the build recorded it.
-const COMMIT: &str = env!("FERROPIX_BUILD_COMMIT");
+pub const COMMIT: &str = env!("FERROPIX_BUILD_COMMIT");
 
 /// The readiness indicator the `db_ok` member reads.
 pub const DATABASE_INDICATOR: &str = "database";

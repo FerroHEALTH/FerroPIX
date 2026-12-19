@@ -81,21 +81,46 @@ pub struct Upstream {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
+    /// The running server.
+    pub server: Server,
     /// The readiness document, each indicator with its detail.
     pub readiness: Readiness,
     /// Every upstream FerroPIX sends to, in a stable order.
     pub upstreams: Vec<Upstream>,
 }
 
+/// The running server: the About facts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Server {
+    /// The FerroPIX version.
+    pub version: String,
+    /// The commit it was built from, `unknown` when the build saw no git
+    /// checkout.
+    pub commit: String,
+    /// The time of that commit, RFC 3339, absent when the build saw no git
+    /// checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_at: Option<String>,
+    /// When this process started serving, RFC 3339.
+    pub started_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use ferrohealth_health::document::{IndicatorState, Phase, Readiness, State};
 
-    use super::{Dependencies, Outcome, Upstream, UpstreamKind};
+    use super::{Dependencies, Outcome, Server, Upstream, UpstreamKind};
 
     #[test]
     fn a_dependencies_document_writes_lower_case_states_and_omits_an_absent_detail() {
         let dependencies = Dependencies {
+            server: Server {
+                version: String::from("0.0.63"),
+                commit: String::from("unknown"),
+                built_at: None,
+                started_at: String::from("2026-12-19T08:00:00Z"),
+            },
             readiness: Readiness::new(
                 Phase::Serving,
                 vec![
@@ -112,7 +137,7 @@ mod tests {
         };
         let text = serde_json::to_string(&dependencies).expect("it serializes");
         assert_eq!(
-            r#"{"readiness":{"state":"down","phase":"serving","indicators":[{"name":"audit_spool","state":"down","detail":"the spool is full"},{"name":"database","state":"up"}]},"upstreams":[{"kind":"audit_repository","endpoint":"https://arr.example.org/fhir","last":{"state":"up"}}]}"#,
+            r#"{"server":{"version":"0.0.63","commit":"unknown","started_at":"2026-12-19T08:00:00Z"},"readiness":{"state":"down","phase":"serving","indicators":[{"name":"audit_spool","state":"down","detail":"the spool is full"},{"name":"database","state":"up"}]},"upstreams":[{"kind":"audit_repository","endpoint":"https://arr.example.org/fhir","last":{"state":"up"}}]}"#,
             text
         );
         let read: Dependencies = serde_json::from_str(&text).expect("it reads back");

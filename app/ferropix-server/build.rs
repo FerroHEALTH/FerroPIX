@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Captures the git commit the usage report states as its `git_sha`.
+//! Captures the git commit the usage report states as its `git_sha`, and
+//! its time, which the operator's About facts show as the build date.
 //!
 //! A build outside a git checkout records `unknown`, which the report sends
 //! as the all-zero commit. No specification governs this: our own design,
@@ -12,6 +13,9 @@ use std::process::Command;
 fn main() {
     let commit = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| String::from("unknown"));
     println!("cargo::rustc-env=FERROPIX_BUILD_COMMIT={commit}");
+    if let Some(date) = git(&["log", "-1", "--format=%cI", "HEAD"]) {
+        println!("cargo::rustc-env=FERROPIX_BUILD_DATE={date}");
+    }
     for path in ["HEAD", "refs", "packed-refs"] {
         if let Some(watched) = git(&["rev-parse", "--git-path", path]) {
             println!("cargo::rerun-if-changed={watched}");

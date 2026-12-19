@@ -76,10 +76,10 @@ pub fn document(matching: &Matching, provenance: &Provenance) -> Configuration {
         weights.push(setting(&format!("{key}.m"), held.m.to_string()));
         weights.push(setting(&format!("{key}.u"), held.u.to_string()));
     }
-    let keys: Vec<String> = matching::document(matching)
+    let keys: Vec<String> = matching
         .blocking_keys
         .iter()
-        .map(|key| format!("\"{key}\""))
+        .map(|key| format!("\"{}\"", matching::blocking_key(*key)))
         .collect();
     let blocking = vec![setting(
         "matching.blocking_keys",

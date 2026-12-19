@@ -397,6 +397,7 @@ fn backend(store: &store::Store, settings: &Settings) -> fhir::Backend {
             http_port: settings.server.listen.port(),
             mllp_port: settings.hl7v2.as_ref().map(|h| h.listen.port()),
             rate: Arc::default(),
+            started_at: jiff::Timestamp::now(),
         },
         development: settings.dev.is_some(),
     }

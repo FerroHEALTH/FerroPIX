@@ -11,10 +11,12 @@
 //! Every name, date and identifier is synthetic.
 
 use ferropix_operator_api::candidate::{Candidate, Candidates, Decided, Status};
+use ferropix_operator_api::configuration::Origin;
+use ferropix_operator_api::matching::Matching;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use fhir_types::codec::Value as Document;
-use http::StatusCode;
+use http::{Method, StatusCode, header};
 
 use super::operator::{STEWARD, document, get, post, viewers};
 use super::pixm::{Answer, Harness, synthetic_seeds};
@@ -618,4 +620,48 @@ async fn a_pair_names_the_other_pairs_of_its_records_and_what_a_link_moves() {
     assert_eq!(1, read.link.moves.len(), "the newer person's record moves");
     assert!(read.link.shared.is_empty(), "no domain holds both persons");
     assert_eq!(1, read.a.records);
+}
+
+#[tokio::test]
+async fn the_matching_document_names_the_thresholds_keys_and_every_field_and_is_never_cached() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    pair(&harness, 1, "Vosterdijk").await;
+    let listed = queue(&harness, "").await;
+    assert_eq!(1, listed.total, "one candidate");
+    let found = candidate(&harness, &listed.rows[0].id)
+        .await
+        .evidence
+        .blocking_key
+        .expect("the pair came from a blocking key");
+    for token in [harness.steward(), harness.admin()] {
+        let answer = harness
+            .send(Method::GET, "/operator/matching", Some(&token), &[], None)
+            .await;
+        assert_eq!(
+            Some("no-store"),
+            answer
+                .headers
+                .get(header::CACHE_CONTROL)
+                .and_then(|value| value.to_str().ok())
+        );
+        let read: Matching = document(&answer, "the matching document");
+        assert!((read.link_at - harness.matching.link_at).abs() < f64::EPSILON);
+        assert_eq!(
+            harness.matching.blocking_keys.len(),
+            read.blocking_keys.len()
+        );
+        assert_eq!(10, read.fields.len());
+        assert!(
+            read.fields
+                .iter()
+                .all(|field| field.origin == Origin::Default)
+        );
+        for key in &read.blocking_keys {
+            let expected = u64::from(key.key == found);
+            assert_eq!(expected, key.pairs, "{}", key.key);
+        }
+    }
 }

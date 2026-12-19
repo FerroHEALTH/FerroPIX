@@ -30,7 +30,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodFilter, on};
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
-use ferropix_operator_api::health::{Dependencies, Outcome, Upstream, UpstreamKind};
+use ferropix_operator_api::health::{Dependencies, Outcome, Server, Upstream, UpstreamKind};
 use http::StatusCode;
 
 use crate::audit::Audit;
@@ -230,12 +230,14 @@ pub fn routes(
             "operator-dependencies" => {
                 let (health, lifecycle) = (health.clone(), lifecycle.clone());
                 let (audit, store) = (audit.clone(), backend.store.clone());
+                let started_at = backend.configured.started_at;
                 on(filter, move || {
                     dependencies(
                         health.clone(),
                         lifecycle.clone(),
                         audit.clone(),
                         store.clone(),
+                        started_at,
                     )
                 })
             }
@@ -351,12 +353,14 @@ fn discovery(configuration: Option<&Discovery>) -> Response {
 /// reader learns no endpoint (FerroFED's decision A83; no specification
 /// governs this: our own design), with every PMIR subscriber and the
 /// outcome of its latest ITI-93 message, and every HL7 v2 consumer and the
-/// outcome of its latest ITI-10 notification.
+/// outcome of its latest ITI-10 notification. It opens with the server's
+/// version, commit, commit time and start, the facts Help's About shows.
 async fn dependencies(
     health: Registry,
     lifecycle: Lifecycle,
     audit: Audit,
     store: Store,
+    started_at: jiff::Timestamp,
 ) -> Response {
     let subscribers = match crate::store::subscription::deliveries(&store).await {
         Ok(deliveries) => deliveries.into_iter().map(subscriber).collect(),
@@ -367,6 +371,12 @@ async fn dependencies(
     };
     let consumers = consumers(&store).await;
     let report = Dependencies {
+        server: Server {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            commit: crate::usage_report::COMMIT.to_owned(),
+            built_at: option_env!("FERROPIX_BUILD_DATE").map(str::to_owned),
+            started_at: started_at.to_string(),
+        },
         readiness: health.readiness(&lifecycle).await,
         upstreams: audit
             .upstream()

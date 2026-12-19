@@ -61,6 +61,32 @@ pub enum Comparator {
     Identifier,
 }
 
+impl Comparator {
+    /// Returns the name a candidate's evidence gives the comparator.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::JaroWinkler => "jaro-winkler",
+            Self::Exact => "exact",
+            Self::Prefix => "prefix",
+            Self::TokenOverlap => "token-overlap",
+            Self::Identifier => "identifier",
+        }
+    }
+}
+
+/// Returns the comparator [`compare`] reads `field` with.
+#[must_use]
+pub const fn comparator(field: Field) -> Comparator {
+    match field {
+        Field::FamilyName | Field::GivenNames | Field::MothersMaidenName => Comparator::JaroWinkler,
+        Field::BirthDate | Field::Gender | Field::Telephone | Field::Email => Comparator::Exact,
+        Field::PostalCode => Comparator::Prefix,
+        Field::Address => Comparator::TokenOverlap,
+        Field::LocalIdentifier => Comparator::Identifier,
+    }
+}
+
 /// What one comparator found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Comparison<'a> {
@@ -395,9 +421,23 @@ mod tests {
 
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES};
 
-    use super::{Agreement, compare};
+    use super::{Agreement, Comparator, compare};
     use crate::config::section::matching::Field;
     use crate::matching::subject::{Birth, IdentifierKey, Name, Subject};
+
+    #[test]
+    fn every_comparator_is_named_as_the_evidence_writes_it() {
+        for comparator in [
+            Comparator::JaroWinkler,
+            Comparator::Exact,
+            Comparator::Prefix,
+            Comparator::TokenOverlap,
+            Comparator::Identifier,
+        ] {
+            let written = serde_json::to_string(&comparator).expect("the comparator writes");
+            assert_eq!(format!("\"{}\"", comparator.name()), written);
+        }
+    }
 
     fn named(family: &str, given: &[&str]) -> Subject {
         Subject {

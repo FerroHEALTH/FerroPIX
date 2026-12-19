@@ -36,7 +36,7 @@ Rust skills and the `ui-implementer` and `ui-reviewer` agents
   a second component. Until the release lands, the page uses what exists.
 - **`@ferrohealth/ui` is pinned exactly** at the version of
   `docs/VERSIONS.md`, as every console dependency is (playbook section 2;
-  `.claude/hooks/versions_guard.sh --all` holds it in CI).
+  `.claude/hooks/console_pins_guard.sh --all` holds it in CI).
 
 ## 2. The shape
 

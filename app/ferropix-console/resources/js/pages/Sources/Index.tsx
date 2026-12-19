@@ -119,7 +119,7 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
                 row.original.lag_seconds === undefined ? (
                     <span className="text-muted-foreground">{s.notMeasured}</span>
                 ) : (
-                    <span className="tabular-nums">{t.duration(row.original.lag_seconds, n)}</span>
+                    <span className="tabular-nums">{format.duration(row.original.lag_seconds)}</span>
                 ),
         },
         {
@@ -151,7 +151,9 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
             />
             <p className="text-sm text-muted-foreground">
                 {s.summary(all.length, n(all.length), n(messages), n(rejected))}
-                {worst?.lag_seconds !== undefined ? ` · ${s.worst(t.duration(worst.lag_seconds, n), worst.name)}` : ''}
+                {worst?.lag_seconds !== undefined
+                    ? ` · ${s.worst(format.duration(worst.lag_seconds), worst.name)}`
+                    : ''}
             </p>
             <DataTable
                 caption={s.caption(n(shown.length))}

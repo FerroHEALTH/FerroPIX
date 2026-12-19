@@ -132,6 +132,7 @@ const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
 /// The invented merge the merges pages show.
 const MERGE: &str = "0193f2a5-0000-7000-8000-00000000000b";
 
+mod domains;
 /// The operator API documents the person pages read, as the wiremock server
 /// answers them.
 #[expect(
@@ -163,6 +164,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .mount(&pix)
         .await;
     registry::mount(&pix).await;
+    domains::mount(&pix).await;
     fixtures::mount(&pix).await;
     let text = format!(
         "[site]\norganisation = \"Acme Hospital\"\n\
@@ -175,6 +177,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
          jwks_uri = \"{jwks}\"\n\
          end_session_endpoint = \"{end}\"\n\
          client_id = \"{CLIENT_ID}\"\n\
+         scopes = [\"openid\", \"__ferropix.admin\"]\n\
          redirect_uri = \"{origin}/auth/callback\"\n\
          post_logout_redirect_uri = \"{origin}/signed-out\"\n",
         server = pix.uri(),

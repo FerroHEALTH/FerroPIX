@@ -17,6 +17,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    buttonVariants,
     useFormat,
     type Definition,
 } from '@ferrohealth/ui';
@@ -24,6 +25,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
+import type { Domain } from '@/types/domain';
 import type { Origin, SourceMessage, SourcePage } from '@/types/source';
 
 /** The badge of an origin the library draws; a built-in value has none. */
@@ -40,7 +42,7 @@ function outcomeTone(message: SourceMessage) {
 }
 
 /** One source: its state, its day, its last messages, its admission and its checks. */
-export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
+export default function SourceShow({ page, domains: fed }: Readonly<{ page: SourcePage; domains: Domain[] }>) {
     const t = useConsoleMessages();
     const s = t.source;
     const format = useFormat();
@@ -55,7 +57,7 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
         source.admission.kind === 'registered_sender'
             ? s.lineV2(source.admission.facility, domains)
             : s.lineFhir(source.admission.issuer, domains);
-    const lag = source.lag_seconds === undefined ? null : t.duration(source.lag_seconds, n);
+    const lag = source.lag_seconds === undefined ? null : format.duration(source.lag_seconds);
     const note = [
         source.last_activity === undefined
             ? s.noMessage
@@ -69,7 +71,7 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
     const facts = [
         s.today(n(total)) + (mix === '' ? '' : ` ${s.events(mix)}`),
         ...(source.rejected_today === undefined ? [] : [s.rejectedToday(n(source.rejected_today))]),
-        ...(today.usual_lag_seconds === undefined ? [] : [s.usualLag(t.duration(today.usual_lag_seconds, n))]),
+        ...(today.usual_lag_seconds === undefined ? [] : [s.usualLag(format.duration(today.usual_lag_seconds))]),
     ].join(' · ');
 
     const admission: Definition[] = page.admission.map((setting) => ({
@@ -119,6 +121,16 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
                         {line}
                     </span>
                 }
+                secondary={
+                    fed.length === 0 ? undefined : (
+                        <AppLink
+                            href={fed.length === 1 ? `/domains/${fed[0]?.id}` : '/domains'}
+                            className={buttonVariants({ variant: 'outline' })}
+                        >
+                            {fed.length === 1 ? s.openDomain : s.openDomains}
+                        </AppLink>
+                    )
+                }
             />
             <div className="flex flex-col gap-1 text-sm">
                 <p>{note}</p>
@@ -162,7 +174,7 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
                                     {page.messages.map((message, index) => (
                                         <TableRow key={`${message.at}-${message.control_id ?? index}`}>
                                             <TableCell className="whitespace-nowrap tabular-nums">
-                                                {clock(message.at)}
+                                                {format.time(message.at)}
                                             </TableCell>
                                             <TableCell>
                                                 {v2

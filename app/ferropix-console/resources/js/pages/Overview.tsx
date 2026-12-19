@@ -64,7 +64,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
     for (const behind of overview.sources_behind) {
         attention.push({
             id: `behind-${behind.source}`,
-            title: o.behindItem(behind.name, t.duration(behind.lag_seconds, n)),
+            title: o.behindItem(behind.name, format.duration(behind.lag_seconds)),
             meta: o.behindMeta,
             tone: 'warn',
             state: o.behindState,
@@ -159,6 +159,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                     formatX={format.date}
                 />
                 <ChartCard
+                    kind="stacked-bars"
                     title={o.feeds}
                     data={overview.feeds_per_hour}
                     xKey="hour"

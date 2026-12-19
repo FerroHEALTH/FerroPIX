@@ -7,7 +7,7 @@
 //! steward actions and BALP records a view, a search and an export write.
 
 use ferropix_operator_api::actions::{Actions, EXPORT_NEXT};
-use ferropix_operator_api::domain::{DomainPage, Domains};
+use ferropix_operator_api::domain::{DomainPage, Domains, FED_DAYS};
 use ferropix_operator_api::overview::{
     Backlog, Behind, FEED_HOURS, HttpListener, NotificationChannel, Overview, QUEUE_DAYS,
 };
@@ -469,6 +469,20 @@ async fn the_domains_are_paged_by_system_and_a_domain_shows_its_feeds() {
         "domain",
     );
     assert_eq!(1, page.feeds.len());
+    assert!(
+        page.feeds[0].person.is_some(),
+        "the fed record is in a person"
+    );
+    assert_eq!(FED_DAYS, page.fed_per_day.len(), "one entry a day");
+    assert_eq!(
+        Some(1),
+        page.fed_per_day.last().map(|day| day.versions),
+        "today holds the one feed"
+    );
+    assert_eq!(
+        None, page.domain.created_by,
+        "a seeded domain has no creator"
+    );
 }
 
 #[tokio::test]

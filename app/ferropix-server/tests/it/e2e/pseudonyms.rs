@@ -25,6 +25,7 @@
 
 use std::collections::BTreeSet;
 
+use ferropix_operator_api::pseudonym::PseudonymDomainPage;
 use ferropix_server::config::section::pseudonym::PseudonymSeed;
 use ferropix_server::feed::Context;
 use ferropix_server::feed::merging::{self, MergeRequest};
@@ -38,7 +39,7 @@ use uuid::Uuid;
 
 use super::decisions::{fed, patient};
 use super::leak::Capture;
-use super::operator::post;
+use super::operator::{get, post};
 use super::pixm::{Answer, Harness, pix_parameters, pix_uri, synthetic_seeds};
 use crate::auth::bearer;
 
@@ -186,6 +187,65 @@ async fn person_of(harness: &Harness, value: &str) -> Uuid {
 }
 
 /// The records of the audit trail that disclose a pseudonym's person.
+/// The body that resolves `value` in [`NAMESPACE`] with a steward's reason.
+fn resolve(value: &str) -> String {
+    serde_json::json!({
+        "namespace": NAMESPACE,
+        "pseudonym": value,
+        "reason": "Synthfamily asked by phone"
+    })
+    .to_string()
+}
+
+/// Holds the domain's page while one of its two persons is merged into
+/// the other and one resolution is made.
+async fn merged_page(harness: &Harness) {
+    let page = domain_page(harness).await;
+    assert_eq!(2, page.added_this_month, "two pseudonyms minted this month");
+    assert_eq!(
+        1, page.repointed_this_month,
+        "the merged person's re-points"
+    );
+    assert_eq!(1, page.domain.resolutions_30d);
+    assert_eq!(
+        vec!["Synthfamily asked by phone"],
+        page.latest
+            .iter()
+            .map(|entry| entry.reason.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Holds the domain's page once the merge is undone and `pseudonym`
+/// resolved again.
+async fn reverted_page(harness: &Harness, pseudonym: &str) {
+    let page = domain_page(harness).await;
+    assert_eq!(
+        0, page.repointed_this_month,
+        "an undone merge re-points nothing"
+    );
+    assert_eq!(2, page.domain.resolutions_30d);
+    assert_eq!(2, page.latest.len(), "the newest first, both listed");
+    assert!(
+        !serde_json::to_string(&page)
+            .expect("JSON")
+            .contains(pseudonym),
+        "the page names no pseudonym"
+    );
+}
+
+/// Reads the page of the domain [`NAMESPACE`] through the operator API.
+async fn domain_page(harness: &Harness) -> PseudonymDomainPage {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM pix.pseudonym_domain WHERE namespace = $1")
+        .bind(NAMESPACE)
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the domain");
+    let answer = get(harness, &format!("/operator/pseudonym-domains/{id}")).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    serde_json::from_str(&answer.body).expect("a pseudonym domain page")
+}
+
 async fn disclosure_records(harness: &Harness) -> usize {
     harness
         .audit_texts()
@@ -414,14 +474,6 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
         pseudonyms(&lab_ask(&harness).await),
         "the merged identifier answers the survivor's pseudonym"
     );
-    let resolve = |value: &str| {
-        serde_json::json!({
-            "namespace": NAMESPACE,
-            "pseudonym": value,
-            "reason": "Synthfamily asked by phone"
-        })
-        .to_string()
-    };
     let resolved = post(&harness, "/operator/pseudonyms/resolve", &resolve(&own[0])).await;
     assert_eq!(StatusCode::OK, resolved.status, "{}", resolved.body);
     let resolution: Value = serde_json::from_str(&resolved.body).expect("JSON");
@@ -430,6 +482,7 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
         resolution["person"],
         "the merged person's pseudonym resolves to the survivor"
     );
+    merged_page(&harness).await;
 
     let (transaction, _reverted) = merging::revert(
         &harness.store,
@@ -445,6 +498,7 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
     let resolved = post(&harness, "/operator/pseudonyms/resolve", &resolve(&own[0])).await;
     let resolution: Value = serde_json::from_str(&resolved.body).expect("JSON");
     assert_eq!(merged.to_string(), resolution["person"]);
+    reverted_page(&harness, &own[0]).await;
 
     let actions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pix.steward_action WHERE kind = 'pseudonym-resolve' AND reason IS NOT NULL",

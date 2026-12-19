@@ -23,8 +23,8 @@ use crate::outcome;
 use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::domain::{
-    DEFAULT_LIMIT, Domain, DomainChange, DomainPage, DomainQuery, Domains, FEEDS, Feed,
-    FeedOutcome, MAX_LIMIT, NewDomain,
+    DEFAULT_LIMIT, DayFeeds, Domain, DomainChange, DomainPage, DomainQuery, Domains, FED_DAYS,
+    FEEDS, Feed, FeedOutcome, MAX_LIMIT, NewDomain,
 };
 use ferropix_operator_api::patient::{DomainKind, IdentifierType};
 use http::StatusCode;
@@ -51,7 +51,10 @@ const COLUMNS: &str =
      (SELECT count(*) FROM pix.source_record r WHERE r.domain_id = d.id) AS records,
      (SELECT to_char(max(v.received_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
       FROM pix.source_record_version v JOIN pix.source_record r ON r.id = v.record_id
-      WHERE r.domain_id = d.id) AS last_fed";
+      WHERE r.domain_id = d.id) AS last_fed,
+     (SELECT a.actor FROM pix.steward_action a
+      WHERE a.domain_id = d.id AND a.kind = 'domain-create'
+      ORDER BY a.at LIMIT 1) AS created_by";
 
 /// One domain as the store holds it.
 #[derive(sqlx::FromRow)]
@@ -67,21 +70,25 @@ struct DomainRow {
     retired_at: Option<String>,
     records: i64,
     last_fed: Option<String>,
+    created_by: Option<String>,
 }
 
 impl DomainRow {
     /// Returns the document's domain.
     fn document(self) -> Result<Domain, OperatorError> {
+        let kind = domain_kind(&self.kind)?;
         Ok(Domain {
             id: self.id.to_string(),
             system: self.system,
             name: self.name,
-            kind: domain_kind(&self.kind)?,
+            kind,
             identifier_type: IdentifierType::from_code(&self.identifier_type)
                 .ok_or(OperatorError::Unadmitted("identifier type"))?,
             sensitive: self.sensitive,
             source_client_id: self.source_client_id,
             created_at: self.created_at,
+            created_by: self.created_by,
+            match_exactly: kind == DomainKind::Authoritative,
             retired_at: self.retired_at,
             records: count(self.records),
             last_fed: self.last_fed,
@@ -163,19 +170,23 @@ pub async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<DomainPage
         return Ok(None);
     };
     let feeds = feeds(&mut snapshot, id).await?;
+    let fed_per_day = fed_per_day(&mut snapshot, id).await?;
     snapshot.commit().await?;
     Ok(Some(DomainPage {
         domain: row.document()?,
         feeds,
+        fed_per_day,
     }))
 }
 
 /// Reads the last [`FEEDS`] versions the domain `id` received.
 async fn feeds(connection: &mut PgConnection, id: Uuid) -> Result<Vec<Feed>, OperatorError> {
     let limit = i64::try_from(FEEDS).map_err(|_overflow| OperatorError::Unadmitted("limit"))?;
-    let rows: Vec<(String, String, i32)> = sqlx::query_as(
+    let rows: Vec<(String, String, i32, Option<Uuid>)> = sqlx::query_as(
         "SELECT to_char(v.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-                v.channel, v.version
+                v.channel, v.version,
+                (SELECT l.person_id FROM pix.link l
+                 WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person
          FROM pix.source_record_version v
          JOIN pix.source_record r ON r.id = v.record_id
          WHERE r.domain_id = $1
@@ -187,7 +198,7 @@ async fn feeds(connection: &mut PgConnection, id: Uuid) -> Result<Vec<Feed>, Ope
     .fetch_all(&mut *connection)
     .await?;
     rows.into_iter()
-        .map(|(at, stored, version)| {
+        .map(|(at, stored, version, person)| {
             Ok(Feed {
                 at,
                 channel: channel(&stored)?,
@@ -196,9 +207,45 @@ async fn feeds(connection: &mut PgConnection, id: Uuid) -> Result<Vec<Feed>, Ope
                 } else {
                     FeedOutcome::Revised
                 },
+                person: person.map(|id| id.to_string()),
             })
         })
         .collect()
+}
+
+/// Reads the versions the domain `id` received on each of the last
+/// [`FED_DAYS`] days.
+async fn fed_per_day(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<Vec<DayFeeds>, OperatorError> {
+    let days = i32::try_from(FED_DAYS)
+        .map_err(|_overflow| OperatorError::Unadmitted("day count"))?
+        .saturating_sub(1);
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT to_char(d, 'YYYY-MM-DD'), count(v.id)
+         FROM generate_series(
+                  ((now() AT TIME ZONE 'UTC')::date - $2)::timestamp,
+                  (now() AT TIME ZONE 'UTC')::date::timestamp,
+                  interval '1 day'
+              ) AS d
+         LEFT JOIN (pix.source_record_version v
+                    JOIN pix.source_record r ON r.id = v.record_id AND r.domain_id = $1)
+                ON v.received_at >= d AT TIME ZONE 'UTC'
+               AND v.received_at < (d + interval '1 day') AT TIME ZONE 'UTC'
+         GROUP BY d ORDER BY d",
+    )
+    .bind(id)
+    .bind(days)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(day, versions)| DayFeeds {
+            day,
+            versions: count(versions),
+        })
+        .collect())
 }
 
 /// The detail of a domain write whose fields do not hold.

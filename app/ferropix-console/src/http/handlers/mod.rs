@@ -4,12 +4,14 @@
 //! The console's handlers, one module per resource.
 
 pub mod auth;
+pub mod domains;
 pub mod errors;
 pub mod language;
 pub mod merges;
 pub mod overview;
 pub mod pairs;
 pub mod persons;
+pub mod pseudonyms;
 pub mod queue;
 pub mod search;
 pub mod sources;
@@ -63,6 +65,23 @@ pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<O
     }
 }
 
+/// The system or namespace `text` names: an OID written as digits and dots
+/// becomes its `urn:oid:` URI, and anything else goes to the server as
+/// written, which holds it to an absolute URI.
+#[must_use]
+pub fn system(text: &str) -> String {
+    let text = text.trim();
+    let oid = !text.is_empty()
+        && text
+            .split('.')
+            .all(|arc| !arc.is_empty() && arc.bytes().all(|byte| byte.is_ascii_digit()));
+    if oid {
+        format!("urn:oid:{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
 /// The identifier domains, at most a hundred, that a filter or a search
 /// form offers.
 ///
@@ -92,5 +111,17 @@ fn error_kind(error: &PixError) -> &'static str {
         PixError::Unreachable { timeout: true, .. } => "timeout",
         PixError::Unreachable { .. } => "unreachable",
         PixError::Decode(_) => "decode",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::system;
+
+    #[test]
+    fn an_oid_becomes_its_urn_and_a_uri_stays_as_written() {
+        assert_eq!("urn:oid:2.999.10.3", system(" 2.999.10.3 "));
+        assert_eq!("https://example.org/ids", system("https://example.org/ids"));
+        assert_eq!("2..3", system("2..3"));
     }
 }

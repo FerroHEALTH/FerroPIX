@@ -194,3 +194,46 @@ test('a source behind, its day and its messages', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: 'GPNET|ADT' })).toBeVisible();
     await capture(page, 'source');
 });
+
+test('the identifier domains', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/domains');
+    await expect(page.getByRole('heading', { level: 1, name: 'Identifier domains' })).toBeVisible();
+    await capture(page, 'domains');
+});
+
+test('a domain with its feeds and its definition', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/domains/0193f2c0-0000-7000-8000-000000000013');
+    await expect(page.getByRole('heading', { level: 1, name: 'Laboratory' })).toBeVisible();
+    await capture(page, 'domain');
+});
+
+test('the form of a new domain', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/domains/new');
+    await expect(page.getByRole('heading', { level: 1, name: 'New identifier domain' })).toBeVisible();
+    await capture(page, 'domain-new');
+});
+
+test('the pseudonym domains', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/pseudonym-domains');
+    await expect(page.getByRole('heading', { level: 1, name: 'Pseudonym domains' })).toBeVisible();
+    await capture(page, 'pseudonym-domains');
+});
+
+test('a pseudonym domain with its latest resolutions', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/pseudonym-domains/0193f2c0-0000-7000-8000-000000000040');
+    await expect(page.getByRole('heading', { level: 1, name: 'Research cohort A' })).toBeVisible();
+    await capture(page, 'pseudonym-domain');
+});
+
+test('resolving a pseudonym asks for a reason', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/pseudonym-domains');
+    await page.getByRole('button', { name: 'Resolve a pseudonym' }).click();
+    await expect(page.getByRole('dialog', { name: 'Resolve a pseudonym' })).toBeVisible();
+    await capture(page, 'pseudonym-resolve');
+});

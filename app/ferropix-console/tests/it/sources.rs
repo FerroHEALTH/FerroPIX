@@ -6,6 +6,7 @@
 //! configuration could name answers `404` before the server is asked.
 
 use ferropix_operator_api::configuration::{Origin, Setting};
+use ferropix_operator_api::domain::Domains;
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{Admission, Health, Source, SourcePage, Sources, Today};
 use laravel::testing::MakesHttpRequests as _;
@@ -83,13 +84,25 @@ async fn one_source_reads_its_page() {
         .expect(1)
         .mount(&console.pix)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/domains"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Domains {
+            domains: Vec::new(),
+            next: None,
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
     let page = console
         .app
         .get("/sources/EAST.ADT")
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
-    page.assert_inertia().component("Sources/Show").has("page");
+    page.assert_inertia()
+        .component("Sources/Show")
+        .has("page")
+        .has("domains");
 }
 
 #[tokio::test]

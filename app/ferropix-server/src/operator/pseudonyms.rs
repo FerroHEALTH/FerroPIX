@@ -4,8 +4,11 @@
 //! The pseudonymisation domains and the pseudonyms.
 //!
 //! - `GET {base}/operator/pseudonym-domains` lists every domain with its
-//!   count, retired ones included; it names no person, so it writes no
-//!   audit record.
+//!   counts, retired ones included, and `GET
+//!   {base}/operator/pseudonym-domains/{id}` is one with the pseudonyms
+//!   minted and re-pointed by a merge this month and its latest
+//!   resolutions; neither names a person or a pseudonym, so neither writes
+//!   an audit record.
 //! - Behind the administrator scope, `POST {base}/operator/pseudonym-domains`
 //!   adds a domain whose namespace no identifier domain holds, and `PATCH
 //!   {base}/operator/pseudonym-domains/{id}` renames one, names another
@@ -30,8 +33,8 @@ use axum::extract::Request;
 use axum::response::Response;
 use axum::routing::{MethodFilter, MethodRouter, on};
 use ferropix_operator_api::pseudonym::{
-    MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange,
-    PseudonymDomains, Resolution, Resolve,
+    LATEST, MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange,
+    PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry, Resolve,
 };
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
@@ -41,7 +44,9 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::Disclosed};
 use crate::auth::table::Route;
 use crate::config::section::domain::is_system;
-use crate::operator::{Operator, OperatorError, Recorded, change, count, record_action, wire};
+use crate::operator::{
+    Operator, OperatorError, Recorded, change, count, record_action, snapshot, wire,
+};
 use crate::problem::{self, Kind};
 use crate::store::pseudonym;
 use crate::store::record::PersonId;
@@ -72,7 +77,13 @@ pub const NOT_RESOLVED: &str = "no unretired pseudonymisation domain holds this 
 const COLUMNS: &str = "d.id, d.namespace, d.name, d.consumer_client_id,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
-     (SELECT count(*) FROM pix.pseudonym p WHERE p.domain_id = d.id) AS pseudonyms";
+     (SELECT count(*) FROM pix.pseudonym p WHERE p.domain_id = d.id) AS pseudonyms,
+     (SELECT count(*) FROM pix.steward_action a
+      WHERE a.pseudonym_domain_id = d.id AND a.kind = 'pseudonym-resolve'
+        AND a.at >= now() - interval '30 days') AS resolutions,
+     (SELECT a.actor FROM pix.steward_action a
+      WHERE a.pseudonym_domain_id = d.id AND a.kind = 'pseudonym-domain-create'
+      ORDER BY a.at LIMIT 1) AS created_by";
 
 /// One domain as the store holds it.
 #[derive(sqlx::FromRow)]
@@ -84,6 +95,8 @@ struct DomainRow {
     created_at: String,
     retired_at: Option<String>,
     pseudonyms: i64,
+    resolutions: i64,
+    created_by: Option<String>,
 }
 
 impl From<DomainRow> for PseudonymDomain {
@@ -96,6 +109,8 @@ impl From<DomainRow> for PseudonymDomain {
             created_at: row.created_at,
             retired_at: row.retired_at,
             pseudonyms: count(row.pseudonyms),
+            resolutions_30d: count(row.resolutions),
+            created_by: row.created_by,
         }
     }
 }
@@ -113,6 +128,10 @@ pub fn handler(
         (Method::GET, "/operator/pseudonym-domains") => on(filter, move || {
             let operator = Arc::clone(&operator);
             async move { list(&operator).await }
+        }),
+        (Method::GET, "/operator/pseudonym-domains/{id}") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { one(&operator, request).await }
         }),
         (Method::POST, "/operator/pseudonym-domains") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
@@ -154,6 +173,76 @@ pub async fn list(operator: &Operator) -> Response {
         ),
         Err(error) => wire::failed(&error.into()),
     }
+}
+
+/// Answers one pseudonymisation domain with its month and its latest
+/// resolutions.
+pub async fn one(operator: &Operator, request: Request) -> Response {
+    let (parts, _body) = request.into_parts();
+    let Some(id) = wire::path_id(&parts) else {
+        return problem::refuse(Kind::NotFound, NO_SUCH_DOMAIN);
+    };
+    match read_page(operator, id).await {
+        Ok(Some(page)) => outcome::body(StatusCode::OK, &page, wire::JSON),
+        Ok(None) => problem::refuse(Kind::NotFound, NO_SUCH_DOMAIN),
+        Err(error) => wire::failed(&error),
+    }
+}
+
+/// Reads the page of the domain `id` in one snapshot, `None` when the
+/// store holds none.
+async fn read_page(
+    operator: &Operator,
+    id: Uuid,
+) -> Result<Option<PseudonymDomainPage>, OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let row: Option<DomainRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM pix.pseudonym_domain d WHERE d.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *snapshot)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let (added, repointed): (i64, i64) = sqlx::query_as(
+        "SELECT
+             (SELECT count(*) FROM pix.pseudonym
+              WHERE domain_id = $1
+                AND minted_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
+             (SELECT count(*) FROM pix.pseudonym p JOIN pix.merge m ON m.merged_id = p.person_id
+              WHERE p.domain_id = $1 AND m.reverted_at IS NULL
+                AND m.made_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
+    )
+    .bind(id)
+    .fetch_one(&mut *snapshot)
+    .await?;
+    let limit = i64::try_from(LATEST).map_err(|_overflow| OperatorError::Unadmitted("limit"))?;
+    let latest: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), actor, reason
+         FROM pix.steward_action
+         WHERE pseudonym_domain_id = $1 AND kind = 'pseudonym-resolve'
+         ORDER BY at DESC, id DESC LIMIT $2",
+    )
+    .bind(id)
+    .bind(limit)
+    .fetch_all(&mut *snapshot)
+    .await?;
+    snapshot.commit().await?;
+    Ok(Some(PseudonymDomainPage {
+        domain: PseudonymDomain::from(row),
+        added_this_month: count(added),
+        repointed_this_month: count(repointed),
+        latest: latest
+            .into_iter()
+            .map(|(at, actor, reason)| {
+                // NOTE: no specification governs this: our own design; a resolution is refused
+                // without a reason, so a row without one is a store the API did not write.
+                let reason = reason.ok_or(OperatorError::Unadmitted("resolution reason"))?;
+                Ok(ResolutionEntry { at, actor, reason })
+            })
+            .collect::<Result<_, OperatorError>>()?,
+    }))
 }
 
 /// Reads the domain `id`, `None` when the store holds none.

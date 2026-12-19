@@ -93,6 +93,51 @@ refusal. A FHIR client is refused at its request, so FerroPIX keeps no
 count of its refusals. Sources are set in the file, so the pages only
 read. [Dark theme](img/console/source-dark.png).
 
+## Identifier domains
+
+![The identifier domains](img/console/domains.png)
+
+**Identifier domains** (`/domains`) lists every assigning authority with
+its system, its kind (a national identifier or a local record number),
+whether it is sensitive, the source that issues it, its records, when it
+was last fed and its state. Filter by name, kind, sensitivity or state.
+
+A domain's page (`/domains/{id}`) draws the records fed per day over 30
+days and lists the last 20 feeds, each with its time, its channel, its
+outcome and the person its record is in. A feed shows its outcome only;
+the values stay in the record. **Definition** names the system, the kind,
+whether a shared identifier links two records without review (**Match
+exactly**), the sources that feed it, each opening its page, and who
+created it. [Dark theme](img/console/domain-dark.png).
+
+![A new identifier domain](img/console/domain-new.png)
+
+**New domain** and **Edit** need the admin role; a steward who opens them
+sees a page that names the role. A new domain takes a name, an OID, the
+source that issues its identifiers, its kind and whether it is sensitive.
+[Dark theme](img/console/domain-new-dark.png).
+
+## Pseudonym domains
+
+![The pseudonym domains](img/console/pseudonym-domains.png)
+
+**Pseudonym domains** (`/pseudonym-domains`) lists every namespace in
+which a person gets a pseudonym, with its recipient, its pseudonyms, its
+resolutions over 30 days, when it was created and its state.
+
+A pseudonym domain's page (`/pseudonym-domains/{id}`) counts its
+pseudonyms with those added this month, its resolutions over 30 days and
+the pseudonyms a merge re-pointed this month, and lists the latest
+resolutions with their time, who resolved and why.
+[Dark theme](img/console/pseudonym-domain-dark.png).
+
+![Resolve a pseudonym](img/console/pseudonym-resolve.png)
+
+**Resolve a pseudonym** takes the namespace, the pseudonym and your
+reason, and opens the person it names. The reason and the person found
+are logged, and the pseudonym never returns to the page.
+[Dark theme](img/console/pseudonym-resolve-dark.png).
+
 ## Finding and reading a person
 
 - **Find a person** (`/search`) searches by demographics (family name,

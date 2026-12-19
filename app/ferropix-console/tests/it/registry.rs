@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The identifier and pseudonymisation domain pages over a `wiremock`
+//! FerroPIX server: the lists and the pages read the server with the
+//! steward's token, a new domain posts its OID as a `urn:oid:` system, and a
+//! resolution goes on to the person or back with a notice, never echoing
+//! the pseudonym.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wiremock bodies and matchers are the wire seam these tests check"
+)]
+
+use ferropix_operator_api::domain::{Domain, DomainPage, Domains};
+use ferropix_operator_api::patient::{DomainKind, IdentifierType};
+use ferropix_operator_api::pseudonym::{
+    PseudonymDomain, PseudonymDomainPage, PseudonymDomains, Resolution,
+};
+use ferropix_operator_api::source::Sources;
+use laravel::testing::MakesHttpRequests as _;
+use serde_json::json;
+use wiremock::matchers::{body_partial_json, header, method, path};
+use wiremock::{Mock, ResponseTemplate};
+
+use crate::support::{ACCESS, Console, SESSION_COOKIE};
+
+const DOMAIN: &str = "0193f2c0-0000-7000-8000-000000000003";
+const PSEUDONYM_DOMAIN: &str = "0193f2c0-0000-7000-8000-000000000040";
+const PERSON: &str = "0193f2a4-7c1e-7000-8000-000000000001";
+const PSEUDONYM: &str = "3f0c2a5e-0000-4000-8000-000000000009";
+
+fn domain() -> Domain {
+    Domain {
+        id: String::from(DOMAIN),
+        system: String::from("urn:oid:2.999.10.3"),
+        name: String::from("Synthetic laboratory"),
+        kind: DomainKind::Local,
+        identifier_type: IdentifierType::Pi,
+        sensitive: false,
+        source_client_id: String::from("synthetic-lab"),
+        created_at: String::from("2026-02-04T09:00:00Z"),
+        created_by: None,
+        match_exactly: false,
+        retired_at: None,
+        records: 12,
+        last_fed: None,
+    }
+}
+
+fn pseudonym_domain() -> PseudonymDomain {
+    PseudonymDomain {
+        id: String::from(PSEUDONYM_DOMAIN),
+        namespace: String::from("urn:oid:2.999.40.1"),
+        name: String::from("Synthetic cohort"),
+        consumer_client_id: Some(String::from("synthetic-research")),
+        created_at: String::from("2026-01-14T09:00:00Z"),
+        retired_at: None,
+        pseudonyms: 3,
+        resolutions_30d: 1,
+        created_by: None,
+    }
+}
+
+#[tokio::test]
+async fn the_domains_and_one_domain_read_the_server_with_the_stewards_token() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let bearer = format!("Bearer {ACCESS}");
+    Mock::given(method("GET"))
+        .and(path("/operator/domains"))
+        .and(header("authorization", bearer.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Domains {
+            domains: vec![domain()],
+            next: None,
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/domains/{DOMAIN}")))
+        .and(header("authorization", bearer.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(DomainPage {
+            domain: domain(),
+            feeds: Vec::new(),
+            fed_per_day: Vec::new(),
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/sources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Sources {
+            sources: Vec::new(),
+            file: None,
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let list = console
+        .app
+        .get("/domains")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    list.assert_ok();
+    list.assert_inertia()
+        .component("Domains/Index")
+        .has("domains");
+    let page = console
+        .app
+        .get(format!("/domains/{DOMAIN}"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia().component("Domains/Show").has("page");
+}
+
+#[tokio::test]
+async fn a_new_domain_posts_its_oid_as_a_urn_and_goes_on_to_it() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/domains"))
+        .and(body_partial_json(json!({
+            "system": "urn:oid:2.999.10.3",
+            "kind": "local",
+            "identifier_type": "PI",
+            "source_client_id": "synthetic-lab",
+            "sensitive": false
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(domain()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .post("/domains")
+        .form(json!({
+            "name": "Synthetic laboratory",
+            "system": " 2.999.10.3 ",
+            "source": "synthetic-lab",
+            "kind": "local",
+            "sensitive": "false"
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_redirect_to(format!("/domains/{DOMAIN}"));
+}
+
+#[tokio::test]
+async fn a_domain_of_a_kind_the_form_does_not_offer_answers_422_and_asks_nothing() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .post("/domains")
+        .form(json!({
+            "name": "X",
+            "system": "2.999.10.3",
+            "source": "synthetic-lab",
+            "kind": "master",
+            "sensitive": "false"
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(422);
+}
+
+#[tokio::test]
+async fn the_pseudonym_domains_and_one_domain_read_the_server() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/pseudonym-domains"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(PseudonymDomains {
+            domains: vec![pseudonym_domain()],
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"
+        )))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(PseudonymDomainPage {
+                domain: pseudonym_domain(),
+                added_this_month: 1,
+                repointed_this_month: 0,
+                latest: Vec::new(),
+            }),
+        )
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let list = console
+        .app
+        .get("/pseudonym-domains")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    list.assert_ok();
+    list.assert_inertia()
+        .component("Pseudonyms/Index")
+        .has("domains");
+    let page = console
+        .app
+        .get(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Pseudonyms/Show")
+        .has("page");
+}
+
+#[tokio::test]
+async fn a_resolution_goes_on_to_the_person_it_resolves_to() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/pseudonyms/resolve"))
+        .and(body_partial_json(json!({
+            "namespace": "urn:oid:2.999.40.1",
+            "pseudonym": PSEUDONYM,
+            "reason": "Re-contact for consent"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Resolution {
+            person: String::from(PERSON),
+            action: String::from("action-1"),
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let resolved = console
+        .app
+        .post("/pseudonyms/resolve")
+        .form(json!({
+            "namespace": "urn:oid:2.999.40.1",
+            "pseudonym": format!(" {PSEUDONYM} "),
+            "reason": " Re-contact for consent "
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    resolved.assert_redirect_to(format!("/persons/{PERSON}"));
+    assert!(
+        !resolved.text().contains(PSEUDONYM),
+        "the answer never echoes the pseudonym"
+    );
+}
+
+#[tokio::test]
+async fn a_pseudonym_no_domain_holds_goes_back_with_a_notice() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/pseudonyms/resolve"))
+        .respond_with(ResponseTemplate::new(404).set_body_raw(
+            r#"{"type":"https://ferropix.eu/problems/not-found","title":"Not Found","status":404}"#,
+            "application/problem+json",
+        ))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let answer = console
+        .app
+        .post("/pseudonyms/resolve")
+        .header("referer", "/pseudonym-domains")
+        .form(json!({
+            "namespace": "urn:oid:2.999.40.1",
+            "pseudonym": PSEUDONYM,
+            "reason": "Re-contact for consent"
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    answer.assert_status(303);
+    assert!(
+        !answer.text().contains(PSEUDONYM),
+        "the answer never echoes the pseudonym"
+    );
+}
+
+#[tokio::test]
+async fn the_new_domain_form_answers_a_steward_without_the_admin_role_403() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .get("/domains/new")
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(403);
+}

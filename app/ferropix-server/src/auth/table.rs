@@ -148,7 +148,7 @@ const fn row(
 /// operator API (§12.4), with what it requires.
 // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: "u" admits an
 // update that creates, so ITI-104's conditional update needs `u` alone.
-pub static ROUTES: [Route; 47] = [
+pub static ROUTES: [Route; 48] = [
     row(
         Method::GET,
         "/fhir/metadata",
@@ -414,6 +414,13 @@ pub static ROUTES: [Route; 47] = [
         Need::StewardOrAdmin,
     ),
     row(
+        Method::GET,
+        "/operator/pseudonym-domains/{id}",
+        "operator-pseudonym-domain",
+        Mount::Operator,
+        Need::StewardOrAdmin,
+    ),
+    row(
         Method::POST,
         "/operator/pseudonym-domains",
         "operator-pseudonym-domain-create",
@@ -488,12 +495,13 @@ pub static ROUTES: [Route; 47] = [
 /// The operator routes that read no person and change nothing a steward
 /// action records, so their requests take no place in the audit spool (our
 /// own design).
-const UNAUDITED_OPERATOR: [&str; 10] = [
+const UNAUDITED_OPERATOR: [&str; 11] = [
     "operator-overview",
     "operator-dependencies",
     "operator-domains",
     "operator-domain",
     "operator-pseudonym-domains",
+    "operator-pseudonym-domain",
     "operator-matching",
     "operator-sources",
     "operator-source",

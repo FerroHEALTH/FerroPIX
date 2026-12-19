@@ -6,7 +6,8 @@
       "name": "Synthetic clinical domain",
       "consumer_client_id": "synthetic-ehr",
       "created_at": "2026-10-20T08:00:00Z",
-      "pseudonyms": 42
+      "pseudonyms": 42,
+      "resolutions_30d": 0
     },
     {
       "id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61",
@@ -14,7 +15,8 @@
       "name": "Synthetic research domain",
       "created_at": "2026-10-21T08:00:00Z",
       "retired_at": "2026-10-24T08:00:00Z",
-      "pseudonyms": 3
+      "pseudonyms": 3,
+      "resolutions_30d": 0
     }
   ]
 }

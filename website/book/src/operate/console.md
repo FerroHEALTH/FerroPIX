@@ -167,7 +167,9 @@ are logged, and the pseudonym never returns to the page.
 **Audit trail** (`/audit`) lists every steward and system action, the
 newest first: when, who, the action, the person it concerns by the id
 FerroPIX minted, the reason and the request. Filter by actor, action, person
-id and day; the person id is posted, never put in the address. Pick a row to see the pair, merge, record or domain it touched.
+id and a range of days; the person id is posted, never put in the address.
+A person opens from its row. Pick a time to see the pair, merge, record or
+domain the action touched.
 The pager shows the range and the total the filter matches. **Export CSV**
 downloads the trail the filter admits, at most 10,000 actions, and the
 server records the export as an action of its own.

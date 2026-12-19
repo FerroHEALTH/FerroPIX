@@ -17,7 +17,7 @@ import {
 import type { ReactNode } from 'react';
 
 import { useConsoleMessages, languages } from '@/lang';
-import { ShellBridge, useCommands } from '@/layouts/commands';
+import { useCommands } from '@/layouts/commands';
 import { product, siblings } from '@/lib/brand';
 import { changeLanguage, csrfToken, isSignedIn } from '@/lib/session';
 import { goToKeys, shortcutGroups } from '@/lib/shortcuts';
@@ -128,7 +128,6 @@ export function ConsoleLayout({ crumbs = [], children }: Readonly<{ crumbs?: Cru
                 goTo={goToKeys(k)}
                 onNavigate={(href) => router.visit(href)}
             >
-                <ShellBridge actions={commands.shell} />
                 {children}
             </AppShell>
         </LinkProvider>

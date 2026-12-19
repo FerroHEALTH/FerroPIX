@@ -605,7 +605,6 @@ export const nl: ConsoleMessages = {
         sensitiveYes: 'Ja, tonen vraagt om een reden',
         sensitiveNo: 'Nee, gemaskeerd zoals elke identificatie',
         source: 'Bron',
-        sourceLine: (name: string, admitted: string) => `${name} · ${admitted}`,
         matchExactly: 'Exact koppelen',
         created: 'Aangemaakt',
         createdBy: (at: string, by: string) => `${at} door ${by}`,

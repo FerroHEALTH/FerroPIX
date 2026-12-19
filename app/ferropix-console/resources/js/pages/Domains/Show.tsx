@@ -70,6 +70,7 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                 }
             />
             <ChartCard
+                kind="stacked-bars"
                 title={d.perDay}
                 data={page.fed_per_day}
                 xKey="day"
@@ -99,7 +100,7 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                                     {page.feeds.map((feed, index) => (
                                         <TableRow key={`${feed.at}-${index}`}>
                                             <TableCell className="whitespace-nowrap tabular-nums">
-                                                {format.moment(feed.at)}
+                                                {format.time(feed.at)}
                                             </TableCell>
                                             <TableCell>{t.channels[feed.channel]}</TableCell>
                                             <TableCell>
@@ -154,18 +155,19 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                                         ) : (
                                             <span className="flex flex-col gap-1">
                                                 {sources.map((source) => (
-                                                    <AppLink
-                                                        key={source.id}
-                                                        href={`/sources/${encodeURIComponent(source.id)}`}
-                                                        className="underline"
-                                                    >
-                                                        {d.sourceLine(
-                                                            source.name,
-                                                            source.admission.kind === 'registered_sender'
+                                                    <span key={source.id}>
+                                                        <AppLink
+                                                            href={`/sources/${encodeURIComponent(source.id)}`}
+                                                            className="underline"
+                                                        >
+                                                            {source.name}
+                                                        </AppLink>{' '}
+                                                        <span className="text-muted-foreground">
+                                                            {source.admission.kind === 'registered_sender'
                                                                 ? t.sources.sender(source.admission.facility)
-                                                                : t.sources.client(source.id),
-                                                        )}
-                                                    </AppLink>
+                                                                : t.sources.client(source.id)}
+                                                        </span>
+                                                    </span>
                                                 ))}
                                             </span>
                                         ),

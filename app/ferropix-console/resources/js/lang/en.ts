@@ -597,7 +597,6 @@ export const en = {
         sensitiveYes: 'Yes, a reveal asks for a reason',
         sensitiveNo: 'No, masked like every identifier',
         source: 'Source',
-        sourceLine: (name: string, admitted: string) => `${name} · ${admitted}`,
         matchExactly: 'Match exactly',
         created: 'Created',
         createdBy: (at: string, by: string) => `${at} by ${by}`,

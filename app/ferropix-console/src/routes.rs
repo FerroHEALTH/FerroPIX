@@ -11,7 +11,7 @@ use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    auth, errors, language, merges, overview, pairs, persons, queue, search,
+    auth, errors, language, merges, overview, pairs, persons, queue, search, sources,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -47,6 +47,8 @@ pub fn web(route: &mut Router) {
         route.get("/search", search::show);
         route.post("/search/demographics", search::demographics);
         route.post("/search/identifier", search::identifier);
+        route.get("/sources", sources::index);
+        route.get("/sources/{source}", sources::show);
     });
     route.fallback(errors::not_found);
 }

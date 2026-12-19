@@ -10,12 +10,15 @@
 //! one facility never share a control id. A receipt is written once the
 //! message settled, after its transaction committed; a message refused
 //! because the store or the audit spool could not take it leaves none, so
-//! the sender's retry is applied. No specification governs the receipts:
+//! the sender's retry is applied. A receipt also keeps the instant MSH-7
+//! names, the trigger event, the person and the first error code, which a
+//! source's page shows (#1134). No specification governs the receipts:
 //! our own design.
 
 use sqlx::PgPool;
 
 use crate::store::StoreError;
+use crate::store::record::PersonId;
 
 /// Returns the code the message `control_id` of `sender` was acknowledged
 /// with, `None` when it was not received before.
@@ -36,24 +39,42 @@ pub async fn answered(
     .await?)
 }
 
-/// Records that the message `control_id` of `sender` was acknowledged with
-/// `code`; a receipt already written is kept.
+/// One message's receipt: what the source's page shows of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Receipt<'a> {
+    /// The sender, MSH-4 and MSH-3 joined by `|`.
+    pub sender: &'a str,
+    /// MSH-10.
+    pub control_id: &'a str,
+    /// The acknowledgment code, MSA-1.
+    pub code: &'a str,
+    /// The instant MSH-7 names, when it names one.
+    pub sent_at: Option<jiff::Timestamp>,
+    /// The trigger event, MSH-9.2.
+    pub event: Option<&'a str>,
+    /// The person the message's record is in afterwards.
+    pub person: Option<PersonId>,
+    /// The HL7 table 0357 code of the first error.
+    pub error: Option<&'static str>,
+}
+
+/// Records `receipt`; a receipt already written is kept.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn record(
-    pool: &PgPool,
-    sender: &str,
-    control_id: &str,
-    code: &str,
-) -> Result<(), StoreError> {
+pub async fn record(pool: &PgPool, receipt: &Receipt<'_>) -> Result<(), StoreError> {
     sqlx::query(
-        "INSERT INTO pix.v2_receipt (control_id, sending_facility, ack_code)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        "INSERT INTO pix.v2_receipt
+             (control_id, sending_facility, ack_code, sent_at, event, person_id, error_code)
+         VALUES ($1, $2, $3, $4::text::timestamptz, $5, $6, $7) ON CONFLICT DO NOTHING",
     )
-    .bind(control_id)
-    .bind(sender)
-    .bind(code)
+    .bind(receipt.control_id)
+    .bind(receipt.sender)
+    .bind(receipt.code)
+    .bind(receipt.sent_at.map(|at| at.to_string()))
+    .bind(receipt.event)
+    .bind(receipt.person.map(PersonId::uuid))
+    .bind(receipt.error)
     .execute(pool)
     .await?;
     Ok(())

@@ -23,6 +23,8 @@ mod privacy;
 #[cfg(test)]
 mod sign_in;
 #[cfg(test)]
+mod sources;
+#[cfg(test)]
 mod steward;
 #[cfg(test)]
 mod support;

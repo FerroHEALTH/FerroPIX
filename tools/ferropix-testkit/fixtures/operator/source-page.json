@@ -8,21 +8,56 @@
       "application": "ADT",
       "facility": "EAST"
     },
-    "domains": ["urn:oid:2.999.1.1"],
-    "last_activity": "2026-10-25T09:00:00Z"
+    "domains": [
+      "urn:oid:2.999.1.1"
+    ],
+    "last_activity": "2026-10-25T09:00:00Z",
+    "messages_today": 4,
+    "rejected_today": 1,
+    "lag_seconds": 2,
+    "health": "healthy"
   },
+  "today": {
+    "hours": [
+      {
+        "hour": "2026-10-25T08:00:00Z",
+        "accepted": 3,
+        "rejected": 1
+      }
+    ],
+    "events": [
+      {
+        "event": "A04",
+        "messages": 4
+      }
+    ],
+    "usual_lag_seconds": 2,
+    "last_rejected": "2026-10-25T08:40:00Z",
+    "unknown_identifiers": 1
+  },
+  "admission": [
+    {
+      "key": "hl7v2.senders",
+      "value": "EAST|ADT",
+      "origin": "file"
+    }
+  ],
   "messages": [
     {
       "at": "2026-10-25T09:00:00Z",
       "channel": "v2",
       "action": "message",
-      "outcome": "AA"
+      "outcome": "AA",
+      "control_id": "C-1",
+      "event": "A04"
     },
     {
       "at": "2026-10-25T08:40:00Z",
       "channel": "v2",
       "action": "message",
-      "outcome": "AE"
+      "outcome": "AE",
+      "control_id": "C-1",
+      "event": "A04"
     }
   ]
 }

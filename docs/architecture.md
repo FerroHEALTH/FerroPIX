@@ -273,7 +273,7 @@ row reads in order without a sequence.
 | `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
 | `audit_quarantine` | `id`, `record_sealed`, `key_id`, `quarantined_at` | a record the repository refused, kept for an operator; the readiness indicator `audit_outbox` is down while it holds one |
-| `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7) |
+| `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code`, `sent_at`, `event`, `person_id`, `error_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7), with the instant its MSH-7 names, its trigger event, the person its record is in and its first error code, which a source's page shows |
 | `seal_key` | `key_id`, `pending_key_id`, `set_at` | one row: the id of the key the identifier columns are written under, and the key an unfinished `db reseal` moves them to |
 
 **Sealing.** An identifier value is personal data and, in a domain marked
@@ -1506,7 +1506,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/merges/preview`, `POST /operator/merges`, `POST /operator/merges/{id}/revert` | the merge preview, the merge, the unmerge |
 | `GET`, `POST`, `PATCH /operator/domains…` | the identifier domains (writes behind the admin scope) |
 | `GET`, `POST /operator/pseudonym-domains…`, `POST /operator/pseudonyms/resolve` | the pseudonymisation domains and the resolutions |
-| `GET /operator/sources`, `GET /operator/sources/{id}` | the systems allowed to feed, read from the configuration, with their domains and their last messages |
+| `GET /operator/sources`, `GET /operator/sources/{id}` | the systems allowed to feed, read from the configuration, with their domains, their messages today, an HL7 v2 sender's lag (from its last MSH-7 to its receipt) and health, a source's day and its last messages |
 | `GET /operator/matching` | the thresholds and weights in effect |
 | `GET /operator/configuration` | the matching configuration with each setting's origin, file mode |
 | `GET /operator/actions`, `POST /operator/actions/export` | the audit trail and its export |
@@ -1558,7 +1558,7 @@ domains. No specification governs this: our own design (#120, #121).
 ### 12.6 The screens
 
 The `console` job of `ci.yml` runs the console over invented data
-(`app/ferropix-console/examples/screens.rs`) and captures every page with
+(`app/ferropix-console/examples/screens/`) and captures every page with
 Playwright at 1440 px and on a phone (`tests/e2e/screens.spec.ts`); the
 captures are the job's `console-screens` artifact, read against the
 approved design before a merge. The book's

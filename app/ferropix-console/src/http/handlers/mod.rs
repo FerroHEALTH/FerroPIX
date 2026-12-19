@@ -12,6 +12,7 @@ pub mod pairs;
 pub mod persons;
 pub mod queue;
 pub mod search;
+pub mod sources;
 
 use laravel::prelude::*;
 use serde::de::DeserializeOwned;

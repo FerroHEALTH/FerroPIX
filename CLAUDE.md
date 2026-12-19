@@ -154,7 +154,7 @@ The build order is the milestones:
   `FERROPIX_CONSOLE__` configuration with `_file` secrets, a nonce-based
   Content-Security-Policy and `no-store` on every answer, the client of
   the FerroPIX server (`src/pix.rs`), and the CI screens over invented
-  data (`examples/screens.rs`, `tests/e2e/`).
+  data (`examples/screens/`, `tests/e2e/`).
 - `tools/ferropix-testkit`: the test support, `publish = false`, taken as a
   path-only dev-dependency (#65): PostgreSQL 19 (18 under `FERROPIX_E2E_POSTGRES=18`) and the stub OpenID
   Provider behind `FERROPIX_E2E` (CI's `e2e` job sets it), each image

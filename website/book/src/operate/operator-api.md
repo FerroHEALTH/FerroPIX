@@ -1,4 +1,4 @@
-<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+| One source with its day (the messages per hour from midnight UTC, accepted and refused, the trigger events, the median lag, the last refusal and the refusals for an unknown identifier), the settings that admit it with their origin, and its last 20 messages: time, channel, what it asked, its outcome (`applied`, or the HL7 v2 acknowledgment code), and for an HL7 v2 message its control id, trigger event, first error code and lag, and the person its record is in.with its channel, how it is admitted, the domains that name it, its last activity, its messages today, an HL7 v2 sender's refusals today and its lag (the seconds from its last message's MSH-7 to its receipt), and its health (`slow` past 60 seconds, else `healthy`). |<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
 # The operator API
@@ -22,7 +22,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 
 | Route | Scope | Answers |
 |---|---|---|
-| `GET /operator/overview` | steward | The dashboard: the open queue, the records created and linked in the last 24 hours, the versions fed today, the sources fed today against those admitted, the HL7 v2 messages refused today, the merges of the last 7 days with their stewards and those undone, the subscriptions in error, the notifications waiting per destination (an endpoint by its host, a consumer by its name), the listeners (the HTTP port and its requests in the last whole minute, the MLLP port, its last message and the senders seen today), the queue depth over 30 days, the feeds per hour by channel over 24 hours and the five oldest candidates. |
+| `GET /operator/overview` | steward | The dashboard: the open queue, the records created and linked in the last 24 hours, the versions fed today, the sources fed today against those admitted, the HL7 v2 messages refused today, the HL7 v2 senders whose last message lagged more than 60 seconds behind its MSH-7, the merges of the last 7 days with their stewards and those undone, the subscriptions in error, the notifications waiting per destination (an endpoint by its host, a consumer by its name), the listeners (the HTTP port and its requests in the last whole minute, the MLLP port, its last message and the senders seen today), the queue depth over 30 days, the feeds per hour by channel over 24 hours and the five oldest candidates. |
 | `GET /operator/dependencies` | steward | The readiness document with the last outcome of every upstream ([Operations](operations.md)). |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |

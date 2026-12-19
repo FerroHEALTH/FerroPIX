@@ -124,7 +124,8 @@ pub fn file_name(provenance: &Provenance) -> Option<String> {
 }
 
 /// The wire origin of the layer a key's value came from.
-const fn origin_of(source: Source) -> Origin {
+#[must_use]
+pub const fn origin_of(source: Source) -> Origin {
     match source {
         Source::File => Origin::File,
         // NOTE: no specification governs this: our own design; FerroUI draws no

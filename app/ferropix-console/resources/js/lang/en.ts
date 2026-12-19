@@ -430,12 +430,6 @@ export const en = {
         undoDescription: 'The merged person comes back with its records, and the sources are told.',
         undo: 'Undo merge',
     },
-    duration: (seconds: number, n: (value: number) => string) =>
-        seconds < 60
-            ? `${n(seconds)} s`
-            : seconds < 3_600
-              ? `${n(Math.round(seconds / 60))} min`
-              : `${n(Math.round(seconds / 3_600))} h`,
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
     origins: {
         file: 'From file',

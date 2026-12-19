@@ -438,12 +438,6 @@ export const nl: ConsoleMessages = {
         undoDescription: 'De samengevoegde persoon komt terug met zijn records, en de bronnen horen het.',
         undo: 'Ongedaan maken',
     },
-    duration: (seconds: number, n: (value: number) => string) =>
-        seconds < 60
-            ? `${n(seconds)} s`
-            : seconds < 3_600
-              ? `${n(Math.round(seconds / 60))} min`
-              : `${n(Math.round(seconds / 3_600))} u`,
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
     origins: {
         file: 'Uit bestand',

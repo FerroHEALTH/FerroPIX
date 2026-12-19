@@ -57,7 +57,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
         source.admission.kind === 'registered_sender'
             ? s.lineV2(source.admission.facility, domains)
             : s.lineFhir(source.admission.issuer, domains);
-    const lag = source.lag_seconds === undefined ? null : t.duration(source.lag_seconds, n);
+    const lag = source.lag_seconds === undefined ? null : format.duration(source.lag_seconds);
     const note = [
         source.last_activity === undefined
             ? s.noMessage
@@ -71,7 +71,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
     const facts = [
         s.today(n(total)) + (mix === '' ? '' : ` ${s.events(mix)}`),
         ...(source.rejected_today === undefined ? [] : [s.rejectedToday(n(source.rejected_today))]),
-        ...(today.usual_lag_seconds === undefined ? [] : [s.usualLag(t.duration(today.usual_lag_seconds, n))]),
+        ...(today.usual_lag_seconds === undefined ? [] : [s.usualLag(format.duration(today.usual_lag_seconds))]),
     ].join(' · ');
 
     const admission: Definition[] = page.admission.map((setting) => ({
@@ -174,7 +174,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
                                     {page.messages.map((message, index) => (
                                         <TableRow key={`${message.at}-${message.control_id ?? index}`}>
                                             <TableCell className="whitespace-nowrap tabular-nums">
-                                                {clock(message.at)}
+                                                {format.time(message.at)}
                                             </TableCell>
                                             <TableCell>
                                                 {v2

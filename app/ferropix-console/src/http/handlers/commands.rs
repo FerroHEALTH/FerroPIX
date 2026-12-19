@@ -24,7 +24,7 @@ pub struct Typed {
     pub text: String,
 }
 
-/// `POST /commands/persons`: at most [`SHOWN`] persons the text finds.
+/// `POST /commands/persons`: at most five persons the text finds.
 ///
 /// # Errors
 /// Fails with `422` for blank text, and with the status of a refused

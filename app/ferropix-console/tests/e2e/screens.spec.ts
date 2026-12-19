@@ -4,10 +4,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-/** Saves the page as `screens/<project>/<name>.png` and holds it to WCAG 2.2 AA. */
+/**
+ * Saves the page as `screens/<project>/<name>.png` and holds it to WCAG 2.2 AA. A page with a dialog or a
+ * menu open is drawn as the viewport, where its overlay covers the page.
+ */
 async function capture(page: Page, name: string) {
     await page.waitForLoadState('networkidle');
-    await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: true });
+    const overlaid = (await page.locator('[role="dialog"], [role="alertdialog"], [role="menu"]').count()) > 0;
+    await page.screenshot({ path: `screens/${test.info().project.name}/${name}.png`, fullPage: !overlaid });
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations, `axe on ${name}`).toEqual([]);
 }

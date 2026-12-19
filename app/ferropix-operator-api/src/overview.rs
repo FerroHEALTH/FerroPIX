@@ -4,8 +4,8 @@
 //! The dashboard document, `GET {base}/operator/overview`.
 //!
 //! It holds the review queue, the records fed and linked, the sources fed
-//! and the HL7 v2 messages refused today, the merges of the week, the
-//! subscriptions in error, the notification backlog per destination, the
+//! and the HL7 v2 messages refused today, the sources behind, the merges of
+//! the week, the subscriptions in error, the notification backlog per destination, the
 //! listeners, the queue depth over 30 days, the feeds per hour by channel
 //! over 24 hours and the oldest candidates. It names no patient.
 
@@ -47,6 +47,9 @@ pub struct Overview {
     /// The HL7 v2 messages received since midnight UTC that FerroPIX
     /// acknowledged with an error or a rejection (`AE`, `AR`, `CE` or `CR`).
     pub v2_refused_today: u64,
+    /// The HL7 v2 senders whose last message lagged more than
+    /// [`SLOW_LAG_SECONDS`](crate::source::SLOW_LAG_SECONDS) behind the time it was sent, ordered by name.
+    pub sources_behind: Vec<Behind>,
     /// The merges of the last [`MERGE_DAYS`] days.
     pub merges: Merges,
     /// The PMIR subscriptions in the `error` state.
@@ -64,6 +67,18 @@ pub struct Overview {
     pub feeds_per_hour: Vec<HourFeeds>,
     /// The open candidates waiting longest, at most [`OLDEST`].
     pub oldest: Vec<QueueEntry>,
+}
+
+/// A source behind: its last message lagged more than [`SLOW_LAG_SECONDS`](crate::source::SLOW_LAG_SECONDS).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Behind {
+    /// The source's id in the operator API.
+    pub source: String,
+    /// The name it is shown by.
+    pub name: String,
+    /// The lag of its last message, in seconds.
+    pub lag_seconds: u64,
 }
 
 /// The review queue's counts.

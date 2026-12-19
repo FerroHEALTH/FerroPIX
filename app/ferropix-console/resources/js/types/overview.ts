@@ -23,6 +23,7 @@ export type Overview = {
     sources_fed_today: number;
     sources: number;
     v2_refused_today: number;
+    sources_behind: { source: string; name: string; lag_seconds: number }[];
     merges: { made: number; stewards: number; undone: number };
     subscriptions_in_error: number;
     notifications: Backlog[];

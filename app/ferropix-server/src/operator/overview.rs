@@ -17,15 +17,16 @@
 use crate::outcome;
 use axum::response::Response;
 use ferropix_operator_api::overview::{
-    Backlog, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
+    Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
     MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, QueueEntry,
 };
 use ferropix_operator_api::patient::Channel;
+use ferropix_operator_api::source::SLOW_LAG_SECONDS;
 use http::StatusCode;
 use sqlx::PgConnection;
 use std::collections::BTreeMap;
 
-use crate::operator::sources::{FEED_KINDS, admitted};
+use crate::operator::sources::{FEED_KINDS, admitted, lags};
 use crate::operator::{Operator, OperatorError, count, grade, snapshot, wire};
 
 /// The counts of the dashboard's stat cards: open, waiting over a week,
@@ -84,6 +85,7 @@ pub async fn read(operator: &Operator) -> Result<Overview, OperatorError> {
         sources_fed_today: activity.sources_fed_today,
         sources: activity.sources,
         v2_refused_today: activity.v2_refused_today,
+        sources_behind: activity.sources_behind,
         merges: activity.merges,
         subscriptions_in_error: count(in_error),
         notifications,
@@ -114,6 +116,8 @@ struct Activity {
     sources: u64,
     /// The HL7 v2 messages refused since midnight UTC.
     v2_refused_today: u64,
+    /// The HL7 v2 senders behind.
+    sources_behind: Vec<Behind>,
     /// The merges of the last [`MERGE_DAYS`] days.
     merges: Merges,
     /// When the last HL7 v2 message arrived, RFC 3339 UTC.
@@ -169,10 +173,24 @@ async fn activity(
         .bind(i32::try_from(MERGE_DAYS).map_err(|_overflow| OperatorError::Unadmitted("day count"))?)
         .fetch_one(&mut *connection)
         .await?;
+    let sources_behind = lags(&mut *connection, &senders)
+        .await?
+        .into_iter()
+        .filter(|(_, lag)| *lag > SLOW_LAG_SECONDS)
+        .filter_map(|(name, lag_seconds)| {
+            let source = admitted.values().find(|source| source.name == name)?;
+            Some(Behind {
+                source: source.id.clone(),
+                name,
+                lag_seconds,
+            })
+        })
+        .collect();
     Ok(Activity {
         sources_fed_today: count(clients_fed).saturating_add(count(senders_seen)),
         sources: u64::try_from(admitted.len()).unwrap_or(u64::MAX),
         v2_refused_today: count(refused),
+        sources_behind,
         merges: Merges {
             made: count(made),
             stewards: count(stewards),

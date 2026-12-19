@@ -34,8 +34,8 @@ Every signed-in page sits in one frame:
   Windows and Linux) or the search button to jump to any page by its name.
 - `?` lists the keyboard shortcuts.
 
-The overview, the review queue, the pairs, the merges and the person
-pages are built on this frame; the other pages are being rebuilt on it, and the tracker lists them on
+The overview, the review queue, the pairs, the merges, the person pages
+and the sources are built on this frame; the other pages are being rebuilt on it, and the tracker lists them on
 [#1120](https://github.com/FerroHEALTH/FerroPIX/issues/1120).
 
 ## The overview
@@ -50,8 +50,9 @@ of the last 7 days with the stewards who made them and those undone.
 **Review queue** opens the queue.
 
 Below them, **Needs attention** lists what waits on you: pairs waiting
-more than 7 days, a destination whose notifications are failing, and
-subscriptions in error. It is absent when nothing waits. Two charts show
+more than 7 days, an HL7 v2 sender whose last message arrived more than a
+minute after it was sent, a destination whose notifications are failing,
+and subscriptions in error. It is absent when nothing waits. Two charts show
 the queue's depth over 30 or 7 days and the records fed per hour by
 channel (FHIR, HL7 v2 and PMIR). The listeners card shows the HTTP API
 with its port and its requests in the last whole minute, the MLLP
@@ -66,6 +67,31 @@ theme](img/console/overview-dark.png).
 
 The book's screenshots are the CI captures of one run, copied in by
 `scripts/site/console-screens.sh <run-id>`.
+
+## Sources
+
+![The sources](img/console/sources.png)
+
+**Sources** (`/sources`) lists every system the configuration file admits
+to feed, problems first: its channel, how it is admitted (a FHIR client an
+issuer vouches for, or an HL7 v2 sender), the domains it feeds, its last
+message, its lag and its health. The lag is the time from the moment an
+HL7 v2 sender stamped its last message (MSH-7, with its offset) to its
+receipt; a sender more than a minute behind is **Slow**. A line above the
+table adds up the messages and refusals of the day and names the source
+furthest behind. Filter by name, channel or health.
+
+A source's page (`/sources/{id}`) says how far behind it is and when its
+last message and its last refusal arrived, then the day: the messages per
+hour, accepted and refused, the mix of trigger events and the usual lag.
+**Recent messages** lists its last 20, each with its time, its event, its
+control id, its outcome and the person its record is in, which opens the
+person. **Admission** shows the settings that admit it, each with where
+its value came from, and **Health checks** the acknowledgements, the
+messages refused for an unknown identifier or domain today and the last
+refusal. A FHIR client is refused at its request, so FerroPIX keeps no
+count of its refusals. Sources are set in the file, so the pages only
+read. [Dark theme](img/console/source-dark.png).
 
 ## Finding and reading a person
 

@@ -31,9 +31,9 @@ use crate::config::section::hl7v2::Sender;
 use crate::feed::{Action, Applied, Context, FeedError, Recording};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location};
-use crate::store::record::Channel;
+use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
-use crate::v2::stamped::Stamped;
+use crate::v2::stamped::{Stamped, sent_at};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
 /// What applying a message settled: the code, the faults, and whether the
@@ -45,6 +45,8 @@ struct Settled {
     faults: Vec<Error>,
     /// Whether a resend is answered with this code without being applied.
     final_outcome: bool,
+    /// The person the message's record is in afterwards.
+    person: Option<PersonId>,
 }
 
 impl Settled {
@@ -54,6 +56,7 @@ impl Settled {
             code: Code::Error,
             faults: vec![fault],
             final_outcome: true,
+            person: None,
         }
     }
 
@@ -64,6 +67,7 @@ impl Settled {
             code: Code::Reject,
             faults: vec![fault(ErrorCode::Application, text)],
             final_outcome: false,
+            person: None,
         }
     }
 }
@@ -122,9 +126,20 @@ pub(super) async fn receive(
         }
     }
     let settled = apply(face, parsed, sender, call, merge).await;
+    let written = receipt::Receipt {
+        sender: &key,
+        control_id,
+        code: settled.code.as_str(),
+        sent_at: message
+            .header()
+            .and_then(|header| header.text(7))
+            .and_then(sent_at),
+        event: message.message_type(2),
+        person: settled.person,
+        error: settled.faults.first().map(|fault| fault.code.code()),
+    };
     if settled.final_outcome
-        && let Err(error) =
-            receipt::record(face.store.pool(), &key, control_id, settled.code.as_str()).await
+        && let Err(error) = receipt::record(face.store.pool(), &written).await
     {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the receipt of a message could not be written");
     }
@@ -167,6 +182,7 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
                 code: Code::Accept,
                 faults: Vec::new(),
                 final_outcome: true,
+                person: applied.person,
             }
         }
         Err(error) => refusal(&error),

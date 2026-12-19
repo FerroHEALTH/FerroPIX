@@ -10,6 +10,7 @@
   "sources_fed_today": 3,
   "sources": 4,
   "v2_refused_today": 1,
+  "sources_behind": [],
   "merges": {
     "made": 2,
     "stewards": 1,

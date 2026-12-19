@@ -9,12 +9,12 @@
 use ferropix_operator_api::actions::{Actions, EXPORT_NEXT};
 use ferropix_operator_api::domain::{DomainPage, Domains};
 use ferropix_operator_api::overview::{
-    Backlog, FEED_HOURS, HttpListener, NotificationChannel, Overview, QUEUE_DAYS,
+    Backlog, Behind, FEED_HOURS, HttpListener, NotificationChannel, Overview, QUEUE_DAYS,
 };
 use ferropix_operator_api::patient::PersonStatus;
 use ferropix_operator_api::person::{IdentifierHandle, Person, RecordState};
 use ferropix_operator_api::search::Results;
-use ferropix_operator_api::source::{Admission, SourcePage, Sources};
+use ferropix_operator_api::source::{Admission, Health, SourcePage, Sources};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
@@ -516,6 +516,105 @@ async fn the_sources_name_their_admission_their_domains_and_their_activity() {
     );
     let missing = get(&fed.harness, "/operator/sources/nobody").await;
     assert_eq!(StatusCode::NOT_FOUND, missing.status);
+}
+
+#[tokio::test]
+async fn a_sender_carries_its_lag_its_day_and_its_messages() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    for (control, ack, lag, event, error, ago) in [
+        ("C-1", "AA", Some(10_i32), "A04", None, 30.0),
+        ("C-2", "AE", Some(20_i32), "A08", Some("204"), 20.0),
+        ("C-3", "AA", Some(240_i32), "A04", None, 10.0),
+        ("C-4", "AA", None, "A04", None, 5.0),
+    ] {
+        sqlx::query(
+            "INSERT INTO pix.v2_receipt
+                 (control_id, sending_facility, ack_code, event, error_code, received_at, lag_seconds)
+             VALUES ($1, 'EAST|ADT', $2, $3, $4, now() - make_interval(secs => $5),
+                     $6)",
+        )
+        .bind(control)
+        .bind(ack)
+        .bind(event)
+        .bind(error)
+        .bind(ago)
+        .bind(lag)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("a receipt written");
+    }
+    let listed: Sources = document(&get(&fed.harness, "/operator/sources").await, "sources");
+    let sender = listed
+        .sources
+        .iter()
+        .find(|source| source.id == "EAST.ADT")
+        .expect("the HL7 v2 sender");
+    assert_eq!(4, sender.messages_today);
+    assert_eq!(Some(1), sender.rejected_today, "the AE");
+    assert_eq!(
+        Some(240),
+        sender.lag_seconds,
+        "the last message that named the time it was sent"
+    );
+    assert_eq!(Health::Slow, sender.health);
+    let fhir = listed
+        .sources
+        .iter()
+        .find(|source| source.id == SOURCE)
+        .expect("the FHIR client");
+    assert_eq!((None, None), (fhir.rejected_today, fhir.lag_seconds));
+    assert_eq!(Health::Healthy, fhir.health);
+    let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
+    assert_eq!(
+        vec![Behind {
+            source: String::from("EAST.ADT"),
+            name: String::from("EAST|ADT"),
+            lag_seconds: 240,
+        }],
+        overview.sources_behind
+    );
+    let one = get(&fed.harness, "/operator/sources/EAST.ADT").await;
+    fed.holds_no_identifier(&one.body, "a sender's messages");
+    let page: SourcePage = document(&one, "source");
+    let hours: u64 = page.today.hours.iter().map(|hour| hour.accepted).sum();
+    let refused: u64 = page
+        .today
+        .hours
+        .iter()
+        .filter_map(|hour| hour.rejected)
+        .sum();
+    assert_eq!((3, 1), (hours, refused));
+    assert_eq!(
+        vec![("A04", 3), ("A08", 1)],
+        page.today
+            .events
+            .iter()
+            .map(|event| (event.event.as_str(), event.messages))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        Some(20),
+        page.today.usual_lag_seconds,
+        "the median of 10, 20 and 240"
+    );
+    assert_eq!(Some(1), page.today.unknown_identifiers);
+    assert!(page.today.last_rejected.is_some());
+    let controls: Vec<&str> = page
+        .messages
+        .iter()
+        .filter_map(|message| message.control_id.as_deref())
+        .collect();
+    assert_eq!(vec!["C-4", "C-3", "C-2", "C-1"], controls, "newest first");
+    assert_eq!(Some("204"), page.messages[2].error.as_deref());
+    assert_eq!(None, page.messages[0].lag_seconds, "C-4 named no time sent");
+    assert!(
+        page.admission
+            .iter()
+            .any(|setting| setting.key == "hl7v2.senders" && setting.value == "EAST|ADT")
+    );
 }
 
 #[tokio::test]

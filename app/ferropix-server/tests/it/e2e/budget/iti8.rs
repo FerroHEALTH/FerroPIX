@@ -17,12 +17,13 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// The ceiling of one ITI-8 revision: the statements as measured, the shared
 /// buffers, the WAL and the bytes at most 2% above the values measured
 /// (#713), and the allocations 2% above three macOS runs, which CI's Linux
-/// runner stays under (#721).
+/// runner stays under (#721). The WAL ceiling is the owner's, set for the
+/// source health receipt row (#1134).
 const CEILING: Ceiling = Ceiling {
     statements: 10,
     nested: 1,
     blocks: 82,
-    wal: 2307,
+    wal: 2340,
     audit: 0,
     answer: 106,
     allocations: 3727,

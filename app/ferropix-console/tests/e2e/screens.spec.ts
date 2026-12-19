@@ -180,3 +180,17 @@ test('a merge, the undo dialog', async ({ page }) => {
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await capture(page, 'merge-undo');
 });
+
+test('the sources', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/sources');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sources' })).toBeVisible();
+    await capture(page, 'sources');
+});
+
+test('a source behind, its day and its messages', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/sources/GPNET.ADT');
+    await expect(page.getByRole('heading', { level: 1, name: 'GPNET|ADT' })).toBeVisible();
+    await capture(page, 'source');
+});

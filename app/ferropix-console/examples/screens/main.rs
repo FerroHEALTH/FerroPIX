@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The console over invented data, for the browser screenshots and the axe
+//! checks CI runs (`tests/e2e`): the testkit's OpenID Provider signs every
+//! browser in, and a `wiremock` FerroPIX server answers each page with a
+//! fixture. Every name, date and identifier is invented. It listens on [`ORIGIN`].
+#![expect(
+    clippy::print_stderr,
+    reason = "an example reports why it could not start on its standard error"
+)]
+
+use std::collections::BTreeMap;
+use std::process::ExitCode;
+
+use app::config::Config;
+use app::pix::Pix;
+use app::sign_in::sign_in;
+use ferrohealth_session::clock::Clock;
+use ferropix_operator_api::overview::{
+    Backlog, Behind, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
+    NotificationChannel, Overview, Queue, QueueEntry,
+};
+use ferropix_operator_api::patient::Grade;
+use ferropix_testkit::oidc::Provider;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// The console's client id at the provider.
+const CLIENT_ID: &str = "ferropix-console";
+
+/// Where the console listens: CI sets `APP_URL`, `SERVER_HOST` and `SERVER_PORT` to match.
+const ORIGIN: &str = "http://127.0.0.1:8000";
+
+fn overview() -> Overview {
+    Overview {
+        queue: Queue {
+            open: 37,
+            waiting_over_week: 12,
+            deferred: 3,
+        },
+        records_created_24h: 184,
+        records_linked_24h: 161,
+        versions_fed_today: 2_412,
+        sources_fed_today: 5,
+        sources: 5,
+        v2_refused_today: 23,
+        sources_behind: vec![Behind {
+            source: String::from(registry::SENDER),
+            name: String::from("GPNET|ADT"),
+            lag_seconds: 240,
+        }],
+        merges: Merges {
+            made: 214,
+            stewards: 4,
+            undone: 3,
+        },
+        subscriptions_in_error: 1,
+        notifications: vec![Backlog {
+            channel: NotificationChannel::Hl7v2,
+            destination: String::from("Pharmacy"),
+            waiting: 18,
+            failing: 18,
+            abandoned_24h: 2,
+            oldest: Some(String::from("2026-12-18T08:40:00Z")),
+        }],
+        listeners: Listeners {
+            http: HttpListener {
+                port: 8080,
+                requests_last_minute: 212,
+            },
+            mllp: Some(MllpListener {
+                port: 2575,
+                last_message: Some(String::from("2026-12-18T10:59:56Z")),
+                senders_seen_today: 4,
+                senders: 4,
+            }),
+        },
+        queue_depth: (4..=17)
+            .map(|day| DayCount {
+                day: format!("2026-12-{day:02}"),
+                open: 20 + (day * 7) % 19,
+            })
+            .collect(),
+        feeds_per_hour: (0..24)
+            .map(|hour| HourFeeds {
+                hour: format!("2026-12-18T{hour:02}:00:00Z"),
+                fhir: 40 + (hour * 13) % 37,
+                v2: 25 + (hour * 7) % 23,
+                pmir: 5 + hour % 6,
+            })
+            .collect(),
+        oldest: [
+            (
+                "0193f2b0-1a2b-7000-8000-000000010470",
+                "2026-12-04T09:12:00Z",
+                0.71,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010472",
+                "2026-12-05T10:40:00Z",
+                0.74,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010474",
+                "2026-12-06T08:05:00Z",
+                0.76,
+            ),
+            (
+                "0193f2b0-1a2b-7000-8000-000000010479",
+                "2026-12-09T15:30:00Z",
+                0.79,
+            ),
+        ]
+        .into_iter()
+        .map(|(candidate, created_at, score)| QueueEntry {
+            candidate: candidate.to_owned(),
+            created_at: created_at.to_owned(),
+            score,
+            grade: Grade::Probable,
+        })
+        .collect(),
+    }
+}
+
+/// The invented person every person page shows.
+const PERSON: &str = "0193f2a4-7c1e-7000-8000-000000000001";
+
+/// The invented pair the queue and the compare page show.
+const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
+
+/// The invented merge the merges pages show.
+const MERGE: &str = "0193f2a5-0000-7000-8000-00000000000b";
+
+/// The operator API documents the person pages read, as the wiremock server
+/// answers them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the wiremock server's bodies are the wire seam of the screens"
+)]
+mod fixtures;
+mod registry;
+
+type Started = (
+    Provider,
+    MockServer,
+    (
+        app::config::Site,
+        ferrohealth_session::routes::SignIn<app::sign_in::ConsolePages>,
+        Pix,
+    ),
+);
+
+async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
+    let provider = Provider::start().await?;
+    provider
+        .approve(CLIENT_ID, "synthetic-steward-access-token")
+        .await;
+    let pix = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/operator/overview"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(overview()))
+        .mount(&pix)
+        .await;
+    registry::mount(&pix).await;
+    fixtures::mount(&pix).await;
+    let text = format!(
+        "[site]\norganisation = \"Acme Hospital\"\n\
+         products = [{{ id = \"ferroterm\", name = \"FerroTERM\", url = \"https://term.acme.example/\" }}]\n\n\
+         [pix]\nbase_url = \"{server}\"\n\n\
+         [session]\nsecure_cookie = false\n\n\
+         [oidc]\nissuer = \"{issuer}\"\n\
+         authorization_endpoint = \"{authorization}\"\n\
+         token_endpoint = \"{token}\"\n\
+         jwks_uri = \"{jwks}\"\n\
+         end_session_endpoint = \"{end}\"\n\
+         client_id = \"{CLIENT_ID}\"\n\
+         redirect_uri = \"{origin}/auth/callback\"\n\
+         post_logout_redirect_uri = \"{origin}/signed-out\"\n",
+        server = pix.uri(),
+        issuer = provider.issuer(),
+        authorization = provider.authorization_endpoint(),
+        token = provider.token_endpoint(),
+        jwks = provider.jwks_uri(),
+        end = provider.end_session_endpoint(),
+    );
+    let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
+    let sign_in = sign_in(&settings, Clock::system()).await?;
+    let parts = (settings.site, sign_in, Pix::new(&settings.pix)?);
+    Ok((provider, pix, parts))
+}
+
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("the runtime could not start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // The provider and the server live on `runtime` for as long as the console runs.
+    let (_provider, _pix, (site, sign_in, pix)) = match runtime.block_on(start(ORIGIN)) {
+        Ok(started) => started,
+        Err(error) => {
+            eprintln!("the fixtures could not start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    app::console::configure(site, sign_in, pix).run()
+}

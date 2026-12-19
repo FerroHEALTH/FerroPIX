@@ -9,8 +9,14 @@
         "application": "ADT",
         "facility": "EAST"
       },
-      "domains": ["urn:oid:2.999.1.1"],
-      "last_activity": "2026-10-25T09:00:00Z"
+      "domains": [
+        "urn:oid:2.999.1.1"
+      ],
+      "last_activity": "2026-10-25T09:00:00Z",
+      "messages_today": 4,
+      "rejected_today": 1,
+      "lag_seconds": 2,
+      "health": "healthy"
     }
   ],
   "file": "ferropix.toml"

@@ -63,6 +63,14 @@ pub const fn default_weights(field: Field) -> Weights {
     Weights { m, u }
 }
 
+/// Returns what a field with `weights` adds to a score when it agrees,
+/// `log2(m / u)`, and when it differs, `log2((1 - m) / (1 - u))`.
+#[must_use]
+pub fn log_weights(weights: Weights) -> (f64, f64) {
+    let Weights { m, u } = weights;
+    ((m / u).log2(), ((1.0 - m) / (1.0 - u)).log2())
+}
+
 /// The grade of a score against the thresholds (PDQm 3.2.0
 /// §2:3.119.4.2.2.4, the `match-grade` codes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -138,15 +146,14 @@ impl Scorer {
         let weights = FIELDS
             .into_iter()
             .map(|field| {
-                let Weights { m, u } = matching
-                    .fields
-                    .get(&field)
-                    .copied()
-                    .unwrap_or_else(|| default_weights(field));
-                let weights = FieldWeights {
-                    agree: (m / u).log2(),
-                    disagree: ((1.0 - m) / (1.0 - u)).log2(),
-                };
+                let (agree, disagree) = log_weights(
+                    matching
+                        .fields
+                        .get(&field)
+                        .copied()
+                        .unwrap_or_else(|| default_weights(field)),
+                );
+                let weights = FieldWeights { agree, disagree };
                 (field, weights)
             })
             .collect();

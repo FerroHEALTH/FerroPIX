@@ -132,6 +132,13 @@ const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
 /// The invented merge the merges pages show.
 const MERGE: &str = "0193f2a5-0000-7000-8000-00000000000b";
 
+/// The operator API documents the audit trail, Matching, Settings and Help
+/// read, as the wiremock server answers them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the wiremock server's bodies are the wire seam of the screens"
+)]
+mod console;
 mod domains;
 /// The operator API documents the person pages read, as the wiremock server
 /// answers them.
@@ -164,6 +171,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .mount(&pix)
         .await;
     registry::mount(&pix).await;
+    console::mount(&pix).await;
     domains::mount(&pix).await;
     fixtures::mount(&pix).await;
     let text = format!(

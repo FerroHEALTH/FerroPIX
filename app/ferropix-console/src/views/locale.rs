@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 pub const KEY: &str = "locale";
 
 /// A language the console has every word of.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, laravel::prelude::Enum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Locale {
     /// English.

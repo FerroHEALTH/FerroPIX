@@ -76,6 +76,11 @@ pub struct FieldWeights {
     pub m: f64,
     /// The probability the field agrees on a non-match.
     pub u: f64,
+    /// What the field adds to a score when it agrees, `log2(m / u)`.
+    pub agree: f64,
+    /// What the field adds to a score when it differs,
+    /// `log2((1 - m) / (1 - u))`.
+    pub disagree: f64,
     /// What agrees in part, adding half the agreement weight; `None` when
     /// the field agrees whole or not at all.
     pub partial: Option<Partial>,

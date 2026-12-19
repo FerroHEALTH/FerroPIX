@@ -20,6 +20,7 @@ use serde::Serialize;
 
 use crate::http::handlers::{domains, filter_word, refused, route_id};
 use crate::pix::Pix;
+use crate::preferences::Preferences;
 use crate::views::operator::Steward;
 
 /// The rows a page of the list holds.
@@ -210,6 +211,7 @@ pub async fn reveal(
     request: Request,
 ) -> laravel::Result<Response> {
     let id = route_id(&request, "person")?;
+    let seconds = u32::from(u8::from(Preferences::of(&request).reveal_seconds));
     let form: RevealForm = request.parse()?;
     let target = match form.kind.as_str() {
         "record" => Target::Record(form.id),
@@ -220,7 +222,7 @@ pub async fn reveal(
     let body = Reveal {
         target,
         reason: form.reason,
-        seconds: None,
+        seconds: Some(seconds),
     };
     let revealed = pix
         .send::<_, Revealed>(

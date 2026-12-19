@@ -11,8 +11,8 @@ use http::Method;
 use laravel::routing::Router;
 
 use crate::http::handlers::{
-    auth, domains, errors, language, merges, overview, pairs, persons, pseudonyms, queue, search,
-    sources,
+    audit, auth, commands, console, domains, errors, language, merges, overview, pairs, persons,
+    preferences, pseudonyms, queue, search, sources,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -60,6 +60,15 @@ pub fn web(route: &mut Router) {
         route.post("/pseudonym-domains", pseudonyms::store);
         route.get("/pseudonym-domains/{domain}", pseudonyms::show);
         route.post("/pseudonyms/resolve", pseudonyms::resolve);
+        route.get("/audit", audit::index);
+        route.post("/audit", audit::filter);
+        route.post("/audit/export", audit::export);
+        route.get("/matching", console::matching);
+        route.get("/settings", console::settings);
+        route.get("/help", console::help);
+        route.get("/preferences", preferences::show);
+        route.put("/preferences", preferences::update);
+        route.post("/commands/persons", commands::persons);
     });
     route.fallback(errors::not_found);
 }

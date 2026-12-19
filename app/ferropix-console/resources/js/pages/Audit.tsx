@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import { AuditTrail, Button, DataTableFacet, Input, PageHeader, type AuditEntry, type PageSize } from '@ferrohealth/ui';
+import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { DownloadIcon, HistoryIcon } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+
+import { useConsoleMessages } from '@/lang';
+import { csrfToken } from '@/lib/session';
+import type { Action, Actions } from '@/types/console';
+
+type Filters = {
+    actor: string | null;
+    kind: string | null;
+    from: string | null;
+    to: string | null;
+    page: number;
+    size: PageSize;
+};
+
+/** The address fields of `filters`, each one it sets. */
+function fields(filters: Filters): Record<string, string> {
+    const set = Object.entries(filters).filter(([, value]) => value !== null && value !== '');
+    return Object.fromEntries(set.map(([name, value]) => [name, String(value)]));
+}
+
+/** Every steward and system action, newest first, filtered and paged by the server. */
+export default function Audit({
+    actions,
+    filters,
+    filtered,
+}: Readonly<{ actions: Actions; filters: Filters; filtered: boolean }>) {
+    const t = useConsoleMessages();
+    const a = t.audit;
+    const [person, setPerson] = useState('');
+    setLayoutProps({ crumbs: [{ title: a.title }] });
+
+    // The person id is posted, so it stays out of the address; the form keeps what was typed.
+    const go = (wanted: Filters, typed: string) =>
+        typed.trim() === ''
+            ? router.get('/audit', fields(wanted), { preserveState: true })
+            : router.post('/audit', { ...fields(wanted), person: typed.trim() }, { preserveState: true });
+    const visit = (next: Partial<Filters>) => go({ ...filters, page: 1, ...next }, filtered ? person : '');
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        go({ ...filters, page: 1 }, person);
+    };
+    const subjects = (action: Action) =>
+        [
+            action.record ? { id: 'record', label: a.record, value: <code>{action.record}</code> } : null,
+            action.candidate ? { id: 'candidate', label: a.candidate, value: <code>{action.candidate}</code> } : null,
+            action.merge ? { id: 'merge', label: a.merge, value: <code>{action.merge}</code> } : null,
+            action.domain ? { id: 'domain', label: a.domain, value: <code>{action.domain}</code> } : null,
+            action.pseudonym_domain
+                ? { id: 'pseudonym-domain', label: a.pseudonymDomain, value: <code>{action.pseudonym_domain}</code> }
+                : null,
+        ].filter((detail) => detail !== null);
+    const entries: AuditEntry[] = actions.actions.map((action) => ({
+        id: action.id,
+        at: action.at,
+        actor: action.actor,
+        action: t.actionKinds[action.kind] ?? action.kind,
+        subject: action.person,
+        reason: action.reason,
+        requestId: action.request_id ?? a.noRequest,
+        details: subjects(action),
+    }));
+    const kinds = Object.keys(t.actionKinds);
+    const actors = [...new Set(actions.actions.map((action) => action.actor))].sort();
+
+    return (
+        <>
+            <Head title={a.title} />
+            <PageHeader
+                title={a.title}
+                description={a.description}
+                secondary={
+                    <form method="post" action="/audit/export">
+                        <input type="hidden" name="_token" value={csrfToken()} />
+                        {filtered && person.trim() !== '' ? (
+                            <input type="hidden" name="person" value={person.trim()} />
+                        ) : null}
+                        {Object.entries(fields({ ...filters, page: 1 }))
+                            .filter(([name]) => ['actor', 'kind', 'from', 'to'].includes(name))
+                            .map(([name, value]) => (
+                                <input key={name} type="hidden" name={name} value={value} />
+                            ))}
+                        <Button type="submit" variant="outline">
+                            <DownloadIcon aria-hidden="true" />
+                            {a.export}
+                        </Button>
+                    </form>
+                }
+            />
+            <AuditTrail
+                entries={entries}
+                page={{ index: filters.page - 1, size: filters.size, total: actions.total }}
+                sorting={[]}
+                onSortingChange={() => undefined}
+                onPageChange={({ index, size }) => visit({ page: index + 1, size })}
+                subjectLabel={a.subject}
+                empty={
+                    <div className="flex flex-col items-center gap-2 py-8 text-center">
+                        <HistoryIcon aria-hidden="true" className="size-6 text-muted-foreground" />
+                        <p className="font-medium">{a.empty}</p>
+                    </div>
+                }
+                filters={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <form onSubmit={submit} className="flex items-center gap-2" role="search">
+                            <Input
+                                aria-label={a.person}
+                                placeholder={a.person}
+                                value={person}
+                                onChange={(event) => setPerson(event.target.value)}
+                                className="w-72 font-mono"
+                                autoComplete="off"
+                            />
+                            <Button type="submit" variant="outline" size="sm">
+                                {a.apply}
+                            </Button>
+                        </form>
+                        <DataTableFacet
+                            title={a.actor}
+                            options={(filters.actor && !actors.includes(filters.actor)
+                                ? [filters.actor, ...actors]
+                                : actors
+                            ).map((actor) => ({ value: actor, label: actor }))}
+                            selected={filters.actor ? [filters.actor] : []}
+                            onChange={(selected) => visit({ actor: selected.at(-1) ?? null })}
+                            clearLabel={a.clear}
+                        />
+                        <DataTableFacet
+                            title={a.action}
+                            options={kinds.map((kind) => ({ value: kind, label: t.actionKinds[kind] ?? kind }))}
+                            selected={filters.kind ? [filters.kind] : []}
+                            onChange={(selected) => visit({ kind: selected.at(-1) ?? null })}
+                            clearLabel={a.clear}
+                        />
+                        <label className="flex items-center gap-2 text-sm">
+                            {a.from}
+                            <Input
+                                type="date"
+                                value={filters.from ?? ''}
+                                onChange={(event) => visit({ from: event.target.value || null })}
+                                className="w-40"
+                            />
+                        </label>
+                        <label className="flex items-center gap-2 text-sm">
+                            {a.to}
+                            <Input
+                                type="date"
+                                value={filters.to ?? ''}
+                                onChange={(event) => visit({ to: event.target.value || null })}
+                                className="w-40"
+                            />
+                        </label>
+                    </div>
+                }
+            />
+        </>
+    );
+}

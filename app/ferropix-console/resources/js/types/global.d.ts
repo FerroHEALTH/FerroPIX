@@ -15,9 +15,11 @@ export type SharedProps = {
     session: { secondsLeft: number } | null;
     notice: string | null;
     requestId: string | null;
+    preferences: Preferences;
 };
 
 import type { Crumb } from '@ferrohealth/ui';
+import type { Preferences } from '@/types/console';
 
 /** What a page tells the console frame: its place in the breadcrumb. */
 export type FrameProps = { crumbs: Crumb[] };

@@ -3,7 +3,10 @@
 
 //! The console's handlers, one module per resource.
 
+pub mod audit;
 pub mod auth;
+pub mod commands;
+pub mod console;
 pub mod domains;
 pub mod errors;
 pub mod language;
@@ -11,6 +14,7 @@ pub mod merges;
 pub mod overview;
 pub mod pairs;
 pub mod persons;
+pub mod preferences;
 pub mod pseudonyms;
 pub mod queue;
 pub mod search;

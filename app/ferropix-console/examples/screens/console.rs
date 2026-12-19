@@ -5,6 +5,7 @@
 //! read, as the wiremock server answers them. Every actor, address and
 //! value is invented.
 
+use ferropix_operator_api::actions::{Action, Actions};
 use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -17,14 +18,16 @@ fn actions() -> serde_json::Value {
         (
             "link",
             "sam.example",
+            "15:50",
             Some(PERSON),
             Some("Same birth date and address"),
             Some("candidate"),
         ),
-        ("view", "sam.example", Some(PERSON), None, None),
+        ("view", "sam.example", "15:46", Some(PERSON), None, None),
         (
             "reveal",
             "sam.example",
+            "14:42",
             Some(PERSON),
             Some("Phone call from the GP"),
             None,
@@ -32,6 +35,7 @@ fn actions() -> serde_json::Value {
         (
             "merge",
             "alex.example",
+            "14:38",
             Some(PERSON),
             Some("Duplicate registration"),
             Some("merge"),
@@ -39,6 +43,7 @@ fn actions() -> serde_json::Value {
         (
             "not-a-match",
             "alex.example",
+            "13:34",
             None,
             Some("Twins"),
             Some("candidate"),
@@ -46,47 +51,45 @@ fn actions() -> serde_json::Value {
         (
             "defer",
             "sam.example",
+            "13:30",
             None,
             Some("Waiting for the lab"),
             Some("candidate"),
         ),
-        ("auto-link", "system", Some(PERSON), None, None),
-        ("export", "alex.example", None, None, None),
-        ("domain-update", "admin.example", None, None, None),
+        ("auto-link", "system", "12:26", Some(PERSON), None, None),
+        ("export", "alex.example", "12:22", None, None, None),
+        ("domain-update", "admin.example", "11:18", None, None, None),
         (
             "pseudonym-mint",
             "research-portal",
+            "11:14",
             Some(PERSON),
             None,
             None,
         ),
     ];
-    let actions: Vec<serde_json::Value> = rows
+    let actions: Vec<Action> = rows
         .iter()
         .enumerate()
-        .map(|(n, (kind, actor, person, reason, subject))| {
-            let mut action = json!({
-                "id": format!("0193f2b1-0000-7000-8000-0000000001{n:02}"),
-                "kind": kind,
-                "actor": actor,
-                "at": format!("2026-12-18T{:02}:{:02}:04.000000Z", 15 - n / 2, 50 - n * 4),
-                "request_id": format!("0193f2b1-1111-7000-8000-0000000002{n:02}"),
-            });
-            if let Some(person) = person {
-                action["person"] = json!(person);
-            }
-            if let Some(reason) = reason {
-                action["reason"] = json!(reason);
-            }
-            match subject {
-                Some("candidate") => action["candidate"] = json!(PAIR),
-                Some("merge") => action["merge"] = json!(MERGE),
-                _ => {}
-            }
-            action
+        .map(|(n, (kind, actor, at, person, reason, subject))| Action {
+            id: format!("0193f2b1-0000-7000-8000-0000000001{n:02}"),
+            kind: (*kind).to_owned(),
+            actor: (*actor).to_owned(),
+            at: format!("2026-12-18T{at}:04.000000Z"),
+            person: person.map(str::to_owned),
+            record: None,
+            candidate: (*subject == Some("candidate")).then(|| PAIR.to_owned()),
+            merge: (*subject == Some("merge")).then(|| MERGE.to_owned()),
+            domain: None,
+            pseudonym_domain: None,
+            reason: reason.map(str::to_owned),
+            request_id: Some(format!("0193f2b1-1111-7000-8000-0000000002{n:02}")),
         })
         .collect();
-    json!({ "actions": actions, "total": 1284 })
+    json!(Actions {
+        actions,
+        total: 1284
+    })
 }
 
 /// The matching configuration in effect.

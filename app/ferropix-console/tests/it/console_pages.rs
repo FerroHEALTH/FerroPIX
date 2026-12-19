@@ -6,6 +6,10 @@
 //! server with the steward's token, a refusal answers its status and never
 //! an empty page, and a filter the console cannot read is refused before
 //! the server is asked.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wiremock bodies, the forms and the matchers are the wire seam these tests check"
+)]
 
 use ferropix_operator_api::actions::{Action, Actions};
 use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};

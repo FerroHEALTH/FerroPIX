@@ -162,11 +162,7 @@ fn pairs(filter: &ActionFilter) -> Vec<(&'static str, String)> {
 }
 
 /// Reads the page `form` asks for and draws it.
-async fn page(
-    pix: &Pix,
-    token: &crate::pix::AccessToken,
-    form: TrailForm,
-) -> laravel::Result<Response> {
+async fn page(pix: &Pix, token: &AccessToken, form: TrailForm) -> laravel::Result<Response> {
     let filtered = form
         .person
         .as_deref()

@@ -495,8 +495,7 @@ pub static ROUTES: [Route; 48] = [
 /// The operator routes that read no person and change nothing a steward
 /// action records, so their requests take no place in the audit spool (our
 /// own design).
-const UNAUDITED_OPERATOR: [&str; 11] = [
-    "operator-overview",
+const UNAUDITED_OPERATOR: [&str; 10] = [
     "operator-dependencies",
     "operator-domains",
     "operator-domain",

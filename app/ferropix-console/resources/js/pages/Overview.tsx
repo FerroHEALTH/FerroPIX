@@ -11,6 +11,7 @@ import {
     DefinitionList,
     NeedsAttention,
     PageHeader,
+    PersonSummary,
     StatCards,
     StatusBadge,
     Table,
@@ -29,6 +30,7 @@ import { useState } from 'react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
+import { sexWord } from '@/lib/words';
 import type { Overview as OverviewDocument } from '@/types/overview';
 
 /** Whole days since `iso`, at least zero. */
@@ -252,23 +254,37 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>{o.pair}</TableHead>
-                                        <TableHead>{o.grade}</TableHead>
+                                        <TableHead>{o.person}</TableHead>
+                                        <TableHead>{o.sources}</TableHead>
                                         <TableHead className="text-right">{o.score}</TableHead>
                                         <TableHead className="text-right">{o.waited}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {overview.oldest.map((pair) => (
-                                        <TableRow key={pair.candidate}>
+                                        <TableRow key={pair.id}>
                                             <TableCell>
                                                 <AppLink
-                                                    href={`/pairs/${pair.candidate}`}
+                                                    href={`/pairs/${pair.id}`}
                                                     className="font-mono text-xs underline"
                                                 >
-                                                    {shortId(pair.candidate)}
+                                                    {shortId(pair.id)}
                                                 </AppLink>
                                             </TableCell>
-                                            <TableCell>{t.grades[pair.grade]}</TableCell>
+                                            <TableCell>
+                                                <PersonSummary
+                                                    name={pair.a.summary.name ?? t.queue.unnamed}
+                                                    birthDate={
+                                                        pair.a.summary.birth_date
+                                                            ? format.date(pair.a.summary.birth_date)
+                                                            : t.queue.noBirthDate
+                                                    }
+                                                    sex={sexWord(t, pair.a.summary.gender)}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {`${pair.a.domain.name} · ${pair.b.domain.name}`}
+                                            </TableCell>
                                             <TableCell className="text-right tabular-nums">
                                                 {n(Math.round(pair.score * 100))}
                                             </TableCell>

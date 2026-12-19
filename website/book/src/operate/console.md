@@ -59,9 +59,12 @@ with its port and its requests in the last whole minute, the MLLP
 listener with its port and its last message, the HL7 v2 senders seen
 today against those admitted, and the notifications waiting with their
 destinations. **Oldest in the queue** lists the pairs waiting longest,
-each opening its pair, with its grade, score and days waiting.
+each opening its pair, with its person (name, birth date and sex), the
+sources of its two records, its score and its days waiting.
 
-The overview names no patient. A notification destination is named by
+The server records the persons the oldest pairs show, as it does for
+the review queue: a view and an audit record per person. A notification
+destination is named by
 its host or, for an HL7 v2 consumer, by its configured name. [Dark
 theme](img/console/overview-dark.png).
 

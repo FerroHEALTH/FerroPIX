@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `GET /`: the overview. Its document holds no identity: the queue's
-//! counts, the series and the oldest pairs by id, score and age.
+//! `GET /`: the overview: the queue's counts, the series, and the oldest
+//! pairs with their persons and sources, which the server records as a
+//! read of those persons.
 
 use ferropix_operator_api::overview::Overview;
 use laravel::inertia::{self, props};

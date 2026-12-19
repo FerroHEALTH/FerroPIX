@@ -6,13 +6,15 @@
 //! stale read is `409`, a not-a-match pair stays out of the queue until a
 //! record's demographics change, a deferral comes back on its day, and the
 //! queue lists in its order under its filters, and the queue and a pair
-//! record a view of each person they show.
+//! record a view of each person they show, as the overview does for its
+//! oldest pairs.
 //!
 //! Every name, date and identifier is synthetic.
 
 use ferropix_operator_api::candidate::{Candidate, Candidates, Decided, Status};
 use ferropix_operator_api::configuration::Origin;
 use ferropix_operator_api::matching::Matching;
+use ferropix_operator_api::overview::Overview;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use fhir_types::codec::Value as Document;
@@ -537,6 +539,56 @@ async fn a_queue_read_records_a_view_of_each_person_it_shows_and_an_empty_page_n
         before + 1,
         harness.records().await,
         "one BALP Query with no patient"
+    );
+}
+
+#[tokio::test]
+async fn the_overview_names_its_oldest_pairs_and_records_each_person_they_show() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (n, family) in [(13, "Zuidhorn"), (14, "Noordlaren")] {
+        pair(&harness, n, family).await;
+    }
+    let before = harness.records().await;
+    let overview: Overview = document(&get(&harness, "/operator/overview").await, "the overview");
+    let shown: Vec<(&str, &str, Option<&str>, Option<&str>)> = overview
+        .oldest
+        .iter()
+        .map(|row| {
+            (
+                row.a.domain.system.as_str(),
+                row.b.domain.system.as_str(),
+                row.a.summary.birth_date.as_deref(),
+                row.b.summary.gender.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vec![
+            (HOSPITAL_DOMAIN, LABORATORY_DOMAIN, Some("1971-03-14"), Some("female")),
+            (HOSPITAL_DOMAIN, LABORATORY_DOMAIN, Some("1971-03-15"), Some("female")),
+        ],
+        shown,
+        "the oldest pairs first, each with its sources and its persons"
+    );
+    assert!(
+        overview
+            .oldest
+            .iter()
+            .all(|row| row.a.summary.name.is_some() && row.b.summary.name.is_some()),
+        "each side names its person"
+    );
+    assert_eq!(
+        4,
+        all_actions(&harness, "view").await,
+        "one view per person the two pairs show"
+    );
+    assert_eq!(
+        before + 4,
+        harness.records().await,
+        "one BALP Patient Query record per person shown"
     );
 }
 

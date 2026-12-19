@@ -1344,8 +1344,8 @@ trying again can help, a retry. The signed-out and session-expired pages
 clear the encrypted history. No patient data is drawn before a session
 exists.
 
-**Overview** (`/`). Reads `GET /operator/overview`, which names no
-patient. `StatCards`: the open pairs (with those waiting more than seven
+**Overview** (`/`). Reads `GET /operator/overview`, an audited read of
+the persons its oldest pairs show. `StatCards`: the open pairs (with those waiting more than seven
 days), the auto-link rate over 24 hours, the records fed today (with the
 sources fed and the HL7 v2 messages refused) and the merges of seven days
 (with their stewards and those undone). `NeedsAttention`: pairs waiting
@@ -1357,8 +1357,8 @@ the last whole minute (an in-memory count the request log feeds), the
 MLLP listener with its port and last message, the senders seen today
 against those admitted, and the notification backlog by destination (an
 endpoint's host or a consumer's name, never a full address). "Oldest in
-the queue" lists the pairs by id, grade, score and days waiting, each
-linking to its pair. Phone: one column, the stat cards as a compact list.
+the queue" lists the pairs by id, person (name, birth date and sex),
+sources, score and days waiting, each linking to its pair. Phone: one column, the stat cards as a compact list.
 
 **Search** (`/search`). A `segmented_form` with two segments: *By
 identifier* (the domain as a `combobox`, the value as a masked

@@ -119,7 +119,7 @@ export function MergeSheet({
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent className="flex flex-col gap-4 sm:max-w-lg">
+            <SheetContent size="lg" className="flex flex-col gap-4">
                 <SheetHeader>
                     <SheetTitle>{m.title}</SheetTitle>
                     <SheetDescription>{m.description}</SheetDescription>

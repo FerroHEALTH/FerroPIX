@@ -67,7 +67,7 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
         router.get('/queue', queryOf(filters, decided.next), { preserveScroll: true });
     return (
         <Sheet open onOpenChange={(open) => (open ? undefined : close())}>
-            <SheetContent className="w-full gap-0 sm:max-w-2xl">
+            <SheetContent size="xl" className="gap-0">
                 <SheetHeader>
                     <SheetTitle>{q.peekTitle(shortId(pair.id))}</SheetTitle>
                     <SheetDescription>

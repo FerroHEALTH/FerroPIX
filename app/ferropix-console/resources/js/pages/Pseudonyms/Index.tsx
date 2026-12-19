@@ -47,7 +47,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
     };
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent className="flex flex-col gap-4 sm:max-w-lg">
+            <SheetContent size="lg" className="flex flex-col gap-4">
                 <form onSubmit={send} className="flex h-full flex-col gap-4">
                     <SheetHeader>
                         <SheetTitle>{p.newTitle}</SheetTitle>

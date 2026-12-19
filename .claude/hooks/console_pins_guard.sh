@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Cadasto B.V.
 # SPDX-License-Identifier: BUSL-1.1
-# The pin guard of FerroUI's agent kit, for every console
+# The console pin guard of FerroUI's agent kit, for every console
 # (`app/<product>-console/`) of a product repository:
 #   - every dependency, devDependency, optionalDependency and override of
 #     the console's package.json is an exact version (`1.2.3`, `1.2.3-rc.1`
@@ -12,12 +12,16 @@
 #     version `.agents/skills/PROVENANCE.md` records, so the framework
 #     skills move with the framework.
 #
-#   versions_guard.sh            Claude Code PostToolUse hook (Edit|Write):
-#                                checks the console an edited package.json,
-#                                Cargo.toml or skills PROVENANCE.md belongs to,
-#                                or every console for the root Cargo.toml
-#   versions_guard.sh --all      checks every console; CI runs this form
-#   versions_guard.sh --self-test
+#   console_pins_guard.sh              Claude Code PostToolUse hook (Edit|Write):
+#                                      checks the console an edited package.json,
+#                                      Cargo.toml or skills PROVENANCE.md belongs
+#                                      to, or every console for the root Cargo.toml
+#   console_pins_guard.sh --all        checks every console; CI runs this form
+#   console_pins_guard.sh --self-test
+#
+# A product copies this file verbatim and keeps its own guards in their own
+# files: it registers this one as a hook of its own, or calls it from its own
+# hook with the hook's payload on stdin and passes its exit on.
 #
 # Exit 2 (hook) or 1 (--all) names each finding. No specification governs
 # the pins: our own design, after FerroUI's npm-publishing rule.
@@ -133,7 +137,7 @@ check_all() {
 report() {
   findings="$(printf '%s' "$findings" | sed '/^[[:space:]]*$/d')"
   [[ -z "$findings" ]] && return 0
-  echo "versions_guard: the console pins disagree:" >&2
+  echo "console_pins_guard: the console pins disagree:" >&2
   printf '%s\n' "$findings" >&2
   echo "Pin the version you read on the registry (npm install <pkg>@<version> --save-exact) and keep laravel-rust and .agents/skills/ on one version." >&2
   return 1
@@ -155,10 +159,10 @@ self_test() {
     local out got=pass
     out="$(report 2>&1)" || got=fail
     if [[ "$got" != "$want" ]]; then
-      echo "versions_guard: self-test failed: $name: wanted $want, got $got${out:+: $out}" >&2
+      echo "console_pins_guard: self-test failed: $name: wanted $want, got $got${out:+: $out}" >&2
       failed=1
     elif [[ "$needle" != - && "$out" != *"$needle"* ]]; then
-      echo "versions_guard: self-test failed: $name did not say '$needle': $out" >&2
+      echo "console_pins_guard: self-test failed: $name did not say '$needle': $out" >&2
       failed=1
     fi
   }
@@ -179,11 +183,11 @@ self_test() {
   case_ inherited-no-root fail 'names none' "$pkg"$'\nlaravel-rust.workspace = true'
   case_ inherited-wrong-table fail 'names none' "$pkg"$'\nlaravel-rust.workspace = true' $'[dependencies]\nlaravel-rust = "=0.4.0"'
   [[ "$failed" == 0 ]] || exit 1
-  echo "versions_guard: self-test OK (a written and an inherited laravel-rust pin checked against the skills; a range, another version, a git source and an inherited pin the root lacks each refused)."
+  echo "console_pins_guard: self-test OK (a written and an inherited laravel-rust pin checked against the skills; a range, another version, a git source and an inherited pin the root lacks each refused)."
   exit 0
 }
 
-command -v jq >/dev/null 2>&1 || { echo "versions_guard: needs jq" >&2; exit 1; }
+command -v jq >/dev/null 2>&1 || { echo "console_pins_guard: needs jq" >&2; exit 1; }
 
 case "${1:-}" in
 --self-test) self_test ;;
@@ -191,7 +195,7 @@ case "${1:-}" in
   root="$(git rev-parse --show-toplevel)"
   check_all "$root"
   report || exit 1
-  echo "versions_guard: every console's pins agree"
+  echo "console_pins_guard: every console's pins agree"
   exit 0
   ;;
 *) ;;

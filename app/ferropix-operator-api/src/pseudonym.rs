@@ -4,7 +4,8 @@
 //! The pseudonymisation domains and the pseudonyms.
 //!
 //! `GET {base}/operator/pseudonym-domains` lists the domains with their
-//! counts; behind the administrator scope, `POST` adds one and `PATCH
+//! counts and `GET {base}/operator/pseudonym-domains/{id}` is one with its
+//! month and its latest resolutions; behind the administrator scope, `POST` adds one and `PATCH
 //! {base}/operator/pseudonym-domains/{id}` renames it, names another
 //! consumer or retires it. `POST {base}/operator/pseudonyms` mints a
 //! person's pseudonym in a domain when it has none, and answers whether it
@@ -18,6 +19,12 @@ use serde::{Deserialize, Serialize};
 
 /// The most characters a reason holds.
 pub const MAX_REASON: usize = 500;
+
+/// The days [`PseudonymDomain::resolutions_30d`] covers.
+pub const RESOLUTION_DAYS: u32 = 30;
+
+/// The most resolutions [`PseudonymDomainPage::latest`] lists.
+pub const LATEST: usize = 10;
 
 /// One pseudonymisation domain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +47,41 @@ pub struct PseudonymDomain {
     pub retired_at: Option<String>,
     /// The pseudonyms minted in it.
     pub pseudonyms: u64,
+    /// The pseudonyms resolved to their person in the last
+    /// [`RESOLUTION_DAYS`] days.
+    pub resolutions_30d: u64,
+    /// Who made it through the operator API; `None` for a domain the
+    /// configuration file seeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+}
+
+/// One resolution of a pseudonym of the domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolutionEntry {
+    /// When, RFC 3339 UTC.
+    pub at: String,
+    /// The steward who resolved it.
+    pub actor: String,
+    /// The reason the steward gave.
+    pub reason: String,
+}
+
+/// What `GET {base}/operator/pseudonym-domains/{id}` answers with. It names
+/// no pseudonym and no person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PseudonymDomainPage {
+    /// The domain.
+    pub domain: PseudonymDomain,
+    /// The pseudonyms minted since the first of the month, UTC.
+    pub added_this_month: u64,
+    /// The pseudonyms whose person was merged into another since the first
+    /// of the month, which now resolve to the survivor.
+    pub repointed_this_month: u64,
+    /// The latest resolutions, the newest first, at most [`LATEST`].
+    pub latest: Vec<ResolutionEntry>,
 }
 
 /// What `GET {base}/operator/pseudonym-domains` answers with, by namespace.

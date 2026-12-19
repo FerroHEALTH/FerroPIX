@@ -1456,19 +1456,30 @@ the reason, Enter confirms inside the dialog, Escape cancels and returns the
 focus.
 
 **Identifier domains** (`/domains`, `/domains/{domain}`). Reads `GET
-/operator/domains`. A `data_table` of domains: name, system (as `<code>`,
-wrapped), kind, sensitive, the Source's client id, records, last fed,
-state. The domain page: its definitions, its feed activity chart, its last
-20 feeds (time, channel, outcome, never a value), and, behind the admin
-scope, the editor to retire it or change its Source, each change a
-`steward_action`. A new domain is the library's editor form (`field`,
-`check_field`, `help_line` behind the help switch). Empty: "No identifier
-domains" with the seed instruction. Phone: cards.
+/operator/domains`. A `data_table` of domains: name, system (as `<code>`),
+kind, sensitive, the Source's client id, records, last fed, state, with
+facets on kind, sensitivity and state. The domain page: its records fed per
+day over 30 days, its last 20 feeds (time, channel, outcome and the person
+the record is in, never a value), and its definition (system, kind,
+sensitivity, the sources that feed it, whether a shared identifier links
+without a steward, who created it). A domain the configuration file seeds
+carries the "From file" badge. Behind the admin scope, `/domains/new` and
+`/domains/{domain}/edit` hold the form; a steward without it is answered
+`403`, and the list and the page show no New or Edit. A new domain takes a
+name, its system as an OID or a URI, its Source, local or national, and
+whether a reveal asks for a reason; a change takes a name, a Source, a
+retirement and the reason.
 
-**Pseudonymisation domains** (`/pseudonym-domains`). The same table shape
-with the namespace and the count of pseudonyms; the editor behind the
-admin scope; *Resolve a pseudonym* opens a form that takes a pseudonym and
-a reason and answers the person, audited as a disclosure.
+**Pseudonymisation domains** (`/pseudonym-domains`,
+`/pseudonym-domains/{domain}`). A `data_table` of domains: name, recipient,
+pseudonyms, resolutions over 30 days, created, state. A domain's page
+counts the pseudonyms added and re-pointed by a merge this month and lists
+the latest ten resolutions (time, steward, reason), never a pseudonym or a
+person. Behind the admin scope, *New pseudonym domain* is a sheet over the
+list. *Resolve a pseudonym* is a dialog that posts the namespace, the
+pseudonym and the reason to `POST /pseudonyms/resolve`, which goes on to
+the person, audited as a disclosure; the pseudonym travels in that body
+alone, and a pseudonym no domain holds goes back with a notice.
 
 **Audit trail** (`/audit`). Reads `GET /operator/actions` with filters
 (actor, kind, person, from, to). A `data_table` in the session, one row per
@@ -1504,8 +1515,8 @@ an RFC 9457 problem of a type the book documents (D40).
 | `POST /operator/candidates/{id}/decide` | link, not-a-match or defer, with the versions and the reason |
 | `GET /operator/merges`, `POST /operator/merges/filter`, `GET /operator/merges/{id}` | the merges, the newest first, filtered by kind, actor and state in the query and by posted text, and one merge with its decision and what it changed |
 | `GET /operator/merges/preview`, `POST /operator/merges`, `POST /operator/merges/{id}/revert` | the merge preview, the merge, the unmerge |
-| `GET`, `POST`, `PATCH /operator/domains…` | the identifier domains (writes behind the admin scope) |
-| `GET`, `POST /operator/pseudonym-domains…`, `POST /operator/pseudonyms/resolve` | the pseudonymisation domains and the resolutions |
+| `GET`, `POST`, `PATCH /operator/domains…` | the identifier domains with their creator and whether they match exactly, per domain its feeds per day over 30 days and the person of each feed (writes behind the admin scope) |
+| `GET`, `POST /operator/pseudonym-domains…`, `POST /operator/pseudonyms/resolve` | the pseudonymisation domains with their resolutions over 30 days and, per domain, the pseudonyms added and re-pointed this month and the latest resolutions; and the resolutions |
 | `GET /operator/sources`, `GET /operator/sources/{id}` | the systems allowed to feed, read from the configuration, with their domains, their messages today, an HL7 v2 sender's lag (from its last MSH-7 to its receipt) and health, a source's day and its last messages |
 | `GET /operator/matching` | the thresholds and weights in effect |
 | `GET /operator/configuration` | the matching configuration with each setting's origin, file mode |

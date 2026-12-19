@@ -208,6 +208,12 @@ async fn an_administrator_adds_a_domain_once_and_only_with_a_listed_source() {
     let domain: Domain = serde_json::from_str(&created.body).expect("a domain");
     assert_eq!("urn:oid:2.999.1.9", domain.system);
     assert!(domain.sensitive, "sealed unless said otherwise");
+    let read: ferropix_operator_api::domain::DomainPage = document(
+        &get(&fed.harness, &format!("/operator/domains/{}", domain.id)).await,
+        "the new domain",
+    );
+    assert!(read.domain.created_by.is_some(), "its creator is the actor");
+    assert!(!read.domain.match_exactly, "a local domain asks a steward");
     let again = send_as(
         &fed.harness,
         Method::POST,

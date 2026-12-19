@@ -93,3 +93,17 @@ impl<S: Send + Sync> FromRequestParts<S> for Steward {
         )
     }
 }
+
+/// Holds a page that only an administrator may use: a request whose session
+/// lacks `admin_scope` answers `403`, the page that names the role.
+///
+/// # Errors
+/// Fails with `403` for a steward without the admin scope.
+pub fn administrator(request: &Request, admin_scope: &str) -> laravel::Result<()> {
+    request
+        .extension::<Held>()
+        .and_then(|held| Operator::of(held, admin_scope))
+        .filter(|operator| operator.role == Role::Admin)
+        .map(|_admin| ())
+        .or_abort(403)
+}

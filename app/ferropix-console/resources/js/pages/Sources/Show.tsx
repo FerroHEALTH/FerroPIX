@@ -17,6 +17,7 @@ import {
     TableHead,
     TableHeader,
     TableRow,
+    buttonVariants,
     useFormat,
     type Definition,
 } from '@ferrohealth/ui';
@@ -24,6 +25,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
+import type { Domain } from '@/types/domain';
 import type { Origin, SourceMessage, SourcePage } from '@/types/source';
 
 /** The badge of an origin the library draws; a built-in value has none. */
@@ -40,7 +42,7 @@ function outcomeTone(message: SourceMessage) {
 }
 
 /** One source: its state, its day, its last messages, its admission and its checks. */
-export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
+export default function SourceShow({ page, domains: fed }: Readonly<{ page: SourcePage; domains: Domain[] }>) {
     const t = useConsoleMessages();
     const s = t.source;
     const format = useFormat();
@@ -118,6 +120,16 @@ export default function SourceShow({ page }: Readonly<{ page: SourcePage }>) {
                         )}
                         {line}
                     </span>
+                }
+                secondary={
+                    fed.length === 0 ? undefined : (
+                        <AppLink
+                            href={fed.length === 1 ? `/domains/${fed[0]?.id}` : '/domains'}
+                            className={buttonVariants({ variant: 'outline' })}
+                        >
+                            {fed.length === 1 ? s.openDomain : s.openDomains}
+                        </AppLink>
+                    )
                 }
             />
             <div className="flex flex-col gap-1 text-sm">

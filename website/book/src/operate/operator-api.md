@@ -30,11 +30,12 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/persons` | steward | A page of every person, the latest change first: its state (`active`, `inactive` when no live record is left, `merged`), the name, birth date and sex the PDQm Supplier serves, its live records and their domains, and when it last changed. `domain` (a system) and `state` filter it, `offset` and `limit` (at most 100) page it. Each person shown is recorded as viewed. |
 | `POST /operator/persons/filter` | steward | The same page with `text` in the JSON body: a person id's first characters, or words that each start a family or a given name. A name never sits in a URL. |
 | `POST /operator/persons/{id}/reveal` | steward | One identifier or pseudonym of the person unmasked, with your reason: a privacy disclosure. |
-| `GET /operator/domains` | steward or administrator | A page of identifier domains by system, with their record count and last feed. |
-| `GET /operator/domains/{id}` | steward or administrator | One domain with its last 20 feeds: time, channel, and whether the feed created or revised a record. |
+| `GET /operator/domains` | steward or administrator | A page of identifier domains by system, with their record count, last feed, creator (none for a domain the file seeds) and whether a shared identifier links two records without a steward (`match_exactly`, true for an authoritative domain). |
+| `GET /operator/domains/{id}` | steward or administrator | One domain with its last 20 feeds (time, channel, whether the feed created or revised a record, and the person the record is in) and the versions fed on each of the last 30 days. |
 | `POST /operator/domains` | administrator | A new identifier domain. |
 | `PATCH /operator/domains/{id}` | administrator | A domain renamed, given another Source, or retired. |
-| `GET /operator/pseudonym-domains` | steward or administrator | Every pseudonymisation domain by namespace, with its consumer and the pseudonyms minted in it. |
+| `GET /operator/pseudonym-domains` | steward or administrator | Every pseudonymisation domain by namespace, with its consumer, its creator, the pseudonyms minted in it and its resolutions over 30 days. |
+| `GET /operator/pseudonym-domains/{id}` | steward or administrator | One domain with the pseudonyms minted and re-pointed by a merge since the first of the month, and its latest 10 resolutions: time, steward and reason, never a pseudonym or a person. |
 | `POST /operator/pseudonym-domains` | administrator | A new pseudonymisation domain whose namespace no identifier domain holds. |
 | `PATCH /operator/pseudonym-domains/{id}` | administrator | A domain renamed, given another consumer, or retired, with your reason. |
 | `POST /operator/pseudonyms` | steward | Mints the person's pseudonym in a domain when its survivor has none, and says whether it did; the value is shown by a reveal. |

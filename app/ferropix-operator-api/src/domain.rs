@@ -4,8 +4,9 @@
 //! The identifier domains.
 //!
 //! `GET {base}/operator/domains` is the listing and
-//! `GET {base}/operator/domains/{id}` one domain with its last feeds. A
-//! feed row names its time, its channel and what it did, never a value.
+//! `GET {base}/operator/domains/{id}` one domain with its last feeds and its
+//! feeds per day. A feed row names its time, its channel, what it did and
+//! the person its record is in, never a value.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,9 @@ pub const MAX_LIMIT: u32 = 200;
 
 /// The most feeds [`DomainPage::feeds`] lists.
 pub const FEEDS: usize = 20;
+
+/// The days [`DomainPage::fed_per_day`] covers, today included.
+pub const FED_DAYS: usize = 30;
 
 /// One identifier domain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +44,14 @@ pub struct Domain {
     pub source_client_id: String,
     /// When the domain was made, RFC 3339 UTC.
     pub created_at: String,
+    /// Who made it through the operator API; `None` for a domain the
+    /// configuration file seeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    /// Whether one identifier of the domain links two records without a
+    /// steward: true for an authoritative domain, whose identifier names one
+    /// patient across sources.
+    pub match_exactly: bool,
     /// When the domain was retired, RFC 3339 UTC; a retired domain answers
     /// as unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +107,20 @@ pub struct Feed {
     pub channel: Channel,
     /// What it did.
     pub outcome: FeedOutcome,
+    /// The id of the person the record is in now; `None` for a record in
+    /// no person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+}
+
+/// The record versions a domain received on one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DayFeeds {
+    /// The day, `YYYY-MM-DD` in UTC.
+    pub day: String,
+    /// The record versions received.
+    pub versions: u64,
 }
 
 /// What `GET {base}/operator/domains/{id}` answers with.
@@ -105,6 +131,9 @@ pub struct DomainPage {
     pub domain: Domain,
     /// Its last feeds, the newest first, at most [`FEEDS`].
     pub feeds: Vec<Feed>,
+    /// The versions received on each of the last [`FED_DAYS`] days, the
+    /// oldest first.
+    pub fed_per_day: Vec<DayFeeds>,
 }
 
 /// The body of `POST {base}/operator/domains`, behind the administrator

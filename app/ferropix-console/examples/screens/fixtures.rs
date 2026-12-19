@@ -14,22 +14,6 @@ fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
 }
 
-pub(super) fn domains() -> serde_json::Value {
-    let row = |id: &str, system: &str, name: &str, kind: &str, records: u64| {
-        json!({
-            "id": id, "system": system, "name": name, "kind": kind, "identifier_type": "MR",
-            "sensitive": kind == "authoritative", "source_client_id": "hospital-ehr",
-            "created_at": "2025-02-04T09:00:00Z", "records": records, "last_fed": "2026-12-18T12:59:00Z"
-        })
-    };
-    json!({ "domains": [
-    row("d-bsn", "urn:oid:2.999.10.0", "National ID (BSN)", "authoritative", 391_204),
-    row("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local", 402_877),
-    row("d-gp", "urn:oid:2.999.10.2", "GP network", "local", 188_310),
-    row("d-lab", "urn:oid:2.999.10.3", "Laboratory", "local", 256_019),
-] })
-}
-
 pub(super) fn persons() -> serde_json::Value {
     let names = [
         ("Jordan Sample", "1980-01-01", "female", "active"),
@@ -48,8 +32,8 @@ pub(super) fn persons() -> serde_json::Value {
                 "summary": { "name": name, "birth_date": born, "gender": gender },
                 "records": if *state == "inactive" { 0 } else { 1 + n % 3 },
                 "domains": if *state == "inactive" { vec![] } else {
-                    vec![domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local"),
-                         domain("d-lab", "urn:oid:2.999.10.3", "Laboratory", "local")]
+                    vec![domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local"),
+                         domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local")]
                 },
                 "changed_at": format!("2026-12-18T1{n}:02:00Z"),
             })
@@ -59,11 +43,11 @@ pub(super) fn persons() -> serde_json::Value {
 }
 
 pub(super) fn person() -> serde_json::Value {
-    let ehr = domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("d-gp", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("d-lab", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
+    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
+    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
     let bsn = domain(
-        "d-bsn",
+        "0193f2c0-0000-7000-8000-000000000010",
         "urn:oid:2.999.10.0",
         "National ID (BSN)",
         "authoritative",
@@ -114,7 +98,7 @@ pub(super) fn person() -> serde_json::Value {
 }
 
 pub(super) fn results() -> serde_json::Value {
-    let ehr = domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local");
+    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
     let hit = |n: u8, given: &str, family: &str, born: &str, score: f64, grade: &str| {
         json!({
             "id": format!("0193f2a4-7c1e-7000-8000-00000000000{n}"), "status": "active",
@@ -132,9 +116,9 @@ pub(super) fn results() -> serde_json::Value {
 
 /// The open pairs of the queue.
 pub(super) fn candidates() -> serde_json::Value {
-    let ehr = domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("d-gp", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("d-lab", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
+    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
+    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
     let rows = [
         (
             "Jordan Sample",
@@ -195,11 +179,11 @@ pub(super) fn candidates() -> serde_json::Value {
 
 /// The pair the queue opens and the compare page shows.
 pub(super) fn candidate() -> serde_json::Value {
-    let ehr = domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local");
-    let gp = domain("d-gp", "urn:oid:2.999.10.2", "GP network", "local");
-    let lab = domain("d-lab", "urn:oid:2.999.10.3", "Laboratory", "local");
+    let ehr = domain("0193f2c0-0000-7000-8000-000000000011", "urn:oid:2.999.10.1", "Hospital EHR", "local");
+    let gp = domain("0193f2c0-0000-7000-8000-000000000012", "urn:oid:2.999.10.2", "GP network", "local");
+    let lab = domain("0193f2c0-0000-7000-8000-000000000013", "urn:oid:2.999.10.3", "Laboratory", "local");
     let bsn = domain(
-        "d-bsn",
+        "0193f2c0-0000-7000-8000-000000000010",
         "urn:oid:2.999.10.0",
         "National ID (BSN)",
         "authoritative",
@@ -347,7 +331,6 @@ pub(super) fn merge() -> serde_json::Value {
 /// Answers the person, queue and merge pages' reads on `pix`.
 pub(super) async fn mount(pix: &MockServer) {
     for (verb, at, body) in [
-        ("GET", String::from("/operator/domains"), domains()),
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),
         ("GET", format!("/operator/persons/{PERSON}"), person()),

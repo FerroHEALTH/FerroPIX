@@ -58,7 +58,7 @@ export function Identifiers({
                                 <TableCell>{row.domain.name}</TableCell>
                                 <TableCell>
                                     <MaskedIdentifier
-                                        masked={row.masked}
+                                        last={row.last}
                                         label={p.revealOf(row.domain.name)}
                                         reveal={reveal(handle)}
                                     />
@@ -95,9 +95,9 @@ export function Identifiers({
                             <TableRow key={row.domain}>
                                 <TableCell>{row.name}</TableCell>
                                 <TableCell>
-                                    {row.masked ? (
+                                    {row.last ? (
                                         <MaskedIdentifier
-                                            masked={row.masked}
+                                            last={row.last}
                                             label={p.revealOf(row.name)}
                                             reveal={reveal({ kind: 'pseudonym', id: row.domain })}
                                         />

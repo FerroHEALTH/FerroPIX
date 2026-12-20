@@ -17,7 +17,7 @@ import {
 } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
-import { sexWord } from '@/lib/words';
+import { masked, sexWord } from '@/lib/words';
 import type { OtherPair, Pair, PairRecord, PersonIdentifier } from '@/types/pair';
 
 import { shortId } from './decide';
@@ -52,9 +52,9 @@ function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
                 </TableHeader>
                 <TableBody>
                     {record.identifiers.map((identifier) => (
-                        <TableRow key={`${identifier.domain.system}-${identifier.masked}`}>
+                        <TableRow key={`${identifier.domain.system}-${identifier.last}`}>
                             <TableCell>{identifier.domain.name}</TableCell>
-                            <TableCell className="font-mono">{identifier.masked}</TableCell>
+                            <TableCell className="font-mono">{masked(identifier.last)}</TableCell>
                             <TableCell className="hidden whitespace-nowrap sm:table-cell">
                                 {identifier.last_fed ? format.moment(identifier.last_fed) : p.never}
                             </TableCell>
@@ -70,7 +70,7 @@ function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
 function listed(identifiers: readonly PersonIdentifier[], none: string): string {
     return identifiers.length === 0
         ? none
-        : identifiers.map((identifier) => `${identifier.domain.name} ${identifier.masked}`).join(', ');
+        : identifiers.map((identifier) => `${identifier.domain.name} ${masked(identifier.last)}`).join(', ');
 }
 
 /** The Identifiers tab: both persons, and what a link would move or keep. */

@@ -27,7 +27,6 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
-use crate::matching::scorer::mask;
 use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_kind, opened, record_action,
     snapshot, wire,
@@ -217,7 +216,7 @@ pub(super) async fn records(
         identifiers.push(IdentifierRow {
             handle: IdentifierHandle::Record(row.id.to_string()),
             domain: domain.clone(),
-            masked: Masked(mask(value.expose())),
+            last: Masked::of(value.expose()),
             state,
             last_fed: Some(row.received_at.clone()),
             link: if row.open {
@@ -302,7 +301,7 @@ pub(super) async fn carried(
                     name: row.name,
                     kind: domain_kind(&row.kind)?,
                 },
-                masked: Masked(mask(value.expose())),
+                last: Masked::of(value.expose()),
                 state: RecordState::Active,
                 last_fed: Some(row.received_at),
                 link: None,
@@ -453,7 +452,7 @@ async fn pseudonyms(
             domain: domain.to_string(),
             namespace,
             name,
-            masked: value.map(|value| Masked(mask(&value.to_string()))),
+            last: value.map(|value| Masked::of(&value.to_string())),
         })
         .collect())
 }

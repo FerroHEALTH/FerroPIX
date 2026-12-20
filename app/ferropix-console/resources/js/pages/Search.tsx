@@ -29,7 +29,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import { sexWord } from '@/lib/words';
+import { masked, sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
 import { leadingName, type Results } from '@/types/person';
 
@@ -190,9 +190,9 @@ export default function Search({ domains, tab, results }: Readonly<{ domains: Do
                                         <TableCell>
                                             <ul className="flex flex-col gap-0.5 text-sm">
                                                 {hit.identifiers.map((row) => (
-                                                    <li key={`${row.domain.id}-${row.masked}`}>
+                                                    <li key={`${row.domain.id}-${row.last}`}>
                                                         <span className="text-muted-foreground">{row.domain.name}</span>{' '}
-                                                        <span className="font-mono">{row.masked}</span>
+                                                        <span className="font-mono">{masked(row.last)}</span>
                                                     </li>
                                                 ))}
                                             </ul>

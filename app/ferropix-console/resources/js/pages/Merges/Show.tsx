@@ -19,7 +19,7 @@ import { useState, type ReactNode } from 'react';
 import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
 import { useConsoleMessages } from '@/lang';
-import { sexWord } from '@/lib/words';
+import { masked, sexWord } from '@/lib/words';
 import type { MergeParty, MergeRecord, Notice } from '@/types/merge';
 import type { PersonIdentifier } from '@/types/pair';
 
@@ -46,7 +46,7 @@ function PartyCard({ title, party, line }: Readonly<{ title: string; party: Merg
 function listed(identifiers: readonly PersonIdentifier[], none: string): string {
     return identifiers.length === 0
         ? none
-        : identifiers.map((identifier) => `${identifier.domain.name} ${identifier.masked}`).join(', ');
+        : identifiers.map((identifier) => `${identifier.domain.name} ${masked(identifier.last)}`).join(', ');
 }
 
 /** One merge: who made it and why, what it moved and whom it told, and its undo. */

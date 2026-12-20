@@ -107,8 +107,8 @@ pub struct IdentifierRow {
     pub handle: IdentifierHandle,
     /// The identifier's domain.
     pub domain: DomainRef,
-    /// The identifier, masked.
-    pub masked: Masked,
+    /// The identifier, masked: its last characters.
+    pub last: Masked,
     /// The state of the record the identifier belongs to.
     pub state: RecordState,
     /// When the record was last fed, RFC 3339 UTC.
@@ -217,9 +217,10 @@ pub struct PseudonymRow {
     pub namespace: String,
     /// The domain's name.
     pub name: String,
-    /// The person's pseudonym in the domain, masked, when one is minted.
+    /// The person's pseudonym in the domain, masked to its last characters,
+    /// when one is minted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub masked: Option<Masked>,
+    pub last: Option<Masked>,
 }
 
 #[cfg(test)]

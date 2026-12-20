@@ -175,8 +175,8 @@ pub struct Evidence {
 pub struct PersonIdentifier {
     /// The identifier's domain.
     pub domain: DomainRef,
-    /// The identifier, masked.
-    pub masked: Masked,
+    /// The identifier, masked: its last characters.
+    pub last: Masked,
 }
 
 /// One record of a candidate, as the compare draws it.

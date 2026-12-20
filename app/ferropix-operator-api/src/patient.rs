@@ -116,11 +116,33 @@ impl fmt::Debug for Demographics {
     }
 }
 
-/// An identifier shown masked: its last three characters, at most half of
-/// it, behind a `•` for every other character (`docs/architecture.md` §12.5).
+/// An identifier masked: the only part of it that leaves the server, its last
+/// three characters and never more than half of it (`docs/architecture.md`
+/// §12.5). The console draws it after its dots, `•••• 123`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Masked(pub String);
+
+impl Masked {
+    /// Masks `value`: keeps what [`Masked::kept`] keeps of it.
+    #[must_use]
+    pub fn of(value: &str) -> Self {
+        Self(Self::kept(value).to_owned())
+    }
+
+    /// The part of `value` a mask keeps: its last three characters, never
+    /// more than half of it, and nothing of a value of one character.
+    #[must_use]
+    pub fn kept(value: &str) -> &str {
+        let length = value.chars().count();
+        let hidden = length.saturating_sub((length >> 1).min(3));
+        value
+            .char_indices()
+            .nth(hidden)
+            .and_then(|(at, _)| value.get(at..))
+            .unwrap_or("")
+    }
+}
 
 impl fmt::Debug for Masked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -333,6 +355,12 @@ mod tests {
     use super::{Address, Demographics, Masked, Name, Telecom};
 
     #[test]
+    fn a_value_is_masked_to_at_most_three_characters_and_half_of_it() {
+        let kept = ["proefsma", "958-14", "ada", "a", ""].map(|value| Masked::of(value).0);
+        assert_eq!(["sma", "-14", "a", "", ""], kept);
+    }
+
+    #[test]
     fn no_debug_rendering_shows_a_name_a_birth_date_an_address_or_an_identifier() {
         let demographics = Demographics {
             names: vec![Name {
@@ -352,7 +380,7 @@ mod tests {
                 value: String::from("+31600000001"),
             }],
         };
-        let shown = format!("{demographics:?} {:?}", Masked(String::from("••••••123")));
+        let shown = format!("{demographics:?} {:?}", Masked(String::from("123")));
         for value in [
             "Synthfamily",
             "Synthgiven",

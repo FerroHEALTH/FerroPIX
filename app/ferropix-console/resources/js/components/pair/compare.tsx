@@ -4,7 +4,7 @@
 import { StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
-import { sexWord } from '@/lib/words';
+import { masked, sexWord } from '@/lib/words';
 import type { Agreement, FieldEvidence, Pair, PairRecord } from '@/types/pair';
 
 const tones = { agree: 'ok', partial: 'warn', disagree: 'bad', absent: 'neutral' } as const;
@@ -140,9 +140,9 @@ function OtherIdentifiers({ record }: Readonly<{ record: PairRecord }>) {
             ) : (
                 <ul className="flex flex-col gap-1 text-sm">
                     {record.identifiers.map((identifier) => (
-                        <li key={`${identifier.domain.system}-${identifier.masked}`} className="flex gap-3">
+                        <li key={`${identifier.domain.system}-${identifier.last}`} className="flex gap-3">
                             <span className="mr-auto">{identifier.domain.name}</span>
-                            <span className="font-mono">{identifier.masked}</span>
+                            <span className="font-mono">{masked(identifier.last)}</span>
                         </li>
                     ))}
                 </ul>

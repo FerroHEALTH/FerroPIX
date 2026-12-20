@@ -7,3 +7,8 @@ import type { ConsoleMessages } from '@/lang/en';
 export function sexWord(t: ConsoleMessages, gender?: string): string {
     return gender !== undefined && gender in t.sex ? t.sex[gender as keyof ConsoleMessages['sex']] : t.sex.unknown;
 }
+
+/** An identifier shown without a reveal: the dots `MaskedIdentifier` draws, then its `last` characters. */
+export function masked(last: string): string {
+    return `•••• ${last}`;
+}

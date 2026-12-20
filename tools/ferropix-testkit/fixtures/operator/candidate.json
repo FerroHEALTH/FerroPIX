@@ -75,7 +75,7 @@
           "name": "Synthetic hospital",
           "kind": "local"
         },
-        "masked": "••••4711"
+        "last": "711"
       }
     ]
   },
@@ -111,7 +111,7 @@
           "name": "Synthetic laboratory",
           "kind": "local"
         },
-        "masked": "••••0815"
+        "last": "815"
       }
     ]
   },

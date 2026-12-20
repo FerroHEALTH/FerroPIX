@@ -31,7 +31,6 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Context;
 use crate::feed::merging::{self, Change, MergeRequest, RevertError};
 use crate::feed::steward::DecideError;
-use crate::matching::scorer::mask;
 use crate::operator::person::{UTC, carried, records as person_records};
 use crate::operator::{Operator, OperatorError, demographics, domain_kind, opened, snapshot, wire};
 use crate::problem::{self, Kind};
@@ -365,7 +364,7 @@ pub(super) async fn identifiers_of(
         .chain(carried)
         .map(|row| PersonIdentifier {
             domain: row.domain,
-            masked: row.masked,
+            last: row.last,
         })
         .collect())
 }
@@ -404,7 +403,7 @@ pub(super) async fn records_of(
                     name,
                     kind: domain_kind(&kind)?,
                 },
-                masked: Masked(mask(value.expose())),
+                last: Masked::of(value.expose()),
             })
         })
         .collect()
@@ -428,7 +427,7 @@ pub(super) async fn pseudonyms_of(
         .map(|(namespace, name, value)| PseudonymMove {
             namespace,
             name,
-            masked: Masked(mask(&value.to_string())),
+            last: Masked::of(&value.to_string()),
         })
         .collect())
 }

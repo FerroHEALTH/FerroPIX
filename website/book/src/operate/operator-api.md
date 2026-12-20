@@ -91,11 +91,11 @@ search route answers `405`. A body is read only as `application/json`
 (`415` otherwise), and a body that is not the route's document answers `400`
 without saying which value failed.
 
-An identifier in an answer is masked: a `•` for every character but the last
-three, and never more than half of the value shown (`••••••123`). The server
-opens a sealed identifier only to mask it, and the unmasked value does not
-leave the server. The one identifier a URL carries is the person id FerroPIX
-minted.
+An identifier in an answer is masked: its `last` field holds its last three
+characters, never more than half of the value (`"last": "123"`), and nothing
+else of it. The server opens a sealed identifier only to mask it, and the
+unmasked value does not leave the server. The one identifier a URL carries
+is the person id FerroPIX minted.
 
 ## Revealing an identifier
 

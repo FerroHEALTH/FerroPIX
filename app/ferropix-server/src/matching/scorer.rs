@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use ferropix_operator_api::patient::Masked;
 use serde::{Deserialize, Serialize};
 
 use crate::config::section::matching::{BlockingKey, Field, Matching, Weights};
@@ -328,15 +329,13 @@ impl fmt::Debug for FieldEvidence {
     }
 }
 
-/// Returns `value` masked: its last three characters, at most half of it,
-/// behind a `•` for every other character (`docs/architecture.md` §12.5).
-#[must_use]
-pub fn mask(value: &str) -> String {
-    let length = value.chars().count();
-    let shown = (length >> 1).min(3);
-    let hidden = length.saturating_sub(shown);
+/// Returns `value` masked as the evidence shows it: what [`Masked::kept`]
+/// keeps, behind a `•` for every other character (`docs/architecture.md` §12.5).
+fn mask(value: &str) -> String {
+    let kept = Masked::kept(value);
+    let hidden = value.chars().count().saturating_sub(kept.chars().count());
     let mut masked: String = std::iter::repeat_n('•', hidden).collect();
-    masked.extend(value.chars().skip(hidden));
+    masked.push_str(kept);
     masked
 }
 

@@ -125,8 +125,8 @@ pub struct Hit {
 pub struct MaskedIdentifier {
     /// The identifier's domain.
     pub domain: DomainRef,
-    /// The identifier, masked.
-    pub masked: Masked,
+    /// The identifier, masked: its last characters.
+    pub last: Masked,
 }
 
 #[cfg(test)]

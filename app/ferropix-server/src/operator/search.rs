@@ -39,7 +39,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records;
-use crate::matching::scorer::{Grade, mask};
+use crate::matching::scorer::Grade;
 use crate::operator::person::leading;
 use crate::operator::{Operator, OperatorError, domain_kind, snapshot, wire};
 use crate::pdqm::matching;
@@ -293,7 +293,7 @@ async fn read_hits(
                     .ok_or(OperatorError::Unadmitted("identifier domain"))?;
                 Ok(MaskedIdentifier {
                     domain,
-                    masked: Masked(mask(held.value.expose())),
+                    last: Masked::of(held.value.expose()),
                 })
             })
             .collect::<Result<Vec<_>, OperatorError>>()?;

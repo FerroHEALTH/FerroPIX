@@ -165,6 +165,7 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
                 onSortingChange={() => undefined}
                 onPageChange={setPage}
                 search={{
+                    kind: 'live',
                     value: text,
                     onChange: (value) => {
                         setText(value);

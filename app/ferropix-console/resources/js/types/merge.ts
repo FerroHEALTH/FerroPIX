@@ -57,7 +57,7 @@ export interface MergeRecord {
     first_undo?: string;
     moved: PersonIdentifier[];
     survivor_identifiers: number;
-    pseudonyms: { namespace: string; name: string; masked: string }[];
+    pseudonyms: { namespace: string; name: string; last: string }[];
     notices: Notice[];
     closed: string[];
 }

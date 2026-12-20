@@ -70,7 +70,7 @@ pub fn link(a: &CandidateRecord, b: &CandidateRecord) -> LinkEffect {
 fn shown(row: &IdentifierRow) -> PersonIdentifier {
     PersonIdentifier {
         domain: row.domain.clone(),
-        masked: row.masked.clone(),
+        last: row.last.clone(),
     }
 }
 
@@ -184,7 +184,7 @@ mod tests {
 
     use super::link;
 
-    fn row(system: &str, kind: DomainKind, masked: &str, own: bool) -> IdentifierRow {
+    fn row(system: &str, kind: DomainKind, last: &str, own: bool) -> IdentifierRow {
         IdentifierRow {
             handle: if own {
                 IdentifierHandle::Record(format!("record-{system}"))
@@ -197,7 +197,7 @@ mod tests {
                 name: system.to_owned(),
                 kind,
             },
-            masked: Masked(masked.to_owned()),
+            last: Masked(last.to_owned()),
             state: RecordState::Active,
             last_fed: None,
             link: None,
@@ -228,15 +228,15 @@ mod tests {
         let older = record(
             "0193f2a3-0000-7000-8000-000000000001",
             vec![
-                row("urn:hospital", DomainKind::Local, "•••471", true),
-                row("urn:bsn", DomainKind::Authoritative, "•••123", false),
+                row("urn:hospital", DomainKind::Local, "471", true),
+                row("urn:bsn", DomainKind::Authoritative, "123", false),
             ],
         );
         let newer = record(
             "0193f2a4-0000-7000-8000-000000000002",
             vec![
-                row("urn:practice", DomainKind::Local, "•••218", true),
-                row("urn:hospital", DomainKind::Local, "•••999", true),
+                row("urn:practice", DomainKind::Local, "218", true),
+                row("urn:hospital", DomainKind::Local, "999", true),
             ],
         );
         let effect = link(&newer, &older);

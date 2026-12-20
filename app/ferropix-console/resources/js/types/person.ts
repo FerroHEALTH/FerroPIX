@@ -42,7 +42,7 @@ export type IdentifierHandle = { record: string } | { carried: string };
 export interface IdentifierRow {
     handle: IdentifierHandle;
     domain: DomainRef;
-    masked: string;
+    last: string;
     state: RecordState;
     last_fed?: string;
     link?: { kind: LinkKind; made_by: string; made_at: string };
@@ -77,7 +77,7 @@ export interface PseudonymRow {
     domain: string;
     namespace: string;
     name: string;
-    masked?: string;
+    last?: string;
 }
 
 export interface Person {
@@ -115,7 +115,7 @@ export interface Hit {
     id: string;
     status: PersonStatus;
     leading?: Demographics;
-    identifiers: { domain: DomainRef; masked: string }[];
+    identifiers: { domain: DomainRef; last: string }[];
     score?: number;
     grade?: Grade;
 }
@@ -140,8 +140,8 @@ export interface Preview {
     revert?: string;
     reason?: string;
     first_revert?: string;
-    identifiers: { domain: DomainRef; masked: string }[];
-    pseudonyms: { namespace: string; name: string; masked: string }[];
+    identifiers: { domain: DomainRef; last: string }[];
+    pseudonyms: { namespace: string; name: string; last: string }[];
     subscriptions: number;
     candidates: string[];
 }

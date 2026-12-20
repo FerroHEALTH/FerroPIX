@@ -59,8 +59,8 @@ pub struct PseudonymMove {
     pub namespace: String,
     /// The domain's name.
     pub name: String,
-    /// The pseudonym, masked.
-    pub masked: Masked,
+    /// The pseudonym, masked: its last characters.
+    pub last: Masked,
 }
 
 /// What `GET {base}/operator/merges/preview` answers with: the whole effect

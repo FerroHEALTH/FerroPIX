@@ -23,13 +23,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import { postJson } from '@/lib/fetch';
+import { masked } from '@/lib/words';
 import type { Preview } from '@/types/person';
 
 /** The change table of a preview: who survives, what moves and who is told. */
 function Effect({ preview }: Readonly<{ preview: Preview }>) {
     const m = useConsoleMessages().merge;
     const format = useFormat();
-    const moves = preview.identifiers.map((row) => `${row.domain.name} ${row.masked}`).join(', ');
+    const moves = preview.identifiers.map((row) => `${row.domain.name} ${masked(row.last)}`).join(', ');
     return (
         <DefinitionList
             items={[
@@ -46,7 +47,7 @@ function Effect({ preview }: Readonly<{ preview: Preview }>) {
                     value:
                         preview.pseudonyms.length === 0
                             ? m.nothing
-                            : preview.pseudonyms.map((row) => `${row.name} ${row.masked}`).join(', '),
+                            : preview.pseudonyms.map((row) => `${row.name} ${masked(row.last)}`).join(', '),
                 },
                 { id: 'told', label: m.told, value: m.subscriptions(format.number(preview.subscriptions)) },
                 {

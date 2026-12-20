@@ -61,10 +61,10 @@ export interface Evidence {
     fields: FieldEvidence[];
 }
 
-/** An identifier of a person, masked. */
+/** An identifier of a person, masked to its last characters. */
 export interface PersonIdentifier {
     domain: DomainRef;
-    masked: string;
+    last: string;
 }
 
 /** One record of a pair, with the person it is in. */

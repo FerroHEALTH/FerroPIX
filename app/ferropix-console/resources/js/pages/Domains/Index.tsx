@@ -146,6 +146,7 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
                 onSortingChange={() => undefined}
                 onPageChange={setPage}
                 search={{
+                    kind: 'live',
                     value: text,
                     onChange: (value) => filtered(() => setText(value)),
                     placeholder: d.filter,

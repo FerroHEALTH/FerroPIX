@@ -1283,10 +1283,10 @@ a script only by this request's nonce. The pages render in the browser,
 with no server-side rendering, so the image carries no Node runtime.
 
 Every page's props come from a typed view model that names what the page
-shows and nothing beside it: an identifier reaches the browser masked, and
-a revealed value never is a prop. A reveal is a JSON call whose answer the
-page holds in React state alone, so it never enters the history or a
-reload.
+shows and nothing beside it: an identifier reaches the browser as its last
+characters alone, and a revealed value never is a prop. A reveal is a JSON
+call whose answer the page holds in React state alone, so it never enters
+the history or a reload.
 
 **The one identifier a URL may carry is a person id**, the `uuidv7`
 FerroPIX minted, which names no one outside FerroPIX, and the other ids
@@ -1551,7 +1551,7 @@ domains. No specification governs this: our own design (#120, #121).
   library's shortcuts dialog listing every shortcut of the current page;
   every shortcut has a visible control that does the same thing.
 - **Identifiers are masked by default**, shown as the domain, a mask and
-  the last three characters (`BSN ••••••123`), with a *Reveal* control that
+  the last three characters (`BSN •••• 123`), with a *Reveal* control that
   posts `POST /operator/persons/{id}/reveal` with a reason, shows the value
   for the configured duration with a visible countdown, and is recorded as
   a disclosure in the audit trail and in BALP; a value the steward did not

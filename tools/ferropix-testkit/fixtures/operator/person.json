@@ -25,7 +25,7 @@
         "name": "Synthetic hospital",
         "kind": "local"
       },
-      "masked": "•••••••711",
+      "last": "711",
       "state": "active",
       "last_fed": "2026-10-24T09:00:00Z",
       "link": {
@@ -93,7 +93,7 @@
       "domain": "pseudonym-domain-1",
       "namespace": "urn:example:ehr",
       "name": "Synthetic EHR",
-      "masked": "••••••••••c3d"
+      "last": "c3d"
     }
   ]
 }

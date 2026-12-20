@@ -19,14 +19,14 @@
         "name": "Synthetic laboratory",
         "kind": "local"
       },
-      "masked": "••••0815"
+      "last": "815"
     }
   ],
   "pseudonyms": [
     {
       "namespace": "urn:oid:2.999.7.1",
       "name": "Synthetic clinical domain",
-      "masked": "••••c0de"
+      "last": "0de"
     }
   ],
   "subscriptions": 2,

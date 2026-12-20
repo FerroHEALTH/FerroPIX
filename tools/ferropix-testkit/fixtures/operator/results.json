@@ -25,7 +25,7 @@
             "name": "Synthetic hospital",
             "kind": "local"
           },
-          "masked": "•••••••711"
+          "last": "711"
         }
       ]
     },
@@ -52,7 +52,7 @@
             "name": "Synthetic hospital",
             "kind": "local"
           },
-          "masked": "•••••••802"
+          "last": "802"
         }
       ]
     }

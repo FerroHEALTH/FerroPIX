@@ -79,13 +79,13 @@ pub(super) fn person() -> serde_json::Value {
         "id": PERSON, "status": "active", "created_at": "2025-01-14T09:00:00Z",
         "leading": demographics("Jordan A.", "+31 6 0000 0001"),
         "identifiers": [
-            { "handle": { "record": "r-ehr" }, "domain": ehr, "masked": "••••••471", "state": "active",
+            { "handle": { "record": "r-ehr" }, "domain": ehr, "last": "471", "state": "active",
               "last_fed": "2026-12-18T08:02:00Z", "link": { "kind": "feed", "made_by": "hospital-ehr", "made_at": "2025-01-14T09:00:00Z" } },
-            { "handle": { "carried": "c-bsn" }, "domain": bsn, "masked": "••••••123", "state": "active",
+            { "handle": { "carried": "c-bsn" }, "domain": bsn, "last": "123", "state": "active",
               "last_fed": "2026-12-18T08:02:00Z" },
-            { "handle": { "record": "r-gp" }, "domain": gp, "masked": "••••••218", "state": "active",
+            { "handle": { "record": "r-gp" }, "domain": gp, "last": "218", "state": "active",
               "last_fed": "2026-12-17T10:00:00Z", "link": { "kind": "merge", "made_by": "Ava Steward", "made_at": "2026-12-16T10:12:00Z" } },
-            { "handle": { "record": "r-lab" }, "domain": lab, "masked": "••••••804", "state": "active",
+            { "handle": { "record": "r-lab" }, "domain": lab, "last": "804", "state": "active",
               "last_fed": "2026-12-02T08:40:00Z", "link": { "kind": "probabilistic", "made_by": "ferropix", "made_at": "2026-12-02T08:40:00Z" } }
         ],
         "records": [
@@ -105,8 +105,8 @@ pub(super) fn person() -> serde_json::Value {
         ],
         "history_truncated": false,
         "pseudonyms": [
-            { "domain": "p-research", "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "masked": "••••••7f2" },
-            { "domain": "p-quality", "namespace": "urn:oid:2.999.40.2", "name": "Quality registry", "masked": "••••••c91" },
+            { "domain": "p-research", "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" },
+            { "domain": "p-quality", "namespace": "urn:oid:2.999.40.2", "name": "Quality registry", "last": "c91" },
             { "domain": "p-region", "namespace": "urn:oid:2.999.40.3", "name": "Regional exchange" }
         ]
     })
@@ -123,7 +123,7 @@ pub(super) fn results() -> serde_json::Value {
         json!({
             "id": format!("0193f2a4-7c1e-7000-8000-00000000000{n}"), "status": "active",
             "leading": { "names": [{ "family": family, "given": [given] }], "birth_date": born, "gender": "female" },
-            "identifiers": [{ "domain": ehr, "masked": format!("••••••4{n}1") }],
+            "identifiers": [{ "domain": ehr, "last": format!("4{n}1") }],
             "score": score, "grade": grade
         })
     };
@@ -241,9 +241,9 @@ pub(super) fn candidate() -> serde_json::Value {
     let field = |field: &str, a: Option<&str>, b: Option<&str>, agreement: &str, weight: f64| json!({ "field": field, "comparator": "exact", "a": a, "b": b, "agreement": agreement, "weight": weight });
     let identifier = |handle: serde_json::Value,
                       domain: &serde_json::Value,
-                      masked: &str,
+                      last: &str,
                       fed: &str| {
-        json!({ "handle": handle, "domain": domain, "masked": masked, "state": "active", "last_fed": fed })
+        json!({ "handle": handle, "domain": domain, "last": last, "state": "active", "last_fed": fed })
     };
     json!({
         "id": PAIR, "status": "open", "score": 0.97, "grade": "probable",
@@ -264,24 +264,24 @@ pub(super) fn candidate() -> serde_json::Value {
             "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" },
             "person": PERSON, "person_status": "active", "records": 3,
             "identifiers": [
-                identifier(json!({ "record": "r-ehr" }), &ehr, "••••••471", "2026-12-18T08:02:00Z"),
-                identifier(json!({ "carried": "c-bsn" }), &bsn, "••••••123", "2026-12-18T08:02:00Z"),
-                identifier(json!({ "record": "r-lab" }), &lab, "••••••804", "2026-12-02T08:40:00Z"),
+                identifier(json!({ "record": "r-ehr" }), &ehr, "471", "2026-12-18T08:02:00Z"),
+                identifier(json!({ "carried": "c-bsn" }), &bsn, "123", "2026-12-18T08:02:00Z"),
+                identifier(json!({ "record": "r-lab" }), &lab, "804", "2026-12-02T08:40:00Z"),
             ]
         },
         "b": {
             "id": "r-gp", "version": 2, "head_version": 2, "domain": gp,
             "demographics": { "names": [{ "family": "Sample", "given": ["Jordan"] }], "birth_date": "1980-01-01", "gender": "female" },
             "person": "0193f2a3-9e05-7000-8000-000000000002", "person_status": "active", "records": 1,
-            "identifiers": [identifier(json!({ "record": "r-gp" }), &gp, "••••••218", "2026-12-17T10:00:00Z")]
+            "identifiers": [identifier(json!({ "record": "r-gp" }), &gp, "218", "2026-12-17T10:00:00Z")]
         },
         "thresholds": { "certain": 0.98, "probable": 0.8, "possible": 0.6 },
         "merges": true,
         "link": {
             "survivor": PERSON,
-            "moves": [{ "domain": gp, "masked": "••••••218" }],
+            "moves": [{ "domain": gp, "last": "218" }],
             "shared": [],
-            "authoritative": [{ "domain": bsn, "masked": "••••••123" }]
+            "authoritative": [{ "domain": bsn, "last": "123" }]
         },
         "others": [
             { "id": "0193f2b0-1a2b-7000-8000-000000010492", "shares": "a", "person": "0193f2a3-f9a2-7000-8000-000000000003",
@@ -347,8 +347,8 @@ pub(super) fn undo_preview() -> serde_json::Value {
         "merged": { "id": "0193f2a3-d740-7000-8000-000000000009", "version": "3", "name": "Jordan Sample", "created_at": "2025-11-03T09:00:00Z" },
         "revert": MERGE,
         "reason": "Same patient, confirmed by the ward",
-        "identifiers": [{ "domain": pharmacy, "masked": "••••••339" }],
-        "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "masked": "••••••7f2" }],
+        "identifiers": [{ "domain": pharmacy, "last": "339" }],
+        "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" }],
         "subscriptions": 2,
         "candidates": ["0193f2b0-1a2b-7000-8000-000000010431"]
     })
@@ -367,9 +367,9 @@ pub(super) fn merge() -> serde_json::Value {
         "reason": "Same patient, confirmed by the ward",
         "candidate": "0193f2b0-1a2b-7000-8000-000000010433", "score": 0.94,
         "request_id": "req-7d10a2",
-        "moved": [{ "domain": pharmacy, "masked": "••••••339" }],
+        "moved": [{ "domain": pharmacy, "last": "339" }],
         "survivor_identifiers": 5,
-        "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "masked": "••••••7f2" }],
+        "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" }],
         "notices": [
             { "channel": "pmir", "destination": "Pharmacy", "delivered_at": "2026-12-16T10:12:04Z" },
             { "channel": "hl7v2", "destination": "Hospital EHR", "delivered_at": "2026-12-16T10:12:04Z" }

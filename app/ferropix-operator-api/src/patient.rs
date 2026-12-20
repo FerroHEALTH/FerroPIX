@@ -124,12 +124,23 @@ impl fmt::Debug for Demographics {
 pub struct Masked(pub String);
 
 impl Masked {
-    /// Masks `value`: keeps its last three characters, never more than half of it.
+    /// Masks `value`: keeps what [`Masked::kept`] keeps of it.
     #[must_use]
     pub fn of(value: &str) -> Self {
+        Self(Self::kept(value).to_owned())
+    }
+
+    /// The part of `value` a mask keeps: its last three characters, never
+    /// more than half of it, and nothing of a value of one character.
+    #[must_use]
+    pub fn kept(value: &str) -> &str {
         let length = value.chars().count();
         let hidden = length.saturating_sub((length >> 1).min(3));
-        Self(value.chars().skip(hidden).collect())
+        value
+            .char_indices()
+            .nth(hidden)
+            .and_then(|(at, _)| value.get(at..))
+            .unwrap_or("")
     }
 }
 

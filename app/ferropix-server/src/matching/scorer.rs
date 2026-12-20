@@ -329,13 +329,13 @@ impl fmt::Debug for FieldEvidence {
     }
 }
 
-/// Returns `value` masked as the evidence shows it: what [`Masked::of`] keeps,
-/// behind a `•` for every other character (`docs/architecture.md` §12.5).
+/// Returns `value` masked as the evidence shows it: what [`Masked::kept`]
+/// keeps, behind a `•` for every other character (`docs/architecture.md` §12.5).
 fn mask(value: &str) -> String {
-    let Masked(kept) = Masked::of(value);
+    let kept = Masked::kept(value);
     let hidden = value.chars().count().saturating_sub(kept.chars().count());
     let mut masked: String = std::iter::repeat_n('•', hidden).collect();
-    masked.push_str(&kept);
+    masked.push_str(kept);
     masked
 }
 

@@ -1,1 +1,0 @@
-- An ITI-78 search binds each value of a prefix criterion as its own folded prefix, so the store estimates how many persons the criterion finds and enters the search by the smaller criterion: a search by family name and birth year reads 740 shared buffers on a store of 374,000 persons where it read 33,706, and a family name alone no longer turns into a scan of every person.

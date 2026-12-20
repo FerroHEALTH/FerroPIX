@@ -13,6 +13,302 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.63] - 2026-12-20
+
+### Added
+
+- `[server] compression_level`, the level gzip and Brotli compress a
+  response at, 1 (fastest) to 9 (smallest), 3 by default
+  (`ferrohealth-server` 0.17.0). Responses were compressed at gzip 6 and
+  Brotli 4 before; a level outside 1 to 9 is refused at startup (#1096).
+- The console has the person pages: Find a person by demographics or by an
+  identifier, Persons, and a person with its Identifiers, Records and
+  History tabs, a Reveal that asks a reason, Merge with… and Undo latest
+  merge with their previews. Everything typed is posted (#1128).
+- The console has the review queue with a pair beside it, a pair's page
+  with its Compare, Identifiers and Other candidates tabs and the
+  decision bar, the merges list and a merge's page. The keys `j`, `k`,
+  Enter, `x`, `l`, `n`, `d`, `[` and `]` work and the `?` dialog lists
+  them, with `g` then a key to go to a page (#1129).
+- The operator API's identifier domains say who created them and whether a
+  shared identifier links without a steward; a domain's page carries its
+  versions fed on each of the last 30 days and the person of each feed.
+  The pseudonymisation domains carry their resolutions over 30 days and
+  their creator, and `GET /operator/pseudonym-domains/{id}` answers one
+  with the pseudonyms added and re-pointed by a merge this month and its
+  latest resolutions, never a pseudonym or a person (#1130).
+- The console's Identifier domains list, a domain's page and its form for
+  an administrator, the Pseudonym domains list with its New pseudonym
+  domain sheet, a pseudonym domain's page, and Resolve a pseudonym, which
+  goes on to the person. A source's page opens the domain it feeds (#1130).
+- The console's Audit trail, Matching, Settings, Preferences and Help
+  pages. The trail filters by actor, action, person and day and exports
+  CSV; Matching and Settings show each value with where it came from;
+  Preferences keeps the density, date format, time zone, single-key
+  shortcuts and reveal time in this browser; Help shows the server's
+  build, its dependencies and its capability statement. The ⌘K menu finds
+  persons by name or id, and `G A` opens the audit trail (#1131).
+- The operator API lists every person, the latest change first
+  (`GET /operator/persons`), and every merge, the newest first
+  (`GET /operator/merges`), each filtered by values that identify no one in
+  the query and by posted text (`POST /operator/persons/filter`,
+  `POST /operator/merges/filter`), and reads one merge with its decision and
+  what it changed (`GET /operator/merges/{id}`). Every person a read shows
+  is recorded as viewed. The store keeps each person's change time and the
+  transaction of each merge and outbox row, added by a new migration (#1132).
+- `GET /operator/candidates/{id}` names what a link would do (the surviving
+  person, the identifiers that move, the domains both persons hold a record
+  in and the authoritative identifiers after it) and the other pairs in the
+  queue that hold either record, with their score and the fields that
+  differ (#1133).
+- The operator API's sources carry their messages today, an HL7 v2
+  sender's refusals today, its lag (the seconds from its last message's
+  MSH-7 to its receipt) and its health; a source's page carries its day
+  (the messages per hour, the trigger events, the usual lag, the last
+  refusal and the refusals for an unknown identifier), the settings that
+  admit it with their origin, and for each HL7 v2 message its control id,
+  trigger event, first error code, lag and person. The overview names the
+  senders more than 60 seconds behind (#1134).
+- The console's Sources list and a source's page, and the senders behind
+  in the overview's Needs attention (#1134).
+- `GET /operator/matching` names each field's comparator and what agrees
+  in part, where every threshold, key list and weight came from, and the
+  pairs each blocking key found in the last 30 days.
+  `GET /operator/dependencies` names the server: its version, the commit
+  it was built from with that commit's time, and when it started (#1135).
+- The operator overview (`GET /operator/overview`) carries the sources fed
+  today against those admitted, the HL7 v2 messages refused today, the
+  merges of the last 7 days with their stewards and those undone, the
+  notifications waiting per destination (an endpoint by its host, a
+  consumer by its name), and the listeners: the HTTP port with its
+  requests in the last whole minute, and the MLLP port with its last
+  message and the senders seen today (#1143).
+
+### Changed
+
+- `ferrohealth-telemetry` 0.6.5: under the `json` console with no OTLP export the
+  server opens no span per request, so a request and every sqlx row stream
+  polled under it enter and exit none. The request line and, with
+  `[telemetry.otlp]` set, the exported request span are unchanged (#1016).
+- A revision grades its blocked pairs without a heap allocation: the
+  comparators borrow the compared values and build the masked values only
+  for a pair's evidence, and the Jaro-Winkler similarity of two names is
+  computed on the stack, exactly as before, and at once for two equal names.
+  On the 1M-person store a revision costs about a third less server CPU (#1016).
+- A revision grades every record it blocks with before it scores any, and builds the masked evidence only for the pairs graded above `certainly-not`, with the compared values borrowed from the stored features: a revision over a block of 309 records makes 10,967 heap allocations where it made 21,038, and allocates 1.76 MB where it allocated 2.20 MB (#1016).
+- An ITI-119 match reads each record it blocks with from its block row alone, which now keeps the record's identifier domain (migration 0055), and rates each pair without building its evidence: the phonetic read of a large block on a store of a million persons no longer probes each record and its open link, and a match in the budget reads 39 shared buffers where it read 56 (#1017).
+- An ITI-78 search binds each value of a prefix criterion as its own folded prefix, so the store estimates how many persons the criterion finds and enters the search by the smaller criterion: a search by family name and birth year reads 740 shared buffers on a store of 374,000 persons where it read 33,706, and a family name alone no longer turns into a scan of every person (#1017).
+- An ITI-104 or ITI-8 revision reads the records it blocks with from their block rows alone, and reads the other record's version only for a pair it queues: the blocking read of a 268-record block on a store of a million persons touches 272 shared buffers where it touched 1,344, and a revision over a block of 309 records reads 288 buffers where it read 913. A pair whose other record a concurrent revision changed after the read is left to that revision, which scored it itself (#1021).
+- The open candidate index carries each candidate's status, score, grade and a 32-bit hash of its evidence, which a new generated column `pix.candidate.evidence_hash` keeps, so a revision asks whether a pair's open candidate already holds its score from the index alone. On a store of a million persons the candidates statement reads about 7 blocks from outside shared buffers a call where it read 19. The migration rewrites `pix.candidate` (70 s for 13 million rows on the test host), and each row takes 4 to 7 bytes more (#1021).
+- An ITI-104 or ITI-8 revision's blocking read probes the phonetic index once for each part of the narrowed key (the birth month, the given-name initial, and each part a record lacks), so it fetches only the block rows it returns, under a prepared statement's plans too. On a store whose blocks are spread over the heap, as a store filled over time is, a 240-record block narrowed to 37 records reads 47 shared buffers where it read 178. The read by a shared local identifier leaves the revision's own record out before its joins: on a store of 100,000 persons the whole read touches 33 buffers a revision where it touched 52, and the budget cases read 242, 130 and 84 buffers where they read 273, 143 and 96 (#1021).
+- The phonetic blocking key `birth_year_family_phonetic` is narrowed by the birth month or the first letter of the first given name: two records share it when they share the birth year and the Soundex code of the family name and agree on the month or on that letter, and a record without a full birth date or a given name shares it with its whole block. A feed and an ITI-119 match read and score about a third of the records they did, and a true pair is missed only when the month and the letter both differ and no other key joins it. Migration 0059 adds the two columns and rebuilds the phonetic index on block, month and letter, and the server refills every record's keys after the migrations (features version 3) (#1021).
+- `nl-generic-functions` 0.40.2 and the server's tests check their JSON
+  against its schemas with `jsonschema` 0.64 (#1032).
+- The build takes `serde` 1.0.230, off the yanked 1.0.229. No configuration or behaviour changes (#1036).
+- The server and the console build with `http` 1.6.0 and `jiff` 1.1.0. No
+  configuration or behaviour changes (#1039).
+- The server and the console read their configuration with
+  `ferrohealth-config` 0.5.3, and the tests of `ihe-iti` 0.40.1 and
+  `nl-generic-functions` 0.40.1 build their endpoint tables with it (#1046).
+- FerroPIX accepts PostgreSQL 18 as well as 19: every store job (`serve`,
+  `db migrate`) refuses a server older than 18 instead of older than 19.
+  PostgreSQL 19 stays the default of the quickstart, the chart's examples
+  and the test suite; CI runs the container cases on both (#1048).
+- The transaction budgets are measured and enforced on PostgreSQL 19. On
+  PostgreSQL 18 the budget cases run and write their figures to the job
+  summary without failing, and the rest of the suite gates as on 19 (#1048).
+- The server and the console check tokens with `ferrohealth-smart` 0.41.4,
+  which hands the listener's client certificate to the gate, and the tests
+  of `ihe-iti` 0.40.2 and `nl-generic-functions` 0.40.3 build their
+  outbound clients with it (#1053).
+- Breaking: `ihe-iti` 0.41.0 requires `ferrohealth-smart` 0.42 and
+  `ihe-atna` 0.46, and `nl-generic-functions` 0.41.0 requires
+  `ferrohealth-smart` 0.42 and `ihe-iti` 0.41, so a product moves to those
+  lines with them and carries one copy of each. The server and the console
+  move to `ferrohealth-smart` 0.42.0, `ferrohealth-session` 0.40.0 and
+  `ihe-atna` 0.46.0, with FerroBRIDGE's `ferrobridge-term` 0.35,
+  `ferrobridge-hl7v2` 0.53 and `ferrobridge-validator` 0.36 (#1054).
+- The quickstart's PostgreSQL moves to the current build of the official
+  19.0 image, by digest from the GHCR mirror (#1058).
+- The quickstart's audit sink moves to nginx 1.30.9 on Alpine, the newest
+  release of nginx's stable line, by digest from the GHCR mirror (#1065).
+- Breaking: `ihe-iti` 0.42.0 requires `ihe-atna` 0.48, and
+  `nl-generic-functions` 0.42.0 requires `ihe-iti` 0.42, so a product moves
+  to those lines with them and carries one copy of `ihe-atna`, the release
+  FerroAUDIT builds on the `openehr-*` 0.14 line. The server moves to
+  `ihe-atna` 0.48.0 (#1068).
+- `ihe-iti` and `nl-generic-functions` are licensed under MIT OR Apache-2.0
+  from 0.42.1 on, by the owner's decision of 2026-12-12: each crate ships
+  `LICENSE-MIT` and `LICENSE-APACHE` in place of the BUSL-1.1 text, its
+  manifest names the dual licence, and every file in it carries the new SPDX
+  header. The code is that of 0.42.0. Versions before 0.42.1 stay under
+  BUSL-1.1 as they were published; the server and the console stay
+  BUSL-1.1 (#1075).
+- An ITI-104, ITI-93 or ITI-8 revision reads the records its authoritative identifiers name and the records that share a blocking key with it in one statement, so a revision sends one statement fewer: 9 in the ITI-104 budget case where it sent 10, and 11 for an ITI-8 revision where it sent 12. A blocked record graded `certainly-not` is read into a subject the next record reuses, so its scoring features cost no allocation; an ITI-119 match reads each candidate the same way. The `local` domains a comparison reads are kept with the domains a server holds, and the identifier keys a statement binds are borrowed, not copied (#1078).
+- An ITI-104, ITI-93 or ITI-8 revision reads the other records it is weighed against in the statement that writes its version, so it sends one statement fewer again: 8 in the ITI-104 budget case where it sent 9, and 10 for an ITI-8 revision where it sent 11. The read sees the store as that statement starts, as the separate read after it did for every record but the revision's own, which it leaves out (#1078).
+- A record head keeps its scoring features in a packed binary layout in
+  place of compact JSON (migration `0057_head_features_packed`, features
+  version 2): the server refills every head after the migrations, and a
+  revision reads the features of each record it blocks with in one pass
+  and no parser. A blocked record's identifier keys are read already
+  limited to the domains the comparison reads. A feed keeps the identifier
+  domains between revisions and checks them in the statement that takes
+  its identity locks, so a revision sends one statement fewer (#1078).
+- The quickstart's terminology service under the `hl7v2` profile moves to
+  FerroTERM 0.6.1, by digest (#1085).
+- The quickstart's development OpenID Provider moves to NAV's
+  mock-oauth2-server 8.0.1, by digest (#1086).
+- FerroPIX builds with Rust 1.100.1 and declares Rust 1.99 as its minimum
+  supported version; `ihe-iti` and `nl-generic-functions` 0.42.2 need Rust
+  1.99 or newer. `ferropix config check` and `ferropix-console config check`
+  exit with the code the shared configuration check returns (#1087).
+- New outbox messages and subscriptions take version 7 UUIDs as their ids,
+  so the store's indexes on them stay in insertion order; earlier rows keep
+  their ids. `ihe-iti` and `nl-generic-functions` 0.42.3 carry the family
+  lint set and change no behaviour (#1088).
+- Breaking: `ihe-iti` 0.43.0 and `nl-generic-functions` 0.43.0 take
+  `ferrohealth-smart` on any line from 0.42 to 0.44 (`>=0.42.0, <0.45`), and
+  `nl-generic-functions` requires `ihe-iti` 0.43, so a product on
+  `ferrohealth-smart` 0.44 and its `ferrohealth-server` 0.17 carries one copy
+  of each. The server and the console move to `ferrohealth-smart` 0.44.0,
+  `ferrohealth-session` 0.42.0, `ferrohealth-server` 0.17.0 and
+  `ferrohealth-usage-report` 0.10.0, with FerroBRIDGE's `ferrobridge-term`
+  0.36, `ferrobridge-hl7v2` 0.54 and `ferrobridge-validator` 0.37 (#1096).
+- The server and the console read their secrets with `ferrohealth-secret`
+  0.2.3 and write their audit trail with `ihe-atna` 0.48.4, and the tests of
+  `ihe-iti` 0.43.1 and `nl-generic-functions` 0.43.2 build with them (#1098).
+- `nl-generic-functions` 0.43.1 and the server's tests check their JSON
+  against its schemas with `jsonschema` 0.65 (#1099).
+- Breaking: `ihe-iti` 0.44.0 and `nl-generic-functions` 0.44.0 take
+  `fhir-types` on the 0.9 or the 0.10 line (`>=0.9.0, <0.11`), and `ihe-iti`
+  takes `ihe-atna` on the 0.48 or the 0.49 line (`>=0.48.0, <0.50`), so a
+  product on `fhir-types` 0.10, whose `ConceptMap/$translate` response carries
+  an `issues` output, and `ihe-atna` 0.49 carries one copy of each.
+  `nl-generic-functions` requires `ihe-iti` 0.44. A product moves its pins to
+  `=0.44.0`; nothing it calls changes. The server stays on `fhir-types` 0.9
+  until FerroBRIDGE's crates it maps HL7 v2 through move to 0.10 (#1100).
+- The server moves to `fhir-types` 0.10.0, `ferrobridge-hl7v2` 0.57.0,
+  `ferrobridge-validator` 0.38.0, `ferrobridge-term` 0.37.0 and `ihe-atna`
+  0.49.0, and the tests of `nl-generic-functions` 0.44.1 build with
+  `fhir-types` 0.10 (#1102).
+- Breaking: `ihe-iti` 0.45.0 and `nl-generic-functions` 0.45.0 take
+  `ferrohealth-smart` on any line from 0.42 to 0.45 (`>=0.42.0, <0.46`), and
+  `nl-generic-functions` requires `ihe-iti` 0.45, so a product on
+  `ferrohealth-smart` 0.45 carries one copy of it. A product moves its pins
+  to `=0.45.0`; nothing it calls changes. The server stays on
+  `ferrohealth-smart` 0.44 until FerroBRIDGE's `ferrobridge-term`, which takes
+  `<0.45`, moves (#1105).
+- The server and the console move to `ferrohealth-smart` 0.45.0,
+  `ferrohealth-session` 0.43.0, `ihe-atna` 0.50.0, FerroUI 0.6.12,
+  `ferrobridge-hl7v2` 0.58.0, `ferrobridge-term` 0.38.0 and
+  `ferrobridge-validator` 0.39.0, one copy of each. The console's `[oidc]`
+  section takes `private_key` or `private_key_file` with `kid`, so it can
+  authenticate at the token endpoint by `private_key_jwt` (SMART App Launch
+  2.2.0) in place of a client secret. A code the token endpoint refuses
+  with `invalid_grant` ends the sign-in with `401` and asks the steward to
+  sign in again, where it answered `502` (RFC 6749 §5.2) (#1107).
+- `ihe-iti` 0.45.1 takes `ihe-atna` on any line from 0.48 to 0.50
+  (`>=0.48.0, <0.51`), so a product on `ihe-atna` 0.50 carries one copy of
+  it. `nl-generic-functions` 0.45.1 is rebuilt against the same pins.
+  Nothing a caller uses changes (#1107).
+- FerroPIX publishes only its own images on GHCR. The Docker Hub images its
+  test suite, CI, kind lane and quickstart pull come from the FerroHEALTH
+  family mirror, `ghcr.io/ferrohealth/mirror`, which keeps each image's tag
+  and digest (#1108).
+- The console moves to FerroUI 0.6.14 and the server to `ferrobridge-hl7v2`
+  0.59.0, one copy of each. Nothing a caller or an operator sees changes (#1113).
+- An ITI-119 match and an ITI-104 or ITI-8 revision read a narrowed phonetic block with two array probes of the phonetic index, which now keeps an absent birth month as `0` and an absent given-name initial as `''` (migration `0061`). PostgreSQL joins the two probes as one bitmap and fetches each block row it returns once, under a prepared statement's plans too. On a store whose blocks are spread over the heap, a 240-record block narrowed to 37 records reads 40 shared buffers for ITI-119 where it read 179, and 39 for the feed where it read 47. A match reads the unretired identifier domains once for the whole read. The budget cases read 38 buffers for ITI-119, 241 and 126 for ITI-104 and 80 for ITI-8, where they read 39, 242, 130 and 84 (#1115).
+- The operator console is rebuilt as a Laravel for Rust app with Inertia and
+  React pages drawn with FerroUI's `@ferrohealth/ui`, in the approved
+  layout: the sidebar of Work, Patients, Registry, Trail and Console, the
+  product switcher, the ⌘K search and the `?` shortcuts. Sign-in runs
+  through `ferrohealth-session` 0.45.0, every answer is `no-store`, no
+  answer carries a token, page history is encrypted, and a nonce-based
+  Content-Security-Policy admits only the console's bundle. This release
+  serves the sign-in pages and the overview; the other pages follow under
+  #1120 (#1127).
+- Breaking: the console reads `APP_KEY` (required) and `APP_URL`, listens
+  on `SERVER_HOST` and `SERVER_PORT` (3000 in the image), answers its
+  health check at `GET /up`, and has no `serve` subcommand; `[server]`,
+  `[server.tls]`, `[jose]` and `[telemetry]` are gone from its file, which
+  gains `[site]`. TLS ends at the ingress. The Helm chart (0.6.0) takes
+  `console.url` and `console.appKey.existingSecret`, and the compose
+  quickstart reads `secrets/console.env` (#1127).
+- The console pins `@ferrohealth/ui` 0.10.0: the product switcher shows each
+  product's mark, the sign-in stopped page and Log out are the library's,
+  and dates follow the browser's time zone until preferences name one
+  (#1128).
+- The console's overview follows the approved design: the open pairs, the
+  auto-link rate, the records fed today and the merges of the week as
+  figures, a Needs attention list, the queue depth over 30 or 7 days, the
+  feeds per hour by channel, the listeners card and the oldest pairs, each
+  opening its pair (#1129).
+- The console pins `@ferrohealth/ui` 0.11.0 and passes the signed-in
+  steward to the account menu as its viewer (#1129).
+- The console pins `@ferrohealth/ui` 0.15.0: the Dashboard draws records fed
+  per hour as stacked bars by channel, lags read through the library's
+  duration format, a source's messages show their time of day and the side
+  sheets take the library's sizes. The agent kit's pin guard is
+  `console_pins_guard.sh`, which also reads a `laravel-rust` pin the console
+  inherits from the workspace (#1130).
+- `GET /operator/matching` gives each field the weight it adds to a score
+  when it agrees (`agree`) and when it differs (`disagree`) (#1131).
+- A queue row's sides and a pair's records carry the name, birth date and
+  sex as one `summary`, and a pair's record lists its person's identifiers
+  with their state and last feed and counts the person's live records
+  (#1133).
+- The dashboard's **Oldest in the queue** names each pair's person (name, birth
+  date and sex) and the sources of its two records, as the review queue
+  does. `GET /operator/overview` lists its oldest candidates as queue rows
+  and records the persons they show as the queue does: a `view` steward
+  action and a BALP Patient Query record per person (#1148).
+- `GET /operator/configuration` answers the server's running settings as
+  `ferropix config check` renders them, grouped by top-level table, each key
+  with its TOML value and where it came from, every secret shown as `***`.
+  Breaking: the document drops `mode`, its sections are named by `table`,
+  the matching settings and the built-in rules leave it (the matching
+  settings are `GET /operator/matching`), and `built_in` is no longer an
+  origin (#1151).
+- `GET /operator/actions` pages by `offset` and answers `total`, the actions
+  its filter matches, and an export cut at its limit names the offset of
+  the rest in `x-ferropix-next`. Breaking: the `after` cursor and `next`
+  are gone (#1152).
+- The console is on `@ferrohealth/ui` 0.16.0. The audit trail filters by a
+  range of days in one calendar and opens a person from its row, and the
+  command menu opens the keyboard shortcuts through the shell (#1156).
+- The console's Overview is drawn by `@ferrohealth/ui` 0.18.0's overview
+  layout, the shape every FerroHEALTH console's first page shares. It shows
+  what it showed before; when nothing needs attention it now says so in one
+  line (#1159).
+- The console is drawn with FerroUI's `@ferrohealth/ui` 0.21.0 and shows an
+  identifier as `•••• 123`, read aloud as "ending in 123". The operator API
+  sends an identifier and a pseudonym as `last`, its last three characters
+  and never more than half of it, in place of `masked`: a client that read
+  `masked` reads `last` (#1161).
+
+### Fixed
+
+- A client FerroPIX builds over the rustls defaults, the console's client of
+  the server included, falls back to X25519 again with a peer that lacks
+  X25519MLKEM768, where rustls 0.23.48 made it agree on P-384. FerroPIX takes
+  `ferrohealth-server` 0.16.5, whose `run::Run` installs the family provider
+  as the rustls process default, with `ferrohealth-telemetry` 0.6.4 and
+  `ferrohealth-usage-report` 0.9.1 (#1047).
+- The quickstart (`compose.yaml`) pulls PostgreSQL and its nginx audit sink
+  from `ghcr.io/ferrohealth/mirror`, the family GHCR mirror of the Docker
+  Hub images with the same tags and digests, and pulls nothing from Docker
+  Hub. The test suite, CI and the kind lane pull from the same mirror, so a
+  broken Docker Hub download no longer fails a run (#1058).
+- A read of the review queue, `GET /operator/candidates`, writes a `view`
+  steward action for each person the page shows, so the audit trail says who
+  saw the names and birth dates it lists, as the person page does. A page
+  that shows no candidate writes none (#1121).
+- The pair view (`GET /operator/candidates/{id}`), the merge preview
+  (`GET /operator/merges/preview`) and both operator searches write a `view`
+  steward action for each person they show, as the person page and the queue
+  do, so the audit trail says who saw the names and birth dates they show. A
+  search that finds no one writes none (#1123).
+
 ## [0.0.62] - 2026-12-08
 
 ### Changed

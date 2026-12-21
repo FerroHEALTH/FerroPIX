@@ -1430,9 +1430,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.59.0"
+version = "0.60.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6184b1b369ca23ee70a96a503629b5b5448ad4504ad1ead846e470ef2714520b"
+checksum = "01704649cffdccda591ef06a5d652b6a6c42a0268385f1fccc99f11e89cea68a"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1456,9 +1456,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.38.0"
+version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6418e18f4770be1dec3ec550370d5514f378f782eddc29c34bd208149cbf1095"
+checksum = "db3a29b623fb1a3b3047da3dfc06fc499660f864a643d2fa7bbd8d541afa9207"
 dependencies = [
  "async-trait",
  "backon",
@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.39.0"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccbe9702902a36b2095d6ba8525ed4b97a3053dfe306e4e00fac9a88f374bee"
+checksum = "748b58b55addeca8d55788ec9f0096177b76642c1dae7fee4186179bf59e785a"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -1530,9 +1530,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e10a4cc77ef85df1bc7f2d529ab750df9c76d965503132d319e6498929a4a003"
+checksum = "c274c04483d8603633e6d30d1de64940465fbfbed6db106a94cf07fd89a78244"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -4824,9 +4824,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "log",

@@ -80,7 +80,7 @@ ferrohealth-secret = "=0.2.3"
 # 0.16.5 installs the family provider as the rustls process default in
 # `run::Run`; 0.17.0 adds `[server] compression_level`, 3 by default.
 # Verified against crates.io on 2026-12-14.
-ferrohealth-server = { version = "=0.17.0", default-features = false }
+ferrohealth-server = { version = "=0.17.1", default-features = false }
 # The telemetry of FerroHEALTH/FerroSYS: the `[telemetry]` section, the
 # console, the request log with `http.server.request.duration` and
 # `http.server.active_requests`, the OTLP export, the Prometheus exposition
@@ -107,7 +107,7 @@ ferrohealth-usage-report = { version = "=0.10.0", default-features = false }
 # generated v2 tables, by a caret range as every FerroBRIDGE crate above.
 # The server adds `map`, the generated v2-to-FHIR structure maps a PID runs
 # through. Verified against crates.io on 2026-12-17.
-ferrobridge-hl7v2 = { version = "0.59.0", default-features = false }
+ferrobridge-hl7v2 = { version = "0.60.0", default-features = false }
 hl7v2-types = "0.1.129"
 # FerroBRIDGE's FHIR R4 profile validator, which the conformance corpora hold
 # the PDQm answers to the MyHealth@EU Patient-minimal and PDQm Patient profiles

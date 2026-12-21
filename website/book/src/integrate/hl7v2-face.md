@@ -102,6 +102,8 @@ The acknowledgment is in original mode:
 
 A message sent again with the same MSH-10 from the same sender is
 acknowledged with the code it got the first time and is not applied again.
+The server keeps the receipt of each message for 30 days, so a resend
+within 30 days is recognised; an older MSH-10 sent again is a new message.
 
 ## The terminology server
 

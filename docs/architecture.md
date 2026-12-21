@@ -897,9 +897,11 @@ transaction reads its text in full.
   code and not applied (`v2_receipt`). A receipt is kept 30 days, which
   covers a sender's resend and the day and last messages a source's page
   reads, and the server deletes the older ones hourly, a thousand to a
-  statement, found through a block range index on the arrival that an
-  ITI-8 message writes nothing to. No specification governs the window:
-  our own design.
+  statement. The receipts carry no index on their arrival, since one would
+  cost every ITI-8 message WAL and buffers its budget does not hold, so a
+  prune reads the table in heap order: the oldest receipts lie at its
+  head, and only the last statement of each hourly run reads to the end.
+  No specification governs the window: our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4

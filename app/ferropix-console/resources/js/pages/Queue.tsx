@@ -157,6 +157,7 @@ export default function Queue({
         },
         {
             id: 'person',
+            meta: { phone: 'under' },
             header: q.person,
             enableSorting: false,
             cell: ({ row }) => {
@@ -172,12 +173,14 @@ export default function Queue({
         },
         {
             id: 'sources',
+            meta: { phone: 'under' },
             header: q.sources,
             enableSorting: false,
             cell: ({ row }) => `${row.original.a.domain.name} · ${row.original.b.domain.name}`,
         },
         {
             id: 'score',
+            meta: { phone: 'under' },
             header: q.score,
             enableSorting: false,
             cell: ({ row }) => (
@@ -189,12 +192,14 @@ export default function Queue({
         },
         {
             id: 'waiting',
+            meta: { phone: 'hide' },
             header: q.waiting,
             enableSorting: false,
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.created_at)}</span>,
         },
         {
             id: 'status',
+            meta: { phone: 'hide' },
             header: q.status,
             enableSorting: false,
             cell: ({ row }) => (

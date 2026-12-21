@@ -76,12 +76,14 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
         },
         {
             id: 'channel',
+            meta: { phone: 'hide' },
             header: s.channel,
             enableSorting: false,
             cell: ({ row }) => t.channels[row.original.channel],
         },
         {
             id: 'admitted',
+            meta: { phone: 'hide' },
             header: s.admittedAs,
             enableSorting: false,
             cell: ({ row }) => {
@@ -97,12 +99,14 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
         },
         {
             id: 'domains',
+            meta: { phone: 'hide' },
             header: s.domains,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{n(row.original.domains.length)}</span>,
         },
         {
             id: 'last',
+            meta: { phone: 'hide' },
             header: s.lastMessage,
             enableSorting: false,
             cell: ({ row }) => (
@@ -113,6 +117,7 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
         },
         {
             id: 'lag',
+            meta: { phone: 'under' },
             header: s.lag,
             enableSorting: false,
             cell: ({ row }) =>
@@ -124,6 +129,7 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
         },
         {
             id: 'health',
+            meta: { phone: 'under' },
             header: s.health,
             enableSorting: false,
             cell: ({ row }) => (

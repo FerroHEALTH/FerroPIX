@@ -41,6 +41,7 @@ use super::BSN_SYSTEM;
 use super::pixm::{Harness, synthetic_seeds};
 
 mod queries;
+mod retention;
 
 /// The namespace id of each synthetic domain.
 const NAMESPACES: [(&str, &str); 3] = [

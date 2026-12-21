@@ -15,6 +15,8 @@
 //! source's page shows (#1134). No specification governs the receipts:
 //! our own design.
 
+use std::time::Duration;
+
 use sqlx::PgPool;
 
 use crate::store::StoreError;
@@ -78,4 +80,73 @@ pub async fn record(pool: &PgPool, receipt: &Receipt<'_>) -> Result<(), StoreErr
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// How long a receipt is kept (`docs/architecture.md` §7): a sender that
+/// resends a message within it is acknowledged again, and a source's page
+/// reads its day and its last messages within it.
+pub const RETENTION: Duration = Duration::from_hours(30 * 24);
+
+/// How often the receipts past [`RETENTION`] are deleted.
+pub const PRUNE_EVERY: Duration = Duration::from_hours(1);
+
+/// The most receipts one statement deletes, so one prune holds no long lock.
+pub const PRUNE_BATCH: u32 = 1000;
+
+/// Deletes up to `batch` receipts that arrived longer ago than `keep`, and
+/// returns how many it deleted.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn prune(pool: &PgPool, keep: Duration, batch: u32) -> Result<u64, StoreError> {
+    let deleted = sqlx::query(
+        "DELETE FROM pix.v2_receipt WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM pix.v2_receipt
+             WHERE received_at < now() - make_interval(secs => $1::double precision)
+             LIMIT $2))",
+    )
+    .bind(keep.as_secs_f64())
+    .bind(i64::from(batch))
+    .execute(pool)
+    .await?;
+    Ok(deleted.rows_affected())
+}
+
+/// Starts deleting the receipts past [`RETENTION`] every [`PRUNE_EVERY`]; the
+/// MLLP listener starts it and aborts it once it stops accepting.
+#[must_use]
+pub fn start_pruning(pool: PgPool) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(PRUNE_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            prune_all(&pool).await;
+        }
+    })
+}
+
+/// Deletes every receipt past [`RETENTION`], a batch at a time.
+async fn prune_all(pool: &PgPool) {
+    let mut total: u64 = 0;
+    loop {
+        match prune(pool, RETENTION, PRUNE_BATCH).await {
+            Ok(deleted) => {
+                total = total.saturating_add(deleted);
+                if deleted < u64::from(PRUNE_BATCH) {
+                    break;
+                }
+            }
+            Err(error) => {
+                tracing::error!(error = %ferrohealth_server::run::chain(&error), "the HL7 v2 receipts could not be pruned");
+                break;
+            }
+        }
+    }
+    if total > 0 {
+        tracing::info!(
+            deleted = total,
+            "HL7 v2 receipts past their retention are pruned"
+        );
+    }
 }

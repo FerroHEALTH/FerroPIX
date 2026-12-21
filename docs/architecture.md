@@ -894,7 +894,12 @@ transaction reads its text in full.
   acknowledged in original mode (`AA`, `AE`, `AR`) by
   `ferrobridge_hl7v2::ack`, MSA-2 echoing MSH-10. A message whose MSH-10 was
   already acknowledged by this sender is acknowledged again with the same
-  code and not applied (`v2_receipt`).
+  code and not applied (`v2_receipt`). A receipt is kept 30 days, which
+  covers a sender's resend and the day and last messages a source's page
+  reads, and the server deletes the older ones hourly, a thousand to a
+  statement, found through a block range index on the arrival that an
+  ITI-8 message writes nothing to. No specification governs the window:
+  our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4

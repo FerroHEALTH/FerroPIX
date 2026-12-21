@@ -577,7 +577,8 @@ impl Listener {
 /// A message in flight when the signal arrives is applied and acknowledged;
 /// a connection still open when the drain elapses is dropped, as the HTTP
 /// server's are. `listening` reads up from the first accept until the
-/// signal. A failed `accept` is logged and the listener goes on accepting
+/// signal. While it accepts, the receipts past their retention are
+/// pruned ([`receipt::start_pruning`]). A failed `accept` is logged and the listener goes on accepting
 /// (`ferrobridge_hl7v2::mllp::listener::serve_with`). No specification
 /// governs the drain: our own design.
 pub async fn serve_until<F>(
@@ -589,6 +590,7 @@ pub async fn serve_until<F>(
 ) where
     F: Future<Output = ()> + Send + 'static,
 {
+    let pruning = receipt::start_pruning(face.store.pool().clone());
     let signalled = Arc::new(tokio::sync::Notify::new());
     let inner = Arc::clone(&signalled);
     let flag = listening.clone();
@@ -610,6 +612,7 @@ pub async fn serve_until<F>(
         () = &mut server => true,
         () = signalled.notified() => false,
     };
+    pruning.abort();
     if ended {
         listening.set(false);
         return;

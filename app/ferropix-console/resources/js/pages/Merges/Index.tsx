@@ -16,6 +16,7 @@ import {
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { MergeIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { personIdPrefix } from '@/lib/person';
 
 import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
@@ -36,7 +37,7 @@ function Party({ party }: Readonly<{ party: MergeParty }>) {
             name={party.summary.name ?? t.merges.unnamed}
             birthDate={party.summary.birth_date ? format.date(party.summary.birth_date) : t.merges.noBirthDate}
             sex={sexWord(t, party.summary.gender)}
-            id={party.id}
+            id={personIdPrefix(party.id)}
             href={`/persons/${party.id}`}
         />
     );

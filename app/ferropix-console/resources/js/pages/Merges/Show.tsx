@@ -15,6 +15,7 @@ import {
 import { Head, setLayoutProps } from '@inertiajs/react';
 import { HistoryIcon, Undo2Icon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { personIdPrefix } from '@/lib/person';
 
 import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
@@ -34,7 +35,7 @@ function PartyCard({ title, party, line }: Readonly<{ title: string; party: Merg
                 name={party.summary.name ?? t.merges.unnamed}
                 birthDate={party.summary.birth_date ? format.date(party.summary.birth_date) : t.merges.noBirthDate}
                 sex={sexWord(t, party.summary.gender)}
-                id={party.id}
+                id={personIdPrefix(party.id)}
                 href={`/persons/${party.id}`}
             />
             <p className="text-sm">{line}</p>

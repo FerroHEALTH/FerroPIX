@@ -15,6 +15,7 @@ import {
     buttonVariants,
     useFormat,
 } from '@ferrohealth/ui';
+import { personIdPrefix } from '@/lib/person';
 
 import { useConsoleMessages } from '@/lang';
 import { masked, sexWord } from '@/lib/words';
@@ -129,7 +130,7 @@ export function OtherPairs({ pair }: Readonly<{ pair: Pair }>) {
                     name={other.summary.name ?? t.queue.unnamed}
                     birthDate={other.summary.birth_date ? format.date(other.summary.birth_date) : t.queue.noBirthDate}
                     sex={sexWord(t, other.summary.gender)}
-                    id={other.person}
+                    id={personIdPrefix(other.person)}
                 />
             </TableCell>
             <TableCell>{other.domain.name}</TableCell>

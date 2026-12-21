@@ -17,6 +17,7 @@ import {
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { SearchIcon, UsersIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { personIdPrefix } from '@/lib/person';
 
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
@@ -78,7 +79,7 @@ export default function PersonsIndex({
                         row.original.summary.birth_date ? format.date(row.original.summary.birth_date) : p.noBirthDate
                     }
                     sex={sexWord(t, row.original.summary.gender)}
-                    id={row.original.id}
+                    id={personIdPrefix(row.original.id)}
                     href={`/persons/${row.original.id}`}
                 />
             ),

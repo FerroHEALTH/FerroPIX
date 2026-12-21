@@ -124,7 +124,11 @@ The server listener, every client FerroPIX builds and the PostgreSQL
 connection offer the hybrid group X25519MLKEM768 (RFC 10024)
 first in the TLS 1.3 key exchange, then X25519, P-256 and P-384 for a peer
 that lacks it. Both binaries install that order as the rustls process default
-when they start, so a client built over the defaults takes it too. A session recorded today stays confidential against a later
+when they start, so a client built over the defaults takes it too. The server
+side of a handshake picks the group: the FerroPIX listener, on rustls
+0.23.49, agrees on X25519MLKEM768 with every client that offers it, and
+FerroPIX's clients agree on X25519MLKEM768 with every peer that supports it.
+With a peer that lacks it, the classical group is the peer's choice. A session recorded today stays confidential against a later
 quantum computer, which a patient's identity needs: the EU coordinated
 implementation roadmap asks a high-risk use to complete the move by the end
 of 2030.

@@ -149,9 +149,9 @@ are logged, and the pseudonym never returns to the page.
   The fields are posted, never put in the address, and the server records
   the search and every person it shows.
 - **Persons** (`/persons`) lists every person, the latest change first,
-  with name, birth date, sex, id, live records, sources and state. Filter
-  by source and state, or type a name or the start of a person id: the
-  typed text is posted.
+  with name, birth date, sex, the first 13 characters of its id, live
+  records, sources and state. Filter by source and state, or type a name
+  or the start of a person id: the typed text is posted.
 - **A person** (`/persons/{id}`) shows who the person is and has three
   tabs. Identifiers lists each identifier masked, with its state, last
   feed and how it was linked, the person's pseudonyms and the latest

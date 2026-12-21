@@ -144,7 +144,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
                     ...(v2 ? [{ key: 'rejected', label: s.rejected }] : []),
                 ]}
                 summary={s.perHourSummary(n(total))}
-                formatX={(hour) => hour.slice(11, 16)}
+                formatX={format.shortTime}
             />
             <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
                 <Card>

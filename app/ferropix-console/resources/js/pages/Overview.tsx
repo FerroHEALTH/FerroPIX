@@ -233,7 +233,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                         ],
                         period,
                         onPeriodChange: (value) => setPeriod(value === '7d' ? '7d' : '30d'),
-                        formatX: format.date,
+                        formatX: format.dayMonth,
                     },
                     {
                         kind: 'stacked-bars',
@@ -246,7 +246,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                             { key: 'pmir', label: 'PMIR' },
                         ],
                         summary: o.feedsSummary(n(overview.versions_fed_today)),
-                        formatX: (hour) => hour.slice(11, 16),
+                        formatX: format.shortTime,
                     },
                 ]}
                 details={{

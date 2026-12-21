@@ -21,14 +21,16 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
   older receipts hourly, so the store no longer grows by one row per message
   for as long as it lives. A sender that resends a message within 30 days is
   still acknowledged again without the message being applied twice (#1147).
-- The console is drawn with FerroUI's `@ferrohealth/ui` 0.26.0. English dates
+- The console is drawn with FerroUI's `@ferrohealth/ui` 0.27.0. English dates
   read day, month, year on a 24-hour clock, a chart's day axis reads "18 Dec"
   without the year, and the feeds-per-hour charts write each hour in the
   reader's time zone, where they wrote it in UTC (#1164). On a phone
   the review queue, persons, merges, sources, identifier domains and
   pseudonym domains lists fit the screen: each row writes its key facts
   under its first cell and leaves the rest to a wider screen. A chart's axis
-  labels read in the theme's muted ink (#1168).
+  labels read in the theme's muted ink (#1168). On a phone a page's one primary
+  action sits in a bar at the foot of the screen that ends after the last
+  card, and a long word in a page title wraps (#1171).
 
 ### Fixed
 

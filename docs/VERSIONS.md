@@ -51,7 +51,7 @@ browser is the Chromium build its locked release names, installed in the
 | Item | Pin | Repeated in |
 |---|---|---|
 | Laravel for Rust (`laravel-rust`) | `=0.4.0` | `Cargo.toml` |
-| FerroUI (`@ferrohealth/ui`) | `0.26.0` | `app/ferropix-console/package.json` |
+| FerroUI (`@ferrohealth/ui`) | `0.27.0` | `app/ferropix-console/package.json` |
 | Node.js | `26.15.0` | `app/ferropix-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferropix-console/package.json` |
 

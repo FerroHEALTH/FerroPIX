@@ -204,7 +204,7 @@ pin_members() {
 guard_only() {
   local name file
   name="$(basename "$1")"
-  if yq '.jobs | del(.lint) | del(.guards)' "$CI" | grep -Fq -- "$name"; then
+  if grep -Fq -- "$name" <<< "$(yq '.jobs | del(.lint) | del(.guards)' "$CI")"; then
     return 1
   fi
   while IFS= read -r file; do

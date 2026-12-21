@@ -54,7 +54,8 @@ more than 7 days, an HL7 v2 sender whose last message arrived more than a
 minute after it was sent, a destination whose notifications are failing,
 and subscriptions in error. It is absent when nothing waits. Two charts show
 the queue's depth over 30 or 7 days and the records fed per hour by
-channel (FHIR, HL7 v2 and PMIR). The listeners card shows the HTTP API
+channel (FHIR, HL7 v2 and PMIR), each hour in the time zone of your
+preferences. The listeners card shows the HTTP API
 with its port and its requests in the last whole minute, the MLLP
 listener with its port and its last message, the HL7 v2 senders seen
 today against those admitted, and the notifications waiting with their

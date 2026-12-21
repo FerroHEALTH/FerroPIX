@@ -11,12 +11,17 @@
 #      without every feature, nextest and the doctests, rustdoc, cargo-deny,
 #      the publish dry run. Cargo refuses most commands on a workspace with no
 #      member, so until the first crate lands only the manifest is read.
+#      Each Rust lane runs when the change reaches its inputs, as
+#      scripts/checks/affected.sh reads them from the workspace graph (#1174),
+#      and over the members it reaches.
 #
-# A merge group runs the light set: tier 1, the manifest and fuzz-lockfile
-# reads, rustfmt, cargo-deny, the crate-version and chart-version guards,
-# clippy with each feature set linted alone, and every test target compiled
-# with the unit tests run. The pull request ran the
-# full suite on the same change, so every other lane is skipped there.
+# A merge group runs the light set, measured from the group's base so a group
+# of several pull requests runs the union: tier 1, the manifest and
+# fuzz-lockfile reads, rustfmt, cargo-deny, the crate-version and
+# chart-version guards, clippy with each feature set linted alone, every test
+# target compiled with the unit tests run, and the console with its screens.
+# The pull request ran the full suite on the same change, so every other lane
+# is skipped there.
 #
 # The `conclusion` job is the single required status check on main.
 name: CI
@@ -157,6 +162,11 @@ jobs:
           for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness usage-report-off conformance post-quantum vex-coverage image-registry; do
             bash "scripts/checks/$guard.sh" --self-test
           done
+      - name: self-tests / The lane selection classifies console, docs, server, mixed and CI changes against the workspace graph
+        if: ${{ !cancelled() }}
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: bash scripts/checks/affected.sh --self-test
       - name: self-tests / The apt install reads the Ubuntu sources under any name, writes one where a runner has none, and refuses without a keyring or a release
         if: ${{ !cancelled() }}
         run: bash scripts/lib/apt-install.sh --self-test
@@ -638,6 +648,18 @@ jobs:
     outputs:
       manifest: ${{ steps.find.outputs.manifest }}
       cargo: ${{ steps.find.outputs.cargo }}
+      build-args: ${{ steps.affected.outputs.build_args }}
+      test-args: ${{ steps.affected.outputs.test_args }}
+      doc-args: ${{ steps.affected.outputs.doc_args }}
+      rust: ${{ steps.affected.outputs.rust }}
+      tests: ${{ steps.affected.outputs.tests }}
+      server: ${{ steps.affected.outputs.server }}
+      conformance: ${{ steps.affected.outputs.conformance }}
+      console: ${{ steps.affected.outputs.console }}
+      library: ${{ steps.affected.outputs.library }}
+      dependencies: ${{ steps.affected.outputs.dependencies }}
+      packages: ${{ steps.affected.outputs.packages }}
+      quickstart: ${{ steps.affected.outputs.quickstart }}
       perf: ${{ steps.perf.outputs.perf }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -663,6 +685,31 @@ jobs:
             echo "manifest=$manifest"
             echo "cargo=$cargo"
           } >> "$GITHUB_OUTPUT"
+      # What the change reaches (scripts/checks/affected.sh, #1174): a pull
+      # request from its base, a merge group from the group's base, so a
+      # group of several pull requests runs the union; a push to main and a
+      # dispatch reach everything. The toolchain is the runner's stable one:
+      # cargo metadata --no-deps reads the manifests and builds nothing.
+      - id: affected
+        if: steps.find.outputs.cargo == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request)
+              bash scripts/checks/affected.sh --base HEAD^1 --head HEAD | tee -a "$GITHUB_OUTPUT"
+              ;;
+            merge_group)
+              git fetch --no-tags --depth=1 origin "$GROUP_BASE"
+              bash scripts/checks/affected.sh --base "$GROUP_BASE" --head HEAD | tee -a "$GITHUB_OUTPUT"
+              ;;
+            *)
+              bash scripts/checks/affected.sh --all | tee -a "$GITHUB_OUTPUT"
+              ;;
+          esac
       # The performance gate runs on a push to main, on a dispatch, and on a
       # pull request that changes what the server is built from or what the
       # gate reads (#506).
@@ -706,7 +753,7 @@ jobs:
   fuzz-lockfile:
     name: fuzz-lockfile
     needs: detect
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.dependencies == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -728,7 +775,7 @@ jobs:
   fmt:
     name: rustfmt
     needs: detect
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -748,7 +795,7 @@ jobs:
   clippy:
     name: clippy
     needs: detect
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -761,8 +808,16 @@ jobs:
         with:
           components: clippy
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - env:
+          PACKAGES: ${{ needs.detect.outputs.build-args }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo clippy "${packages[@]}" --all-targets --locked -- -D warnings
+      - env:
+          PACKAGES: ${{ needs.detect.outputs.build-args }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo clippy "${packages[@]}" --all-targets --all-features --locked -- -D warnings
 
   # The operator console (#1120; no specification governs it: our own
   # design): the Node lane (Vite Plus lint and format, the type check, the
@@ -773,7 +828,7 @@ jobs:
   console:
     name: console
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.console == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -825,7 +880,7 @@ jobs:
   test:
     name: nextest
     needs: detect
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.tests == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -841,19 +896,35 @@ jobs:
         with:
           tool: cargo-nextest
       - if: github.event_name != 'merge_group'
-        run: cargo nextest run --workspace --locked --no-tests=warn
+        env:
+          PACKAGES: ${{ needs.detect.outputs.test-args }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo nextest run "${packages[@]}" --locked --no-tests=warn
       - if: github.event_name != 'merge_group'
-        run: cargo nextest run --workspace --all-features --locked --no-tests=warn
-      - if: github.event_name != 'merge_group'
-        run: cargo test --doc --workspace --all-features --locked
+        env:
+          PACKAGES: ${{ needs.detect.outputs.test-args }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo nextest run "${packages[@]}" --all-features --locked --no-tests=warn
+      # The doctests of the reached members with a library target, when any.
+      - if: github.event_name != 'merge_group' && needs.detect.outputs.doc-args != ''
+        env:
+          PACKAGES: ${{ needs.detect.outputs.doc-args }}
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo test --doc "${packages[@]}" --all-features --locked
       # The merge group's smoke set: the pull request ran every suite, so the
       # queue compiles every test target with every feature and runs only the
       # unit tests.
       - if: github.event_name == 'merge_group'
+        env:
+          PACKAGES: ${{ needs.detect.outputs.test-args }}
         run: |
           set -euo pipefail
-          cargo nextest run --workspace --all-features --no-run --locked
-          cargo nextest run --workspace --lib --bins --all-features --locked --no-tests=warn
+          read -ra packages <<< "$PACKAGES"
+          cargo nextest run "${packages[@]}" --all-features --no-run --locked
+          cargo nextest run "${packages[@]}" --lib --bins --all-features --locked --no-tests=warn
 
   # The conformance gate (#162): the corpus tests of ihe-iti over every
   # example of the vendored PIXm, PDQm and PMIR packages, held to the pass
@@ -862,7 +933,7 @@ jobs:
   conformance:
     name: conformance
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.conformance == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -890,7 +961,7 @@ jobs:
   e2e:
     name: e2e (PostgreSQL ${{ matrix.postgres }})
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -943,7 +1014,7 @@ jobs:
   quickstart:
     name: quickstart
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.quickstart == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -1095,7 +1166,7 @@ jobs:
   doc:
     name: rustdoc
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1116,7 +1187,7 @@ jobs:
   cargo-deny:
     name: cargo-deny
     needs: detect
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.dependencies == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1151,7 +1222,7 @@ jobs:
   publish-dry-run:
     name: publish-dry-run
     needs: detect
-    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.library == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1177,7 +1248,7 @@ jobs:
     needs: detect
     # NOTE: owner decision 2026-12-09 (#1040): a merge group lints each feature
     # set too, since a subset can lint red where the union passed.
-    if: needs.detect.outputs.cargo == 'true'
+    if: needs.detect.outputs.cargo == 'true' && needs.detect.outputs.library == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -1236,7 +1307,7 @@ jobs:
   dependency-review:
     name: dependency-review
     needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true'
+    if: github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true' && (needs.detect.outputs.dependencies == 'true' || needs.detect.outputs.packages == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

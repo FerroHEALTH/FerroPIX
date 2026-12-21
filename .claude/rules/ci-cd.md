@@ -38,6 +38,45 @@ placeholder tree). The
   `manifest` job reads the root manifest under the pinned toolchain even
   while the workspace is empty. The `conclusion` job is the single required
   status check on `main`.
+
+## Each lane runs when the change reaches its inputs
+
+The `detect` job asks `scripts/checks/affected.sh` what a change reaches
+(#1174), and each Rust lane runs when its inputs are reached and is skipped
+at job level otherwise; `conclusion` reads a skipped lane as a pass and a
+failed or cancelled one as a failure. The script reads the workspace graph
+from `cargo metadata --no-deps`, never a hand list:
+
+- A path under a member's directory reaches that member's code. Code reaches
+  the code of its normal and build dependants, transitively, and the tests
+  of their dev-dependants.
+- Documentation (the book, the docs other than the vendored specifications
+  and the pin matrix, the changelog and its fragments, the agent rules, the
+  root Markdown) reaches the tests of each member whose Rust source names
+  the file or a directory above it, and the conformance or quickstart lane
+  when one of that lane's scripts names it.
+- A changed row of `docs/VERSIONS.md` reaches the member whose file the row
+  names, the file that holds the pin; any other change of the matrix reaches
+  everything.
+- A script directly under `scripts/checks` that only the lint and guards
+  jobs name reaches nothing. `.github`, the root manifest, the lockfile, the
+  toolchain, any other script and any path the script does not know reach
+  everything, and so do a push to `main` and a dispatch.
+
+| Lane | Runs when |
+|---|---|
+| rustfmt, clippy, rustdoc | a member's code is reached; clippy runs over the reached members |
+| nextest and the doctests | a member's tests are reached, over those members |
+| console, with its screens | the console's code or tests are reached |
+| e2e | the server's tests are reached, through code or a container test |
+| conformance | the server's code is reached, or the conformance script names a changed file |
+| quickstart | the server's or the console's code is reached, or a quickstart script names a changed file |
+| the feature matrix, the publish dry run | a member under `crates/` is reached |
+| cargo-deny, fuzz-lockfile | a Cargo manifest or the lockfile changed |
+| dependency-review | a Cargo or npm manifest or lockfile changed |
+
+A merge group is measured from its base, so a group of several pull
+requests runs the union of what they reach.
 - `.github/workflows/pr-guards.yml`: on a label event of a pull request and
   on the completion of its CI run, re-runs each guard whose escape label
   changed after it ran and whose verdict the labels now move (the changelog,
@@ -134,14 +173,17 @@ ran the full suite on the same change, and queues of about ten entries fell
 out at the 60-minute check timeout when every group ran it again. In a merge
 group `ci.yml` runs `lint`, `guards`, `manifest`, `fuzz-lockfile`,
 `rustfmt`, `cargo-deny`, the crate-version and chart-version guards,
-`clippy` and the lint step of the feature matrix, and `nextest` in smoke
-mode: every test target of the workspace compiled with every feature in the
+`clippy` and the lint step of the feature matrix, the console with its
+screens, and `nextest` in smoke mode, each when the group reaches its
+inputs: every reached test target compiled with every feature in the
 dev profile, only the unit tests (`--lib --bins`) run, no integration suite
 or doctest. The compile stays in the queue: two pull
 requests that each passed alone can break a test binary together, and
 clippy runs there for the same reason (owner decision 2026-12-09, #1040,
 after two pull requests that each passed clippy put a lint failure on
-FerroEHR's `main`). The console, conformance, e2e, the quickstart, rustdoc,
+FerroEHR's `main`). The console runs there because a lane that runs only on
+the pull request lets its head enter the queue before that lane passes
+(FerroHEALTH/FerroEHR#7938). Conformance, e2e, the quickstart, rustdoc,
 the publish dry run and the performance gate are skipped at job level, so
 they start no runner, the feature matrix skips its test step, and all run on the pull request and on every
 push to `main`; cargo-semver-checks runs on the pull request.
@@ -151,7 +193,8 @@ gate is weakened: only the event a lane runs on changes. A regression two
 pull requests cause only together surfaces on the push to `main`, and its
 fix is a follow-up pull request. A new lane that compiles, measures or
 starts a container or a browser is skipped in the merge group in the change
-that adds it.
+that adds it, unless a console change needs it to merge: its format, type
+check, unit tests and screens run in the queue.
 
 ## Workflow security (every workflow, no exceptions)
 

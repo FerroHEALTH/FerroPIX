@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: BUSL-1.1
 # The default local gate: rustfmt, clippy, nextest and the doctests on the
 # workspace packages a change reaches, and a check of the fuzz crate when the
-# change reaches a crate it builds on. CI stays the full gate: its Rust lanes
-# run every package on every pull request (.github/workflows/ci.yml).
+# change reaches a crate it builds on. CI selects its lanes with
+# scripts/checks/affected.sh, which also follows the files a member's tests
+# read, and runs every package on a push to main (.github/workflows/ci.yml).
 # No specification governs this: our own design.
 #
 # A package is reached when the change touches a file under its directory,

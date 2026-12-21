@@ -76,7 +76,7 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                 xKey="day"
                 series={[{ key: 'versions', label: t.domains.records }]}
                 summary={d.perDaySummary(n(fed))}
-                formatX={(day) => format.date(day)}
+                formatX={format.dayMonth}
             />
             <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
                 <Card>

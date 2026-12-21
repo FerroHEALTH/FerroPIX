@@ -68,6 +68,7 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         },
         {
             id: 'system',
+            meta: { phone: 'hide' },
             header: d.system,
             enableSorting: false,
             cell: ({ row }) => <span className="font-mono text-xs">{systemText(row.original.system)}</span>,
@@ -75,12 +76,14 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         { id: 'kind', header: d.kind, enableSorting: false, cell: ({ row }) => d.kinds[row.original.kind] },
         {
             id: 'sensitive',
+            meta: { phone: 'hide' },
             header: d.sensitive,
             enableSorting: false,
             cell: ({ row }) => (row.original.sensitive ? d.yes : d.no),
         },
         {
             id: 'source',
+            meta: { phone: 'hide' },
             header: d.source,
             enableSorting: false,
             cell: ({ row }) => (
@@ -94,12 +97,14 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         },
         {
             id: 'records',
+            meta: { phone: 'under' },
             header: d.records,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{n(row.original.records)}</span>,
         },
         {
             id: 'last',
+            meta: { phone: 'hide' },
             header: d.lastFed,
             enableSorting: false,
             cell: ({ row }) => (
@@ -110,6 +115,7 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         },
         {
             id: 'state',
+            meta: { phone: 'under' },
             header: d.state,
             enableSorting: false,
             cell: ({ row }) =>

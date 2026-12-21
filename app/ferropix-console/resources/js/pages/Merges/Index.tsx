@@ -16,6 +16,7 @@ import {
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { MergeIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { personIdPrefix } from '@/lib/person';
 
 import { shortId } from '@/components/pair/decide';
 import { UndoDialog } from '@/components/person/merge';
@@ -36,7 +37,7 @@ function Party({ party }: Readonly<{ party: MergeParty }>) {
             name={party.summary.name ?? t.merges.unnamed}
             birthDate={party.summary.birth_date ? format.date(party.summary.birth_date) : t.merges.noBirthDate}
             sex={sexWord(t, party.summary.gender)}
-            id={party.id}
+            id={personIdPrefix(party.id)}
             href={`/persons/${party.id}`}
         />
     );
@@ -92,26 +93,42 @@ export default function MergesIndex({
         },
         {
             id: 'survivor',
+            meta: { phone: 'under' },
             header: m.survivor,
             enableSorting: false,
             cell: ({ row }) => <Party party={row.original.survivor} />,
         },
         {
             id: 'merged',
+            meta: { phone: 'under' },
             header: m.merged,
             enableSorting: false,
             cell: ({ row }) => <Party party={row.original.merged} />,
         },
-        { id: 'kind', header: m.kind, enableSorting: false, cell: ({ row }) => m.kinds[row.original.kind] },
-        { id: 'by', header: m.madeBy, enableSorting: false, cell: ({ row }) => row.original.made_by },
+        {
+            id: 'kind',
+            meta: { phone: 'hide' },
+            header: m.kind,
+            enableSorting: false,
+            cell: ({ row }) => m.kinds[row.original.kind],
+        },
+        {
+            id: 'by',
+            meta: { phone: 'hide' },
+            header: m.madeBy,
+            enableSorting: false,
+            cell: ({ row }) => row.original.made_by,
+        },
         {
             id: 'when',
+            meta: { phone: 'hide' },
             header: m.when,
             enableSorting: false,
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.made_at)}</span>,
         },
         {
             id: 'state',
+            meta: { phone: 'under' },
             header: m.state,
             enableSorting: false,
             cell: ({ row }) => (

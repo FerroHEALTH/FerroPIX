@@ -17,6 +17,7 @@ import {
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { SearchIcon, UsersIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { personIdPrefix } from '@/lib/person';
 
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
@@ -78,19 +79,21 @@ export default function PersonsIndex({
                         row.original.summary.birth_date ? format.date(row.original.summary.birth_date) : p.noBirthDate
                     }
                     sex={sexWord(t, row.original.summary.gender)}
-                    id={row.original.id}
+                    id={personIdPrefix(row.original.id)}
                     href={`/persons/${row.original.id}`}
                 />
             ),
         },
         {
             id: 'records',
+            meta: { phone: 'hide' },
             header: p.records,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{format.number(row.original.records)}</span>,
         },
         {
             id: 'sources',
+            meta: { phone: 'hide' },
             header: p.sources,
             enableSorting: false,
             cell: ({ row }) =>
@@ -102,6 +105,7 @@ export default function PersonsIndex({
         },
         {
             id: 'state',
+            meta: { phone: 'under' },
             header: p.state,
             enableSorting: false,
             cell: ({ row }) => (
@@ -110,6 +114,7 @@ export default function PersonsIndex({
         },
         {
             id: 'changed',
+            meta: { phone: 'hide' },
             header: p.changed,
             enableSorting: false,
             cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.changed_at)}</span>,

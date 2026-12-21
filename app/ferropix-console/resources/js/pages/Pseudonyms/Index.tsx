@@ -127,6 +127,7 @@ export default function PseudonymsIndex({ domains }: Readonly<{ domains: Pseudon
         },
         {
             id: 'recipient',
+            meta: { phone: 'hide' },
             header: p.recipient,
             enableSorting: false,
             cell: ({ row }) =>
@@ -134,24 +135,28 @@ export default function PseudonymsIndex({ domains }: Readonly<{ domains: Pseudon
         },
         {
             id: 'pseudonyms',
+            meta: { phone: 'under' },
             header: p.pseudonyms,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{n(row.original.pseudonyms)}</span>,
         },
         {
             id: 'resolutions',
+            meta: { phone: 'hide' },
             header: p.resolutions,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{n(row.original.resolutions_30d)}</span>,
         },
         {
             id: 'created',
+            meta: { phone: 'hide' },
             header: p.created,
             enableSorting: false,
             cell: ({ row }) => <span className="whitespace-nowrap">{format.date(row.original.created_at)}</span>,
         },
         {
             id: 'state',
+            meta: { phone: 'under' },
             header: p.state,
             enableSorting: false,
             cell: ({ row }) =>

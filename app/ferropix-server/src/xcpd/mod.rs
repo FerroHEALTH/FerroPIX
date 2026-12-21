@@ -645,7 +645,7 @@ mod tests {
 
     use ferrohealth_config::tls::TlsClientSection;
     use ferrohealth_server::tls_client::TlsClient;
-    use ferropix_testkit::tls::{ClientAuth, Keys, KxPeer, Pki};
+    use ferropix_testkit::tls::{ClientAuth, FAMILY_OFFER, Keys, KxPeer, Pki};
     use http::StatusCode;
     use ihe_iti::xcpd::discovery::RequestedAttribute;
     use ihe_iti::xcpd::responding::query::Parameters;
@@ -748,6 +748,7 @@ mod tests {
             (StatusCode::NO_CONTENT, Some(NamedGroup::X25519MLKEM768)),
             agreed_by_the_delivery_client(&peer, None).await
         );
+        assert_eq!(Ok(FAMILY_OFFER.to_vec()), peer.offered(0));
     }
 
     #[tokio::test]

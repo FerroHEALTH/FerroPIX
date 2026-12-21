@@ -3,8 +3,12 @@
 
 //! A TLS 1.3 peer that records the key exchange group each client agrees on.
 //!
-//! It offers only the groups a suite names, so the suite shows which group a
-//! client FerroPIX builds negotiates (RFC 10024, RFC 8446 §4.2.7).
+//! It offers only the groups a suite names. It records the groups each
+//! client's `ClientHello` offered and the group the two agreed on (RFC 10024,
+//! RFC 8446 §4.2.7). A rustls server from 0.23.49 on picks the group by its
+//! own rank, a post-quantum group first, then P-384, then X25519 and P-256,
+//! whatever order the client gives, so a suite shows a client's preference
+//! by what it offered.
 //! [`KxPeer`] listens on a loopback port with a certificate for `localhost`
 //! generated when it starts, answers each completed handshake `204`, and
 //! records the group after the server's first flight, so a client that then
@@ -31,7 +35,18 @@ use tokio_rustls::rustls::crypto::{CryptoProvider, SupportedKxGroup, aws_lc_rs};
 use tokio_rustls::rustls::pki_types::pem::PemObject as _;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::rustls::server::WebPkiClientVerifier;
-use tokio_rustls::rustls::{NamedGroup, RootCertStore, ServerConfig, ServerConnection};
+use tokio_rustls::rustls::server::{Accepted, Acceptor};
+use tokio_rustls::rustls::{NamedGroup, RootCertStore, ServerConfig};
+
+/// The groups a client over the family provider (`ferrohealth-server`'s
+/// `tls::provider`) offers, in its order: the hybrid X25519MLKEM768 first,
+/// then X25519 ahead of P-384.
+pub const FAMILY_OFFER: [NamedGroup; 4] = [
+    NamedGroup::X25519MLKEM768,
+    NamedGroup::X25519,
+    NamedGroup::secp256r1,
+    NamedGroup::secp384r1,
+];
 
 /// How long [`KxPeer::agreed`] waits for a connection to be recorded.
 const RECORD_WAIT: Duration = Duration::from_secs(10);
@@ -179,8 +194,11 @@ pub enum ClientAuth {
 }
 
 /// What a peer recorded of one connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connection {
+    /// The groups of the `ClientHello`'s `supported_groups` extension, in the
+    /// client's order of preference, empty when no `ClientHello` was read.
+    pub offered: Vec<NamedGroup>,
     /// The key exchange group agreed on, `None` when there was none.
     pub group: Option<NamedGroup>,
     /// Whether the handshake completed and the request was answered `204`.
@@ -307,6 +325,17 @@ impl KxPeer {
         self.connection(index).map(|connection| connection.group)
     }
 
+    /// The groups the `index`th connection's `ClientHello` offered, in the
+    /// client's order of preference, waiting until that connection is
+    /// recorded.
+    ///
+    /// # Errors
+    /// Returns the number of connections recorded when the `index`th was not
+    /// recorded in time.
+    pub fn offered(&self, index: usize) -> Result<Vec<NamedGroup>, usize> {
+        self.connection(index).map(|connection| connection.offered)
+    }
+
     /// What the peer recorded of the `index`th connection, waiting until it
     /// is recorded.
     ///
@@ -322,7 +351,7 @@ impl KxPeer {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
             if let Some(connection) = seen.get(index) {
-                return Ok(*connection);
+                return Ok(connection.clone());
             }
             if Instant::now() >= deadline {
                 return Err(seen.len());
@@ -336,16 +365,28 @@ impl KxPeer {
 /// refuses the certificate after the key exchange still yields its group.
 fn serve(config: Arc<ServerConfig>, mut stream: TcpStream) -> Connection {
     let mut seen = Connection {
+        offered: Vec::new(),
         group: None,
         answered: false,
-    };
-    let Ok(mut connection) = ServerConnection::new(config) else {
-        return seen;
     };
     let timeout = Some(RECORD_WAIT);
     if stream.set_read_timeout(timeout).is_err() || stream.set_write_timeout(timeout).is_err() {
         return seen;
     }
+    let Some(accepted) = client_hello(&mut stream) else {
+        return seen;
+    };
+    seen.offered = accepted
+        .client_hello()
+        .named_groups()
+        .map_or_default(<[_]>::to_vec);
+    let mut connection = match accepted.into_connection(config) {
+        Ok(connection) => connection,
+        Err((_error, mut alert)) => {
+            let _sent = alert.write_all(&mut stream);
+            return seen;
+        }
+    };
     let mut handshake = Ok((0, 0));
     while connection.is_handshaking() && handshake.is_ok() {
         handshake = connection.complete_io(&mut stream);
@@ -368,4 +409,24 @@ fn serve(config: Arc<ServerConfig>, mut stream: TcpStream) -> Connection {
         }
     }
     seen
+}
+
+/// Reads the connection's `ClientHello`, `None` when the stream ends or
+/// carries no valid one before it does.
+fn client_hello(stream: &mut TcpStream) -> Option<Accepted> {
+    let mut acceptor = Acceptor::default();
+    loop {
+        match acceptor.read_tls(stream) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {}
+        }
+        match acceptor.accept() {
+            Ok(Some(accepted)) => return Some(accepted),
+            Ok(None) => {}
+            Err((_error, mut alert)) => {
+                let _sent = alert.write_all(stream);
+                return None;
+            }
+        }
+    }
 }

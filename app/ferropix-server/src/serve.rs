@@ -544,7 +544,7 @@ fn ci_run() -> Option<&'static str> {
 mod tests {
     use std::time::Duration;
 
-    use ferropix_testkit::tls::KxPeer;
+    use ferropix_testkit::tls::{FAMILY_OFFER, KxPeer};
     use tokio_rustls::rustls::NamedGroup;
     use tokio_rustls::rustls::crypto::aws_lc_rs::kx_group;
 
@@ -554,6 +554,13 @@ mod tests {
     /// The ITI-93 channel's client, which the certificate of `peer` does not
     /// satisfy, after one call to `peer`; returns the group it agreed on.
     async fn agreed_by_the_feed_client(peer: &KxPeer) -> Option<NamedGroup> {
+        // NOTE: ferrohealth-server `run::Run`; the server's run path installs the family
+        // provider as the process default before the feed client is built.
+        drop(
+            tokio_rustls::rustls::crypto::CryptoProvider::install_default(
+                std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+            ),
+        );
         let settings = PmirSettings {
             enabled: true,
             max_attempts: 1,
@@ -584,6 +591,7 @@ mod tests {
             Some(NamedGroup::X25519MLKEM768),
             agreed_by_the_feed_client(&peer).await
         );
+        assert_eq!(Ok(FAMILY_OFFER.to_vec()), peer.offered(0));
     }
 
     #[tokio::test]

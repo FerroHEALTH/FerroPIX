@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The key exchange of the console's client of the FerroPIX server, over
-//! the provider the console's boot installs: it prefers X25519MLKEM768
-//! (RFC 10024) and agrees on X25519 with a peer that lacks it or puts P-384
-//! first. The peer's certificate is trusted by no root, so each call ends
-//! after the key exchange. Every certificate is synthetic.
+//! the provider the console's boot installs: it offers X25519MLKEM768
+//! (RFC 10024) first, then X25519 ahead of P-384, and agrees on X25519MLKEM768
+//! with a peer that has it; a peer without it picks the classical group. The
+//! peer's certificate is trusted by no root, so each call ends after the key
+//! exchange. Every certificate is synthetic.
 
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use app::config::PixSettings;
 use app::pix::{AccessToken, Pix, PixError};
 use ferrohealth_secret::secret::Secret;
 use ferropix_operator_api::overview::Overview;
-use ferropix_testkit::tls::KxPeer;
+use ferropix_testkit::tls::{FAMILY_OFFER, KxPeer};
 use rustls::NamedGroup;
 use rustls::crypto::aws_lc_rs::kx_group;
 use url::Url;
@@ -49,6 +50,7 @@ async fn the_console_client_prefers_x25519mlkem768() {
         Some(NamedGroup::X25519MLKEM768),
         agreed_by_the_console(&peer).await
     );
+    assert_eq!(Ok(FAMILY_OFFER.to_vec()), peer.offered(0));
 }
 
 #[tokio::test]
@@ -57,15 +59,19 @@ async fn the_console_client_agrees_on_x25519_with_a_classical_only_peer() {
     assert_eq!(Some(NamedGroup::X25519), agreed_by_the_console(&peer).await);
 }
 
-// NOTE: rustls `server/hs.rs`; the peer takes the first group of the client's list it supports,
-// so a client over rustls 0.23.48's default order would agree on P-384 here.
+// NOTE: rustls 0.23.49 `NamedGroup::rank`; the peer picks the group it ranks highest, P-384
+// ahead of X25519, so the boot provider's order shows in what the client offered.
 #[tokio::test]
-async fn the_console_client_over_the_boot_provider_falls_back_to_x25519() {
+async fn the_console_client_over_the_boot_provider_falls_back_to_a_classical_group() {
     let peer = KxPeer::start(vec![
         kx_group::SECP384R1,
         kx_group::X25519,
         kx_group::SECP256R1,
     ])
     .expect("the peer starts");
-    assert_eq!(Some(NamedGroup::X25519), agreed_by_the_console(&peer).await);
+    assert_eq!(
+        Some(NamedGroup::secp384r1),
+        agreed_by_the_console(&peer).await
+    );
+    assert_eq!(Ok(FAMILY_OFFER.to_vec()), peer.offered(0));
 }

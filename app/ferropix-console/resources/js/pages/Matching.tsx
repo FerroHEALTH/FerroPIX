@@ -124,7 +124,7 @@ export default function Matching({ matching }: Readonly<{ matching: Document }>)
                                         {signed(field.disagree)}
                                     </TableCell>
                                     <TableCell>{partial(field.partial)}</TableCell>
-                                    <TableCell>
+                                    <TableCell oneLine>
                                         <SettingSourceBadge source={field.origin} />
                                     </TableCell>
                                 </TableRow>
@@ -150,7 +150,7 @@ export default function Matching({ matching }: Readonly<{ matching: Document }>)
                                     <TableCell oneLine className="text-right tabular-nums">
                                         {format.number(key.pairs)}
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell oneLine>
                                         <SettingSourceBadge source={matching.origins.blocking_keys} />
                                     </TableCell>
                                 </TableRow>

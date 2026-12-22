@@ -13,6 +13,23 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.65] - 2026-12-22
+
+### Changed
+
+- FerroPIX builds on rustls 0.23.49 (#1175). A rustls server from that
+  release picks the key exchange group by its own rank, whatever order the
+  client lists: a post-quantum group first, then P-384, then X25519 and
+  P-256. The FerroPIX server listener agrees on X25519MLKEM768 with every
+  client that offers it. FerroPIX's clients still offer X25519MLKEM768 first, then X25519,
+  P-256 and P-384, and agree on X25519MLKEM768 with every peer that supports
+  it. With a classical peer the group is the peer's choice, P-384 from a
+  rustls peer that supports it. `docs/post-quantum.md` states both.
+
+### Fixed
+
+- The operator console is built on `@ferrohealth/ui` 0.34.5, so its tables hold real data: a long name wraps, a date, a count or a badge stays on one line, and the header row stays in view while the page scrolls. A table wider than its place scrolls with its first column in view (#1182).
+
 ## [0.0.64] - 2026-12-21
 
 ### Changed

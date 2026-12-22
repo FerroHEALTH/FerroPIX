@@ -145,6 +145,7 @@ export default function Queue({
             id: 'pair',
             header: q.pair,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => (
                 <AppLink
                     href={queueHref(filters, row.original.id)}
@@ -180,7 +181,7 @@ export default function Queue({
         },
         {
             id: 'score',
-            meta: { phone: 'under' },
+            meta: { oneLine: true, phone: 'under' },
             header: q.score,
             enableSorting: false,
             cell: ({ row }) => (
@@ -192,14 +193,14 @@ export default function Queue({
         },
         {
             id: 'waiting',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: q.waiting,
             enableSorting: false,
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.created_at)}</span>,
+            cell: ({ row }) => format.moment(row.original.created_at),
         },
         {
             id: 'status',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: q.status,
             enableSorting: false,
             cell: ({ row }) => (

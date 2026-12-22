@@ -135,11 +135,11 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                                 <TableBody>
                                     {page.latest.map((entry, index) => (
                                         <TableRow key={`${entry.at}-${index}`}>
-                                            <TableCell className="whitespace-nowrap tabular-nums">
+                                            <TableCell oneLine className="tabular-nums">
                                                 {format.moment(entry.at)}
                                             </TableCell>
                                             <TableCell>{entry.actor}</TableCell>
-                                            <TableCell className="whitespace-normal">{entry.reason}</TableCell>
+                                            <TableCell>{entry.reason}</TableCell>
                                         </TableRow>
                                     ))}
                                 </TableBody>

@@ -168,7 +168,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
                                 <TableBody>
                                     {page.messages.map((message, index) => (
                                         <TableRow key={`${message.at}-${message.control_id ?? index}`}>
-                                            <TableCell className="whitespace-nowrap tabular-nums">
+                                            <TableCell oneLine className="tabular-nums">
                                                 {format.time(message.at)}
                                             </TableCell>
                                             <TableCell>
@@ -193,7 +193,7 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
                                                     ) : null}
                                                 </div>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 {message.person ? (
                                                     <AppLink
                                                         href={`/persons/${message.person}`}

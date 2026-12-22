@@ -99,16 +99,16 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                                 <TableBody>
                                     {page.feeds.map((feed, index) => (
                                         <TableRow key={`${feed.at}-${index}`}>
-                                            <TableCell className="whitespace-nowrap tabular-nums">
+                                            <TableCell oneLine className="tabular-nums">
                                                 {format.time(feed.at)}
                                             </TableCell>
                                             <TableCell>{t.channels[feed.channel]}</TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 <StatusBadge tone={feed.outcome === 'created' ? 'info' : 'neutral'}>
                                                     {d.outcomes[feed.outcome]}
                                                 </StatusBadge>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell oneLine>
                                                 {feed.person ? (
                                                     <AppLink
                                                         href={`/persons/${feed.person}`}

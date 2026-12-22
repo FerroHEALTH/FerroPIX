@@ -426,3 +426,24 @@ async fn a_blank_command_search_is_refused_and_asks_nothing() {
         .await;
     found.assert_status(422);
 }
+
+#[tokio::test]
+async fn a_refused_form_goes_back_to_the_page_the_script_names() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let refused = console
+        .app
+        .put("/preferences")
+        .header("x-inertia", "true")
+        .header("console-page", "/preferences")
+        .cookie(SESSION_COOKIE, &session)
+        .form([
+            ("language", "en"),
+            ("density", "invented"),
+            ("dateFormat", "medium"),
+            ("singleKeyShortcuts", "true"),
+            ("revealSeconds", "15"),
+        ])
+        .await;
+    refused.assert_redirect_to("/preferences");
+}

@@ -1430,9 +1430,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.59.0"
+version = "0.61.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6184b1b369ca23ee70a96a503629b5b5448ad4504ad1ead846e470ef2714520b"
+checksum = "b01097f71f80689f26ae9390321479ee2000435f0961126aeeaf5f44deb3c68c"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1456,9 +1456,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.38.0"
+version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6418e18f4770be1dec3ec550370d5514f378f782eddc29c34bd208149cbf1095"
+checksum = "db3a29b623fb1a3b3047da3dfc06fc499660f864a643d2fa7bbd8d541afa9207"
 dependencies = [
  "async-trait",
  "backon",
@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.39.0"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccbe9702902a36b2095d6ba8525ed4b97a3053dfe306e4e00fac9a88f374bee"
+checksum = "748b58b55addeca8d55788ec9f0096177b76642c1dae7fee4186179bf59e785a"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -1530,9 +1530,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.17.0"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e10a4cc77ef85df1bc7f2d529ab750df9c76d965503132d319e6498929a4a003"
+checksum = "43779384b69ca3c79c5d207f2324cb1078a53aedfef2e05723e8b0fcbb44d0fd"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1845,9 +1845,9 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.29.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fce7a773dea25cc18a46b737c8eab7bbf1404fec90c8fc47e5183561ef5b2cd9"
+checksum = "71647f429fea6faebabe1f25dcd7328e6f750f5d0f6d830b06f67befea82a03d"
 dependencies = [
  "fhir-types",
  "thiserror",
@@ -2585,9 +2585,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.50.0"
+version = "0.50.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63f73821ea0ff05939373c63dbe832a36070c6914c2bed7a7336562995551f4e"
+checksum = "6ec3c003945dcfba2c03b3f49dd7c528286f9ca477c18c8d8bca16041e78cb98"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5621,7 +5621,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -97,14 +97,14 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         },
         {
             id: 'records',
-            meta: { phone: 'under' },
+            meta: { oneLine: true, phone: 'under' },
             header: d.records,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{n(row.original.records)}</span>,
         },
         {
             id: 'last',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: d.lastFed,
             enableSorting: false,
             cell: ({ row }) => (
@@ -115,7 +115,7 @@ export default function DomainsIndex({ domains }: Readonly<{ domains: Domain[] }
         },
         {
             id: 'state',
-            meta: { phone: 'under' },
+            meta: { oneLine: true, phone: 'under' },
             header: d.state,
             enableSorting: false,
             cell: ({ row }) =>

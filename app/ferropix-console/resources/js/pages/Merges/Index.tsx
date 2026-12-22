@@ -85,6 +85,7 @@ export default function MergesIndex({
             id: 'merge',
             header: m.merge,
             enableSorting: false,
+            meta: { oneLine: true },
             cell: ({ row }) => (
                 <AppLink href={`/merges/${row.original.id}`} className="font-mono underline">
                     {shortId(row.original.id)}
@@ -121,14 +122,14 @@ export default function MergesIndex({
         },
         {
             id: 'when',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: m.when,
             enableSorting: false,
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.made_at)}</span>,
+            cell: ({ row }) => format.moment(row.original.made_at),
         },
         {
             id: 'state',
-            meta: { phone: 'under' },
+            meta: { oneLine: true, phone: 'under' },
             header: m.state,
             enableSorting: false,
             cell: ({ row }) => (

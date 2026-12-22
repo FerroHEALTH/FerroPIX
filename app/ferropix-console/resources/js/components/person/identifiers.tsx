@@ -63,10 +63,10 @@ export function Identifiers({
                                         reveal={reveal(handle)}
                                     />
                                 </TableCell>
-                                <TableCell>
+                                <TableCell oneLine>
                                     <StatusBadge tone={tones[row.state]}>{p.states[row.state]}</StatusBadge>
                                 </TableCell>
-                                <TableCell className="hidden whitespace-nowrap md:table-cell">
+                                <TableCell oneLine className="hidden md:table-cell">
                                     {row.last_fed ? format.moment(row.last_fed) : p.never}
                                 </TableCell>
                                 <TableCell className="hidden md:table-cell">

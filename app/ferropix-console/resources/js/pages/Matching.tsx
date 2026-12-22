@@ -117,8 +117,12 @@ export default function Matching({ matching }: Readonly<{ matching: Document }>)
                                 <TableRow key={field.field}>
                                     <TableCell className="font-medium">{name(field.field)}</TableCell>
                                     <TableCell>{m.comparators[field.comparator] ?? field.comparator}</TableCell>
-                                    <TableCell className="text-right tabular-nums">{signed(field.agree)}</TableCell>
-                                    <TableCell className="text-right tabular-nums">{signed(field.disagree)}</TableCell>
+                                    <TableCell oneLine className="text-right tabular-nums">
+                                        {signed(field.agree)}
+                                    </TableCell>
+                                    <TableCell oneLine className="text-right tabular-nums">
+                                        {signed(field.disagree)}
+                                    </TableCell>
                                     <TableCell>{partial(field.partial)}</TableCell>
                                     <TableCell>
                                         <SettingSourceBadge source={field.origin} />
@@ -143,7 +147,7 @@ export default function Matching({ matching }: Readonly<{ matching: Document }>)
                                 <TableRow key={key.key}>
                                     <TableCell className="font-medium">{m.keys[key.key] ?? key.key}</TableCell>
                                     <TableCell>{m.normalisation[key.key] ?? key.key}</TableCell>
-                                    <TableCell className="text-right tabular-nums">
+                                    <TableCell oneLine className="text-right tabular-nums">
                                         {format.number(key.pairs)}
                                     </TableCell>
                                     <TableCell>

@@ -65,7 +65,7 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
                             ) : null}
                         </TableCell>
                         {compact ? null : (
-                            <TableCell>
+                            <TableCell oneLine>
                                 <StatusBadge tone={tones[field.agreement]}>{t.agreement[field.agreement]}</StatusBadge>
                             </TableCell>
                         )}

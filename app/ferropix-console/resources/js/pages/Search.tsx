@@ -182,7 +182,7 @@ export default function Search({ domains, tab, results }: Readonly<{ domains: Do
                                                 href={`/persons/${hit.id}`}
                                             />
                                         </TableCell>
-                                        <TableCell className="text-right tabular-nums">
+                                        <TableCell oneLine className="text-right tabular-nums">
                                             {hit.score === undefined
                                                 ? s.exact
                                                 : `${format.number(Math.round(hit.score * 100))} ${hit.grade ? t.grades[hit.grade] : ''}`}

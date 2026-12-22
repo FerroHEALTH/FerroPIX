@@ -86,7 +86,7 @@ export default function PersonsIndex({
         },
         {
             id: 'records',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: p.records,
             enableSorting: false,
             cell: ({ row }) => <span className="tabular-nums">{format.number(row.original.records)}</span>,
@@ -105,7 +105,7 @@ export default function PersonsIndex({
         },
         {
             id: 'state',
-            meta: { phone: 'under' },
+            meta: { oneLine: true, phone: 'under' },
             header: p.state,
             enableSorting: false,
             cell: ({ row }) => (
@@ -114,10 +114,10 @@ export default function PersonsIndex({
         },
         {
             id: 'changed',
-            meta: { phone: 'hide' },
+            meta: { oneLine: true, phone: 'hide' },
             header: p.changed,
             enableSorting: false,
-            cell: ({ row }) => <span className="whitespace-nowrap">{format.moment(row.original.changed_at)}</span>,
+            cell: ({ row }) => format.moment(row.original.changed_at),
         },
     ];
 

@@ -103,7 +103,7 @@ export function Records({ person }: Readonly<{ person: Person }>) {
                     <TableRow>
                         <TableHead scope="row">{r.lastFed}</TableHead>
                         {records.map((record) => (
-                            <TableCell key={record.id} className="whitespace-nowrap">
+                            <TableCell oneLine key={record.id}>
                                 {format.moment(record.received_at)}
                             </TableCell>
                         ))}

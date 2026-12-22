@@ -179,7 +179,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                 <TableBody>
                     {overview.oldest.map((pair) => (
                         <TableRow key={pair.id}>
-                            <TableCell>
+                            <TableCell oneLine>
                                 <AppLink href={`/pairs/${pair.id}`} className="font-mono text-xs underline">
                                     {shortId(pair.id)}
                                 </AppLink>
@@ -198,8 +198,10 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                             <TableCell className="text-muted-foreground">
                                 {`${pair.a.domain.name} · ${pair.b.domain.name}`}
                             </TableCell>
-                            <TableCell className="text-right tabular-nums">{n(Math.round(pair.score * 100))}</TableCell>
-                            <TableCell className="text-right tabular-nums">
+                            <TableCell oneLine className="text-right tabular-nums">
+                                {n(Math.round(pair.score * 100))}
+                            </TableCell>
+                            <TableCell oneLine className="text-right tabular-nums">
                                 {o.daysShort(n(daysSince(pair.created_at)))}
                             </TableCell>
                         </TableRow>

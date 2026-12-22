@@ -56,7 +56,7 @@ function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
                         <TableRow key={`${identifier.domain.system}-${identifier.last}`}>
                             <TableCell>{identifier.domain.name}</TableCell>
                             <TableCell className="font-mono">{masked(identifier.last)}</TableCell>
-                            <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                            <TableCell oneLine className="hidden sm:table-cell">
                                 {identifier.last_fed ? format.moment(identifier.last_fed) : p.never}
                             </TableCell>
                         </TableRow>
@@ -120,7 +120,7 @@ export function OtherPairs({ pair }: Readonly<{ pair: Pair }>) {
     const fieldName = (field: string) => t.evidence[field] ?? field;
     const row = (other: OtherPair) => (
         <TableRow key={other.id}>
-            <TableCell>
+            <TableCell oneLine>
                 <AppLink href={`/pairs/${other.id}`} className="font-mono underline">
                     {shortId(other.id)}
                 </AppLink>
@@ -134,12 +134,12 @@ export function OtherPairs({ pair }: Readonly<{ pair: Pair }>) {
                 />
             </TableCell>
             <TableCell>{other.domain.name}</TableCell>
-            <TableCell className="tabular-nums">
+            <TableCell oneLine className="tabular-nums">
                 {format.number(Math.round(other.score * 100))}{' '}
                 <StatusBadge tone="neutral">{t.grades[other.grade]}</StatusBadge>
             </TableCell>
             <TableCell>{other.differs.length === 0 ? p.nothing : other.differs.map(fieldName).join(', ')}</TableCell>
-            <TableCell className="whitespace-nowrap">{format.moment(other.created_at)}</TableCell>
+            <TableCell oneLine>{format.moment(other.created_at)}</TableCell>
         </TableRow>
     );
     return (

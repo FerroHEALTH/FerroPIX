@@ -18,19 +18,18 @@ import { NetworkIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { healthTone } from '@/lib/words';
 import type { Channel, Health, Source, Sources } from '@/types/source';
 
 const channels: readonly Channel[] = ['fhir', 'v2', 'pmir'];
-const healths: readonly Health[] = ['slow', 'healthy'];
-
-/** The tone each health is drawn in. */
-const healthTone = { healthy: 'ok', slow: 'warn' } as const;
+/** Each health, the worst first. */
+const healths: readonly Health[] = ['slow', 'quiet', 'no_messages', 'too_little_history', 'healthy'];
 
 /** The sources a problem marks first, then by name. */
 function problemsFirst(sources: readonly Source[]): Source[] {
     return [...sources].sort(
         (a, b) =>
-            Number(b.health === 'slow') - Number(a.health === 'slow') ||
+            healths.indexOf(a.health) - healths.indexOf(b.health) ||
             (b.lag_seconds ?? 0) - (a.lag_seconds ?? 0) ||
             a.name.localeCompare(b.name),
     );
@@ -111,7 +110,9 @@ export default function SourcesIndex({ sources }: Readonly<{ sources: Sources }>
             enableSorting: false,
             cell: ({ row }) => (
                 <span className="whitespace-nowrap">
-                    {row.original.last_activity ? format.moment(row.original.last_activity) : s.never}
+                    {row.original.last_activity
+                        ? format.moment(row.original.last_activity)
+                        : s.never[row.original.channel]}
                 </span>
             ),
         },

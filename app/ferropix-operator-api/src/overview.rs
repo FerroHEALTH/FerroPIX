@@ -52,6 +52,10 @@ pub struct Overview {
     /// The HL7 v2 senders whose last message lagged more than
     /// [`SLOW_LAG_SECONDS`](crate::source::SLOW_LAG_SECONDS) behind the time it was sent, ordered by name.
     pub sources_behind: Vec<Behind>,
+    /// The sources silent for longer than they usually are
+    /// ([`is_quiet`](crate::source::is_quiet)) and those the store holds no
+    /// message of, ordered by name.
+    pub sources_quiet: Vec<Quiet>,
     /// The merges of the last [`MERGE_DAYS`] days.
     pub merges: Merges,
     /// The PMIR subscriptions in the `error` state.
@@ -82,6 +86,20 @@ pub struct Behind {
     pub name: String,
     /// The lag of its last message, in seconds.
     pub lag_seconds: u64,
+}
+
+/// A source silent for longer than it usually is, or never heard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quiet {
+    /// The source's id in the operator API.
+    pub source: String,
+    /// The name it is shown by.
+    pub name: String,
+    /// The whole days since the last day it sent on; `None` when the store
+    /// holds no message of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silent_days: Option<u32>,
 }
 
 /// The review queue's counts.

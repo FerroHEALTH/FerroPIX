@@ -81,7 +81,12 @@ to feed, problems first: its channel, how it is admitted (a FHIR client an
 issuer vouches for, or an HL7 v2 sender), the domains it feeds, its last
 message, its lag and its health. The lag is the time from the moment an
 HL7 v2 sender stamped its last message (MSH-7, with its offset) to its
-receipt; a sender more than a minute behind is **Slow**. A line above the
+receipt; a sender more than a minute behind is **Slow**. A source is **Quiet** when
+it has been silent for more whole days than at any time between two
+days it sent on, in the 28 days up to its last message, so one that rests at the weekend is quiet on
+Tuesday when Monday brought nothing, and the overview names it. A source
+the index holds no message of has **No messages** (HL7 v2 receipts are kept
+30 days), and one that sent on one day alone has **Too little history**. A line above the
 table adds up the messages and refusals of the day and names the source
 furthest behind. Filter by name, channel or health.
 
@@ -91,7 +96,7 @@ hour, accepted and refused, the mix of trigger events and the usual lag.
 **Recent messages** lists its last 20, each with its time, its event, its
 control id, its outcome and the person its record is in, which opens the
 person. **Admission** shows the settings that admit it, each with where
-its value came from, and **Health checks** the acknowledgements, the
+its value came from, and **Health checks** the lag, the
 messages refused for an unknown identifier or domain today and the last
 refusal. A FHIR client is refused at its request, so FerroPIX keeps no
 count of its refusals. Sources are set in the file, so the pages only

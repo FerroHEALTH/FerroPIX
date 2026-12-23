@@ -580,7 +580,7 @@ async fn a_sender_carries_its_lag_its_day_and_its_messages() {
         .find(|source| source.id == SOURCE)
         .expect("the FHIR client");
     assert_eq!((None, None), (fhir.rejected_today, fhir.lag_seconds));
-    assert_eq!(Health::Healthy, fhir.health);
+    assert_eq!(Health::TooLittleHistory, fhir.health, "fed today alone");
     let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
     assert_eq!(
         vec![Behind {
@@ -628,6 +628,59 @@ async fn a_sender_carries_its_lag_its_day_and_its_messages() {
         page.admission
             .iter()
             .any(|setting| setting.key == "hl7v2.senders" && setting.value == "EAST|ADT")
+    );
+}
+
+/// The health of the HL7 v2 sender `EAST.ADT` once it sent on the days
+/// `ages` ago, and whether the overview names it quiet.
+async fn sender_after(ages: &[i32]) -> (Health, bool) {
+    let fed = Fed::start().await;
+    for age in ages {
+        sqlx::query(
+            "INSERT INTO pix.v2_receipt (control_id, sending_facility, ack_code, received_at)
+             VALUES ('D-' || $1, 'EAST|ADT', 'AA', now() - make_interval(days => $1))",
+        )
+        .bind(age)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("a receipt written");
+    }
+    let listed: Sources = document(&get(&fed.harness, "/operator/sources").await, "sources");
+    let health = listed
+        .sources
+        .iter()
+        .find(|source| source.id == "EAST.ADT")
+        .expect("the HL7 v2 sender")
+        .health;
+    let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
+    let quiet = overview
+        .sources_quiet
+        .iter()
+        .any(|quiet| quiet.source == "EAST.ADT");
+    (health, quiet)
+}
+
+#[tokio::test]
+async fn a_source_is_as_well_as_the_days_it_sent_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_eq!(
+        (Health::NoMessages, true),
+        Box::pin(sender_after(&[])).await
+    );
+    assert_eq!(
+        (Health::Healthy, false),
+        Box::pin(sender_after(&[1, 2, 3])).await
+    );
+    assert_eq!(
+        (Health::Quiet, true),
+        Box::pin(sender_after(&[3, 4, 5])).await
+    );
+    assert_eq!(
+        (Health::TooLittleHistory, false),
+        Box::pin(sender_after(&[3])).await,
+        "one message says nothing of what is usual"
     );
 }
 

@@ -46,7 +46,6 @@ use std::fmt::Write as _;
 use std::future::Future;
 use std::path::Path;
 
-use allocation_counter::AllocationInfo;
 use axum::body::Body;
 
 use ferropix_testkit::containers::{POSTGRES, e2e_enabled, store_postgres};
@@ -344,11 +343,42 @@ pub(crate) fn runtime() -> Runtime {
         .expect("a runtime builds")
 }
 
+/// The heap profiler, in the place of the allocation counter.
+#[global_allocator]
+static HEAP: dhat::Alloc = dhat::Alloc;
+
+/// What the counter gave; the profiler's file holds the figures.
+#[derive(Debug, Default)]
+pub(crate) struct AllocationInfo {
+    /// The allocations.
+    pub count_total: u64,
+    /// The bytes.
+    pub bytes_total: u64,
+}
+
+/// Runs `work` under the heap profiler, which writes where each block was
+/// allocated, and none of what it holds, to a file of its own.
+fn profiled(work: impl FnOnce()) -> AllocationInfo {
+    static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("case")
+        .replace("::", "-");
+    let profiler = dhat::Profiler::builder()
+        .file_name(format!("/tmp/heap/{test}-{run}.json"))
+        .trim_backtraces(Some(80))
+        .build();
+    work();
+    drop(profiler);
+    AllocationInfo::default()
+}
+
 /// Runs `work` to its end on `runtime`, with the allocations made on this
 /// thread meanwhile.
 pub(crate) fn counted<T>(runtime: &Runtime, work: impl Future<Output = T>) -> (T, AllocationInfo) {
     let mut out = None;
-    let info = allocation_counter::measure(|| out = Some(runtime.block_on(work)));
+    let info = profiled(|| out = Some(runtime.block_on(work)));
     (out.expect("the work ran to its end"), info)
 }
 

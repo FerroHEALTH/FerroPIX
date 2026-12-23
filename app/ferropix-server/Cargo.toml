@@ -117,6 +117,7 @@ uuid.workspace = true
 [dev-dependencies]
 # The counting global allocator of the transaction budget (#721).
 allocation-counter.workspace = true
+dhat = "0.3.3"
 # PostgreSQL behind FERROPIX_E2E, and the synthetic BSNs, names and domains
 # the store cases and the request-log test send.
 ferropix-testkit = { path = "../../tools/ferropix-testkit" }

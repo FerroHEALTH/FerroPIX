@@ -202,6 +202,9 @@ jobs:
       - name: self-tests / The Trivy install refuses a version with no sha256 and a tarball off its pin
         if: ${{ !cancelled() }}
         run: bash scripts/release/install-trivy.sh --self-test
+      - name: self-tests / The vulnerability database is refused when it is old or does not say its age
+        if: ${{ !cancelled() }}
+        run: bash scripts/release/trivy-db.sh --self-test
       - name: self-tests / The destructive-command hook
         if: ${{ !cancelled() }}
         run: |

@@ -152,7 +152,8 @@ are logged, and the pseudonym never returns to the page.
 - **Find a person** (`/search`) searches by demographics (family name,
   given name, birth date, sex, postcode) or by an identifier in one domain.
   The fields are posted, never put in the address, and the server records
-  the search and every person it shows.
+  the search and every person it shows. It shows 25 persons, the likeliest
+  first, and **Next page** asks for the ones after them.
 - **Persons** (`/persons`) lists every person, the latest change first,
   with name, birth date, sex, the first 13 characters of its id, live
   records, sources and state. Filter by source and state, or type a name

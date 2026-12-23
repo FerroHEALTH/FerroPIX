@@ -18,7 +18,7 @@ use crate::patient::{Demographics, DomainRef, Grade, Masked, PersonStatus};
 pub const DEFAULT_LIMIT: u32 = 20;
 
 /// The most persons a page holds, whatever the request asks.
-pub const MAX_LIMIT: u32 = 100;
+pub const MAX_LIMIT: u32 = 50;
 
 /// The body of `POST {base}/operator/search/identifier`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

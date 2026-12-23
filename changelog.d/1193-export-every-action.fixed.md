@@ -1,1 +1,0 @@
-- **Export CSV** on the audit trail downloads every action the filter admits. The file stopped at 10,000 actions and did not say so. An action made during an export moves no row of it (#1193).

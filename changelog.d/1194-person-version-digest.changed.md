@@ -1,1 +1,0 @@
-- Breaking: the `version` of a person in `GET /operator/merges/preview`, which `POST /operator/merges` and its revert take back, is an opaque digest of the person and its records. It was the time of the person's latest change. A client that sends it back unread needs no change; one that reads it as a time does (#1194).

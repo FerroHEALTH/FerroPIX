@@ -146,11 +146,12 @@ pub(super) fn results(offset: u32) -> serde_json::Value {
             })
         })
         .collect();
-    let mut page = json!({ "total": FOUND, "offset": offset, "persons": persons });
+    // The server leaves `next` out on the last page.
     if offset + 25 < FOUND {
-        page["next"] = json!(offset + 25);
+        json!({ "total": FOUND, "offset": offset, "next": offset + 25, "persons": persons })
+    } else {
+        json!({ "total": FOUND, "offset": offset, "persons": persons })
     }
-    page
 }
 
 /// The open pairs of the queue.

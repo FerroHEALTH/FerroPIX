@@ -198,8 +198,9 @@ pub async fn filter(
     page(&pix, &token, request.parse()?).await
 }
 
-/// `POST /audit/export`: every action the filter admits, as one CSV file. The
-/// server answers a long trail in parts and records each part before it
+/// `POST /audit/export`: every action the filter admits, as one CSV file.
+///
+/// The server answers a long trail in parts and records each part before it
 /// answers it, so a part that fails fails the export and no file is short.
 ///
 /// # Errors

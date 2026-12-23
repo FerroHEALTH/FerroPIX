@@ -29,7 +29,7 @@ use ferrohealth_telemetry::telemetry::{Service, Telemetry};
 use ferropix_server::http::router;
 use http::StatusCode;
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 
 /// The section of a server on a free loopback port under `base_path`.
@@ -458,11 +458,14 @@ async fn the_drain_is_bounded_and_cuts_a_request_that_outlasts_it() {
     let mut server = settings("");
     server.request_timeout = ferrohealth_config::units::Duration::from_secs(30);
     let running_phase = Lifecycle::default();
+    let arrived = Arc::new(Notify::new());
+    let entered = Arc::clone(&arrived);
     let app = product(
         &server,
         Router::new().route(
             "/slow",
-            get(|| async {
+            get(async move || {
+                entered.notify_one();
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 "late"
             }),
@@ -472,7 +475,7 @@ async fn the_drain_is_bounded_and_cuts_a_request_that_outlasts_it() {
     let running = start(app, &server).await;
     let url = format!("http://{}/slow", running.address);
     let in_flight = tokio::spawn(async move { client().get(url).send().await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    arrived.notified().await;
     let asked = Instant::now();
     running.stop.send(()).expect("the server is running");
     let drained = running
@@ -494,11 +497,14 @@ async fn the_drain_lets_a_short_request_finish() {
     let mut server = settings("");
     server.shutdown_timeout = ferrohealth_config::units::Duration::from_secs(5);
     let running_phase = Lifecycle::default();
+    let arrived = Arc::new(Notify::new());
+    let entered = Arc::clone(&arrived);
     let app = product(
         &server,
         Router::new().route(
             "/short",
-            get(|| async {
+            get(async move || {
+                entered.notify_one();
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 "done"
             }),
@@ -508,7 +514,7 @@ async fn the_drain_lets_a_short_request_finish() {
     let running = start(app, &server).await;
     let url = format!("http://{}/short", running.address);
     let in_flight = tokio::spawn(async move { client().get(url).send().await });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    arrived.notified().await;
     running.stop.send(()).expect("the server is running");
     let response = in_flight
         .await

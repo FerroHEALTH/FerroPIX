@@ -1,0 +1,1 @@
+- Breaking: the `x-ferropix-next` header of `POST /operator/actions/export` names the id of the last action given. It was an `offset`. Post it as the new `before` for the rest (#1193).

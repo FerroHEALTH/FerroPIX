@@ -471,6 +471,10 @@ async fn the_queue_lists_by_grade_score_and_age_under_its_filters() {
     .await
     .expect("the candidate ages");
     assert_eq!(1, queue(&harness, "?older_than_days=1").await.total);
+    let first = queue(&harness, "?limit=2").await;
+    assert_eq!((3, 2, Some(2)), (first.total, first.rows.len(), first.next));
+    let last = queue(&harness, "?limit=2&offset=2").await;
+    assert_eq!((3, 1, None), (last.total, last.rows.len(), last.next));
     let refused = get(&harness, "/operator/candidates?colour=red").await;
     assert_eq!(StatusCode::BAD_REQUEST, refused.status);
     let read = candidate(&harness, &ordered[1]).await;

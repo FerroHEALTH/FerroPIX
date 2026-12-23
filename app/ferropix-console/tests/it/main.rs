@@ -14,6 +14,8 @@ mod book;
 mod boundary;
 mod console_pages;
 #[cfg(test)]
+mod log;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod persons;

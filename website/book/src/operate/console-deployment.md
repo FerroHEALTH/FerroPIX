@@ -77,7 +77,12 @@ Laravel for Rust reads its own settings from the environment:
 | `APP_URL` | The console's address, such as `https://console.example.org`. The OIDC redirect URI lies under it. |
 | `APP_ENV`, `APP_DEBUG` | `production` and `false` in the image. With `APP_DEBUG=true` the Content-Security-Policy only reports. |
 | `SERVER_HOST`, `SERVER_PORT` | The listening address. |
-| `LOG_CHANNEL`, `LOG_LEVEL` | The log: `stderr` by default. A log line names a refusal's status and kind, never a value the steward saw. |
+| `LOG_LEVEL`, `LOG_FORMAT` | The log's level (`info`; `RUST_LOG` sets it too) and its format: `json` in the image, `text` elsewhere. |
+
+The log goes to standard output. It has one line for each request, with the
+method, the route's template, the status, the duration and the request's id.
+No line names a path, a query or a value the steward saw. The console exports
+no traces and no metrics.
 
 ## The console's file
 

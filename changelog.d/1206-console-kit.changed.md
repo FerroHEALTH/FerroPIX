@@ -1,1 +1,0 @@
-- The console is on `@ferrohealth/ui` 0.34.9: a card's title is a heading for a screen reader, the open group of the sidebar stays open on every visit, and a long title of a side sheet no longer runs under its close button (#1206).

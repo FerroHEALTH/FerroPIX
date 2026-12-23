@@ -1,1 +1,0 @@
-- **Breaking:** `health` of a source in the operator API takes three more values: `quiet`, `too_little_history` and `no_messages`. A client that knows `healthy` and `slow` alone has to read them. A source that never sent a message, or stopped sending, was `healthy` (#1197).

@@ -33,7 +33,7 @@ pub struct DomainForm {
     /// The namespace: an OID, written as digits and dots, or an absolute URI.
     pub namespace: String,
     /// The client id a pseudonym is minted for; empty for none.
-    pub recipient: String,
+    pub recipient: Option<String>,
     /// Why; empty for none.
     pub reason: Option<String>,
 }
@@ -45,7 +45,7 @@ pub struct ChangeForm {
     /// The new name.
     pub name: String,
     /// The client id a pseudonym is minted for; empty keeps there being none.
-    pub recipient: String,
+    pub recipient: Option<String>,
     /// Whether the domain is retired: `true` or `false`.
     pub retire: String,
     /// Why.
@@ -114,7 +114,7 @@ pub async fn store(
     let body = NewPseudonymDomain {
         namespace: system(&form.namespace),
         name: form.name.trim().to_owned(),
-        consumer_client_id: stated(Some(form.recipient)),
+        consumer_client_id: stated(form.recipient),
         reason: stated(form.reason),
     };
     let domain = pix
@@ -146,7 +146,7 @@ pub async fn update(
     let form: ChangeForm = request.parse()?;
     let body = PseudonymDomainChange {
         name: Some(form.name.trim().to_owned()),
-        consumer_client_id: stated(Some(form.recipient)),
+        consumer_client_id: stated(form.recipient),
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };

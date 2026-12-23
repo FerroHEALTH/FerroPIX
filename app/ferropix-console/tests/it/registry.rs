@@ -378,3 +378,21 @@ async fn a_new_pseudonym_domain_carries_its_reason() {
     .await
     .assert_redirect_to(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"));
 }
+
+#[tokio::test]
+async fn a_pseudonym_domain_with_no_recipient_is_renamed() {
+    written(
+        (
+            "PATCH",
+            format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+            json!({ "name": "Quality registry", "retire": false, "reason": "its new name" }),
+        ),
+        format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+        json!({
+            "name": "Quality registry", "recipient": "",
+            "retire": "false", "reason": "its new name",
+        }),
+    )
+    .await
+    .assert_redirect_to(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"));
+}

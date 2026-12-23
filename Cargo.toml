@@ -80,7 +80,7 @@ ferrohealth-secret = "=0.2.3"
 # 0.16.5 installs the family provider as the rustls process default in
 # `run::Run`; 0.17.0 adds `[server] compression_level`, 3 by default.
 # Verified against crates.io on 2026-12-14.
-ferrohealth-server = { version = "=0.17.0", default-features = false }
+ferrohealth-server = { version = "=0.17.2", default-features = false }
 # The telemetry of FerroHEALTH/FerroSYS: the `[telemetry]` section, the
 # console, the request log with `http.server.request.duration` and
 # `http.server.active_requests`, the OTLP export, the Prometheus exposition

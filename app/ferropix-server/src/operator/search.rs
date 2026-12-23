@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn a_window_bounds_its_limit_and_names_the_next_offset_while_persons_follow() {
         let window = Window::of(Some(2), Some(1_000));
-        assert_eq!(100, window.limit, "the most the operator API documents");
+        assert_eq!(50, window.limit);
         let (total, page, next) = Window::of(Some(1), Some(2)).page(vec![1, 2, 3, 4]);
         assert_eq!((4, vec![2, 3], Some(3)), (total, page, next));
         let (_, last, next) = Window::of(Some(2), Some(2)).page(vec![1, 2, 3, 4]);

@@ -13,6 +13,54 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.66] - 2026-12-23
+
+**Check the merges your stewards made before this release.** Two faults could
+make a merge on something other than what the steward had read. Both were
+found by reading the code. Neither was reproduced on an earlier release; the
+tests of this one hold the corrected behaviour.
+
+- **Another person than the preview showed: the console of v0.0.63 to
+  v0.0.65.** A steward who previewed a merge, changed the person id and
+  confirmed without a new preview merged the person now typed. The server
+  took it when both persons had their latest change at the same time, as two
+  persons fed by one message have. Decisions on a pair in the review queue
+  were not open to this.
+- **A person who changed since the preview: v0.0.5 to v0.0.65.** A source's
+  feed could change a person while a merge or a link of a pair was being
+  confirmed, and the merge was made without the steward seeing that change.
+  The two had to fall in the same moment.
+
+To check, open **Audit trail** and filter by the action **Merged**, then by
+**Linked**. Open each merge and look at two things:
+
+1. The steward opened both persons. Since v0.0.63 a preview writes a
+   **Viewed** action for each of its two persons. Filter the trail by the id
+   of each person of the merge: when the same steward has no **Viewed** action
+   on one of them shortly before the merge, they did not see that person.
+2. Nothing arrived in between. The trail does not name the person of a
+   feed, so read the **History** of the surviving person, which lists each
+   version with its time. A version that arrived between the steward's
+   view and the merge is one they did not see.
+
+A merge that is wrong can be undone on its page (**Undo merge**), the latest
+one of a person first.
+
+### Changed
+
+- Breaking: the `x-ferropix-next` header of `POST /operator/actions/export` names the id of the last action given. It was an `offset`. Post it as the new `before` for the rest (#1193).
+- Breaking: the `version` of a person in `GET /operator/merges/preview`, which `POST /operator/merges` and its revert take back, is an opaque digest of the person and its records. It was the time of the person's latest change. A client that sends it back unread needs no change; one that reads it as a time does (#1194).
+- The release's vulnerability scan says which database it read. It downloads the database from `ghcr.io/aquasecurity/trivy-db:2` first, prints when it was made and refuses one of more than 24 hours old, and the vulnerability record carries the date in `vulnerability_database`. The scan that gates the image tags and the weekly scan of the published images do the same (#1203).
+
+### Fixed
+
+- A form the console refuses goes back to its own page, also with a second tab open. The console answers `Referrer-Policy: no-referrer`, so its script names the page a visit leaves in the `Console-Page` header (`withConsolePage` of `@ferrohealth/ui` 0.34.6), and `ferrohealth-server` 0.17.2 reads it. The console went back to the last page its session saw in any tab (#1181).
+- **Export CSV** on the audit trail downloads every action the filter admits. The file stopped at 10,000 actions and did not say so. An action made during an export moves no row of it (#1193).
+- A merge can no longer be confirmed for another person than its preview showed. The console merges the two persons of the preview, any change of the form clears it, and a preview that answers late is dropped. A person's version now stands for that person and its records alone, so the server answers `409` when either person is another one or changed since the preview, also when a feed commits while the merge runs; the decision on a pair holds its two records the same way (#1194).
+- The merge sheet and the undo dialog say when FerroPIX did not answer, when a person changed since the preview, and when a later merge has to be undone first (#1194).
+- A search in the console pages through every person it found, 25 at a time. It showed 20 and no way to the rest (#1195).
+- The console reads every identifier domain. Beyond 100 a domain was missing from the domains list, the filters of the queue and the persons, and the search by identifier (#1196).
+
 ## [0.0.65] - 2026-12-22
 
 ### Changed

@@ -44,6 +44,7 @@ impl Console {
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
         let provider = Provider::start().await?;
         let pix = MockServer::start().await;
+        ferropix_testkit::served::guard(&pix).await;
         let text = format!(
             "[pix]\nbase_url = \"{server}\"\n\n\
              [session]\nsecure_cookie = false\n\n\

@@ -23,6 +23,8 @@ mod config;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
+mod console_routes;
+#[cfg(test)]
 mod described;
 #[cfg(test)]
 mod e2e;

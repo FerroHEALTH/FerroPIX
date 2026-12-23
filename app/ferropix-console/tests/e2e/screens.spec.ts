@@ -247,7 +247,7 @@ test('a pseudonym domain, the sheet that retires it', async ({ page }) => {
     await page.getByRole('button', { name: 'Change', exact: true }).click();
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByText('A retired domain cannot come back.')).toBeVisible();
-    await sheet.getByLabel('Retire this domain').click();
+    await sheet.getByRole('switch', { name: 'Retire this domain' }).click();
     const retire = sheet.getByRole('button', { name: 'Retire the domain' });
     await expect(retire).toBeDisabled();
     await sheet.getByLabel('Reason').fill('The study ended');

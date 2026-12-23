@@ -20,7 +20,8 @@ for (const seconds of [10, 30]) {
         await page.route('**/reveal', (route) =>
             route.fulfill({ json: { value: VALUE, system: 'urn:oid:2.999.10.1', seconds, action: 'a-1' } }),
         );
-        await page.clock.install();
+        const opened = new Date();
+        await page.clock.install({ time: opened });
         await page.goto(`/persons/${PERSON}`);
         await page
             .getByRole('button', { name: /^Reveal the/ })
@@ -29,11 +30,16 @@ for (const seconds of [10, 30]) {
         const dialog = page.getByRole('alertdialog');
         await expect(dialog.getByText(`The value shows for ${seconds} seconds.`)).toBeVisible();
         await dialog.getByLabel('Reason').fill('Checked with the ward');
+        // The clock stands still from here, so only the test moves it.
+        await page.clock.pauseAt(new Date(opened.getTime() + 60_000));
         await dialog.getByRole('button', { name: 'Reveal' }).click();
         await expect(page.getByText(VALUE)).toBeVisible();
-        await page.clock.runFor((seconds - 2) * 1000);
-        await expect(page.getByText(VALUE)).toBeVisible();
-        await page.clock.runFor(3000);
+        // One second at a time: the page counts each one down before it asks for the next.
+        for (let left = seconds; left > 0; left -= 1) {
+            await expect(page.getByText(`Hides in ${left} s`)).toBeVisible();
+            await expect(page.getByText(VALUE)).toBeVisible();
+            await page.clock.runFor(1000);
+        }
         await expect(page.getByText(VALUE)).toHaveCount(0);
     });
 }

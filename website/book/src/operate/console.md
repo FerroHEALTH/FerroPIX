@@ -128,6 +128,11 @@ answered with (such as `MR` or `PPN`), whether it is sensitive and, when
 you give one, a reason for the audit trail.
 [Dark theme](img/console/domain-new-dark.png).
 
+![A new identifier domain whose system another domain holds](img/console/domain-new-held.png)
+
+A refused form keeps what you filled in and shows why at the field it is
+about. [Dark theme](img/console/domain-new-held-dark.png).
+
 ## Pseudonym domains
 
 ![The pseudonym domains](img/console/pseudonym-domains.png)
@@ -142,10 +147,13 @@ the pseudonyms a merge re-pointed this month, and lists the latest
 resolutions with their time, who resolved and why.
 [Dark theme](img/console/pseudonym-domain-dark.png).
 
+![The sheet that changes or retires a pseudonym domain](img/console/pseudonym-domain-change.png)
+
 **Change** on that page needs the admin role and a reason: it renames the
 domain, names another recipient or retires it. A retired domain mints no
 more pseudonyms, its pseudonyms resolve to no one, and it cannot come
 back.
+[Dark theme](img/console/pseudonym-domain-change-dark.png).
 
 ![Resolve a pseudonym](img/console/pseudonym-resolve.png)
 

@@ -34,9 +34,10 @@ tracing = "0.1.44"
 clap = { version = "4.6.7", features = ["derive"] }
 toml = { version = "1.1.6", default-features = false, features = ["std", "parse", "display", "serde"] }
 # The operator console (app/ferropix-console): Laravel for Rust with Inertia,
-# pinned exactly because each 0.x minor breaks its API, with OpenTelemetry for
-# its traces. Verified against crates.io on 2026-12-18.
-laravel-rust = { version = "=0.4.0", features = ["opentelemetry"] }
+# pinned exactly because each 0.x minor breaks its API. Without its
+# `opentelemetry` feature, whose spans carry a request's path. Verified against
+# crates.io on 2026-12-23.
+laravel-rust = "=0.5.0"
 # The synthetic test keys of the Nuts tests, at the version FerroFED pins.
 aws-lc-rs = { version = "1.18.1", default-features = false, features = ["aws-lc-sys"] }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }

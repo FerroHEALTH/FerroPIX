@@ -24,7 +24,7 @@ path = "src/main.rs"
 
 [dependencies]
 # The console app: routing, the web group's cookies and forgery check,
-# Inertia with history encryption, the CSP nonce and the request log.
+# Inertia with history encryption and the CSP nonce.
 laravel-rust.workspace = true
 # The operator API's documents, as the server writes them.
 ferropix-operator-api = { path = "../ferropix-operator-api" }
@@ -36,6 +36,8 @@ ferrohealth-smart = { workspace = true, features = ["oidc", "server-tls"] }
 # `FERROPIX_CONSOLE__` overrides and the `_file` rule for secrets.
 ferrohealth-config.workspace = true
 ferrohealth-secret.workspace = true
+# The log's section, which `src/log.rs` fills from the LOG_* variables.
+ferrohealth-telemetry.workspace = true
 # The family TLS provider, X25519MLKEM768 first, installed as the process
 # default every client of the console is built over.
 ferrohealth-server = { workspace = true, features = ["console"] }
@@ -58,6 +60,8 @@ uuid.workspace = true
 # The test OpenID Provider the sign-in tests sign in at.
 ferropix-testkit = { path = "../../tools/ferropix-testkit" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+# The subscriber the log's case writes through.
+tracing-subscriber.workspace = true
 wiremock.workspace = true
 
 [lints]

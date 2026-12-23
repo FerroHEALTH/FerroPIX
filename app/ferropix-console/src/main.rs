@@ -23,8 +23,8 @@ fn main() -> ExitCode {
                 Err(error) => report(&error),
             }
         }
-        _ => match app::console::boot() {
-            Ok(builder) => builder.run(),
+        _ => match app::console::boot().and_then(app::console::run) {
+            Ok(code) => code,
             Err(error) => report(&error),
         },
     }
@@ -35,6 +35,8 @@ fn main() -> ExitCode {
     reason = "a binary that cannot start says why on its standard error before any log runs"
 )]
 fn report(error: &app::config::error::Error) -> ExitCode {
-    eprintln!("ferropix-console: {error}");
+    let causes = std::iter::successors(std::error::Error::source(error), |cause| cause.source());
+    let causes: String = causes.map(|cause| format!(": {cause}")).collect();
+    eprintln!("ferropix-console: {error}{causes}");
     ExitCode::FAILURE
 }

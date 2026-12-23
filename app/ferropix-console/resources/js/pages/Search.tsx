@@ -107,7 +107,7 @@ export default function Search({
                                 value={fields.gender}
                                 onValueChange={(gender) => setFields({ ...fields, gender: String(gender ?? '') })}
                             >
-                                <SelectTrigger id="search-gender">
+                                <SelectTrigger id="search-gender" className="w-full">
                                     <SelectValue placeholder={s.any} />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -137,7 +137,7 @@ export default function Search({
                                     setIdentifier({ ...identifier, system: String(system ?? '') })
                                 }
                             >
-                                <SelectTrigger id="search-system">
+                                <SelectTrigger id="search-system" className="w-full data-placeholder:text-foreground">
                                     <SelectValue>
                                         {domains.domains.find((domain) => domain.system === identifier.system)?.name ??
                                             s.everyDomain}

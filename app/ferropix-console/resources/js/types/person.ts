@@ -134,6 +134,15 @@ export interface Party {
     created_at: string;
 }
 
+/** A merge or an undo the server made. */
+export interface Outcome {
+    merge: string;
+    action: string;
+    survivor: string;
+    merged: string;
+    moved: number;
+}
+
 export interface Preview {
     survivor: Party;
     merged: Party;

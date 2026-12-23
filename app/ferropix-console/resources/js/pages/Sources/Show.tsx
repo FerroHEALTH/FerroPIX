@@ -81,8 +81,8 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
     const checks: Definition[] = v2
         ? [
               {
-                  id: 'acknowledgements',
-                  label: s.acknowledgements,
+                  id: 'lag',
+                  label: s.lag,
                   value: lag ?? t.sources.none,
                   aside:
                       source.lag_seconds === undefined ? (

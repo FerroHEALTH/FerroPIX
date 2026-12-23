@@ -569,7 +569,6 @@ export const en = {
             'matching.auto_link': 'Auto-link',
         } as Record<string, string>,
         checks: 'Health checks',
-        acknowledgements: 'Acknowledgements',
         delayed: 'Delayed',
         unknownIdentifiers: 'Unknown identifiers',
         noneToday: 'None today',

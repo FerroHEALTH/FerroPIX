@@ -576,7 +576,6 @@ export const nl: ConsoleMessages = {
             'matching.auto_link': 'Automatisch koppelen',
         } as Record<string, string>,
         checks: 'Gezondheidscontroles',
-        acknowledgements: 'Bevestigingen',
         delayed: 'Vertraagd',
         unknownIdentifiers: 'Onbekende identificatoren',
         noneToday: 'Geen vandaag',

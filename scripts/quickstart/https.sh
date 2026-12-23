@@ -63,9 +63,12 @@ authorize="$(visit "$BASE/login?return=%2F")"
 callback="$(visit --data-urlencode username=quickstart-steward -d claims= "$authorize")"
 [[ "$callback" == "$BASE/auth/callback?"* ]] || fail "the provider sent the steward to ${callback%%\?*}"
 [[ "$(visit "$callback")" == "$BASE/" ]] || fail "the console began no session"
-curl --fail-with-body -s -o "$work/overview.html" -b "$work/jar" "$BASE/"
-grep -qF '"component":"Overview"' "$work/overview.html" ||
-  fail "the steward did not read the overview"
+answer="$(curl -s -o "$work/overview.html" -w '%{http_code}, %{content_type}, %{size_download} bytes' \
+  -b "$work/jar" "$BASE/")"
+# The page object of an Inertia page stands in one script element.
+page="$(sed -n 's#.*<script data-page="app" type="application/json">\(.*\)</script><div.*#\1#p' "$work/overview.html" \
+  | jq -r .component)"
+[[ "$page" == Overview ]] || fail "the steward read the page '$page' and not the overview ($answer)"
 # A cookie jar's fourth column says whether the cookie is Secure.
 awk '!/^# / && NF && $4 != "TRUE" { exit 1 }' "$work/jar" || fail "a cookie is not Secure"
 

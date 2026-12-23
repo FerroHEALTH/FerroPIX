@@ -4,9 +4,12 @@
 //! A steward's merge of two persons and its revert, each in one transaction
 //! (`docs/architecture.md` §4.3).
 //!
-//! Both persons are locked in key order and the change is refused as stale
-//! when a person is no longer in the state the steward read or its version
-//! moved. A merge moves every open link of the merged person onto the
+//! The records of both persons are locked, then both persons, and the change
+//! is refused as stale when a person is no longer in the state the steward
+//! read. The state is named by [`version`], which holds the person's id, so
+//! the version of one person never stands for another.
+//!
+//! A merge moves every open link of the merged person onto the
 //! survivor with a `merge_effect` row; a revert replays those rows
 //! backwards and is allowed only for the latest unreverted merge whose
 //! survivor is the person, so reverts unwind in order. PMIR 1.6.0
@@ -21,12 +24,8 @@ use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::DecideError;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, announce};
-use crate::store::Store;
 use crate::store::record::PersonId;
-
-/// The format a person's version is written in: the time of its latest
-/// change, to the microsecond, UTC.
-const VERSION: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"";
+use crate::store::{Store, StoreError};
 
 /// A merge as the steward asked for it.
 #[derive(Debug, Clone)]
@@ -81,9 +80,11 @@ impl From<sqlx::Error> for RevertError {
 
 /// Returns the version of `person`, or `None` for an unknown person.
 ///
-/// The version is the time of the person's latest change: a link opened or
-/// closed, or a version fed to one of its records. A merge and a revert
-/// compare it with what the steward read.
+/// The version is a digest of what the person is: its id and status, and
+/// each open link with its record's head version and state. Two persons never
+/// share one, and every link opened or closed and every version fed to a
+/// record changes it. A merge and a revert compare it with what the steward
+/// read.
 ///
 /// # Errors
 ///
@@ -92,22 +93,40 @@ pub async fn version(
     connection: &mut PgConnection,
     person: PersonId,
 ) -> Result<Option<String>, FeedError> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT to_char(greatest(
-                    p.created_at,
-                    (SELECT max(greatest(lower(l.valid), upper(l.valid)))
-                     FROM pix.link l WHERE l.person_id = p.id),
-                    (SELECT max(v.received_at)
-                     FROM pix.link l
-                     JOIN pix.source_record_version v ON v.record_id = l.record_id
+    // NOTE: no specification governs this: our own design; a time cannot be the version, since
+    // one transaction gives two persons the same and a slower one commits an earlier time.
+    sqlx::query_scalar(
+        "SELECT encode(sha256(convert_to(concat_ws('|', p.id, p.status, p.merged_into,
+                    (SELECT string_agg(concat_ws(':', l.id, r.id, r.head_version, r.active,
+                                                 r.removed_at IS NOT NULL), ',' ORDER BY l.id)
+                     FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
                      WHERE l.person_id = p.id AND upper_inf(l.valid))
-                ) AT TIME ZONE 'UTC', '{VERSION}')
-         FROM pix.person p WHERE p.id = $1"
-    )))
+                ), 'UTF8')), 'hex')
+         FROM pix.person p WHERE p.id = $1",
+    )
     .bind(person.uuid())
     .fetch_optional(&mut *connection)
     .await
     .map_err(|error| FeedError::Store(error.into()))
+}
+
+/// Locks the records of `persons` and then the persons, for the transaction.
+///
+/// A feed that revises a record already linked locks the record and no
+/// person, so the persons' locks alone would let its version commit between
+/// the check of the persons and the commit of their merge. The records come
+/// first, the order a feed locks in (`docs/architecture.md` §4.3); a record
+/// linked after they were locked changes the person's [`version`].
+async fn hold(connection: &mut PgConnection, persons: [PersonId; 2]) -> Result<(), StoreError> {
+    let ids = persons.map(PersonId::uuid);
+    let records: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT record_id FROM pix.link WHERE person_id = ANY($1) AND upper_inf(valid)",
+    )
+    .bind(ids.as_slice())
+    .fetch_all(&mut *connection)
+    .await?;
+    write::hold_records(connection, &records).await?;
+    write::advisory(connection, persons.map(write::person_key).to_vec()).await
 }
 
 /// Merges as `request` asks, as `context`'s actor, and returns the
@@ -126,14 +145,7 @@ pub async fn merge(
 ) -> Result<(Transaction<'static, Postgres>, Change), DecideError> {
     let mut transaction = store.pool().begin().await?;
     let persons = [request.survivor, request.merged];
-    write::advisory(
-        &mut transaction,
-        persons
-            .iter()
-            .map(|person| write::person_key(*person))
-            .collect(),
-    )
-    .await?;
+    hold(&mut transaction, persons).await?;
     for (person, read) in [
         (request.survivor, &request.survivor_version),
         (request.merged, &request.merged_version),
@@ -215,12 +227,9 @@ pub async fn revert(
         return Err(DecideError::Stale.into());
     }
     let (survivor, merged) = (PersonId::from_uuid(survivor), PersonId::from_uuid(merged));
-    write::advisory(
-        &mut transaction,
-        vec![write::person_key(survivor), write::person_key(merged)],
-    )
-    .await
-    .map_err(|error| DecideError::Feed(error.into()))?;
+    hold(&mut transaction, [survivor, merged])
+        .await
+        .map_err(DecideError::from)?;
     if let Some(latest) = latest(&mut transaction, survivor).await?
         && latest != merge
     {

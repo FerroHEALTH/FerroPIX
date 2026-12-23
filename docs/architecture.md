@@ -379,10 +379,16 @@ boundaries: our own design.
   both records' current versions state the demographics the decided
   versions stated: a feed that changes only what the scorer does not
   compare leaves the pair out of the queue.
-- **A merge** (section 5.3): advisory locks on both persons in `uuid`
-  order; refuse `409` when either is no longer `active` or its version
-  moved (a person's version is the time of its latest change: a link opened
-  or closed, or a version fed to one of its records); the merged person
+- **A merge** (section 5.3): lock the source records of both persons in id
+  order, then take the advisory locks on both persons in `uuid` order;
+  refuse `409` when either is no longer `active` or its version moved. A
+  person's version is a digest of its id, its status and each open link with
+  its record's head version and state, so no two persons share a version and
+  every link opened or closed and every version fed changes it. A feed that
+  revises a linked record locks the record and no person, so the record
+  locks keep it from committing between the check and the merge's commit;
+  a decision on a pair locks its two records first for the same reason. A
+  deadlock the database breaks is answered `409` too. The merged person
   gets `status = merged` and `merged_into`; every open link of the merged
   person is closed and reopened on the survivor, each move a `merge_effect`
   row; the candidates between the two persons' records are closed as

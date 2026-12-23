@@ -42,7 +42,9 @@ pub struct PreviewQuery {
 pub struct Party {
     /// The person's id.
     pub id: String,
-    /// The person's version, which a merge or a revert carries back.
+    /// The person's version, which a merge or a revert carries back: an
+    /// opaque digest of the person and its records, which names no time and
+    /// no order.
     pub version: String,
     /// The leading name, when the person's records state one.
     #[serde(default, skip_serializing_if = "Option::is_none")]

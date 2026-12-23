@@ -317,7 +317,7 @@ async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
 }
 
 #[tokio::test]
-async fn a_merge_posts_the_versions_it_read_and_goes_on_to_the_survivor() {
+async fn a_merge_posts_the_persons_and_versions_it_previewed_and_answers_the_survivor() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("POST"))
@@ -339,17 +339,99 @@ async fn a_merge_posts_the_versions_it_read_and_goes_on_to_the_survivor() {
         .expect(1)
         .mount(&console.pix)
         .await;
-    console
+    let made = console
         .app
         .post(format!("/persons/{PERSON}/merge"))
         .form(json!({
-            "other": SURVIVOR,
-            "keep": "other",
+            "survivor": SURVIVOR,
             "survivor_version": "3",
+            "merged": PERSON,
             "merged_version": "1",
             "reason": "the same patient",
         }))
         .cookie(SESSION_COOKIE, &session)
+        .await;
+    made.assert_ok();
+    assert_eq!(Some("no-store"), made.header("cache-control"));
+    assert_eq!(SURVIVOR, made.json()["survivor"]);
+}
+
+/// Posts `form` as a merge of [`PERSON`] on `console` and returns the status.
+async fn merged(console: &Console, session: &str, form: serde_json::Value) -> u16 {
+    console
+        .app
+        .post(format!("/persons/{PERSON}/merge"))
+        .form(form)
+        .cookie(SESSION_COOKIE, session)
         .await
-        .assert_redirect_to(format!("/persons/{SURVIVOR}"));
+        .status()
+        .as_u16()
+}
+
+#[tokio::test]
+async fn a_merge_that_is_not_of_this_person_and_another_answers_422_and_asks_nothing() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(0)
+        .mount(&console.pix)
+        .await;
+    let third = "0193f2a3-9e05-7000-8000-000000000003";
+    for (survivor, other) in [(SURVIVOR, third), (PERSON, PERSON), (PERSON, "no-id")] {
+        let form = json!({
+            "survivor": survivor, "survivor_version": "3",
+            "merged": other, "merged_version": "1", "reason": "the same patient",
+        });
+        assert_eq!(422, merged(&console, &session, form).await, "{other}");
+    }
+}
+
+#[tokio::test]
+async fn a_merge_of_a_changed_person_answers_409_and_a_silent_server_503() {
+    for (server, answered) in [(409, 409), (500, 503)] {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console.sign_in().await.expect("the steward signs in");
+        Mock::given(method("POST"))
+            .and(path("/operator/merges"))
+            .respond_with(ResponseTemplate::new(server))
+            .mount(&console.pix)
+            .await;
+        let form = json!({
+            "survivor": SURVIVOR, "survivor_version": "3",
+            "merged": PERSON, "merged_version": "1", "reason": "the same patient",
+        });
+        assert_eq!(answered, merged(&console, &session, form).await);
+    }
+}
+
+#[tokio::test]
+async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let merge = "0193f2a5-0000-7000-8000-00000000000b";
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/merges/{merge}/revert")))
+        .and(body_partial_json(
+            json!({ "survivor_version": "3", "reason": "two patients" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Outcome {
+            merge: merge.to_owned(),
+            action: String::from("0193f2a5-0000-7000-8000-00000000000c"),
+            survivor: PERSON.to_owned(),
+            merged: SURVIVOR.to_owned(),
+            moved: 1,
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let undone = console
+        .app
+        .post(format!("/persons/{PERSON}/undo"))
+        .form(json!({ "merge": merge, "survivor_version": "3", "reason": "two patients" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    undone.assert_ok();
+    assert_eq!(Some("no-store"), undone.header("cache-control"));
+    assert_eq!(merge, undone.json()["merge"]);
 }

@@ -1,0 +1,1 @@
+- A write to the store takes less memory: the compressor of the audit records is built once for each thread, where each record had built one of about 320 kB (#1078).

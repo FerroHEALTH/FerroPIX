@@ -1,1 +1,0 @@
-- **Export CSV** on the audit trail downloads every action the filter admits. The file stopped at 10,000 actions and did not say so. The `x-ferropix-next` header of `POST /operator/actions/export` has another meaning: it is the id of the last action given, to post as the new `before`, and no longer an `offset`, so an action made during an export moves no row of it (#1193).

@@ -264,8 +264,8 @@ pub async fn days_sent(
     clients: &[String],
     senders: &[String],
 ) -> Result<DaysSent, OperatorError> {
-    let window = i32::try_from(USUAL_DAYS)
-        .map_err(|_overflow| OperatorError::Unadmitted("day count"))?;
+    let window =
+        i32::try_from(USUAL_DAYS).map_err(|_overflow| OperatorError::Unadmitted("day count"))?;
     let rows: Vec<(bool, String, i32)> = sqlx::query_as(
         "WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS day)
          SELECT false, a.actor, today.day - (a.at AT TIME ZONE 'UTC')::date AS age

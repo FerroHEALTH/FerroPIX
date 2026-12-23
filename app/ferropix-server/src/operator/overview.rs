@@ -22,8 +22,7 @@ use axum::response::Response;
 use ferropix_operator_api::candidate::CandidateRow;
 use ferropix_operator_api::overview::{
     Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
-    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue,
-    Quiet,
+    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, Quiet,
 };
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{SLOW_LAG_SECONDS, is_quiet};

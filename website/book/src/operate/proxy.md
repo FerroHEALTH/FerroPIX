@@ -99,3 +99,16 @@ claim any address.
 
 Set `APP_URL` to the console's `https` address, and keep
 `[session] secure_cookie` at its default, `true`.
+
+## Upgrading from v0.0.62 or earlier
+
+The console of those releases could end TLS itself and export its own
+telemetry. It reads its file strictly, so an old key stops the start with the
+name of the key. Take these out of the console's file:
+
+- **`[server.tls]`, and `listen` and `locale` under `[server]`.** End TLS in
+  the proxy, and set the listening address with `SERVER_HOST` and
+  `SERVER_PORT`. A steward picks the language in the console.
+- **`[telemetry]`.** `LOG_LEVEL` and `LOG_FORMAT` set
+  [the log](console-deployment.md#the-apps-variables). The console exports no
+  traces and no metrics.

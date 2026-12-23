@@ -219,7 +219,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .await;
     registry::mount(&pix).await;
     console::mount(&pix).await;
-    domains::mount(&pix).await;
+    domains::mount(&pix).await?;
     fixtures::mount(&pix).await;
     let text = format!(
         "[site]\norganisation = \"Acme Hospital\"\n\

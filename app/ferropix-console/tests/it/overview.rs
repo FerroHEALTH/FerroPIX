@@ -5,6 +5,7 @@
 //! goes to the server, and each refusal answers its own page.
 
 use ferropix_operator_api::overview::{HttpListener, Listeners, Merges, Overview, Queue};
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -67,10 +68,7 @@ async fn a_refused_read_answers_its_status_on_the_error_page() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("GET"))
         .and(path("/operator/overview"))
-        .respond_with(ResponseTemplate::new(403).set_body_raw(
-            r#"{"type":"https://ferropix.eu/problems/forbidden","title":"Forbidden","status":403}"#,
-            "application/problem+json",
-        ))
+        .respond_with(refusal("not-permitted").expect("a type the server has"))
         .mount(&console.pix)
         .await;
     let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;

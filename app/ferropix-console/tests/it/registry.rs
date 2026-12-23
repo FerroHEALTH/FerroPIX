@@ -17,9 +17,10 @@ use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, Resolution,
 };
 use ferropix_operator_api::source::Sources;
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
-use serde_json::json;
-use wiremock::matchers::{body_partial_json, header, method, path};
+use serde_json::{Value, json};
+use wiremock::matchers::{body_json, body_partial_json, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::support::{ACCESS, Console, SESSION_COOKIE};
@@ -123,9 +124,10 @@ async fn a_new_domain_posts_its_oid_as_a_urn_and_goes_on_to_it() {
         .and(body_partial_json(json!({
             "system": "urn:oid:2.999.10.3",
             "kind": "local",
-            "identifier_type": "PI",
+            "identifier_type": "MR",
             "source_client_id": "synthetic-lab",
-            "sensitive": false
+            "sensitive": false,
+            "reason": "the laboratory joins the index"
         })))
         .respond_with(ResponseTemplate::new(201).set_body_json(domain()))
         .expect(1)
@@ -139,15 +141,123 @@ async fn a_new_domain_posts_its_oid_as_a_urn_and_goes_on_to_it() {
             "system": " 2.999.10.3 ",
             "source": "synthetic-lab",
             "kind": "local",
-            "sensitive": "false"
+            "identifier_type": "MR",
+            "sensitive": "false",
+            "reason": " the laboratory joins the index "
         }))
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_redirect_to(format!("/domains/{DOMAIN}"));
 }
 
+/// Every refusal of a domain form that is about what the form holds: the
+/// server's code, the field the form shows it on and the word it is keyed by.
+const ON_THE_FORM: [(&str, &str, &str); 5] = [
+    ("already-held", "key", "held"),
+    ("invalid-request", "key", "unread"),
+    ("source-not-admitted", "source", "not-admitted"),
+    ("reason-required", "reason", "required"),
+    ("retired", "form", "retired"),
+];
+
+/// Posts `form` to `address` at a server that refuses with each code, and
+/// holds the word the page `back` then shows; `key` names the domain.
+async fn refused_on_the_form(address: &str, (asked, back, key): (&str, &str, &str), form: Value) {
+    for (code, field, word) in ON_THE_FORM {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console
+            .sign_in_granted(Some("openid __ferropix.admin"))
+            .await
+            .expect("the administrator signs in");
+        Mock::given(method("POST"))
+            .and(path(asked))
+            .respond_with(refusal(code).expect("a type the server has"))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(asked))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "domains": [] })))
+            .mount(&console.pix)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/operator/sources"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "sources": [] })))
+            .mount(&console.pix)
+            .await;
+        let answer = console
+            .app
+            .post(address)
+            .header("referer", back)
+            .form(form.clone())
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        answer.assert_status(303);
+        answer.assert_redirect_to(back);
+        let page = console
+            .app
+            .get(back)
+            .cookie(SESSION_COOKIE, &session)
+            .with_cookies_from(&answer)
+            .await;
+        page.assert_ok();
+        let field = if field == "key" { key } else { field };
+        page.assert_inertia()
+            .equals(&format!("errors.{field}"), word);
+    }
+}
+
 #[tokio::test]
-async fn a_domain_of_a_kind_the_form_does_not_offer_answers_422_and_asks_nothing() {
+async fn a_refused_domain_goes_back_to_its_form_with_the_word_on_the_field() {
+    refused_on_the_form(
+        "/domains",
+        ("/operator/domains", "/domains/new", "system"),
+        json!({
+            "name": "Synthetic laboratory",
+            "system": "2.999.10.3",
+            "source": "synthetic-lab",
+            "kind": "local",
+            "identifier_type": "MR",
+            "sensitive": "false"
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_refused_pseudonym_domain_goes_back_to_its_list_with_the_word_on_the_field() {
+    refused_on_the_form(
+        "/pseudonym-domains",
+        (
+            "/operator/pseudonym-domains",
+            "/pseudonym-domains",
+            "namespace",
+        ),
+        json!({ "name": "Synthetic study", "namespace": "2.999.40.9" }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_person_and_not_of_the_form_keeps_its_status() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path("/operator/pseudonym-domains"))
+        .respond_with(refusal("not-permitted").expect("a type the server has"))
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .post("/pseudonym-domains")
+        .form(json!({ "name": "Synthetic study", "namespace": "2.999.40.9" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_forbidden();
+}
+
+#[tokio::test]
+async fn a_domain_of_a_kind_or_type_the_form_does_not_offer_answers_422_and_asks_nothing() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("POST"))
@@ -155,19 +265,22 @@ async fn a_domain_of_a_kind_the_form_does_not_offer_answers_422_and_asks_nothing
         .expect(0)
         .mount(&console.pix)
         .await;
-    console
-        .app
-        .post("/domains")
-        .form(json!({
-            "name": "X",
-            "system": "2.999.10.3",
-            "source": "synthetic-lab",
-            "kind": "master",
-            "sensitive": "false"
-        }))
-        .cookie(SESSION_COOKIE, &session)
-        .await
-        .assert_status(422);
+    for (kind, identifier_type) in [("master", "PI"), ("local", "XX")] {
+        console
+            .app
+            .post("/domains")
+            .form(json!({
+                "name": "X",
+                "system": "2.999.10.3",
+                "source": "synthetic-lab",
+                "kind": kind,
+                "identifier_type": identifier_type,
+                "sensitive": "false"
+            }))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(422);
+    }
 }
 
 #[tokio::test]
@@ -258,10 +371,7 @@ async fn a_pseudonym_no_domain_holds_goes_back_with_a_notice() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("POST"))
         .and(path("/operator/pseudonyms/resolve"))
-        .respond_with(ResponseTemplate::new(404).set_body_raw(
-            r#"{"type":"https://ferropix.eu/problems/not-found","title":"Not Found","status":404}"#,
-            "application/problem+json",
-        ))
+        .respond_with(refusal("not-found").expect("a type the server has"))
         .expect(1)
         .mount(&console.pix)
         .await;
@@ -298,4 +408,95 @@ async fn the_new_domain_form_answers_a_steward_without_the_admin_role_403() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_status(403);
+}
+
+/// Posts `form` to `address` on a console whose server takes one `verb` of
+/// `body` at `at`, and returns the answer.
+async fn written(
+    (verb, at, body): (&str, String, Value),
+    address: String,
+    form: Value,
+) -> laravel::testing::TestResponse {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method(verb))
+        .and(path(at))
+        .and(body_json(body))
+        .respond_with(ResponseTemplate::new(200).set_body_json(pseudonym_domain()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let answer = console
+        .app
+        .post(address)
+        .form(form)
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    console.pix.verify().await;
+    answer
+}
+
+#[tokio::test]
+async fn a_pseudonym_domain_is_changed_and_retired_with_a_reason() {
+    for (retire, sent) in [("false", false), ("true", true)] {
+        written(
+            (
+                "PATCH",
+                format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+                json!({
+                    "name": "Research cohort B",
+                    "consumer_client_id": "cohort-b",
+                    "retire": sent,
+                    "reason": "the study ended",
+                }),
+            ),
+            format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+            json!({
+                "name": " Research cohort B ", "recipient": "cohort-b",
+                "retire": retire, "reason": " the study ended ",
+            }),
+        )
+        .await
+        .assert_redirect_to(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"));
+    }
+}
+
+#[tokio::test]
+async fn a_new_pseudonym_domain_carries_its_reason() {
+    written(
+        (
+            "POST",
+            String::from("/operator/pseudonym-domains"),
+            json!({
+                "namespace": "urn:oid:2.999.40.1",
+                "name": "Research cohort A",
+                "reason": "a new study",
+            }),
+        ),
+        String::from("/pseudonym-domains"),
+        json!({
+            "name": "Research cohort A", "namespace": "2.999.40.1",
+            "recipient": "", "reason": "a new study",
+        }),
+    )
+    .await
+    .assert_redirect_to(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"));
+}
+
+#[tokio::test]
+async fn a_pseudonym_domain_with_no_recipient_is_renamed() {
+    written(
+        (
+            "PATCH",
+            format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+            json!({ "name": "Quality registry", "retire": false, "reason": "its new name" }),
+        ),
+        format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
+        json!({
+            "name": "Quality registry", "recipient": "",
+            "retire": "false", "reason": "its new name",
+        }),
+    )
+    .await
+    .assert_redirect_to(format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"));
 }

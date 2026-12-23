@@ -72,6 +72,15 @@ impl Console {
     /// Signs a steward in and returns the session cookie's value, with every
     /// answer of the flow for a test that inspects them.
     pub(crate) async fn sign_in(&self) -> Result<(String, Vec<TestResponse>), Box<dyn Error>> {
+        self.sign_in_granted(None).await
+    }
+
+    /// [`Self::sign_in`] with the scopes the provider says it granted, when
+    /// they are not the ones asked for.
+    pub(crate) async fn sign_in_granted(
+        &self,
+        scope: Option<&str>,
+    ) -> Result<(String, Vec<TestResponse>), Box<dyn Error>> {
         let begun = self.app.get("/login?return=%2F").await;
         let location = Url::parse(begun.header("location").ok_or("a redirect")?)?;
         let query: BTreeMap<String, String> = location.query_pairs().into_owned().collect();
@@ -81,6 +90,7 @@ impl Console {
         let answer = TokenAnswer {
             id_token: Some(self.provider.id_token(&claims)?),
             refresh_token: Some(REFRESH.to_owned()),
+            scope: scope.map(str::to_owned),
             ..TokenAnswer::bearer(ACCESS)
         };
         self.provider.answer_grant(&[CODE_GRANT], &answer).await?;

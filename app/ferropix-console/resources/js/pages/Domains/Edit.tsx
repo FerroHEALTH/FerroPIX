@@ -7,6 +7,7 @@ import {
     Card,
     CardContent,
     ChoiceField,
+    FieldError,
     Input,
     Label,
     PageHeader,
@@ -23,22 +24,31 @@ import { Head, router, setLayoutProps, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { useRefusal } from '@/lib/refusal';
 import { systemText } from '@/lib/registry';
 import type { Domain } from '@/types/domain';
 import type { Source } from '@/types/source';
 
-/** One labelled field with its hint under it. */
+/** Each identifier type the operator API takes, by its code. */
+const types = ['PI', 'MR', 'NI', 'SS', 'PPN', 'NH', 'JHN', 'HC', 'HI', 'HIN', 'REGPID', 'REGION'] as const;
+
+/** The type an identifier of each kind has until another is picked. */
+const usualType = { local: 'PI', national: 'NI' } as const;
+
+/** One labelled field with its hint and, after a refusal, why under it. */
 function Labelled({
     id,
     label,
     hint,
+    refusal,
     children,
-}: Readonly<{ id: string; label: string; hint?: string; children: React.ReactNode }>) {
+}: Readonly<{ id: string; label: string; hint?: string; refusal?: string; children: React.ReactNode }>) {
     return (
         <div className="grid gap-2">
             <Label htmlFor={id}>{label}</Label>
             {children}
             {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
+            <FieldError id={`${id}-refusal`}>{refusal}</FieldError>
         </div>
     );
 }
@@ -47,11 +57,17 @@ function Labelled({
 export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domain | null; sources: Source[] }>) {
     const t = useConsoleMessages();
     const f = t.domainForm;
+    const refusal = useRefusal();
+    // What a refused field carries for a screen reader.
+    const marked = (field: string) =>
+        refusal(field) ? { 'aria-invalid': true, 'aria-describedby': `domain-${field}-refusal` } : {};
     const admin = usePage().props.operator?.role === 'admin';
     const [name, setName] = useState(domain?.name ?? '');
     const [system, setSystem] = useState(domain ? systemText(domain.system) : '');
     const [source, setSource] = useState(domain?.source_client_id ?? '');
     const [kind, setKind] = useState<'local' | 'national'>('local');
+    const [picked, setPicked] = useState<string | null>(null);
+    const type = picked ?? usualType[kind];
     const [sensitive, setSensitive] = useState(true);
     const [retire, setRetire] = useState(false);
     const [reason, setReason] = useState('');
@@ -81,7 +97,11 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
         if (domain) {
             router.post(back, { name, source, retire: String(retire), reason }, options);
         } else {
-            router.post('/domains', { name, system, source, kind, sensitive: String(sensitive) }, options);
+            router.post(
+                '/domains',
+                { name, system, source, kind, identifier_type: type, sensitive: String(sensitive), reason },
+                options,
+            );
         }
     };
 
@@ -102,8 +122,14 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                             />
                         </Labelled>
                         {domain ? null : (
-                            <Labelled id="domain-system" label={f.system} hint={f.systemHint}>
+                            <Labelled
+                                id="domain-system"
+                                label={f.system}
+                                hint={f.systemHint}
+                                refusal={refusal('system')}
+                            >
                                 <Input
+                                    {...marked('system')}
                                     id="domain-system"
                                     value={system}
                                     onChange={(event) => setSystem(event.target.value)}
@@ -113,9 +139,9 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                                 />
                             </Labelled>
                         )}
-                        <Labelled id="domain-source" label={f.source} hint={f.sourceHint}>
+                        <Labelled id="domain-source" label={f.source} hint={f.sourceHint} refusal={refusal('source')}>
                             <Select value={source} onValueChange={(value) => setSource(String(value ?? ''))}>
-                                <SelectTrigger id="domain-source" className="w-full">
+                                <SelectTrigger {...marked('source')} id="domain-source" className="w-full">
                                     <SelectValue placeholder={f.sourcePick} />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -138,15 +164,6 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                                     checked={retire}
                                     onChange={setRetire}
                                 />
-                                <Labelled id="domain-reason" label={f.reason}>
-                                    <Textarea
-                                        id="domain-reason"
-                                        value={reason}
-                                        maxLength={500}
-                                        required
-                                        onChange={(event) => setReason(event.target.value)}
-                                    />
-                                </Labelled>
                             </>
                         ) : (
                             <>
@@ -160,6 +177,23 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                                     value={kind}
                                     onChange={(value) => setKind(value === 'national' ? 'national' : 'local')}
                                 />
+                                <Labelled id="domain-type" label={f.type} hint={f.typeHint}>
+                                    <Select
+                                        value={type}
+                                        onValueChange={(value) => setPicked(String(value ?? '') || null)}
+                                    >
+                                        <SelectTrigger id="domain-type" className="w-full">
+                                            <SelectValue>{f.types[type]}</SelectValue>
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {types.map((code) => (
+                                                <SelectItem key={code} value={code}>
+                                                    {f.types[code]}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </Labelled>
                                 <SwitchField
                                     label={f.sensitive}
                                     description={f.sensitiveHint}
@@ -169,6 +203,22 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                                 />
                             </>
                         )}
+                        <Labelled
+                            id="domain-reason"
+                            label={domain ? f.reason : f.reasonOptional}
+                            hint={f.reasonHint}
+                            refusal={refusal('reason')}
+                        >
+                            <Textarea
+                                {...marked('reason')}
+                                id="domain-reason"
+                                value={reason}
+                                maxLength={500}
+                                required={domain !== null}
+                                onChange={(event) => setReason(event.target.value)}
+                            />
+                        </Labelled>
+                        <FieldError>{refusal('form')}</FieldError>
                         <div className="flex gap-2">
                             <Button type="submit" disabled={!ready}>
                                 {domain ? f.save : f.create}

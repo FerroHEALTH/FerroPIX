@@ -12,13 +12,14 @@
 //! notice or log line carries it.
 
 use ferropix_operator_api::pseudonym::{
-    NewPseudonymDomain, PseudonymDomain, PseudonymDomainPage, PseudonymDomains, Resolution, Resolve,
+    NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange, PseudonymDomainPage,
+    PseudonymDomains, Resolution, Resolve,
 };
 use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{refused, route_id, system};
+use crate::http::handlers::{refused, refused_form, route_id, stated, system, yes};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
 use crate::pix::Pix;
 use crate::views::operator::Steward;
@@ -32,7 +33,23 @@ pub struct DomainForm {
     /// The namespace: an OID, written as digits and dots, or an absolute URI.
     pub namespace: String,
     /// The client id a pseudonym is minted for; empty for none.
-    pub recipient: String,
+    pub recipient: Option<String>,
+    /// Why; empty for none.
+    pub reason: Option<String>,
+}
+
+/// A change of a pseudonymisation domain as the sheet posts it.
+#[laravel::input]
+#[derive(Debug)]
+pub struct ChangeForm {
+    /// The new name.
+    pub name: String,
+    /// The client id a pseudonym is minted for; empty keeps there being none.
+    pub recipient: Option<String>,
+    /// Whether the domain is retired: `true` or `false`.
+    pub retire: String,
+    /// Why.
+    pub reason: String,
 }
 
 /// A resolution as the dialog posts it; no `Debug` shows the pseudonym.
@@ -94,25 +111,61 @@ pub async fn store(
     request: Request,
 ) -> laravel::Result<Response> {
     let form: DomainForm = request.parse()?;
-    let recipient = form.recipient.trim();
     let body = NewPseudonymDomain {
         namespace: system(&form.namespace),
         name: form.name.trim().to_owned(),
-        consumer_client_id: (!recipient.is_empty()).then(|| recipient.to_owned()),
-        reason: None,
+        consumer_client_id: stated(form.recipient),
+        reason: stated(form.reason),
     };
-    let domain = pix
+    let answer = pix
         .send::<_, PseudonymDomain>(
             Method::POST,
             &token,
             &["operator", "pseudonym-domains"],
             &body,
         )
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Redirect::to(format!("/pseudonym-domains/{}", domain.id))
-        .status(303)
-        .into_response())
+        .await;
+    match answer {
+        Ok(domain) => Ok(Redirect::to(format!("/pseudonym-domains/{}", domain.id))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, Some("namespace")),
+    }
+}
+
+/// `POST /pseudonym-domains/{domain}`: changes or retires one domain and
+/// goes back to it.
+///
+/// # Errors
+/// Fails with `404` for a path that is no domain id, `422` for a retirement
+/// the form does not offer, and with the status of a refused write.
+pub async fn update(
+    pix: Inject<Pix>,
+    Steward(token): Steward,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = route_id(&request, "domain")?;
+    let form: ChangeForm = request.parse()?;
+    let body = PseudonymDomainChange {
+        name: Some(form.name.trim().to_owned()),
+        consumer_client_id: stated(form.recipient),
+        retire: yes(&form.retire)?,
+        reason: form.reason.trim().to_owned(),
+    };
+    let answer = pix
+        .send::<_, PseudonymDomain>(
+            Method::PATCH,
+            &token,
+            &["operator", "pseudonym-domains", &id],
+            &body,
+        )
+        .await;
+    match answer {
+        Ok(_changed) => Ok(Redirect::to(format!("/pseudonym-domains/{id}"))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, None),
+    }
 }
 
 /// `POST /pseudonyms/resolve`: resolves a pseudonym and goes on to its

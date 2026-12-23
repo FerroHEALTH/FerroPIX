@@ -9,6 +9,7 @@ use ferropix_operator_api::configuration::{Origin, Setting};
 use ferropix_operator_api::domain::Domains;
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{Admission, Health, Source, SourcePage, Sources, Today};
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -111,10 +112,7 @@ async fn an_unknown_source_answers_the_servers_not_found() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("GET"))
         .and(path("/operator/sources/NOPE.ADT"))
-        .respond_with(ResponseTemplate::new(404).set_body_raw(
-            r#"{"type":"https://ferropix.eu/problems/not-found","title":"Not Found","status":404}"#,
-            "application/problem+json",
-        ))
+        .respond_with(refusal("not-found").expect("a type the server has"))
         .mount(&console.pix)
         .await;
     let page = console

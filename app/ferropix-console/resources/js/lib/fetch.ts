@@ -3,9 +3,12 @@
 
 import { csrfToken } from '@/lib/session';
 
-/** Why a JSON post did not give its document: the status the console answered. */
+/** Why a JSON post did not give its document: the status the console answered, and its word for why. */
 export class Refused extends Error {
-    constructor(readonly status: number) {
+    constructor(
+        readonly status: number,
+        readonly refusal?: string,
+    ) {
         super(`the console answered ${status}`);
     }
 }
@@ -27,7 +30,8 @@ export async function postJson<T>(url: string, fields: Readonly<Record<string, s
         body: new URLSearchParams(fields),
     });
     if (!answer.ok) {
-        throw new Refused(answer.status);
+        const body = (await answer.json().catch(() => null)) as { refusal?: string } | null;
+        throw new Refused(answer.status, body?.refusal);
     }
     return (await answer.json()) as T;
 }

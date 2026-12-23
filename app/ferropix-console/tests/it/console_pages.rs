@@ -15,6 +15,7 @@ use ferropix_operator_api::actions::{Action, ActionFilter, Actions, EXPORT_LIMIT
 use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
 use ferropix_operator_api::matching::{FieldWeights, Matching, Origins};
 use ferropix_operator_api::persons::Persons;
+use ferropix_testkit::problem::refusal;
 use http::StatusCode;
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::json;
@@ -113,7 +114,7 @@ async fn a_refused_trail_answers_the_servers_status() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("GET"))
         .and(path("/operator/actions"))
-        .respond_with(ResponseTemplate::new(403))
+        .respond_with(refusal("not-permitted").expect("a type the server has"))
         .mount(&console.pix)
         .await;
     console
@@ -357,7 +358,7 @@ async fn help_fails_with_the_servers_dependencies() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("GET"))
         .and(path("/operator/dependencies"))
-        .respond_with(ResponseTemplate::new(403))
+        .respond_with(refusal("not-permitted").expect("a type the server has"))
         .mount(&console.pix)
         .await;
     Mock::given(method("GET"))

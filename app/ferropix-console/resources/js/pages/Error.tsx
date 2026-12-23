@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { ForbiddenPage, NotFoundPage, UnavailablePage } from '@ferrohealth/ui';
+import { AppLink, buttonVariants, ErrorState, ForbiddenPage, NotFoundPage, UnavailablePage } from '@ferrohealth/ui';
 import { Head, router, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { ConsoleLayout } from '@/layouts/ConsoleLayout';
 import { useConsoleMessages } from '@/lang';
 
-/** The page every error renders: 403, 404, or the server unavailable; in the frame when signed in. */
+/** The page every error renders: 403, 404, a request refused, or the server unavailable; in the frame when signed in. */
 export default function Error({ error }: Readonly<{ error: { status: number; message: string } }>) {
     const t = useConsoleMessages().error;
     const { operator, requestId } = usePage().props;
@@ -34,6 +34,16 @@ export default function Error({ error }: Readonly<{ error: { status: number; mes
                 description={t.notFoundLine}
                 links={[{ label: t.back, href: '/' }]}
             />
+        );
+    } else if (error.status < 500) {
+        title = t.refused;
+        page = (
+            <div className="flex flex-col items-center gap-4">
+                <ErrorState status={error.status} title={t.refused} description={t.refusedLine} />
+                <AppLink href="/" className={buttonVariants({ variant: 'outline' })}>
+                    {t.back}
+                </AppLink>
+            </div>
         );
     } else {
         title = t.unavailable;

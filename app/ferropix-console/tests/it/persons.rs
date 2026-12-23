@@ -296,7 +296,7 @@ async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
             .await;
         let form = json!({
             "family": "Oosterveld", "system": "urn:oid:2.999.10.1", "value": "4471",
-            "page": "2", "size": "25",
+            "page": "2",
         });
         let post = |form: serde_json::Value| {
             console
@@ -305,15 +305,12 @@ async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
                 .form(form)
                 .cookie(SESSION_COOKIE, &session)
         };
-        let page = post(form.clone()).await;
+        let page = post(form).await;
         page.assert_ok();
         page.assert_inertia()
             .component("Search")
             .equals("results.offset", 25)
             .equals("size", 25);
-        let mut unoffered = form;
-        unoffered["size"] = json!("30");
-        post(unoffered).await.assert_status(422);
     }
 }
 

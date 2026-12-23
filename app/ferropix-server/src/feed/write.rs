@@ -110,6 +110,23 @@ pub(super) async fn advisory(
     Ok(())
 }
 
+/// Locks each of the records `ids` in id order for the transaction, so no
+/// feed gives one of them a version or removes it before the commit.
+pub(super) async fn hold_records(
+    connection: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<(), StoreError> {
+    // NOTE: PostgreSQL explicit-locking §13.3.2: NO KEY UPDATE conflicts with the FOR UPDATE of a
+    // feed and not with the KEY SHARE a foreign key to the record takes.
+    sqlx::query(
+        "SELECT id FROM pix.source_record WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
+    )
+    .bind(ids)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 /// Takes the transaction's advisory lock on each of `keys` as [`advisory`]
 /// does, and returns the store's [`record::DOMAINS_FINGERPRINT`] in the same
 /// statement, so a feed checks the domains it keeps for no round trip of

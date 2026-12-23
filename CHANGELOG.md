@@ -58,7 +58,7 @@ one of a person first.
 - **Export CSV** on the audit trail downloads every action the filter admits. The file stopped at 10,000 actions and did not say so. An action made during an export moves no row of it (#1193).
 - A merge can no longer be confirmed for another person than its preview showed. The console merges the two persons of the preview, any change of the form clears it, and a preview that answers late is dropped. A person's version now stands for that person and its records alone, so the server answers `409` when either person is another one or changed since the preview, also when a feed commits while the merge runs; the decision on a pair holds its two records the same way (#1194).
 - The merge sheet and the undo dialog say when FerroPIX did not answer, when a person changed since the preview, and when a later merge has to be undone first (#1194).
-- A search in the console pages through every person it found, 25, 50 or 100 at a time. It showed 20 and no way to the rest. The operator API's two searches answer up to 100 persons a page (#1195).
+- A search in the console pages through every person it found, 25 at a time. It showed 20 and no way to the rest (#1195).
 - The console reads every identifier domain. Beyond 100 a domain was missing from the domains list, the filters of the queue and the persons, and the search by identifier (#1196).
 
 ## [0.0.65] - 2026-12-22

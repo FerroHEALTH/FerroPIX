@@ -157,7 +157,7 @@ listed. A domain the index does not know, or has retired, answers `422`.
 `birth_date`, `gender` and `postal_code`, at least one, and runs the scorer
 over the blocking keys as `$match` does ([Matching](matching.md)).
 
-Both take `offset` and `limit` (20 by default, at most 100) and answer
+Both take `offset` and `limit` (20 by default, at most 50) and answer
 `total`, `offset`, `next` when more persons follow, and the persons of the
 page.
 

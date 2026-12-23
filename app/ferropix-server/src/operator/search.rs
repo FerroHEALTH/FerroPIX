@@ -8,7 +8,9 @@
 //! domain's rule normalises, so no sealed value is opened to search, an
 //! authoritative identifier with no record of its own found through the
 //! versions that carry it, and every person it names listed where a PIX query
-//! answers the ambiguity alone. `POST {base}/operator/search/demographics`
+//! answers the ambiguity alone. Without a system it asks every domain that is
+//! not retired in one request, lists a person once, and names the domains the
+//! identifier is theirs in. `POST {base}/operator/search/demographics`
 //! runs the scorer over the blocking keys, as ITI-119 does, and lists the
 //! persons the most likely first with their score and grade.
 //!
@@ -53,6 +55,17 @@ pub const UNKNOWN_DOMAIN: &str = "the identifier domain is unknown or retired";
 
 /// The detail of a demographics search that states no field.
 pub const NO_FIELD: &str = "a demographics search states at least one field";
+
+/// A person a search found.
+#[derive(Debug, Clone)]
+struct Found {
+    /// The person.
+    person: Uuid,
+    /// The systems of the domains the searched identifier is theirs in.
+    systems: Vec<String>,
+    /// The scorer's best score and its grade.
+    scored: Option<(f64, Grade)>,
+}
 
 /// A body of either search, with the page it asks for.
 #[derive(Debug, Clone, Copy)]
@@ -103,7 +116,14 @@ pub async fn by_identifier(operator: &Operator, request: Request) -> Response {
         }
         Err(error) => return wire::failed(&error),
     };
-    let hits = found.into_iter().map(|person| (person, None)).collect();
+    let hits = found
+        .into_iter()
+        .map(|(person, systems)| Found {
+            person,
+            systems,
+            scored: None,
+        })
+        .collect();
     answer(operator, &parts, "search/identifier", &bytes, window, hits).await
 }
 
@@ -124,7 +144,11 @@ pub async fn by_demographics(operator: &Operator, request: Request) -> Response 
     };
     let hits = matched
         .into_iter()
-        .map(|found| (found.person, Some((found.score, found.grade))))
+        .map(|found| Found {
+            person: found.person,
+            systems: Vec::new(),
+            scored: Some((found.score, found.grade)),
+        })
         .collect();
     answer(
         operator,
@@ -137,28 +161,35 @@ pub async fn by_demographics(operator: &Operator, request: Request) -> Response 
     .await
 }
 
-/// Reads the persons `search` names, or `None` when its domain is unknown
-/// or retired.
+/// Reads the persons `search` names, by id, each with the systems of the
+/// domains the identifier is theirs in, or `None` when the domain it names is
+/// unknown or retired.
 async fn identifier_persons(
     operator: &Operator,
     search: &IdentifierSearch,
-) -> Result<Option<Vec<Uuid>>, OperatorError> {
-    let mut connection = operator.store.pool().acquire().await?;
-    let Some(domain) = record::domain(&mut *connection, &search.system).await? else {
-        return Ok(None);
+) -> Result<Option<BTreeMap<Uuid, Vec<String>>>, OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let asked = match &search.system {
+        Some(system) => match record::domain(&mut *snapshot, system).await? {
+            Some(domain) if !domain.retired => vec![domain],
+            _ => return Ok(None),
+        },
+        None => record::domains(&mut *snapshot).await?,
     };
-    if domain.retired {
-        return Ok(None);
+    let mut found: BTreeMap<Uuid, Vec<String>> = BTreeMap::new();
+    for domain in asked.into_iter().filter(|domain| !domain.retired) {
+        // NOTE: PIXm 3.1.0 §2:3.83.4.2.2.2; a value its domain's rule refuses
+        // names no record the store can hold, so it finds no person.
+        let Ok(value) = Rule::of(&domain.system).normalise(&search.value) else {
+            continue;
+        };
+        let hmac = operator.store.sealer().hmac(domain.id.uuid(), &value);
+        for person in xref::persons(&mut snapshot, domain.id.uuid(), &hmac).await? {
+            found.entry(person).or_default().push(domain.system.clone());
+        }
     }
-    // NOTE: PIXm 3.1.0 §2:3.83.4.2.2.2; a value its domain's rule refuses
-    // names no record the store can hold, so it finds no person.
-    let Ok(value) = Rule::of(&search.system).normalise(&search.value) else {
-        return Ok(Some(Vec::new()));
-    };
-    let hmac = operator.store.sealer().hmac(domain.id.uuid(), &value);
-    Ok(Some(
-        xref::persons(&mut connection, domain.id.uuid(), &hmac).await?,
-    ))
+    snapshot.commit().await?;
+    Ok(Some(found))
 }
 
 /// Returns the `Patient` the scorer reads `search` as, or `None` when it
@@ -227,20 +258,20 @@ async fn answer(
     rest: &str,
     bytes: &[u8],
     window: Window,
-    hits: Vec<(Uuid, Option<(f64, Grade)>)>,
+    hits: Vec<Found>,
 ) -> Response {
     let (total, page, next) = window.page(hits);
     let persons = match read_hits(operator, &page).await {
         Ok(persons) => persons,
         Err(error) => return wire::failed(&error),
     };
-    let shown: Vec<Uuid> = page.iter().map(|(person, _)| *person).collect();
+    let shown: Vec<Uuid> = page.iter().map(|found| found.person).collect();
     if let Err(error) = wire::record_views(operator, parts, &shown).await {
         return wire::failed(&error);
     }
     let references: Vec<String> = page
         .iter()
-        .map(|(person, _)| format!("Patient/{person}"))
+        .map(|found| format!("Patient/{}", found.person))
         .collect();
     let call = records::Call::of_request(parts, &operator.endpoint);
     let exchanges = records::operator::steward_search(
@@ -265,14 +296,16 @@ async fn answer(
 }
 
 /// Reads each person of `page` as a hit, in order.
-async fn read_hits(
-    operator: &Operator,
-    page: &[(Uuid, Option<(f64, Grade)>)],
-) -> Result<Vec<Hit>, OperatorError> {
+async fn read_hits(operator: &Operator, page: &[Found]) -> Result<Vec<Hit>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let domains = domains(&mut snapshot).await?;
     let mut hits = Vec::with_capacity(page.len());
-    for (person, scored) in page {
+    for Found {
+        person,
+        systems,
+        scored,
+    } in page
+    {
         let status: Option<String> =
             sqlx::query_scalar("SELECT status FROM pix.person WHERE id = $1")
                 .bind(person)
@@ -287,12 +320,8 @@ async fn read_hits(
             .await?
             .into_iter()
             .map(|held| {
-                let domain = domains
-                    .get(&held.system)
-                    .cloned()
-                    .ok_or(OperatorError::Unadmitted("identifier domain"))?;
                 Ok(MaskedIdentifier {
-                    domain,
+                    domain: named(&domains, &held.system)?,
                     last: Masked::of(held.value.expose()),
                 })
             })
@@ -302,12 +331,24 @@ async fn read_hits(
             status,
             leading: leading(&mut snapshot, *person).await?,
             identifiers,
+            found_in: systems
+                .iter()
+                .map(|system| named(&domains, system))
+                .collect::<Result<_, _>>()?,
             score: scored.map(|(score, _)| score),
             grade: scored.map(|(_, grade)| grade_of(grade)),
         });
     }
     snapshot.commit().await?;
     Ok(hits)
+}
+
+/// The domain of `system` as a row names it.
+fn named(domains: &BTreeMap<String, DomainRef>, system: &str) -> Result<DomainRef, OperatorError> {
+    domains
+        .get(system)
+        .cloned()
+        .ok_or(OperatorError::Unadmitted("identifier domain"))
 }
 
 /// Reads every domain as a list row names it, by system.

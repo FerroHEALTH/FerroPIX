@@ -1,0 +1,1 @@
+- A steward searches an identifier in every domain at once again, without knowing which one it belongs to. A person is listed once, with the domains that gave the identifier. `POST /operator/search/identifier` takes no `system` for it, and each person found carries `found_in` (#1208).

@@ -768,7 +768,8 @@ export const en = {
         none: 'No person matches.',
         person: 'Person',
         score: 'Score',
-        exact: 'Exact',
+        foundIn: 'Found in',
+        everyDomain: 'Every domain',
         identifiers: 'Identifiers',
     },
     actionKinds: {

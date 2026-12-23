@@ -24,8 +24,9 @@ pub const MAX_LIMIT: u32 = 50;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentifierSearch {
-    /// The domain's system.
-    pub system: String,
+    /// The domain's system; without it, every domain that is not retired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
     /// The identifier, as the steward typed it.
     pub value: String,
     /// The persons to skip, in id order.
@@ -110,6 +111,10 @@ pub struct Hit {
     pub leading: Option<Demographics>,
     /// The person's identifiers, masked, ordered by domain system.
     pub identifiers: Vec<MaskedIdentifier>,
+    /// The domains the searched identifier is the person's in, ordered by
+    /// system, for an identifier search.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub found_in: Vec<DomainRef>,
     /// The scorer's best score of the person's records, for a demographics
     /// search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,7 +141,7 @@ mod tests {
     #[test]
     fn a_search_body_shows_no_value_in_its_debug_and_refuses_an_unknown_field() {
         let by_identifier = IdentifierSearch {
-            system: String::from("urn:oid:2.999.1.1"),
+            system: Some(String::from("urn:oid:2.999.1.1")),
             value: String::from("SYNTHETIC-4711"),
             offset: None,
             limit: None,

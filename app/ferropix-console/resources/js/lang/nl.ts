@@ -776,7 +776,8 @@ export const nl: ConsoleMessages = {
         none: 'Geen persoon gevonden.',
         person: 'Persoon',
         score: 'Score',
-        exact: 'Exact',
+        foundIn: 'Gevonden in',
+        everyDomain: 'Elk domein',
         identifiers: 'Identificatoren',
     },
     actionKinds: {

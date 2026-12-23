@@ -495,7 +495,7 @@ fn object(document: &Document) -> &Object {
 }
 
 /// Returns `document` with `system|value` appended to its identifiers.
-fn carrying(document: &Document, system: &str, value: &str) -> Document {
+pub(crate) fn carrying(document: &Document, system: &str, value: &str) -> Document {
     let mut json: Value = serde_json::to_value(document).expect("JSON");
     json["identifier"]
         .as_array_mut()

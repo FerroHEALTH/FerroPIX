@@ -154,6 +154,41 @@ pub(super) fn results(offset: u32) -> serde_json::Value {
     }
 }
 
+/// What an identifier in every domain finds: a person two domains gave the
+/// number, and another that one domain gave it.
+fn identified() -> serde_json::Value {
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let laboratory = domain(
+        "0193f2c0-0000-7000-8000-000000000013",
+        "urn:oid:2.999.10.3",
+        "Laboratory",
+        "local",
+    );
+    let hit = |n: u32, given: &str, family: &str, found_in: serde_json::Value| {
+        json!({
+            "id": format!("0193f2a4-7c1e-7000-8000-{n:012}"), "status": "active",
+            "leading": {
+                "names": [{ "family": family, "given": [given] }],
+                "birth_date": format!("19{}-01-01", 50 + n), "gender": "female"
+            },
+            "identifiers": [
+                { "domain": ehr, "last": "471" },
+                { "domain": laboratory, "last": "471" }
+            ],
+            "found_in": found_in
+        })
+    };
+    json!({ "total": 2, "offset": 0, "persons": [
+        hit(1, "Jordan", "Sample", json!([ehr, laboratory])),
+        hit(2, LONG_GIVEN, LONG_FAMILY, json!([laboratory])),
+    ] })
+}
+
 /// The open pairs of the queue.
 pub(super) fn candidates() -> serde_json::Value {
     let ehr = domain(
@@ -418,7 +453,7 @@ pub(super) async fn mount(pix: &MockServer) {
         (
             "POST",
             String::from("/operator/search/identifier"),
-            results(0),
+            identified(),
         ),
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),

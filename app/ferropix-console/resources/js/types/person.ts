@@ -116,6 +116,7 @@ export interface Hit {
     status: PersonStatus;
     leading?: Demographics;
     identifiers: { domain: DomainRef; last: string }[];
+    found_in?: DomainRef[];
     score?: number;
     grade?: Grade;
 }

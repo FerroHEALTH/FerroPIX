@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
 # The routes the console may ask FerroPIX for, one to a line: the method and the path template.
 GET /fhir/metadata
 GET /operator/actions

@@ -5,8 +5,7 @@ import { I18nProvider, ThemeProvider, useRecentRequests } from '@ferrohealth/ui'
 import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-/** The browser's own time zone, which dates follow until a steward's preferences name one. */
-const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+import { shownZone } from '@/lib/zone';
 
 /**
  * Gives every page the language the server chose for it, the density, date format and time zone
@@ -19,7 +18,7 @@ export function LocaleLayout({ children }: Readonly<{ children: ReactNode }>) {
         <ThemeProvider density={preferences?.density}>
             <I18nProvider
                 locale={locale ?? 'en'}
-                timeZone={preferences?.timeZone ?? browserZone}
+                timeZone={shownZone(preferences?.timeZone)}
                 dateFormat={preferences?.dateFormat ?? 'medium'}
             >
                 {children}

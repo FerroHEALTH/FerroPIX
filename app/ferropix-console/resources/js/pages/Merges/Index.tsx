@@ -12,6 +12,7 @@ import {
     StatusBadge,
     useFormat,
     type DataTableColumn,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { MergeIcon } from 'lucide-react';
@@ -24,7 +25,7 @@ import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { MergeKind, MergeParty, MergeRow, MergeState, Merges } from '@/types/merge';
 
-type Filters = { kind?: MergeKind; actor?: string; state?: MergeState; page: number };
+type Filters = { kind?: MergeKind; actor?: string; state?: MergeState; page: number; size: PageSize };
 
 const kinds: readonly MergeKind[] = ['steward', 'source', 'deterministic', 'probabilistic'];
 
@@ -61,6 +62,7 @@ export default function MergesIndex({
         actor: wanted.actor ?? '',
         state: wanted.state ?? '',
         page: String(wanted.page),
+        size: String(wanted.size),
     });
     const visit = (next: Partial<Filters>) => {
         const wanted = { ...filters, ...next };
@@ -149,10 +151,10 @@ export default function MergesIndex({
                 columns={columns}
                 rows={merges.rows}
                 rowId={(row) => row.id}
-                page={{ index: filters.page - 1, size: 25, total: merges.total }}
+                page={{ index: filters.page - 1, size: filters.size, total: merges.total }}
                 sorting={[]}
                 onSortingChange={() => undefined}
-                onPageChange={({ index }) => visit({ page: index + 1 })}
+                onPageChange={({ index, size }) => visit({ page: index + 1, size })}
                 rowActions={(row) => [
                     { id: 'open', label: m.open, href: `/merges/${row.id}` },
                     { id: 'survivor', label: m.openSurvivor, href: `/persons/${row.survivor.id}` },

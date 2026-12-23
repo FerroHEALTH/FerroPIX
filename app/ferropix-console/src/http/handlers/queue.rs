@@ -15,7 +15,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::http::handlers::{domains, filter_word, refused};
+use crate::http::handlers::{Page, domains, filter_word, refused};
 use crate::pix::Pix;
 use crate::views::operator::Steward;
 
@@ -33,8 +33,9 @@ pub struct QueueQuery {
     #[default = false]
     pub deferred: bool,
     /// The page, from 1.
-    #[default = 1]
-    pub page: u32,
+    pub page: Option<u32>,
+    /// The pairs a page holds: 25, 50 or 100.
+    pub size: Option<u32>,
     /// The pair open beside the list.
     pub pair: Option<String>,
 }
@@ -47,12 +48,14 @@ struct Filters {
     days: Option<u32>,
     deferred: bool,
     page: u32,
+    size: u32,
 }
 
 /// `GET /queue`: one page of the open pairs, and the pair `?pair=` opens.
 ///
 /// # Errors
-/// Fails with `422` for an unknown grade, and with the status of a refused
+/// Fails with `422` for an unknown grade or a page size the pager does not
+/// offer, and with the status of a refused
 /// read; a `?pair=` that is no id opens nothing.
 pub async fn index(
     pix: Inject<Pix>,
@@ -61,12 +64,9 @@ pub async fn index(
 ) -> laravel::Result<Response> {
     let query: QueueQuery = request.query().await?;
     let grade = filter_word::<Grade>(query.grade.as_deref())?;
-    let page = query.page.max(1);
+    let page = Page::of(query.page, query.size.or(Some(PAGE)))?;
     let domain = query.domain.filter(|domain| !domain.is_empty());
-    let mut asked: Vec<(&str, String)> = vec![(
-        "offset",
-        page.saturating_sub(1).saturating_mul(PAGE).to_string(),
-    )];
+    let mut asked = page.asked();
     if let Some(grade) = query.grade.as_deref().filter(|grade| !grade.is_empty()) {
         asked.push(("grade", grade.to_owned()));
     }
@@ -102,7 +102,8 @@ pub async fn index(
         domain,
         days: query.days,
         deferred: query.deferred,
-        page,
+        page: page.number,
+        size: page.size,
     };
     Ok(inertia::render(
         "Queue",

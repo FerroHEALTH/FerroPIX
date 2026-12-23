@@ -12,13 +12,14 @@ import {
     type AuditEntry,
     type PageSize,
 } from '@ferrohealth/ui';
-import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { Head, router, setLayoutProps, usePage } from '@inertiajs/react';
 import { DownloadIcon, HistoryIcon } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { csrfToken } from '@/lib/session';
+import { shownZone } from '@/lib/zone';
 import type { Action, Actions } from '@/types/console';
 
 type Filters = {
@@ -26,6 +27,8 @@ type Filters = {
     kind: string | null;
     from: string | null;
     to: string | null;
+    /** The time zone the server read the days in. */
+    zone: string;
     page: number;
     size: PageSize;
 };
@@ -45,14 +48,22 @@ export default function Audit({
     const t = useConsoleMessages();
     const a = t.audit;
     const format = useFormat();
+    const zone = shownZone(usePage().props.preferences?.timeZone);
     const [person, setPerson] = useState('');
     setLayoutProps({ crumbs: [{ title: a.title }] });
 
     // The person id is posted, so it stays out of the address; the form keeps what was typed.
     const go = (wanted: Filters, typed: string) =>
         typed.trim() === ''
-            ? router.get('/audit', fields(wanted), { preserveState: true })
-            : router.post('/audit', { ...fields(wanted), person: typed.trim() }, { preserveState: true });
+            ? router.get('/audit', fields({ ...wanted, zone }), { preserveState: true })
+            : router.post('/audit', { ...fields({ ...wanted, zone }), person: typed.trim() }, { preserveState: true });
+    // An address made in another time zone names other days than the ones shown here.
+    const elsewhere = !filtered && filters.zone !== zone && Boolean(filters.from ?? filters.to);
+    useEffect(() => {
+        if (elsewhere) {
+            router.get('/audit', fields({ ...filters, zone }), { preserveState: true, replace: true });
+        }
+    }, [elsewhere, filters, zone]);
     const visit = (next: Partial<Filters>) => go({ ...filters, page: 1, ...next }, filtered ? person : '');
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -95,8 +106,8 @@ export default function Audit({
                         {filtered && person.trim() !== '' ? (
                             <input type="hidden" name="person" value={person.trim()} />
                         ) : null}
-                        {Object.entries(fields({ ...filters, page: 1 }))
-                            .filter(([name]) => ['actor', 'kind', 'from', 'to'].includes(name))
+                        {Object.entries(fields({ ...filters, zone, page: 1 }))
+                            .filter(([name]) => ['actor', 'kind', 'from', 'to', 'zone'].includes(name))
                             .map(([name, value]) => (
                                 <input key={name} type="hidden" name={name} value={value} />
                             ))}

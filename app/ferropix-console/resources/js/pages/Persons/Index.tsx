@@ -13,6 +13,7 @@ import {
     buttonVariants,
     useFormat,
     type DataTableColumn,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { SearchIcon, UsersIcon } from 'lucide-react';
@@ -24,7 +25,7 @@ import { sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
 import type { PersonRow, PersonState, Persons } from '@/types/person';
 
-type Filters = { state?: PersonState; domain?: string; page: number };
+type Filters = { state?: PersonState; domain?: string; page: number; size: PageSize };
 
 const tones = { active: 'ok', inactive: 'neutral', merged: 'info' } as const;
 
@@ -47,6 +48,7 @@ export default function PersonsIndex({
             state: wanted.state ?? '',
             domain: wanted.domain ?? '',
             page: String(wanted.page),
+            size: String(wanted.size),
         };
         if (filtered && text.trim() !== '') {
             router.post('/persons', { ...data, text }, { preserveState: true });
@@ -61,7 +63,13 @@ export default function PersonsIndex({
         } else {
             router.post(
                 '/persons',
-                { text, state: filters.state ?? '', domain: filters.domain ?? '', page: '1' },
+                {
+                    text,
+                    state: filters.state ?? '',
+                    domain: filters.domain ?? '',
+                    page: '1',
+                    size: String(filters.size),
+                },
                 { preserveState: true },
             );
         }
@@ -139,10 +147,10 @@ export default function PersonsIndex({
                 columns={columns}
                 rows={persons.rows}
                 rowId={(row) => row.id}
-                page={{ index: filters.page - 1, size: 25, total: persons.total }}
+                page={{ index: filters.page - 1, size: filters.size, total: persons.total }}
                 sorting={[]}
                 onSortingChange={() => undefined}
-                onPageChange={({ index }) => visit({ page: index + 1 })}
+                onPageChange={({ index, size }) => visit({ page: index + 1, size })}
                 empty={
                     <div className="flex flex-col items-center gap-2 py-8 text-center">
                         <UsersIcon aria-hidden="true" className="size-6 text-muted-foreground" />

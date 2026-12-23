@@ -83,6 +83,66 @@ async fn a_posted_person_filter_reads_its_page_by_offset_and_is_not_drawn_back()
 }
 
 #[tokio::test]
+async fn a_day_of_the_trail_is_a_day_where_the_steward_reads_it() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    // An action at 00:30 on 18 December in Amsterdam is at 23:30 UTC the day before.
+    Mock::given(method("GET"))
+        .and(path("/operator/actions"))
+        .and(query_param("from", "2026-12-17T23:00:00Z"))
+        .and(query_param("to", "2026-12-18T23:00:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Actions {
+            actions: vec![action()],
+            total: 1,
+        }))
+        .expect(2)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/operator/actions/export"))
+        .and(body_partial_json(json!({
+            "from": "2026-12-17T23:00:00Z", "to": "2026-12-18T23:00:00Z",
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_string("id,kind\r\n"))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    // The page names the browser's zone, which the server does not know.
+    let page = console
+        .app
+        .get("/audit?from=2026-12-18&to=2026-12-18&zone=Europe/Amsterdam")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .equals("filters.zone", "Europe/Amsterdam");
+    console
+        .app
+        .post("/audit/export")
+        .form(json!({ "from": "2026-12-18", "to": "2026-12-18", "zone": "Europe/Amsterdam" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_ok();
+    // A chosen zone is the one the times are shown in, whatever an address names.
+    let saved = console
+        .app
+        .put("/preferences")
+        .json(json!({
+            "language": "en", "density": "compact", "dateFormat": "iso",
+            "timeZone": "Europe/Amsterdam", "singleKeyShortcuts": true, "revealSeconds": 30,
+        }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    console
+        .app
+        .get("/audit?from=2026-12-18&to=2026-12-18&zone=America/New_York")
+        .with_cookies_from(&saved)
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
 async fn a_trail_filter_the_console_cannot_read_answers_422_and_asks_nothing() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
@@ -98,7 +158,11 @@ async fn a_trail_filter_the_console_cannot_read_answers_422_and_asks_nothing() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_status(422);
-    for address in ["/audit?from=18-12-2026", "/audit?size=30"] {
+    for address in [
+        "/audit?from=18-12-2026",
+        "/audit?size=30",
+        "/audit?zone=Mars/Olympus",
+    ] {
         console
             .app
             .get(address)

@@ -17,7 +17,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{domains, refused, refused_form, route_id, stated, system, yes};
+use crate::http::handlers::{domains, refused, route_id, stated, system, written, yes};
 use crate::pix::{AccessToken, Pix};
 use crate::views::operator::{Steward, administrator};
 
@@ -167,13 +167,9 @@ pub async fn store(
     };
     let answer = pix
         .send::<_, Domain>(Method::POST, &token, &["operator", "domains"], &body)
-        .await;
-    match answer {
-        Ok(domain) => Ok(Redirect::to(format!("/domains/{}", domain.id))
-            .status(303)
-            .into_response()),
-        Err(error) => refused_form(&error, Some("system")),
-    }
+        .await
+        .map(|domain| format!("/domains/{}", domain.id));
+    written(answer, Some("system"))
 }
 
 /// `POST /domains/{domain}`: changes one domain and goes back to it.
@@ -196,13 +192,9 @@ pub async fn update(
     };
     let answer = pix
         .send::<_, Domain>(Method::PATCH, &token, &["operator", "domains", &id], &body)
-        .await;
-    match answer {
-        Ok(_changed) => Ok(Redirect::to(format!("/domains/{id}"))
-            .status(303)
-            .into_response()),
-        Err(error) => refused_form(&error, None),
-    }
+        .await
+        .map(|_changed| format!("/domains/{id}"));
+    written(answer, None)
 }
 
 /// The sources the configuration admits, which the form offers.

@@ -33,7 +33,13 @@ export function Identifiers({
     person,
     reveal,
     historyHref,
-}: Readonly<{ person: Person; reveal: (handle: Handle) => () => Promise<string | null>; historyHref: string }>) {
+    seconds,
+}: Readonly<{
+    person: Person;
+    seconds: number;
+    reveal: (handle: Handle) => () => Promise<string | null>;
+    historyHref: string;
+}>) {
     const t = useConsoleMessages();
     const p = t.person;
     const format = useFormat();
@@ -59,8 +65,9 @@ export function Identifiers({
                                 <TableCell>
                                     <MaskedIdentifier
                                         last={row.last}
-                                        label={p.revealOf(row.domain.name)}
+                                        label={p.identifierOf(row.domain.name)}
                                         reveal={reveal(handle)}
+                                        seconds={seconds}
                                     />
                                 </TableCell>
                                 <TableCell oneLine>
@@ -98,8 +105,9 @@ export function Identifiers({
                                     {row.last ? (
                                         <MaskedIdentifier
                                             last={row.last}
-                                            label={p.revealOf(row.name)}
+                                            label={p.pseudonymOf(row.name)}
                                             reveal={reveal({ kind: 'pseudonym', id: row.domain })}
+                                            seconds={seconds}
                                         />
                                     ) : (
                                         <span className="text-muted-foreground">{p.noneYet}</span>

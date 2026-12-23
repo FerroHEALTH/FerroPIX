@@ -159,7 +159,8 @@ export const nl: ConsoleMessages = {
         never: 'Nooit',
         none: 'Geen',
         carried: 'Meegestuurd door een record',
-        revealOf: (domain: string) => `De identificator van ${domain} tonen`,
+        identifierOf: (domain: string) => `De identificator van ${domain}`,
+        pseudonymOf: (domain: string) => `Het pseudoniem van ${domain}`,
         states: { active: 'Actief', subsumed: 'Vervangen', removed: 'Verwijderd' },
         pseudonyms: 'Pseudoniemen',
         namespace: 'Naamruimte',
@@ -227,7 +228,8 @@ export const nl: ConsoleMessages = {
     },
     reveal: {
         title: 'De identificator tonen',
-        description: 'De waarde blijft 15 seconden zichtbaar. Het tonen staat met uw reden in het logboek.',
+        description: (seconds: number) =>
+            `De waarde blijft ${seconds} seconden zichtbaar. Het tonen staat met uw reden in het logboek.`,
         reason: 'Reden',
         confirm: 'Tonen',
         refused: 'De identificator kon niet worden getoond.',

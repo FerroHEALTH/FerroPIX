@@ -1,0 +1,1 @@
+- The review queue, the persons and the merges show the page size the steward chooses. The pager offered 50 and 100 rows and changed nothing. `GET /operator/candidates` takes a `limit` of up to 100 (#1201).

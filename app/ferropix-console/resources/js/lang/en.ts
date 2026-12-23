@@ -158,7 +158,8 @@ export const en = {
         never: 'Never',
         none: 'None',
         carried: 'Carried by a record',
-        revealOf: (domain: string) => `Reveal the ${domain} identifier`,
+        identifierOf: (domain: string) => `the ${domain} identifier`,
+        pseudonymOf: (domain: string) => `the ${domain} pseudonym`,
         states: { active: 'Active', subsumed: 'Replaced', removed: 'Removed' },
         pseudonyms: 'Pseudonyms',
         namespace: 'Namespace',
@@ -226,7 +227,8 @@ export const en = {
     },
     reveal: {
         title: 'Reveal the identifier',
-        description: 'The value shows for 15 seconds. The reveal is logged with your reason.',
+        description: (seconds: number) =>
+            `The value shows for ${seconds} seconds. The reveal is logged with your reason.`,
         reason: 'Reason',
         confirm: 'Reveal',
         refused: 'The identifier could not be revealed.',

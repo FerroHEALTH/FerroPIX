@@ -461,3 +461,30 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
     assert_eq!(Some("no-store"), undone.header("cache-control"));
     assert_eq!(merge, undone.json()["merge"]);
 }
+
+#[tokio::test]
+async fn a_chosen_page_size_is_the_size_of_the_page_in_every_list() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    let empty = json!({ "total": 0, "offset": 100, "rows": [] });
+    for list in ["candidates", "persons", "merges"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/{list}")))
+            .and(query_param("offset", "100"))
+            .and(query_param("limit", "100"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(empty.clone()))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+    }
+    for list in ["queue", "persons", "merges"] {
+        let get = |address: String| console.app.get(address).cookie(SESSION_COOKIE, &session);
+        let page = get(format!("/{list}?page=2&size=100")).await;
+        page.assert_ok();
+        page.assert_inertia()
+            .equals("filters.page", 2)
+            .equals("filters.size", 100);
+        get(format!("/{list}?size=30")).await.assert_status(422);
+    }
+}

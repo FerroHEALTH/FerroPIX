@@ -157,7 +157,7 @@ listed. A domain the index does not know, or has retired, answers `422`.
 `birth_date`, `gender` and `postal_code`, at least one, and runs the scorer
 over the blocking keys as `$match` does ([Matching](matching.md)).
 
-Both take `offset` and `limit` (20 by default, at most 50) and answer
+Both take `offset` and `limit` (20 by default, at most 100) and answer
 `total`, `offset`, `next` when more persons follow, and the persons of the
 page.
 
@@ -168,12 +168,14 @@ page as `after` for the following one (`limit` 50 by default, at most 200).
 The trail pages by `offset` and `limit` (50 by default, at most 200), the
 newest first, and every page carries `total`, the actions the filter
 matches. An export answers at most 10,000 actions and, when more follow,
-names the `offset` of the rest in its `x-ferropix-next` header.
+names its last action in its `x-ferropix-next` header: post that id as
+`before` for the rest, which an action made meanwhile does not move.
 
 ## The audit trail
 
 `GET /operator/actions` filters by `actor`, `kind`, `person` (a person id),
-`from` and `to` (RFC 3339 instants), each in the query; the actor is a
+`from` and `to` (RFC 3339 instants) and `before` (only actions older than
+the action with this id), each in the query; the actor is a
 steward or a Source's client id, never a patient value. Each action names
 its kind, who acted, when, the person, record, candidate or merge it
 concerns, the reason given and the request id. The kinds the feed records

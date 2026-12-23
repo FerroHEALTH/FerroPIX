@@ -95,9 +95,17 @@ test('find a person, with results', async ({ page }) => {
     await page.goto('/search');
     await page.getByLabel('Family name').fill('Sample');
     await page.getByLabel('Family name').press('Enter');
-    await expect(page.getByText('3 persons match')).toBeVisible();
+    await expect(page.getByText('27 persons match')).toBeVisible();
     expect(page.url()).not.toContain('Sample');
     await capture(page, 'search');
+
+    // What is typed after the search never changes whose next page it is.
+    await page.getByLabel('Family name').fill('Other');
+    const next = page.waitForRequest('**/search/demographics');
+    await page.getByRole('button', { name: /next page/i }).click();
+    expect((await next).postDataJSON()).toMatchObject({ family: 'Sample', page: '2' });
+    await expect(page.locator('[data-slot="table"] tbody tr')).toHaveCount(2);
+    await capture(page, 'search-next');
 });
 
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';

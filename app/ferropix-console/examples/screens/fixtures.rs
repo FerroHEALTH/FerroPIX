@@ -5,7 +5,7 @@
 //! the wiremock server answers them.
 
 use serde_json::json;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{MERGE, PAIR, PERSON};
@@ -112,26 +112,41 @@ pub(super) fn person() -> serde_json::Value {
     })
 }
 
-pub(super) fn results() -> serde_json::Value {
+/// How many persons a search finds: more than one page of 25.
+const FOUND: u32 = 27;
+
+/// A given name and a family name of the length real records have shown.
+const LONG_GIVEN: &str = "Wilhelmina Theodora Alexandra";
+const LONG_FAMILY: &str = "van Voorbeeld-Verzonnen tot Nergenshuizen en Elders";
+
+/// The search finds [`FOUND`] persons; this is the page of 25 after `offset`.
+pub(super) fn results(offset: u32) -> serde_json::Value {
     let ehr = domain(
         "0193f2c0-0000-7000-8000-000000000011",
         "urn:oid:2.999.10.1",
         "Hospital EHR",
         "local",
     );
-    let hit = |n: u8, given: &str, family: &str, born: &str, score: f64, grade: &str| {
-        json!({
-            "id": format!("0193f2a4-7c1e-7000-8000-00000000000{n}"), "status": "active",
-            "leading": { "names": [{ "family": family, "given": [given] }], "birth_date": born, "gender": "female" },
-            "identifiers": [{ "domain": ehr, "last": format!("4{n}1") }],
-            "score": score, "grade": grade
+    let persons: Vec<_> = (offset + 1..=FOUND.min(offset + 25))
+        .map(|n| {
+            let (given, family, score, grade) = match n {
+                1 => ("Jordan", "Sample", 0.99, "certain"),
+                2 => (LONG_GIVEN, LONG_FAMILY, 0.93, "probable"),
+                n if n < 12 => ("Jorinde", "Sample", 0.82, "probable"),
+                _ => ("Jory", "Sample-Specimen", 0.64, "possible"),
+            };
+            json!({
+                "id": format!("0193f2a4-7c1e-7000-8000-{n:012}"), "status": "active",
+                "leading": {
+                    "names": [{ "family": family, "given": [given] }],
+                    "birth_date": format!("19{}-01-01", 50 + n), "gender": "female"
+                },
+                "identifiers": [{ "domain": ehr, "last": format!("{:03}", 400 + n) }],
+                "score": score, "grade": grade
+            })
         })
-    };
-    json!({ "total": 3, "offset": 0, "persons": [
-    hit(1, "Jordan", "Sample", "1980-01-01", 0.99, "certain"),
-    hit(2, "Jordan", "Sample", "1980-01-01", 0.93, "probable"),
-    hit(3, "Jorinde", "Sample", "1981-01-01", 0.64, "possible"),
-] })
+        .collect();
+    json!({ "total": FOUND, "offset": offset, "persons": persons })
 }
 
 /// The open pairs of the queue.
@@ -380,6 +395,12 @@ pub(super) fn merge() -> serde_json::Value {
 
 /// Answers the person, queue and merge pages' reads on `pix`.
 pub(super) async fn mount(pix: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .and(body_partial_json(json!({ "offset": 25 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(results(25)))
+        .mount(pix)
+        .await;
     for (verb, at, body) in [
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),
@@ -387,12 +408,12 @@ pub(super) async fn mount(pix: &MockServer) {
         (
             "POST",
             String::from("/operator/search/demographics"),
-            results(),
+            results(0),
         ),
         (
             "POST",
             String::from("/operator/search/identifier"),
-            results(),
+            results(0),
         ),
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),

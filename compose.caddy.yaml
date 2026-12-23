@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The FerroPIX quickstart over HTTPS on one host name, an overlay of
+# compose.yaml. Download it and the Caddyfile beside compose.yaml, create the
+# secrets compose.yaml names, and run
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml --profile console up --wait
+#
+# Caddy ends TLS and is the only service with a published port, 80 and 443.
+# The operator console is at https://localhost/ and the FHIR face at
+# https://localhost/fhir.
+#
+# ON LOCALHOST Caddy signs with a CA of its own, which your browser does not
+# know. To trust it, export its certificate:
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml \
+#     cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt
+#
+# A PUBLIC HOST NAME takes these in a .env file beside the files:
+#
+#   FERROPIX_HOST=pix.example.org
+#   FERROPIX_BIND_HOST=0.0.0.0
+#   FERROPIX_ISSUER=https://idp.example.org/realms/ferropix
+#
+# The name has to resolve to this machine, and ports 80 and 443 have to be
+# reachable from the internet, so that Caddy can obtain the certificate.
+# FERROPIX_ISSUER is your own OpenID Provider. The quickstart's provider lets
+# anyone sign in as a steward, so Caddy serves it on localhost alone, and
+# without FERROPIX_ISSUER nobody can sign in under another name
+# (https://ferropix.eu/docs/operate/proxy.html).
+
+name: ferropix
+
+services:
+  # Every service below shares Caddy's network namespace: they reach each
+  # other on 127.0.0.1, and the server and the console reach the development
+  # provider at the address the browser does.
+  caddy:
+    image: ghcr.io/ferrohealth/mirror/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    # An ordinary user, who may open ports 80 and 443 of this namespace.
+    user: "65532:65532"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    environment:
+      FERROPIX_HOST: ${FERROPIX_HOST:-localhost}
+    ports:
+      - "${FERROPIX_BIND_HOST:-127.0.0.1}:80:80"
+      - "${FERROPIX_BIND_HOST:-127.0.0.1}:443:443"
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+      # Mode 1777 in the image, so the volume is writable for the user.
+      - caddy-data:/data/caddy
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Copies the certificate of Caddy's own CA, and not its key, to where the
+  # server and the console read it, and exits.
+  caddy-ca:
+    image: ghcr.io/ferrohealth/mirror/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "65532:65532"
+    network_mode: none
+    depends_on:
+      caddy:
+        condition: service_healthy
+    entrypoint: ["cp", "/data/caddy/pki/authorities/local/root.crt", "/config/caddy/root.crt"]
+    command: []
+    volumes:
+      - caddy-data:/data/caddy:ro
+      - caddy-ca:/config/caddy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  issuer:
+    network_mode: service:caddy
+    ports: !reset []
+
+  ferropix:
+    network_mode: service:caddy
+    depends_on:
+      caddy-ca:
+        condition: service_completed_successfully
+    environment:
+      FERROPIX__PUBLIC_BASE_URL: https://${FERROPIX_HOST:-localhost}
+      FERROPIX__SERVER__LISTEN: 127.0.0.1:8080
+      FERROPIX__SERVER__TRUSTED_PROXIES__0: 127.0.0.1
+      FERROPIX__SERVER__FORWARDED_HEADER: x-forwarded-for
+      FERROPIX__AUTH__ISSUER__DEV__ISSUER: ${FERROPIX_ISSUER:-https://localhost/ferropix}
+      FERROPIX__AUTH__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/caddy-ca/root.crt
+    volumes:
+      - caddy-ca:/etc/caddy-ca:ro
+
+  console:
+    network_mode: service:caddy
+    environment:
+      APP_URL: https://${FERROPIX_HOST:-localhost}
+      SERVER_HOST: 127.0.0.1
+      FERROPIX_CONSOLE__SERVER__TRUSTED_PROXIES__0: 127.0.0.1
+      FERROPIX_CONSOLE__SESSION__SECURE_COOKIE: "true"
+      FERROPIX_CONSOLE__OIDC__ISSUER: ${FERROPIX_ISSUER:-https://localhost/ferropix}
+      # The console reads these from the provider's own metadata.
+      FERROPIX_CONSOLE__OIDC__AUTHORIZATION_ENDPOINT: !reset null
+      FERROPIX_CONSOLE__OIDC__TOKEN_ENDPOINT: !reset null
+      FERROPIX_CONSOLE__OIDC__JWKS_URI: !reset null
+      FERROPIX_CONSOLE__OIDC__END_SESSION_ENDPOINT: !reset null
+      FERROPIX_CONSOLE__OIDC__REDIRECT_URI: https://${FERROPIX_HOST:-localhost}/auth/callback
+      FERROPIX_CONSOLE__OIDC__POST_LOGOUT_REDIRECT_URI: https://${FERROPIX_HOST:-localhost}/signed-out
+      FERROPIX_CONSOLE__OIDC__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/caddy-ca/root.crt
+    volumes:
+      - caddy-ca:/etc/caddy-ca:ro
+
+  terminology:
+    network_mode: service:caddy
+
+volumes:
+  caddy-data:
+  caddy-ca:

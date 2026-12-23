@@ -1039,6 +1039,7 @@ jobs:
           docker compose config --quiet
           docker compose --profile console config --quiet
           docker compose --profile hl7v2 config --quiet
+          docker compose -f compose.yaml -f compose.caddy.yaml --profile console --profile hl7v2 config --quiet
           # The healthchecks sit on the services, since Podman runs the
           # published images without theirs (#292).
           docker compose --profile console config --format json \
@@ -1159,12 +1160,17 @@ jobs:
             -H "Authorization: Bearer ${token}" \
             "http://localhost:8080/fhir/Patient/\$ihe-pix?sourceIdentifier=urn:oid:2.999.1.1|0")"
           [ "$status" = "404" ] || { echo "::error::ITI-83 answered ${status}, not 404" >&2; exit 1; }
+      # The overlay starts from empty volumes, so it runs after every check of
+      # the plain quickstart (#1209).
+      - name: The quickstart serves HTTPS behind Caddy
+        timeout-minutes: 10
+        run: bash scripts/quickstart/https.sh
       - name: Logs of a failed start
         if: failure()
-        run: docker compose --profile console logs --no-color
+        run: docker compose -f compose.yaml -f compose.caddy.yaml --profile console logs --no-color
       - name: Stop the quickstart
         if: always()
-        run: docker compose --profile console down --volumes
+        run: docker compose -f compose.yaml -f compose.caddy.yaml --profile console down --volumes
 
   doc:
     name: rustdoc

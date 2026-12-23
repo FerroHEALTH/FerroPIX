@@ -42,10 +42,15 @@ pub(crate) struct Console {
 impl Console {
     /// A console whose provider and server are fresh.
     pub(crate) async fn start() -> Result<Self, Box<dyn Error>> {
+        Self::start_with("").await
+    }
+
+    /// The console of [`Self::start`], its file opening with `head`.
+    pub(crate) async fn start_with(head: &str) -> Result<Self, Box<dyn Error>> {
         let provider = Provider::start().await?;
         let pix = MockServer::start().await;
         let text = format!(
-            "[pix]\nbase_url = \"{server}\"\n\n\
+            "{head}\n[pix]\nbase_url = \"{server}\"\n\n\
              [session]\nsecure_cookie = false\n\n\
              [oidc]\nissuer = \"{issuer}\"\n\
              authorization_endpoint = \"{authorization}\"\n\
@@ -64,8 +69,13 @@ impl Console {
         );
         let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
         let sign_in = sign_in(&settings, Clock::system()).await?;
-        let app =
-            app::testing::configure(settings.site, sign_in, Pix::new(&settings.pix)?).create();
+        let app = app::testing::configure(
+            settings.server,
+            settings.site,
+            sign_in,
+            Pix::new(&settings.pix)?,
+        )
+        .create();
         Ok(Self { app, provider, pix })
     }
 

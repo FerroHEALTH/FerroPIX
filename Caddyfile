@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The proxy of compose.caddy.yaml. It ends TLS for the operator console and,
+# below /fhir and /xcpd, for the FerroPIX server. A public host name gets its
+# certificate from an ACME CA; localhost gets one from Caddy's own CA.
+{
+	admin off
+	persist_config off
+	skip_install_trust
+	# There is no access log, and Caddy's own log leaves out the lines of a
+	# failed request: they name its address, which can name a record.
+	log default {
+		exclude http.log http.handlers
+	}
+	servers {
+		protocols h1 h2
+	}
+	# Caddy's own CA always exists, so the file compose.caddy.yaml hands to
+	# the server and the console does too.
+	pki {
+		ca local
+	}
+}
+
+{$FERROPIX_HOST:localhost} {
+	header -Server
+	# A browser applies this to every port of a host, so localhost gets none.
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+
+	# reverse_proxy replaces the X-Forwarded-* headers a client sends with
+	# its own, and both servers believe them from 127.0.0.1 alone.
+	@server path /fhir /fhir/* /xcpd /xcpd/*
+	handle @server {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# The development provider lets anyone sign in as a steward, so it
+	# answers on localhost and under no other name.
+	@provider {
+		host localhost
+		path /ferropix /ferropix/*
+	}
+	handle @provider {
+		reverse_proxy 127.0.0.1:8180
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

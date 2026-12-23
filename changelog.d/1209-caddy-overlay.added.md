@@ -1,0 +1,1 @@
+- A Caddy overlay of the quickstart, `compose.caddy.yaml` with its `Caddyfile`, serves the operator console and the FHIR face over HTTPS on one host name. Caddy is then the only service with a published port, it runs as an ordinary user, and it writes no request's address to its log. The development provider answers on localhost alone (#1209).

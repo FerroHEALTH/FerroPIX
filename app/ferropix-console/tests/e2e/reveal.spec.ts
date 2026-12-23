@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+
+import { signIn } from './capture';
 
 const PERSON = '0193f2a4-7c1e-7000-8000-000000000001';
 const VALUE = 'synthetic-value-4471';
-
-/** Signs in through the test provider, which approves every request. */
-async function signIn(page: Page) {
-    await page.goto('/sign-in');
-    await page.getByRole('link', { name: /FerroSMART/ }).click();
-    await page.waitForURL('/');
-}
 
 for (const seconds of [10, 30]) {
     test(`a revealed identifier stays for the ${seconds} seconds the steward chose`, async ({ page }) => {

@@ -1,0 +1,1 @@
+- A search in the console pages through every person it found, 25, 50 or 100 at a time. It showed 20 and no way to the rest. The operator API's two searches answer up to 100 persons a page (#1195).

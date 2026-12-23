@@ -11,7 +11,7 @@
     reason = "the wiremock bodies, the forms and the matchers are the wire seam these tests check"
 )]
 
-use ferropix_operator_api::actions::{Action, Actions};
+use ferropix_operator_api::actions::{Action, ActionFilter, Actions, EXPORT_LIMIT, EXPORT_NEXT};
 use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
 use ferropix_operator_api::matching::{FieldWeights, Matching, Origins};
 use ferropix_operator_api::persons::Persons;
@@ -150,6 +150,71 @@ async fn an_export_posts_the_filter_and_answers_the_csv_as_an_attachment() {
     assert_eq!(Some("no-store"), export.header("cache-control"));
     export.assert_download("ferropix-actions.csv");
     assert!(export.text().starts_with("id,kind,actor"));
+}
+
+/// Mounts the part of the export asked for with `before`, answering `rows`
+/// and naming `next` when more follow.
+async fn part(console: &Console, before: Option<&str>, rows: &str, next: Option<&str>) {
+    let answer = ResponseTemplate::new(200)
+        .set_body_string(format!("id,kind,actor,at,person,reason,request\r\n{rows}"));
+    let answer = match next {
+        Some(id) => answer.insert_header(EXPORT_NEXT, id),
+        None => answer,
+    };
+    let before = before.map(str::to_owned);
+    Mock::given(method("POST"))
+        .and(path("/operator/actions/export"))
+        .and(move |request: &wiremock::Request| {
+            request
+                .body_json::<ActionFilter>()
+                .is_ok_and(|filter| filter.before == before && filter.limit.is_none())
+        })
+        .respond_with(answer)
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+}
+
+#[tokio::test]
+async fn an_export_past_the_servers_limit_holds_every_action_under_one_header() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let full: String = (0..EXPORT_LIMIT)
+        .map(|row| format!("a-{row},view,steward-1,,,,\r\n"))
+        .collect();
+    let last = format!("a-{}", EXPORT_LIMIT - 1);
+    part(&console, None, &full, Some(&last)).await;
+    part(&console, Some(&last), "a-rest,view,steward-1,,,,\r\n", None).await;
+    let export = console
+        .app
+        .post("/audit/export")
+        .form(json!({}))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    export.assert_ok();
+    let text = export.text();
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(usize::try_from(EXPORT_LIMIT + 2).ok(), Some(rows.len()));
+    assert_eq!(
+        1,
+        rows.iter().filter(|row| row.starts_with("id,")).count(),
+        "one header row"
+    );
+    assert!(rows.last().is_some_and(|row| row.starts_with("a-rest,")));
+}
+
+#[tokio::test]
+async fn an_export_whose_later_part_fails_is_no_file() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    part(&console, None, "a-1,view,steward-1,,,,\r\n", Some("a-1")).await;
+    console
+        .app
+        .post("/audit/export")
+        .form(json!({}))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_status(503);
 }
 
 #[tokio::test]

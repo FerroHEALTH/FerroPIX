@@ -15,6 +15,7 @@ use std::fmt;
 use std::time::Duration;
 
 use ferrohealth_secret::secret::Secret;
+use ferropix_operator_api::actions::{ActionFilter, EXPORT_NEXT};
 use http::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -84,6 +85,15 @@ impl PixError {
             }
         }
     }
+}
+
+/// One part of the audit trail's export.
+#[derive(Debug)]
+pub struct ExportPart {
+    /// The part as CSV, with its header row.
+    pub csv: String,
+    /// The action the rest are older than, when actions follow this part.
+    pub next: Option<String>,
 }
 
 /// The RFC 9457 fields the console reads from a refusal.
@@ -167,23 +177,27 @@ impl Pix {
         url
     }
 
-    /// Posts `body` to `segments` and reads the answer as text, such as a CSV
-    /// export.
+    /// Reads one part of the audit trail's CSV export.
     ///
     /// # Errors
     /// Returns the [`PixError`] of the call.
-    pub async fn post_for_text<B: Serialize + Sync>(
+    pub async fn export(
         &self,
         token: &AccessToken,
-        segments: &[&str],
-        body: &B,
-    ) -> Result<String, PixError> {
-        let request = self.http.post(self.url(segments)).json(body);
-        Self::succeeded(token, request)
-            .await?
-            .text()
-            .await
-            .map_err(PixError::Decode)
+        filter: &ActionFilter,
+    ) -> Result<ExportPart, PixError> {
+        let request = self
+            .http
+            .post(self.url(&["operator", "actions", "export"]))
+            .json(filter);
+        let answer = Self::succeeded(token, request).await?;
+        let next = answer
+            .headers()
+            .get(EXPORT_NEXT)
+            .and_then(|id| id.to_str().ok())
+            .map(str::to_owned);
+        let csv = answer.text().await.map_err(PixError::Decode)?;
+        Ok(ExportPart { csv, next })
     }
 
     /// Sends `request` and reads the answer as `T` or as the refusal it is.

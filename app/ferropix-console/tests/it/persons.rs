@@ -9,6 +9,7 @@
     reason = "the wiremock matchers and the posted forms are the wire seam these tests check"
 )]
 
+use ferropix_operator_api::domain::MAX_LIMIT;
 use ferropix_operator_api::merge::Outcome;
 use ferropix_operator_api::patient::{PersonStatus, Summary};
 use ferropix_operator_api::person::Person;
@@ -71,6 +72,66 @@ async fn no_domains(console: &Console) {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "domains": [] })))
         .mount(&console.pix)
         .await;
+}
+
+/// One domain numbered `n`, as the operator API writes it.
+fn domain(n: u32) -> serde_json::Value {
+    json!({
+        "id": format!("0193f2c0-0000-7000-8000-{n:012}"),
+        "system": format!("urn:oid:2.999.10.{n}"),
+        "name": format!("Synthetic source {n}"),
+        "kind": "local",
+        "identifier_type": "PI",
+        "sensitive": false,
+        "source_client_id": "synthetic-source",
+        "match_exactly": false,
+        "created_at": "2026-10-03T09:00:00Z",
+        "records": 0,
+    })
+}
+
+#[tokio::test]
+async fn one_domain_more_than_a_page_is_in_the_list_a_filter_and_the_search() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let full: Vec<_> = (1..=MAX_LIMIT).map(domain).collect();
+    let last = format!("urn:oid:2.999.10.{MAX_LIMIT}");
+    Mock::given(method("GET"))
+        .and(path("/operator/domains"))
+        .and(query_param("after", last.as_str()))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "domains": [domain(MAX_LIMIT + 1)] })),
+        )
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/domains"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "domains": full, "next": last })),
+        )
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(persons()))
+        .mount(&console.pix)
+        .await;
+    for (address, list) in [
+        ("/domains", "domains"),
+        ("/persons", "domains.domains"),
+        ("/search", "domains.domains"),
+    ] {
+        let page = console
+            .app
+            .get(address)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        page.assert_ok();
+        page.assert_inertia().equals(
+            &format!("{list}.{MAX_LIMIT}.name"),
+            format!("Synthetic source {}", MAX_LIMIT + 1),
+        );
+    }
 }
 
 #[tokio::test]
@@ -212,6 +273,47 @@ async fn a_search_posts_its_fields_in_the_body() {
         .await;
     page.assert_ok();
     page.assert_inertia().component("Search").has("results");
+}
+
+#[tokio::test]
+async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    for search in ["demographics", "identifier"] {
+        Mock::given(method("POST"))
+            .and(path(format!("/operator/search/{search}")))
+            .and(body_partial_json(json!({ "offset": 25, "limit": 25 })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(Results {
+                total: 26,
+                offset: 25,
+                next: None,
+                persons: Vec::new(),
+            }))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+        let form = json!({
+            "family": "Oosterveld", "system": "urn:oid:2.999.10.1", "value": "4471",
+            "page": "2", "size": "25",
+        });
+        let post = |form: serde_json::Value| {
+            console
+                .app
+                .post(format!("/search/{search}"))
+                .form(form)
+                .cookie(SESSION_COOKIE, &session)
+        };
+        let page = post(form.clone()).await;
+        page.assert_ok();
+        page.assert_inertia()
+            .component("Search")
+            .equals("results.offset", 25)
+            .equals("size", 25);
+        let mut unoffered = form;
+        unoffered["size"] = json!("30");
+        post(unoffered).await.assert_status(422);
+    }
 }
 
 #[tokio::test]

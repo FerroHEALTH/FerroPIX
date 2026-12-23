@@ -13,12 +13,9 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{domains, refused};
+use crate::http::handlers::{Page, domains, refused};
 use crate::pix::Pix;
 use crate::views::operator::Steward;
-
-/// The persons a search page lists.
-const LIMIT: u32 = 20;
 
 /// The demographic fields, as the form posts them.
 #[laravel::input]
@@ -34,6 +31,10 @@ pub struct DemographicsForm {
     pub gender: Option<String>,
     /// The postal code.
     pub postal_code: Option<String>,
+    /// The page, from 1.
+    pub page: Option<u32>,
+    /// The persons a page holds: 25, 50 or 100.
+    pub size: Option<u32>,
 }
 
 /// The identifier fields, as the form posts them.
@@ -44,6 +45,10 @@ pub struct IdentifierForm {
     pub system: String,
     /// The identifier value.
     pub value: String,
+    /// The page, from 1.
+    pub page: Option<u32>,
+    /// The persons a page holds: 25, 50 or 100.
+    pub size: Option<u32>,
 }
 
 /// `GET /search`: the two forms.
@@ -59,16 +64,18 @@ pub async fn show(pix: Inject<Pix>, Steward(token): Steward) -> laravel::Result<
     .into_response())
 }
 
-/// `POST /search/demographics`: the persons the demographic fields find.
+/// `POST /search/demographics`: one page of the persons the demographic
+/// fields find.
 ///
 /// # Errors
-/// Fails with the status of a refused search.
+/// Fails with `422` for a page size the pager does not offer, and with the status of a refused search.
 pub async fn demographics(
     pix: Inject<Pix>,
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
     let form: DemographicsForm = request.parse()?;
+    let page = Page::of(form.page, form.size)?;
     let filled = |field: Option<String>| {
         field
             .map(|text| text.trim().to_owned())
@@ -80,8 +87,8 @@ pub async fn demographics(
         birth_date: filled(form.birth_date),
         gender: filled(form.gender),
         postal_code: filled(form.postal_code),
-        offset: None,
-        limit: Some(LIMIT),
+        offset: Some(page.offset()),
+        limit: Some(page.size),
     };
     let results = pix
         .send::<_, Results>(
@@ -95,26 +102,27 @@ pub async fn demographics(
     let domains = domains(&pix, &token).await?;
     Ok(inertia::render(
         "Search",
-        props! { domains => domains, tab => "demographics", results => results },
+        props! { domains => domains, tab => "demographics", results => results, size => page.size },
     )
     .into_response())
 }
 
-/// `POST /search/identifier`: the person an identifier finds.
+/// `POST /search/identifier`: one page of the persons an identifier finds.
 ///
 /// # Errors
-/// Fails with the status of a refused search.
+/// Fails with `422` for a page size the pager does not offer, and with the status of a refused search.
 pub async fn identifier(
     pix: Inject<Pix>,
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
     let form: IdentifierForm = request.parse()?;
+    let page = Page::of(form.page, form.size)?;
     let body = IdentifierSearch {
         system: form.system,
         value: form.value.trim().to_owned(),
-        offset: None,
-        limit: Some(LIMIT),
+        offset: Some(page.offset()),
+        limit: Some(page.size),
     };
     let results = pix
         .send::<_, Results>(
@@ -128,7 +136,7 @@ pub async fn identifier(
     let domains = domains(&pix, &token).await?;
     Ok(inertia::render(
         "Search",
-        props! { domains => domains, tab => "identifier", results => results },
+        props! { domains => domains, tab => "identifier", results => results, size => page.size },
     )
     .into_response())
 }

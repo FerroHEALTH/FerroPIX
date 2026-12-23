@@ -108,6 +108,18 @@ test('find a person, with results', async ({ page }) => {
     await capture(page, 'search-next');
 });
 
+test('find a person by an identifier in every domain', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/search');
+    await page.getByRole('tab', { name: 'Identifier' }).click();
+    await expect(page.getByLabel('Domain', { exact: true })).toContainText('Every domain');
+    await page.getByLabel('Identifier', { exact: true }).last().fill('4471');
+    await page.getByRole('button', { name: 'Search', exact: true }).last().click();
+    await expect(page.getByRole('cell', { name: 'Hospital EHR, Laboratory', exact: true })).toBeVisible();
+    expect(page.url()).not.toContain('4471');
+    await capture(page, 'search-identifier');
+});
+
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 

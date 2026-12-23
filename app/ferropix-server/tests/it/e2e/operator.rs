@@ -20,7 +20,8 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
 
 use super::BSN_SYSTEM;
-use super::pixm::{Answer, Harness, LAB, SOURCE, feed_both, synthetic_seeds};
+use super::decisions;
+use super::pixm::{Answer, Harness, LAB, SOURCE, carrying, feed_both, synthetic_seeds};
 
 /// Asserts `answer` is a `200` no cache keeps and reads its body as `T`.
 pub(crate) fn document<T: serde::de::DeserializeOwned>(answer: &Answer, label: &str) -> T {
@@ -309,6 +310,7 @@ async fn an_identifier_search_finds_the_person_by_its_own_or_a_carried_identifie
         "hospital, laboratory, BSN"
     );
     assert!(found.persons[0].score.is_none());
+    assert_eq!(BSN_SYSTEM, found.persons[0].found_in[0].system);
     assert_eq!(
         before + 1,
         fed.harness.records().await,
@@ -341,6 +343,74 @@ async fn an_identifier_search_finds_the_person_by_its_own_or_a_carried_identifie
     )
     .await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, unknown.status);
+}
+
+#[tokio::test]
+async fn an_identifier_search_in_every_domain_lists_a_person_once_and_names_the_domains() {
+    if !e2e_enabled() {
+        return;
+    }
+    let fed = Fed::start().await;
+    // The laboratory gives the person the number the hospital gave, and the BSN joins them.
+    let same = decisions::patient(
+        LABORATORY_DOMAIN,
+        &fed.hospital,
+        "Proefsma",
+        "Ada",
+        "1961-04-12",
+    );
+    let same = carrying(&same, BSN_SYSTEM, &fed.bsn);
+    decisions::fed(&fed.harness, LABORATORY_DOMAIN, &fed.hospital, &same).await;
+    let before = fed.harness.records().await;
+    let viewed = viewers(&fed.harness, &fed.person).await.len();
+    let answer = post(
+        &fed.harness,
+        "/operator/search/identifier",
+        &format!(r#"{{"value":"{}"}}"#, fed.hospital),
+    )
+    .await;
+    fed.holds_no_identifier(&answer.body, "a search in every domain");
+    let found: Results = document(&answer, "search in every domain");
+    assert_eq!((1, 1), (found.total, found.persons.len()));
+    assert_eq!(fed.person, found.persons[0].id);
+    let mut systems = vec![HOSPITAL_DOMAIN, LABORATORY_DOMAIN];
+    systems.sort_unstable();
+    assert_eq!(
+        systems,
+        found.persons[0]
+            .found_in
+            .iter()
+            .map(|domain| domain.system.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(before + 1, fed.harness.records().await, "one audit record");
+    assert_eq!(
+        viewed + 1,
+        viewers(&fed.harness, &fed.person).await.len(),
+        "one view"
+    );
+    sqlx::query("UPDATE pix.identifier_domain SET retired_at = now() WHERE system = $1")
+        .bind(LABORATORY_DOMAIN)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("the domain is retired");
+    let found: Results = document(
+        &post(
+            &fed.harness,
+            "/operator/search/identifier",
+            &format!(r#"{{"value":"{}"}}"#, fed.hospital),
+        )
+        .await,
+        "search past a retired domain",
+    );
+    assert_eq!(
+        vec![HOSPITAL_DOMAIN],
+        found.persons[0]
+            .found_in
+            .iter()
+            .map(|domain| domain.system.as_str())
+            .collect::<Vec<_>>()
+    );
 }
 
 #[tokio::test]

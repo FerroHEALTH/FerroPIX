@@ -13,6 +13,35 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.68] - 2026-12-23
+
+**You run the plain quickstart and want HTTPS?** This release attaches
+`compose.caddy.yaml` and a `Caddyfile`. Nothing changes until you use them.
+**Take a backup first: the change-over has not been tested with data in the
+store.** By its files the overlay uses the same secrets and the same volumes, so
+your data should stay. Then put both files beside the `compose.yaml` of this
+release and start all of it with
+`docker compose -f compose.yaml -f compose.caddy.yaml --profile console up --wait`.
+
+What changes with the overlay: the console is at `https://localhost/`, the FHIR
+face at `https://localhost/fhir` and the development provider at
+`https://localhost/ferropix`, and the ports 3000, 8080 and 8180 are closed. Give
+each source the new addresses. The HL7 v2 port is closed too, so stay with the
+plain quickstart while a system sends HL7 v2 messages to this machine. A public
+name needs an OpenID Provider of your own. The
+[proxy page](https://ferropix.eu/docs/operate/proxy.html) has the steps, and the
+way back.
+
+### Added
+
+- A steward searches an identifier in every domain at once again, without knowing which one it belongs to. A person is listed once, with the domains that gave the identifier. `POST /operator/search/identifier` takes no `system` for it, and each person found carries `found_in` (#1208).
+- A Caddy overlay of the quickstart, `compose.caddy.yaml` with its `Caddyfile`, serves the operator console and the FHIR face over HTTPS on one host name. Caddy is then the only service with a published port, it runs as an ordinary user, and it writes no request's address to its log. The development provider answers on localhost alone (#1209).
+
+### Fixed
+
+- Behind a proxy that ends TLS, a refused form in the console goes back to its own page over `https`. Name the proxy in the console's new `[server] trusted_proxies`. It is empty by default, and a forwarded header from any other address is ignored (#1209).
+- The domain field of the identifier search fills its column, and "Every domain" reads as the chosen value (#1220).
+
 ## [0.0.67] - 2026-12-23
 
 **Look at your sources after this upgrade.** In v0.0.63 to v0.0.66 a source that

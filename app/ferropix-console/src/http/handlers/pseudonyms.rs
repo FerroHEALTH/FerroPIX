@@ -19,7 +19,7 @@ use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{refused, refused_form, route_id, stated, system, yes};
+use crate::http::handlers::{refused, route_id, stated, system, written, yes};
 use crate::http::middleware::handle_inertia_requests::NOTICE;
 use crate::pix::Pix;
 use crate::views::operator::Steward;
@@ -124,13 +124,9 @@ pub async fn store(
             &["operator", "pseudonym-domains"],
             &body,
         )
-        .await;
-    match answer {
-        Ok(domain) => Ok(Redirect::to(format!("/pseudonym-domains/{}", domain.id))
-            .status(303)
-            .into_response()),
-        Err(error) => refused_form(&error, Some("namespace")),
-    }
+        .await
+        .map(|domain| format!("/pseudonym-domains/{}", domain.id));
+    written(answer, Some("namespace"))
 }
 
 /// `POST /pseudonym-domains/{domain}`: changes or retires one domain and
@@ -159,13 +155,9 @@ pub async fn update(
             &["operator", "pseudonym-domains", &id],
             &body,
         )
-        .await;
-    match answer {
-        Ok(_changed) => Ok(Redirect::to(format!("/pseudonym-domains/{id}"))
-            .status(303)
-            .into_response()),
-        Err(error) => refused_form(&error, None),
-    }
+        .await
+        .map(|_changed| format!("/pseudonym-domains/{id}"));
+    written(answer, None)
 }
 
 /// `POST /pseudonyms/resolve`: resolves a pseudonym and goes on to its

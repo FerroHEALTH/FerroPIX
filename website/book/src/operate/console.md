@@ -118,7 +118,9 @@ created it. [Dark theme](img/console/domain-dark.png).
 
 **New domain** and **Edit** need the admin role; a steward who opens them
 sees a page that names the role. A new domain takes a name, an OID, the
-source that issues its identifiers, its kind and whether it is sensitive.
+source that issues its identifiers, its kind, the type its identifiers are
+answered with (such as `MR` or `PPN`), whether it is sensitive and, when
+you give one, a reason for the audit trail.
 [Dark theme](img/console/domain-new-dark.png).
 
 ## Pseudonym domains
@@ -134,6 +136,11 @@ pseudonyms with those added this month, its resolutions over 30 days and
 the pseudonyms a merge re-pointed this month, and lists the latest
 resolutions with their time, who resolved and why.
 [Dark theme](img/console/pseudonym-domain-dark.png).
+
+**Change** on that page needs the admin role and a reason: it renames the
+domain, names another recipient or retires it. A retired domain mints no
+more pseudonyms, its pseudonyms resolve to no one, and it cannot come
+back.
 
 ![Resolve a pseudonym](img/console/pseudonym-resolve.png)
 

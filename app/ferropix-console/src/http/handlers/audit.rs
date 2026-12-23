@@ -17,12 +17,9 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{minted, refused};
+use crate::http::handlers::{Page, minted, refused};
 use crate::pix::{AccessToken, Pix};
 use crate::views::operator::Steward;
-
-/// The page sizes a steward picks from, as the library's pager offers them.
-const SIZES: [u32; 3] = [25, 50, 100];
 
 /// The trail's filters that identify no one, from the address.
 #[laravel::query]
@@ -115,13 +112,7 @@ fn day_start(day: &str, days: i64) -> laravel::Result<String> {
 /// Reads `form` into the server's filter: `422` for a person that is no
 /// id, a day that is no date or a page size the pager does not offer.
 fn read(form: TrailForm) -> laravel::Result<Read> {
-    let [first, ..] = SIZES;
-    let size = form.size.unwrap_or(first);
-    let size = SIZES
-        .into_iter()
-        .find(|offered| *offered == size)
-        .or_abort(422)?;
-    let page = form.page.unwrap_or(1).max(1);
+    let page = Page::of(form.page, form.size)?;
     let person = given(form.person).map(|text| minted(&text)).transpose()?;
     let from = given(form.from);
     let to = given(form.to);
@@ -131,16 +122,17 @@ fn read(form: TrailForm) -> laravel::Result<Read> {
         person,
         from: from.as_deref().map(|day| day_start(day, 0)).transpose()?,
         to: to.as_deref().map(|day| day_start(day, 1)).transpose()?,
-        offset: Some(page.saturating_sub(1).saturating_mul(size)),
-        limit: Some(size),
+        before: None,
+        offset: Some(page.offset()),
+        limit: Some(page.size),
     };
     let shown = Filters {
         actor: filter.actor.clone(),
         kind: filter.kind.clone(),
         from,
         to,
-        page,
-        size,
+        page: page.number,
+        size: page.size,
     };
     Ok(Read { filter, shown })
 }
@@ -206,8 +198,10 @@ pub async fn filter(
     page(&pix, &token, request.parse()?).await
 }
 
-/// `POST /audit/export`: the trail the filter admits, as CSV, from its
-/// first action. The server records the export before it answers.
+/// `POST /audit/export`: every action the filter admits, as one CSV file.
+///
+/// The server answers a long trail in parts and records each part before it
+/// answers it, so a part that fails fails the export and no file is short.
 ///
 /// # Errors
 /// Fails with `422` for a filter the trail cannot read, and with the
@@ -220,10 +214,26 @@ pub async fn export(
     let Read { mut filter, .. } = read(request.parse()?)?;
     filter.offset = None;
     filter.limit = None;
-    let csv = pix
-        .post_for_text(&token, &["operator", "actions", "export"], &filter)
-        .await
-        .map_err(|error| refused(&error))?;
+    let mut csv = String::new();
+    loop {
+        let part = pix
+            .export(&token, &filter)
+            .await
+            .map_err(|error| refused(&error))?;
+        if csv.is_empty() {
+            csv = part.csv;
+        } else if let Some((_header, rows)) = part.csv.split_once('\n') {
+            csv.push_str(rows);
+        }
+        if part.next.is_none() {
+            break;
+        }
+        if part.next == filter.before {
+            tracing::error!("an export part names itself as the part after it");
+            return Err(laravel::abort(503));
+        }
+        filter.before = part.next;
+    }
     let mut response = (StatusCode::OK, csv).into_response();
     let headers = response.headers_mut();
     headers.insert(

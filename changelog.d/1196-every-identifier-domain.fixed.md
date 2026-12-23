@@ -1,0 +1,1 @@
+- The console reads every identifier domain. Beyond 100 a domain was missing from the domains list, the filters of the queue and the persons, and the search by identifier (#1196).

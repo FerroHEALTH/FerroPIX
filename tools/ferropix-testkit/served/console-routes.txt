@@ -17,7 +17,7 @@ GET /operator/matching
 GET /operator/merges
 POST /operator/merges
 POST /operator/merges/filter
-POST /operator/merges/preview
+GET /operator/merges/preview
 GET /operator/merges/{id}
 POST /operator/merges/{id}/revert
 GET /operator/overview

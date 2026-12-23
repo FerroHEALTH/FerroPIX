@@ -96,7 +96,7 @@ hour, accepted and refused, the mix of trigger events and the usual lag.
 **Recent messages** lists its last 20, each with its time, its event, its
 control id, its outcome and the person its record is in, which opens the
 person. **Admission** shows the settings that admit it, each with where
-its value came from, and **Health checks** the acknowledgements, the
+its value came from, and **Health checks** the lag, the
 messages refused for an unknown identifier or domain today and the last
 refusal. A FHIR client is refused at its request, so FerroPIX keeps no
 count of its refusals. Sources are set in the file, so the pages only

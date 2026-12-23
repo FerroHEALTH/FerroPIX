@@ -580,7 +580,7 @@ async fn a_sender_carries_its_lag_its_day_and_its_messages() {
         .find(|source| source.id == SOURCE)
         .expect("the FHIR client");
     assert_eq!((None, None), (fhir.rejected_today, fhir.lag_seconds));
-    assert_eq!(Health::Healthy, fhir.health);
+    assert_eq!(Health::TooLittleHistory, fhir.health, "fed today alone");
     let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
     assert_eq!(
         vec![Behind {

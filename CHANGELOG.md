@@ -16,11 +16,12 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 ## [0.0.68] - 2026-12-23
 
 **You run the plain quickstart and want HTTPS?** This release attaches
-`compose.caddy.yaml` and a `Caddyfile`. Nothing changes until you use them. To
-change over, take a backup, put both files beside the `compose.yaml` of this
-release, and start all of it with
+`compose.caddy.yaml` and a `Caddyfile`. Nothing changes until you use them.
+**Take a backup first: the change-over has not been tested with data in the
+store.** By its files the overlay uses the same secrets and the same volumes, so
+your data should stay. Then put both files beside the `compose.yaml` of this
+release and start all of it with
 `docker compose -f compose.yaml -f compose.caddy.yaml --profile console up --wait`.
-The services restart with your secrets, and your data stays on the same volumes.
 
 What changes with the overlay: the console is at `https://localhost/`, the FHIR
 face at `https://localhost/fhir` and the development provider at

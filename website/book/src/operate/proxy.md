@@ -33,7 +33,8 @@ docker compose -f compose.yaml -f compose.caddy.yaml \
 ### From the plain quickstart
 
 The overlay uses the secrets and the volumes of the plain quickstart, so your
-data stays. To change over:
+data should stay. The change-over has not been tested with data in the store,
+so do not skip the backup:
 
 1. Take a backup, as [Upgrading the server](upgrades.md) describes.
 2. Put `compose.caddy.yaml` and `Caddyfile` beside the `compose.yaml` of the

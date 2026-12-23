@@ -13,7 +13,7 @@ use ferropix_operator_api::search::Results;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::decisions::{fed, patient, queue};
@@ -335,13 +335,19 @@ async fn a_preview_records_a_view_of_each_of_its_two_persons() {
 /// as a feed does, and leaves it uncommitted.
 pub(super) async fn revising(harness: &Harness, person: &str) -> Transaction<'static, Postgres> {
     let mut transaction = harness.store.pool().begin().await.expect("a transaction");
+    revise(&mut transaction, person).await;
+    transaction
+}
+
+/// Gives `person`'s latest record its next version on `connection`.
+async fn revise(connection: &mut PgConnection, person: &str) {
     let record: Uuid = sqlx::query_scalar(
         "SELECT r.id FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
          WHERE l.person_id = $1::uuid AND upper_inf(l.valid)
          ORDER BY r.id DESC LIMIT 1 FOR UPDATE OF r",
     )
     .bind(person)
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut *connection)
     .await
     .expect("the person has a record");
     sqlx::query(
@@ -352,15 +358,14 @@ pub(super) async fn revising(harness: &Harness, person: &str) -> Transaction<'st
            WHERE r.id = $1"#,
     )
     .bind(record)
-    .execute(&mut *transaction)
+    .execute(&mut *connection)
     .await
     .expect("the version is written");
     sqlx::query("UPDATE pix.source_record SET head_version = head_version + 1 WHERE id = $1")
         .bind(record)
-        .execute(&mut *transaction)
+        .execute(&mut *connection)
         .await
         .expect("the head moves");
-    transaction
 }
 
 /// Returns once a session of the store waits for a lock.
@@ -439,9 +444,13 @@ async fn a_revision_begun_before_a_later_change_still_makes_the_merge_409() {
     let a = person(&harness, HOSPITAL_DOMAIN, "H-1", "Terpstra", "1951-06-07").await;
     let b = person(&harness, LABORATORY_DOMAIN, "L-1", "Uitslag", "1973-08-09").await;
     let c = person(&harness, PRACTICE_DOMAIN, "P-1", "Vuursteen", "1988-10-11").await;
-    let slower = revising(&harness, &b).await;
-    // The merged person gains a second record after the slower revision began, so the time of its
-    // latest change is the later one, whatever the slower revision then commits.
+    // A transaction's time is the one it began at, so the version this one writes last is older
+    // than the link made meanwhile, and the time of the person's latest change does not move.
+    let mut slower = harness.store.pool().begin().await.expect("a transaction");
+    sqlx::query("SELECT now()")
+        .execute(&mut *slower)
+        .await
+        .expect("the transaction begins");
     let mut link = harness.store.pool().begin().await.expect("a transaction");
     sqlx::query(
         "UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp())
@@ -463,6 +472,7 @@ async fn a_revision_begun_before_a_later_change_still_makes_the_merge_409() {
     .expect("the record joins the person");
     link.commit().await.expect("the change commits");
     let seen = preview(&harness, &a, &b).await;
+    revise(&mut slower, &b).await;
     slower.commit().await.expect("the slower revision commits");
     let refused = merge(&harness, &seen).await;
     assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);

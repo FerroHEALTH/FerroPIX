@@ -19,8 +19,9 @@
 //! [`book`] reads the book's fenced blocks, so a suite holds each
 //! configuration sample to its loader; [`spool`] reads the records an audit
 //! spool holds on disk; [`problem`] answers a stub's refusals as the server
-//! writes them; [`tls`] is the TLS peer that shows the key exchange
-//! group a client agrees on.
+//! writes them; [`served`] holds the routes the console may ask for;
+//! [`tls`] is the TLS peer that shows the key exchange group a client
+//! agrees on.
 //!
 //! No specification governs the test topology: our own design, after
 //! FerroFED's and FerroBRIDGE's testkits.
@@ -38,6 +39,7 @@ pub mod otlp;
 pub mod pins;
 pub mod problem;
 pub mod retired;
+pub mod served;
 pub mod spool;
 pub mod synthetic;
 pub mod terminology;

@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# The routes the console may ask FerroPIX for, one to a line: the method and the path template.
+GET /fhir/metadata
+GET /operator/actions
+POST /operator/actions/export
+GET /operator/candidates
+GET /operator/candidates/{id}
+POST /operator/candidates/{id}/decide
+GET /operator/configuration
+GET /operator/dependencies
+GET /operator/domains
+POST /operator/domains
+GET /operator/domains/{id}
+PATCH /operator/domains/{id}
+GET /operator/matching
+GET /operator/merges
+POST /operator/merges
+POST /operator/merges/filter
+GET /operator/merges/preview
+GET /operator/merges/{id}
+POST /operator/merges/{id}/revert
+GET /operator/overview
+GET /operator/persons
+POST /operator/persons/filter
+GET /operator/persons/{id}
+POST /operator/persons/{id}/reveal
+GET /operator/pseudonym-domains
+POST /operator/pseudonym-domains
+GET /operator/pseudonym-domains/{id}
+PATCH /operator/pseudonym-domains/{id}
+POST /operator/pseudonyms/resolve
+POST /operator/search/demographics
+POST /operator/search/identifier
+GET /operator/sources
+GET /operator/sources/{id}

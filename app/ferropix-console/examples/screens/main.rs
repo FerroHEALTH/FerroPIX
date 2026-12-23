@@ -217,6 +217,7 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
         .approve(CLIENT_ID, "synthetic-steward-access-token")
         .await;
     let pix = MockServer::start().await;
+    ferropix_testkit::served::guard(&pix).await;
     Mock::given(method("GET"))
         .and(path("/operator/overview"))
         .respond_with(ResponseTemplate::new(200).set_body_json(overview()))

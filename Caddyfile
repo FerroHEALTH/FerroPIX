@@ -45,6 +45,11 @@
 	handle @provider {
 		reverse_proxy 127.0.0.1:8180
 	}
+	# A client asks here first (RFC 8414 section 3.1) and, on a 404, reads the
+	# metadata the provider serves below its own path.
+	handle /.well-known/oauth-authorization-server/ferropix {
+		respond 404
+	}
 
 	handle {
 		reverse_proxy 127.0.0.1:3000

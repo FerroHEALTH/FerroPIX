@@ -55,8 +55,10 @@ services:
         read_only: true
       # Mode 1777 in the image, so the volume is writable for the user.
       - caddy-data:/data/caddy
+    # Healthy once the development provider listens too: the server and the
+    # console read the provider's metadata through Caddy when they start.
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 443 && nc -z 127.0.0.1 8180"]
       interval: 5s
       timeout: 5s
       retries: 12

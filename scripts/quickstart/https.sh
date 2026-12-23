@@ -63,7 +63,8 @@ authorize="$(visit "$BASE/login?return=%2F")"
 callback="$(visit --data-urlencode username=quickstart-steward -d claims= "$authorize")"
 [[ "$callback" == "$BASE/auth/callback?"* ]] || fail "the provider sent the steward to ${callback%%\?*}"
 [[ "$(visit "$callback")" == "$BASE/" ]] || fail "the console began no session"
-curl --fail-with-body -s -b "$work/jar" "$BASE/" | grep -qF '"component":"Overview"' ||
+curl --fail-with-body -s -o "$work/overview.html" -b "$work/jar" "$BASE/"
+grep -qF '"component":"Overview"' "$work/overview.html" ||
   fail "the steward did not read the overview"
 # A cookie jar's fourth column says whether the cookie is Secure.
 awk '!/^# / && NF && $4 != "TRUE" { exit 1 }' "$work/jar" || fail "a cookie is not Secure"

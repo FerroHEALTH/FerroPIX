@@ -413,9 +413,9 @@ async fn the_new_domain_form_answers_a_steward_without_the_admin_role_403() {
 /// Posts `form` to `address` on a console whose server takes one `verb` of
 /// `body` at `at`, and returns the answer.
 async fn written(
-    (verb, at, body): (&str, String, serde_json::Value),
+    (verb, at, body): (&str, String, Value),
     address: String,
-    form: serde_json::Value,
+    form: Value,
 ) -> laravel::testing::TestResponse {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");

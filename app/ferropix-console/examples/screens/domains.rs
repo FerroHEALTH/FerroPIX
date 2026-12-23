@@ -11,8 +11,7 @@ use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, ResolutionEntry,
 };
 use ferropix_testkit::problem::refusal;
-use serde_json::json;
-use wiremock::matchers::{body_partial_json, method, path};
+use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::PERSON;
@@ -226,7 +225,7 @@ fn cohort() -> PseudonymDomainPage {
 pub(super) async fn mount(pix: &MockServer) {
     Mock::given(method("POST"))
         .and(path("/operator/domains"))
-        .and(body_partial_json(json!({ "system": "urn:oid:2.999.10.3" })))
+        .and(body_string_contains("urn:oid:2.999.10.3"))
         .respond_with(refusal("already-held").expect("a type the server has"))
         .mount(pix)
         .await;

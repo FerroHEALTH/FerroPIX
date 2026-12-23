@@ -20,7 +20,7 @@ use crate::e2e::hl7v2::{V2, adt, code};
 /// runner stays under (#721). The WAL ceiling is the owner's, set for the
 /// source health receipt row (#1134).
 const CEILING: Ceiling = Ceiling {
-    statements: 10,
+    statements: 9,
     nested: 1,
     blocks: 82,
     wal: 2340,

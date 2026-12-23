@@ -1,0 +1,1 @@
+- A feed takes one round trip less to the store: a revision opens its transaction and takes its identity locks in one (#1078).

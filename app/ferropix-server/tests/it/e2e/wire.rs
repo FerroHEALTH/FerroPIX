@@ -7,7 +7,8 @@
 //! parsed, so a `SET` the server sends again over the extended protocol
 //! reaches PostgreSQL and is not counted. The relay sits between the store's
 //! connections and PostgreSQL, forwards every byte unchanged, and counts each
-//! simple `Query` and each `Execute` a frontend sends (PostgreSQL
+//! simple `Query` and each `Execute` a frontend sends, each a round trip,
+//! and beside them the statements a `Query` holds after its first (PostgreSQL
 //! documentation, Frontend/Backend Protocol, Message Formats). It runs on a thread of its own, so its
 //! work is not counted among a request's allocations. No specification
 //! governs a request's cost: our own design.
@@ -27,14 +28,29 @@ const SSL_REQUEST: u32 = 80_877_103;
 /// again.
 const GSSENC_REQUEST: u32 = 80_877_104;
 
+/// What a frontend sent through a relay.
+#[derive(Debug, Default)]
+struct Counts {
+    /// The `Query` and `Execute` messages, each a round trip.
+    messages: AtomicU64,
+    /// The statements a `Query` holds after its first, by the semicolons
+    /// between them.
+    further: AtomicU64,
+}
+
 /// A handle on the count of the statements sent through a relay.
 #[derive(Debug, Clone)]
-pub(crate) struct Sent(Arc<AtomicU64>);
+pub(crate) struct Sent(Arc<Counts>);
 
 impl Sent {
-    /// The statements sent so far.
+    /// The messages that carry statements sent so far, each a round trip.
     pub(crate) fn count(&self) -> u64 {
-        self.0.load(Ordering::SeqCst)
+        self.0.messages.load(Ordering::SeqCst)
+    }
+
+    /// The statements sent so far, each one of a message counted.
+    pub(crate) fn statements(&self) -> u64 {
+        self.count() + self.0.further.load(Ordering::SeqCst)
     }
 }
 
@@ -42,7 +58,7 @@ impl Sent {
 #[derive(Debug)]
 pub(crate) struct Wire {
     address: SocketAddr,
-    sent: Arc<AtomicU64>,
+    sent: Arc<Counts>,
     // Dropping the sender stops the relay's thread.
     _stop: watch::Sender<()>,
 }
@@ -56,7 +72,7 @@ impl Wire {
             .set_nonblocking(true)
             .expect("the relay's socket does not block");
         let address = listener.local_addr().expect("the relay has an address");
-        let sent = Arc::new(AtomicU64::new(0));
+        let sent = Arc::new(Counts::default());
         let (stop, stopped) = watch::channel(());
         let counter = Arc::clone(&sent);
         std::thread::spawn(move || {
@@ -94,7 +110,7 @@ impl Wire {
 async fn relay(
     listener: std::net::TcpListener,
     upstream: SocketAddr,
-    sent: Arc<AtomicU64>,
+    sent: Arc<Counts>,
     mut stopped: watch::Receiver<()>,
 ) {
     let listener = TcpListener::from_std(listener).expect("the relay listens");
@@ -114,7 +130,7 @@ async fn relay(
 }
 
 /// Relays one connection, counting the statements `client` sends.
-async fn connection(client: TcpStream, server: TcpStream, sent: Arc<AtomicU64>) {
+async fn connection(client: TcpStream, server: TcpStream, sent: Arc<Counts>) {
     let (mut from_client, mut to_client) = client.into_split();
     let (mut from_server, mut to_server) = server.into_split();
     let answers = tokio::spawn(async move {
@@ -128,7 +144,9 @@ async fn connection(client: TcpStream, server: TcpStream, sent: Arc<AtomicU64>) 
             Ok(read) => read,
         };
         let bytes = buffer.get(..read).expect("the read fits its buffer");
-        sent.fetch_add(frames.feed(bytes), Ordering::SeqCst);
+        let (messages, further) = frames.feed(bytes);
+        sent.further.fetch_add(further, Ordering::SeqCst);
+        sent.messages.fetch_add(messages, Ordering::SeqCst);
         if to_server.write_all(bytes).await.is_err() {
             break;
         }
@@ -147,17 +165,25 @@ struct Frames {
     header: Vec<u8>,
     /// The body bytes of the current message still to pass.
     skip: usize,
+    /// Whether the current message is a simple `Query`.
+    query: bool,
 }
 
 impl Frames {
     /// Reads `bytes` and returns the `Query` and `Execute` messages that
-    /// begin in them.
-    fn feed(&mut self, mut bytes: &[u8]) -> u64 {
-        let mut statements = 0;
+    /// begin in them, and the semicolons in the bodies of the `Query`
+    /// messages.
+    fn feed(&mut self, mut bytes: &[u8]) -> (u64, u64) {
+        let (mut statements, mut further) = (0, 0);
         while !bytes.is_empty() {
             if self.skip > 0 {
                 let passed = self.skip.min(bytes.len());
                 self.skip -= passed;
+                if self.query {
+                    let body = bytes.get(..passed).unwrap_or_default();
+                    let marks = body.iter().filter(|byte| **byte == b';').count();
+                    further += u64::try_from(marks).expect("a count fits");
+                }
                 bytes = bytes.get(passed..).unwrap_or_default();
                 continue;
             }
@@ -172,7 +198,7 @@ impl Frames {
             statements += self.message();
             self.header.clear();
         }
-        statements
+        (statements, further)
     }
 
     /// Reads the complete header, sets the body to pass, and returns 1 when
@@ -191,6 +217,7 @@ impl Frames {
             let kind = self.header.first().copied();
             // The length counts itself, not the type byte.
             self.skip = length(1).saturating_sub(4);
+            self.query = kind == Some(b'Q');
             u64::from(matches!(kind, Some(b'Q' | b'E')))
         } else {
             let code = word(4);
@@ -216,8 +243,8 @@ fn the_relay_counts_each_query_and_execute_across_reads() {
         bytes
     };
     let mut stream = startup;
-    stream.extend(message(b'Q', b"BEGIN\0"));
-    stream.extend(message(b'P', b"\0SET TRANSACTION READ ONLY\0\0\0"));
+    stream.extend(message(b'Q', b"BEGIN; SELECT 1; SELECT 2\0"));
+    stream.extend(message(b'P', b"\0SELECT ';'\0\0\0"));
     stream.extend(message(b'B', b"\0\0\0\0\0\0\0\0"));
     stream.extend(message(b'E', b"\0\0\0\0\0"));
     stream.extend(message(b'S', b""));
@@ -227,7 +254,12 @@ fn the_relay_counts_each_query_and_execute_across_reads() {
     stream.extend(message(b'Q', b"COMMIT\0"));
     for chunk in [1, 3, 7, stream.len()] {
         let mut frames = Frames::default();
-        let counted: u64 = stream.chunks(chunk).map(|bytes| frames.feed(bytes)).sum();
-        assert_eq!(counted, 4, "in reads of {chunk} bytes");
+        let counted = stream
+            .chunks(chunk)
+            .fold((0, 0), |(messages, further), bytes| {
+                let (more, after) = frames.feed(bytes);
+                (messages + more, further + after)
+            });
+        assert_eq!(counted, (4, 2), "in reads of {chunk} bytes");
     }
 }

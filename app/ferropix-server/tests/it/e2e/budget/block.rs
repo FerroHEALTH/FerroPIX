@@ -41,7 +41,7 @@ const MATES: usize = 282;
 const CASE: Case = Case {
     name: "ITI-104 revise",
     ceiling: Ceiling {
-        statements: 9,
+        statements: 8,
         nested: 1,
         blocks: 247,
         wal: 3443,

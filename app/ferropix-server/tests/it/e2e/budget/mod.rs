@@ -197,6 +197,8 @@ impl Measured {
 pub(crate) struct Meter {
     admin: PgPool,
     sent: Sent,
+    /// The statements sent before the count.
+    statements_before: u64,
     sent_before: u64,
     start: String,
     spool: std::path::PathBuf,
@@ -232,6 +234,7 @@ impl Meter {
             admin,
             sent,
             sent_before: 0,
+            statements_before: 0,
             start: String::new(),
             spool: spool.to_owned(),
             audit_before: 0,
@@ -254,6 +257,7 @@ impl Meter {
         .expect("the WAL position reads");
         self.audit_before = spool_bytes(&self.spool);
         self.sent_before = self.sent.count();
+        self.statements_before = self.sent.statements();
     }
 
     /// Ends the count, with `answer` the bytes of the answers sent.
@@ -294,6 +298,10 @@ impl Meter {
             ..Measured::default()
         };
         let sent = self.sent.count().saturating_sub(self.sent_before);
+        let statements = self
+            .sent
+            .statements()
+            .saturating_sub(self.statements_before);
         let mut recorded = 0;
         for (toplevel, calls, blocks, query) in rows {
             if toplevel {
@@ -314,21 +322,21 @@ impl Meter {
         // top-level statement nothing sent, so the check gates only where the ceilings do.
         if enforced() {
             assert!(
-                sent >= recorded,
-                "the wire carries every statement pg_stat_statements records, {sent} against {recorded}:\n{}",
+                statements >= recorded,
+                "the wire carries every statement pg_stat_statements records, {statements} against {recorded}:\n{}",
                 measured.ledger
             );
-        } else if sent < recorded {
+        } else if statements < recorded {
             writeln!(
                 measured.ledger,
-                "      pg_stat_statements records {recorded} top-level statements, {sent} sent"
+                "      pg_stat_statements records {recorded} top-level statements, {statements} sent"
             )
             .expect("a String takes it");
         }
         measured.statements = sent;
         writeln!(
             measured.ledger,
-            "      wire {sent:>5}           statements sent, {recorded} of them recorded above"
+            "      wire {sent:>5}           round trips with {statements} statements, {recorded} of them recorded above"
         )
         .expect("a String takes it");
         measured
@@ -417,7 +425,7 @@ const CASES: [Case; 7] = [
     Case {
         name: "ITI-104 revise",
         ceiling: Ceiling {
-            statements: 8,
+            statements: 7,
             nested: 1,
             blocks: 129,
             wal: 3264,

@@ -42,6 +42,7 @@ use ihe_iti::pixm::server::feed::{Merge, Removal, Revision};
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use sqlx::postgres::PgRow;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::audit::records::Call;
@@ -58,7 +59,7 @@ use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
-use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
+use crate::store::record::{self, Blocks, Channel, Domains, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
 /// The times a transaction is tried when a concurrent one moved what it
@@ -288,8 +289,39 @@ impl Feeder {
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
-        let mut transaction = self.store.pool().begin().await.map_err(store)?;
-        let applied = self.step_in(&mut transaction, step, context).await?;
+        let foreseen = match step {
+            Step::Revise(revising, patient) if revising.master.is_none() => {
+                attempt::foreseen(&self.store, (revising.system, revising.value), patient)
+            }
+            _ => None,
+        };
+        let (mut transaction, applied) = match (step, foreseen) {
+            (Step::Revise(revising, patient), Some(foreseen)) => {
+                let (_, identity) = &foreseen;
+                let opening = write::begin_holding(identity_keys(&identity.own, &identity.carried));
+                let mut transaction = self
+                    .store
+                    .pool()
+                    .begin_with(sqlx::AssertSqlSafe(opening))
+                    .await
+                    .map_err(store)?;
+                let applied = self
+                    .revise_in(
+                        &mut transaction,
+                        &revising,
+                        patient,
+                        context,
+                        Some(foreseen),
+                    )
+                    .await?;
+                (transaction, applied)
+            }
+            (step, _) => {
+                let mut transaction = self.store.pool().begin().await.map_err(store)?;
+                let applied = self.step_in(&mut transaction, step, context).await?;
+                (transaction, applied)
+            }
+        };
         recording.enlist(&mut transaction, Ok(&applied)).await?;
         transaction.commit().await.map_err(store)?;
         Ok(applied)
@@ -304,7 +336,7 @@ impl Feeder {
     ) -> Result<Applied, FeedError> {
         match step {
             Step::Revise(revising, patient) => {
-                self.revise_in(transaction, &revising, patient, context)
+                self.revise_in(transaction, &revising, patient, context, None)
                     .await
             }
             Step::Resolve(resolving, patient) => {
@@ -385,22 +417,30 @@ impl Feeder {
         })
     }
 
-    /// Writes the revision `revising` with `patient` in `transaction`.
+    /// Writes the revision `revising` with `patient` in `transaction`, which
+    /// holds the locks of the identity `foreseen` when one is given.
     async fn revise_in(
         &self,
         transaction: &mut PgConnection,
         revising: &Revising<'_>,
         patient: &Patient,
         context: &Context,
+        foreseen: Option<(Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
-        let (domains, identity) = attempt::identified(
-            &mut *transaction,
-            &self.store,
-            (revising.system, revising.value),
-            patient,
-        )
-        .await?;
+        let held = foreseen.is_some();
+        let (domains, identity) = match foreseen {
+            Some(foreseen) => foreseen,
+            None => {
+                attempt::identified(
+                    &mut *transaction,
+                    &self.store,
+                    (revising.system, revising.value),
+                    patient,
+                )
+                .await?
+            }
+        };
         let attempt::Identity {
             domain,
             value,
@@ -414,6 +454,21 @@ impl Feeder {
                 .await?
                 .filter(|locked| !locked.removed)
                 .ok_or(FeedError::NotFound)?,
+            _ if held => {
+                let locked = write::lock_or_insert_under(
+                    &mut *transaction,
+                    keys,
+                    (domain, domains.fingerprint.as_str()),
+                    (&value, &own),
+                    &fed,
+                )
+                .await?;
+                let Some(locked) = locked else {
+                    self.store.domains().read(&mut *transaction).await?;
+                    return Err(FeedError::Contention);
+                };
+                locked
+            }
             _ => write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed).await?,
         };
         if !locked.active {
@@ -778,8 +833,9 @@ pub enum FeedError {
     /// structure.
     #[error("the ITI-10 notification cannot be composed")]
     Notification(#[source] ferrobridge_hl7v2::write::ComposeError),
-    /// Concurrent transactions moved what this one read.
-    #[error("concurrent transactions moved the persons this feed joins")]
+    /// Concurrent transactions moved what this one read: the persons it
+    /// joins, or the store's domains.
+    #[error("concurrent transactions moved the persons or the domains this feed read")]
     Contention,
     /// A statement on the store failed.
     #[error("the store refused the feed")]

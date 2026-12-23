@@ -331,7 +331,10 @@ boundaries: our own design.
   then the record rows; then an advisory lock on each person, keyed by the
   random tail of its `uuidv7` and taken in ascending order. Two feeds that
   carry one BSN therefore run one after the other, and the second sees the
-  first's commit. A person found merged once its lock is held, or a
+  first's commit. A revision opens its transaction and takes these locks
+  in one round trip, under the domains the server keeps, and the statement
+  that locks its record checks that the store's domains are still those. A
+  person found merged once its lock is held, domains that moved, or a
   deadlock the database breaks, retries the whole transaction, at most
   three times.
 - **A feed** (ITI-104 add or revise, ITI-93 create or update, ITI-8): lock

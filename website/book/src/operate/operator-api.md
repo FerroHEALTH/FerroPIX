@@ -147,6 +147,9 @@ the new Source can feed at once, and the old one is refused.
 ## Searching
 
 `POST /operator/search/identifier` takes `{"system": "...", "value": "..."}`.
+Without `system` it asks every domain that is not retired, in one request
+with one entry in the audit trail for each person found. A person is listed
+once, and `found_in` names the domains the identifier is theirs in.
 The value is normalised by its domain's rule and found by its HMAC, as a PIX
 query finds it, so no sealed value is opened to search. An authoritative
 identifier that no Source feeds, such as a BSN the records carry, finds the

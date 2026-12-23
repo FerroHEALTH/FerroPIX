@@ -19,7 +19,7 @@ use ferropix_operator_api::search::Results;
 use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::json;
-use wiremock::matchers::{body_partial_json, method, path, query_param};
+use wiremock::matchers::{body_json, body_partial_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use crate::support::{Console, SESSION_COOKIE};
@@ -312,6 +312,34 @@ async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
             .equals("results.offset", 25)
             .equals("size", 25);
     }
+}
+
+#[tokio::test]
+async fn an_identifier_search_without_a_domain_asks_for_every_domain() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    Mock::given(method("POST"))
+        .and(path("/operator/search/identifier"))
+        .and(body_json(
+            json!({ "value": "4471", "offset": 0, "limit": 25 }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(Results {
+            total: 0,
+            offset: 0,
+            next: None,
+            persons: Vec::new(),
+        }))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    console
+        .app
+        .post("/search/identifier")
+        .form(json!({ "system": "", "value": " 4471 " }))
+        .cookie(SESSION_COOKIE, &session)
+        .await
+        .assert_ok();
 }
 
 #[tokio::test]

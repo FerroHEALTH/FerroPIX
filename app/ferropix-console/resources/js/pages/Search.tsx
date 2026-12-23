@@ -48,7 +48,7 @@ export default function Search({
     const s = t.search;
     const format = useFormat();
     const [fields, setFields] = useState({ family: '', given: '', birth_date: '', gender: '', postal_code: '' });
-    const [identifier, setIdentifier] = useState({ system: domains.domains[0]?.system ?? '', value: '' });
+    const [identifier, setIdentifier] = useState({ system: '', value: '' });
     const [processing, setProcessing] = useState(false);
     // The search the results answer: its next page asks for the same, whatever is typed since.
     const [asked, setAsked] = useState<{ url: string; data: Record<string, string> } | null>(null);
@@ -138,9 +138,13 @@ export default function Search({
                                 }
                             >
                                 <SelectTrigger id="search-system">
-                                    <SelectValue />
+                                    <SelectValue>
+                                        {domains.domains.find((domain) => domain.system === identifier.system)?.name ??
+                                            s.everyDomain}
+                                    </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent>
+                                    <SelectItem value="">{s.everyDomain}</SelectItem>
                                     {domains.domains
                                         .filter((domain) => !domain.retired_at)
                                         .map((domain) => (
@@ -179,7 +183,11 @@ export default function Search({
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>{s.person}</TableHead>
-                                    <TableHead className="text-right">{s.score}</TableHead>
+                                    {tab === 'identifier' ? (
+                                        <TableHead>{s.foundIn}</TableHead>
+                                    ) : (
+                                        <TableHead className="text-right">{s.score}</TableHead>
+                                    )}
                                     <TableHead>{s.identifiers}</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -199,11 +207,17 @@ export default function Search({
                                                 href={`/persons/${hit.id}`}
                                             />
                                         </TableCell>
-                                        <TableCell oneLine className="text-right tabular-nums">
-                                            {hit.score === undefined
-                                                ? s.exact
-                                                : `${format.number(Math.round(hit.score * 100))} ${hit.grade ? t.grades[hit.grade] : ''}`}
-                                        </TableCell>
+                                        {tab === 'identifier' ? (
+                                            <TableCell>
+                                                {hit.found_in?.map((domain) => domain.name).join(', ')}
+                                            </TableCell>
+                                        ) : (
+                                            <TableCell oneLine className="text-right tabular-nums">
+                                                {hit.score === undefined
+                                                    ? null
+                                                    : `${format.number(Math.round(hit.score * 100))} ${hit.grade ? t.grades[hit.grade] : ''}`}
+                                            </TableCell>
+                                        )}
                                         <TableCell>
                                             <ul className="flex flex-col gap-0.5 text-sm">
                                                 {hit.identifiers.map((row) => (

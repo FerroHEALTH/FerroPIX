@@ -14,7 +14,7 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{Page, domains, refused};
+use crate::http::handlers::{Page, domains, refused, stated};
 use crate::pix::{AccessToken, Pix};
 use crate::views::operator::Steward;
 
@@ -40,8 +40,8 @@ pub struct DemographicsForm {
 #[laravel::input]
 #[derive(Debug)]
 pub struct IdentifierForm {
-    /// The domain's system.
-    pub system: String,
+    /// The domain's system; empty for every domain.
+    pub system: Option<String>,
     /// The identifier value.
     pub value: String,
     /// The page, from 1.
@@ -102,7 +102,7 @@ pub async fn identifier(
     let form: IdentifierForm = request.parse()?;
     let page = Page::of(form.page, None)?;
     let body = IdentifierSearch {
-        system: form.system,
+        system: stated(form.system),
         value: form.value.trim().to_owned(),
         offset: Some(page.offset()),
         limit: Some(page.size),

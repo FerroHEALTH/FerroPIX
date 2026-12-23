@@ -35,8 +35,9 @@ fn main() -> ExitCode {
     reason = "a binary that cannot start says why on its standard error before any log runs"
 )]
 fn report(error: &app::config::error::Error) -> ExitCode {
-    let causes = std::iter::successors(std::error::Error::source(error), |cause| cause.source());
-    let causes: String = causes.map(|cause| format!(": {cause}")).collect();
-    eprintln!("ferropix-console: {error}{causes}");
+    eprintln!("ferropix-console: {error}");
+    for cause in std::iter::successors(std::error::Error::source(error), |cause| cause.source()) {
+        eprintln!("  {cause}");
+    }
     ExitCode::FAILURE
 }

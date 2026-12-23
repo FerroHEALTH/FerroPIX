@@ -15,6 +15,7 @@ import {
     SheetHeader,
     SheetTitle,
     StatusBadge,
+    Textarea,
     useFormat,
     type DataTableColumn,
     type PageSize,
@@ -33,6 +34,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
     const [name, setName] = useState('');
     const [recipient, setRecipient] = useState('');
     const [namespace, setNamespace] = useState('');
+    const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
     const ready = name.trim() !== '' && namespace.trim() !== '' && !processing;
     const send = (event: FormEvent<HTMLFormElement>) => {
@@ -40,7 +42,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
         if (ready) {
             router.post(
                 '/pseudonym-domains',
-                { name, recipient, namespace },
+                { name, recipient, namespace, reason },
                 { onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
             );
         }
@@ -85,6 +87,15 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
                                 required
                             />
                             <p className="text-sm text-muted-foreground">{p.namespaceHint}</p>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="pseudonym-domain-reason">{p.reasonOptional}</Label>
+                            <Textarea
+                                id="pseudonym-domain-reason"
+                                value={reason}
+                                maxLength={500}
+                                onChange={(event) => setReason(event.target.value)}
+                            />
                         </div>
                     </div>
                     <SheetFooter className="mt-auto">

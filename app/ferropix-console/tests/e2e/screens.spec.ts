@@ -230,6 +230,9 @@ test('the form of a new domain', async ({ page }) => {
     await signIn(page);
     await page.goto('/domains/new');
     await expect(page.getByRole('heading', { level: 1, name: 'New identifier domain' })).toBeVisible();
+    await expect(page.getByLabel('Identifier type')).toContainText('PI: patient internal identifier');
+    await page.getByText('National identifier', { exact: true }).click();
+    await expect(page.getByLabel('Identifier type')).toContainText('NI: national unique individual identifier');
     await capture(page, 'domain-new');
 });
 
@@ -245,6 +248,20 @@ test('a pseudonym domain with its latest resolutions', async ({ page }) => {
     await page.goto('/pseudonym-domains/0193f2c0-0000-7000-8000-000000000040');
     await expect(page.getByRole('heading', { level: 1, name: 'Research cohort A' })).toBeVisible();
     await capture(page, 'pseudonym-domain');
+});
+
+test('a pseudonym domain, the sheet that retires it', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/pseudonym-domains/0193f2c0-0000-7000-8000-000000000040');
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByText('A retired domain cannot come back.')).toBeVisible();
+    await sheet.getByLabel('Retire this domain').click();
+    const retire = sheet.getByRole('button', { name: 'Retire the domain' });
+    await expect(retire).toBeDisabled();
+    await sheet.getByLabel('Reason').fill('The study ended');
+    await expect(retire).toBeEnabled();
+    await capture(page, 'pseudonym-domain-change');
 });
 
 test('resolving a pseudonym asks for a reason', async ({ page }) => {

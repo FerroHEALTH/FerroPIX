@@ -1,0 +1,2 @@
+- An administrator changes and retires a pseudonym domain in the console again, with a reason: a new name, another recipient, or a retirement that cannot be undone (#1198).
+- The form of a new identifier domain offers each identifier type the operator API takes, such as `MR`, `PPN`, `HC` and `SS`, and a new identifier or pseudonym domain can carry a reason. The form had sent `PI` or `NI` alone and no reason (#1198).

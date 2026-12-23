@@ -69,6 +69,25 @@ pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<O
     }
 }
 
+/// The checkbox word `text`: `true` or `false`.
+///
+/// # Errors
+/// Fails with `422` for any other word.
+pub fn yes(text: &str) -> laravel::Result<bool> {
+    match text {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(laravel::abort(422)),
+    }
+}
+
+/// The text of an optional field a form posted, none when it is blank.
+#[must_use]
+pub fn stated(text: Option<String>) -> Option<String> {
+    text.map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
 /// The system or namespace `text` names: an OID written as digits and dots
 /// becomes its `urn:oid:` URI, and anything else goes to the server as
 /// written, which holds it to an absolute URI.

@@ -1,1 +1,2 @@
 - A revealed identifier or pseudonym stays for the 10, 15 or 30 seconds the steward chose, and the dialog names them. It always stayed for 15 (#1200).
+- The button that reveals an identifier says "Reveal the Hospital EHR identifier" to a screen reader and in its hint, and a pseudonym is called a pseudonym. It had said "Reveal" twice (#1200).

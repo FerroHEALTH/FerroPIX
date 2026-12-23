@@ -1,1 +1,0 @@
-- The domain field of the identifier search fills its column, and "Every domain" reads as the chosen value (#1220).

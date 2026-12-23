@@ -30,6 +30,25 @@ docker compose -f compose.yaml -f compose.caddy.yaml \
   cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt
 ```
 
+### From the plain quickstart
+
+The overlay uses the secrets and the volumes of the plain quickstart, so your
+data stays. To change over:
+
+1. Take a backup, as [Upgrading the server](upgrades.md) describes.
+2. Put `compose.caddy.yaml` and `Caddyfile` beside the `compose.yaml` of the
+   same release.
+3. Start both files with the command above. The services restart.
+4. Give each source its new addresses: the FHIR face at
+   `https://localhost/fhir`, and its token from `https://localhost/ferropix`.
+   The ports 3000, 8080 and 8180 are closed.
+
+Name both files in every later `docker compose` command. The HL7 v2 port is
+closed as well, so stay with the plain quickstart while a system sends HL7 v2
+messages to this machine. To go back, run
+`docker compose --profile console up --wait --remove-orphans` with
+`compose.yaml` alone.
+
 ### On a public name
 
 Put these lines in a `.env` file beside the files. Caddy then obtains the

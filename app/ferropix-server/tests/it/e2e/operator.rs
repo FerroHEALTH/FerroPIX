@@ -744,7 +744,6 @@ async fn an_export_of_one_action_more_than_the_limit_continues_before_its_last_a
 }
 
 /// Percent-encodes `text` as a query value.
-
 fn urlencode(text: &str) -> String {
     url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }

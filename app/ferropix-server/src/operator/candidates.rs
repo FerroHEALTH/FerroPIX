@@ -146,6 +146,11 @@ pub async fn decide(operator: &Operator, request: Request) -> Response {
         Err(DecideError::Stale) => {
             return problem::refuse(Kind::Stale, STALE);
         }
+        // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
+        // pair moved with the transaction that won it.
+        Err(DecideError::Feed(error)) if error.retryable() => {
+            return problem::refuse(Kind::Stale, STALE);
+        }
         Err(DecideError::Feed(error)) => {
             return wire::failed(&OperatorError::Unadmitted(feed_error(&error)));
         }

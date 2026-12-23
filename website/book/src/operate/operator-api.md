@@ -51,7 +51,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `POST /operator/merges/filter` | steward | The same page with `text` in the JSON body: a merge's or a person's id prefix, or name words. |
 | `GET /operator/merges/{id}` | steward | One merge: its reason, the pair it settled with its score, its request id, the undo when there was one, the identifiers it moved (masked), the survivor's identifier count, the pseudonyms that resolve to the survivor, the notifications its transaction wrote while the outbox keeps them, and the open pairs it closed. |
 | `GET /operator/merges/preview` | steward | The whole effect of merging `merged` into `survivor`, or of reverting the merge `revert`, written nowhere: both persons with their versions, the identifiers that move (masked), the pseudonyms that resolve to the other person, the PMIR subscriptions told and the candidates the merge closes; for a revert, the reason the merge was made and the later merge to revert first, when there is one. |
-| `POST /operator/merges` | steward | Merges `merged` into `survivor` with both versions you read and your reason. |
+| `POST /operator/merges` | steward | Merges `merged` into `survivor` with both versions you read and your reason. A version is an opaque digest of one person and its records, never a time: send back the text the preview gave, and `409` means that person is another one or changed since. |
 | `POST /operator/merges/{id}/revert` | steward | Reverts the merge with the survivor's version you read and your reason. |
 | `GET /operator/actions` | steward | A page of the audit trail, the newest first. |
 | `POST /operator/actions/export` | steward | The same filter answered as CSV. |

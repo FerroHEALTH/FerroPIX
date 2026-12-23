@@ -132,6 +132,15 @@ async fn settle(
     decision: &Decision,
     context: &Context,
 ) -> Result<Decided, DecideError> {
+    // NOTE: docs/architecture.md §4.3, the lock order: the records before the candidate, as a
+    // feed locks them, so neither is revised between this check and the commit.
+    let records: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT unnest(ARRAY[record_a, record_b]) FROM pix.candidate WHERE id = $1",
+    )
+    .bind(decision.candidate)
+    .fetch_all(&mut *connection)
+    .await?;
+    write::hold_records(connection, &records).await?;
     let row: Option<CandidateRow> = sqlx::query_as(
         "SELECT c.record_a, c.record_b, c.a_version, c.b_version, c.status,
                 ra.head_version = c.a_version OR ha.demographics = va.demographics,

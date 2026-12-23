@@ -38,7 +38,7 @@ jobs:
       - name: The places that allocate most
         run: |
           set -euo pipefail
-          for profile in /tmp/heap/*each_fhir*-0.json /tmp/heap/*iti8*.json /tmp/heap/*each_fhir*-5.json; do
+          for profile in /tmp/heap/*each_fhir*-0.json /tmp/heap/*iti8*.json; do
             echo "######## $(basename "$profile")"
             jq -r -f scripts/heap-top.jq "$profile"
           done

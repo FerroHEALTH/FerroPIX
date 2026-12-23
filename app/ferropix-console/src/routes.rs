@@ -59,6 +59,7 @@ pub fn web(route: &mut Router) {
         route.get("/pseudonym-domains", pseudonyms::index);
         route.post("/pseudonym-domains", pseudonyms::store);
         route.get("/pseudonym-domains/{domain}", pseudonyms::show);
+        route.post("/pseudonym-domains/{domain}", pseudonyms::update);
         route.post("/pseudonyms/resolve", pseudonyms::resolve);
         route.get("/audit", audit::index);
         route.post("/audit", audit::filter);

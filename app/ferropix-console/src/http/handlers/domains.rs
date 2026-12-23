@@ -17,7 +17,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{domains, refused, route_id, system};
+use crate::http::handlers::{domains, refused, refused_form, route_id, stated, system, yes};
 use crate::pix::{AccessToken, Pix};
 use crate::views::operator::{Steward, administrator};
 
@@ -33,8 +33,12 @@ pub struct DomainForm {
     pub source: String,
     /// `local` or `national`.
     pub kind: String,
+    /// The type of its identifiers, by its code such as `MR`.
+    pub identifier_type: String,
     /// Whether a reveal asks for a reason: `true` or `false`.
     pub sensitive: String,
+    /// Why; empty for none.
+    pub reason: Option<String>,
 }
 
 /// A change of a domain as the form posts it.
@@ -138,19 +142,20 @@ pub async fn edit(
 /// `POST /domains`: adds a domain and goes on to it.
 ///
 /// # Errors
-/// Fails with `422` for a kind or a sensitivity the form does not offer, and
-/// with the status of a refused write.
+/// Fails with `422` for a kind, an identifier type or a sensitivity the form
+/// does not offer, and with the status of a refused write.
 pub async fn store(
     pix: Inject<Pix>,
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
     let form: DomainForm = request.parse()?;
-    let (kind, identifier_type) = match form.kind.as_str() {
-        "local" => (DomainKind::Local, IdentifierType::Pi),
-        "national" => (DomainKind::Authoritative, IdentifierType::Ni),
+    let kind = match form.kind.as_str() {
+        "local" => DomainKind::Local,
+        "national" => DomainKind::Authoritative,
         _ => return Err(laravel::abort(422)),
     };
+    let identifier_type = IdentifierType::from_code(&form.identifier_type).or_abort(422)?;
     let body = NewDomain {
         system: system(&form.system),
         name: form.name.trim().to_owned(),
@@ -158,15 +163,17 @@ pub async fn store(
         identifier_type,
         source_client_id: form.source.trim().to_owned(),
         sensitive: Some(yes(&form.sensitive)?),
-        reason: None,
+        reason: stated(form.reason),
     };
-    let domain = pix
+    let answer = pix
         .send::<_, Domain>(Method::POST, &token, &["operator", "domains"], &body)
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Redirect::to(format!("/domains/{}", domain.id))
-        .status(303)
-        .into_response())
+        .await;
+    match answer {
+        Ok(domain) => Ok(Redirect::to(format!("/domains/{}", domain.id))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, Some("system")),
+    }
 }
 
 /// `POST /domains/{domain}`: changes one domain and goes back to it.
@@ -187,12 +194,15 @@ pub async fn update(
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };
-    pix.send::<_, Domain>(Method::PATCH, &token, &["operator", "domains", &id], &body)
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Redirect::to(format!("/domains/{id}"))
-        .status(303)
-        .into_response())
+    let answer = pix
+        .send::<_, Domain>(Method::PATCH, &token, &["operator", "domains", &id], &body)
+        .await;
+    match answer {
+        Ok(_changed) => Ok(Redirect::to(format!("/domains/{id}"))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, None),
+    }
 }
 
 /// The sources the configuration admits, which the form offers.
@@ -200,13 +210,4 @@ async fn sources(pix: &Pix, token: &AccessToken) -> laravel::Result<Sources> {
     pix.read::<Sources>(token, &["operator", "sources"], &[])
         .await
         .map_err(|error| refused(&error))
-}
-
-/// The checkbox word `text`: `true` or `false`.
-fn yes(text: &str) -> laravel::Result<bool> {
-    match text {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(laravel::abort(422)),
-    }
 }

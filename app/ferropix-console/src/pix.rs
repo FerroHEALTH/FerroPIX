@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use ferrohealth_secret::secret::Secret;
 use ferropix_operator_api::actions::{ActionFilter, EXPORT_NEXT};
+use ferropix_operator_api::problem::Problem;
 use http::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -49,14 +50,14 @@ impl fmt::Debug for AccessToken {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PixError {
-    /// The server answered with a refusal: its status and, when it sent an
-    /// RFC 9457 problem, the problem's `type`.
+    /// The server answered with a refusal: its status and, when it sent one
+    /// of its own problem types, the type's code.
     #[error("the FerroPIX server refused the call with {status}")]
     Refused {
         /// The status.
         status: StatusCode,
-        /// The problem's `type`, when the body was a problem document.
-        problem: Option<String>,
+        /// The code of the problem's `type`, such as `already-held`.
+        code: Option<String>,
     },
     /// The server could not be reached, or did not answer in time.
     #[error("the FerroPIX server could not be reached")]
@@ -85,6 +86,15 @@ impl PixError {
             }
         }
     }
+
+    /// The code of the refusal's problem type, when the server named one.
+    #[must_use]
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Refused { code, .. } => code.as_deref(),
+            Self::Unreachable { .. } | Self::Decode(_) => None,
+        }
+    }
 }
 
 /// One part of the audit trail's export.
@@ -94,13 +104,6 @@ pub struct ExportPart {
     pub csv: String,
     /// The action the rest are older than, when actions follow this part.
     pub next: Option<String>,
-}
-
-/// The RFC 9457 fields the console reads from a refusal.
-#[derive(Debug, serde::Deserialize)]
-struct ProblemType {
-    #[serde(rename = "type")]
-    kind: Option<String>,
 }
 
 /// The client of the FerroPIX server.
@@ -233,12 +236,12 @@ impl Pix {
         }
         // NOTE: RFC 9457 §3.1.1: only the problem's type is kept, never its detail or
         // the body, which may quote what the request named.
-        let problem = response
-            .json::<ProblemType>()
+        let code = response
+            .json::<Problem>()
             .await
             .ok()
-            .and_then(|problem| problem.kind);
-        Err(PixError::Refused { status, problem })
+            .and_then(|problem| problem.slug().map(str::to_owned));
+        Err(PixError::Refused { status, code })
     }
 }
 
@@ -250,12 +253,12 @@ mod tests {
     fn a_client_refusal_keeps_its_status_and_a_failing_server_is_unavailable() {
         let refused = PixError::Refused {
             status: StatusCode::FORBIDDEN,
-            problem: None,
+            code: None,
         };
         assert_eq!(StatusCode::FORBIDDEN, refused.status());
         let failed = PixError::Refused {
             status: StatusCode::INTERNAL_SERVER_ERROR,
-            problem: None,
+            code: None,
         };
         assert_eq!(StatusCode::SERVICE_UNAVAILABLE, failed.status());
     }

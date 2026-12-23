@@ -10,6 +10,7 @@
     reason = "the wiremock bodies and matchers are the wire seam these tests check"
 )]
 
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::{Value, json};
 use wiremock::matchers::{body_partial_json, method, path, query_param};
@@ -208,7 +209,7 @@ async fn a_decision_on_a_changed_record_answers_the_servers_409() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     Mock::given(method("POST"))
         .and(path(format!("/operator/candidates/{PAIR}/decide")))
-        .respond_with(ResponseTemplate::new(409))
+        .respond_with(refusal("stale").expect("a type the server has"))
         .mount(&console.pix)
         .await;
     console

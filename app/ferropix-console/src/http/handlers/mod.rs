@@ -21,6 +21,7 @@ pub mod search;
 pub mod sources;
 
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::de::DeserializeOwned;
 use serde::de::IntoDeserializer as _;
 use uuid::Uuid;
@@ -67,6 +68,25 @@ pub fn filter_word<T: DeserializeOwned>(word: Option<&str>) -> laravel::Result<O
             .map(Some)
             .map_err(|_unknown: serde::de::value::Error| laravel::abort(422)),
     }
+}
+
+/// The checkbox word `text`: `true` or `false`.
+///
+/// # Errors
+/// Fails with `422` for any other word.
+pub fn yes(text: &str) -> laravel::Result<bool> {
+    match text {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(laravel::abort(422)),
+    }
+}
+
+/// The text of an optional field a form posted, none when it is blank.
+#[must_use]
+pub fn stated(text: Option<String>) -> Option<String> {
+    text.map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
 }
 
 /// The page sizes a reader picks from, as the library's pager offers them.
@@ -160,6 +180,30 @@ pub async fn domains(pix: &Pix, token: &AccessToken) -> laravel::Result<Domains>
 pub fn refused(error: &PixError) -> laravel::Error {
     tracing::warn!(status = %error.status(), kind = error_kind(error), "a call to the FerroPIX server failed");
     laravel::abort(error.status())
+}
+
+/// The answer to a refused write of a form.
+///
+/// A refusal that is about what the form holds goes back to the form with a
+/// word on the field it is about, which the page turns into its sentence;
+/// `key` is the field that names a new domain. Any other refusal is
+/// [`refused`].
+///
+/// # Errors
+/// Fails with the status of a refusal that is about no field.
+pub fn refused_form(error: &PixError, key: Option<&str>) -> laravel::Result<Response> {
+    let (field, word) = match (error.code(), key) {
+        (Some("already-held"), Some(key)) => (key, "held"),
+        (Some("invalid-request"), Some(key)) => (key, "unread"),
+        (Some("source-not-admitted"), _) => ("source", "not-admitted"),
+        (Some("reason-required"), _) => ("reason", "required"),
+        (Some("retired"), _) => ("form", "retired"),
+        _ => return Err(refused(error)),
+    };
+    Ok(Redirect::back()
+        .status(303)
+        .with_errors(InvalidInput::new().with(field, word))
+        .into_response())
 }
 
 fn error_kind(error: &PixError) -> &'static str {

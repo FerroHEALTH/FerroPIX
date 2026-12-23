@@ -307,7 +307,7 @@ impl Outbox for AuditOutbox {
 mod tests {
     use secrecy::ExposeSecret as _;
 
-    use super::{compress, decompress};
+    use super::{Compress, Compression, compress, decompress, deflate};
 
     #[test]
     fn a_record_decompresses_to_its_bytes() {
@@ -338,11 +338,22 @@ mod tests {
         );
     }
 
+    /// What a compressor that has seen no other record writes for `record`.
+    fn fresh(record: &[u8]) -> Vec<u8> {
+        let mut compressor = Compress::new(Compression::default(), false);
+        deflate(&mut compressor, record).expect("it compresses")
+    }
+
     #[test]
     fn a_record_leaves_nothing_in_the_next() {
-        let record = br#"{"resourceType":"AuditEvent","outcome":"0"}"#;
-        let first = compress(record).expect("it compresses");
-        compress(&record.repeat(900)).expect("it compresses");
-        assert_eq!(first, compress(record).expect("it compresses"));
+        let one = br#"{"resourceType":"AuditEvent","agent":"source one"}"#.repeat(12);
+        let other = br#"{"resourceType":"AuditEvent","agent":"source two"}"#.repeat(900);
+        for record in [&one, &other, &one, &one, &other] {
+            assert_eq!(
+                fresh(record),
+                compress(record).expect("it compresses"),
+                "the thread's compressor writes what a fresh one writes"
+            );
+        }
     }
 }

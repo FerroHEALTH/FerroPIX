@@ -1071,6 +1071,8 @@ jobs:
           [ "$(docker image inspect --format '{{.Config.User}}' ferropix-console:dry-run)" = "65532:65532" ] \
             || { echo "::error::the console image does not run as 65532:65532" >&2; exit 1; }
           docker image rm ferropix-console:dry-run > /dev/null
+          # The image below is staged from nothing, with no placeholder in it.
+          rm -r dist/console
       - uses: ./.github/actions/setup-rust
         with:
           target: x86_64-unknown-linux-musl
@@ -1109,6 +1111,17 @@ jobs:
       # image's `config check` over the configuration the chart renders (#585).
       - name: Build the console for the static target
         run: cargo build --locked -p ferropix-console --target x86_64-unknown-linux-musl
+      # The tour behind Caddy reads a page, which needs the pages' bundle.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferropix-console/.node-version
+          package-manager-cache: false
+      - name: Build the pages' bundle
+        working-directory: app/ferropix-console
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
       - name: Build the console image from the staged tree
         run: |
           set -euo pipefail

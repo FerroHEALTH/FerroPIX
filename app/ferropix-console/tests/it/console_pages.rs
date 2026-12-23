@@ -11,6 +11,8 @@
     reason = "the wiremock bodies, the forms and the matchers are the wire seam these tests check"
 )]
 
+use std::error::Error;
+
 use ferropix_operator_api::actions::{Action, ActionFilter, Actions, EXPORT_LIMIT, EXPORT_NEXT};
 use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
 use ferropix_operator_api::matching::{FieldWeights, Matching, Origins};
@@ -588,11 +590,9 @@ async fn a_refused_form_goes_back_to_the_page_the_script_names() {
 
 /// Where a refused form lands: sent from `peer` over plain `http` with the
 /// headers of a proxy that ends TLS, to a console that trusts `10.0.0.0/8`.
-async fn refused_form_from(peer: [u8; 4]) -> String {
-    let console = Console::start_with("[server]\ntrusted_proxies = [\"10.0.0.0/8\"]\n")
-        .await
-        .expect("the console starts");
-    let (session, _) = console.sign_in().await.expect("the steward signs in");
+async fn refused_form_from(peer: [u8; 4]) -> Result<String, Box<dyn Error>> {
+    let console = Console::start_with("[server]\ntrusted_proxies = [\"10.0.0.0/8\"]\n").await?;
+    let (session, _) = console.sign_in().await?;
     let answer = console
         .app
         .put("http://console.example.org/preferences")
@@ -612,21 +612,25 @@ async fn refused_form_from(peer: [u8; 4]) -> String {
         }))
         .await;
     answer.assert_status(303);
-    answer.header("location").expect("a location").to_owned()
+    Ok(answer.header("location").ok_or("a location")?.to_owned())
 }
 
 #[tokio::test]
 async fn a_refused_form_behind_a_trusted_proxy_goes_back_to_its_page_over_https() {
     assert_eq!(
         "https://console.example.org/preferences",
-        refused_form_from([10, 0, 0, 5]).await
+        refused_form_from([10, 0, 0, 5])
+            .await
+            .expect("the form is refused")
     );
 }
 
 // NOTE: RFC 7239 §8.1: a forwarded header anybody can send says nothing about the browser.
 #[tokio::test]
 async fn the_forwarded_headers_of_any_other_sender_are_ignored() {
-    let back = refused_form_from([192, 0, 2, 9]).await;
+    let back = refused_form_from([192, 0, 2, 9])
+        .await
+        .expect("the form is refused");
     assert!(
         back.starts_with("http://console.example.org/"),
         "the console takes the request as it came, over http: {back}"

@@ -13,6 +13,8 @@ use ferropix_operator_api::search::Results;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 use super::decisions::{fed, patient, queue};
 use super::operator::{STEWARD, document, get, post, viewers, views};
@@ -327,4 +329,175 @@ async fn a_preview_records_a_view_of_each_of_its_two_persons() {
         views(&harness).await,
         "a refused preview records no view"
     );
+}
+
+/// Opens a transaction that gives `person`'s latest record its next version,
+/// as a feed does, and leaves it uncommitted.
+pub(super) async fn revising(harness: &Harness, person: &str) -> Transaction<'static, Postgres> {
+    let mut transaction = harness.store.pool().begin().await.expect("a transaction");
+    let record: Uuid = sqlx::query_scalar(
+        "SELECT r.id FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+         WHERE l.person_id = $1::uuid AND upper_inf(l.valid)
+         ORDER BY r.id DESC LIMIT 1 FOR UPDATE OF r",
+    )
+    .bind(person)
+    .fetch_one(&mut *transaction)
+    .await
+    .expect("the person has a record");
+    sqlx::query(
+        r#"INSERT INTO pix.source_record_version (record_id, version, demographics, channel)
+           SELECT v.record_id, v.version + 1, v.demographics || '{"birthDate": "1901-02-03"}', v.channel
+           FROM pix.source_record_version v
+           JOIN pix.source_record r ON r.id = v.record_id AND r.head_version = v.version
+           WHERE r.id = $1"#,
+    )
+    .bind(record)
+    .execute(&mut *transaction)
+    .await
+    .expect("the version is written");
+    sqlx::query("UPDATE pix.source_record SET head_version = head_version + 1 WHERE id = $1")
+        .bind(record)
+        .execute(&mut *transaction)
+        .await
+        .expect("the head moves");
+    transaction
+}
+
+/// Returns once a session of the store waits for a lock.
+async fn a_session_waits(harness: &Harness) {
+    loop {
+        let waits: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the sessions read");
+        if waits {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Commits `revision` once `decision` waits for it and returns the answer of
+/// `decision`, which must not come before the commit.
+pub(super) async fn overtaken(
+    harness: &Harness,
+    revision: Transaction<'static, Postgres>,
+    decision: impl Future<Output = Answer>,
+) -> Answer {
+    let mut decision = std::pin::pin!(decision);
+    tokio::select! {
+        answer = &mut decision => {
+            panic!("the decision did not wait for the revision: {}", answer.status)
+        }
+        () = a_session_waits(harness) => {}
+    }
+    revision.commit().await.expect("the revision commits");
+    decision.await
+}
+
+/// Counts the merges made.
+async fn merges(harness: &Harness) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM pix.merge")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the merges count")
+}
+
+#[tokio::test]
+async fn a_revision_that_commits_while_the_merge_runs_makes_it_409() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let a = person(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        "Wolfswinkel",
+        "1939-04-05",
+    )
+    .await;
+    let b = person(&harness, LABORATORY_DOMAIN, "L-1", "Zandstra", "1966-02-03").await;
+    for revised in [&a, &b] {
+        let seen = preview(&harness, &a, &b).await;
+        let revision = revising(&harness, revised).await;
+        let refused = overtaken(&harness, revision, merge(&harness, &seen)).await;
+        assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+    }
+    assert_eq!(0, merges(&harness).await, "no merge is made");
+}
+
+#[tokio::test]
+async fn a_revision_begun_before_a_later_change_still_makes_the_merge_409() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let a = person(&harness, HOSPITAL_DOMAIN, "H-1", "Terpstra", "1951-06-07").await;
+    let b = person(&harness, LABORATORY_DOMAIN, "L-1", "Uitslag", "1973-08-09").await;
+    let c = person(&harness, PRACTICE_DOMAIN, "P-1", "Vuursteen", "1988-10-11").await;
+    let slower = revising(&harness, &b).await;
+    // The merged person gains a second record after the slower revision began, so the time of its
+    // latest change is the later one, whatever the slower revision then commits.
+    let mut link = harness.store.pool().begin().await.expect("a transaction");
+    sqlx::query(
+        "UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp())
+         WHERE person_id = $1::uuid AND upper_inf(valid)",
+    )
+    .bind(&c)
+    .execute(&mut *link)
+    .await
+    .expect("the link closes");
+    sqlx::query(
+        "INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
+         SELECT record_id, $2::uuid, 'steward', tstzrange(clock_timestamp(), NULL), 'synthetic'
+         FROM pix.link WHERE person_id = $1::uuid",
+    )
+    .bind(&c)
+    .bind(&b)
+    .execute(&mut *link)
+    .await
+    .expect("the record joins the person");
+    link.commit().await.expect("the change commits");
+    let seen = preview(&harness, &a, &b).await;
+    slower.commit().await.expect("the slower revision commits");
+    let refused = merge(&harness, &seen).await;
+    assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+    assert_eq!(0, merges(&harness).await, "no merge is made");
+}
+
+#[tokio::test]
+async fn a_merge_of_another_person_than_the_previewed_one_is_409() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let a = person(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        "Kloosterman",
+        "1947-12-01",
+    )
+    .await;
+    // Two persons one transaction made share the time of their latest change.
+    let made: Vec<Uuid> = sqlx::query_scalar(
+        "INSERT INTO pix.person (status) SELECT 'active' FROM generate_series(1, 2) RETURNING id",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("two persons are made");
+    let previewed = preview(&harness, &a, &made[0].to_string()).await;
+    let other = preview(&harness, &a, &made[1].to_string()).await;
+    assert_eq!(previewed.merged.created_at, other.merged.created_at);
+    assert_ne!(previewed.merged.version, other.merged.version);
+    let mut swapped = previewed.clone();
+    swapped.merged.id = made[1].to_string();
+    let refused = merge(&harness, &swapped).await;
+    assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+    assert_eq!(0, merges(&harness).await, "no merge is made");
+    document::<Outcome>(&merge(&harness, &previewed).await, "the previewed merge");
 }

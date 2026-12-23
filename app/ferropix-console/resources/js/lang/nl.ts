@@ -431,6 +431,13 @@ export const nl: ConsoleMessages = {
         intoPlaceholder: '0193f2a4-…',
         preview: 'Voorbeeld',
         refused: 'Er is geen voorbeeld van de samenvoeging: controleer het persoons-id.',
+        unreachable: 'FerroPIX antwoordde niet, dus er is geen voorbeeld. Probeer het opnieuw.',
+        stale: 'Een van de twee personen is sinds het voorbeeld veranderd, dus er is niets gedaan. Vraag het voorbeeld opnieuw.',
+        rejected: 'FerroPIX weigerde dit, dus er is niets gedaan.',
+        unconfirmed:
+            'FerroPIX antwoordde niet, dus het is onbekend of dit is gedaan. Vraag het voorbeeld opnieuw voordat u het nog eens probeert.',
+        undoRefused: 'Deze samenvoeging kan niet meer ongedaan worden gemaakt.',
+        undoFirst: (id: string) => `Een latere samenvoeging, ${id}, moet eerst ongedaan worden gemaakt.`,
         survivor: 'Blijft',
         merged: 'Gaat erin op',
         moves: 'Identificatoren die meegaan',

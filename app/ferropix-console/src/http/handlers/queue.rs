@@ -66,10 +66,7 @@ pub async fn index(
     let grade = filter_word::<Grade>(query.grade.as_deref())?;
     let page = Page::of(query.page, query.size.or(Some(PAGE)))?;
     let domain = query.domain.filter(|domain| !domain.is_empty());
-    let mut asked: Vec<(&str, String)> = vec![
-        ("offset", page.offset().to_string()),
-        ("limit", page.size.to_string()),
-    ];
+    let mut asked = page.asked();
     if let Some(grade) = query.grade.as_deref().filter(|grade| !grade.is_empty()) {
         asked.push(("grade", grade.to_owned()));
     }

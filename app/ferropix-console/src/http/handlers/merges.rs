@@ -285,10 +285,7 @@ pub async fn index(
         page: page.number,
         size: page.size,
     };
-    let mut asked: Vec<(&str, String)> = vec![
-        ("offset", page.offset().to_string()),
-        ("limit", page.size.to_string()),
-    ];
+    let mut asked = page.asked();
     for (key, value) in [
         ("kind", query.kind),
         ("actor", query.actor),

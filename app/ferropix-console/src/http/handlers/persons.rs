@@ -77,10 +77,7 @@ pub async fn index(
     let state = filter_word::<PersonState>(query.state.as_deref())?;
     let page = Page::of(query.page, query.size)?;
     let domain = query.domain.filter(|domain| !domain.is_empty());
-    let mut asked: Vec<(&str, String)> = vec![
-        ("offset", page.offset().to_string()),
-        ("limit", page.size.to_string()),
-    ];
+    let mut asked = page.asked();
     if let Some(state) = query.state.as_deref().filter(|state| !state.is_empty()) {
         asked.push(("state", state.to_owned()));
     }

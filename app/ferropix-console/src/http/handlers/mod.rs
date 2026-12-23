@@ -124,6 +124,16 @@ impl Page {
     pub fn offset(self) -> u32 {
         self.number.saturating_sub(1).saturating_mul(self.size)
     }
+
+    /// The query a list of the operator API reads this page from, to which a
+    /// handler adds its filters.
+    #[must_use]
+    pub fn asked(self) -> Vec<(&'static str, String)> {
+        vec![
+            ("offset", self.offset().to_string()),
+            ("limit", self.size.to_string()),
+        ]
+    }
 }
 
 /// The system or namespace `text` names: an OID written as digits and dots

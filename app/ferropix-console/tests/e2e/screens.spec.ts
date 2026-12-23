@@ -222,6 +222,7 @@ test('a new domain whose system another domain holds', async ({ page }) => {
     await page.getByRole('option').first().click();
     await page.getByRole('button', { name: 'Create domain' }).click();
     await expect(page.getByRole('alert')).toHaveText('Another domain uses this one already.');
+    await expect(page.getByLabel('System (OID)')).toBeFocused();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Laboratory, second site');
     await capture(page, 'domain-new-held');
 });

@@ -84,7 +84,7 @@ export function ChangeSheet({
                                 aria-describedby="change-recipient-hint"
                             />
                             <p id="change-recipient-hint" className="text-sm text-muted-foreground">
-                                {removed ? c.recipientKept : p.recipientHint}
+                                {domain.consumer_client_id === undefined ? p.recipientHint : c.recipientKept}
                             </p>
                         </div>
                         <SwitchField

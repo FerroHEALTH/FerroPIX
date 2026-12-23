@@ -75,7 +75,7 @@ export const nl: ConsoleMessages = {
         behindState: 'Achter',
         quietItem: (name: string) => `${name} is langer stil dan gebruikelijk`,
         quietMeta: (count: number, days: string) => (count === 1 ? 'Een hele dag niets' : `${days} hele dagen niets`),
-        quietLong: 'Niets in de laatste 28 dagen',
+        unheardItem: (name: string) => `Er is geen bericht van ${name} bekend`,
         quietState: 'Stil',
         queueDepth: 'Wachtrijdiepte',
         depthSummary: (open: string) => `Vandaag, ${open}`,
@@ -472,7 +472,13 @@ export const nl: ConsoleMessages = {
         health: 'Gezondheid',
         never: { fhir: 'Nooit', v2: 'Niet in 30 dagen', pmir: 'Nooit' },
         none: 'Geen',
-        healths: { healthy: 'Gezond', slow: 'Traag', quiet: 'Stil', no_messages: 'Geen berichten' },
+        healths: {
+            healthy: 'Gezond',
+            slow: 'Traag',
+            quiet: 'Stil',
+            too_little_history: 'Te weinig historie',
+            no_messages: 'Geen berichten',
+        },
         client: (id: string) => `client ${id}`,
         sender: (facility: string) => `afzender ${facility}`,
         open: 'Bron openen',
@@ -489,8 +495,7 @@ export const nl: ConsoleMessages = {
         openDomains: 'Domeinen openen',
         behindNote: (lag: string, last: string) => `${lag} achter. Het laatste bericht kwam om ${last}.`,
         lastNote: (last: string) => `Het laatste bericht kwam om ${last}.`,
-        silentNote: (last: string) =>
-            `Het laatste bericht kwam om ${last}. Deze bron is langer stil dan ze in de laatste 28 dagen was.`,
+        silentNote: (last: string) => `Het laatste bericht kwam om ${last}. Deze bron is langer stil dan gebruikelijk.`,
         noMessage: {
             fhir: 'Er is nog geen bericht binnengekomen.',
             v2: 'In de laatste 30 dagen is geen bericht binnengekomen.',

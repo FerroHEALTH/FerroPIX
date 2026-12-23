@@ -239,7 +239,6 @@ pub async fn read_all(
             source.lag_seconds = lags.get(&source.name).copied();
         }
         source.health = Health::of(
-            source.last_activity.is_some(),
             days.get(&key).map_or(&[], Vec::as_slice),
             source.lag_seconds,
         );
@@ -247,14 +246,17 @@ pub async fn read_all(
     Ok(sources.into_values().collect())
 }
 
-/// The days each source sent on in the last [`USUAL_DAYS`], by whether it is
-/// an HL7 v2 sender and its name, as [`is_quiet`] reads them.
+/// The days each source sent on, by whether it is an HL7 v2 sender and its
+/// name, as [`is_quiet`] reads them.
 ///
 /// [`is_quiet`]: ferropix_operator_api::source::is_quiet
 pub type DaysSent = BTreeMap<(bool, String), Vec<u32>>;
 
 /// Reads the [`DaysSent`] of the FHIR clients `clients` and the HL7 v2
 /// senders `senders`, a source that sent on none left out.
+///
+/// The days are those of twice [`USUAL_DAYS`], which hold every receipt kept.
+/// A client that sent on fewer than two of them has all its days read.
 ///
 /// # Errors
 ///
@@ -264,27 +266,51 @@ pub async fn days_sent(
     clients: &[String],
     senders: &[String],
 ) -> Result<DaysSent, OperatorError> {
-    let window =
-        i32::try_from(USUAL_DAYS).map_err(|_overflow| OperatorError::Unadmitted("day count"))?;
+    let window = i32::try_from(USUAL_DAYS.saturating_mul(2))
+        .map_err(|_overflow| OperatorError::Unadmitted("day count"))?;
+    let mut days = days_since(connection, clients, senders, Some(window)).await?;
+    let rare: Vec<String> = clients
+        .iter()
+        .filter(|client| {
+            days.get(&(false, (*client).clone()))
+                .is_none_or(|ages| ages.len() < 2)
+        })
+        .cloned()
+        .collect();
+    if !rare.is_empty() {
+        days.extend(days_since(connection, &rare, &[], None).await?);
+    }
+    Ok(days)
+}
+
+/// Reads the [`DaysSent`] of `clients` and `senders` in the last `window`
+/// days, or in all the store holds.
+async fn days_since(
+    connection: &mut PgConnection,
+    clients: &[String],
+    senders: &[String],
+    window: Option<i32>,
+) -> Result<DaysSent, OperatorError> {
     let rows: Vec<(bool, String, i32)> = sqlx::query_as(
-        "WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS day)
-         SELECT false, a.actor, today.day - (a.at AT TIME ZONE 'UTC')::date AS age
-         FROM pix.steward_action a CROSS JOIN today
-         WHERE a.kind = ANY($1) AND a.actor = ANY($2)
-           AND a.at >= (today.day - $4)::timestamp AT TIME ZONE 'UTC'
+        "WITH read AS (
+             SELECT (now() AT TIME ZONE 'UTC')::date AS today,
+                    COALESCE(((now() AT TIME ZONE 'UTC')::date - $4::integer)::timestamp
+                             AT TIME ZONE 'UTC', '-infinity') AS since)
+         SELECT false, a.actor, read.today - (a.at AT TIME ZONE 'UTC')::date AS age
+         FROM pix.steward_action a CROSS JOIN read
+         WHERE a.kind = ANY($1) AND a.actor = ANY($2) AND a.at >= read.since
          GROUP BY a.actor, age
          UNION ALL
-         SELECT true, r.sending_facility, today.day - (r.received_at AT TIME ZONE 'UTC')::date AS age
-         FROM pix.v2_receipt r CROSS JOIN today
-         WHERE r.sending_facility = ANY($3)
-           AND r.received_at >= (today.day - $4)::timestamp AT TIME ZONE 'UTC'
+         SELECT true, r.sending_facility, read.today - (r.received_at AT TIME ZONE 'UTC')::date AS age
+         FROM pix.v2_receipt r CROSS JOIN read
+         WHERE r.sending_facility = ANY($3) AND r.received_at >= read.since
          GROUP BY r.sending_facility, age
          ORDER BY 1, 2, 3",
     )
     .bind(FEED_KINDS.as_slice())
     .bind(clients)
     .bind(senders)
-    .bind(window.saturating_sub(1))
+    .bind(window)
     .fetch_all(&mut *connection)
     .await?;
     let mut days = DaysSent::new();

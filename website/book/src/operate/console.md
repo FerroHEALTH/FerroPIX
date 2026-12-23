@@ -82,11 +82,11 @@ issuer vouches for, or an HL7 v2 sender), the domains it feeds, its last
 message, its lag and its health. The lag is the time from the moment an
 HL7 v2 sender stamped its last message (MSH-7, with its offset) to its
 receipt; a sender more than a minute behind is **Slow**. A source is **Quiet** when
-it has been silent for more whole days than at any time between two of its
-messages in the last 28 days, so one that rests at the weekend is quiet on
+it has been silent for more whole days than at any time between two
+days it sent on, in the 28 days up to its last message, so one that rests at the weekend is quiet on
 Tuesday when Monday brought nothing, and the overview names it. A source
-the index holds no message of has **No messages**; HL7 v2 receipts are kept
-30 days. A line above the
+the index holds no message of has **No messages** (HL7 v2 receipts are kept
+30 days), and one that sent on one day alone has **Too little history**. A line above the
 table adds up the messages and refusals of the day and names the source
 furthest behind. Filter by name, channel or health.
 

@@ -16,7 +16,7 @@ export type Admission =
     | { kind: 'registered_sender'; application: string; facility: string };
 
 /** `ferropix_operator_api::source::Health`. */
-export type Health = 'healthy' | 'slow' | 'quiet' | 'no_messages';
+export type Health = 'healthy' | 'slow' | 'quiet' | 'too_little_history' | 'no_messages';
 
 /** `ferropix_operator_api::source::Source`. */
 export type Source = {

@@ -205,7 +205,8 @@ async fn activity(
             let ages = days
                 .get(&(source.channel == Channel::V2, source.name.clone()))
                 .map_or(&[][..], Vec::as_slice);
-            is_quiet(ages).then(|| Quiet {
+            let unheard = ages.is_empty();
+            (unheard || is_quiet(ages) == Some(true)).then(|| Quiet {
                 source: source.id.clone(),
                 name: source.name.clone(),
                 silent_days: ages.first().map(|latest| latest.saturating_sub(1)),

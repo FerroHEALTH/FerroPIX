@@ -74,7 +74,7 @@ export const en = {
         quietItem: (name: string) => `${name} is silent for longer than usual`,
         quietMeta: (count: number, days: string) =>
             count === 1 ? 'Nothing for 1 whole day' : `Nothing for ${days} whole days`,
-        quietLong: 'Nothing in the last 28 days',
+        unheardItem: (name: string) => `No message of ${name} is known`,
         quietState: 'Quiet',
         queueDepth: 'Queue depth',
         depthSummary: (open: string) => `Today, ${open}`,
@@ -465,7 +465,13 @@ export const en = {
         health: 'Health',
         never: { fhir: 'Never', v2: 'Not in 30 days', pmir: 'Never' },
         none: 'None',
-        healths: { healthy: 'Healthy', slow: 'Slow', quiet: 'Quiet', no_messages: 'No messages' },
+        healths: {
+            healthy: 'Healthy',
+            slow: 'Slow',
+            quiet: 'Quiet',
+            too_little_history: 'Too little history',
+            no_messages: 'No messages',
+        },
         client: (id: string) => `client ${id}`,
         sender: (facility: string) => `sender ${facility}`,
         open: 'Open source',
@@ -483,7 +489,7 @@ export const en = {
         behindNote: (lag: string, last: string) => `${lag} behind. The last message arrived at ${last}.`,
         lastNote: (last: string) => `The last message arrived at ${last}.`,
         silentNote: (last: string) =>
-            `The last message arrived at ${last}. This source is silent for longer than it was in the last 28 days.`,
+            `The last message arrived at ${last}. This source is silent for longer than usual.`,
         noMessage: {
             fhir: 'No message has arrived yet.',
             v2: 'No message has arrived in the last 30 days.',

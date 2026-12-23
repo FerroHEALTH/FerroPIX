@@ -21,12 +21,8 @@ pub const MESSAGES: usize = 20;
 /// The lag past which a source is [`Health::Slow`], in seconds.
 pub const SLOW_LAG_SECONDS: u64 = 60;
 
-/// The days, today included, a source's usual silence is read from.
+/// The days up to its last message a source's usual silence is read from.
 pub const USUAL_DAYS: u32 = 28;
-
-/// The whole days a source may be silent while it sent on one day alone, so
-/// nothing yet says what is usual for it.
-pub const UNKNOWN_SILENCE_DAYS: u32 = 7;
 
 /// How a source is admitted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,50 +54,53 @@ pub enum Health {
     Slow,
     /// It has been silent for longer than it usually is ([`is_quiet`]).
     Quiet,
+    /// It sent on one day alone, so nothing says yet what is usual for it.
+    TooLittleHistory,
     /// The store holds no message of it.
     NoMessages,
 }
 
 impl Health {
-    /// Returns the health of a source whose last message lagged
-    /// `lag_seconds`, that `sent` a message at all, and that sent on the
-    /// days `ages` ([`is_quiet`]).
+    /// Returns the health of a source that sent on the days `ages`
+    /// ([`is_quiet`]) and whose last message lagged `lag_seconds`.
     #[must_use]
-    pub fn of(sent: bool, ages: &[u32], lag_seconds: Option<u64>) -> Self {
-        if !sent {
-            Self::NoMessages
-        } else if is_quiet(ages) {
-            Self::Quiet
-        } else if lag_seconds.is_some_and(|lag| lag > SLOW_LAG_SECONDS) {
-            Self::Slow
-        } else {
-            Self::Healthy
+    pub fn of(ages: &[u32], lag_seconds: Option<u64>) -> Self {
+        let slow = lag_seconds.is_some_and(|lag| lag > SLOW_LAG_SECONDS);
+        match is_quiet(ages) {
+            _ if ages.is_empty() => Self::NoMessages,
+            Some(true) => Self::Quiet,
+            _ if slow => Self::Slow,
+            Some(false) => Self::Healthy,
+            None => Self::TooLittleHistory,
         }
     }
 }
 
-/// Returns whether a source has been silent for longer than it usually is.
+/// Returns whether a source has been silent for longer than it usually is,
+/// or `None` when it sent on fewer than two days, which say nothing of it.
 ///
-/// It is, once more whole days have passed without a message than at any time
-/// between two of its messages in the last [`USUAL_DAYS`] days.
-///
-/// `ages` holds each of those days it sent on, as the days since then, the
-/// latest first: 0 is today, whose silence never counts, since the day is not
-/// over. A source that sends every day is quiet after one whole day, and one
-/// that rests at the weekend after three. No specification governs what is
-/// usual: our own design.
+/// It is quiet once more whole days have passed since its last message than
+/// passed at any time between two days it sent on, in the [`USUAL_DAYS`] up
+/// to its last message, or in all it sent when those hold one such day. The
+/// silence since its last message is never one of those. `ages` holds each
+/// day it sent on, as the days since then, the latest first: 0 is today,
+/// whose silence never counts, since the day is not over. No specification
+/// governs what is usual: our own design.
 #[must_use]
-pub fn is_quiet(ages: &[u32]) -> bool {
-    let Some(latest) = ages.first() else {
-        return true;
-    };
+pub fn is_quiet(ages: &[u32]) -> Option<bool> {
+    let latest = ages.first()?;
+    let recent = ages
+        .iter()
+        .take_while(|age| age.saturating_sub(*latest) < USUAL_DAYS)
+        .count();
+    let read = if recent > 1 { recent } else { ages.len() };
     let usual = ages
         .iter()
         .zip(ages.iter().skip(1))
+        .take(read.saturating_sub(1))
         .map(|(later, earlier)| earlier.saturating_sub(*later).saturating_sub(1))
-        .max()
-        .unwrap_or(UNKNOWN_SILENCE_DAYS);
-    latest.saturating_sub(1) > usual
+        .max()?;
+    Some(latest.saturating_sub(1) > usual)
 }
 
 /// One source.
@@ -245,44 +244,49 @@ pub struct SourcePage {
 
 #[cfg(test)]
 mod tests {
-    use super::{Health, SLOW_LAG_SECONDS, UNKNOWN_SILENCE_DAYS, is_quiet};
+    use super::{Health, SLOW_LAG_SECONDS, USUAL_DAYS, is_quiet};
 
     #[test]
     fn a_source_is_slow_past_the_bound_alone() {
         let daily = [0, 1, 2];
-        assert_eq!(Health::Healthy, Health::of(true, &daily, None));
-        assert_eq!(
-            Health::Healthy,
-            Health::of(true, &daily, Some(SLOW_LAG_SECONDS))
-        );
-        assert_eq!(
-            Health::Slow,
-            Health::of(true, &daily, Some(SLOW_LAG_SECONDS + 1))
-        );
+        assert_eq!(Health::Healthy, Health::of(&daily, None));
+        assert_eq!(Health::Healthy, Health::of(&daily, Some(SLOW_LAG_SECONDS)));
+        assert_eq!(Health::Slow, Health::of(&daily, Some(SLOW_LAG_SECONDS + 1)));
     }
 
     #[test]
-    fn a_source_with_no_message_is_never_healthy() {
-        assert_eq!(Health::NoMessages, Health::of(false, &[], None));
-        assert_eq!(
-            Health::Quiet,
-            Health::of(true, &[], Some(1)),
-            "its last message is older than the days read"
-        );
+    fn a_source_with_too_little_history_is_neither_healthy_nor_quiet() {
+        assert_eq!(Health::NoMessages, Health::of(&[], None));
+        for age in [0, 1, 7, 400] {
+            assert_eq!(Health::TooLittleHistory, Health::of(&[age], Some(1)));
+        }
     }
 
     #[test]
     fn a_source_is_quiet_when_silent_for_longer_than_it_usually_is() {
-        assert!(!is_quiet(&[1, 2, 3]), "today is not over");
-        assert!(is_quiet(&[2, 3, 4]), "a daily source missed a whole day");
+        assert_eq!(Some(false), is_quiet(&[1, 2, 3]), "today is not over");
+        assert_eq!(Some(true), is_quiet(&[2, 3, 4]), "a daily source");
         let weekdays = [3, 4, 5, 6, 7, 10, 11];
-        assert!(!is_quiet(&weekdays), "a weekend is usual for it");
-        assert!(is_quiet(&weekdays.map(|age| age + 1)), "a Monday is not");
+        assert_eq!(Some(false), is_quiet(&weekdays), "a weekend is usual");
+        let longer = weekdays.map(|age| age + 1);
+        assert_eq!(Some(true), is_quiet(&longer), "a Monday is not");
     }
 
     #[test]
-    fn a_source_that_sent_on_one_day_alone_is_given_a_week() {
-        assert!(!is_quiet(&[UNKNOWN_SILENCE_DAYS + 1]));
-        assert!(is_quiet(&[UNKNOWN_SILENCE_DAYS + 2]));
+    fn the_current_silence_is_never_its_own_longest_one() {
+        for age in 2..400 {
+            assert_eq!(Some(true), is_quiet(&[age, age + 1]), "{age}");
+        }
+    }
+
+    #[test]
+    fn an_older_silence_counts_only_where_the_last_days_say_nothing() {
+        let old = 3 + USUAL_DAYS;
+        assert_eq!(
+            Some(true),
+            is_quiet(&[3, 4, old]),
+            "older than the days read"
+        );
+        assert_eq!(Some(false), is_quiet(&[3, old]), "a source of every month");
     }
 }

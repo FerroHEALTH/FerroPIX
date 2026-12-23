@@ -70,8 +70,8 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
     for (const quiet of overview.sources_quiet) {
         attention.push({
             id: `quiet-${quiet.source}`,
-            title: o.quietItem(quiet.name),
-            meta: quiet.silent_days === undefined ? o.quietLong : o.quietMeta(quiet.silent_days, n(quiet.silent_days)),
+            title: quiet.silent_days === undefined ? o.unheardItem(quiet.name) : o.quietItem(quiet.name),
+            meta: quiet.silent_days === undefined ? undefined : o.quietMeta(quiet.silent_days, n(quiet.silent_days)),
             tone: 'warn',
             state: o.quietState,
             href: `/sources/${encodeURIComponent(quiet.source)}`,

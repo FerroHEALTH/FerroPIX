@@ -23,7 +23,7 @@ import type { Channel, Health, Source, Sources } from '@/types/source';
 
 const channels: readonly Channel[] = ['fhir', 'v2', 'pmir'];
 /** Each health, the worst first. */
-const healths: readonly Health[] = ['slow', 'quiet', 'no_messages', 'healthy'];
+const healths: readonly Health[] = ['slow', 'quiet', 'no_messages', 'too_little_history', 'healthy'];
 
 /** The sources a problem marks first, then by name. */
 function problemsFirst(sources: readonly Source[]): Source[] {

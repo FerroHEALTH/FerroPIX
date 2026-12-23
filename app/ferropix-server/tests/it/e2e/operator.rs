@@ -668,7 +668,11 @@ async fn a_source_is_as_well_as_the_days_it_sent_on() {
     assert_eq!((Health::NoMessages, true), sender_after(&[]).await);
     assert_eq!((Health::Healthy, false), sender_after(&[1, 2, 3]).await);
     assert_eq!((Health::Quiet, true), sender_after(&[3, 4, 5]).await);
-    assert_eq!((Health::Quiet, true), sender_after(&[29]).await);
+    assert_eq!(
+        (Health::TooLittleHistory, false),
+        sender_after(&[3]).await,
+        "one message says nothing of what is usual"
+    );
 }
 
 #[tokio::test]

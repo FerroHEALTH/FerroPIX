@@ -48,7 +48,7 @@ fn sender(facility: &str, domain: &str, last: &str, counts: (u64, u64), lag: u64
         messages_today: counts.0,
         rejected_today: Some(counts.1),
         lag_seconds: Some(lag),
-        health: Health::of(true, &[0, 1], Some(lag)),
+        health: Health::of(&[0, 1], Some(lag)),
     }
 }
 

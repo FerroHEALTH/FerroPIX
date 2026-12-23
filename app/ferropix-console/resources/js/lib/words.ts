@@ -14,4 +14,10 @@ export function masked(last: string): string {
 }
 
 /** The tone the health of a source is drawn in. */
-export const healthTone = { healthy: 'ok', slow: 'warn', quiet: 'warn', no_messages: 'neutral' } as const;
+export const healthTone = {
+    healthy: 'ok',
+    slow: 'warn',
+    quiet: 'warn',
+    too_little_history: 'neutral',
+    no_messages: 'neutral',
+} as const;

@@ -124,6 +124,16 @@ impl Page {
     pub fn offset(self) -> u32 {
         self.number.saturating_sub(1).saturating_mul(self.size)
     }
+
+    /// The query a list of the operator API reads this page from, to which a
+    /// handler adds its filters.
+    #[must_use]
+    pub fn asked(self) -> Vec<(&'static str, String)> {
+        vec![
+            ("offset", self.offset().to_string()),
+            ("limit", self.size.to_string()),
+        ]
+    }
 }
 
 /// The system or namespace `text` names: an OID written as digits and dots
@@ -182,7 +192,7 @@ pub fn refused(error: &PixError) -> laravel::Error {
     laravel::abort(error.status())
 }
 
-/// The answer to a refused write of a form.
+/// The answer to a form's write: on to the page `answer` names, or why not.
 ///
 /// A refusal that is about what the form holds goes back to the form with a
 /// word on the field it is about, which the page turns into its sentence;
@@ -191,14 +201,18 @@ pub fn refused(error: &PixError) -> laravel::Error {
 ///
 /// # Errors
 /// Fails with the status of a refusal that is about no field.
-pub fn refused_form(error: &PixError, key: Option<&str>) -> laravel::Result<Response> {
+pub fn written(answer: Result<String, PixError>, key: Option<&str>) -> laravel::Result<Response> {
+    let error = match answer {
+        Ok(page) => return Ok(Redirect::to(page).status(303).into_response()),
+        Err(error) => error,
+    };
     let (field, word) = match (error.code(), key) {
         (Some("already-held"), Some(key)) => (key, "held"),
         (Some("invalid-request"), Some(key)) => (key, "unread"),
         (Some("source-not-admitted"), _) => ("source", "not-admitted"),
         (Some("reason-required"), _) => ("reason", "required"),
         (Some("retired"), _) => ("form", "retired"),
-        _ => return Err(refused(error)),
+        _ => return Err(refused(&error)),
     };
     Ok(Redirect::back()
         .status(303)

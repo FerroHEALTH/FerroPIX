@@ -1,0 +1,1 @@
+- A day of the audit trail's filter is a day in the time zone the times are shown in, for the list and the export. The filter counted days in UTC (#1199).

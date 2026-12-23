@@ -13,12 +13,14 @@
 use ferropix_operator_api::actions::{ActionFilter, Actions};
 use http::{HeaderValue, StatusCode, header};
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::http::handlers::{Page, minted, refused};
 use crate::pix::{AccessToken, Pix};
+use crate::preferences::Preferences;
 use crate::views::operator::Steward;
 
 /// The trail's filters that identify no one, from the address.
@@ -29,10 +31,12 @@ pub struct TrailQuery {
     pub actor: Option<String>,
     /// The action, as the server names it, such as `link` or `export`.
     pub kind: Option<String>,
-    /// The first day, as `YYYY-MM-DD` in UTC.
+    /// The first day, as `YYYY-MM-DD`.
     pub from: Option<String>,
-    /// The last day, as `YYYY-MM-DD` in UTC.
+    /// The last day, as `YYYY-MM-DD`.
     pub to: Option<String>,
+    /// The time zone the page shows its times in.
+    pub zone: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The rows a page holds: 25, 50 or 100.
@@ -53,6 +57,8 @@ pub struct TrailForm {
     pub from: Option<String>,
     /// The last day.
     pub to: Option<String>,
+    /// The time zone the page shows its times in.
+    pub zone: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The rows a page holds.
@@ -67,6 +73,7 @@ impl From<TrailQuery> for TrailForm {
             person: None,
             from: query.from,
             to: query.to,
+            zone: query.zone,
             page: query.page,
             size: query.size,
         }
@@ -81,6 +88,8 @@ struct Filters {
     kind: Option<String>,
     from: Option<String>,
     to: Option<String>,
+    /// The time zone the days were read in.
+    zone: String,
     page: u32,
     size: u32,
 }
@@ -97,21 +106,43 @@ fn given(text: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-/// The instant a UTC day starts, `days` after `day`; `422` for text that is
-/// no calendar day.
-fn day_start(day: &str, days: i64) -> laravel::Result<String> {
+/// The time zone the days of a filter are read in, with its name.
+///
+/// It is the steward's own choice, else the zone the page named, in which
+/// the browser shows the times, else UTC. A zone the IANA database does not
+/// hold fails with `422`.
+fn zone(request: &Request, named: Option<String>) -> laravel::Result<(String, TimeZone)> {
+    let name = Preferences::of(request)
+        .time_zone
+        .map(String::from)
+        .or_else(|| given(named))
+        .unwrap_or_else(|| String::from("UTC"));
+    let zone = TimeZone::get(&name).map_err(|_unknown: jiff::Error| laravel::abort(422))?;
+    Ok((name, zone))
+}
+
+/// The instant the day `days` after `day` starts in `zone`; `422` for text
+/// that is no calendar day.
+fn day_start(day: &str, days: i64, zone: &TimeZone) -> laravel::Result<String> {
     let date: Date = day
         .parse()
         .map_err(|_not_a_day: jiff::Error| laravel::abort(422))?;
     let start = date
         .checked_add(jiff::Span::new().days(days))
         .map_err(|_out_of_range: jiff::Error| laravel::abort(422))?;
-    Ok(format!("{start}T00:00:00Z"))
+    start
+        .to_zoned_datetime(zone.clone())
+        .map(|midnight| midnight.timestamp().to_string())
+        .map_err(|_out_of_range: jiff::Error| laravel::abort(422))
 }
 
-/// Reads `form` into the server's filter: `422` for a person that is no
-/// id, a day that is no date or a page size the pager does not offer.
-fn read(form: TrailForm) -> laravel::Result<Read> {
+/// Reads `form`, which `request` posted or named in its address, into the
+/// server's filter.
+///
+/// It answers `422` for a person that is no id, a zone that is none,
+/// a day that is no date or a page size the pager does not offer.
+fn read(request: &Request, form: TrailForm) -> laravel::Result<Read> {
+    let (name, zone) = zone(request, form.zone)?;
     let page = Page::of(form.page, form.size)?;
     let person = given(form.person).map(|text| minted(&text)).transpose()?;
     let from = given(form.from);
@@ -120,8 +151,14 @@ fn read(form: TrailForm) -> laravel::Result<Read> {
         actor: given(form.actor),
         kind: given(form.kind),
         person,
-        from: from.as_deref().map(|day| day_start(day, 0)).transpose()?,
-        to: to.as_deref().map(|day| day_start(day, 1)).transpose()?,
+        from: from
+            .as_deref()
+            .map(|day| day_start(day, 0, &zone))
+            .transpose()?,
+        to: to
+            .as_deref()
+            .map(|day| day_start(day, 1, &zone))
+            .transpose()?,
         before: None,
         offset: Some(page.offset()),
         limit: Some(page.size),
@@ -131,6 +168,7 @@ fn read(form: TrailForm) -> laravel::Result<Read> {
         kind: filter.kind.clone(),
         from,
         to,
+        zone: name,
         page: page.number,
         size: page.size,
     };
@@ -154,12 +192,17 @@ fn pairs(filter: &ActionFilter) -> Vec<(&'static str, String)> {
 }
 
 /// Reads the page `form` asks for and draws it.
-async fn page(pix: &Pix, token: &AccessToken, form: TrailForm) -> laravel::Result<Response> {
+async fn page(
+    pix: &Pix,
+    token: &AccessToken,
+    request: &Request,
+    form: TrailForm,
+) -> laravel::Result<Response> {
     let filtered = form
         .person
         .as_deref()
         .is_some_and(|person| !person.trim().is_empty());
-    let Read { filter, shown } = read(form)?;
+    let Read { filter, shown } = read(request, form)?;
     let actions = pix
         .read::<Actions>(token, &["operator", "actions"], &pairs(&filter))
         .await
@@ -182,7 +225,7 @@ pub async fn index(
     request: Request,
 ) -> laravel::Result<Response> {
     let query: TrailQuery = request.query().await?;
-    page(&pix, &token, query.into()).await
+    page(&pix, &token, &request, query.into()).await
 }
 
 /// `POST /audit`: one page of the actions that concern a posted person.
@@ -195,7 +238,7 @@ pub async fn filter(
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    page(&pix, &token, request.parse()?).await
+    page(&pix, &token, &request, request.parse()?).await
 }
 
 /// `POST /audit/export`: every action the filter admits, as one CSV file.
@@ -211,7 +254,7 @@ pub async fn export(
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
-    let Read { mut filter, .. } = read(request.parse()?)?;
+    let Read { mut filter, .. } = read(&request, request.parse()?)?;
     filter.offset = None;
     filter.limit = None;
     let mut csv = String::new();

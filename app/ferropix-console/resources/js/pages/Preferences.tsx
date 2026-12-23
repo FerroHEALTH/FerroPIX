@@ -7,10 +7,8 @@ import { useState } from 'react';
 
 import { languages, useConsoleMessages } from '@/lang';
 import { everyShortcut } from '@/lib/shortcuts';
+import { browserZone } from '@/lib/zone';
 import type { Preferences as Chosen } from '@/types/console';
-
-/** The browser's own time zone, which dates follow until the steward names one. */
-const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The reveal times the console offers; the server caps a reveal at 30 seconds. */
 const revealTimes: readonly Chosen['revealSeconds'][] = [10, 15, 30];

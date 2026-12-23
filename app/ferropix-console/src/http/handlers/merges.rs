@@ -18,7 +18,7 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{filter_word, minted, refused, route_id};
+use crate::http::handlers::{Page, filter_word, minted, refused, route_id};
 use crate::pix::Pix;
 use crate::views::operator::Steward;
 
@@ -221,9 +221,6 @@ struct RefusedUndo {
     refusal: &'static str,
 }
 
-/// The rows a page of the merges list holds.
-const PAGE: u32 = 25;
-
 /// The filters of the merges list that identify no one, from the address.
 #[laravel::query]
 #[derive(Debug)]
@@ -235,8 +232,9 @@ pub struct MergesQuery {
     /// The state: `active` or `undone`.
     pub state: Option<String>,
     /// The page, from 1.
-    #[default = 1]
-    pub page: u32,
+    pub page: Option<u32>,
+    /// The merges a page holds: 25, 50 or 100.
+    pub size: Option<u32>,
 }
 
 /// The list's filters as a form posts them, with the typed text.
@@ -253,6 +251,8 @@ pub struct MergesForm {
     pub state: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
+    /// The merges a page holds.
+    pub size: Option<u32>,
 }
 
 /// The filters the page draws back into its controls; the text is never
@@ -263,12 +263,13 @@ struct Filters {
     actor: Option<String>,
     state: Option<MergeState>,
     page: u32,
+    size: u32,
 }
 
 /// `GET /merges`: one page of every merge, the newest first.
 ///
 /// # Errors
-/// Fails with `422` for an unknown kind or state, and with the status of a
+/// Fails with `422` for an unknown kind, state or page size, and with the status of a
 /// refused read.
 pub async fn index(
     pix: Inject<Pix>,
@@ -276,22 +277,17 @@ pub async fn index(
     request: Request,
 ) -> laravel::Result<Response> {
     let query: MergesQuery = request.query().await?;
+    let page = Page::of(query.page, query.size)?;
     let filters = Filters {
         kind: filter_word(query.kind.as_deref())?,
         actor: query.actor.clone().filter(|actor| !actor.is_empty()),
         state: filter_word(query.state.as_deref())?,
-        page: query.page.max(1),
+        page: page.number,
+        size: page.size,
     };
     let mut asked: Vec<(&str, String)> = vec![
-        (
-            "offset",
-            filters
-                .page
-                .saturating_sub(1)
-                .saturating_mul(PAGE)
-                .to_string(),
-        ),
-        ("limit", PAGE.to_string()),
+        ("offset", page.offset().to_string()),
+        ("limit", page.size.to_string()),
     ];
     for (key, value) in [
         ("kind", query.kind),
@@ -317,7 +313,7 @@ pub async fn index(
 /// finds.
 ///
 /// # Errors
-/// Fails with `422` for an unknown kind or state, and with the status of a
+/// Fails with `422` for an unknown kind, state or page size, and with the status of a
 /// refused read; a blank text goes back to the list.
 pub async fn filter(
     pix: Inject<Pix>,
@@ -329,19 +325,21 @@ pub async fn filter(
     if text.is_empty() {
         return Ok(Redirect::to("/merges").status(303).into_response());
     }
+    let page = Page::of(form.page, form.size)?;
     let filters = Filters {
         kind: filter_word(form.kind.as_deref())?,
         actor: form.actor.filter(|actor| !actor.is_empty()),
         state: filter_word(form.state.as_deref())?,
-        page: form.page.unwrap_or(1).max(1),
+        page: page.number,
+        size: page.size,
     };
     let body = MergeFilter {
         text,
         kind: filters.kind,
         actor: filters.actor.clone(),
         state: filters.state,
-        offset: filters.page.saturating_sub(1).saturating_mul(PAGE),
-        limit: Some(PAGE),
+        offset: page.offset(),
+        limit: Some(page.size),
     };
     let merges = pix
         .send::<_, Merges>(

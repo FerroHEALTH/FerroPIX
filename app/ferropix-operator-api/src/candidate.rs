@@ -20,6 +20,9 @@ use crate::person::IdentifierRow;
 /// The most candidates one page of the queue lists.
 pub const PAGE: u32 = 50;
 
+/// The most candidates a page of the queue holds.
+pub const MAX_LIMIT: u32 = 100;
+
 /// Where a candidate stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -55,6 +58,10 @@ pub struct CandidateQuery {
     /// The candidates skipped before this page.
     #[serde(default)]
     pub offset: u32,
+    /// The candidates a page holds, [`PAGE`] when it is not named and at
+    /// most [`MAX_LIMIT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }
 
 /// One side of a candidate in the queue: what the row shows of a record.

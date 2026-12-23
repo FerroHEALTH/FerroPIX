@@ -1,1 +1,1 @@
-- A write to the store takes less memory: the compressor of the audit records is built once for each thread, where each record had built one of about 320 kB (#1078).
+- A write to the store allocates about 350 kB less: the compressor of the audit records is built once for each thread and no longer for each record. An ITI-104 update of a patient allocates 143 kB where it took 506 kB (#1078).

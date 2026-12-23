@@ -26,8 +26,8 @@ const CEILING: Ceiling = Ceiling {
     wal: 2340,
     audit: 0,
     answer: 106,
-    allocations: 3727,
-    allocated: 772_580,
+    allocations: 3701,
+    allocated: 412_448,
 };
 
 /// The terminology requests one ITI-8 revision sends: its translations go

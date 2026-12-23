@@ -1,2 +1,0 @@
-- A source that never sent a message shows "No messages", one that sent on one day alone shows "Too little history", and one that is silent for longer than it usually is shows "Quiet". All were "Healthy" and "On time". Usual is the longest run of whole days without a message between two days it sent on, in the 28 days up to its last message. The overview names the quiet and the unheard sources (`sources_quiet`) (#1197).
-- The page of an HL7 v2 sender calls the delay of its last message "Lag", as the list does. It had called it "Acknowledgements" (#1197).

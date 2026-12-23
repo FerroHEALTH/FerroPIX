@@ -13,6 +13,41 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.67] - 2026-12-23
+
+**Look at your sources after this upgrade.** In v0.0.63 to v0.0.66 a source that
+stopped sending, or never sent a message, was shown as "Healthy" and "On time".
+The overview and the Sources page now name them. A source that shows "Quiet" has
+been silent for longer than it usually is, so ask whoever runs that system
+whether it still feeds FerroPIX.
+
+**Keep the console's earlier logs as you keep the audit trail.** In v0.0.63
+to v0.0.66 each line of the console's log held the path of the request, and the
+path of a person's page holds the id FerroPIX gave that person. It holds no name,
+no birth date and no patient identifier. This was read in the code.
+
+### Changed
+
+- **Breaking:** `health` of a source in the operator API takes three more values: `quiet`, `too_little_history` and `no_messages`. A client that knows `healthy` and `slow` alone has to read them. A source that never sent a message, or stopped sending, was `healthy` (#1197).
+- The console is on `@ferrohealth/ui` 0.34.9: a card's title is a heading for a screen reader, the open group of the sidebar stays open on every visit, and a long title of a side sheet no longer runs under its close button (#1206).
+- **Breaking:** the console logs through the same log as the FerroPIX server. A line names the template of a route and no longer the path, and the log goes to standard output, as JSON in the image. `LOG_CHANNEL` and the framework's other channels are no longer read, and the `OTEL_*` variables no longer export traces, whose spans named the path. `LOG_LEVEL`, `RUST_LOG` and `LOG_FORMAT` keep their meaning (#1210).
+- The console runs on laravel-rust 0.5.0 (#1210).
+
+### Fixed
+
+- A source that never sent a message shows "No messages", one that sent on one day alone shows "Too little history", and one that is silent for longer than it usually is shows "Quiet". All were "Healthy" and "On time". Usual is the longest run of whole days without a message between two days it sent on, in the 28 days up to its last message. The overview names the quiet and the unheard sources (`sources_quiet`) (#1197).
+- The page of an HL7 v2 sender calls the delay of its last message "Lag", as the list does. It had called it "Acknowledgements" (#1197).
+- An administrator changes and retires a pseudonym domain in the console again, with a reason: a new name, another recipient, or a retirement that cannot be undone (#1198).
+- The form of a new identifier domain offers each identifier type the operator API takes, such as `MR`, `PPN`, `HC` and `SS`, and a new identifier or pseudonym domain can carry a reason. The form had sent `PI` or `NI` alone and no reason (#1198).
+- A new pseudonym domain can be made without a recipient. The form refused an empty one (#1198).
+- A day of the audit trail's filter is a day in the time zone the times are shown in, for the list and the export. The filter counted days in UTC (#1199).
+- A revealed identifier or pseudonym stays for the 10, 15 or 30 seconds the steward chose, and the dialog names them. It always stayed for 15 (#1200).
+- The button that reveals an identifier says "Reveal the Hospital EHR identifier" to a screen reader and in its hint, and a pseudonym is called a pseudonym. It had said "Reveal" twice (#1200).
+- The review queue, the persons and the merges show the page size the steward chooses. The pager offered 50 and 100 rows and changed nothing. `GET /operator/candidates` takes a `limit` of up to 100 (#1201).
+- A refused identifier or pseudonym domain goes back to its form with what was filled in, and the reason stands at its field: a system or namespace another domain holds, a source no issuer lists, a domain retired in the meantime. The form had given way to "FerroPIX is not available" (#1206).
+- An undo that a later merge stands in the way of says so. It had asked for a new preview, which was refused again (#1206).
+- The console says "not available" only when the FerroPIX server failed or could not be reached. Any other refused request has its own page (#1206).
+
 ## [0.0.66] - 2026-12-23
 
 **Check the merges your stewards made before this release.** Two faults could

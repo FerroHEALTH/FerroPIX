@@ -1,0 +1,1 @@
+- A revealed identifier or pseudonym stays for the 10, 15 or 30 seconds the steward chose, and the dialog names them. It always stayed for 15 (#1200).

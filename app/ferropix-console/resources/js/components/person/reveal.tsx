@@ -17,7 +17,7 @@ type Asking = { handle: Handle; resolve: (value: string | null) => void };
  * The reveal of one masked value: asks the steward's reason, posts it, and hands the value to the
  * `MaskedIdentifier` that asked. The value stays in that component's state for its seconds.
  */
-export function useReveal(person: string) {
+export function useReveal(person: string, seconds: number) {
     const t = useConsoleMessages().reveal;
     const [asking, setAsking] = useState<Asking | null>(null);
     const [reason, setReason] = useState('');
@@ -59,7 +59,7 @@ export function useReveal(person: string) {
             open={asking !== null}
             onOpenChange={(open) => (open ? undefined : close())}
             title={t.title}
-            description={t.description}
+            description={t.description(seconds)}
             confirmLabel={t.confirm}
             onConfirm={confirm}
             processing={processing}

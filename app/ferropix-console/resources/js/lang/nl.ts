@@ -213,7 +213,8 @@ export const nl: ConsoleMessages = {
     },
     reveal: {
         title: 'De identificator tonen',
-        description: 'De waarde blijft 15 seconden zichtbaar. Het tonen staat met uw reden in het logboek.',
+        description: (seconds: number) =>
+            `De waarde blijft ${seconds} seconden zichtbaar. Het tonen staat met uw reden in het logboek.`,
         reason: 'Reden',
         confirm: 'Tonen',
         refused: 'De identificator kon niet worden getoond.',

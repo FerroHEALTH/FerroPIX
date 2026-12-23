@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { AppLink, Button, LoggedNote, PageHeader, PageTabs, StatusBadge, useFormat } from '@ferrohealth/ui';
-import { Head, setLayoutProps } from '@inertiajs/react';
+import { Head, setLayoutProps, usePage } from '@inertiajs/react';
 import { MergeIcon, Undo2Icon } from 'lucide-react';
 import { useState } from 'react';
 
@@ -24,7 +24,8 @@ export default function Show({ person, tab }: Readonly<{ person: Person; tab: Ta
     const format = useFormat();
     const [merging, setMerging] = useState(false);
     const [undoing, setUndoing] = useState(false);
-    const { reveal, dialog } = useReveal(person.id);
+    const seconds = usePage().props.preferences.revealSeconds;
+    const { reveal, dialog } = useReveal(person.id, seconds);
     const name = leadingName(person.leading) ?? t.persons.unnamed;
     const latest = latestMerge(person);
     setLayoutProps({ crumbs: [{ title: t.persons.title, href: '/persons' }, { title: name }] });
@@ -88,7 +89,7 @@ export default function Show({ person, tab }: Readonly<{ person: Person; tab: Ta
                 }))}
             />
             {tab === 'identifiers' ? (
-                <Identifiers person={person} reveal={reveal} historyHref={href('history')} />
+                <Identifiers person={person} reveal={reveal} seconds={seconds} historyHref={href('history')} />
             ) : null}
             {tab === 'records' ? <Records person={person} /> : null}
             {tab === 'history' ? <History person={person} onUndo={() => setUndoing(true)} /> : null}

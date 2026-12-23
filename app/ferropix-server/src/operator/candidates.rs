@@ -21,7 +21,7 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::candidate::{
     Candidate, CandidateQuery, CandidateRecord, CandidateRow, Candidates, Decided, Decision,
-    Evidence, PAGE, Side, Status, Thresholds, Verdict,
+    Evidence, MAX_LIMIT, PAGE, Side, Status, Thresholds, Verdict,
 };
 use ferropix_operator_api::patient::{DomainRef, Grade, PersonStatus};
 use ferropix_operator_api::person::IdentifierRow;
@@ -346,6 +346,7 @@ async fn read_queue(
     operator: &Operator,
     query: &CandidateQuery,
 ) -> Result<(Candidates, Vec<Uuid>), OperatorError> {
+    let limit = query.limit.unwrap_or(PAGE).clamp(1, MAX_LIMIT);
     let mut snapshot = snapshot(&operator.store).await?;
     let which = if query.deferred {
         "(c.status = 'deferred' AND c.deferred_until > now())"
@@ -373,7 +374,7 @@ async fn read_queue(
             .older_than_days
             .and_then(|days| i32::try_from(days).ok()),
     )
-    .bind(i64::from(PAGE))
+    .bind(i64::from(limit))
     .bind(i64::from(query.offset))
     .fetch_all(&mut *snapshot)
     .await?;
@@ -392,7 +393,7 @@ async fn read_queue(
         .collect::<Result<Vec<_>, _>>()?;
     let shown = u64::try_from(candidates.len()).unwrap_or(u64::MAX);
     let next = (u64::from(query.offset).saturating_add(shown) < total)
-        .then(|| query.offset.saturating_add(PAGE));
+        .then(|| query.offset.saturating_add(limit));
     Ok((
         Candidates {
             total,

@@ -18,13 +18,10 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{domains, filter_word, refused, route_id};
+use crate::http::handlers::{Page, domains, filter_word, refused, route_id};
 use crate::pix::Pix;
 use crate::preferences::Preferences;
 use crate::views::operator::Steward;
-
-/// The rows a page of the list holds.
-const PAGE: u32 = 25;
 
 /// The filters of the list that identify no one, from the address.
 #[laravel::query]
@@ -35,8 +32,9 @@ pub struct ListQuery {
     /// The system of a domain the person holds a record in.
     pub domain: Option<String>,
     /// The page, from 1.
-    #[default = 1]
-    pub page: u32,
+    pub page: Option<u32>,
+    /// The persons a page holds: 25, 50 or 100.
+    pub size: Option<u32>,
 }
 
 /// The list's filters as a form posts them, with the typed text.
@@ -51,6 +49,8 @@ pub struct ListForm {
     pub domain: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
+    /// The persons a page holds.
+    pub size: Option<u32>,
 }
 
 /// The filters the page draws back into its controls; the text is never
@@ -60,17 +60,13 @@ struct Filters {
     state: Option<PersonState>,
     domain: Option<String>,
     page: u32,
-}
-
-/// The offset of `page` at [`PAGE`] rows a page.
-fn offset_of(page: u32) -> u32 {
-    page.saturating_sub(1).saturating_mul(PAGE)
+    size: u32,
 }
 
 /// `GET /persons`: one page of every person, the latest change first.
 ///
 /// # Errors
-/// Fails with `422` for an unknown state, and with the status of a refused
+/// Fails with `422` for an unknown state or page size, and with the status of a refused
 /// read.
 pub async fn index(
     pix: Inject<Pix>,
@@ -79,11 +75,11 @@ pub async fn index(
 ) -> laravel::Result<Response> {
     let query: ListQuery = request.query().await?;
     let state = filter_word::<PersonState>(query.state.as_deref())?;
-    let page = query.page.max(1);
+    let page = Page::of(query.page, query.size)?;
     let domain = query.domain.filter(|domain| !domain.is_empty());
     let mut asked: Vec<(&str, String)> = vec![
-        ("offset", offset_of(page).to_string()),
-        ("limit", PAGE.to_string()),
+        ("offset", page.offset().to_string()),
+        ("limit", page.size.to_string()),
     ];
     if let Some(state) = query.state.as_deref().filter(|state| !state.is_empty()) {
         asked.push(("state", state.to_owned()));
@@ -99,7 +95,8 @@ pub async fn index(
     let filters = Filters {
         state,
         domain,
-        page,
+        page: page.number,
+        size: page.size,
     };
     Ok(inertia::render(
         "Persons/Index",
@@ -111,7 +108,7 @@ pub async fn index(
 /// `POST /persons`: the persons a typed name or id prefix finds.
 ///
 /// # Errors
-/// Fails with `422` for an unknown state or a blank text, and with the
+/// Fails with `422` for an unknown state or page size or a blank text, and with the
 /// status of a refused read.
 pub async fn filter(
     pix: Inject<Pix>,
@@ -124,14 +121,14 @@ pub async fn filter(
         return Ok(Redirect::to("/persons").status(303).into_response());
     }
     let state = filter_word::<PersonState>(form.state.as_deref())?;
-    let page = form.page.unwrap_or(1).max(1);
+    let page = Page::of(form.page, form.size)?;
     let domain = form.domain.filter(|domain| !domain.is_empty());
     let body = PersonFilter {
         text,
         domain: domain.clone(),
         state,
-        offset: offset_of(page),
-        limit: Some(PAGE),
+        offset: page.offset(),
+        limit: Some(page.size),
     };
     let persons = pix
         .send::<_, Persons>(
@@ -146,7 +143,8 @@ pub async fn filter(
     let filters = Filters {
         state,
         domain,
-        page,
+        page: page.number,
+        size: page.size,
     };
     Ok(inertia::render(
         "Persons/Index",

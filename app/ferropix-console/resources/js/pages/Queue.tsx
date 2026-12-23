@@ -18,6 +18,7 @@ import {
     isSingleKey,
     useFormat,
     type DataTableColumn,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, GitCompareIcon } from 'lucide-react';
@@ -31,7 +32,7 @@ import type { Domains } from '@/types/domain';
 import type { Grade } from '@/types/overview';
 import type { Decided, Pair, PairRow, Pairs } from '@/types/pair';
 
-type Filters = { grade?: Grade; domain?: string; days?: number; deferred: boolean; page: number };
+type Filters = { grade?: Grade; domain?: string; days?: number; deferred: boolean; page: number; size: PageSize };
 
 const grades: readonly Grade[] = ['certain', 'probable', 'possible', 'certainly-not'];
 
@@ -47,6 +48,7 @@ function queryOf(filters: Filters, pair?: string): Record<string, string> {
     if (filters.days) query.days = String(filters.days);
     if (filters.deferred) query.deferred = 'true';
     if (filters.page > 1) query.page = String(filters.page);
+    if (filters.size !== 50) query.size = String(filters.size);
     if (pair) query.pair = pair;
     return query;
 }
@@ -260,10 +262,10 @@ export default function Queue({
                 columns={columns}
                 rows={candidates.rows}
                 rowId={(row) => row.id}
-                page={{ index: filters.page - 1, size: 50, total: candidates.total }}
+                page={{ index: filters.page - 1, size: filters.size, total: candidates.total }}
                 sorting={[]}
                 onSortingChange={() => undefined}
-                onPageChange={({ index }) => visit({ page: index + 1 })}
+                onPageChange={({ index, size }) => visit({ page: index + 1, size })}
                 empty={
                     <div className="flex flex-col items-center gap-2 py-8 text-center">
                         <GitCompareIcon aria-hidden="true" className="size-6 text-muted-foreground" />

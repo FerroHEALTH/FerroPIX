@@ -72,9 +72,11 @@ keep. **Preview** shows, before anything is written:
 - the PMIR subscriptions that are told ([The PMIR Registry](../integrate/pmir-registry.md));
 - the candidates between the two patients that close as linked.
 
-**Merge** needs your reason. The merge carries the versions the preview
-read, so a person that changed in the meantime is refused with `409`, and
-you preview again.
+**Merge** needs your reason. It merges the two persons the preview showed,
+at the versions it read: a change of the form clears the preview, and a
+person that changed in the meantime is refused with `409`, so you preview
+again. When FerroPIX does not answer, the sheet says so; preview again to
+see whether the merge was made.
 
 ## Undo a merge
 
@@ -82,7 +84,7 @@ A merge can be undone while it is the survivor's latest, so undos unwind
 in order (the local unmerge policy PMIR 1.6.0 §2:3.93.4.1.3 admits). On
 the survivor's page choose **Undo latest merge**, or **Undo this merge**
 on that merge in its History tab. The dialog shows what the undo moves
-back and needs your reason.
+back and needs your reason, or names the later merge to undo first.
 
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).

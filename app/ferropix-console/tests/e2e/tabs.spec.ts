@@ -1,14 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-/** Signs in through the test provider, which approves every request. */
-async function signIn(page: Page) {
-    await page.goto('/sign-in');
-    await page.getByRole('link', { name: /FerroSMART/ }).click();
-    await page.waitForURL('/');
-}
+import { signIn } from './capture';
 
 // Every page answers `Referrer-Policy: no-referrer`, so the server learns which page a form belongs
 // to from the `Console-Page` header, and never from the last page the session saw in any tab.

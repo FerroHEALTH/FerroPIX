@@ -34,8 +34,6 @@ pub struct DemographicsForm {
     pub postal_code: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
-    /// The persons a page holds: 25, 50 or 100.
-    pub size: Option<u32>,
 }
 
 /// The identifier fields, as the form posts them.
@@ -48,8 +46,6 @@ pub struct IdentifierForm {
     pub value: String,
     /// The page, from 1.
     pub page: Option<u32>,
-    /// The persons a page holds: 25, 50 or 100.
-    pub size: Option<u32>,
 }
 
 /// `GET /search`: the two forms.
@@ -69,15 +65,14 @@ pub async fn show(pix: Inject<Pix>, Steward(token): Steward) -> laravel::Result<
 /// fields find.
 ///
 /// # Errors
-/// Fails with `422` for a page size the pager does not offer, and with the
-/// status of a refused search.
+/// Fails with the status of a refused search.
 pub async fn demographics(
     pix: Inject<Pix>,
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
     let form: DemographicsForm = request.parse()?;
-    let page = Page::of(form.page, form.size)?;
+    let page = Page::of(form.page, None)?;
     let filled = |field: Option<String>| {
         field
             .map(|text| text.trim().to_owned())
@@ -98,15 +93,14 @@ pub async fn demographics(
 /// `POST /search/identifier`: one page of the persons an identifier finds.
 ///
 /// # Errors
-/// Fails with `422` for a page size the pager does not offer, and with the
-/// status of a refused search.
+/// Fails with the status of a refused search.
 pub async fn identifier(
     pix: Inject<Pix>,
     Steward(token): Steward,
     request: Request,
 ) -> laravel::Result<Response> {
     let form: IdentifierForm = request.parse()?;
-    let page = Page::of(form.page, form.size)?;
+    let page = Page::of(form.page, None)?;
     let body = IdentifierSearch {
         system: form.system,
         value: form.value.trim().to_owned(),

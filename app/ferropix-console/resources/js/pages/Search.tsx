@@ -3,7 +3,6 @@
 
 import {
     Button,
-    DataTablePager,
     Input,
     Label,
     LoggedNote,
@@ -25,7 +24,6 @@ import {
     TabsList,
     TabsTrigger,
     useFormat,
-    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
@@ -45,7 +43,7 @@ export default function Search({
     tab,
     results,
     size = 25,
-}: Readonly<{ domains: Domains; tab: Tab; results?: Results; size?: PageSize }>) {
+}: Readonly<{ domains: Domains; tab: Tab; results?: Results; size?: number }>) {
     const t = useConsoleMessages();
     const s = t.search;
     const format = useFormat();
@@ -59,7 +57,13 @@ export default function Search({
     const options = { preserveState: true, onStart: () => setProcessing(true), onFinish: () => setProcessing(false) };
     const find = (url: string, data: Record<string, string>) => {
         setAsked({ url, data });
-        router.post(url, { ...data, size: String(size) }, options);
+        router.post(url, data, options);
+    };
+    const turn = (by: 1 | -1) => {
+        if (asked && results) {
+            const page = results.offset / size + 1 + by;
+            router.post(asked.url, { ...asked.data, page: String(page) }, options);
+        }
     };
     const byDemographics = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -215,18 +219,34 @@ export default function Search({
                             </TableBody>
                         </Table>
                     )}
-                    {asked && results.total > 25 ? (
-                        <DataTablePager
-                            page={{ index: Math.floor(results.offset / size), size, total: results.total }}
-                            shown={results.persons.length}
-                            onPageChange={(wanted) =>
-                                router.post(
-                                    asked.url,
-                                    { ...asked.data, page: String(wanted.index + 1), size: String(wanted.size) },
-                                    options,
-                                )
-                            }
-                        />
+                    {asked && results.total > size ? (
+                        <div className="flex flex-wrap items-center justify-between gap-4 px-2">
+                            <p className="text-sm text-muted-foreground tabular-nums">
+                                {s.range(
+                                    format.number(results.offset + 1),
+                                    format.number(results.offset + results.persons.length),
+                                    format.number(results.total),
+                                )}
+                            </p>
+                            <div className="flex gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={processing || results.offset === 0}
+                                    onClick={() => turn(-1)}
+                                >
+                                    {s.previous}
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={processing || results.next === undefined}
+                                    onClick={() => turn(1)}
+                                >
+                                    {s.next}
+                                </Button>
+                            </div>
+                        </div>
                     ) : null}
                 </section>
             ) : null}

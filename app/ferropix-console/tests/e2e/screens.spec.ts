@@ -219,7 +219,10 @@ test('a new domain whose system another domain holds', async ({ page }) => {
     await page.getByLabel('Name', { exact: true }).fill('Laboratory, second site');
     await page.getByLabel('System (OID)').fill('2.999.10.3');
     await page.getByLabel('Source', { exact: true }).click();
-    await page.getByRole('option').first().click();
+    const source = page.getByRole('option').first();
+    const named = (await source.textContent()) ?? '';
+    await source.click();
+    await expect(page.getByLabel('Source', { exact: true })).toHaveText(named);
     await page.getByRole('button', { name: 'Create domain' }).click();
     await expect(page.getByRole('alert')).toHaveText('Another domain uses this one already.');
     await expect(page.getByLabel('System (OID)')).toBeFocused();

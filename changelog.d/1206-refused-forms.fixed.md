@@ -1,3 +1,4 @@
 - A refused identifier or pseudonym domain goes back to its form with what was filled in, and the reason stands at its field: a system or namespace another domain holds, a source no issuer lists, a domain retired in the meantime. The form had given way to "FerroPIX is not available" (#1206).
 - An undo that a later merge stands in the way of says so. It had asked for a new preview, which was refused again (#1206).
 - The console says "not available" only when the FerroPIX server failed or could not be reached. Any other refused request has its own page (#1206).
+- The form of an identifier domain shows the picked source by its name. It had shown its client id (#1206).

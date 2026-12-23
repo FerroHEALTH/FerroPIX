@@ -142,7 +142,9 @@ export default function DomainEdit({ domain, sources }: Readonly<{ domain: Domai
                         <Labelled id="domain-source" label={f.source} hint={f.sourceHint} refusal={refusal('source')}>
                             <Select value={source} onValueChange={(value) => setSource(String(value ?? ''))}>
                                 <SelectTrigger {...marked('source')} id="domain-source" className="w-full">
-                                    <SelectValue placeholder={f.sourcePick} />
+                                    <SelectValue placeholder={f.sourcePick}>
+                                        {sources.find((candidate) => candidate.id === source)?.name}
+                                    </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent>
                                     {sources

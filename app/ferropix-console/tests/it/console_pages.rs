@@ -179,9 +179,10 @@ async fn part(console: &Console, before: Option<&str>, rows: &str, next: Option<
 async fn an_export_past_the_servers_limit_holds_every_action_under_one_header() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
-    let full: String = (0..EXPORT_LIMIT)
+    let full = (0..EXPORT_LIMIT)
         .map(|row| format!("a-{row},view,steward-1,,,,\r\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let last = format!("a-{}", EXPORT_LIMIT - 1);
     part(&console, None, &full, Some(&last)).await;
     part(&console, Some(&last), "a-rest,view,steward-1,,,,\r\n", None).await;
@@ -208,6 +209,13 @@ async fn an_export_whose_later_part_fails_is_no_file() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     part(&console, None, "a-1,view,steward-1,,,,\r\n", Some("a-1")).await;
+    Mock::given(method("POST"))
+        .and(path("/operator/actions/export"))
+        .and(body_partial_json(json!({ "before": "a-1" })))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
     console
         .app
         .post("/audit/export")

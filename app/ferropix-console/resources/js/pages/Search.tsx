@@ -3,6 +3,7 @@
 
 import {
     Button,
+    DataTablePager,
     Input,
     Label,
     LoggedNote,
@@ -24,6 +25,7 @@ import {
     TabsList,
     TabsTrigger,
     useFormat,
+    type PageSize,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
@@ -38,23 +40,34 @@ type Tab = 'demographics' | 'identifier';
 const genders = ['female', 'male', 'other', 'unknown'] as const;
 
 /** Find a person by demographics or by an identifier; every field travels in a post. */
-export default function Search({ domains, tab, results }: Readonly<{ domains: Domains; tab: Tab; results?: Results }>) {
+export default function Search({
+    domains,
+    tab,
+    results,
+    size = 25,
+}: Readonly<{ domains: Domains; tab: Tab; results?: Results; size?: PageSize }>) {
     const t = useConsoleMessages();
     const s = t.search;
     const format = useFormat();
     const [fields, setFields] = useState({ family: '', given: '', birth_date: '', gender: '', postal_code: '' });
     const [identifier, setIdentifier] = useState({ system: domains.domains[0]?.system ?? '', value: '' });
     const [processing, setProcessing] = useState(false);
+    // The search the results answer: its next page asks for the same, whatever is typed since.
+    const [asked, setAsked] = useState<{ url: string; data: Record<string, string> } | null>(null);
     setLayoutProps({ crumbs: [{ title: s.title }] });
 
     const options = { preserveState: true, onStart: () => setProcessing(true), onFinish: () => setProcessing(false) };
+    const find = (url: string, data: Record<string, string>) => {
+        setAsked({ url, data });
+        router.post(url, { ...data, size: String(size) }, options);
+    };
     const byDemographics = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        router.post('/search/demographics', fields, options);
+        find('/search/demographics', fields);
     };
     const byIdentifier = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        router.post('/search/identifier', identifier, options);
+        find('/search/identifier', identifier);
     };
     const field = (name: keyof typeof fields, label: string, type = 'text') => (
         <div className="grid gap-2">
@@ -202,6 +215,19 @@ export default function Search({ domains, tab, results }: Readonly<{ domains: Do
                             </TableBody>
                         </Table>
                     )}
+                    {asked && results.total > 25 ? (
+                        <DataTablePager
+                            page={{ index: Math.floor(results.offset / size), size, total: results.total }}
+                            shown={results.persons.length}
+                            onPageChange={(wanted) =>
+                                router.post(
+                                    asked.url,
+                                    { ...asked.data, page: String(wanted.index + 1), size: String(wanted.size) },
+                                    options,
+                                )
+                            }
+                        />
+                    ) : null}
                 </section>
             ) : null}
         </>

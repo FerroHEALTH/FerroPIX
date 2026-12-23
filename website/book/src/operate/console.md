@@ -179,8 +179,8 @@ id and a range of days; the person id is posted, never put in the address.
 A person opens from its row. Pick a time to see the pair, merge, record or
 domain the action touched.
 The pager shows the range and the total the filter matches. **Export CSV**
-downloads the trail the filter admits, at most 10,000 actions, and the
-server records the export as an action of its own.
+downloads every action the filter admits as one file. The server answers a
+long trail in parts of 10,000 actions and records each part as an export.
 
 ## Matching
 

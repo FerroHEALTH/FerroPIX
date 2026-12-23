@@ -16,8 +16,8 @@ pub const MAX_LIMIT: u32 = 200;
 /// The most actions one export answers.
 pub const EXPORT_LIMIT: u32 = 10_000;
 
-/// The header an export names the `offset` of the rest with, when it was
-/// cut at [`EXPORT_LIMIT`].
+/// The header an export that was cut at its limit names its last action's id
+/// with: the rest are the actions before it ([`ActionFilter::before`]).
 pub const EXPORT_NEXT: &str = "x-ferropix-next";
 
 /// One action of the trail.
@@ -95,6 +95,10 @@ pub struct ActionFilter {
     /// Only actions before this instant, RFC 3339.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// Only actions older than the action with this id. New actions never move
+    /// what it admits, as they move an `offset`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
     /// The matching actions to skip, the newest first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u32>,

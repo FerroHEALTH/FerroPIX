@@ -25,7 +25,7 @@ use serde::de::DeserializeOwned;
 use serde::de::IntoDeserializer as _;
 use uuid::Uuid;
 
-use ferropix_operator_api::domain::Domains;
+use ferropix_operator_api::domain::{Domains, MAX_LIMIT};
 
 use crate::pix::{AccessToken, Pix, PixError};
 
@@ -88,6 +88,43 @@ pub fn stated(text: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+/// The page sizes a reader picks from, as the library's pager offers them.
+const SIZES: [u32; 3] = [25, 50, 100];
+
+/// The page of a list a reader asks for.
+#[derive(Debug, Clone, Copy)]
+pub struct Page {
+    /// The page, from 1.
+    pub number: u32,
+    /// The rows it holds.
+    pub size: u32,
+}
+
+impl Page {
+    /// Reads the page `number`, the first when there is none, at `size` rows,
+    /// the smallest size when there is none.
+    ///
+    /// # Errors
+    /// Fails with `422` for a size the pager does not offer.
+    pub fn of(number: Option<u32>, size: Option<u32>) -> laravel::Result<Self> {
+        let [smallest, ..] = SIZES;
+        let size = size.unwrap_or(smallest);
+        Ok(Self {
+            number: number.unwrap_or(1).max(1),
+            size: SIZES
+                .into_iter()
+                .find(|offered| *offered == size)
+                .or_abort(422)?,
+        })
+    }
+
+    /// The rows before this page.
+    #[must_use]
+    pub fn offset(self) -> u32 {
+        self.number.saturating_sub(1).saturating_mul(self.size)
+    }
+}
+
 /// The system or namespace `text` names: an OID written as digits and dots
 /// becomes its `urn:oid:` URI, and anything else goes to the server as
 /// written, which holds it to an absolute URI.
@@ -105,19 +142,35 @@ pub fn system(text: &str) -> String {
     }
 }
 
-/// The identifier domains, at most a hundred, that a filter or a search
-/// form offers.
+/// Every identifier domain, which a list, a filter and a search form offer.
 ///
 /// # Errors
-/// Fails with the status of a refused read.
+/// Fails with the status of a refused read, and `503` for pages that do not
+/// go on.
 pub async fn domains(pix: &Pix, token: &AccessToken) -> laravel::Result<Domains> {
-    pix.read::<Domains>(
-        token,
-        &["operator", "domains"],
-        &[("limit", String::from("100"))],
-    )
-    .await
-    .map_err(|error| refused(&error))
+    let mut read = Domains {
+        domains: Vec::new(),
+        next: None,
+    };
+    loop {
+        let mut asked = vec![("limit", MAX_LIMIT.to_string())];
+        if let Some(after) = &read.next {
+            asked.push(("after", after.clone()));
+        }
+        let page = pix
+            .read::<Domains>(token, &["operator", "domains"], &asked)
+            .await
+            .map_err(|error| refused(&error))?;
+        read.domains.extend(page.domains);
+        if page.next.is_none() {
+            return Ok(Domains { next: None, ..read });
+        }
+        if page.next == read.next {
+            tracing::error!("a page of domains names itself as the page after it");
+            return Err(laravel::abort(503));
+        }
+        read.next = page.next;
+    }
 }
 
 /// The error a handler answers for a refused or failed call to the server:

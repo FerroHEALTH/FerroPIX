@@ -16,6 +16,7 @@ use ferropix_operator_api::person::Person;
 use ferropix_operator_api::persons::{PersonRow, PersonState, Persons};
 use ferropix_operator_api::reveal::{Revealed, Value};
 use ferropix_operator_api::search::Results;
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path, query_param};
@@ -402,6 +403,34 @@ async fn a_merge_of_a_changed_person_answers_409_and_a_silent_server_503() {
             "merged": PERSON, "merged_version": "1", "reason": "the same patient",
         });
         assert_eq!(answered, merged(&console, &session, form).await);
+    }
+}
+
+#[tokio::test]
+async fn an_undo_a_later_merge_stands_in_the_way_of_says_so() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let merge = "0193f2a5-0000-7000-8000-00000000000b";
+    for (code, word) in [
+        ("later-merge", json!("later-merge")),
+        ("stale", json!(null)),
+    ] {
+        console.pix.reset().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/operator/merges/{merge}/revert")))
+            .respond_with(refusal(code).expect("a type the server has"))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+        let refused = console
+            .app
+            .post(format!("/persons/{PERSON}/undo"))
+            .header("accept", "application/json")
+            .form(json!({ "merge": merge, "survivor_version": "3", "reason": "two patients" }))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        refused.assert_status(409);
+        assert_eq!(word, refused.json()["refusal"], "{code}");
     }
 }
 

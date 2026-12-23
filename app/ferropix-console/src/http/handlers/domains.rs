@@ -17,7 +17,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{domains, refused, route_id, stated, system, yes};
+use crate::http::handlers::{domains, refused, refused_form, route_id, stated, system, yes};
 use crate::pix::{AccessToken, Pix};
 use crate::views::operator::{Steward, administrator};
 
@@ -165,13 +165,15 @@ pub async fn store(
         sensitive: Some(yes(&form.sensitive)?),
         reason: stated(form.reason),
     };
-    let domain = pix
+    let answer = pix
         .send::<_, Domain>(Method::POST, &token, &["operator", "domains"], &body)
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Redirect::to(format!("/domains/{}", domain.id))
-        .status(303)
-        .into_response())
+        .await;
+    match answer {
+        Ok(domain) => Ok(Redirect::to(format!("/domains/{}", domain.id))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, Some("system")),
+    }
 }
 
 /// `POST /domains/{domain}`: changes one domain and goes back to it.
@@ -192,12 +194,15 @@ pub async fn update(
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };
-    pix.send::<_, Domain>(Method::PATCH, &token, &["operator", "domains", &id], &body)
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Redirect::to(format!("/domains/{id}"))
-        .status(303)
-        .into_response())
+    let answer = pix
+        .send::<_, Domain>(Method::PATCH, &token, &["operator", "domains", &id], &body)
+        .await;
+    match answer {
+        Ok(_changed) => Ok(Redirect::to(format!("/domains/{id}"))
+            .status(303)
+            .into_response()),
+        Err(error) => refused_form(&error, None),
+    }
 }
 
 /// The sources the configuration admits, which the form offers.

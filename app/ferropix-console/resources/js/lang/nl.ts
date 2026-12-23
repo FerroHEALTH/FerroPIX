@@ -36,11 +36,21 @@ export const nl: ConsoleMessages = {
         'pseudonym-not-found': 'Geen domein kent dit pseudoniem.',
     },
     status: { up: 'Server bereikbaar', down: 'Server onbereikbaar' },
+    refusal: {
+        held: 'Een ander domein gebruikt dit al.',
+        unread: 'FerroPIX kan dit niet lezen. Schrijf cijfers met punten ertussen, of een volledig adres.',
+        'not-admitted':
+            'Geen uitgever noemt deze bron bij zijn clients. Kies een andere, of voeg hem toe in de instellingen van FerroPIX.',
+        required: 'Geef een reden van hoogstens 500 tekens.',
+        retired: 'Dit domein is intussen buiten gebruik gesteld, dus er is niets gewijzigd.',
+    },
     error: {
         forbidden: 'U hebt geen toegang tot deze pagina',
         forbiddenLine: 'Uw rol staat het niet toe. Vraag een beheerder om de toegang die u nodig hebt.',
         notFound: 'Deze pagina bestaat niet',
         notFoundLine: 'Het adres klopt misschien niet, of de pagina is verplaatst.',
+        refused: 'Dit verzoek is geweigerd',
+        refusedLine: 'Er is niets gewijzigd. Ga terug, controleer wat je hebt ingevuld en verstuur het opnieuw.',
         unavailable: 'FerroPIX is niet beschikbaar',
         unavailableLine: 'De console kon de FerroPIX-server niet bereiken. Probeer het zo opnieuw.',
         back: 'Terug naar het overzicht',
@@ -434,6 +444,7 @@ export const nl: ConsoleMessages = {
         unreachable: 'FerroPIX antwoordde niet, dus er is geen voorbeeld. Probeer het opnieuw.',
         stale: 'Een van de twee personen is sinds het voorbeeld veranderd, dus er is niets gedaan. Vraag het voorbeeld opnieuw.',
         rejected: 'FerroPIX weigerde dit, dus er is niets gedaan.',
+        laterMerge: 'Een latere samenvoeging van deze persoon staat nog, dus die wordt eerst ongedaan gemaakt.',
         unconfirmed:
             'FerroPIX antwoordde niet, dus het is onbekend of dit is gedaan. Vraag het voorbeeld opnieuw voordat u het nog eens probeert.',
         undoRefused: 'Deze samenvoeging kan niet meer ongedaan worden gemaakt.',

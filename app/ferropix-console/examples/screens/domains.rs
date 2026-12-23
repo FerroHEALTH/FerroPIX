@@ -10,7 +10,9 @@ use ferropix_operator_api::patient::{Channel, DomainKind, IdentifierType};
 use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, ResolutionEntry,
 };
-use wiremock::matchers::{method, path};
+use ferropix_testkit::problem::refusal;
+use serde_json::json;
+use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::PERSON;
@@ -219,8 +221,15 @@ fn cohort() -> PseudonymDomainPage {
     }
 }
 
-/// Answers the domain pages' reads on `pix`.
+/// Answers the domain pages' reads on `pix`, and refuses a new domain of the
+/// system the laboratory holds, as the server does.
 pub(super) async fn mount(pix: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path("/operator/domains"))
+        .and(body_partial_json(json!({ "system": "urn:oid:2.999.10.3" })))
+        .respond_with(refusal("already-held").expect("a type the server has"))
+        .mount(pix)
+        .await;
     Mock::given(method("GET"))
         .and(path("/operator/domains"))
         .respond_with(ResponseTemplate::new(200).set_body_json(domains()))

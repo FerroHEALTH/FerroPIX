@@ -18,7 +18,8 @@
 //! [`consumer`] the stub HL7 v2 consumer the ITI-10 notifications go to;
 //! [`book`] reads the book's fenced blocks, so a suite holds each
 //! configuration sample to its loader; [`spool`] reads the records an audit
-//! spool holds on disk; [`tls`] is the TLS peer that shows the key exchange
+//! spool holds on disk; [`problem`] answers a stub's refusals as the server
+//! writes them; [`tls`] is the TLS peer that shows the key exchange
 //! group a client agrees on.
 //!
 //! No specification governs the test topology: our own design, after
@@ -35,6 +36,7 @@ pub mod mllp;
 pub mod oidc;
 pub mod otlp;
 pub mod pins;
+pub mod problem;
 pub mod retired;
 pub mod spool;
 pub mod synthetic;

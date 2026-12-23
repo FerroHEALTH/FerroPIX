@@ -3,6 +3,7 @@
 
 import {
     Button,
+    FieldError,
     Input,
     Label,
     Sheet,
@@ -18,6 +19,7 @@ import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
+import { useRefusal } from '@/lib/refusal';
 import type { PseudonymDomain } from '@/types/pseudonym';
 
 /** "Change": a side sheet that renames `domain`, names another recipient or retires it, with a reason. */
@@ -29,6 +31,7 @@ export function ChangeSheet({
     const t = useConsoleMessages();
     const p = t.pseudonyms;
     const c = t.pseudonymDomain;
+    const refusal = useRefusal();
     const [name, setName] = useState(domain.name);
     const [recipient, setRecipient] = useState(domain.consumer_client_id ?? '');
     const [retire, setRetire] = useState(false);
@@ -99,8 +102,12 @@ export function ChangeSheet({
                                 maxLength={500}
                                 required
                                 onChange={(event) => setReason(event.target.value)}
+                                aria-invalid={refusal('reason') ? true : undefined}
+                                aria-describedby="change-reason-refusal"
                             />
+                            <FieldError id="change-reason-refusal">{refusal('reason')}</FieldError>
                         </div>
+                        <FieldError>{refusal('form')}</FieldError>
                     </div>
                     <SheetFooter className="mt-auto">
                         <Button type="submit" variant={retire ? 'destructive' : 'default'} disabled={!ready}>

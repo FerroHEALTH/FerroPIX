@@ -79,7 +79,7 @@ function Reason({ value, onChange }: Readonly<{ value: string; onChange: (value:
 }
 
 /** Why a preview, a merge or an undo did not happen, as its words are keyed. */
-type Failure = 'refused' | 'unreachable' | 'stale' | 'rejected' | 'unconfirmed';
+type Failure = 'refused' | 'unreachable' | 'stale' | 'laterMerge' | 'rejected' | 'unconfirmed';
 
 /** Whether the server refused the request itself; anything else is a server that did not answer. */
 function isRefusal(error: unknown): error is Refused {
@@ -94,6 +94,7 @@ function previewFailure(error: unknown): Failure {
 /** Why the change was not made; without an answer nobody knows whether it was. */
 function changeFailure(error: unknown): Failure {
     if (!isRefusal(error)) return 'unconfirmed';
+    if (error.refusal === 'later-merge') return 'laterMerge';
     return error.status === 409 ? 'stale' : 'rejected';
 }
 

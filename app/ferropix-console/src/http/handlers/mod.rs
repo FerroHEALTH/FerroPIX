@@ -21,6 +21,7 @@ pub mod search;
 pub mod sources;
 
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::de::DeserializeOwned;
 use serde::de::IntoDeserializer as _;
 use uuid::Uuid;
@@ -179,6 +180,30 @@ pub async fn domains(pix: &Pix, token: &AccessToken) -> laravel::Result<Domains>
 pub fn refused(error: &PixError) -> laravel::Error {
     tracing::warn!(status = %error.status(), kind = error_kind(error), "a call to the FerroPIX server failed");
     laravel::abort(error.status())
+}
+
+/// The answer to a refused write of a form.
+///
+/// A refusal that is about what the form holds goes back to the form with a
+/// word on the field it is about, which the page turns into its sentence;
+/// `key` is the field that names a new domain. Any other refusal is
+/// [`refused`].
+///
+/// # Errors
+/// Fails with the status of a refusal that is about no field.
+pub fn refused_form(error: &PixError, key: Option<&str>) -> laravel::Result<Response> {
+    let (field, word) = match (error.code(), key) {
+        (Some("already-held"), Some(key)) => (key, "held"),
+        (Some("invalid-request"), Some(key)) => (key, "unread"),
+        (Some("source-not-admitted"), _) => ("source", "not-admitted"),
+        (Some("reason-required"), _) => ("reason", "required"),
+        (Some("retired"), _) => ("form", "retired"),
+        _ => return Err(refused(error)),
+    };
+    Ok(Redirect::back()
+        .status(303)
+        .with_errors(InvalidInput::new().with(field, word))
+        .into_response())
 }
 
 fn error_kind(error: &PixError) -> &'static str {

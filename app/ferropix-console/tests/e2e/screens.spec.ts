@@ -213,6 +213,19 @@ test('the form of a new domain', async ({ page }) => {
     await capture(page, 'domain-new');
 });
 
+test('a new domain whose system another domain holds', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/domains/new');
+    await page.getByLabel('Name', { exact: true }).fill('Laboratory, second site');
+    await page.getByLabel('System (OID)').fill('2.999.10.3');
+    await page.getByLabel('Source', { exact: true }).click();
+    await page.getByRole('option').first().click();
+    await page.getByRole('button', { name: 'Create domain' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Another domain uses this one already.');
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Laboratory, second site');
+    await capture(page, 'domain-new-held');
+});
+
 test('the pseudonym domains', async ({ page }) => {
     await signIn(page);
     await page.goto('/pseudonym-domains');

@@ -5,6 +5,7 @@ import {
     AppLink,
     Button,
     DataTable,
+    FieldError,
     Input,
     Label,
     PageHeader,
@@ -26,11 +27,13 @@ import { useState, type FormEvent } from 'react';
 
 import { ResolveDialog } from '@/components/pseudonym/resolve';
 import { useConsoleMessages } from '@/lang';
+import { useRefusal } from '@/lib/refusal';
 import type { PseudonymDomain } from '@/types/pseudonym';
 
 /** "New pseudonym domain": a side sheet that adds a domain; the server takes it from an administrator alone. */
 function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void }>) {
     const p = useConsoleMessages().pseudonyms;
+    const refusal = useRefusal();
     const [name, setName] = useState('');
     const [recipient, setRecipient] = useState('');
     const [namespace, setNamespace] = useState('');
@@ -85,8 +88,11 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
                                 className="font-mono"
                                 autoComplete="off"
                                 required
+                                aria-invalid={refusal('namespace') ? true : undefined}
+                                aria-describedby="pseudonym-domain-namespace-refusal"
                             />
                             <p className="text-sm text-muted-foreground">{p.namespaceHint}</p>
+                            <FieldError id="pseudonym-domain-namespace-refusal">{refusal('namespace')}</FieldError>
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="pseudonym-domain-reason">{p.reasonOptional}</Label>
@@ -95,8 +101,12 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
                                 value={reason}
                                 maxLength={500}
                                 onChange={(event) => setReason(event.target.value)}
+                                aria-invalid={refusal('reason') ? true : undefined}
+                                aria-describedby="pseudonym-domain-reason-refusal"
                             />
+                            <FieldError id="pseudonym-domain-reason-refusal">{refusal('reason')}</FieldError>
                         </div>
+                        <FieldError>{refusal('form')}</FieldError>
                     </div>
                     <SheetFooter className="mt-auto">
                         <Button type="submit" disabled={!ready}>

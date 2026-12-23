@@ -1800,6 +1800,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "ferrobridge-hl7v2",
+ "ferropix-operator-api",
  "fhir-types",
  "jiff 1.1.1",
  "jsonwebtoken",

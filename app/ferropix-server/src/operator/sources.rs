@@ -28,7 +28,7 @@ use ferropix_operator_api::configuration::Setting;
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{
     Admission, EventCount, Health, HourMessages, MESSAGES, Message, Source, SourcePage, Sources,
-    Today,
+    Today, USUAL_DAYS,
 };
 use sqlx::PgConnection;
 
@@ -150,7 +150,7 @@ pub fn admitted(operator: &Operator) -> BTreeMap<String, Source> {
                 messages_today: 0,
                 rejected_today: None,
                 lag_seconds: None,
-                health: Health::Healthy,
+                health: Health::NoMessages,
             });
         }
     }
@@ -169,7 +169,7 @@ pub fn admitted(operator: &Operator) -> BTreeMap<String, Source> {
             messages_today: 0,
             rejected_today: Some(0),
             lag_seconds: None,
-            health: Health::Healthy,
+            health: Health::NoMessages,
         });
     }
     sources
@@ -221,6 +221,7 @@ pub async fn read_all(
     .fetch_all(&mut *connection)
     .await?;
     let lags = lags(&mut *connection, &senders).await?;
+    let days = days_sent(&mut *connection, &clients, &senders).await?;
     let read: BTreeMap<(bool, String), Activity> = fhir
         .into_iter()
         .map(|row| ((false, row.0.clone()), row))
@@ -228,17 +229,72 @@ pub async fn read_all(
         .collect();
     for source in sources.values_mut() {
         let v2 = source.channel == Channel::V2;
-        if let Some((_, last, today, rejected)) = read.get(&(v2, source.name.clone())) {
+        let key = (v2, source.name.clone());
+        if let Some((_, last, today, rejected)) = read.get(&key) {
             source.last_activity.clone_from(last);
             source.messages_today = count(*today);
             source.rejected_today = rejected.map(count);
         }
         if v2 {
             source.lag_seconds = lags.get(&source.name).copied();
-            source.health = Health::of(source.lag_seconds);
         }
+        source.health = Health::of(
+            source.last_activity.is_some(),
+            days.get(&key).map_or(&[], Vec::as_slice),
+            source.lag_seconds,
+        );
     }
     Ok(sources.into_values().collect())
+}
+
+/// The days each source sent on in the last [`USUAL_DAYS`], by whether it is
+/// an HL7 v2 sender and its name, as [`is_quiet`] reads them.
+///
+/// [`is_quiet`]: ferropix_operator_api::source::is_quiet
+pub type DaysSent = BTreeMap<(bool, String), Vec<u32>>;
+
+/// Reads the [`DaysSent`] of the FHIR clients `clients` and the HL7 v2
+/// senders `senders`, a source that sent on none left out.
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when the store cannot be read.
+pub async fn days_sent(
+    connection: &mut PgConnection,
+    clients: &[String],
+    senders: &[String],
+) -> Result<DaysSent, OperatorError> {
+    let window = i32::try_from(USUAL_DAYS)
+        .map_err(|_overflow| OperatorError::Unadmitted("day count"))?;
+    let rows: Vec<(bool, String, i32)> = sqlx::query_as(
+        "WITH today AS (SELECT (now() AT TIME ZONE 'UTC')::date AS day)
+         SELECT false, a.actor, today.day - (a.at AT TIME ZONE 'UTC')::date AS age
+         FROM pix.steward_action a CROSS JOIN today
+         WHERE a.kind = ANY($1) AND a.actor = ANY($2)
+           AND a.at >= (today.day - $4)::timestamp AT TIME ZONE 'UTC'
+         GROUP BY a.actor, age
+         UNION ALL
+         SELECT true, r.sending_facility, today.day - (r.received_at AT TIME ZONE 'UTC')::date AS age
+         FROM pix.v2_receipt r CROSS JOIN today
+         WHERE r.sending_facility = ANY($3)
+           AND r.received_at >= (today.day - $4)::timestamp AT TIME ZONE 'UTC'
+         GROUP BY r.sending_facility, age
+         ORDER BY 1, 2, 3",
+    )
+    .bind(FEED_KINDS.as_slice())
+    .bind(clients)
+    .bind(senders)
+    .bind(window.saturating_sub(1))
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut days = DaysSent::new();
+    for (v2, name, age) in rows {
+        // NOTE: a message stamped after midnight by a clock ahead of the store's counts as today's.
+        days.entry((v2, name))
+            .or_default()
+            .push(u32::try_from(age).unwrap_or(0));
+    }
+    Ok(days)
 }
 
 /// Reads the lag of the last message of each HL7 v2 sender in `senders`,

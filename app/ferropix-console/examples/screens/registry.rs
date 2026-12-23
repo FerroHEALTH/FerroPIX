@@ -48,7 +48,7 @@ fn sender(facility: &str, domain: &str, last: &str, counts: (u64, u64), lag: u64
         messages_today: counts.0,
         rejected_today: Some(counts.1),
         lag_seconds: Some(lag),
-        health: Health::of(Some(lag)),
+        health: Health::of(true, &[0, 1], Some(lag)),
     }
 }
 
@@ -81,7 +81,22 @@ fn all() -> Vec<Source> {
             "2026-12-18T14:01:20Z",
             140,
         ),
-        client("regio-xchg", &[], "2026-12-18T12:02:00Z", 0),
+        Source {
+            health: Health::Quiet,
+            ..client("regio-xchg", &[], "2026-12-11T12:02:00Z", 0)
+        },
+        Source {
+            health: Health::NoMessages,
+            last_activity: None,
+            lag_seconds: None,
+            ..sender(
+                "REGIONAL-REHABILITATION-CENTRE-VOORBEELDENBERG",
+                "urn:oid:2.999.10.5",
+                "",
+                (0, 0),
+                0,
+            )
+        },
     ]
 }
 

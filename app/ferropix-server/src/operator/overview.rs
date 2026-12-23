@@ -23,9 +23,10 @@ use ferropix_operator_api::candidate::CandidateRow;
 use ferropix_operator_api::overview::{
     Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
     MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue,
+    Quiet,
 };
 use ferropix_operator_api::patient::Channel;
-use ferropix_operator_api::source::SLOW_LAG_SECONDS;
+use ferropix_operator_api::source::{SLOW_LAG_SECONDS, is_quiet};
 use http::StatusCode;
 use sqlx::PgConnection;
 use std::collections::BTreeMap;
@@ -33,7 +34,7 @@ use uuid::Uuid;
 
 use crate::operator::candidates::{QueueRow, queue_rows, shown_persons};
 use crate::operator::person::UTC;
-use crate::operator::sources::{FEED_KINDS, admitted, lags};
+use crate::operator::sources::{FEED_KINDS, admitted, days_sent, lags};
 use crate::operator::{Operator, OperatorError, count, snapshot, wire};
 
 /// The counts of the dashboard's stat cards: open, waiting over a week,
@@ -94,6 +95,7 @@ async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorErro
         sources: activity.sources,
         v2_refused_today: activity.v2_refused_today,
         sources_behind: activity.sources_behind,
+        sources_quiet: activity.sources_quiet,
         merges: activity.merges,
         subscriptions_in_error: count(in_error),
         notifications,
@@ -127,6 +129,8 @@ struct Activity {
     v2_refused_today: u64,
     /// The HL7 v2 senders behind.
     sources_behind: Vec<Behind>,
+    /// The sources silent for longer than usual.
+    sources_quiet: Vec<Quiet>,
     /// The merges of the last [`MERGE_DAYS`] days.
     merges: Merges,
     /// When the last HL7 v2 message arrived, RFC 3339 UTC.
@@ -195,11 +199,27 @@ async fn activity(
             })
         })
         .collect();
+    let days = days_sent(&mut *connection, &clients, &senders).await?;
+    let mut sources_quiet: Vec<Quiet> = admitted
+        .values()
+        .filter_map(|source| {
+            let ages = days
+                .get(&(source.channel == Channel::V2, source.name.clone()))
+                .map_or(&[][..], Vec::as_slice);
+            is_quiet(ages).then(|| Quiet {
+                source: source.id.clone(),
+                name: source.name.clone(),
+                silent_days: ages.first().map(|latest| latest.saturating_sub(1)),
+            })
+        })
+        .collect();
+    sources_quiet.sort_by(|one, other| one.name.cmp(&other.name));
     Ok(Activity {
         sources_fed_today: count(clients_fed).saturating_add(count(senders_seen)),
         sources: u64::try_from(admitted.len()).unwrap_or(u64::MAX),
         v2_refused_today: count(refused),
         sources_behind,
+        sources_quiet,
         merges: Merges {
             made: count(made),
             stewards: count(stewards),

@@ -25,6 +25,7 @@ fn overview() -> Overview {
         sources: 3,
         v2_refused_today: 0,
         sources_behind: Vec::new(),
+        sources_quiet: Vec::new(),
         merges: Merges {
             made: 1,
             stewards: 1,

@@ -1,0 +1,1 @@
+- A source that never sent a message shows "No messages", and one that is silent for longer than it usually is shows "Quiet". Both were "Healthy" and "On time". Usual is the longest run of whole days without a message between two days it sent on in the last 28 days, and the overview names the sources silent for longer (`sources_quiet`) (#1197).

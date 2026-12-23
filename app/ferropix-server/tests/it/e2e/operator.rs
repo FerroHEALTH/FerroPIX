@@ -631,6 +631,46 @@ async fn a_sender_carries_its_lag_its_day_and_its_messages() {
     );
 }
 
+/// The health of the HL7 v2 sender `EAST.ADT` once it sent on the days
+/// `ages` ago, and whether the overview names it quiet.
+async fn sender_after(ages: &[i32]) -> (Health, bool) {
+    let fed = Fed::start().await;
+    for age in ages {
+        sqlx::query(
+            "INSERT INTO pix.v2_receipt (control_id, sending_facility, ack_code, received_at)
+             VALUES ('D-' || $1, 'EAST|ADT', 'AA', now() - make_interval(days => $1))",
+        )
+        .bind(age)
+        .execute(fed.harness.store.pool())
+        .await
+        .expect("a receipt written");
+    }
+    let listed: Sources = document(&get(&fed.harness, "/operator/sources").await, "sources");
+    let health = listed
+        .sources
+        .iter()
+        .find(|source| source.id == "EAST.ADT")
+        .expect("the HL7 v2 sender")
+        .health;
+    let overview: Overview = document(&get(&fed.harness, "/operator/overview").await, "overview");
+    let quiet = overview
+        .sources_quiet
+        .iter()
+        .any(|quiet| quiet.source == "EAST.ADT");
+    (health, quiet)
+}
+
+#[tokio::test]
+async fn a_source_is_as_well_as_the_days_it_sent_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_eq!((Health::NoMessages, true), sender_after(&[]).await);
+    assert_eq!((Health::Healthy, false), sender_after(&[1, 2, 3]).await);
+    assert_eq!((Health::Quiet, true), sender_after(&[3, 4, 5]).await);
+    assert_eq!((Health::Quiet, true), sender_after(&[29]).await);
+}
+
 #[tokio::test]
 async fn the_trail_is_paged_and_its_export_is_csv_recorded_as_an_action() {
     if !e2e_enabled() {

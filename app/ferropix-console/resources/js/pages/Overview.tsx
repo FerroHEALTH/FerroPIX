@@ -67,6 +67,16 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
             href: `/sources/${encodeURIComponent(behind.source)}`,
         });
     }
+    for (const quiet of overview.sources_quiet) {
+        attention.push({
+            id: `quiet-${quiet.source}`,
+            title: quiet.silent_days === undefined ? o.unheardItem(quiet.name) : o.quietItem(quiet.name),
+            meta: quiet.silent_days === undefined ? undefined : o.quietMeta(quiet.silent_days, n(quiet.silent_days)),
+            tone: 'warn',
+            state: o.quietState,
+            href: `/sources/${encodeURIComponent(quiet.source)}`,
+        });
+    }
     for (const backlog of overview.notifications.filter((b) => b.failing > 0 || b.abandoned_24h > 0)) {
         attention.push({
             id: `${backlog.channel}-${backlog.destination}`,

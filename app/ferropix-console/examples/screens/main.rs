@@ -20,7 +20,7 @@ use ferrohealth_session::clock::Clock;
 use ferropix_operator_api::candidate::{CandidateRow, Side, Status};
 use ferropix_operator_api::overview::{
     Backlog, Behind, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
-    NotificationChannel, Overview, Queue,
+    NotificationChannel, Overview, Queue, Quiet,
 };
 use ferropix_operator_api::patient::{DomainKind, DomainRef, Grade, Summary};
 use ferropix_testkit::oidc::Provider;
@@ -50,6 +50,11 @@ fn overview() -> Overview {
             source: String::from(registry::SENDER),
             name: String::from("GPNET|ADT"),
             lag_seconds: 240,
+        }],
+        sources_quiet: vec![Quiet {
+            source: String::from("regio-xchg"),
+            name: String::from("regio-xchg"),
+            silent_days: Some(6),
         }],
         merges: Merges {
             made: 214,

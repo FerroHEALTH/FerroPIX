@@ -25,6 +25,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
+import { healthTone } from '@/lib/words';
 import type { Domain } from '@/types/domain';
 import type { SourceMessage, SourcePage } from '@/types/source';
 
@@ -55,10 +56,12 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
     const lag = source.lag_seconds === undefined ? null : format.duration(source.lag_seconds);
     const note = [
         source.last_activity === undefined
-            ? s.noMessage
+            ? s.noMessage[source.channel]
             : source.health === 'slow' && lag !== null
               ? s.behindNote(lag, clock(source.last_activity))
-              : s.quietNote(clock(source.last_activity)),
+              : source.health === 'quiet'
+                ? s.silentNote(clock(source.last_activity))
+                : s.lastNote(clock(source.last_activity)),
         ...(v2 ? [today.last_rejected ? s.rejectedAt(clock(today.last_rejected)) : s.nothingRejected] : []),
     ].join(' ');
     const total = today.hours.reduce((sum, hour) => sum + hour.accepted + (hour.rejected ?? 0), 0);
@@ -78,11 +81,13 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
     const checks: Definition[] = v2
         ? [
               {
-                  id: 'acknowledgements',
-                  label: s.acknowledgements,
+                  id: 'lag',
+                  label: s.lag,
                   value: lag ?? t.sources.none,
                   aside:
-                      source.health === 'slow' ? (
+                      source.lag_seconds === undefined ? (
+                          <StatusBadge tone="neutral">{t.sources.notMeasured}</StatusBadge>
+                      ) : source.health === 'slow' ? (
                           <StatusBadge tone="warn">{s.delayed}</StatusBadge>
                       ) : (
                           <StatusBadge tone="ok">{s.onTime}</StatusBadge>
@@ -111,7 +116,9 @@ export default function SourceShow({ page, domains: fed }: Readonly<{ page: Sour
                         {source.health === 'slow' && lag !== null ? (
                             <StatusBadge tone="warn">{s.behind(lag)}</StatusBadge>
                         ) : (
-                            <StatusBadge tone="ok">{t.sources.healths.healthy}</StatusBadge>
+                            <StatusBadge tone={healthTone[source.health]}>
+                                {t.sources.healths[source.health]}
+                            </StatusBadge>
                         )}
                         {line}
                     </span>

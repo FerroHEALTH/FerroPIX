@@ -12,3 +12,12 @@ export function sexWord(t: ConsoleMessages, gender?: string): string {
 export function masked(last: string): string {
     return `•••• ${last}`;
 }
+
+/** The tone the health of a source is drawn in. */
+export const healthTone = {
+    healthy: 'ok',
+    slow: 'warn',
+    quiet: 'warn',
+    too_little_history: 'neutral',
+    no_messages: 'neutral',
+} as const;

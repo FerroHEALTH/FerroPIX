@@ -45,7 +45,7 @@ nothing is compiled inside it.
 
 The console keeps its sessions in memory and writes no file, so run it with
 a read-only root filesystem and one replica. It speaks plain HTTP: put it
-behind an ingress or a proxy that terminates TLS, and never expose it to a
+behind [a proxy that ends TLS](proxy.md), and never expose it to a
 network without one. Its tags follow the server's: `<version>`, and
 `<major>.<minor>` and `latest` for a release that is not a pre-release,
 applied only after the image passed the release's vulnerability gate.
@@ -115,6 +115,7 @@ post_logout_redirect_uri = "https://console.example.org/signed-out"
 
 | Section | What it sets |
 |---|---|
+| `[server]` | `trusted_proxies`, the proxies whose `X-Forwarded-*` headers the console believes, each an address or a CIDR block (default none). [Serve it over HTTPS](proxy.md) says what they are for. |
 | `[site]` | What the sidebar shows: the organisation under the product, the steward's profile page (the user menu's **Profile**; **Preferences** when unset) and the other FerroHEALTH products the site runs, for the product switcher. Each address is an absolute `http` or `https` URL with no userinfo, query or fragment. |
 | `[pix]` | The FerroPIX server's base URL, how long one call to it may take, and `admin_scope`, the scope the server's `[operator] admin_scope` names (default `__ferropix.admin`). |
 | `[session]` | Whether the cookies are `Secure`, and the sign-in and session timeouts and bounds. `secure_cookie = false` is for plain HTTP on loopback alone. |

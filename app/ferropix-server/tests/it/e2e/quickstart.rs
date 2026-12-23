@@ -168,7 +168,7 @@ async fn compose_console(issuer: &str, server: &str) -> Application {
         .await
         .expect("the console reads its provider");
     let pix = app::pix::Pix::new(&settings.pix).expect("the console's client builds");
-    app::testing::configure(settings.site, sign_in, pix).create()
+    app::testing::configure(settings.server, settings.site, sign_in, pix).create()
 }
 
 /// Signs the steward in at `console` through the login form of `issuer`,

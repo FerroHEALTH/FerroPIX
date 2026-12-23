@@ -29,6 +29,7 @@
 - [The Helm chart](operate/helm-chart.md)
 - [Behind FerroSMART](operate/behind-ferrosmart.md)
 - [Running the console](operate/console-deployment.md)
+- [Serve it over HTTPS](operate/proxy.md)
 - [The operator console](operate/console.md)
 - [The steward's guide](operate/steward-guide.md)
 - [Security](operate/security-and-audit.md)

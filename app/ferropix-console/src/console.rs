@@ -19,7 +19,7 @@ use laravel::inertia;
 use laravel::prelude::*;
 
 use crate::config::error::Error;
-use crate::config::{Config, Site};
+use crate::config::{Config, Server, Site};
 use crate::http::middleware::content_security_policy::ContentSecurityPolicy;
 use crate::http::middleware::handle_inertia_requests::{HandleInertiaRequests, NOTICE};
 use crate::http::middleware::privacy_headers::privacy_headers;
@@ -41,7 +41,12 @@ pub fn boot() -> Result<ApplicationBuilder, Error> {
         .build()
         .map_err(Error::Runtime)?;
     let sign_in = runtime.block_on(sign_in::sign_in(&settings, Clock::system()))?;
-    Ok(configure(settings.site, sign_in, Pix::new(&settings.pix)?))
+    Ok(configure(
+        settings.server,
+        settings.site,
+        sign_in,
+        Pix::new(&settings.pix)?,
+    ))
 }
 
 /// Runs the app of `builder` over the console's own log.
@@ -71,8 +76,14 @@ pub fn install_tls_provider() {
     }
 }
 
-/// The console app over `site`, `sign_in` and `pix`.
-pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, pix: Pix) -> ApplicationBuilder {
+/// The console app behind the proxies of `server`, over `site`, `sign_in`
+/// and `pix`.
+pub fn configure(
+    server: Server,
+    site: Site,
+    sign_in: SignIn<ConsolePages>,
+    pix: Pix,
+) -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, _| {
             // NOTE: NIST SP 800-38D; laravel-rust 0.5 encryption.md, "Configuration": cookies
@@ -99,6 +110,9 @@ pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, pix: Pix) -> Applica
                 admin_scope: pix.admin_scope().to_owned(),
             };
             move |middleware, config| {
+                // NOTE: RFC 7239 §8.1: a forwarded header is believed only from a proxy the
+                // operator names; it says whether the browser is on https.
+                middleware.trust_proxies(server.trusted_proxies.iter().map(ToString::to_string));
                 middleware.append(policy.for_debug(config.app.debug));
                 middleware.append(privacy_headers);
                 middleware.web(move |web| {

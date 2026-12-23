@@ -135,6 +135,8 @@ names by default.
 - **Hardening.** The server runs with a read-only root filesystem, every
   capability dropped, `no-new-privileges`, a `tmpfs` for `/tmp`, and its
   state on a named volume.
+- **HTTPS.** To serve another machine, run the
+  [Caddy overlay](proxy.md) on this file.
 - **Health.** `compose.yaml` declares the healthcheck of the server and of
   the console on the service, the same check their images carry, so
   `podman compose up --wait` waits for the same readiness `docker compose`

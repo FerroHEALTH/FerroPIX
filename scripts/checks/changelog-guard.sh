@@ -28,7 +28,7 @@
 # [Unreleased], and 2 on a usage error or a base and head with no merge base.
 set -euo pipefail
 
-readonly SURFACES='^(app/|crates/|deploy/|docker/|compose\.yaml|Cargo\.toml|Cargo\.lock)'
+readonly SURFACES='^(app/|crates/|deploy/|docker/|compose[^/]*\.yaml|Caddyfile|Cargo\.toml|Cargo\.lock)'
 
 # The self-test builds a stub repository in a temporary directory, with a copy
 # of this script in it, and runs the guard there as CI does: the base is

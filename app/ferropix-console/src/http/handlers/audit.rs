@@ -106,10 +106,11 @@ fn given(text: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-/// The time zone the days of a filter are read in: the steward's own choice,
-/// else the zone the page named, in which the browser shows the times, else
-/// UTC; with the name it was given. Fails with `422` for a zone the IANA
-/// database does not hold.
+/// The time zone the days of a filter are read in, with its name.
+///
+/// It is the steward's own choice, else the zone the page named, in which
+/// the browser shows the times, else UTC. A zone the IANA database does not
+/// hold fails with `422`.
 fn zone(request: &Request, named: Option<String>) -> laravel::Result<(String, TimeZone)> {
     let name = Preferences::of(request)
         .time_zone
@@ -136,7 +137,9 @@ fn day_start(day: &str, days: i64, zone: &TimeZone) -> laravel::Result<String> {
 }
 
 /// Reads `form`, which `request` posted or named in its address, into the
-/// server's filter: `422` for a person that is no id, a zone that is none,
+/// server's filter.
+///
+/// It answers `422` for a person that is no id, a zone that is none,
 /// a day that is no date or a page size the pager does not offer.
 fn read(request: &Request, form: TrailForm) -> laravel::Result<Read> {
     let (name, zone) = zone(request, form.zone)?;
@@ -238,8 +241,9 @@ pub async fn filter(
     page(&pix, &token, &request, request.parse()?).await
 }
 
-/// `POST /audit/export`: every action the filter admits, as one CSV file. The
-/// server answers a long trail in parts and records each part before it
+/// `POST /audit/export`: every action the filter admits, as one CSV file.
+///
+/// The server answers a long trail in parts and records each part before it
 /// answers it, so a part that fails fails the export and no file is short.
 ///
 /// # Errors

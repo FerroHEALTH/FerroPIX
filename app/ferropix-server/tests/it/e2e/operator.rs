@@ -6,7 +6,7 @@
 //! answered `no-store`, with no identifier value in any answer, and the
 //! steward actions and BALP records a view, a search and an export write.
 
-use ferropix_operator_api::actions::{Actions, EXPORT_NEXT};
+use ferropix_operator_api::actions::{Actions, EXPORT_LIMIT, EXPORT_NEXT};
 use ferropix_operator_api::domain::{DomainPage, Domains, FED_DAYS};
 use ferropix_operator_api::overview::{
     Backlog, Behind, FEED_HOURS, HttpListener, NotificationChannel, Overview, QUEUE_DAYS,
@@ -718,12 +718,16 @@ async fn the_trail_is_paged_and_its_export_is_csv_recorded_as_an_action() {
     assert!(export.body.starts_with("id,kind,actor,at,person,"));
     assert_eq!(2, export.body.lines().count(), "the header and one action");
     assert_eq!(
-        Some("1"),
+        export
+            .body
+            .lines()
+            .nth(1)
+            .and_then(|row| row.split(',').next()),
         export
             .headers
             .get(EXPORT_NEXT)
             .and_then(|value| value.to_str().ok()),
-        "the export names the offset of the rest"
+        "the export names the last action it holds"
     );
     fed.holds_no_identifier(&export.body, "the export");
     assert_eq!(before + 1, fed.harness.records().await, "one Export record");
@@ -732,6 +736,64 @@ async fn the_trail_is_paged_and_its_export_is_csv_recorded_as_an_action() {
         "the exports",
     );
     assert_eq!(1, exports.actions.len(), "an export is itself an action");
+}
+
+/// The id in each row of the export `csv`, after its header row.
+fn exported(csv: &str) -> Vec<String> {
+    csv.lines()
+        .skip(1)
+        .filter_map(|row| row.split(',').next().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_export_of_one_action_more_than_the_limit_continues_before_its_last_action() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    sqlx::query(
+        "INSERT INTO pix.steward_action (kind, actor)
+         SELECT 'view', 'synthetic auditor' FROM generate_series(1, $1)",
+    )
+    .bind(i64::from(EXPORT_LIMIT) + 1)
+    .execute(harness.store.pool())
+    .await
+    .expect("the actions are written");
+    let filter = r#""actor":"synthetic auditor""#;
+    let first = post(
+        &harness,
+        "/operator/actions/export",
+        &format!("{{{filter}}}"),
+    )
+    .await;
+    let mut ids = exported(&first.body);
+    assert_eq!(usize::try_from(EXPORT_LIMIT).ok(), Some(ids.len()));
+    let next = first
+        .headers
+        .get(EXPORT_NEXT)
+        .and_then(|value| value.to_str().ok())
+        .expect("the export names where the rest begins");
+    // An action made between the two parts moves no row of the second.
+    sqlx::query(
+        "INSERT INTO pix.steward_action (kind, actor) VALUES ('view', 'synthetic auditor')",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("a later action is written");
+    let rest = post(
+        &harness,
+        "/operator/actions/export",
+        &format!(r#"{{{filter},"before":"{next}"}}"#),
+    )
+    .await;
+    assert_eq!(None, rest.headers.get(EXPORT_NEXT), "nothing is left");
+    ids.extend(exported(&rest.body));
+    let held = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(held, ids.len(), "no action is exported twice");
+    assert_eq!(usize::try_from(EXPORT_LIMIT + 1).ok(), Some(held));
 }
 
 /// Percent-encodes `text` as a query value.

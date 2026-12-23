@@ -7,8 +7,8 @@
 //!
 //! The filter narrows by actor, kind, person and time; a page skips `offset`
 //! actions, holds at most [`MAX_LIMIT`] and counts every action the filter
-//! matches, and an export holds at most [`EXPORT_LIMIT`] with the offset of
-//! the rest in [`EXPORT_NEXT`]. An export is itself a steward action and
+//! matches, and an export holds at most [`EXPORT_LIMIT`] with the action the
+//! rest are older than in [`EXPORT_NEXT`]. An export is itself a steward action and
 //! writes a BALP Export record before it answers, so the trail records who
 //! took it away. A cell that a spreadsheet would read as a formula is
 //! prefixed with `'`. These rules are our own design.
@@ -43,10 +43,11 @@ struct Filter {
     person: Option<Uuid>,
     from: Option<String>,
     to: Option<String>,
+    before: Option<Uuid>,
 }
 
 impl Filter {
-    /// Reads `filter`, or `None` when a person or an instant does not read.
+    /// Reads `filter`, or `None` when an id or an instant does not read.
     fn of(filter: &ActionFilter) -> Option<Self> {
         let instant = |text: &Option<String>| -> Option<Option<String>> {
             match text {
@@ -57,16 +58,19 @@ impl Filter {
                     .map(|instant| Some(instant.to_string())),
             }
         };
-        let person = match &filter.person {
-            None => None,
-            Some(text) => Some(wire::uuid(text)?),
+        let id = |text: &Option<String>| -> Option<Option<Uuid>> {
+            match text {
+                None => Some(None),
+                Some(text) => wire::uuid(text).map(Some),
+            }
         };
         Some(Self {
             actor: filter.actor.clone(),
             kind: filter.kind.clone(),
-            person,
+            person: id(&filter.person)?,
             from: instant(&filter.from)?,
             to: instant(&filter.to)?,
+            before: id(&filter.before)?,
         })
     }
 }
@@ -160,8 +164,10 @@ pub async fn export(operator: &Operator, request: Request) -> Response {
     if let Err(error) = wire::record(operator, &parts, vec![exchange]).await {
         return wire::unaudited(&error);
     }
-    let taken = u64::try_from(actions.len()).unwrap_or(u64::MAX);
-    let next = u64::from(offset).saturating_add(taken);
+    let through = u64::try_from(actions.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(offset.into());
+    let last = actions.last().map(|action| action.id.clone());
     let mut response = (StatusCode::OK, Body::from(csv(&actions))).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(CSV));
@@ -170,20 +176,23 @@ pub async fn export(operator: &Operator, request: Request) -> Response {
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("attachment; filename=\"ferropix-actions.csv\""),
     );
-    if next < total {
-        headers.insert(EXPORT_NEXT, HeaderValue::from(next));
+    if through < total
+        && let Some(id) = last.and_then(|id| HeaderValue::from_str(&id).ok())
+    {
+        headers.insert(EXPORT_NEXT, id);
     }
     response
 }
 
-/// The `WHERE` clause of a filter, its values bound as `$1` to `$5`.
+/// The `WHERE` clause of a filter, its values bound as `$1` to `$6`.
 macro_rules! trail_filter {
     () => {
         "WHERE ($1::text IS NULL OR actor = $1)
            AND ($2::text IS NULL OR kind = $2)
            AND ($3::uuid IS NULL OR person_id = $3)
            AND ($4::text IS NULL OR at >= $4::timestamptz)
-           AND ($5::text IS NULL OR at < $5::timestamptz)"
+           AND ($5::text IS NULL OR at < $5::timestamptz)
+           AND ($6::uuid IS NULL OR id < $6)"
     };
 }
 
@@ -203,13 +212,14 @@ async fn page(
                 pseudonym_domain_id, reason, request_id
          FROM pix.steward_action ",
         trail_filter!(),
-        " ORDER BY id DESC LIMIT $6 OFFSET $7"
+        " ORDER BY id DESC LIMIT $7 OFFSET $8"
     ))
     .bind(filter.actor.as_deref())
     .bind(filter.kind.as_deref())
     .bind(filter.person)
     .bind(filter.from.as_deref())
     .bind(filter.to.as_deref())
+    .bind(filter.before)
     .bind(i64::from(limit))
     .bind(i64::from(offset))
     .fetch_all(&mut *snapshot)
@@ -223,6 +233,7 @@ async fn page(
     .bind(filter.person)
     .bind(filter.from.as_deref())
     .bind(filter.to.as_deref())
+    .bind(filter.before)
     .fetch_one(&mut *snapshot)
     .await?;
     snapshot.commit().await?;
@@ -312,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_whose_person_or_instant_does_not_read_is_refused() {
+    fn a_filter_whose_id_or_instant_does_not_read_is_refused() {
         assert!(Filter::of(&ActionFilter::default()).is_some());
         for filter in [
             ActionFilter {
@@ -321,6 +332,10 @@ mod tests {
             },
             ActionFilter {
                 from: Some(String::from("yesterday")),
+                ..ActionFilter::default()
+            },
+            ActionFilter {
+                before: Some(String::from("10000")),
                 ..ActionFilter::default()
             },
         ] {

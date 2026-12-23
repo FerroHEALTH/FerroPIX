@@ -19,12 +19,13 @@ import {
     useFormat,
 } from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
-import { postJson } from '@/lib/fetch';
+import { postJson, Refused } from '@/lib/fetch';
 import { masked } from '@/lib/words';
-import type { Preview } from '@/types/person';
+import type { Outcome, Preview } from '@/types/person';
 
 /** The change table of a preview: who survives, what moves and who is told. */
 function Effect({ preview }: Readonly<{ preview: Preview }>) {
@@ -77,6 +78,25 @@ function Reason({ value, onChange }: Readonly<{ value: string; onChange: (value:
     );
 }
 
+/** Why a preview, a merge or an undo did not happen, as its words are keyed. */
+type Failure = 'refused' | 'unreachable' | 'stale' | 'rejected' | 'unconfirmed';
+
+/** Whether the server refused the request itself; anything else is a server that did not answer. */
+function isRefusal(error: unknown): error is Refused {
+    return error instanceof Refused && error.status < 500;
+}
+
+/** Why there is no preview. */
+function previewFailure(error: unknown): Failure {
+    return isRefusal(error) ? 'refused' : 'unreachable';
+}
+
+/** Why the change was not made; without an answer nobody knows whether it was. */
+function changeFailure(error: unknown): Failure {
+    if (!isRefusal(error)) return 'unconfirmed';
+    return error.status === 409 ? 'stale' : 'rejected';
+}
+
 /** "Merge into…": a side sheet that previews merging this person into another, then merges. */
 export function MergeSheet({
     person,
@@ -87,35 +107,51 @@ export function MergeSheet({
     const [other, setOther] = useState('');
     const [keep, setKeep] = useState<'this' | 'other'>('this');
     const [preview, setPreview] = useState<Preview | null>(null);
-    const [refused, setRefused] = useState(false);
+    const [failure, setFailure] = useState<Failure | null>(null);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
+    // The preview last asked for. Every change of the form moves on, so a late answer to an earlier
+    // form never shows beside the changed one.
+    const asked = useRef(0);
 
+    const clear = () => {
+        asked.current += 1;
+        setPreview(null);
+        setFailure(null);
+        setReason('');
+    };
     const ask = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        setRefused(false);
-        setPreview(null);
+        clear();
+        const mine = asked.current;
         try {
-            setPreview(await postJson<Preview>(`/persons/${person}/merge/preview`, { other: other.trim(), keep }));
-        } catch {
-            setRefused(true);
+            const read = await postJson<Preview>(`/persons/${person}/merge/preview`, { other: other.trim(), keep });
+            if (mine === asked.current) setPreview(read);
+        } catch (error) {
+            if (mine === asked.current) setFailure(previewFailure(error));
         }
     };
-    const merge = () => {
+    const merge = async () => {
         if (!preview || reason.trim() === '') {
             return;
         }
-        router.post(
-            `/persons/${person}/merge`,
-            {
-                other: other.trim(),
-                keep,
+        setProcessing(true);
+        try {
+            // The merge names the two persons the steward saw, never the form's.
+            const made = await postJson<Outcome>(`/persons/${person}/merge`, {
+                survivor: preview.survivor.id,
                 survivor_version: preview.survivor.version,
+                merged: preview.merged.id,
                 merged_version: preview.merged.version,
                 reason: reason.trim(),
-            },
-            { onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
-        );
+            });
+            router.visit(`/persons/${made.survivor}`);
+        } catch (error) {
+            clear();
+            setFailure(changeFailure(error));
+        } finally {
+            setProcessing(false);
+        }
     };
 
     return (
@@ -132,7 +168,11 @@ export function MergeSheet({
                             <Input
                                 id="merge-other"
                                 value={other}
-                                onChange={(event) => setOther(event.target.value)}
+                                disabled={processing}
+                                onChange={(event) => {
+                                    setOther(event.target.value);
+                                    clear();
+                                }}
                                 placeholder={m.intoPlaceholder}
                                 autoComplete="off"
                                 required
@@ -148,14 +188,14 @@ export function MergeSheet({
                             value={keep}
                             onChange={(value) => {
                                 setKeep(value === 'other' ? 'other' : 'this');
-                                setPreview(null);
+                                clear();
                             }}
                         />
-                        <Button type="submit" variant="outline" className="self-start">
+                        <Button type="submit" variant="outline" className="self-start" disabled={processing}>
                             {m.preview}
                         </Button>
                     </form>
-                    {refused ? <ErrorState title={m.refused} /> : null}
+                    {failure ? <ErrorState title={m[failure]} /> : null}
                     {preview ? (
                         <>
                             <Effect preview={preview} />
@@ -186,27 +226,45 @@ export function UndoDialog({
 }: Readonly<{ person: string; merge: string; open: boolean; onOpenChange: (open: boolean) => void }>) {
     const m = useConsoleMessages().merge;
     const [preview, setPreview] = useState<Preview | null>(null);
-    const [refused, setRefused] = useState(false);
+    const [failure, setFailure] = useState<Failure | null>(null);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
+    // Raised to read the preview again after a failure.
+    const [round, setRound] = useState(0);
 
     useEffect(() => {
-        if (!open || preview || refused) {
+        if (!open) {
             return;
         }
+        let shown = true;
         postJson<Preview>(`/persons/${person}/undo/preview`, { merge })
-            .then(setPreview)
-            .catch(() => setRefused(true));
-    }, [open, preview, refused, person, merge]);
-    const undo = () => {
-        if (!preview || reason.trim() === '') {
+            .then((read) => shown && setPreview(read))
+            .catch((error: unknown) => shown && setFailure(previewFailure(error)));
+        return () => {
+            shown = false;
+            setPreview(null);
+            setFailure(null);
+        };
+    }, [open, person, merge, round]);
+    const undo = async () => {
+        if (!preview?.revert || preview.first_revert || reason.trim() === '') {
             return;
         }
-        router.post(
-            `/persons/${person}/undo`,
-            { merge, survivor_version: preview.survivor.version, reason: reason.trim() },
-            { onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
-        );
+        setProcessing(true);
+        try {
+            // The undo names the merge the steward saw.
+            await postJson<Outcome>(`/persons/${person}/undo`, {
+                merge: preview.revert,
+                survivor_version: preview.survivor.version,
+                reason: reason.trim(),
+            });
+            router.visit(`/persons/${person}`);
+        } catch (error) {
+            setPreview(null);
+            setFailure(changeFailure(error));
+        } finally {
+            setProcessing(false);
+        }
     };
 
     return (
@@ -220,11 +278,20 @@ export function UndoDialog({
             destructive
             processing={processing}
         >
-            {refused ? <ErrorState title={m.refused} /> : null}
+            {failure ? (
+                <ErrorState
+                    title={failure === 'refused' ? m.undoRefused : m[failure]}
+                    onRetry={() => setRound((before) => before + 1)}
+                />
+            ) : null}
             {preview ? (
                 <div className="grid gap-4">
                     <Effect preview={preview} />
-                    <Reason value={reason} onChange={setReason} />
+                    {preview.first_revert ? (
+                        <p>{m.undoFirst(shortId(preview.first_revert))}</p>
+                    ) : (
+                        <Reason value={reason} onChange={setReason} />
+                    )}
                 </div>
             ) : null}
         </ConfirmDialog>

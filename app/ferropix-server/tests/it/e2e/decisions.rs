@@ -20,6 +20,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use fhir_types::codec::Value as Document;
 use http::{Method, StatusCode, header};
 
+use super::merges::{overtaken, revising};
 use super::operator::{STEWARD, document, get, post, viewers};
 use super::pixm::{Answer, Harness, synthetic_seeds};
 
@@ -726,4 +727,25 @@ async fn the_matching_document_names_the_thresholds_keys_and_every_field_and_is_
             assert_eq!(expected, key.pairs, "{}", key.key);
         }
     }
+}
+
+#[tokio::test]
+async fn a_revision_that_commits_while_the_link_is_decided_makes_it_409() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    pair(&harness, 6, "Ypelaar").await;
+    let id = queue(&harness, "").await.rows[0].id.clone();
+    let read = candidate(&harness, &id).await;
+    let person: String = sqlx::query_scalar(
+        "SELECT person_id::text FROM pix.link WHERE upper_inf(valid) ORDER BY id LIMIT 1",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("a person is linked");
+    let revision = revising(&harness, &person).await;
+    let link = body("link", &read, "");
+    let refused = overtaken(&harness, revision, decide(&harness, &id, &link)).await;
+    assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
 }

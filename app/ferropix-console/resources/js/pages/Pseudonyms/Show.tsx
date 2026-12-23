@@ -21,9 +21,10 @@ import {
     TableRow,
     useFormat,
 } from '@ferrohealth/ui';
-import { Head, setLayoutProps } from '@inertiajs/react';
+import { Head, setLayoutProps, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { ChangeSheet } from '@/components/pseudonym/change';
 import { ResolveDialog } from '@/components/pseudonym/resolve';
 import { useConsoleMessages } from '@/lang';
 import { systemText } from '@/lib/registry';
@@ -37,6 +38,8 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
     const n = format.number;
     const domain = page.domain;
     const [resolving, setResolving] = useState(false);
+    const [changing, setChanging] = useState(false);
+    const changeable = usePage().props.operator?.role === 'admin' && !domain.retired_at;
     setLayoutProps({ crumbs: [{ title: t.pseudonyms.title, href: '/pseudonym-domains' }, { title: domain.name }] });
 
     return (
@@ -54,6 +57,13 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                         {domain.created_by === undefined ? <SettingSourceBadge source="file" /> : null}
                         {domain.consumer_client_id ? p.line(domain.consumer_client_id) : p.noRecipientLine}
                     </span>
+                }
+                secondary={
+                    changeable ? (
+                        <Button variant="outline" onClick={() => setChanging(true)}>
+                            {p.change}
+                        </Button>
+                    ) : undefined
                 }
                 primary={
                     domain.retired_at ? undefined : (
@@ -151,6 +161,7 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                     </CardContent>
                 </Card>
             </div>
+            {changeable ? <ChangeSheet domain={domain} open={changing} onOpenChange={setChanging} /> : null}
             <ResolveDialog domains={[domain]} open={resolving} onOpenChange={setResolving} />
         </>
     );

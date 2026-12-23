@@ -13,7 +13,7 @@
 use ferropix_operator_api::merge::{
     MergeFilter, MergeKind, MergeRecord, MergeState, Merges, NewMerge, Outcome, Preview, Revert,
 };
-use http::Method;
+use http::{Method, StatusCode};
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
@@ -185,18 +185,40 @@ pub async fn undo(
         survivor_version: form.survivor_version,
         reason: form.reason,
     };
-    let outcome = pix
+    let answer = pix
         .send::<_, Outcome>(
             Method::POST,
             &token,
             &["operator", "merges", &merge, "revert"],
             &body,
         )
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Json(outcome)
-        .with_header("cache-control", "no-store")
-        .into_response())
+        .await;
+    match answer {
+        Ok(outcome) => Ok(Json(outcome)
+            .with_header("cache-control", "no-store")
+            .into_response()),
+        Err(error) if error.code() == Some(LATER_MERGE) => {
+            let refusal = Json(RefusedUndo {
+                refusal: LATER_MERGE,
+            });
+            Ok((
+                StatusCode::CONFLICT,
+                refusal.with_header("cache-control", "no-store"),
+            )
+                .into_response())
+        }
+        Err(error) => Err(refused(&error)),
+    }
+}
+
+/// The server's word for an undo that a later merge stands in the way of.
+const LATER_MERGE: &str = "later-merge";
+
+/// What the dialog reads of a refused undo.
+#[derive(Debug, Serialize)]
+struct RefusedUndo {
+    /// The server's word for the refusal.
+    refusal: &'static str,
 }
 
 /// The rows a page of the merges list holds.

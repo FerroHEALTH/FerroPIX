@@ -80,9 +80,10 @@ impl Health {
     }
 }
 
-/// Returns whether a source has been silent for more whole days in a row
-/// than at any time between two of its messages in the last [`USUAL_DAYS`]
-/// days.
+/// Returns whether a source has been silent for longer than it usually is.
+///
+/// It is, once more whole days have passed without a message than at any time
+/// between two of its messages in the last [`USUAL_DAYS`] days.
 ///
 /// `ages` holds each of those days it sent on, as the days since then, the
 /// latest first: 0 is today, whose silence never counts, since the day is not

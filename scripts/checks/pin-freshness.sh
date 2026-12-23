@@ -709,7 +709,7 @@ self_test() {
   expect "Hub image postgres 18.6;Registry image ghcr.io/example/a 6.1.3;Port image registry.example:5000/x/y 1.0;Mirror image hadolint/hadolint v2.15.1" \
     "$got" "the image rows of a matrix"
   got="$(matrix_images "$MATRIX" | cut -f1 | paste -sd ';' -)"
-  expect "PostgreSQL test image;PostgreSQL 18 test image;Stub OpenID Provider image;distroless static base;PostgreSQL quickstart image;Quickstart issuer image;Quickstart audit sink image;Quickstart terminology server image;jscpd image" \
+  expect "PostgreSQL test image;PostgreSQL 18 test image;Stub OpenID Provider image;distroless static base;PostgreSQL quickstart image;Quickstart issuer image;Quickstart audit sink image;Quickstart HTTPS proxy image;Quickstart terminology server image;jscpd image" \
     "$got" "the image rows of $MATRIX"
 
   printf '%s\n' '      - uses: taiki-e/install-action@0000 # v2' '        with:' '          tool: zizmor@1.2.3' \

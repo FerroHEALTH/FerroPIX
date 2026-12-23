@@ -244,13 +244,14 @@ jobs:
       # The quickstart is one self-contained file: compose.yaml inlines every
       # file it needs, so a reader downloads it from releases/latest and runs
       # it with no checkout (#619). It is the file the CI tour runs, attached
-      # with its SHA-256 in sha256sum form.
+      # with its SHA-256 in sha256sum form. The Caddy overlay and its
+      # Caddyfile, which the CI job runs too, ride along (#1209).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
           path: tree
-      - name: Attach the quickstart compose file
+      - name: Attach the quickstart and its Caddy overlay
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
@@ -258,8 +259,10 @@ jobs:
           set -euo pipefail
           cd tree
           bash scripts/quickstart/compose-configs.sh --check
-          sha256sum compose.yaml > compose.yaml.sha256sum
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber compose.yaml compose.yaml.sha256sum
+          for file in compose.yaml compose.caddy.yaml Caddyfile; do
+            sha256sum "$file" > "$file.sha256sum"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$file" "$file.sha256sum"
+          done
 
   # ---- build-binaries: the SLSA Build L3 lane, once per target --------------
   # A call and nothing else: the isolation is what makes the provenance
@@ -538,7 +541,8 @@ jobs:
             done
           done
           for record in "ferropix-${TAG}-vulnerability-record.json" "ferropix-${TAG}-trivy-reports.tar.gz" \
-            compose.yaml compose.yaml.sha256sum; do
+            compose.yaml compose.yaml.sha256sum compose.caddy.yaml compose.caddy.yaml.sha256sum \
+            Caddyfile Caddyfile.sha256sum; do
             printf '%s\n' "$assets" | grep -Fxq "$record" || missing="$missing $record"
           done
           if [ -n "$missing" ]; then

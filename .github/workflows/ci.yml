@@ -1039,6 +1039,7 @@ jobs:
           docker compose config --quiet
           docker compose --profile console config --quiet
           docker compose --profile hl7v2 config --quiet
+          docker compose -f compose.yaml -f compose.caddy.yaml --profile console --profile hl7v2 config --quiet
           # The healthchecks sit on the services, since Podman runs the
           # published images without theirs (#292).
           docker compose --profile console config --format json \
@@ -1070,6 +1071,8 @@ jobs:
           [ "$(docker image inspect --format '{{.Config.User}}' ferropix-console:dry-run)" = "65532:65532" ] \
             || { echo "::error::the console image does not run as 65532:65532" >&2; exit 1; }
           docker image rm ferropix-console:dry-run > /dev/null
+          # The image below is staged from nothing, with no placeholder in it.
+          rm -r dist/console
       - uses: ./.github/actions/setup-rust
         with:
           target: x86_64-unknown-linux-musl
@@ -1108,6 +1111,17 @@ jobs:
       # image's `config check` over the configuration the chart renders (#585).
       - name: Build the console for the static target
         run: cargo build --locked -p ferropix-console --target x86_64-unknown-linux-musl
+      # The tour behind Caddy reads a page, which needs the pages' bundle.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferropix-console/.node-version
+          package-manager-cache: false
+      - name: Build the pages' bundle
+        working-directory: app/ferropix-console
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
       - name: Build the console image from the staged tree
         run: |
           set -euo pipefail
@@ -1159,12 +1173,17 @@ jobs:
             -H "Authorization: Bearer ${token}" \
             "http://localhost:8080/fhir/Patient/\$ihe-pix?sourceIdentifier=urn:oid:2.999.1.1|0")"
           [ "$status" = "404" ] || { echo "::error::ITI-83 answered ${status}, not 404" >&2; exit 1; }
+      # The overlay starts from empty volumes, so it runs after every check of
+      # the plain quickstart (#1209).
+      - name: The quickstart serves HTTPS behind Caddy
+        timeout-minutes: 10
+        run: bash scripts/quickstart/https.sh
       - name: Logs of a failed start
         if: failure()
-        run: docker compose --profile console logs --no-color
+        run: docker compose -f compose.yaml -f compose.caddy.yaml --profile console logs --no-color
       - name: Stop the quickstart
         if: always()
-        run: docker compose --profile console down --volumes
+        run: docker compose -f compose.yaml -f compose.caddy.yaml --profile console down --volumes
 
   doc:
     name: rustdoc

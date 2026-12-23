@@ -205,6 +205,7 @@ type Started = (
     Provider,
     MockServer,
     (
+        app::config::Server,
         app::config::Site,
         ferrohealth_session::routes::SignIn<app::sign_in::ConsolePages>,
         Pix,
@@ -250,7 +251,12 @@ async fn start(origin: &str) -> Result<Started, Box<dyn std::error::Error>> {
     );
     let settings = Config::from_sources(Some(&text), &BTreeMap::new())?.resolve()?;
     let sign_in = sign_in(&settings, Clock::system()).await?;
-    let parts = (settings.site, sign_in, Pix::new(&settings.pix)?);
+    let parts = (
+        settings.server,
+        settings.site,
+        sign_in,
+        Pix::new(&settings.pix)?,
+    );
     Ok((provider, pix, parts))
 }
 
@@ -263,12 +269,12 @@ fn main() -> ExitCode {
         }
     };
     // The provider and the server live on `runtime` for as long as the console runs.
-    let (_provider, _pix, (site, sign_in, pix)) = match runtime.block_on(start(ORIGIN)) {
+    let (_provider, _pix, (server, site, sign_in, pix)) = match runtime.block_on(start(ORIGIN)) {
         Ok(started) => started,
         Err(error) => {
             eprintln!("the fixtures could not start: {error}");
             return ExitCode::FAILURE;
         }
     };
-    app::console::configure(site, sign_in, pix).run()
+    app::console::configure(server, site, sign_in, pix).run()
 }

@@ -7,13 +7,19 @@
 use ferrohealth_session::routes::SignIn;
 use laravel::foundation::ApplicationBuilder;
 
-use crate::config::Site;
+use crate::config::{Server, Site};
 use crate::pix::Pix;
 use crate::sign_in::ConsolePages;
 
-/// The console over `site`, `sign_in` and `pix`, configured for a test.
-pub fn configure(site: Site, sign_in: SignIn<ConsolePages>, pix: Pix) -> ApplicationBuilder {
-    crate::console::configure(site, sign_in, pix)
+/// The console behind the proxies of `server`, over `site`, `sign_in` and
+/// `pix`, configured for a test.
+pub fn configure(
+    server: Server,
+    site: Site,
+    sign_in: SignIn<ConsolePages>,
+    pix: Pix,
+) -> ApplicationBuilder {
+    crate::console::configure(server, site, sign_in, pix)
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("APP_ENV", "testing"),

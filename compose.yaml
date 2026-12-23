@@ -86,7 +86,9 @@
 # 0.0.0.0 is reachable from the network even when the firewall says otherwise
 # (https://docs.docker.com/engine/network/packet-filtering-firewalls/). The
 # server's and the console's ports are published on the issuer service, whose
-# network namespace both share.
+# network namespace both share. To serve another machine, run
+# compose.caddy.yaml on this file: Caddy ends TLS and is then the only service
+# with a published port.
 #
 # THE DEVELOPMENT CA. The one-shot `dev-tls` service makes a development CA,
 # NOT for anything real, and with it the certificates of the audit sink and of

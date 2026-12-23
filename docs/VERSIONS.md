@@ -130,7 +130,9 @@ is nginx 1.30.9 on Alpine, the newest release of nginx's stable line (an
 even minor) when it was resolved, on 2026-12-11, from Docker Hub by the
 digest of its image index, and pulled from the GHCR mirror. A shipped
 default takes the stable line, so the mirror's Dependabot ignores the mainline (an odd
-minor) (#1065); nginx is published under the 2-clause BSD licence (#986). Trivy is
+minor) (#1065); nginx is published under the 2-clause BSD licence (#986). The proxy of the
+HTTPS overlay is Caddy 2.11.9 on Alpine, Caddy's newest release on
+2026-12-23, published under the Apache License 2.0 (#1209). Trivy is
 installed by `scripts/release/install-trivy.sh` at the version each
 workflow's `TRIVY_VERSION` names, from the GitHub release tarball
 `trivy_<version>_Linux-64bit.tar.gz` checked against the sha256 the script
@@ -149,6 +151,7 @@ choice: our own design, FerroBRIDGE's set.
 | PostgreSQL quickstart image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `compose.yaml` |
 | Quickstart issuer image | `ghcr.io/navikt/mock-oauth2-server:8.0.1@sha256:f497ebdcebb1d63f23c38085549335824b67b833572e948110effa95948ce898` | `compose.yaml` |
 | Quickstart audit sink image | `ghcr.io/ferrohealth/mirror/nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5` | `compose.yaml` |
+| Quickstart HTTPS proxy image | `ghcr.io/ferrohealth/mirror/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` | `compose.caddy.yaml` |
 | Quickstart terminology server image | `ghcr.io/ferrohealth/ferroterm:0.6.1@sha256:897217b3df592cac626d2d69346e02d30bdb48fc499e8a393c43485bc6337578` | `compose.yaml` |
 | hadolint image | `v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d` | `.github/workflows/ci.yml` |
 | Trivy | `0.77.0` | `.github/workflows/release.yml`, `.github/workflows/scan-and-tag.yml`, `.github/workflows/image-scan.yml`, `scripts/release/install-trivy.sh` |

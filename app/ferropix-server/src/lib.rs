@@ -86,6 +86,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Matching {
             command: MatchingCommand::Estimate,
         } => estimate(settings).await,
+        Command::Matching {
+            command: MatchingCommand::Unconfirmed,
+        } => unconfirmed(settings).await,
     }
 }
 
@@ -97,20 +100,60 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     reason = "the job prints its tables on standard output"
 )]
 async fn estimate(settings: Settings) -> Result<ExitCode, Failure> {
+    let estimates = over_store(&settings, "the estimate failed", store::estimate::estimate).await?;
+    println!("{}", estimate_tables(&settings.matching, &estimates));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `matching unconfirmed`: the persons a shared number joined whose
+/// records do not agree on a name and a birth date, one to a line, by id.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job prints its list on standard output"
+)]
+async fn unconfirmed(settings: Settings) -> Result<ExitCode, Failure> {
+    let found = over_store(
+        &settings,
+        "the list failed",
+        store::unconfirmed::unconfirmed,
+    )
+    .await?;
+    println!("{}", unconfirmed_list(&found));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `job` over the store of `settings`, with its telemetry installed and
+/// its key checked, and names a failure `failed`.
+async fn over_store<T>(
+    settings: &Settings,
+    failed: &'static str,
+    job: impl AsyncFnOnce(&store::Store) -> Result<T, store::StoreError>,
+) -> Result<T, Failure> {
     let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
     let outcome = async {
         let store = store::Store::connect(&settings.db).await?;
         store::key::verify(&store).await?;
-        let estimates = store::estimate::estimate(&store).await;
+        let done = job(&store).await;
         store.close().await;
-        estimates
+        done
     }
     .await;
     installed.shutdown();
-    let estimates =
-        outcome.map_err(|error| Failure::from(error).with_context("the estimate failed"))?;
-    println!("{}", estimate_tables(&settings.matching, &estimates));
-    Ok(ExitCode::SUCCESS)
+    outcome.map_err(|error| Failure::from(error).with_context(failed))
+}
+
+/// Writes `found` as tab-separated lines under a heading: the person, its
+/// records and the merge a steward undoes, `-` when there is none.
+#[must_use]
+pub fn unconfirmed_list(found: &[store::unconfirmed::Unconfirmed]) -> String {
+    let mut lines = vec![String::from("person\trecords\tmerge")];
+    lines.extend(found.iter().map(|person| {
+        let merge = person
+            .merge
+            .map_or_else(|| String::from("-"), |merge| merge.to_string());
+        format!("{}\t{}\t{merge}", person.person, person.records)
+    }));
+    lines.join("\n")
 }
 
 /// Installs the telemetry `section` asks for, described as the `ferropix`

@@ -100,8 +100,10 @@ already holds, in three tiers ([Matching](../operate/matching.md)):
 
 1. **An authoritative identifier links.** Two records whose current
    versions carry the same identifier in an `authoritative` domain are one
-   person, unless their birth year or stated gender disagree, or the two
-   patients hold different numbers where a person has one, such as two BSNs. A
+   person when they also state the same name and birth date. A number alone
+   joins nobody, since one is sometimes typed for several patients. Nor do two
+   patients become one who hold different numbers where a person has one, such
+   as two BSNs. A
    `local`
    value never links across domains: two hospitals that both number a
    patient `12345` say nothing.
@@ -163,7 +165,7 @@ records that have been merged"). A merge has four origins:
 | Who | How | Specification |
 |---|---|---|
 | A Source | an ITI-104 update whose `Patient` has a `replaced-by` link, an HL7 v2 ADT^A40, or an ITI-93 merge from the master domain's Source | PIXm 3.1.0 §2:3.104.4.2, ITI TF-2 §3.8, PMIR 1.6.0 §2:3.93.4.1.2.4 |
-| An authoritative identifier | a feed whose record carries an authoritative identifier a record of another person carries | FerroPIX's own design |
+| An authoritative identifier | a feed whose record carries an authoritative identifier a record of another person carries, with the same name and birth date | FerroPIX's own design |
 | The scorer | a `certain` pair, with `auto_link = true` | FerroPIX's own design |
 | A data steward | a link decision in the review queue, or Merge on a patient's page | FerroPIX's own design |
 

@@ -1,0 +1,171 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The persons a shared number alone joined, which `ferropix matching
+//! unconfirmed` lists.
+//!
+//! Up to v0.0.70 a number two records share in an `authoritative` domain
+//! joined their persons whatever else they stated, short of another birth
+//! year or gender. An upgrade leaves those persons as they are, so this reads
+//! each person such a number joined and names the ones whose records do not
+//! all agree on a name and a birth date ([`conflict::may_link_alone`]). It
+//! writes nothing and returns ids and counts alone: a steward looks at the
+//! person and decides. No specification governs the list: our own design
+//! (`docs/architecture.md` §5.1).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use uuid::Uuid;
+
+use crate::matching::conflict;
+use crate::matching::subject::Subject;
+use crate::store::{Store, StoreError};
+
+/// The persons one page of the read holds.
+const PAGE: i64 = 1_000;
+
+/// A person a number joined whose records do not all agree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unconfirmed {
+    /// The person.
+    pub person: Uuid,
+    /// How many current records it holds.
+    pub records: usize,
+    /// The latest merge a shared number made into it that stands, which a
+    /// steward undoes; none when each record joined as it arrived.
+    pub merge: Option<Uuid>,
+}
+
+/// Reads the persons a shared number joined whose records do not all agree,
+/// by id.
+///
+/// # Errors
+/// Returns [`StoreError`] when a statement fails or stored demographics are no
+/// `Patient`.
+pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> {
+    let mut found = Vec::new();
+    let mut after = Uuid::nil();
+    loop {
+        let joined: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT p.id,
+                    (SELECT m.id FROM pix.merge m
+                     WHERE m.survivor_id = p.id AND m.kind = 'deterministic'
+                       AND m.reverted_at IS NULL
+                     ORDER BY m.made_at DESC, m.id DESC LIMIT 1)
+             FROM pix.person p
+             WHERE p.id > $1 AND p.status = 'active'
+               AND (EXISTS (SELECT 1 FROM pix.link l
+                            WHERE l.person_id = p.id AND upper_inf(l.valid)
+                              AND l.kind = 'deterministic')
+                    OR EXISTS (SELECT 1 FROM pix.merge m
+                               WHERE m.survivor_id = p.id AND m.kind = 'deterministic'
+                                 AND m.reverted_at IS NULL))
+             ORDER BY p.id LIMIT $2",
+        )
+        .bind(after)
+        .bind(PAGE)
+        .fetch_all(store.pool())
+        .await?;
+        let Some((last, _)) = joined.last() else {
+            return Ok(found);
+        };
+        after = *last;
+        let ids: Vec<Uuid> = joined.iter().map(|(person, _)| *person).collect();
+        let heads: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT l.person_id, v.demographics::text
+             FROM pix.link l
+             JOIN pix.source_record r ON r.id = l.record_id
+             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+             WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
+             ORDER BY l.person_id, r.id",
+        )
+        .bind(&ids)
+        .fetch_all(store.pool())
+        .await?;
+        let mut held: BTreeMap<Uuid, Vec<Subject>> = BTreeMap::new();
+        for (person, text) in heads {
+            let patient = crate::store::demographics::patient(&text)?;
+            held.entry(person)
+                .or_default()
+                .push(Subject::from_patient(&patient, BTreeSet::new()));
+        }
+        for (person, merge) in joined {
+            let subjects = held.remove(&person).unwrap_or_default();
+            if !agree(&subjects) {
+                found.push(Unconfirmed {
+                    person,
+                    records: subjects.len(),
+                    merge,
+                });
+            }
+        }
+    }
+}
+
+/// Returns whether each of `subjects` agrees with another one on enough to be
+/// linked alone, and that one with the next, until all are reached.
+fn agree(subjects: &[Subject]) -> bool {
+    let mut apart: Vec<&Subject> = subjects.iter().collect();
+    let Some(first) = apart.pop() else {
+        return true;
+    };
+    let mut reached = vec![first];
+    while let Some(from) = reached.pop() {
+        let (alike, others): (Vec<&Subject>, Vec<&Subject>) = apart
+            .into_iter()
+            .partition(|subject| conflict::may_link_alone(from, subject));
+        reached.extend(alike);
+        apart = others;
+    }
+    apart.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agree;
+    use crate::matching::subject::{Birth, Name, Subject};
+
+    /// A subject of the family names `families`, known as Ada.
+    fn ada(families: &[&str]) -> Subject {
+        Subject {
+            names: families
+                .iter()
+                .map(|family| Name {
+                    family: Some((*family).to_owned()),
+                    given: vec![String::from("ada")],
+                })
+                .collect(),
+            birth: Some(Birth {
+                year: 1958,
+                day: Some((3, 14)),
+            }),
+            ..Subject::default()
+        }
+    }
+
+    #[test]
+    fn records_of_one_name_agree_and_another_name_does_not() {
+        assert!(agree(&[]));
+        assert!(agree(&[ada(&["proefsma"])]));
+        assert!(agree(&[ada(&["proefsma"]), ada(&["proefsma"])]));
+        assert!(!agree(&[
+            ada(&["proefsma"]),
+            ada(&["proefsma"]),
+            ada(&["voorbeeld"]),
+        ]));
+    }
+
+    #[test]
+    fn a_record_of_both_names_brings_the_two_together() {
+        assert!(agree(&[
+            ada(&["proefsma"]),
+            ada(&["voorbeeld"]),
+            ada(&["voorbeeld", "proefsma"]),
+        ]));
+    }
+
+    #[test]
+    fn two_records_that_state_nothing_do_not_agree() {
+        assert!(!agree(&[Subject::default(), Subject::default()]));
+    }
+}

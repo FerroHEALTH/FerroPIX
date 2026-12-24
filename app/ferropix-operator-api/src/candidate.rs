@@ -162,8 +162,8 @@ pub struct FieldEvidence {
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
     /// The hard conflicts that keep the pair from linking alone, as it was
-    /// scored: `authoritative_identifier`, `birth_year`, `gender` or
-    /// `master_identities`.
+    /// scored: `authoritative_identifier`, `birth_year`, `gender`,
+    /// `master_identities` or `number_alone`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<String>,
     /// The blocking key that produced the pair, as `[matching]` names it;

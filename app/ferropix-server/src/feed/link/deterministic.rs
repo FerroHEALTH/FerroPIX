@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use sqlx::PgConnection;
 
 use crate::feed::{Context, FeedError, Feeder};
-use crate::matching::conflict::Conflict;
+use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
 use crate::store::held::Held;
 use crate::store::record::{PersonId, RecordId};
@@ -34,10 +34,18 @@ pub(super) struct Joined {
     pub(super) recorded: BTreeSet<RecordId>,
 }
 
-/// The deterministic tier: links `me`, in the person `current` before it,
-/// into the person that survives the others its authoritative identifiers
-/// name in `matches`, merges those into it, records a candidate for each
-/// record a hard conflict holds apart, and returns what it did.
+/// Runs the deterministic tier and returns what it did.
+///
+/// It links `me`, in the person `current` before it, into the person that
+/// survives the others its authoritative identifiers name in `matches`, merges
+/// those into it, and records a candidate for each record a conflict holds
+/// apart.
+///
+/// A number alone joins nobody: a person `me` is not in yet is joined only
+/// when one of its records that share the number also states the same name and
+/// birth date ([`conflict::may_link_alone`]), and is held apart with the
+/// [`Conflict::NumberAlone`] conflict otherwise. A person `me` is in already
+/// stays whole, so what a steward linked is never asked again.
 ///
 /// The conflict of two identifiers is one of persons: a person is held apart
 /// when any of its records holds another value than `me`, than a record of
@@ -57,15 +65,9 @@ pub(super) async fn join(
     context: &Context,
     linked: &mut Linked,
 ) -> Result<Joined, FeedError> {
-    let mut conflicted: BTreeSet<PersonId> = BTreeSet::new();
-    let mut conflicting = Vec::new();
-    for other in matches {
-        let found = other.conflicts(me);
-        if !found.is_empty() {
-            conflicted.insert(other.person);
-            conflicting.push((other, found));
-        }
-    }
+    let mut conflicting = conflicting(me, current, matches);
+    let mut conflicted: BTreeSet<PersonId> =
+        conflicting.iter().map(|(other, _)| other.person).collect();
     let joinable: BTreeSet<PersonId> = matches
         .iter()
         .map(|other| other.person)
@@ -149,6 +151,32 @@ pub(super) async fn join(
         apart: conflicted,
         recorded: held_apart.iter().map(|(other, _)| other.record).collect(),
     })
+}
+
+/// Returns the records of `matches` a conflict keeps from joining `me`, in the
+/// person `current`, each with its conflicts.
+fn conflicting<'o>(
+    me: &Me<'_>,
+    current: Option<PersonId>,
+    matches: &'o [Other],
+) -> Vec<(&'o Other, Vec<Conflict>)> {
+    let confirmed: BTreeSet<PersonId> = matches
+        .iter()
+        .filter(|other| conflict::may_link_alone(me.subject, &other.subject))
+        .map(|other| other.person)
+        .chain(current)
+        .chain(me.identity)
+        .collect();
+    matches
+        .iter()
+        .filter_map(|other| {
+            let mut found = other.conflicts(me);
+            if found.is_empty() && !confirmed.contains(&other.person) {
+                found.push(Conflict::NumberAlone);
+            }
+            (!found.is_empty()).then_some((other, found))
+        })
+        .collect()
 }
 
 /// Returns the person of `ranked` that survives, a new one when there is

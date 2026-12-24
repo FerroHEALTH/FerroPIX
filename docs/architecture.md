@@ -905,6 +905,10 @@ meanwhile is queued too, since only `off` disables a subscription
 messages of a recipient go out strictly in the order they were written: a merge
 concerns two persons and what follows for both, so none may overtake another. A
 row's id gives that order, made while its transaction holds the person's lock.
+PMIR leaves open whether a Registry resumes there, so each `Subscription` it
+answers with states it in an extension whose definition the site serves
+(`subscription-resumes`). FHIR's Subscriptions R5 Backport numbers events and
+leaves the recovery to the subscriber, and states nothing about resuming.
 An operator passes over a message a recipient refuses for good, with a reason in
 the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits
 the same way for its consumer. A deleted subscription and a consumer the

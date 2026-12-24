@@ -18,12 +18,22 @@
 //! again. Only `off` and a delete stop them. No text of PMIR says what an error
 //! stops, so this is our own design.
 
+use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::subscription::Subscription;
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::store::{Store, StoreError};
+
+/// The extension by which a `Subscription` states that its feed goes on with the
+/// first message the subscriber did not take, `true` on each one the Registry
+/// answers with.
+///
+/// Its definition is served at this address (`website/landing/fhir/`). PMIR 1.6.0
+/// does not say whether a Registry resumes there, so a subscriber reads it here
+/// before it relies on it.
+pub const RESUMES: &str = "https://ferropix.eu/fhir/StructureDefinition/subscription-resumes";
 
 /// What became of an update.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +68,7 @@ pub async fn create(
     .bind(requested.endpoint().as_str())
     .execute(&mut *connection)
     .await?;
-    Ok(resource)
+    Ok(resuming(resource))
 }
 
 /// Reads the live subscription `id`, `None` when there is none.
@@ -76,7 +86,7 @@ pub async fn read(store: &Store, id: Uuid) -> Result<Option<Subscription>, Store
         let mut resource = resource.0;
         resource.status = status.as_str().into();
         resource.error = error.map(|error| error.as_str().into());
-        resource
+        resuming(resource)
     }))
 }
 
@@ -128,7 +138,7 @@ pub async fn update(
     .bind(status == "active")
     .execute(&mut *connection)
     .await?;
-    Ok(Updated::Done(Box::new(resource)))
+    Ok(Updated::Done(Box::new(resuming(resource))))
 }
 
 /// Deletes the live subscription `id`, returning whether there was one. What
@@ -329,6 +339,20 @@ fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> Subscrip
     resource.id = Some(id.to_string());
     resource.status = status.into();
     resource.error = None;
+    // A subscriber that writes back what it read carries the Registry's statement.
+    resource
+        .extension
+        .retain(|extension| extension.url != RESUMES);
+    resource
+}
+
+/// `resource` with the Registry's statement that its feed resumes ([`RESUMES`]).
+fn resuming(mut resource: Subscription) -> Subscription {
+    resource.extension.push(Extension {
+        url: RESUMES.to_owned(),
+        value: Some(ExtensionValue::Boolean(true.into())),
+        ..Extension::default()
+    });
     resource
 }
 

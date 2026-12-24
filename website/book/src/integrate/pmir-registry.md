@@ -119,6 +119,11 @@ A subscriber holds the `system/Subscription.cruds` scope.
 - **Read:** `GET {base}/fhir/Subscription/{id}` answers the subscription as
   it stands, with `status` `error` and the latest error text while it does not
   take its messages.
+- **Resuming:** each `Subscription` FerroPIX answers with carries the extension
+  `https://ferropix.eu/fhir/StructureDefinition/subscription-resumes` with
+  `valueBoolean` `true`. It states that the feed goes on with the first message
+  not taken, which PMIR leaves open, so a subscriber can rely on it without
+  comparing versions. A Registry without it does not state this.
 - **Enable and disable:** `PUT {base}/fhir/Subscription/{id}` with `status`
   `off` disables it, and with `requested` enables it again. A disabled
   subscription is sent nothing: messages that already waited go out once it is

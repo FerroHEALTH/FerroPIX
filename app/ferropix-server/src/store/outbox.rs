@@ -465,8 +465,6 @@ pub struct Behind {
     pub waiting: i64,
     /// When the change that message tells of was made, RFC 3339 UTC.
     pub since: String,
-    /// How long ago that is, in seconds.
-    pub behind_seconds: i64,
     /// The attempts made.
     pub attempts: i32,
     /// Why the last attempt failed.
@@ -490,7 +488,6 @@ where
                  WHERE (w.subscription_id = o.subscription_id OR w.consumer = o.consumer)
                    AND w.delivered_at IS NULL AND w.abandoned_at IS NULL) AS waiting,
                 to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS since,
-                extract(epoch FROM now() - o.created_at)::bigint AS behind_seconds,
                 o.attempts, o.last_failure AS failure,
                 to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
                     AS next_attempt_at

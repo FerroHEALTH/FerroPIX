@@ -40,8 +40,9 @@ use crate::config::section::hl7v2::Consumer;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::{FeedConsumer, consumer_of};
-use crate::store::Store;
+use crate::feed::load;
 use crate::store::outbox::{self, Channel, Claimed, LEASE, Wake};
+use crate::store::{Store, StoreError};
 use crate::v2::notification::{self, Acknowledged, Party};
 
 /// The longest the sender sleeps without looking at the outbox.
@@ -167,10 +168,16 @@ async fn run(
             prune(&store, retention).await;
             pruned = Some(tokio::time::Instant::now());
         }
-        let mut progressed = false;
+        let mut progressed = match load::step(&store).await {
+            Ok(progressed) => progressed,
+            Err(error) => {
+                tracing::error!(error = %ferrohealth_server::run::chain(&error), "the pseudonyms that exist could not be written for a subscriber");
+                false
+            }
+        };
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
-                progressed = !claimed.is_empty();
+                progressed |= !claimed.is_empty();
                 for row in claimed {
                     deliver(&store, &channels, row).await;
                     if *stopped.borrow() {
@@ -352,6 +359,14 @@ async fn prune(store: &Store, retention: Retention) {
 
 /// Delivers one claimed row and records how it went.
 async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
+    let row = match readable(store, row).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a subscriber may read a pseudonym could not be asked; its message falls due again after its lease");
+            return;
+        }
+    };
     let (outcome, backoff) = match row.channel {
         Channel::Xcpd => match channels.xcpd.as_ref() {
             Some(channel) => (
@@ -409,6 +424,24 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     if let Err(error) = recorded {
         tracing::error!(row = %row.id, error = %ferrohealth_server::run::chain(&error), "the outcome of an outbox delivery could not be recorded; the row falls due again after its lease");
     }
+}
+
+/// Returns `row` as its recipient may read it now: with the pseudonyms it
+/// carries, or without them when its subscription carries them no more; `None`
+/// when that leaves nothing to say, and the row is settled.
+async fn readable(store: &Store, mut row: Claimed) -> Result<Option<Claimed>, StoreError> {
+    let Some((carrying, subscription)) = row.carrying.take().zip(row.subscription) else {
+        return Ok(Some(row));
+    };
+    if crate::store::subscription::carries(store, subscription, carrying.domain).await? {
+        return Ok(Some(row));
+    }
+    let Some(without) = carrying.without else {
+        outbox::withdrawn(store, row.id).await?;
+        return Ok(None);
+    };
+    row.payload = without;
+    Ok(Some(row))
 }
 
 /// Sets the subscription of an ITI-93 row whose attempts are spent to `error`.

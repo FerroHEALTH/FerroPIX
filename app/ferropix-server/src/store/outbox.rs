@@ -122,6 +122,26 @@ pub struct Message {
     /// The consumer an ITI-10 notification is for, `None` on another
     /// channel.
     pub consumer: Option<String>,
+    /// The pseudonyms an ITI-93 message carries, `None` for one without.
+    pub carrying: Option<Carrying>,
+}
+
+/// What a message with pseudonyms in it says of them.
+pub struct Carrying {
+    /// The pseudonymisation domain they are of.
+    pub domain: Uuid,
+    /// The same message without them, sent in its place when the subscriber
+    /// may not read the domain any more; `None` for a message that tells of a
+    /// pseudonym alone, which then goes to nobody.
+    pub without: Option<SecretString>,
+}
+
+impl fmt::Debug for Carrying {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Carrying")
+            .field("domain", &self.domain)
+            .finish_non_exhaustive()
+    }
 }
 
 impl fmt::Debug for Message {
@@ -154,6 +174,8 @@ pub struct Claimed {
     pub subscription: Option<Uuid>,
     /// The consumer an ITI-10 notification is for.
     pub consumer: Option<String>,
+    /// The pseudonyms the payload carries.
+    pub carrying: Option<Carrying>,
 }
 
 impl fmt::Debug for Claimed {
@@ -212,7 +234,15 @@ type Row = (
     i32,
     Option<Uuid>,
     Option<String>,
+    Option<Uuid>,
+    Option<Vec<u8>>,
 );
+
+/// The text a payload seals.
+fn sealed(sealer: &Sealer, id: Uuid, payload: &SecretString) -> Result<Vec<u8>, SealError> {
+    let payload = IdentifierValue::new(payload.expose_secret().to_owned());
+    sealer.seal(id, &payload.ok_or(SealError::Malformed)?)
+}
 
 /// Writes `message` to the outbox through `executor`, sealed under `sealer`,
 /// and returns its id.
@@ -229,15 +259,18 @@ where
     E: PgExecutor<'c>,
 {
     let id = Uuid::now_v7();
-    let payload = IdentifierValue::new(message.payload.expose_secret().to_owned())
-        .ok_or(SealError::Malformed)?;
-    let ciphertext = sealer.seal(id, &payload)?;
+    let ciphertext = sealed(sealer, id, &message.payload)?;
+    let carrying = message.carrying.as_ref();
+    let without = carrying
+        .and_then(|carrying| carrying.without.as_ref())
+        .map(|payload| sealed(sealer, id, payload))
+        .transpose()?;
     let attempts = i32::try_from(message.max_attempts).unwrap_or(i32::MAX);
     sqlx::query(
         "INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,
-              subscription_id, consumer)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+              subscription_id, consumer, pseudonym_domain_id, without_sealed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(id)
     .bind(message.channel.as_str())
@@ -248,6 +281,8 @@ where
     .bind(attempts)
     .bind(message.subscription)
     .bind(message.consumer.as_deref())
+    .bind(carrying.map(|carrying| carrying.domain))
+    .bind(without)
     .execute(executor)
     .await?;
     Ok(id)
@@ -276,7 +311,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
                AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
              ORDER BY o.next_at, o.id LIMIT $1 FOR UPDATE OF o SKIP LOCKED)
          RETURNING id, channel, destination, media_type, payload_sealed, attempts, max_attempts,
-                   subscription_id, consumer"
+                   subscription_id, consumer, pseudonym_domain_id, without_sealed"
     )))
     .bind(limit)
     .bind(lease_ms)
@@ -293,12 +328,18 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
         max_attempts,
         subscription,
         consumer,
+        pseudonyms,
+        without,
     ) in rows
     {
-        let opened =
-            Channel::of(&channel).map(|channel| (channel, store.sealer().open(id, &sealed)));
-        let (channel, payload) = match opened {
-            Some((channel, Ok(payload))) => (channel, payload),
+        let opened = Channel::of(&channel).map(|channel| {
+            let open = |sealed: &[u8]| store.sealer().open(id, sealed);
+            let without = without.as_deref().map(open).transpose();
+            let payloads = open(&sealed).and_then(|payload| Ok((payload, without?)));
+            (channel, payloads)
+        });
+        let (channel, (payload, without)) = match opened {
+            Some((channel, Ok(payloads))) => (channel, payloads),
             Some((channel, Err(_))) => {
                 tracing::error!(row = %id, channel = channel.as_str(), "the payload of an outbox message does not open under the store's key");
                 let retry = (channel != Channel::Xcpd).then_some(UNREADABLE);
@@ -327,6 +368,10 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
             max_attempts: u32::try_from(max_attempts).unwrap_or(1),
             subscription,
             consumer,
+            carrying: pseudonyms.map(|domain| Carrying {
+                domain,
+                without: without.map(|text| SecretString::from(text.expose().to_owned())),
+            }),
         });
     }
     claimed.sort_by_key(|row| row.id);
@@ -405,6 +450,19 @@ pub async fn delivered(store: &Store, id: Uuid) -> Result<(), StoreError> {
     .bind(id)
     .execute(store.pool())
     .await?;
+    Ok(())
+}
+
+/// Settles the row `id` unsent: it told of a pseudonym alone, to a subscriber
+/// that may not read its domain any more.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn withdrawn(store: &Store, id: Uuid) -> Result<(), StoreError> {
+    sqlx::query("UPDATE pix.outbox SET abandoned_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(store.pool())
+        .await?;
     Ok(())
 }
 

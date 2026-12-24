@@ -76,6 +76,7 @@ pub(super) async fn started() -> Harness {
                 consumers: vec![EHR.to_owned(), BRIDGE.to_owned()],
                 readers: vec![COHORT.to_owned()],
             },
+            subscribers: Vec::new(),
         }],
     )
     .await
@@ -147,6 +148,7 @@ async fn research(harness: &Harness) {
                 consumers: vec![REGISTRY.to_owned()],
                 readers: Vec::new(),
             },
+            subscribers: Vec::new(),
         }],
     )
     .await

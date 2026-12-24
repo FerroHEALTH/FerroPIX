@@ -296,6 +296,9 @@ impl Manager {
                         &domain.namespace,
                         Outcome::Success,
                     ));
+                    crate::feed::announce::minted(&mut transaction, &self.store, person, domain.id)
+                        .await
+                        .map_err(|error| untold(&error))?;
                 }
                 held.push((domain.namespace.clone(), resolved.value.to_string()));
             }
@@ -307,6 +310,7 @@ impl Manager {
         transaction.commit().await.map_err(unavailable)?;
         if !minted.is_empty() {
             self.audit.committed();
+            self.store.announced();
             tracing::info!(minted = minted.len(), "ITI-83 minted pseudonyms");
         }
         Ok(held)
@@ -537,6 +541,13 @@ fn unavailable(error: sqlx::Error) -> Case {
 fn store_failure(error: &crate::store::StoreError) -> Case {
     tracing::error!(error = %ferrohealth_server::run::chain(error), "an ITI-83 query could not read the store");
     Case::StoreUnavailable
+}
+
+/// Logs a pseudonym that could not be announced and returns the case of the
+/// ask that made it, which is undone.
+fn untold(error: &FeedError) -> Case {
+    tracing::error!(error = %ferrohealth_server::run::chain(error), "a pseudonym is not made: its subscribers could not be told");
+    feed_case(error, false)
 }
 
 /// Logs a fault of the server and returns its case.

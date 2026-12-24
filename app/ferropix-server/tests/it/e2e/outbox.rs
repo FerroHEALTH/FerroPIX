@@ -201,6 +201,7 @@ async fn written(harness: &Harness) -> uuid::Uuid {
         max_attempts: 3,
         subscription: None,
         consumer: None,
+        carrying: None,
     };
     store_outbox::enqueue(harness.store.pool(), harness.store.sealer(), &message)
         .await
@@ -343,6 +344,7 @@ async fn connected_as_the_servers_role_a_delete_is_refused_and_the_prune_functio
         max_attempts: 3,
         subscription: None,
         consumer: None,
+        carrying: None,
     };
     store_outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
@@ -416,6 +418,7 @@ async fn written_to(store: &ferropix_server::store::Store) -> uuid::Uuid {
         max_attempts: 3,
         subscription: None,
         consumer: None,
+        carrying: None,
     };
     store_outbox::enqueue(store.pool(), store.sealer(), &message)
         .await

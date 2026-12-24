@@ -116,6 +116,55 @@ pub async fn resolve(
     }))
 }
 
+/// One pseudonym of a person, as a reader of its domain is told it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    /// The person it belongs to, or whose survivor that person is.
+    pub person: Uuid,
+    /// The pseudonym.
+    pub value: Uuid,
+    /// Whether it is the person's own while the person is active; one of a
+    /// person that was merged is an old one.
+    pub current: bool,
+}
+
+/// Returns every pseudonym in `domain` of each of `persons` and of the persons
+/// merged into it, the current one first; none is made.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn told(
+    connection: &mut PgConnection,
+    persons: &[Uuid],
+    domain: Uuid,
+) -> Result<Vec<Told>, StoreError> {
+    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "WITH RECURSIVE line (person, id, current, hops) AS (
+             SELECT p.id, p.id, p.merged_into IS NULL, 0 FROM pix.person p WHERE p.id = ANY($1)
+             UNION ALL
+             SELECT l.person, p.id, false, l.hops + 1
+             FROM pix.person p JOIN line l ON p.merged_into = l.id
+             WHERE l.hops < $3
+         )
+         SELECT l.person, s.value, l.current
+         FROM line l JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
+         ORDER BY l.person, l.current DESC, s.minted_at, s.value",
+    )
+    .bind(persons)
+    .bind(domain)
+    .bind(MAX_HOPS)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(person, value, current)| Told {
+            person,
+            value,
+            current,
+        })
+        .collect())
+}
+
 /// Returns the active person the pseudonym `value` of the domain
 /// `namespace` resolves to: the person it was minted for, followed through
 /// `merged_into` to its survivor; `None` when no unretired domain holds it.
@@ -158,14 +207,16 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
     let mut inserted = 0;
     for seed in seeds {
         let added = sqlx::query(
-            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids)
-             VALUES ($1, $2, $3, $4)
+            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids,
+                                               subscriber_client_ids)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (namespace) DO NOTHING",
         )
         .bind(&seed.namespace)
         .bind(&seed.name)
         .bind(&seed.clients.consumers)
         .bind(&seed.clients.readers)
+        .bind(&seed.subscribers)
         .execute(&mut *transaction)
         .await?
         .rows_affected();
@@ -177,6 +228,7 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
             );
         }
     }
+    crate::feed::load::align(&mut transaction).await?;
     transaction.commit().await?;
     Ok(inserted)
 }

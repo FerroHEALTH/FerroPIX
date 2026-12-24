@@ -457,6 +457,13 @@ pub static ROUTES: [Route; 51] = [
     ),
     row(
         Method::POST,
+        "/operator/pseudonym-domains/{id}/send",
+        "operator-pseudonym-domain-send",
+        Mount::Operator,
+        Need::Admin,
+    ),
+    row(
+        Method::POST,
         "/operator/pseudonyms",
         "operator-pseudonym-mint",
         Mount::Operator,
@@ -531,7 +538,7 @@ const UNAUDITED_OPERATOR: [&str; 10] = [
 
 /// The operator routes that write the store, and so keep their BALP record
 /// in the audit outbox with the change.
-const WRITING_OPERATOR: [&str; 10] = [
+const WRITING_OPERATOR: [&str; 11] = [
     "operator-reveal",
     "operator-decide",
     "operator-merge",
@@ -540,6 +547,7 @@ const WRITING_OPERATOR: [&str; 10] = [
     "operator-domain-update",
     "operator-pseudonym-domain-create",
     "operator-pseudonym-domain-update",
+    "operator-pseudonym-domain-send",
     "operator-pseudonym-mint",
     "operator-pseudonym-resolve",
 ];

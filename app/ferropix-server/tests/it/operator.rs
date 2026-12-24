@@ -54,6 +54,7 @@ pub(crate) const SERVED: [&str; 33] = [
     "operator-pseudonym-domain",
     "operator-pseudonym-domain-create",
     "operator-pseudonym-domain-update",
+    "operator-pseudonym-domain-send",
     "operator-pseudonym-mint",
     "operator-pseudonym-resolve",
 ];

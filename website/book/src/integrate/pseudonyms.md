@@ -74,6 +74,51 @@ Both hold by `GET` and by `POST`.
 
 A steward can also mint through `POST {base}/operator/pseudonyms`.
 
+## In the feed
+
+A record store that follows the patients through the PMIR feed
+([The PMIR Registry](pmir-registry.md)) can get their pseudonyms there. None is
+sent until you name the store's client in `subscriber_client_ids`, beside the
+list it reads the domain by:
+
+```toml
+[[pseudonym_domain]]
+namespace = "urn:oid:2.999.7.1"
+name = "Clinical domain"
+consumer_client_ids = ["ferrobridge"]
+reader_client_ids = ["ferroehr"]
+subscriber_client_ids = ["ferroehr"]
+```
+
+An administrator changes the list of a domain the store holds through the
+operator API or the console. Name a client only when its software takes a
+pseudonym in the feed: one that refuses the message holds back every later
+message to it.
+
+The subscriptions that client makes then carry the pseudonyms of the domain:
+
+- **With every change of a patient,** as one more `Patient.identifier`: the
+  namespace is its `system`, and its `value` is what ITI-83 answers.
+- **When a pseudonym is made,** as an update of the patient.
+- **Those that exist already, once:** when the subscription is made or enabled,
+  and when you name the client. Changes go first, so a large store takes a
+  while. `POST {base}/operator/pseudonym-domains/{id}/send` sends them again,
+  for a record store that was restored.
+
+A patient without a pseudonym is not sent for this, and the feed never makes
+one. The pseudonym of a person merged into the patient carries `use` `old`.
+
+Every other subscriber gets the messages it always got and cannot tell that a
+patient has a pseudonym. FerroPIX asks who may read the domain again when a
+message leaves, so a client you take off the list gets no pseudonym any more,
+also not in a message that already waited. A client is a subscriber in one
+domain only, since one message with the pseudonyms of two would link them.
+
+FerroPIX knows whose a subscription is by the client that made it. A
+subscription made before you upgraded to the first release with this list has no
+client on record. Have the subscriber enable it again (`PUT` with `status`
+`requested`), or delete it and make a new one.
+
 ## Merges
 
 A pseudonym never changes and stays attached to the person it was minted

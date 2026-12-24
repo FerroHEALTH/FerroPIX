@@ -264,8 +264,8 @@ row reads in order without a sequence.
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
-| `merge` | `id`, `survivor_id`, `merged_id`, `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
-| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message |
+| `merge` | `id`, `survivor_id`, `merged_id` (empty for a Source's merge that joined no two persons), `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
+| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message; `from_person`, `link_closed` and `version_before` are empty for a number the store knows from the merge message alone |
 | `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
@@ -412,9 +412,11 @@ boundaries: our own design.
   `merge_effect` a link to it again, marks the merge `reverted_at`, and
   records the action. The record a Source's merge subsumed becomes active,
   replaced by none, and takes its version from before the merge message as
-  its next, because an ADT^A40 states the survivor in that message. What the
-  Source stated since stands: a record it removed or merged once more is not
-  given back. A record that joined the survivor since stays, and the preview
+  its next, because an ADT^A40 states the survivor in that message. A Source's
+  merge is kept also when it joined no two persons: its number then goes back
+  to the person it was in all along, or, known from the merge message alone,
+  is removed, so the next feed adds it as a new patient. A record its Source
+  removed since is not given back. A record that joined the survivor since stays, and the preview
   names it. At its start the server completes an undo that left the number
   replaced. PMIR
   says unmerge "is not supported by this transaction" and a feed that

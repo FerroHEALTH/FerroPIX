@@ -16,9 +16,6 @@ ALTER TABLE pix.merge_effect
         CHECK (num_nulls(link_opened, replaced_by) = 1
                AND num_nulls(link_opened, version_before) = 1);
 
--- A refused feed of a merged number names the merge that holds it.
-CREATE INDEX merge_effect_record_idx ON pix.merge_effect (record_id);
-
 -- The merges a Source made before this file. A merge, the action that
 -- resolved the duplicate and the version its message wrote share the time of
 -- their transaction, which tells them from every other.

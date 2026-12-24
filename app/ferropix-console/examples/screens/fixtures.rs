@@ -497,7 +497,7 @@ pub(super) fn merges() -> serde_json::Value {
             json!({
                 "id": id,
                 "survivor": party(PERSON, "Jordan Sample", "1980-01-01"),
-                "merged": party("0193f2a3-d740-7000-8000-000000000009", "Jordan Sample", "1980-01-01"),
+                "merged": (*kind != "source").then(|| party("0193f2a3-d740-7000-8000-000000000009", "Jordan Sample", "1980-01-01")),
                 "kind": kind, "made_by": by, "made_at": at, "state": state, "latest": latest,
             })
         })

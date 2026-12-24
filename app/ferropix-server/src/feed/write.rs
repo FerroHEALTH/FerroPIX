@@ -252,8 +252,9 @@ pub(super) async fn lock(
     }))
 }
 
-/// Locks the record `hmac` names in `domain` as [`lock`] does, and returns
-/// the store's [`record::DOMAINS_FINGERPRINT`] in the same statement,
+/// Locks the record `hmac` names in `domain` as [`lock`] does.
+///
+/// The same statement returns the store's [`record::DOMAINS_FINGERPRINT`],
 /// whether or not the store holds the record.
 async fn lock_seeing_domains(
     connection: &mut PgConnection,
@@ -299,9 +300,10 @@ async fn lock_seeing_domains(
     Ok((locked, fingerprint))
 }
 
-/// Locks the record of `value` in `domain` as [`lock_or_insert`] does, for
-/// a revision whose identity `hmac` was read under the domains of
-/// `fingerprint`; `None` when the store's domains have moved since.
+/// Locks the record of `value` in `domain` as [`lock_or_insert`] does.
+///
+/// The revision's identity `hmac` was read under the domains of `fingerprint`;
+/// it returns `None` when the store's domains have moved since.
 pub(super) async fn lock_or_insert_under(
     connection: &mut PgConnection,
     keys: &Sealer,

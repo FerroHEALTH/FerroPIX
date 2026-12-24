@@ -216,9 +216,10 @@ pub struct Domains {
 /// The domains a server keeps between feeds (#1078).
 ///
 /// A feed checks them against the store's [`DOMAINS_FINGERPRINT`] in a
-/// statement it sends anyway, and reads them again when the store's moved, so a domain another server added, retired or changed is
-/// seen by the feed after its change as when each feed read them. No
-/// specification governs the cache: our own design.
+/// statement it sends anyway, and reads them again when the store's moved, so
+/// a domain another server added, retired or changed is seen by the feed after
+/// its change as when each feed read them. No specification governs the cache:
+/// our own design.
 #[derive(Debug, Default)]
 pub struct DomainCache(std::sync::RwLock<Option<std::sync::Arc<Domains>>>);
 

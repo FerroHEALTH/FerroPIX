@@ -27,10 +27,10 @@ fn round_trips(resource: &Object) -> bool {
         .is_some_and(|read| read == *resource)
 }
 
-/// Whether `resource` certainly has an XML form that reads back as itself:
-/// the schema names every member, each value is of its element's kind, no
-/// object or array is empty, and every text is [`is_plain_text`].
+/// Whether `resource` certainly has an XML form that reads back as itself.
 ///
+/// It has when the schema names every member, each value is of its element's
+/// kind, no object or array is empty, and every text is [`is_plain_text`].
 /// A narrative and a repeating primitive with an id or an extension are left
 /// to [`round_trips`], and so is a decimal, whose lexical form counts.
 fn is_plain(resource: &Object) -> bool {
@@ -55,12 +55,11 @@ fn member(schema: &TypeSchema, key: &str, value: &Value) -> bool {
     };
     match (member.sibling, member.field.many, value) {
         (true, false, Value::Object(sibling)) => primitive_sibling(sibling),
-        (true, _, _) => false,
         (false, true, Value::Array(items)) => {
             !items.is_empty() && items.iter().all(|item| element(member.kind, item))
         }
-        (false, true, _) => false,
         (false, false, value) => element(member.kind, value),
+        (true, _, _) | (false, true, _) => false,
     }
 }
 

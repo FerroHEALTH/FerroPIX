@@ -5,7 +5,8 @@
 //! decision (`docs/architecture.md` §5.3 and §12.4).
 //!
 //! The queue lists the open candidates and the deferred ones whose date has
-//! come, the grade first, then the score, then the age; reading it records a
+//! come, the grade first, then the score, then the age, each with what its
+//! records state now; reading it records a
 //! `view` steward action and a BALP Patient Query per person it shows, and
 //! none for a page that shows no one, and reading one candidate a `view`
 //! steward action and a BALP Patient Read of each of its two persons. A decision carries the versions
@@ -31,13 +32,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
-use crate::feed::Context;
 use crate::feed::steward::{self, DecideError};
+use crate::feed::{self, Context};
 use crate::operator::person::{UTC, carried, records as person_records};
 use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, grade, pair, snapshot, wire,
 };
 use crate::problem::{self, Kind};
+use crate::store::StoreError;
 use crate::store::record::Channel;
 
 /// The detail of an id that names no candidate.
@@ -144,24 +146,27 @@ pub async fn decide(operator: &Operator, request: Request) -> Response {
         channel: Channel::Fhir,
         request_id: wire::request_id(&parts),
     };
-    let (transaction, decided) = match steward::decide(&operator.store, &decision, &context).await {
-        Ok(made) => made,
-        Err(DecideError::NotFound) => return problem::refuse(Kind::NotFound, NO_SUCH_CANDIDATE),
-        Err(DecideError::Stale) => {
-            return problem::refuse(Kind::Stale, STALE);
-        }
-        Err(DecideError::IdentifierConflict) => {
-            return problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS);
-        }
-        // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
-        // pair moved with the transaction that won it.
-        Err(DecideError::Feed(error)) if error.retryable() => {
-            return problem::refuse(Kind::Stale, STALE);
-        }
-        Err(DecideError::Feed(error)) => {
-            return wire::failed(&OperatorError::Unadmitted(feed_error(&error)));
-        }
-    };
+    let (transaction, decided) =
+        match steward::decide(&operator.store, &operator.scorer, &decision, &context).await {
+            Ok(made) => made,
+            Err(DecideError::NotFound) => {
+                return problem::refuse(Kind::NotFound, NO_SUCH_CANDIDATE);
+            }
+            Err(DecideError::Stale) => {
+                return problem::refuse(Kind::Stale, STALE);
+            }
+            Err(DecideError::IdentifierConflict) => {
+                return problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS);
+            }
+            // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
+            // pair moved with the transaction that won it.
+            Err(DecideError::Feed(error)) if error.retryable() => {
+                return problem::refuse(Kind::Stale, STALE);
+            }
+            Err(DecideError::Feed(error)) => {
+                return wire::failed(&OperatorError::Unadmitted(feed_error(&error)));
+            }
+        };
     let call = records::Call::of_request(&parts, &operator.endpoint);
     let Some(person) = decided.person.or_else(|| decided.persons.first().copied()) else {
         return wire::failed(&OperatorError::Unadmitted(
@@ -272,34 +277,57 @@ pub(super) struct QueueRow {
     b_name: String,
     b_kind: String,
     b_demographics: String,
-    total: i64,
+    changed: bool,
 }
 
-/// The `SELECT` of a [`QueueRow`] from candidate `c`, its two records at
-/// the versions it was scored on and their domains, which a `WHERE`, an
-/// `ORDER BY` and a `LIMIT` follow. It names the format of a time as
-/// `{UTC}`.
-macro_rules! queue_rows {
+/// The candidates `c` with their two records and the records' domains, which a
+/// `WHERE` follows.
+macro_rules! queue_from {
     () => {
-        "SELECT c.id, c.score, c.grade, c.status,
-                to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at,
-                to_char(c.deferred_until AT TIME ZONE 'UTC', '{UTC}') AS deferred_until,
-                da.id AS a_domain, da.system AS a_system, da.name AS a_name, da.kind AS a_kind,
-                va.demographics::text AS a_demographics,
-                db.id AS b_domain, db.system AS b_system, db.name AS b_name, db.kind AS b_kind,
-                vb.demographics::text AS b_demographics,
-                count(*) OVER () AS total
-         FROM pix.candidate c
+        " FROM pix.candidate c
          JOIN pix.source_record ra ON ra.id = c.record_a
          JOIN pix.identifier_domain da ON da.id = ra.domain_id
-         JOIN pix.source_record_version va ON va.record_id = c.record_a AND va.version = c.a_version
          JOIN pix.source_record rb ON rb.id = c.record_b
          JOIN pix.identifier_domain db ON db.id = rb.domain_id
-         JOIN pix.source_record_version vb ON vb.record_id = c.record_b AND vb.version = c.b_version
          "
     };
 }
-pub(super) use queue_rows;
+
+/// The filters of the queue on [`queue_from`], `$1` to `$3`, after which
+/// candidates `{which}` names.
+const FILTERS: &str = "($1::text IS NULL OR c.grade = $1)
+           AND ($2::text IS NULL OR da.system = $2 OR db.system = $2)
+           AND ($3::integer IS NULL OR c.created_at <= now() - make_interval(days => $3))";
+
+/// The `SELECT` of a [`QueueRow`] from candidate `c`, what its two records
+/// state now, whether that is what it was scored on, and their domains, which
+/// a `WHERE`, an `ORDER BY` and a `LIMIT` follow. It names the format of a time
+/// as `{UTC}`.
+macro_rules! queue_rows {
+    () => {
+        concat!(
+            "SELECT c.id, c.score, c.grade, c.status,
+                to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at,
+                to_char(c.deferred_until AT TIME ZONE 'UTC', '{UTC}') AS deferred_until,
+                da.id AS a_domain, da.system AS a_system, da.name AS a_name, da.kind AS a_kind,
+                (SELECT v.demographics::text FROM pix.source_record_version v
+                 WHERE v.record_id = ra.id AND v.version = ra.head_version) AS a_demographics,
+                db.id AS b_domain, db.system AS b_system, db.name AS b_name, db.kind AS b_kind,
+                (SELECT v.demographics::text FROM pix.source_record_version v
+                 WHERE v.record_id = rb.id AND v.version = rb.head_version) AS b_demographics,
+                EXISTS (
+                    SELECT 1
+                    FROM (VALUES (ra.id, c.a_version, ra.head_version),
+                                 (rb.id, c.b_version, rb.head_version)) AS s (record, scored, head)
+                    JOIN pix.source_record_version v ON v.record_id = s.record AND v.version = s.scored
+                    JOIN pix.source_record_version h ON h.record_id = s.record AND h.version = s.head
+                    WHERE s.scored <> s.head AND v.demographics <> h.demographics
+                ) AS changed",
+            $crate::operator::candidates::queue_from!()
+        )
+    };
+}
+pub(super) use {queue_from, queue_rows};
 
 impl TryFrom<QueueRow> for CandidateRow {
     type Error = OperatorError;
@@ -324,6 +352,7 @@ impl TryFrom<QueueRow> for CandidateRow {
             score: row.score,
             grade: grade(&row.grade)?,
             status: status(&row.status)?,
+            changed: row.changed,
             created_at: row.created_at,
             deferred_until: row.deferred_until,
         })
@@ -365,34 +394,47 @@ async fn read_queue(
     } else {
         IN_QUEUE
     };
+    let grade = query.grade.map(grade_code);
+    // NOTE: no specification governs this: our own design; more days than the store counts
+    // is no filter it can apply, so it applies none.
+    let days = query
+        .older_than_days
+        .and_then(|days| i32::try_from(days).ok());
+    // The total is counted apart from the page, so a page past the end still has it.
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        concat!(
+            "SELECT count(*)",
+            queue_from!(),
+            "WHERE {which} AND {FILTERS}"
+        ),
+        which = which,
+        FILTERS = FILTERS,
+    )))
+    .bind(grade)
+    .bind(query.domain.as_deref())
+    .bind(days)
+    .fetch_one(&mut *snapshot)
+    .await?;
+    let total = crate::operator::count(total);
     let rows: Vec<QueueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         concat!(
             queue_rows!(),
-            "WHERE {which}
-           AND ($1::text IS NULL OR c.grade = $1)
-           AND ($2::text IS NULL OR da.system = $2 OR db.system = $2)
-           AND ($3::integer IS NULL OR c.created_at <= now() - make_interval(days => $3))
+            "WHERE {which} AND {FILTERS}
          ORDER BY {QUEUE_ORDER}
          LIMIT $4 OFFSET $5"
         ),
         which = which,
+        FILTERS = FILTERS,
         QUEUE_ORDER = QUEUE_ORDER,
         UTC = UTC,
     )))
-    .bind(query.grade.map(grade_code))
+    .bind(grade)
     .bind(query.domain.as_deref())
-    .bind(
-        query
-            .older_than_days
-            .and_then(|days| i32::try_from(days).ok()),
-    )
+    .bind(days)
     .bind(i64::from(limit))
     .bind(i64::from(query.offset))
     .fetch_all(&mut *snapshot)
     .await?;
-    let total = rows
-        .first()
-        .map_or(0, |row| crate::operator::count(row.total));
     let persons = shown_persons(&mut snapshot, &rows).await?;
     let last_decision_at: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT to_char(max(decided_at) AT TIME ZONE 'UTC', '{UTC}') FROM pix.candidate"
@@ -455,7 +497,16 @@ struct CandidateFields {
     deferred_until: Option<String>,
 }
 
-/// Reads the candidate `id`, or `None` when the store holds none.
+/// The score a candidate shows, as the store keeps one.
+struct Shown {
+    score: f64,
+    grade: String,
+    evidence: Option<Vec<u8>>,
+}
+
+/// Reads the candidate `id`, or `None` when the store holds none: a decided one
+/// as it was decided, and a waiting one with what its records state now, scored
+/// again when that changed.
 async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<CandidateFields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -472,18 +523,49 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
         return Ok(None);
     };
     let sealer = operator.store.sealer();
-    let a = record(&mut snapshot, sealer, fields.record_a, fields.a_version).await?;
-    let b = record(&mut snapshot, sealer, fields.record_b, fields.b_version).await?;
+    let status = status(&fields.status)?;
+    let pair = match status {
+        Status::Open | Status::Deferred => feed::pair::read(&mut snapshot, id).await?,
+        Status::Linked | Status::NotAMatch => None,
+    };
+    let versions = pair
+        .as_ref()
+        .map_or((fields.a_version, fields.b_version), |pair| {
+            (pair.a.version, pair.b.version)
+        });
+    let changed = pair.as_ref().is_some_and(feed::pair::Pair::changed);
+    let gone = pair.as_ref().is_some_and(feed::pair::Pair::gone);
+    let shown = match pair.filter(|_| changed) {
+        Some(pair) => {
+            let scored = feed::pair::rescored(&mut snapshot, &operator.scorer, &pair).await?;
+            Shown {
+                score: scored.score,
+                grade: scored.grade.code().to_owned(),
+                evidence: Some(
+                    crate::store::evidence::pack(&scored.evidence).map_err(StoreError::from)?,
+                ),
+            }
+        }
+        None => Shown {
+            score: fields.score,
+            grade: fields.grade,
+            evidence: fields.evidence,
+        },
+    };
+    let a = record(&mut snapshot, sealer, fields.record_a, versions.0).await?;
+    let b = record(&mut snapshot, sealer, fields.record_b, versions.1).await?;
     let (previous, next) = neighbours(&mut snapshot, id).await?;
     let merges = a.person != b.person;
     let link = pair::effect(&mut snapshot, sealer, &a, &b).await?;
     let others = pair::others(&mut snapshot, id, fields.record_a, fields.record_b).await?;
     Ok(Some(Candidate {
         id: id.to_string(),
-        status: status(&fields.status)?,
-        score: fields.score,
-        grade: grade(&fields.grade)?,
-        evidence: evidence(fields.evidence.as_deref())?,
+        status,
+        changed,
+        gone,
+        score: shown.score,
+        grade: grade(&shown.grade)?,
+        evidence: evidence(shown.evidence.as_deref())?,
         a,
         b,
         thresholds: Thresholds {

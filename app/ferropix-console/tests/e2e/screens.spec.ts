@@ -122,6 +122,7 @@ test('find a person by an identifier in every domain', async ({ page }) => {
 
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
 const TWINS = '0193f2b0-1a2b-7000-8000-000000010493';
+const CHANGED = '0193f2b0-1a2b-7000-8000-000000010494';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 
 test('the review queue', async ({ page }) => {
@@ -182,6 +183,19 @@ test('a pair of two national numbers, named first and never linked', async ({ pa
     await page.goto(`/queue?pair=${TWINS}`);
     await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Two different numbers');
     await capture(page, 'queue-pair-two-numbers');
+});
+
+test('a deferred pair that is back, changed meanwhile, can be decided and not linked', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${CHANGED}`);
+    await expect(page.getByText('A record changed since this pair was found')).toBeVisible();
+    await expect(page.getByText('A source removed one of the records')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Not a match' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Link records' })).toBeDisabled();
+    await capture(page, 'pair-changed');
+    await page.goto(`/queue?pair=${CHANGED}`);
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Not a match' })).toBeEnabled();
+    await capture(page, 'queue-pair-changed');
 });
 
 test('the merges', async ({ page }) => {

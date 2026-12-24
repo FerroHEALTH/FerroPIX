@@ -38,7 +38,7 @@ fn record(id: &str) -> Value {
 
 fn pair() -> Value {
     json!({
-        "id": PAIR, "status": "open", "score": 0.9, "grade": "probable",
+        "id": PAIR, "status": "open", "changed": false, "gone": false, "score": 0.9, "grade": "probable",
         "evidence": { "total": 12.0, "score": 0.9, "grade": "probable", "fields": [] },
         "a": record("r-a"), "b": record("r-b"),
         "thresholds": { "certain": 0.98, "probable": 0.8, "possible": 0.6 },
@@ -87,6 +87,44 @@ async fn the_queue_reads_its_filters_from_the_address() {
         .await;
     page.assert_ok();
     page.assert_inertia().component("Queue").has("candidates");
+}
+
+#[tokio::test]
+async fn a_page_past_the_end_of_the_queue_shows_the_last_one_that_holds_pairs() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    let side = json!({ "domain": domain(), "summary": {} });
+    let row = json!({
+        "id": PAIR, "a": side, "b": side, "score": 0.9, "grade": "probable",
+        "status": "open", "changed": false, "created_at": "2026-12-18T08:00:00Z"
+    });
+    for (offset, rows) in [("50", json!([])), ("0", json!([row]))] {
+        Mock::given(method("GET"))
+            .and(path("/operator/candidates"))
+            .and(query_param("offset", offset))
+            .and(query_param("grade", "probable"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "total": 1, "offset": 0, "rows": rows })),
+            )
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+    }
+    let page = console
+        .app
+        .get("/queue?grade=probable&page=2")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    let shown = page.assert_inertia();
+    let props = &shown.page().props;
+    assert_eq!(PAIR, props["candidates"]["rows"][0]["id"]);
+    assert_eq!(
+        1, props["filters"]["page"],
+        "the pager names the page shown"
+    );
 }
 
 #[tokio::test]

@@ -24,6 +24,8 @@ export interface PairRow {
     score: number;
     grade: Grade;
     status: PairStatus;
+    /** Whether a record states something else than what was scored; the row shows the current one. */
+    changed: boolean;
     created_at: string;
     deferred_until?: string;
 }
@@ -106,6 +108,10 @@ export interface LinkEffect {
 export interface Pair {
     id: string;
     status: PairStatus;
+    /** Whether a record of a waiting pair changed since it was found; everything shown is current. */
+    changed: boolean;
+    /** Whether a source removed a record of a waiting pair, which then is never linked. */
+    gone: boolean;
     score: number;
     grade: Grade;
     evidence: Evidence;
@@ -122,6 +128,11 @@ export interface Pair {
     deferred_until?: string;
     next?: string;
     previous?: string;
+}
+
+/** Whether a steward can decide `pair`: it is open, or deferred, which can be decided on any day. */
+export function isWaiting(pair: Pair): boolean {
+    return pair.status === 'open' || pair.status === 'deferred';
 }
 
 /** What a decision answers. */

@@ -167,6 +167,7 @@ fn oldest() -> Vec<CandidateRow> {
                 score,
                 grade: Grade::Probable,
                 status: Status::Open,
+                changed: false,
                 created_at: created_at.to_owned(),
                 deferred_until: None,
             }
@@ -183,6 +184,9 @@ const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
 
 /// The invented pair of twins that hold two national numbers.
 const TWINS: &str = "0193f2b0-1a2b-7000-8000-000000010493";
+
+/// The invented deferred pair whose record changed.
+const CHANGED: &str = "0193f2b0-1a2b-7000-8000-000000010494";
 
 /// The invented merge the merges pages show.
 const MERGE: &str = "0193f2a5-0000-7000-8000-00000000000b";

@@ -53,7 +53,7 @@ pub(super) async fn fed(harness: &Harness, system: &str, value: &str, body: &Doc
 
 /// Feeds one pair, the hospital's `H-{n}` and the laboratory's `L-{n}`,
 /// alike enough to be a candidate.
-async fn pair(harness: &Harness, n: usize, family: &str) {
+pub(super) async fn pair(harness: &Harness, n: usize, family: &str) {
     let birth = format!("1971-03-{:02}", n + 1);
     fed(
         harness,

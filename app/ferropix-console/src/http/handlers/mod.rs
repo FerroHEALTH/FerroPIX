@@ -121,6 +121,17 @@ impl Page {
         })
     }
 
+    /// The last page of `total` rows at this page's size.
+    #[must_use]
+    pub fn last(self, total: u64) -> Self {
+        let pages = total.div_ceil(u64::from(self.size)).max(1);
+        Self {
+            // More pages than a number counts leave the largest number, which is past no end.
+            number: u32::try_from(pages).unwrap_or(u32::MAX),
+            size: self.size,
+        }
+    }
+
     /// The rows before this page.
     #[must_use]
     pub fn offset(self) -> u32 {

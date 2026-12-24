@@ -7,7 +7,8 @@
 //! configuration the way `serve` would and exits, `healthcheck` asks the
 //! server beside it for its readiness, `db migrate` applies the pending
 //! migrations and the domain seed, `db reseal` rotates the sealing key, and
-//! `matching estimate` estimates each field's `u` from the store. No
+//! `matching estimate` estimates each field's `u` from the store, and
+//! `matching unconfirmed` lists the persons a number alone joined. No
 //! specification governs the command line: our own design.
 
 use std::path::PathBuf;
@@ -59,6 +60,9 @@ pub enum MatchingCommand {
     /// Estimates each field's `u` from how often its values occur in the
     /// store, and prints them as `[matching.fields]` tables.
     Estimate,
+    /// Prints the persons whose records a shared number joined while their
+    /// names or birth dates do not agree, for a steward to look at.
+    Unconfirmed,
 }
 
 /// The `db` jobs.
@@ -94,6 +98,9 @@ impl Command {
             Self::Matching {
                 command: MatchingCommand::Estimate,
             } => "matching estimate",
+            Self::Matching {
+                command: MatchingCommand::Unconfirmed,
+            } => "matching unconfirmed",
         }
     }
 }
@@ -137,6 +144,12 @@ mod tests {
                 vec!["ferropix", "matching", "estimate"],
                 Command::Matching {
                     command: MatchingCommand::Estimate,
+                },
+            ),
+            (
+                vec!["ferropix", "matching", "unconfirmed"],
+                Command::Matching {
+                    command: MatchingCommand::Unconfirmed,
                 },
             ),
         ] {

@@ -448,9 +448,18 @@ the human in the middle.
 
 Two records are the same patient when their current versions carry the
 same identifier in the same `authoritative` domain, with the value
-normalised by its domain's rule, and no hard conflict in demographics (a
-birth date that differs in year, or an administrative gender that differs
-where both are stated). The rule of a BSN system keeps the nine digits
+normalised by its domain's rule, and state the same name and birth date: the
+floor of section 5.2. A number alone joins nobody, in any domain, since one
+number is typed for many patients for want of theirs, and no list of such
+numbers is ever whole. A pair that shares a number below the floor, or that
+states too little to tell, is a candidate with the `number_alone` conflict. One
+record of a person that shares the number and reaches the floor is enough, so a
+record that states a maiden and a married name joins both. A person a record is
+in already stays whole, so a steward's link is asked once. A hard conflict in
+demographics (a birth date that differs in year, or an administrative gender
+that differs where both are stated) keeps the two apart too. `ferropix matching
+unconfirmed` lists the persons a number joined whose records do not all agree,
+which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system keeps the nine digits
 (spaces, dots and dashes dropped, a leading zero dropped from an
 eight-digit number restored) and requires the eleven-proof; every other
 domain trims the value and keeps its case, as FHIR R4 compares an
@@ -641,8 +650,8 @@ second one and a birth date one digit off. The floor is no weight: a pair below
 it keeps its score and its grade and waits for a steward. Without it the
 weights alone make a family name and a birth date `certain` (14.91 bits, where
 14.25 suffice), and two children of one birth and one sex at one address with one telephone (about 44). The
-deterministic tier links alone always, because an authoritative identifier
-is the Source's statement. A feed refreshes the open candidate of a pair it
+deterministic tier needs the same floor and no setting: the Source stated the
+number, and the name and the birth date say that it is this patient's. A feed refreshes the open candidate of a pair it
 scores again with the new versions, score and evidence, and leaves a
 deferred one as the steward left it. An open candidate whose records no longer
 grade or share a blocking key stays in the queue too: only a steward takes a
@@ -1712,7 +1721,7 @@ The milestones carry the order; every issue cites the section it builds.
 | D3 | A merged identifier in ITI-83 | answered with the survivor's identifiers | PIXm 3.1.0 §2:3.83.4.2.2.5 defers to policy; §2:3.104.4.2.3 replaces the subsumed identifier's references |
 | D4 | A removed identifier | `not-found` everywhere; the versions stay | PIXm 3.1.0 §2:3.104.4.3.3; the audit trail needs the history |
 | D5 | Unmerge | a steward may, through the console; a feed may not (`405`) | PMIR 1.6.0 §2:3.93.4.1.3 admits a local policy |
-| D6 | Automatic probabilistic linking | off by default; deterministic linking always on | no specification governs it; a wrong link is a clinical risk, a queued pair is not |
+| D6 | Automatic probabilistic linking | off by default; deterministic linking always on, above the same floor | no specification governs it; a wrong link is a clinical risk, a queued pair is not |
 | D7 | Identifier values at rest | sealed (AES-256-GCM) with an HMAC for equality; demographics plain | no specification governs it; ITI-78 string search needs the demographics, equality is all the identifier lookups need |
 | D8 | Where the console's audit trail reads | `steward_action`, the server's own table; BALP sent as well | the ATNA repository is the deployment's and may be unreadable by the console |
 | D9 | A person id in a console URL | allowed; a business identifier never | FerroEHR's `ehr_id` precedent; FerroUI's rule names patient identifiers, and a `uuidv7` surrogate identifies no one outside FerroPIX |

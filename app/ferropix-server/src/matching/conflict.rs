@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The hard conflicts that keep two records from linking alone, and the
-//! floor a pair has to reach before the scorer may link it alone.
+//! floor a pair has to reach before anything but a person links it.
+//!
+//! A shared number does not lower the floor: one number is typed for many
+//! patients for want of theirs, so it says who a record is about only when
+//! the name and the birth date say so too.
 //!
 //! A different identifier in a domain that gives a person one, a birth year
 //! that differs, or an administrative gender that differs where both records
@@ -29,6 +33,9 @@ pub enum Conflict {
     /// Both records are master identities, which only their Source merges
     /// (PMIR 1.6.0 §2:3.93.4.1.3).
     MasterIdentities,
+    /// The two share a number in an authoritative domain, and state another
+    /// name or birth date, or too little to tell.
+    NumberAlone,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in
@@ -49,8 +56,8 @@ pub fn conflicts(a: &Subject, b: &Subject) -> Vec<Conflict> {
     found
 }
 
-/// Returns whether `a` and `b` agree on enough for the scorer to link them
-/// with no steward, once they grade `certain`.
+/// Returns whether `a` and `b` agree on enough to be linked with no steward,
+/// once they share a number or grade `certain`.
 ///
 /// One name of each states the same family name and the same first given
 /// name, both state the same full birth date, and an administrative gender

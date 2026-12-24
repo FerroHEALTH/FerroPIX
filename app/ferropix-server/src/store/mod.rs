@@ -39,6 +39,7 @@ pub mod seal;
 pub mod seed;
 pub mod server_version;
 pub mod subscription;
+pub mod unconfirmed;
 pub mod xref;
 
 use std::error::Error;

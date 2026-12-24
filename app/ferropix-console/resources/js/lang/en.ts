@@ -269,6 +269,7 @@ export const en = {
         birth_year: 'Birth year',
         authoritative_identifier: 'Two different numbers',
         master_identities: 'Two master identities',
+        number_alone: 'One number, but not one name and birth date',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',

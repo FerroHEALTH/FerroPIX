@@ -71,6 +71,19 @@ identifiers or other fields the matcher does not compare leaves your
 decision standing, and leaves the pair's score, evidence and versions as
 they were.
 
+### One number, two names
+
+A pair can share a national number and state another name, for example after a
+marriage. FerroPIX does not join the two by itself, since the same number is
+sometimes typed for two patients. The pair waits in the queue, and its score
+card names the reason: one number, but not one name and birth date.
+
+- **It is one patient:** choose **Link records**. That settles it. Later messages
+  of either record keep the person as it is, and the pair does not come back.
+- **They are two patients:** choose **Not a match**, and have the source with the
+  wrong number correct it. The pair comes back only when a source changes a name,
+  a birth date or another field the matcher compares.
+
 ## Merge
 
 A merge joins two persons when you know they are one, outside the queue.

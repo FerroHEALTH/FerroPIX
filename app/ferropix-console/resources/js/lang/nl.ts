@@ -272,6 +272,7 @@ export const nl: ConsoleMessages = {
         birth_year: 'Geboortejaar',
         authoritative_identifier: 'Twee verschillende nummers',
         master_identities: 'Twee hoofdidentiteiten',
+        number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',

@@ -18,10 +18,11 @@ use std::collections::BTreeSet;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::config::section::domain::DomainKind;
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::features;
 use crate::matching::scorer::{Grade, Scored, Scorer};
-use crate::matching::subject::Subject;
+use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
 use crate::store::blocking::carried_keys;
 use crate::store::evidence;
@@ -167,6 +168,11 @@ pub async fn rescored(
         record::local_domains(&domains),
         record::single_domains(&domains),
     );
+    let authoritative: BTreeSet<Uuid> = domains
+        .iter()
+        .filter(|domain| domain.kind == DomainKind::Authoritative)
+        .map(|domain| domain.id.uuid())
+        .collect();
     let stored: Vec<u8> = sqlx::query_scalar("SELECT evidence FROM pix.candidate WHERE id = $1")
         .bind(pair.candidate)
         .fetch_one(&mut *connection)
@@ -180,7 +186,7 @@ pub async fn rescored(
     .bind(pair.b.record)
     .fetch_all(&mut *connection)
     .await?;
-    let head = |record: Uuid| -> Result<(Subject, Held), StoreError> {
+    let head = |record: Uuid| -> Result<(Subject, Held, BTreeSet<IdentifierKey>), StoreError> {
         let (_, features, version, keys) = rows
             .iter()
             .find(|row| row.0 == record)
@@ -188,13 +194,22 @@ pub async fn rescored(
         let mut carried = BTreeSet::new();
         carried_keys(keys.as_deref(), &local, &mut carried).map_err(StoreError::Seal)?;
         let subject = features::decode(features.as_deref(), *version, carried)?;
-        Ok((subject, Held::read(keys.as_deref(), &single)?))
+        let mut numbers = BTreeSet::new();
+        carried_keys(keys.as_deref(), &authoritative, &mut numbers).map_err(StoreError::Seal)?;
+        Ok((subject, Held::read(keys.as_deref(), &single)?, numbers))
     };
-    let ((a, a_held), (b, b_held)) = (head(pair.a.record)?, head(pair.b.record)?);
+    let (a, a_held, a_numbers) = head(pair.a.record)?;
+    let (b, b_held, b_numbers) = head(pair.b.record)?;
     let mut result = scorer.score(&a, &b, found.blocking_key);
     let mut conflicts = conflict::conflicts(&a, &b);
     if a_held.contradicts(&b_held) {
         conflicts.insert(0, Conflict::AuthoritativeIdentifier);
+    }
+    if conflicts.is_empty()
+        && !a_numbers.is_disjoint(&b_numbers)
+        && !conflict::may_link_alone(&a, &b)
+    {
+        conflicts.push(Conflict::NumberAlone);
     }
     result.evidence.conflicts = conflicts;
     result.grade = result.grade.max(Grade::Possible);

@@ -145,6 +145,11 @@ impl Subscribed {
         &self.location
     }
 
+    /// The `[id]` of the location.
+    pub(super) fn id(&self) -> &str {
+        self.location.path().rsplit('/').next().unwrap_or_default()
+    }
+
     /// The subscription at `location`, the `Location` the Registry answered
     /// its create with (FHIR R4 http.html, create), resolved against
     /// `endpoint`, the `[base]/Subscription` it was created at

@@ -33,7 +33,7 @@ use super::feed::{Event, Feed, PatientIdentity};
 use ihe_atna::balp::{
     APPLICATION, CREATE, CUSTODIAN, Coded, DELETE, DESTINATION_ROLE, DOMAIN_RESOURCE, Direction,
     Entity, EventKind, Exchange, NetworkAddress, Outcome, Peer, READ, REST, SEARCH, SOURCE_ROLE,
-    SYSTEM_OBJECT, request_text,
+    SYSTEM_OBJECT, UPDATE, request_text,
 };
 use ihe_atna::user::OnBehalfOf;
 
@@ -102,6 +102,23 @@ pub fn subscription_read() -> EventKind {
         action: "R",
         client: DESTINATION_ROLE,
         server: SOURCE_ROLE,
+    }
+}
+
+/// What the BALP Update pattern fixes, for the enable and the disable of a
+/// subscription.
+///
+/// PMIR 1.6.0 §2:3.94.5.1 profiles the create, the read and the delete alone, and
+/// BALP's basic patterns are for an event no more specific audit event defines.
+#[must_use]
+pub fn subscription_update() -> EventKind {
+    EventKind {
+        profile: "https://profiles.ihe.net/ITI/BALP/StructureDefinition/IHE.BasicAudit.Update",
+        event_type: REST,
+        subtypes: vec![UPDATE, ITI_94],
+        action: "U",
+        client: SOURCE_ROLE,
+        server: DESTINATION_ROLE,
     }
 }
 

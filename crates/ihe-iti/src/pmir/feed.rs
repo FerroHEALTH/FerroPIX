@@ -8,11 +8,12 @@
 //! [`Feed::read`] holds the message to the PMIR Bundle, `MessageHeader`,
 //! history Bundle and merged Patient profiles and keeps, of every `Patient`
 //! it carries, only what identifies the Patient Master Identity and its
-//! state: its resource id, its business identifiers, `active` and every
-//! `link` (FHIR R4 Patient), each id and value in a [`SecretString`]. Names,
-//! addresses, contact points and every other demographic are dropped as the
-//! message is read. None of the types here has `Display`, and `Debug` shows
-//! no value.
+//! state: its resource id, its business identifiers with their types, `active`
+//! and every `link` (FHIR R4 Patient), and beside it the name, the birth date and
+//! the administrative gender ([`Demographics`]). Each id, value and text is a
+//! [`SecretString`]. Addresses, contact points and every other demographic are
+//! dropped as the message is read. None of the types here has `Display`, and
+//! `Debug` shows no value.
 
 use std::fmt;
 
@@ -21,6 +22,7 @@ use secrecy::SecretString;
 
 use ihe_atna::redact::REDACTED;
 
+use super::demographics::Demographics;
 use super::error::{FeedError, InvalidInput};
 use super::message;
 
@@ -57,18 +59,47 @@ impl EventKind {
 
 /// One business identifier of a Patient Master Identity (`Patient.identifier`).
 ///
-/// `Debug` shows the system and never the value.
+/// `Debug` shows the system and the types, and never the value.
 #[derive(Clone)]
 pub struct Identifier {
     system: Option<String>,
     value: SecretString,
+    types: Vec<TypeCoding>,
+}
+
+/// One coding of what kind an identifier is (`Identifier.type.coding`), such as
+/// `NI` of the HL7 v2 table 0203.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeCoding {
+    /// The code system, when the coding names one.
+    pub system: Option<String>,
+    /// The code.
+    pub code: String,
 }
 
 impl Identifier {
     /// Pairs `system`, the assigning authority, with `value`.
     #[must_use]
     pub fn new(system: Option<String>, value: SecretString) -> Self {
-        Self { system, value }
+        Self {
+            system,
+            value,
+            types: Vec::new(),
+        }
+    }
+
+    /// The identifier with `types` as its type's codings.
+    #[must_use]
+    pub fn with_types(mut self, types: Vec<TypeCoding>) -> Self {
+        self.types = types;
+        self
+    }
+
+    /// The codings of the identifier's type (`Identifier.type`), empty when the
+    /// message states none.
+    #[must_use]
+    pub fn types(&self) -> &[TypeCoding] {
+        &self.types
     }
 
     /// The assigning authority (`Identifier.system`), when the identifier
@@ -91,6 +122,7 @@ impl fmt::Debug for Identifier {
         f.debug_struct("Identifier")
             .field("system", &self.system)
             .field("value", &REDACTED)
+            .field("types", &self.types)
             .finish()
     }
 }
@@ -179,14 +211,16 @@ impl fmt::Debug for Link {
 /// Registry's resource id, the business identifiers (§2:3.93.4.1.1),
 /// `active` and the links (FHIR R4 Patient).
 ///
-/// `Debug` shows how many identifiers there are, their systems, `active`,
-/// the link types, and no value.
+/// The name, the birth date and the gender are beside it. `Debug` shows how many
+/// identifiers there are, their systems, `active`, the link types, and no
+/// value.
 #[derive(Clone, Default)]
 pub struct PatientIdentity {
     id: Option<SecretString>,
     identifiers: Vec<Identifier>,
     active: Option<bool>,
     links: Vec<Link>,
+    demographics: Demographics,
 }
 
 impl PatientIdentity {
@@ -199,6 +233,7 @@ impl PatientIdentity {
             identifiers,
             active: None,
             links: Vec::new(),
+            demographics: Demographics::default(),
         }
     }
 
@@ -214,6 +249,23 @@ impl PatientIdentity {
     pub fn with_links(mut self, links: Vec<Link>) -> Self {
         self.links = links;
         self
+    }
+
+    /// The identity with `demographics`.
+    #[must_use]
+    pub fn with_demographics(mut self, demographics: Demographics) -> Self {
+        self.demographics = demographics;
+        self
+    }
+
+    /// The name, the birth date and the administrative gender the message
+    /// states; none of them for a delete.
+    ///
+    /// They identify a person more openly than the rest. Keep them only where
+    /// your purpose needs them (GDPR Art. 5(1)(c)).
+    #[must_use]
+    pub const fn demographics(&self) -> &Demographics {
+        &self.demographics
     }
 
     /// Whether the record is in active use (`Patient.active`); `None` only
@@ -255,6 +307,7 @@ impl fmt::Debug for PatientIdentity {
             .field("identifier_systems", &systems)
             .field("active", &self.active)
             .field("link_types", &links)
+            .field("demographics", &self.demographics)
             .finish()
     }
 }

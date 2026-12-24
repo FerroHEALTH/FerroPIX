@@ -6,8 +6,9 @@
 //! `MessageHeader`, history Bundle and merged Patient profiles).
 
 use ihe_iti::outcome::IssueType;
+use ihe_iti::pmir::demographics::{AdministrativeGender, NameUse};
 use ihe_iti::pmir::error::FeedError;
-use ihe_iti::pmir::feed::{Event, EventKind, Feed, LinkType, refusal};
+use ihe_iti::pmir::feed::{Event, EventKind, Feed, LinkType, TypeCoding, refusal};
 use secrecy::ExposeSecret;
 
 use super::{ACTIVE, DOMAIN, FHIR_JSON, HEADER, entry, merged, message, message_with, patient};
@@ -26,6 +27,93 @@ fn update(id: &str) -> String {
         Some(&patient(id, VALUE, ACTIVE)),
         "200",
     )
+}
+
+/// An update of `p-1` whose Patient has the JSON members `members`.
+fn stating(members: &str) -> String {
+    message(&[entry(
+        "PUT",
+        "Patient/p-1",
+        Some(&format!(
+            r#"{{"resourceType":"Patient","id":"p-1","active":true,{members}}}"#
+        )),
+        "200",
+    )])
+}
+
+#[test]
+fn a_patient_is_read_with_its_name_birth_date_gender_and_identifier_types() {
+    let body = stating(
+        r#""identifier":[{"system":"urn:oid:2.999.1.47","value":"SYNTHETIC-1001","type":{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/v2-0203","code":"NI"}]}},{"value":"SYNTHETIC-1002"}],"name":[{"use":"official","family":"Proefsma","given":["Ada","Eva"],"prefix":["van"]},{"text":"Ada Voorbeeld"}],"birthDate":"1958-03","gender":"female","address":[{"city":"Synthetic"}]"#,
+    );
+    let feed = read(&body).expect("an update");
+    let [Event::Updated(patient)] = feed.events() else {
+        panic!("one update");
+    };
+    let [typed, untyped] = patient.identifiers() else {
+        panic!("two identifiers");
+    };
+    assert_eq!(
+        [TypeCoding {
+            system: Some(String::from(
+                "http://terminology.hl7.org/CodeSystem/v2-0203"
+            )),
+            code: String::from("NI"),
+        }],
+        typed.types()
+    );
+    assert!(untyped.types().is_empty(), "none is stated");
+    let [official, written] = patient.demographics().names() else {
+        panic!("two names");
+    };
+    assert_eq!(Some(NameUse::Official), official.name_use());
+    assert_eq!(
+        Some("Proefsma"),
+        official.family().map(ExposeSecret::expose_secret)
+    );
+    let given: Vec<&str> = official
+        .given()
+        .iter()
+        .map(ExposeSecret::expose_secret)
+        .collect();
+    assert_eq!(["Ada", "Eva"], given.as_slice());
+    assert_eq!(1, official.prefix().len());
+    assert_eq!(
+        Some("Ada Voorbeeld"),
+        written.text().map(ExposeSecret::expose_secret)
+    );
+    assert_eq!(
+        Some("1958-03"),
+        patient
+            .demographics()
+            .birth_date()
+            .map(ExposeSecret::expose_secret),
+        "as precise as it is stated"
+    );
+    assert_eq!(
+        Some(AdministrativeGender::Female),
+        patient.demographics().gender()
+    );
+    let shown = format!("{feed:?}");
+    for value in ["Proefsma", "Voorbeeld", "1958", "female", "Female"] {
+        assert!(!shown.contains(value), "{value} in {shown}");
+    }
+}
+
+#[test]
+fn a_code_outside_a_required_value_set_is_refused() {
+    for (members, element) in [
+        (r#""gender":"f""#, "gender"),
+        (
+            r#""name":[{"use":"birth","family":"Proefsma"}]"#,
+            "name.use",
+        ),
+    ] {
+        assert_eq!(
+            Some(FeedError::Code { index: 0, element }),
+            read(&stating(members)).err()
+        );
+    }
 }
 
 #[test]

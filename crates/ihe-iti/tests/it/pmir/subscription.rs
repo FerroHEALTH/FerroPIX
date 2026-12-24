@@ -3,7 +3,8 @@
 
 //! ITI-94 against a stub Patient Identity Registry: the create and its
 //! `Location` (§2:3.94.4.1, §2:3.94.4.2), the read of the status
-//! (§2:3.94.4.3), the delete (§2:3.94.4.5), and every answer that is not one
+//! (§2:3.94.4.3), the enable and the disable (§2:3.94.4.4), the delete
+//! (§2:3.94.4.5), and every answer that is not one
 //! of those.
 
 use fhir_types::codec::{Object, Value};
@@ -252,6 +253,64 @@ async fn a_delete_of_a_gone_subscription_is_a_deletion() {
         .await
         .expect_err("500");
     assert_eq!(Some(StatusCode::INTERNAL_SERVER_ERROR), error.status());
+}
+
+#[tokio::test]
+async fn an_enable_and_a_disable_put_the_whole_subscription_with_its_id() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/fhir/Subscription/s-7"))
+        .and(header("content-type", FHIR_JSON))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let client = subscriber(&server);
+    let subscribed = Subscribed::at(client.endpoint(), "Subscription/s-7").expect("a location");
+    client
+        .enable(&subscribed, &request(), PROMPT)
+        .await
+        .expect("enabled");
+    client
+        .disable(&subscribed, &request(), PROMPT)
+        .await
+        .expect("disabled");
+    let sent = server.received_requests().await.expect("recorded");
+    let members = |name: &str| -> Vec<Option<String>> {
+        sent.iter()
+            .map(|request| {
+                let body: Object = serde_json::from_slice(&request.body).expect("a JSON object");
+                body.get(name).and_then(Value::as_str).map(str::to_owned)
+            })
+            .collect()
+    };
+    assert_eq!(
+        vec![Some(String::from("requested")), Some(String::from("off"))],
+        members("status")
+    );
+    assert_eq!(vec![Some(String::from("s-7")); 2], members("id"));
+    assert_eq!(
+        vec![Some(String::from("Patient?identifier=urn:oid:2.999.1.47|")); 2],
+        members("criteria"),
+        "the update replaces the whole resource"
+    );
+}
+
+#[tokio::test]
+async fn an_enable_of_a_gone_subscription_is_refused() {
+    for status in [400, 404, 410] {
+        let server = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let client = subscriber(&server);
+        let subscribed = Subscribed::at(client.endpoint(), "Subscription/s-7").expect("a location");
+        let error = client
+            .enable(&subscribed, &request(), PROMPT)
+            .await
+            .expect_err("refused");
+        assert_eq!(Some(status), error.status().map(|status| status.as_u16()));
+    }
 }
 
 /// A searchset answer listing `subscriptions`, each `(id, criteria, endpoint,

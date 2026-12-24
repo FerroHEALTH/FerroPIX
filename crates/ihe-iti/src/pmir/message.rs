@@ -19,8 +19,9 @@ use secrecy::SecretString;
 use crate::bundle;
 use crate::rest;
 
+use super::demographics::Demographics;
 use super::error::FeedError;
-use super::feed::{Event, Identifier, Link, LinkType, PatientIdentity, Unwritable};
+use super::feed::{Event, Identifier, Link, LinkType, PatientIdentity, TypeCoding, Unwritable};
 
 /// The event of a feed message (the PMIR `MessageHeader` profile,
 /// `MessageHeader.event[x]`).
@@ -102,7 +103,7 @@ pub(super) fn read(media: Option<&str>, body: &[u8]) -> Result<(String, Vec<Even
 
 impl Change {
     /// The change at history entry `index` as the Consumer keeps it: ids,
-    /// identifiers, `active` and links only.
+    /// identifiers, `active`, links and the three demographics.
     fn event(&self, index: usize) -> Result<Event, FeedError> {
         Ok(match self {
             Self::Created(patient) => Event::Created(stated(index, patient)?),
@@ -128,8 +129,8 @@ impl Change {
 }
 
 /// The identity of `patient` at history entry `index` with its state: its
-/// `active`, which it must state, and every link, each with a FHIR R4
-/// `link-type` code and a reference.
+/// `active`, which it must state, every link, each with a FHIR R4 `link-type`
+/// code and a reference, and its name, birth date and administrative gender.
 fn stated(index: usize, patient: &Patient) -> Result<PatientIdentity, FeedError> {
     // NOTE: FHIR R4 Patient.active is 0..1 and PMIR 1.6.0 §2:3.93.4.1.3
     // reads an unmerge from it, so requiring it is our own design.
@@ -158,7 +159,12 @@ fn stated(index: usize, patient: &Patient) -> Result<PatientIdentity, FeedError>
             Ok(Link::new(kind, SecretString::from(other)))
         })
         .collect::<Result<Vec<_>, FeedError>>()?;
-    Ok(identity(patient).with_active(active).with_links(links))
+    let demographics =
+        Demographics::read(patient).map_err(|element| FeedError::Code { index, element })?;
+    Ok(identity(patient)
+        .with_active(active)
+        .with_links(links)
+        .with_demographics(demographics))
 }
 
 /// Reads the message from its decoded `object`, held to the PMIR profiles
@@ -412,8 +418,8 @@ fn merged(patient: &Patient) -> Option<String> {
         .filter(|reference| !reference.is_empty())
 }
 
-/// The resource id and business identifiers of `patient`, and nothing else
-/// it carries.
+/// The resource id and business identifiers of `patient`, each with its type's
+/// codings, and nothing else it carries.
 fn identity(patient: &Patient) -> PatientIdentity {
     // NOTE: FHIR R4 Identifier.value is 0..1; an identifier with no value
     // identifies nothing, so it is legitimately absent here.
@@ -426,7 +432,21 @@ fn identity(patient: &Patient) -> PatientIdentity {
                 .system
                 .as_ref()
                 .and_then(|system| system.value.clone());
-            Some(Identifier::new(system, SecretString::from(value)))
+            let types = identifier
+                .r#type
+                .iter()
+                .flat_map(|kind| &kind.coding)
+                .filter_map(|coding| {
+                    Some(TypeCoding {
+                        system: coding
+                            .system
+                            .as_ref()
+                            .and_then(|system| system.value.clone()),
+                        code: coding.code.as_ref()?.value.clone()?,
+                    })
+                })
+                .collect();
+            Some(Identifier::new(system, SecretString::from(value)).with_types(types))
         })
         .collect();
     PatientIdentity::new(patient.id.clone().map(SecretString::from), identifiers)

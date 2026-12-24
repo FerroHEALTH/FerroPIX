@@ -144,17 +144,19 @@ is refused.
 The Patient Identity Subscriber and Consumer sides of PMIR 1.6.0:
 
 - **ITI-94, Subscribe to Patient Updates:** `ihe_iti::pmir::PmirSubscriber`
-  creates a `Subscription` at the Patient Identity Registry, reads its status
-  and deletes it. `find` searches the subscriptions on the channel endpoint,
+  creates a `Subscription` at the Patient Identity Registry, reads its status,
+  enables it again after an `error`, disables it, and deletes it. `find` searches the subscriptions on the channel endpoint,
   and reads a `400`, `404` or `405` as a Registry that does not search them.
   `Subscribed::at` rebuilds the handle from a stored `Location`, refusing
   one off the Registry's base.
 - **ITI-93, Mobile Patient Identity Feed:** `ihe_iti::pmir::feed::Feed::read`
   reads a message the Registry sends to the subscription's channel into
   typed creates, updates, deletes and merges, and `acknowledgement` writes the
-  response. The feed keeps the resource ids, the identifiers, `active` and
-  every link (its type and the other reference) and drops every demographic
-  as it reads. It refuses a created, updated or merged `Patient` that omits
+  response. The feed keeps the resource ids, the identifiers with their types,
+  `active` and every link (its type and the other reference).
+  `PatientIdentity::demographics` hands over the names, the birth date and the
+  administrative gender, for a Consumer that has to show whose record it is.
+  Every other demographic is dropped as it reads. It refuses a created, updated or merged `Patient` that omits
   `active`, so an update that reinstates a merged patient reads as the
   unmerge it is.
 

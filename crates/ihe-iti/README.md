@@ -176,7 +176,7 @@ The Patient Identity Subscriber and Patient Identity Consumer sides of PMIR
 1.6.0. `ihe_iti::pmir::PmirSubscriber` is ITI-94, Subscribe to Patient
 Updates: it creates a `Subscription` at the Patient Identity Registry from a
 `SubscriptionRequest` (the criteria the Registry must accept, and your
-channel endpoint), reads its status and deletes it.
+channel endpoint), reads its status, enables and disables it, and deletes it.
 `ihe_iti::pmir::subscription::Subscribed::at` rebuilds the handle from the
 `Location` you stored, refusing one off the Registry's base, so a subscriber
 that keeps no state between requests can read or delete its subscription. `ihe_iti::pmir::feed::Feed::read`
@@ -184,9 +184,11 @@ is the Consumer side of ITI-93, Mobile Patient Identity Feed: it reads a
 message the Registry sends to your channel into typed creates, updates,
 deletes and merges, refuses one that departs from the PMIR profiles, and
 `acknowledgement` writes the response message. The feed keeps the resource
-ids, the identifiers, `active` and every link (`feed::Link`, its FHIR R4
-`link-type` and the other reference), each id and value in a
-`secrecy::SecretString`, and drops every demographic as it reads. It refuses
+ids, the identifiers with their types, `active` and every link (`feed::Link`, its
+FHIR R4 `link-type` and the other reference). `PatientIdentity::demographics`
+hands over the names, the birth date and the administrative gender; every other
+demographic is dropped as it reads. Each id, value and text is in a
+`secrecy::SecretString`. It refuses
 a created, updated or merged Patient that omits `active`; no type has `Display`, and no error
 carries a value, a URL or the Registry's text. PMIR leaves the
 authentication of the Registry to your channel to the two parties, so your

@@ -121,6 +121,31 @@ pub(super) async fn returning(
         .collect())
 }
 
+/// Returns the merge that took `record` last and stands, or `None` when none
+/// did.
+pub(super) async fn standing(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Option<Uuid>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
+         WHERE e.record_id = $1 AND m.reverted_at IS NULL
+         ORDER BY m.made_at DESC, m.id DESC LIMIT 1",
+    )
+    .bind(record.uuid())
+    .fetch_optional(&mut *connection)
+    .await?)
+}
+
+/// What a Source is told when it feeds a number that `merge` holds: which
+/// merge it is and who can undo it, since the feed cannot.
+pub(crate) fn advice(merge: Uuid) -> String {
+    format!(
+        "the identifier was merged into another and takes no revision; \
+         a data steward can undo the merge {merge}"
+    )
+}
+
 /// The records an undo of a merge moves and the ones it leaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Records {

@@ -124,6 +124,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.pseudonym_domain DROP COLUMN consumer_client_ids,
              DROP COLUMN reader_client_ids,
              ADD COLUMN consumer_client_id text",
+        "DROP INDEX pix.merge_effect_record_idx",
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {

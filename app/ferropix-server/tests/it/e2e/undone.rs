@@ -125,6 +125,9 @@ async fn the_undo_of_an_iti_104_merge_gives_the_number_back_and_the_source_revis
     assert_owner(&harness, "H-2", &a).await;
 
     let merge = merge_of(&harness, &b).await;
+    let told = refused.issue().1;
+    assert!(told.contains(&merge), "the refusal names the merge: {told}");
+    assert!(told.contains("steward"), "and who can undo it: {told}");
     let seen = revert_preview(&harness, &merge).await;
     assert_eq!(Some("Mira Quaadvliet"), seen.merged.summary.name.as_deref());
     assert_eq!(1, undo(&harness, &merge).await);
@@ -167,9 +170,15 @@ async fn the_undo_of_an_a40_restores_the_name_and_the_identifiers_from_before_it
         .replace("PV1|1|O\r", "MRG|H-2^^^HOSP\rPV1|1|O\r");
     assert_eq!(code(&v2.send(&merge).await), "AA");
     assert_eq!(a, owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await);
+    let refused = v2.send(&adt("A08", "U-4", &subsumed, 3, "19700101")).await;
+    assert_eq!(code(&refused), "AE", "{refused}");
 
     let id = b[0].trim_start_matches("Patient/");
     let merge = merge_of(&v2.pix, id).await;
+    assert!(
+        refused.contains(&merge),
+        "the ERR names the merge: {refused}"
+    );
     assert_eq!(1, undo(&v2.pix, &merge).await);
     assert_eq!(a, owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await);
     assert_eq!(b, owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await);
@@ -286,6 +295,7 @@ async fn undone_before(harness: &Harness, merge: &str) {
         "ALTER TABLE pix.merge_effect DISABLE TRIGGER merge_effect_write_once",
         "DELETE FROM pix.merge_effect WHERE link_opened IS NULL",
         "ALTER TABLE pix.merge_effect ENABLE TRIGGER merge_effect_write_once",
+        "DROP INDEX pix.merge_effect_record_idx",
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DELETE FROM pix._sqlx_migrations WHERE version IN (73, 74)",
     ] {

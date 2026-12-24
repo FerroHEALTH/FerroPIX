@@ -474,12 +474,14 @@ impl Feeder {
             _ => write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed).await?,
         };
         if !locked.active {
-            return Err(FeedError::Subsumed);
+            let merge = undone::standing(&mut *transaction, locked.id).await?;
+            return Err(FeedError::Subsumed(merge));
         }
         if let Some(master) = revising.master
             && master::merged(&mut *transaction, master.identity).await?
         {
-            return Err(FeedError::Subsumed);
+            let merge = undone::standing(&mut *transaction, locked.id).await?;
+            return Err(FeedError::Subsumed(merge));
         }
         let mut me = me(
             locked.id,
@@ -811,9 +813,10 @@ pub enum FeedError {
         #[source]
         source: Refused,
     },
-    /// The condition names an identifier the Source subsumed.
-    #[error("the identifier was subsumed by the Source and takes no new version")]
-    Subsumed,
+    /// The condition names an identifier that was merged into another, by
+    /// the merge named when it joined two persons.
+    #[error("the identifier was merged into another and takes no new version")]
+    Subsumed(Option<Uuid>),
     /// The identifier is not held, or was removed.
     #[error("the identifier is not held by the store")]
     NotFound,
@@ -857,7 +860,7 @@ impl FeedError {
             self,
             Self::UnknownDomain
                 | Self::Identifier { .. }
-                | Self::Subsumed
+                | Self::Subsumed(_)
                 | Self::NotFound
                 | Self::SurvivorNotFound
         )
@@ -911,7 +914,10 @@ mod tests {
             Outcome::MinorFailure,
             recorded(false, &FeedError::UnknownDomain)
         );
-        assert_eq!(Outcome::MinorFailure, recorded(false, &FeedError::Subsumed));
+        assert_eq!(
+            Outcome::MinorFailure,
+            recorded(false, &FeedError::Subsumed(None))
+        );
     }
 
     #[test]

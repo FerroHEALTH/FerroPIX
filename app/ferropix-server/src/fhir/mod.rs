@@ -307,7 +307,7 @@ fn metadata(
     request: &Request,
 ) -> Response {
     match wire::negotiate(request.uri().query(), request.headers()) {
-        Ok(format) => wire::send_resource(statement, format),
+        Ok(format) => wire::send_resource(StatusCode::OK, statement, format),
         Err(refused) => *refused,
     }
 }

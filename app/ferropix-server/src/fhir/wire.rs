@@ -68,10 +68,14 @@ pub fn send<T: Resource>(answer: &Answer<T>, format: Format) -> Response {
 }
 
 /// Returns `resource`, a resource `ihe-iti` does not answer with, as a
-/// `200` body in `format`.
-pub fn send_resource<T: Json + serde::Serialize>(resource: &T, format: Format) -> Response {
+/// body in `format` with `status`.
+pub fn send_resource<T: Json + serde::Serialize>(
+    status: StatusCode,
+    resource: &T,
+    format: Format,
+) -> Response {
     if let Some(bytes) = crate::outcome::encoded(resource, format) {
-        return respond(StatusCode::OK, bytes, format);
+        return respond(status, bytes, format);
     }
     tracing::error!("a resource of the FHIR face could not be written");
     StatusCode::INTERNAL_SERVER_ERROR.into_response()

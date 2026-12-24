@@ -5,9 +5,10 @@
 //! - a change to a person writes one outbox row per matching subscription
 //!   in its own transaction, and none for a subscription it does not match;
 //! - each subscriber receives its messages in order;
-//! - a subscriber that answers `5xx` is retried within the bounds, then its
-//!   subscription is set to `error` with the text, and an enable resumes
-//!   from the next message;
+//! - a subscriber that answers `5xx` is retried, its subscription is set to
+//!   `error` with the text once the attempts are spent, and it receives every
+//!   message in order once it takes them again, by itself, after an enable or
+//!   after an operator has it tried (#1264);
 //! - no identifier or name reaches the log;
 //! - a steward merge and its revert each queue one message per matching
 //!   subscription;
@@ -165,6 +166,23 @@ pub(super) async fn rows(store: &Store) -> Vec<(Uuid, String, bool, bool)> {
     .fetch_all(store.pool())
     .await
     .expect("the outbox reads")
+}
+
+/// Waits until a subscription is in `error`.
+pub(super) async fn in_error(store: &Store) {
+    for _ in 0..400 {
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pix.subscription WHERE status = 'error')",
+        )
+        .fetch_one(store.pool())
+        .await
+        .expect("the subscriptions read");
+        if found {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no subscription is in error: {:?}", rows(store).await);
 }
 
 /// Starts the sender over `store` delivering ITI-93 with short waits.

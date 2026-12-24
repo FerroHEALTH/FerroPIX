@@ -281,6 +281,15 @@ pub enum FeedError {
         /// The entry's position.
         index: usize,
     },
+    /// A Patient states a code outside the FHIR R4 value set its element is
+    /// bound to, a required binding.
+    #[error("history entry {index} carries a Patient whose {element} is outside its value set")]
+    Code {
+        /// The entry's position.
+        index: usize,
+        /// The element, by its path in the Patient.
+        element: &'static str,
+    },
     /// A Patient's link has a type outside the FHIR R4 `link-type` value
     /// set, a required binding, or no reference to the other resource.
     #[error("history entry {index} carries a Patient link with no known type or no reference")]

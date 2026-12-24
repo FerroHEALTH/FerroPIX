@@ -226,7 +226,7 @@ fn bsn(index: usize) -> String {
 }
 
 /// A PID-3 repetition of the BSN at `index`.
-fn bsn_cx(index: usize) -> String {
+pub(crate) fn bsn_cx(index: usize) -> String {
     format!("{}^^^&{BSN_SYSTEM}&URI", bsn(index))
 }
 

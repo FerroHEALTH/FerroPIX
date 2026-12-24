@@ -26,6 +26,7 @@ use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use super::BSN_SYSTEM;
+use super::merges::{revert, revert_preview};
 use super::pixm::{Answer, Harness, SOURCE, STRANGER, pix_uri, synthetic_seeds};
 use crate::auth::bearer;
 
@@ -371,6 +372,38 @@ async fn the_vendored_bundles_with_uuid_ids_create_update_merge_and_delete_in_xm
         return;
     }
     round_trip(FHIR_XML).await;
+}
+
+#[tokio::test]
+async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    create_both(&harness, FHIR_JSON).await;
+    merge_second_into_first(&harness, FHIR_JSON).await;
+    let merge: String = sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE kind = 'source'")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("one merge of the Source");
+    let seen = revert_preview(&harness, &merge).await;
+    assert_eq!(2, seen.identifiers.len(), "the master and hospital numbers");
+    let undone = revert(&harness, &merge, &seen).await;
+    assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+    for (system, value, person) in [
+        (MASTER, FIRST, FIRST),
+        (MASTER, SECOND, SECOND),
+        (HOSPITAL_DOMAIN, HOSPITAL, SECOND),
+    ] {
+        let answer = resolved(&harness, system, value).await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        assert_eq!(vec![format!("Patient/{person}")], targets(&answer));
+    }
+    let read = read_patient(&harness, SECOND).await.json();
+    assert_eq!(true, read["active"], "the identity stands again");
+    assert!(read["link"].is_null(), "replaced by none");
+    let update = bundle("Update", &[("ex-patient-update", SECOND)]);
+    applied(&feed(&harness, &update, FHIR_JSON).await);
 }
 
 #[tokio::test]

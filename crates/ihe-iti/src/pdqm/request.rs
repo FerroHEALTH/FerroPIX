@@ -6,9 +6,11 @@
 //! request: `POST [base]/Patient/$match` with a `Parameters` body
 //! (§2:3.119.4.1.2).
 
+use secrecy::{ExposeSecret as _, SecretString};
 use url::Url;
 
-use super::error::InvalidInput;
+use super::error::{InvalidInput, PdqmError};
+use super::query::fhir_id;
 
 /// The search on the Supplier's `Patient` type, relative to the FHIR base
 /// (FHIR R4 search, <http://hl7.org/fhir/R4/http.html#search>).
@@ -29,6 +31,19 @@ pub(super) fn base(base: Url) -> Result<Url, InvalidInput> {
 /// The `[base]/Patient/_search` URL for the FHIR base `base`.
 pub(super) fn endpoint(base: Url) -> Result<Url, InvalidInput> {
     ihe_atna::fhir_base::under_base(base, SEARCH).ok_or(InvalidInput::Base)
+}
+
+/// The `[base]/Patient/[id]` URL of the Patient `id` for the FHIR base `base`,
+/// which ends in `/` (§2:3.78.4.3.2).
+pub(super) fn patient(base: &Url, id: &SecretString) -> Result<Url, PdqmError> {
+    let id = id.expose_secret();
+    // NOTE: FHIR R4 datatypes.html#id admits `.` and `..`, which a URL reads as a
+    // step in the path and not as a name.
+    if !fhir_id(id) || matches!(id, "." | "..") {
+        return Err(PdqmError::NoId);
+    }
+    base.join(&format!("Patient/{id}"))
+        .map_err(|_unparsable| PdqmError::NoId)
 }
 
 /// The `[base]/Patient/$match` URL for the FHIR base `base`.

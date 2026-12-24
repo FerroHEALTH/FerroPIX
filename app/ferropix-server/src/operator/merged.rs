@@ -54,22 +54,23 @@ struct Filters {
 
 /// The demographics a party of the merge `m` shows, for the person in
 /// `{column}`: what it is served by, else the newest of the records the
-/// merge moved away from it.
+/// merge took from it, a record the Source subsumed as it stood before.
 macro_rules! party {
     ($column:literal) => {
         concat!(
             "(SELECT v.demographics::text FROM (
-                 SELECT s.record_id, 0 AS rank FROM pix.person_served s
+                 SELECT s.record_id, 0 AS rank, NULL::integer AS version FROM pix.person_served s
                  WHERE s.person_id = m.",
             $column,
             " UNION ALL
-                 SELECT e.record_id, 1 FROM pix.merge_effect e
+                 SELECT e.record_id, 1, e.version_before FROM pix.merge_effect e
                  WHERE e.merge_id = m.id AND e.from_person = m.",
             $column,
             "
              ) c
              JOIN pix.source_record r ON r.id = c.record_id
-             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+             JOIN pix.source_record_version v
+               ON v.record_id = r.id AND v.version = coalesce(c.version, r.head_version)
              ORDER BY c.rank, v.received_at DESC LIMIT 1)"
         )
     };
@@ -82,7 +83,8 @@ const COLUMNS: &str = concat!(
             m.reverted_at IS NOT NULL AS undone,
             m.reverted_at IS NULL AND m.id = (
                 SELECT x.id FROM pix.merge x
-                WHERE x.survivor_id = m.survivor_id AND x.reverted_at IS NULL
+                WHERE (x.survivor_id = m.survivor_id OR x.merged_id = m.survivor_id)
+                  AND x.reverted_at IS NULL
                 ORDER BY x.made_at DESC, x.id DESC LIMIT 1) AS latest, ",
     party!("survivor_id"),
     " AS survivor_demographics, ",

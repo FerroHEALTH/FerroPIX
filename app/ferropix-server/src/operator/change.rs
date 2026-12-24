@@ -14,7 +14,7 @@ use axum::response::Response;
 use ihe_atna::balp::Exchange;
 use serde::de::DeserializeOwned;
 use sqlx::postgres::PgArguments;
-use sqlx::query::QueryScalar;
+use sqlx::query::{Query, QueryScalar};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -28,9 +28,6 @@ use crate::problem::{self, Kind};
 pub struct Domains {
     /// Selects the row `$1` for update: its key and whether it is retired.
     pub lock: &'static str,
-    /// Sets the row `$1`'s name to `$2` and the client that holds it to `$3`
-    /// where they are given, and retires it when `$4` holds.
-    pub update: &'static str,
     /// The refusal of a key another domain holds.
     pub taken: &'static str,
     /// The refusal of an id that names no domain.
@@ -58,20 +55,6 @@ pub struct Write<'a> {
     pub id: Uuid,
     /// The reason given.
     pub reason: Option<&'a str>,
-}
-
-/// What a change asks of a domain row.
-#[derive(Debug, Clone, Copy)]
-pub struct Asked<'a> {
-    /// The new name.
-    pub name: Option<&'a str>,
-    /// The new client that holds the domain: the Source of an identifier
-    /// domain, the consumer of a pseudonymisation domain.
-    pub holder: Option<&'a str>,
-    /// Whether the domain is retired.
-    pub retire: bool,
-    /// The reason given.
-    pub reason: &'a str,
 }
 
 /// What the statement of a change found.
@@ -143,7 +126,7 @@ pub async fn insert<'a>(
     }
 }
 
-/// Locks the domain `id` and changes it as `asked`, and returns the open
+/// Locks the domain `id`, runs `update` on it for `reason`, and returns the open
 /// transaction and the write.
 ///
 /// # Errors
@@ -153,7 +136,8 @@ pub async fn insert<'a>(
 pub async fn change<'a>(
     operator: &Operator,
     domains: &Domains,
-    (id, asked): (Uuid, Asked<'a>),
+    (id, reason): (Uuid, &'a str),
+    update: Query<'_, Postgres, PgArguments>,
 ) -> Result<(Transaction<'static, Postgres>, Write<'a>), Box<Response>> {
     let outcome = async {
         let mut transaction = operator.store.pool().begin().await?;
@@ -167,13 +151,7 @@ pub async fn change<'a>(
         if retired {
             return Ok(Changed::Retired);
         }
-        sqlx::query(domains.update)
-            .bind(id)
-            .bind(asked.name.map(str::trim))
-            .bind(asked.holder.map(str::trim))
-            .bind(asked.retire)
-            .execute(&mut *transaction)
-            .await?;
+        update.execute(&mut *transaction).await?;
         Ok::<_, OperatorError>(Changed::Written(transaction, key))
     }
     .await;
@@ -184,7 +162,7 @@ pub async fn change<'a>(
                 created: false,
                 key,
                 id,
-                reason: Some(asked.reason),
+                reason: Some(reason),
             },
         )),
         Ok(Changed::Missing) => Err(Box::new(problem::refuse(Kind::NotFound, domains.missing))),

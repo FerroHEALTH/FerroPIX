@@ -32,8 +32,11 @@ pub struct DomainForm {
     pub name: String,
     /// The namespace: an OID, written as digits and dots, or an absolute URI.
     pub namespace: String,
-    /// The client id a pseudonym is minted for; empty for none.
-    pub recipient: Option<String>,
+    /// The client ids that read and mint its pseudonyms, one to a line; empty
+    /// for none.
+    pub recipients: Option<String>,
+    /// The client ids that read and never mint, one to a line; empty for none.
+    pub readers: Option<String>,
     /// Why; empty for none.
     pub reason: Option<String>,
 }
@@ -44,8 +47,11 @@ pub struct DomainForm {
 pub struct ChangeForm {
     /// The new name.
     pub name: String,
-    /// The client id a pseudonym is minted for; empty keeps there being none.
-    pub recipient: Option<String>,
+    /// The client ids that read and mint its pseudonyms, one to a line; empty
+    /// for none.
+    pub recipients: Option<String>,
+    /// The client ids that read and never mint, one to a line; empty for none.
+    pub readers: Option<String>,
     /// Whether the domain is retired: `true` or `false`.
     pub retire: String,
     /// Why.
@@ -69,6 +75,16 @@ impl std::fmt::Debug for ResolveForm {
             .field("namespace", &self.namespace)
             .finish_non_exhaustive()
     }
+}
+
+/// The lines of a posted field, trimmed, the blank ones left out.
+fn lines(text: Option<&str>) -> Vec<String> {
+    text.unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `GET /pseudonym-domains`: every pseudonymisation domain.
@@ -114,7 +130,8 @@ pub async fn store(
     let body = NewPseudonymDomain {
         namespace: system(&form.namespace),
         name: form.name.trim().to_owned(),
-        consumer_client_id: stated(form.recipient),
+        consumer_client_ids: lines(form.recipients.as_deref()),
+        reader_client_ids: lines(form.readers.as_deref()),
         reason: stated(form.reason),
     };
     let answer = pix
@@ -144,7 +161,8 @@ pub async fn update(
     let form: ChangeForm = request.parse()?;
     let body = PseudonymDomainChange {
         name: Some(form.name.trim().to_owned()),
-        consumer_client_id: stated(form.recipient),
+        consumer_client_ids: Some(lines(form.recipients.as_deref())),
+        reader_client_ids: Some(lines(form.readers.as_deref())),
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };

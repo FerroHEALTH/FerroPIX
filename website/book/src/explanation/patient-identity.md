@@ -171,9 +171,11 @@ records that have been merged"). A merge has four origins:
 
 Every merge records what it moved, so it can be reverted. A steward reverts
 a merge through the operator API or the console, never a Source: an ITI-93
-update that would reactivate a merged person is refused with `405`. Only the
-latest merge into a survivor can be reverted, so merges unwind in the order
-they were made; PMIR leaves unmerge to the Registry's local policy (PMIR
+update that would reactivate a merged person is refused with `405`, and an
+ITI-104 update under a merged number with `422`. After the revert each number
+answers the person it belonged to before the merge, with the name and
+identifiers from before it, and its Source can revise it again. Only the
+latest merge of a survivor can be reverted, so merges unwind from the last; PMIR leaves unmerge to the Registry's local policy (PMIR
 1.6.0 §2:3.93.4.1.3), and this order is FerroPIX's.
 
 ```mermaid
@@ -222,8 +224,9 @@ A pseudonymisation domain is a namespace the clinical store names as a
 answers to the Manager (PIXm 3.1.0 §2:3.83.4.1.2.2, §2:3.83.4.1.3), and
 FerroPIX uses that room for three rules of its own design:
 
-- only the domain's one consumer (`consumer_client_id`) reads its
-  pseudonyms, and its first ask mints one;
+- only the clients the domain names read its pseudonyms: the first ask of a
+  consumer (`consumer_client_ids`) mints one, and a reader
+  (`reader_client_ids`) never causes one;
 - no other client reads them or causes a mint, so two clinical domains
   cannot be linked through FerroPIX;
 - a pseudonym never translates back through PIXm: a `sourceIdentifier` in a
@@ -231,7 +234,7 @@ FerroPIX uses that room for three rules of its own design:
 
 ```mermaid
 sequenceDiagram
-    participant E as Clinical store (the domain's consumer)
+    participant E as Clinical store (a consumer of the domain)
     participant P as FerroPIX
     participant St as Data steward
     E->>P: ITI-83, sourceIdentifier hospital|H-100001, targetSystem the namespace

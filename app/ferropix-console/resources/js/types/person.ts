@@ -184,6 +184,8 @@ export interface Preview {
     first_revert?: string;
     conflicts: IdentifierConflict[];
     identifiers: { domain: DomainRef; last: string }[];
+    /** For an undo, what arrived during the merge and stays with the survivor. */
+    stays?: { domain: DomainRef; last: string }[];
     pseudonyms: { namespace: string; name: string; last: string }[];
     subscriptions: number;
     candidates: string[];

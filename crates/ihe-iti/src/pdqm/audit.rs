@@ -6,13 +6,13 @@
 //! (§2:3.78.5.1.2, §2:3.119.5.1.2), feature `balp`.
 //!
 //! [`PdqmClient::audited`](super::PdqmClient::audited) gives the client a
-//! [`AuditRecorder`](ihe_atna::balp::AuditRecorder); every search and every
-//! page it asks for is recorded as one [`Exchange`] the PDQm Query Consumer
+//! [`AuditRecorder`](ihe_atna::balp::AuditRecorder); every search, every
+//! page and every retrieve it asks for is recorded as one [`Exchange`] the PDQm Query Consumer
 //! audit profile fixes: built on the BALP Query pattern, the `ITI-78` and
 //! `search` subtypes, and the request as sent in the query entity. The
 //! profile's patient entity is `0..1`, for a query that identifies one
-//! patient; a demographics search identifies none on its own, so none is
-//! written.
+//! patient: a retrieve names the one it asks for, and a demographics search
+//! identifies none on its own, so none is written.
 //!
 //! Every match is recorded as the PDQm Match Consumer audit profile fixes it:
 //! the same pattern with the `ITI-119` subtype, the request as sent in the
@@ -82,16 +82,19 @@ pub fn match_consumer() -> EventKind {
 }
 
 /// The audit record of one ITI-78 request `request` to the Supplier at
-/// `base`, made for `on_behalf`, which ended in `result`.
+/// `base`, naming the patient `patient` references when the request identified
+/// one, made for `on_behalf`, which ended in `result`.
 pub(super) fn exchange<T>(
     base: &Url,
-    request: SecretString,
+    (request, patient): (SecretString, Option<SecretString>),
     on_behalf: &OnBehalfOf,
     result: &Result<T, PdqmError>,
 ) -> Exchange {
     recorded(
         (query_consumer(), base),
-        vec![Entity::Query(request)],
+        std::iter::once(Entity::Query(request))
+            .chain(patient.map(Entity::PatientReference))
+            .collect(),
         on_behalf,
         result,
     )

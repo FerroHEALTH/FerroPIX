@@ -20,7 +20,7 @@ use crate::bundle;
 use crate::rest;
 
 use super::error::FeedError;
-use super::feed::{Event, Identifier, Link, LinkType, PatientIdentity, Unwritable};
+use super::feed::{Event, Identifier, PatientIdentity, TypeCoding, Unwritable};
 
 /// The event of a feed message (the PMIR `MessageHeader` profile,
 /// `MessageHeader.event[x]`).
@@ -102,11 +102,11 @@ pub(super) fn read(media: Option<&str>, body: &[u8]) -> Result<(String, Vec<Even
 
 impl Change {
     /// The change at history entry `index` as the Consumer keeps it: ids,
-    /// identifiers, `active` and links only.
+    /// identifiers, `active`, links and the three demographics.
     fn event(&self, index: usize) -> Result<Event, FeedError> {
         Ok(match self {
-            Self::Created(patient) => Event::Created(stated(index, patient)?),
-            Self::Updated(patient) => Event::Updated(stated(index, patient)?),
+            Self::Created(patient) => Event::Created(PatientIdentity::read(index, patient)?),
+            Self::Updated(patient) => Event::Updated(PatientIdentity::read(index, patient)?),
             Self::Deleted { id, patient } => {
                 let identifiers = patient
                     .as_deref()
@@ -120,45 +120,11 @@ impl Change {
                 deprecated,
                 surviving,
             } => Event::Merged {
-                subsumed: stated(index, deprecated)?,
+                subsumed: PatientIdentity::read(index, deprecated)?,
                 surviving: SecretString::from(surviving.clone()),
             },
         })
     }
-}
-
-/// The identity of `patient` at history entry `index` with its state: its
-/// `active`, which it must state, and every link, each with a FHIR R4
-/// `link-type` code and a reference.
-fn stated(index: usize, patient: &Patient) -> Result<PatientIdentity, FeedError> {
-    // NOTE: FHIR R4 Patient.active is 0..1 and PMIR 1.6.0 §2:3.93.4.1.3
-    // reads an unmerge from it, so requiring it is our own design.
-    let active = patient
-        .active
-        .as_ref()
-        .and_then(|active| active.value)
-        .ok_or(FeedError::NoActive { index })?;
-    let links = patient
-        .link
-        .iter()
-        .map(|link| {
-            let kind = link
-                .r#type
-                .value
-                .as_deref()
-                .and_then(LinkType::from_code)
-                .ok_or(FeedError::Link { index })?;
-            let other = link
-                .other
-                .reference
-                .as_ref()
-                .and_then(|reference| reference.value.clone())
-                .filter(|reference| !reference.is_empty())
-                .ok_or(FeedError::Link { index })?;
-            Ok(Link::new(kind, SecretString::from(other)))
-        })
-        .collect::<Result<Vec<_>, FeedError>>()?;
-    Ok(identity(patient).with_active(active).with_links(links))
 }
 
 /// Reads the message from its decoded `object`, held to the PMIR profiles
@@ -412,9 +378,9 @@ fn merged(patient: &Patient) -> Option<String> {
         .filter(|reference| !reference.is_empty())
 }
 
-/// The resource id and business identifiers of `patient`, and nothing else
-/// it carries.
-fn identity(patient: &Patient) -> PatientIdentity {
+/// The resource id and business identifiers of `patient`, each with its type's
+/// codings, and nothing else it carries.
+pub(super) fn identity(patient: &Patient) -> PatientIdentity {
     // NOTE: FHIR R4 Identifier.value is 0..1; an identifier with no value
     // identifies nothing, so it is legitimately absent here.
     let identifiers = patient
@@ -426,7 +392,21 @@ fn identity(patient: &Patient) -> PatientIdentity {
                 .system
                 .as_ref()
                 .and_then(|system| system.value.clone());
-            Some(Identifier::new(system, SecretString::from(value)))
+            let types = identifier
+                .r#type
+                .iter()
+                .flat_map(|kind| &kind.coding)
+                .filter_map(|coding| {
+                    Some(TypeCoding {
+                        system: coding
+                            .system
+                            .as_ref()
+                            .and_then(|system| system.value.clone()),
+                        code: coding.code.as_ref()?.value.clone()?,
+                    })
+                })
+                .collect();
+            Some(Identifier::new(system, SecretString::from(value)).with_types(types))
         })
         .collect();
     PatientIdentity::new(patient.id.clone().map(SecretString::from), identifiers)

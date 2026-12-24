@@ -416,7 +416,7 @@ impl Answer {
     }
 
     /// The `targetId`s of a `Parameters` answer.
-    fn target_ids(&self) -> Vec<String> {
+    pub(crate) fn target_ids(&self) -> Vec<String> {
         self.json()["parameter"]
             .as_array()
             .into_iter()

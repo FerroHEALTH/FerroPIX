@@ -32,6 +32,17 @@
       "last": "815"
     }
   ],
+  "stays": [
+    {
+      "domain": {
+        "id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+        "system": "urn:oid:2.999.1.3",
+        "name": "Synthetic practice",
+        "kind": "local"
+      },
+      "last": "272"
+    }
+  ],
   "pseudonyms": [
     {
       "namespace": "urn:oid:2.999.7.1",

@@ -33,6 +33,7 @@ pub mod merging;
 pub mod notify;
 pub mod pair;
 pub mod steward;
+pub mod undone;
 mod write;
 
 use fhir_types::r4::patient::Patient;
@@ -588,14 +589,7 @@ impl Feeder {
                 .collect(),
         )
         .await?;
-        let held = sqlx::query_scalar::<_, Uuid>(
-            "SELECT person_id FROM pix.link WHERE record_id = $1 AND upper_inf(valid)",
-        )
-        .bind(kept.id.uuid())
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(store)?
-        .map(PersonId::from_uuid);
+        let held = link::open_person(&mut *transaction, kept.id).await?;
         let mut merged = Vec::new();
         if let (Some(former), Some(held)) = (former, held)
             && former != held
@@ -605,7 +599,11 @@ impl Feeder {
                 vec![write::person_key(former), write::person_key(held)],
             )
             .await?;
-            link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context).await?;
+            let made =
+                link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context)
+                    .await?;
+            let taken = (locked.id, action, locked.head);
+            undone::keep_subsumed(&mut *transaction, made.merge, taken, kept.id).await?;
             merged.push(former);
         }
         let local_domains = record::local_domains(&domains);

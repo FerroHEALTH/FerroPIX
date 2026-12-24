@@ -21,8 +21,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::pixm::Harness;
 use super::{
-    FIRST, MASTER, SECOND, context, feeding, patient, person, rows, sender, subscribe, until,
-    with_master,
+    FIRST, MASTER, SECOND, context, feeding, in_error, patient, person, rows, sender, subscribe,
+    until, with_master,
 };
 
 #[tokio::test]
@@ -228,5 +228,164 @@ async fn a_merge_and_its_revert_state_every_patients_active_and_links() {
         ],
         states(&stub, "/pmir").await,
         "the merge, the survivor's update, then the revert reinstating both in one message"
+    );
+}
+
+#[tokio::test]
+async fn the_undo_of_a_sources_merge_tells_the_subscribers_both_persons_stand() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 3, &wake);
+    let stub = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&stub)
+        .await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    for (id, given) in [(FIRST, "Anna"), (SECOND, "Bea")] {
+        let mut fed = patient(id, given);
+        fed.identifier.clear();
+        feeder
+            .master(MasterChange::Create, MASTER, person(id), &fed, &context())
+            .await
+            .expect("created");
+    }
+    subscribe(&store, "Patient", &format!("{}/pmir", stub.uri())).await;
+    let duplicate = super::super::feeds::Patient::new(MASTER, SECOND, "Zandvoortje", "Bea");
+    feeder
+        .resolve_duplicate(&duplicate.subsumed_by(FIRST), &context())
+        .await
+        .expect("the Source's merge");
+    let (merge, version) = {
+        let mut connection = store.pool().acquire().await.expect("a connection");
+        let version = merging::version(&mut connection, person(FIRST))
+            .await
+            .expect("reads")
+            .expect("a person");
+        let merge: uuid::Uuid = sqlx::query_scalar("SELECT id FROM pix.merge")
+            .fetch_one(&mut *connection)
+            .await
+            .expect("one merge");
+        (merge, version)
+    };
+    let steward = Context {
+        actor: String::from("synthetic-steward"),
+        channel: Channel::Fhir,
+        request_id: None,
+    };
+    let (transaction, reverted) =
+        merging::revert(&store, merge, &version, "two patients", &steward)
+            .await
+            .expect("reverted");
+    transaction.commit().await.expect("committed");
+    assert_eq!(1, reverted.moved, "the number goes back");
+
+    let _stop = sender(&store, &wake);
+    until(&store, |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row.2)
+    })
+    .await;
+    assert_eq!(
+        Some(&vec![
+            (FIRST.to_owned(), Some(true), Vec::new()),
+            (SECOND.to_owned(), Some(true), Vec::new()),
+        ]),
+        states(&stub, "/pmir").await.last(),
+        "both stand, neither replaced"
+    );
+}
+
+#[tokio::test]
+async fn a_subscriber_away_during_a_merge_and_its_revert_ends_with_two_patients() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 1, &wake);
+    let stub = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&stub)
+        .await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    for (id, given) in [(FIRST, "Anna"), (SECOND, "Bea")] {
+        let mut fed = patient(id, given);
+        fed.identifier.clear();
+        feeder
+            .master(MasterChange::Create, MASTER, person(id), &fed, &context())
+            .await
+            .expect("created");
+    }
+    subscribe(&store, "Patient", &format!("{}/pmir", stub.uri())).await;
+    let version = |id: &'static str| {
+        let store = store.clone();
+        async move {
+            let mut connection = store.pool().acquire().await.expect("a connection");
+            merging::version(&mut connection, person(id))
+                .await
+                .expect("reads")
+                .expect("a person")
+        }
+    };
+    let steward = Context {
+        actor: String::from("synthetic-steward"),
+        channel: Channel::Fhir,
+        request_id: None,
+    };
+    let request = MergeRequest {
+        survivor: person(FIRST),
+        survivor_version: version(FIRST).await,
+        merged: person(SECOND),
+        merged_version: version(SECOND).await,
+        reason: String::from("one patient"),
+    };
+    let (transaction, change) = merging::merge(&store, &request, &steward)
+        .await
+        .expect("merged");
+    transaction.commit().await.expect("committed");
+    let _stop = sender(&store, &wake);
+    in_error(&store).await;
+    let (transaction, _reverted) = merging::revert(
+        &store,
+        change.merge,
+        &version(FIRST).await,
+        "two patients",
+        &steward,
+    )
+    .await
+    .expect("reverted");
+    transaction.commit().await.expect("committed");
+    stub.reset().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&stub)
+        .await;
+    until(&store, |rows| {
+        rows.len() == 2 && rows.iter().all(|row| row.2)
+    })
+    .await;
+    let received = states(&stub, "/pmir").await;
+    let [merge, revert] = received.as_slice() else {
+        panic!("the merge, then the revert: {received:?}");
+    };
+    assert!(
+        merge
+            .iter()
+            .any(|(id, active, _)| id == SECOND && *active == Some(false)),
+        "the merge comes first: {merge:?}"
+    );
+    assert!(
+        [FIRST, SECOND].iter().all(|person| {
+            revert.iter().any(|(id, active, links)| {
+                id == person && *active == Some(true) && links.is_empty()
+            })
+        }),
+        "the revert reinstates both: {revert:?}"
     );
 }

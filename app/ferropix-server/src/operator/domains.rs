@@ -331,13 +331,24 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     {
         return problem::refuse(Kind::SourceNotAdmitted, SOURCE_NOT_ADMITTED);
     }
-    let asked = change::Asked {
-        name: change.name.as_deref(),
-        holder: change.source_client_id.as_deref(),
-        retire: change.retire,
-        reason: &change.reason,
-    };
-    let written = change::change(operator, &IDENTIFIER_DOMAINS, (id, asked)).await;
+    let update = sqlx::query(
+        "UPDATE pix.identifier_domain
+         SET name = coalesce($2, name),
+             source_client_id = coalesce($3, source_client_id),
+             retired_at = CASE WHEN $4 THEN now() ELSE retired_at END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(change.name.as_deref().map(str::trim))
+    .bind(change.source_client_id.as_deref().map(str::trim))
+    .bind(change.retire);
+    let written = change::change(
+        operator,
+        &IDENTIFIER_DOMAINS,
+        (id, change.reason.as_str()),
+        update,
+    )
+    .await;
     match finish(operator, &parts, written).await {
         Ok(page) => outcome::body(StatusCode::OK, &page.domain, wire::JSON),
         Err(refused) => *refused,
@@ -348,11 +359,6 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
 const IDENTIFIER_DOMAINS: change::Domains = change::Domains {
     lock: "SELECT system, retired_at IS NOT NULL FROM pix.identifier_domain
              WHERE id = $1 FOR UPDATE",
-    update: "UPDATE pix.identifier_domain
-             SET name = coalesce($2, name),
-                 source_client_id = coalesce($3, source_client_id),
-                 retired_at = CASE WHEN $4 THEN now() ELSE retired_at END
-             WHERE id = $1",
     taken: SYSTEM_TAKEN,
     missing: NO_SUCH_DOMAIN,
     retired: RETIRED,

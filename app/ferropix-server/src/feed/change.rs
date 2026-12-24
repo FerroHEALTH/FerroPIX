@@ -290,8 +290,9 @@ impl Stated {
 /// The version a message makes of the one before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Completed {
-    /// Its patient, without an identifier.
-    pub patient: Patient,
+    /// Its patient, without an identifier, on the heap: the feed holds it across
+    /// its statements, and its transaction would carry the size of one inline.
+    pub patient: Box<Patient>,
     /// What it keeps of the message.
     pub stated: Stated,
     /// Whether the patient is the one of the version before it.
@@ -381,7 +382,7 @@ pub fn complete(
     changed |= next.multiple_birth != multiple;
     next.multiple_birth = multiple;
     Completed {
-        patient: next,
+        patient: Box::new(next),
         stated,
         unchanged: !changed,
     }
@@ -589,7 +590,7 @@ mod tests {
         };
         let said = stated(&[Part::Identifiers, Part::Names], None);
         let next = complete(head.clone(), None, &Patient::default(), said);
-        assert_eq!(head, next.patient, "nothing is said of them");
+        assert_eq!(head, *next.patient, "nothing is said of them");
         assert!(next.unchanged);
         let said = stated(&[Part::BirthDate, Part::Gender], None);
         let next = complete(head.clone(), None, &Patient::default(), said);
@@ -617,7 +618,7 @@ mod tests {
         assert!(kept.stated.dead);
         let deleted = stated(&[Part::DeathTime], None);
         let still = complete(
-            kept.patient,
+            *kept.patient,
             Some(&kept.stated),
             &Patient::default(),
             deleted,
@@ -650,7 +651,7 @@ mod tests {
         assert_eq!(vec!["Verhoeven", "Meisje"], families(&next.patient));
         assert_eq!(Some(1), next.stated.names);
         let alias = stated(&[Part::Aliases], None);
-        let next = complete(next.patient, Some(&next.stated), &named(&["Ander"]), alias);
+        let next = complete(*next.patient, Some(&next.stated), &named(&["Ander"]), alias);
         assert_eq!(vec!["Verhoeven", "Ander"], families(&next.patient));
         assert_eq!(Some(1), next.stated.names);
         let whole = complete(head, None, &message, said);

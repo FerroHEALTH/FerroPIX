@@ -430,7 +430,7 @@ mod tests {
     use fhir_types::r4::patient::{Patient, PatientDeceased};
 
     use super::{
-        PidError, Shown, birth_date, demographics, identifiers, patient, segment,
+        Cx, PidError, Shown, birth_date, demographics, identifiers, patient, segment,
         stub_terminology as terminology,
     };
     use crate::config::section::hl7v2::authority::Authorities;
@@ -587,7 +587,12 @@ mod tests {
             ("", None),
         ] {
             let parsed = parsed(&message(&pid(died)));
-            let read = patient(&parsed, 2, &[], Vec::new(), &client)
+            let known = [Cx {
+                system: Some(HOSPITAL_DOMAIN.to_owned()),
+                value: String::from("PAT-1"),
+                expires: None,
+            }];
+            let read = patient(&parsed, 2, &known, Vec::new(), &client)
                 .await
                 .expect("the PID reads");
             let read = Patient::from_json(&read, &mut Path::root("Patient")).expect("a Patient");

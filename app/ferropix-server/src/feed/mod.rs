@@ -182,7 +182,13 @@ impl Feeder {
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
-        self.revised(revision, None, context, recording).await
+        let revising = Revising::of(revision, None);
+        self.apply(
+            Step::Revise(revising, revision.patient()),
+            context,
+            recording,
+        )
+        .await
     }
 
     /// Applies a message that states only what changed of a patient: the
@@ -202,24 +208,7 @@ impl Feeder {
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
-        self.revised(revision, Some(stated), context, recording)
-            .await
-    }
-
-    /// Applies `revision`, stating the whole record or the parts `stated`.
-    async fn revised(
-        &self,
-        revision: &Revision,
-        stated: Option<Stated>,
-        context: &Context,
-        recording: Recording<'_>,
-    ) -> Result<Applied, FeedError> {
-        let revising = Revising {
-            system: revision.identifier().system(),
-            value: revision.identifier().value().expose_secret(),
-            master: None,
-            stated,
-        };
+        let revising = Revising::of(revision, Some(stated));
         self.apply(
             Step::Revise(revising, revision.patient()),
             context,

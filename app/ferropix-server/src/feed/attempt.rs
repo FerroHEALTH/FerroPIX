@@ -20,6 +20,8 @@ use crate::store::identifier::Rule;
 use crate::store::record::{self, Domain, Domains, PersonId, RecordId};
 use crate::store::seal::Sealer;
 use fhir_types::r4::patient::Patient;
+use ihe_iti::pixm::server::feed::Revision;
+use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -59,6 +61,19 @@ pub(super) struct Revising<'a> {
     /// The parts of the record the message states, `None` when it states the
     /// whole record.
     pub(super) stated: Option<Stated>,
+}
+
+impl<'a> Revising<'a> {
+    /// Returns the record `revision` writes, stating the parts `stated` of it or
+    /// the whole.
+    pub(super) fn of(revision: &'a Revision, stated: Option<Stated>) -> Self {
+        Self {
+            system: revision.identifier().system(),
+            value: revision.identifier().value().expose_secret(),
+            master: None,
+            stated,
+        }
+    }
 }
 
 /// Which record a resolved duplicate subsumes, and into which.

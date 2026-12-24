@@ -136,15 +136,21 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        let completed = self
-            .completed(
-                &mut *transaction,
-                (locked, head),
-                (revising, patient),
-                &domains.list,
-                &mut identity.carried,
-            )
-            .await?;
+        // Boxed, so a message that states the whole record does not carry the size of
+        // a step it never takes.
+        let completed = match revising.stated {
+            Some(_) => {
+                Box::pin(self.completed(
+                    &mut *transaction,
+                    (locked, head),
+                    (revising, patient),
+                    &domains.list,
+                    &mut identity.carried,
+                ))
+                .await?
+            }
+            None => None,
+        };
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,

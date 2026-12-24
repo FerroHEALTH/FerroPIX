@@ -622,7 +622,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(4 * 4 * 4 * 4, shapes);
+        assert_eq!(4 * 4 * conflicts.len() * 4, shapes);
     }
 
     #[test]

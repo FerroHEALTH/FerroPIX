@@ -409,3 +409,40 @@ async fn an_answer_beyond_the_limit_is_refused() {
         "an answer longer than the client reads"
     );
 }
+
+#[tokio::test]
+async fn an_included_survivor_is_no_match_and_reaches_the_caller() {
+    let merged = r#"{"resourceType":"Patient","id":"p-old","active":false,"link":[{"other":{"reference":"Patient/p-new"},"type":"replaced-by"}]}"#;
+    let survivor = r#"{"resourceType":"Patient","id":"p-new","active":true}"#;
+    let body = searchset(
+        1,
+        &[
+            entry(
+                "http://example.org/Patient/p-old",
+                merged,
+                Some(r#"{"mode":"match"}"#),
+            ),
+            entry(
+                "http://example.org/Patient/p-new",
+                survivor,
+                Some(r#"{"mode":"include"}"#),
+            ),
+        ],
+        &[],
+    );
+    let server = supplier(200, FHIR_JSON, body).await;
+    let found = found(ask(&server, &schmidt()).await);
+    let ids = |patients: &[ihe_iti::pdqm::matches::MatchedPatient]| -> Vec<Option<String>> {
+        patients
+            .iter()
+            .map(|found| found.patient().id.clone())
+            .collect()
+    };
+    assert_eq!(1, found.total(), "the matches alone (FHIR R4 Bundle.total)");
+    assert_eq!(vec![Some(String::from("p-old"))], ids(found.patients()));
+    assert_eq!(
+        vec![Some(String::from("p-new"))],
+        ids(found.included()),
+        "the linked Patient (Case 6)"
+    );
+}

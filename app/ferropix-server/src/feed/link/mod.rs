@@ -6,8 +6,8 @@
 //!
 //! The deterministic tier (`docs/architecture.md` §5.1): every other record
 //! whose current version carries one of this version's `authoritative`
-//! identifiers is the same patient, unless the two hold a hard conflict,
-//! which becomes a candidate instead. The persons named are locked in key
+//! identifiers is the same patient when it states the same name and birth
+//! date too. A number alone, or a hard conflict, becomes a candidate instead. The persons named are locked in key
 //! order, the oldest survives, and every other is merged into it, unless
 //! the two persons hold different identifiers where a domain gives a person
 //! one. The probabilistic tier (§5.2): every record sharing a blocking key

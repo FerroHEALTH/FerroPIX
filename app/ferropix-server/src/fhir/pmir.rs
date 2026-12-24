@@ -242,7 +242,13 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
         Ok(Updated::Done(updated)) => {
             let exchange = record(label.as_deref(), Outcome::Success);
             return match commit(&face, transaction, exchange).await {
-                Ok(()) => written(&answer(StatusCode::OK, *updated), format, None),
+                Ok(()) => {
+                    // The first message it did not take is due now.
+                    if let Some(feed) = face.store.feed() {
+                        feed.wake.now();
+                    }
+                    written(&answer(StatusCode::OK, *updated), format, None)
+                }
                 Err(refusal) => written(&refused(refusal), format, None),
             };
         }

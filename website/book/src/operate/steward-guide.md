@@ -71,6 +71,19 @@ identifiers or other fields the matcher does not compare leaves your
 decision standing, and leaves the pair's score, evidence and versions as
 they were.
 
+### One number, two names
+
+A pair can share a national number and state another name, for example after a
+marriage. FerroPIX does not join the two by itself, since the same number is
+sometimes typed for two patients. The pair waits in the queue, and its score
+card names the reason: one number, but not one name and birth date.
+
+- **It is one patient:** choose **Link records**. That settles it. Later messages
+  of either record keep the person as it is, and the pair does not come back.
+- **They are two patients:** choose **Not a match**, and have the source with the
+  wrong number correct it. The pair comes back only when a source changes a name,
+  a birth date or another field the matcher compares.
+
 ## Merge
 
 A merge joins two persons when you know they are one, outside the queue.
@@ -101,6 +114,13 @@ in order (the local unmerge policy PMIR 1.6.0 §2:3.93.4.1.3 admits). On
 the survivor's page choose **Undo latest merge**, or **Undo this merge**
 on that merge in its History tab. The dialog shows what the undo moves
 back and needs your reason, or names the later merge to undo first.
+
+After the undo each number leads to the person it belonged to before the
+merge, also when a source sent the merge. The dialog names the numbers that
+stay with the survivor because they arrived during the merge: FerroPIX does
+not decide whose they are, so check each of them. Results that other systems
+filed under the merged number during the merge are in the survivor's record
+there, and FerroPIX does not move them.
 
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).

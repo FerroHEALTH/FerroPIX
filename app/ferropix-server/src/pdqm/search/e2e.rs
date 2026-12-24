@@ -382,20 +382,27 @@ async fn a_search_right_after_each_change_sees_it() {
     );
 
     let mut lab = Patient::at(4);
-    lab.family = String::from("Labbeling");
+    lab.family.clone_from(&ada.family);
+    lab.given.clone_from(&ada.given);
     lab.bsn = Some(bsn(1));
     lab.birth.clone_from(&ada.birth);
     lab.gender = ada.gender;
     let joined = feed(&started, &lab).await;
     assert_eq!(person, joined, "the carried BSN joins the person");
+    lab.family = String::from("Labbeling");
+    let renamed = feed(&started, &lab).await;
+    assert_eq!(person, renamed, "a later name leaves the person whole");
     agree(&started, "family=labbe", false).await;
 
     let mut authority = Patient::at(5);
     authority.system = BSN;
     authority.value = bsn(1);
-    authority.family = String::from("Gezaghebber");
+    authority.family.clone_from(&ada.family);
+    authority.given.clone_from(&ada.given);
     authority.birth.clone_from(&ada.birth);
     authority.gender = ada.gender;
+    feed(&started, &authority).await;
+    authority.family = String::from("Gezaghebber");
     feed(&started, &authority).await;
     assert_eq!(
         vec![person.uuid()],

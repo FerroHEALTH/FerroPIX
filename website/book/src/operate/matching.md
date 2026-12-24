@@ -27,11 +27,13 @@ Each ITI-104 message is one database transaction:
 - **Add or revise.** The record of the identifier is created or gets a new
   version. FerroPIX then looks for every other record whose current version
   carries one of the same identifiers in an `authoritative` domain, such as
-  the BSN. Those records are one patient with this one, so the record joins
-  the patient that survives (a master identity first, then the one created
-  first) and any other is merged into it, unless the
-  two records disagree on the birth year or on a stated administrative
-  gender, or the two patients hold different numbers where a person has one.
+  the BSN. A record that shares the number and states the same family name,
+  first given name and full birth date is one patient with this one, so the
+  record joins the patient that survives (a master identity first, then the one
+  created first) and any other is merged into it. [A shared number
+  alone](#a-shared-number) joins nobody. Nor does one over a birth year or a
+  stated administrative gender that differs, or over two different numbers where
+  a person has one.
   Such a [hard conflict](#hard-conflicts) links nothing: the pair becomes a
   candidate for review, with the conflict in its evidence. A value in a `local`
   domain never links across domains, even when two domains share it. Two
@@ -54,6 +56,39 @@ Each ITI-104 message is one database transaction:
 Every link, merge, candidate and removal is recorded as an action in the
 audit trail the operator console reads. Two feeds that join the same
 patients at the same moment both commit and end as one patient.
+
+## A shared number
+
+A number two records share in an `authoritative` domain joins them only when one
+name of each states the same family name and the same first given name, both
+state the same full birth date, and they do not state different genders. Accents
+and capitals aside, the values have to be equal. This holds in every
+`authoritative` domain and has no setting.
+
+A number is not enough by itself, because the same one is typed for many
+patients when theirs is not known, such as `000000000`. FerroPIX keeps no list of
+such numbers. A pair that shares a number and states another name or birth date,
+or too little to tell, waits in the review queue with the `number_alone`
+conflict.
+
+FerroPIX up to v0.0.70 joined such a pair unless the birth year or the stated
+gender differed. An upgrade leaves those patients as they are. This lists them,
+and writes nothing:
+
+```sh
+ferropix matching unconfirmed
+```
+
+Each line holds a person's id, how many records it has, and the merge to undo.
+It shows no name and no number. A listed person may well be one patient, such as
+one who took another name, so a steward looks at each:
+
+- **A merge is named:** undo it when the records are of two patients
+  ([Undo a merge](steward-guide.md#undo-a-merge)). The source and every PMIR
+  subscriber are told, as they are of any merge undone.
+- **The merge is `-`:** the record joined the person as it arrived, so there is no
+  merge to undo. Let its source remove the record and send it again. It then gets
+  a person of its own, and the pair waits for a steward.
 
 ## Hard conflicts
 

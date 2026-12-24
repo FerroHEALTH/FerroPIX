@@ -12,6 +12,7 @@ mod demographics;
 mod hygiene;
 mod matching;
 mod paging;
+mod retrieve;
 #[cfg(feature = "pdqm-server")]
 mod server;
 

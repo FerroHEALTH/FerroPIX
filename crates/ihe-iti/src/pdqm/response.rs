@@ -12,13 +12,13 @@ use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::resource::Resource;
 use http::StatusCode;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret as _, SecretString};
 use url::Url;
 
 use crate::outcome::{self, IssueType, Unreadable};
 
 use super::error::{Malformation, PdqmError};
-use super::matches::{MatchGrade, MatchResult, MatchedPatient, Page, SearchResult};
+use super::matches::{MatchGrade, MatchResult, MatchedPatient, Page, Retrieved, SearchResult};
 
 /// The longest answer the client reads: one page of Patients.
 // NOTE: no specification governs this: our own design, a bound on what one
@@ -46,6 +46,36 @@ pub(super) fn read(
     let issues = outcome::issues(media, body);
     if status == StatusCode::NOT_FOUND && names_domain && issues.contains(&IssueType::NotFound) {
         return Err(PdqmError::DomainNotRecognized);
+    }
+    Err(PdqmError::Rejected { status, issues })
+}
+
+/// What the answer to a retrieve of the Patient `id` with `status`, media type
+/// `media` and `body` means (§2:3.78.4.3.3).
+pub(super) fn read_patient(
+    status: StatusCode,
+    media: Option<&str>,
+    body: &[u8],
+    id: &SecretString,
+) -> Result<Option<Retrieved>, PdqmError> {
+    if status == StatusCode::OK {
+        let received = outcome::resource(media, body).map_err(Malformation::from)?;
+        if received.resource_type != "Patient" {
+            return Err(Malformation::NotAPatient.into());
+        }
+        let patient = Patient::from_json(&received.object, &mut Path::root("Patient"))
+            .map_err(Unreadable::from)
+            .map_err(Malformation::from)?;
+        if patient.id.as_deref() != Some(id.expose_secret()) {
+            return Err(Malformation::AnotherPatient.into());
+        }
+        return Ok(Some(Retrieved::new(Box::new(patient))));
+    }
+    let issues = outcome::issues(media, body);
+    if status == StatusCode::GONE
+        || (status == StatusCode::NOT_FOUND && issues.contains(&IssueType::NotFound))
+    {
+        return Ok(None);
     }
     Err(PdqmError::Rejected { status, issues })
 }
@@ -113,10 +143,10 @@ fn searchset_bundle(object: &Object) -> Result<Bundle, Malformation> {
 
 /// The Patients and the warnings of a Bundle's `entries`, read in order so
 /// the first departure in the Bundle is the one reported: each Patient entry
-/// at its position, with its `fullUrl` and `search`, by `patient`, and each
+/// at its position, with its `fullUrl` and `search`, by `patient`, which returns
+/// `None` for one that is no match, and each
 /// `OperationOutcome` entry at its position by `held` before its issue
-/// types are kept. Both profiles require a `fullUrl` on every entry and
-/// answer with no `_include`.
+/// types are kept. Both profiles require a `fullUrl` on every entry.
 fn read_entries(
     entries: Vec<BundleEntry>,
     mut patient: impl FnMut(
@@ -124,7 +154,7 @@ fn read_entries(
         SecretString,
         Box<Patient>,
         Option<&BundleEntrySearch>,
-    ) -> Result<MatchedPatient, Malformation>,
+    ) -> Result<Option<MatchedPatient>, Malformation>,
     held: impl Fn(usize, &OperationOutcome) -> Result<(), Malformation>,
 ) -> Result<(Vec<MatchedPatient>, Vec<IssueType>), Malformation> {
     let mut patients = Vec::new();
@@ -139,7 +169,7 @@ fn read_entries(
             .ok_or(Malformation::NoFullUrl { index })?;
         match entry.resource {
             Some(Resource::Patient(found)) => {
-                patients.push(patient(index, full_url, found, entry.search.as_ref())?);
+                patients.extend(patient(index, full_url, found, entry.search.as_ref())?);
             }
             Some(Resource::OperationOutcome(found)) => {
                 held(index, &found)?;
@@ -155,6 +185,9 @@ fn read_entries(
 /// The page a `searchset` Bundle holds, held to the Query Patient Resource
 /// Response Message profile: `type` `searchset`, a `total`, and a `fullUrl` on
 /// every entry.
+///
+/// An entry of the search mode `include` is no match, and `total` counts the
+/// matches alone (FHIR R4 Bundle.total), so it is kept apart.
 fn searchset(object: &Object, base: &Url) -> Result<SearchResult, Malformation> {
     let bundle = searchset_bundle(object)?;
     let total = bundle
@@ -165,22 +198,33 @@ fn searchset(object: &Object, base: &Url) -> Result<SearchResult, Malformation> 
     let next = crate::bundle::next(&bundle.link, base)
         .map_err(|_bad| Malformation::NextLink)?
         .map(Page::new);
+    let mut included = Vec::new();
     let (patients, warnings) = read_entries(
         bundle.entry,
         |index, full_url, patient, search| {
-            Ok(MatchedPatient::new(
+            let found = MatchedPatient::new(
                 full_url,
                 patient,
                 score(index, search)?,
                 grade(index, search)?,
-            ))
+            );
+            if mode(search) == Some("include") {
+                included.push(found);
+                return Ok(None);
+            }
+            Ok(Some(found))
         },
         |_, _| Ok(()),
     )?;
     if u32::try_from(patients.len()).map_or(true, |matched| matched > total) {
         return Err(Malformation::TotalBelowMatches);
     }
-    Ok(SearchResult::new(total, patients, warnings, next))
+    Ok(SearchResult::new(
+        total,
+        (patients, included),
+        warnings,
+        next,
+    ))
 }
 
 /// The matches a `$match` Bundle holds, held to the PDQm Match Output Bundle
@@ -193,23 +237,19 @@ fn matchset(object: &Object) -> Result<MatchResult, Malformation> {
     let (patients, warnings) = read_entries(
         bundle.entry,
         |index, full_url, patient, search| {
-            if search
-                .and_then(|search| search.mode.as_ref())
-                .and_then(|mode| mode.value.as_deref())
-                != Some("match")
-            {
+            if mode(search) != Some("match") {
                 return Err(Malformation::NotMatchMode { index });
             }
             let score = score(index, search)?
                 .filter(|score| (0.0..=1.0).contains(score))
                 .ok_or(Malformation::NoScore { index })?;
             let grade = grade(index, search)?.ok_or(Malformation::NoMatchGrade { index })?;
-            Ok(MatchedPatient::new(
+            Ok(Some(MatchedPatient::new(
                 full_url,
                 patient,
                 Some(score),
                 Some(grade),
-            ))
+            )))
         },
         |index, found| {
             if failed(found) {
@@ -220,6 +260,11 @@ fn matchset(object: &Object) -> Result<MatchResult, Malformation> {
         },
     )?;
     Ok(MatchResult::new(patients, warnings))
+}
+
+/// The entry's `search.mode` code, when it states one.
+fn mode(search: Option<&BundleEntrySearch>) -> Option<&str> {
+    search?.mode.as_ref()?.value.as_deref()
 }
 
 /// Whether `found` holds an issue of `error` or `fatal` severity.

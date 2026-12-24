@@ -31,6 +31,7 @@ server reads.
 | `ferropix db migrate` | Applies the pending migrations, rewrites the stored scoring fields of every record written under an older normalisation, applies the `[[domain]]` and `[[pseudonym_domain]]` seeds, checks the sealing key, and exits 0. It does not apply the boot gate, so it can run as a role with more rights than the one `serve` connects as. |
 | `ferropix db reseal --old-key-file <PATH>` | Rewrites every identifier column under the key `db.data_key_file` names, reading the key the store is written under now from `<PATH>`, and exits 0 when no row is left under the old key. |
 | `ferropix matching estimate` | Counts how often each value of each field occurs over the current version of every record and prints, for each field at least 100 records state, the `[matching.fields.<field>]` table that would set its `u`, beside the `m` the configuration holds ([Estimating `u`](matching.md#estimating-u)). The output holds counts and probabilities, never a value. |
+| `ferropix matching unconfirmed` | Lists the persons whose records a shared number joined while their names or birth dates do not agree, by id, with the merge to undo ([A shared number](matching.md#a-shared-number)). It writes nothing. |
 
 Every command takes `--config <PATH>` and any number of `--set key=value`
 arguments; the [command-line reference](../reference/cli.md) prints each
@@ -510,7 +511,8 @@ namespace named twice, or one an identifier domain holds, is refused.
 |---|---|---|
 | `pseudonym_domain[].namespace` | none, required | The system of the pseudonyms: a `urn:oid:` OID in the FHIR `oid` form, or another absolute URI. |
 | `pseudonym_domain[].name` | none, required | The name a steward reads. |
-| `pseudonym_domain[].consumer_client_id` | none | The client id whose ITI-83 query mints a pseudonym in the domain; without one, only a steward mints. |
+| `pseudonym_domain[].consumer_client_ids` | `[]` | The client ids whose ITI-83 queries read the domain's pseudonyms and mint one on the first ask; without any, only a steward mints. |
+| `pseudonym_domain[].reader_client_ids` | `[]` | The client ids that read a pseudonym that exists and never cause one. A client is named in one of the two lists. |
 
 ### `[matching]`
 
@@ -537,7 +539,7 @@ namespace named twice, or one an identifier domain holds, is refused.
 | `pdqm.enabled` | `true` | Whether the PDQm Supplier serves ITI-78 and ITI-119. |
 | `pdqm.deprecated` | `"inactive"` | How a merged patient is answered by ITI-78: `"inactive"` (with `active = false` and its replaced-by link, the survivor included in a search) or `"omit"` (left out of a search, and `404` on a read). |
 | `pmir.enabled` | `false` | Whether the PMIR Registry serves ITI-93 and ITI-94. |
-| `pmir.feed.max_attempts` | `10` | The most delivery attempts of one outbound ITI-93 message. |
+| `pmir.feed.max_attempts` | `10` | The delivery attempts of one outbound ITI-93 message after which its subscription's `status` is `error`. The message is tried on, every `max_backoff`, until the subscriber takes it. |
 | `pmir.feed.initial_backoff` | `"1s"` | The wait before the first retry. |
 | `pmir.feed.max_backoff` | `"5min"` | The longest wait between two retries. |
 
@@ -590,7 +592,7 @@ credential. No consumer is configured by default.
 | `hl7v2.consumers[].domains` | `[]` | The systems of the identifier domains of interest to the consumer; empty for every domain. |
 | `hl7v2.consumers[].connect_timeout` | `"5s"` | How long opening the connection may take. |
 | `hl7v2.consumers[].reply_timeout` | `"30s"` | How long the acknowledgment may take once connected. |
-| `hl7v2.notification.max_attempts` | `10` | The most attempts one ITI-10 notification is given. |
+| `hl7v2.notification.max_attempts` | `10` | The attempts of one ITI-10 notification after which the log calls the consumer behind. The notification is tried on, every `max_backoff`, until the consumer takes it. |
 | `hl7v2.notification.initial_backoff` | `"1s"` | The wait before the first retry. |
 | `hl7v2.notification.max_backoff` | `"5min"` | The longest wait between two attempts. |
 

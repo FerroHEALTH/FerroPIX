@@ -26,7 +26,7 @@
 use std::collections::BTreeSet;
 
 use ferropix_operator_api::pseudonym::PseudonymDomainPage;
-use ferropix_server::config::section::pseudonym::PseudonymSeed;
+use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::feed::Context;
 use ferropix_server::feed::merging::{self, MergeRequest};
 use ferropix_server::store::pseudonym;
@@ -44,10 +44,16 @@ use super::pixm::{Answer, Harness, pix_parameters, pix_uri, synthetic_seeds};
 use crate::auth::bearer;
 
 /// The clinical domain's namespace.
-const NAMESPACE: &str = "urn:oid:2.999.7.1";
+pub(super) const NAMESPACE: &str = "urn:oid:2.999.7.1";
 
-/// The client the clinical domain's pseudonyms are minted for.
-const EHR: &str = "synthetic-ehr";
+/// The client of the clinical record, a consumer of the clinical domain.
+pub(super) const EHR: &str = "synthetic-ehr";
+
+/// The client of the interface engine, the domain's other consumer.
+const BRIDGE: &str = "synthetic-bridge";
+
+/// The client a query over many patients asks with, which only reads.
+const COHORT: &str = "synthetic-cohort";
 
 /// The research domain's namespace.
 const RESEARCH: &str = "urn:oid:2.999.7.2";
@@ -59,14 +65,17 @@ const REGISTRY: &str = "synthetic-registry";
 const OTHER: &str = "synthetic-consumer";
 
 /// Starts the harness with the clinical pseudonymisation domain.
-async fn started() -> Harness {
+pub(super) async fn started() -> Harness {
     let harness = Harness::start(synthetic_seeds()).await;
     pseudonym::seed(
         &harness.store,
         &[PseudonymSeed {
             namespace: NAMESPACE.to_owned(),
             name: String::from("Clinical domain"),
-            consumer_client_id: Some(EHR.to_owned()),
+            clients: Clients {
+                consumers: vec![EHR.to_owned(), BRIDGE.to_owned()],
+                readers: vec![COHORT.to_owned()],
+            },
         }],
     )
     .await
@@ -80,7 +89,7 @@ fn token(harness: &Harness, client: &str) -> String {
 }
 
 /// ITI-83 by GET from the hospital's `value`, as `client`, asking `targets`.
-async fn ask(harness: &Harness, client: &str, value: &str, targets: &[&str]) -> Answer {
+pub(super) async fn ask(harness: &Harness, client: &str, value: &str, targets: &[&str]) -> Answer {
     harness
         .send(
             Method::GET,
@@ -109,7 +118,7 @@ async fn ask_posted(harness: &Harness, client: &str, value: &str, targets: &[&st
 }
 
 /// The pseudonyms of the clinical domain an ITI-83 answer carries.
-fn pseudonyms(answer: &Answer) -> Vec<String> {
+pub(super) fn pseudonyms(answer: &Answer) -> Vec<String> {
     pseudonyms_in(answer, NAMESPACE)
 }
 
@@ -134,7 +143,10 @@ async fn research(harness: &Harness) {
         &[PseudonymSeed {
             namespace: RESEARCH.to_owned(),
             name: String::from("Research domain"),
-            consumer_client_id: Some(REGISTRY.to_owned()),
+            clients: Clients {
+                consumers: vec![REGISTRY.to_owned()],
+                readers: Vec::new(),
+            },
         }],
     )
     .await
@@ -300,6 +312,79 @@ async fn the_consumer_mints_on_the_first_ask_and_reads_the_same_value_after() {
         first,
         pseudonyms(&ask_posted(&harness, EHR, "H-701", &[]).await),
         "and by POST"
+    );
+}
+
+#[tokio::test]
+async fn two_consumers_of_a_domain_read_one_pseudonym_each_under_its_own_name() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    for index in 0..8 {
+        let value = format!("H-76{index}");
+        hospital(&harness, &value, "Kroonenberg").await;
+        let (record, engine) = tokio::join!(
+            ask(&harness, EHR, &value, &[NAMESPACE]),
+            ask_posted(&harness, BRIDGE, &value, &[NAMESPACE]),
+        );
+        let (record, engine) = (pseudonyms(&record), pseudonyms(&engine));
+        assert_eq!(
+            1,
+            record.len(),
+            "{value}: the first ask of both is answered"
+        );
+        assert_eq!(record, engine, "{value}: with one pseudonym");
+    }
+    assert_eq!(8, minted(&harness).await, "one for each person");
+    assert_eq!(8, mint_records(&harness).await, "and one record for each");
+    hospital(&harness, "H-769", "Kroonenberg").await;
+    let first = pseudonyms(&ask(&harness, BRIDGE, "H-769", &[NAMESPACE]).await);
+    assert_eq!(1, first.len(), "the engine may ask before the record does");
+    assert_eq!(
+        first,
+        pseudonyms(&ask(&harness, EHR, "H-769", &[]).await),
+        "and the record reads what it minted"
+    );
+    let records = harness.audit_texts().await;
+    let of = |client: &str| {
+        records
+            .iter()
+            .filter(|text| text.contains("ITI-83") && text.contains(client))
+            .count()
+    };
+    assert_eq!((9, 9), (of(EHR), of(BRIDGE)), "each read names its client");
+}
+
+#[tokio::test]
+async fn a_client_that_only_reads_causes_no_pseudonym_and_reads_the_one_there_is() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness, "H-770", "Kroonenberg").await;
+    for answer in [
+        ask(&harness, COHORT, "H-770", &[NAMESPACE]).await,
+        ask_posted(&harness, COHORT, "H-770", &[NAMESPACE]).await,
+        ask(&harness, COHORT, "H-770", &[]).await,
+    ] {
+        assert_eq!(
+            Vec::<String>::new(),
+            pseudonyms(&answer),
+            "a person nobody registered has none"
+        );
+    }
+    assert_eq!(0, minted(&harness).await, "and a question makes none");
+    let made = pseudonyms(&ask(&harness, EHR, "H-770", &[NAMESPACE]).await);
+    assert_eq!(1, made.len());
+    assert_eq!(
+        made,
+        pseudonyms(&ask(&harness, COHORT, "H-770", &[NAMESPACE]).await)
+    );
+    assert_eq!(
+        made,
+        pseudonyms(&ask(&harness, COHORT, "H-770", &[]).await),
+        "among every identifier too"
     );
 }
 

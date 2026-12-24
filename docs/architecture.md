@@ -265,8 +265,8 @@ row reads in order without a sequence.
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
 | `merge` | `id`, `survivor_id`, `merged_id`, `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
-| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened` | what the merge moved, which the revert replays backwards |
-| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_id`, `created_at`, `retired_at` | the consumer is the one client whose ITI-83 query reads and mints in it (D38); seeded from `[[pseudonym_domain]]` |
+| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message |
+| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `created_at` | ITI-94 |
@@ -406,10 +406,17 @@ boundaries: our own design.
   row; the candidates between the two persons' records are closed as
   `linked`; a PMIR merge message goes to the `outbox` (section 6.3); the
   action is recorded; commit.
-- **An unmerge**: only the latest merge whose survivor is this person can
-  be reverted, so reverts unwind in order; a revert replays
-  `merge_effect` backwards, reactivates the merged person, reopens the
-  links on it, marks the merge `reverted_at`, and records the action. PMIR
+- **An unmerge**: only the latest merge the survivor is in can be
+  reverted, into it or of it into another person, so reverts unwind in
+  order; a revert reactivates the merged person, gives each record of
+  `merge_effect` a link to it again, marks the merge `reverted_at`, and
+  records the action. The record a Source's merge subsumed becomes active,
+  replaced by none, and takes its version from before the merge message as
+  its next, because an ADT^A40 states the survivor in that message. What the
+  Source stated since stands: a record it removed or merged once more is not
+  given back. A record that joined the survivor since stays, and the preview
+  names it. At its start the server completes an undo that left the number
+  replaced. PMIR
   says unmerge "is not supported by this transaction" and a feed that
   attempts one is answered `405` "unless local policy allows unmerge"
   (PMIR 1.6.0 §2:3.93.4.1.3): the local policy is that a steward may
@@ -448,9 +455,18 @@ the human in the middle.
 
 Two records are the same patient when their current versions carry the
 same identifier in the same `authoritative` domain, with the value
-normalised by its domain's rule, and no hard conflict in demographics (a
-birth date that differs in year, or an administrative gender that differs
-where both are stated). The rule of a BSN system keeps the nine digits
+normalised by its domain's rule, and state the same name and birth date: the
+floor of section 5.2. A number alone joins nobody, in any domain, since one
+number is typed for many patients for want of theirs, and no list of such
+numbers is ever whole. A pair that shares a number below the floor, or that
+states too little to tell, is a candidate with the `number_alone` conflict. One
+record of a person that shares the number and reaches the floor is enough, so a
+record that states a maiden and a married name joins both. A person a record is
+in already stays whole, so a steward's link is asked once. A hard conflict in
+demographics (a birth date that differs in year, or an administrative gender
+that differs where both are stated) keeps the two apart too. `ferropix matching
+unconfirmed` lists the persons a number joined whose records do not all agree,
+which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system keeps the nine digits
 (spaces, dots and dashes dropped, a leading zero dropped from an
 eight-digit number restored) and requires the eleven-proof; every other
 domain trims the value and keeps its case, as FHIR R4 compares an
@@ -641,8 +657,8 @@ second one and a birth date one digit off. The floor is no weight: a pair below
 it keeps its score and its grade and waits for a steward. Without it the
 weights alone make a family name and a birth date `certain` (14.91 bits, where
 14.25 suffice), and two children of one birth and one sex at one address with one telephone (about 44). The
-deterministic tier links alone always, because an authoritative identifier
-is the Source's statement. A feed refreshes the open candidate of a pair it
+deterministic tier needs the same floor and no setting: the Source stated the
+number, and the name and the birth date say that it is this patient's. A feed refreshes the open candidate of a pair it
 scores again with the new versions, score and evidence, and leaves a
 deferred one as the steward left it. An open candidate whose records no longer
 grade or share a blocking key stays in the queue too: only a steward takes a
@@ -885,12 +901,30 @@ replaces any `Authorization` header it names, and an endpoint under no
 prefix gets no credential, so a token never reaches an endpoint the
 operator did not name; the prefix rule is our own design. A `401` or `403`
 after the renewal counts as a failed attempt like any other and names the
-refusal in the subscription's `error`. When the bounds are spent it sets the subscription's `status` to `error`
-with the error text (PMIR 1.6.0 §2:3.94.4.1.3), and its later messages wait
-until an enable makes it `active` again. The dependency report names each
+refusal in the subscription's `error`. No message is dropped: a merge or a
+merge undone that a subscriber never hears of leaves a record under the wrong
+person there. Once the attempts of `[pmir] feed` are spent the subscription's
+`status` is `error` with the latest failure (PMIR 1.6.0 §2:3.94.4.1.3), and the
+sender goes on with the same message at the longest wait. A change made
+meanwhile is queued too, since only `off` disables a subscription
+(§2:3.94.4.4). The first message taken sets the `status` back to `active` (FHIR R4
+`Subscription`, on errors), and an enable makes the first one due at once. The
+messages of a recipient go out strictly in the order they were written: a merge
+concerns two persons and what follows for both, so none may overtake another. A
+row's id gives that order, made while its transaction holds the person's lock.
+PMIR leaves open whether a Registry resumes there, so each `Subscription` it
+answers with states it in an extension whose definition the site serves
+(`subscription-resumes`). FHIR's Subscriptions R5 Backport numbers events and
+leaves the recovery to the subscriber, and states nothing about resuming.
+An operator passes over a message a recipient refuses for good, with a reason in
+the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits
+the same way for its consumer. A deleted subscription and a consumer the
+configuration no longer names end what waited for them. No specification sets a
+retry policy or an order: our own design. The dependency report names each
 subscriber with the outcome of its latest message, and the `outbox`
 readiness indicator is down only while a due message waits past the
-sender's lease, a stuck sender rather than a refusing subscriber. The
+sender's lease, a stuck sender rather than a refusing subscriber, which
+`feed_recipients` names as `degraded`. The
 subscriber side is `ihe_iti::pmir`, already built.
 
 **ITI-94.** `POST {base}/fhir/Subscription` creates one (`201`,
@@ -1034,13 +1068,17 @@ web services text, is committed beside ITI-38.
 **Pseudonyms.** FerroEHR names a patient by a value that identifies no one
 on its own: a UUID per patient and `subject_namespace`. FerroPIX mints it.
 A pseudonymisation domain is a namespace, an absolute URI that no identifier
-domain holds, and names its one consumer (`consumer_client_id`). The
+domain holds, and names its consumers (`consumer_client_ids`), each a client of its
+own (#1259). The
 namespace is a Patient Identifier Domain a Consumer names as `targetSystem`
 in ITI-83 (PIXm 3.1.0 §2:3.83.4.1.2.2):
 - the answer carries the person's pseudonym in it, as a `targetIdentifier`;
-- when the person has none and the caller is the domain's consumer, the
+- when the person has none and the caller is a consumer of the domain, the
   Manager mints it in that request (D38);
-- only the domain's consumer reads its pseudonyms: another Consumer that
+- a reader (`reader_client_ids`) is answered a pseudonym that exists and never
+  causes one, so a lookup over many patients leaves nothing behind: a requested
+  domain is answered "if a value is known" (PIXm 3.1.0 §2:3.83.4.1.2.2);
+- only a client the domain names reads its pseudonyms: another Consumer that
   names the domain as `targetSystem` gets no pseudonym for it and never
   causes a mint, and a query naming no `targetSystem` mints nothing and
   carries the pseudonyms already minted in the caller's own domains alone,
@@ -1579,6 +1617,8 @@ an RFC 9457 problem of a type the book documents (D40).
 | Route | Does |
 |---|---|
 | `GET /operator/overview` | the dashboard document |
+| `GET /operator/deliveries` | the PMIR subscribers and HL7 v2 consumers that are behind (section 6.3) |
+| `POST /operator/deliveries/{id}/retry`, `POST /operator/deliveries/{id}/skip` | the message that holds one back tried at once, or passed over with a reason; the administrator's |
 | `GET /operator/dependencies` | the dependency report (section 9) |
 | `POST /operator/search/identifier`, `POST /operator/search/demographics` | the two searches |
 | `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain and state in the query and by posted text (a person id prefix or name words) |
@@ -1712,7 +1752,7 @@ The milestones carry the order; every issue cites the section it builds.
 | D3 | A merged identifier in ITI-83 | answered with the survivor's identifiers | PIXm 3.1.0 §2:3.83.4.2.2.5 defers to policy; §2:3.104.4.2.3 replaces the subsumed identifier's references |
 | D4 | A removed identifier | `not-found` everywhere; the versions stay | PIXm 3.1.0 §2:3.104.4.3.3; the audit trail needs the history |
 | D5 | Unmerge | a steward may, through the console; a feed may not (`405`) | PMIR 1.6.0 §2:3.93.4.1.3 admits a local policy |
-| D6 | Automatic probabilistic linking | off by default; deterministic linking always on | no specification governs it; a wrong link is a clinical risk, a queued pair is not |
+| D6 | Automatic probabilistic linking | off by default; deterministic linking always on, above the same floor | no specification governs it; a wrong link is a clinical risk, a queued pair is not |
 | D7 | Identifier values at rest | sealed (AES-256-GCM) with an HMAC for equality; demographics plain | no specification governs it; ITI-78 string search needs the demographics, equality is all the identifier lookups need |
 | D8 | Where the console's audit trail reads | `steward_action`, the server's own table; BALP sent as well | the ATNA repository is the deployment's and may be unreadable by the console |
 | D9 | A person id in a console URL | allowed; a business identifier never | FerroEHR's `ehr_id` precedent; FerroUI's rule names patient identifiers, and a `uuidv7` surrogate identifies no one outside FerroPIX |
@@ -1744,7 +1784,7 @@ The milestones carry the order; every issue cites the section it builds.
 | D35 | A refused ITI-93 entry in the response | the response `MessageHeader.response.code` `fatal-error`, its `details` a contained `OperationOutcome` with one issue per refused entry: the history entry as `expression`, the correlated status (an unmerge's `405`) in `diagnostics` | PMIR 1.6.0 §2:3.93.4.1.3 asks for a "correlated entry.response.code" while §2:3.93.4.2.2 allows the response one `MessageHeader` entry; FHIR R4 `MessageHeader.response.details` references the outcome of a message; the gap is reported upstream (#250) |
 | D36 | Master identities in the cross-reference | an ITI-93 create carries a UUID `Patient.id` that becomes the person's id, a create of a known person applies as an update, a non-UUID id is refused per entry as `invalid` (D35); a master identity survives any other person, between two of one kind the earlier `person.created_at` survives and the smaller id breaks only a tie; matching never merges two master identities and holds them apart as a candidate with the `master_identities` conflict; only the Source's own merge (`replaced-by`) joins them | PMIR 1.6.0 §2:3.93.4.1.1 has the Registry assign `Patient.id` while §2:3.93.4.2.2's one-`MessageHeader` response cannot return it, so the Source owns the master identity and the Registry keeps it (reported upstream, #262); the survival order and the conflict no specification governs: our own design |
 | D37 | The changes of one ITI-93 message | applied in history order in one transaction with the message's BALP record, each change under a savepoint; a refused change rolls back to its savepoint, the others apply, and the response names it; a store failure or contention rolls back the whole message, answered `5xx`, and contention tries the whole message again; a message of more than 100 changes is refused `413` before any runs (#742) | PMIR 1.6.0 §2:3.93.4.1.3 correlates a response code with each entry and §2:3.93.4.2.2 allows "an error code, 4xx or 5xx"; whether the entries commit together no specification governs: our own design |
-| D38 | Minting a pseudonym on the ITI-83 ask | a pseudonymisation domain is a `targetSystem` of ITI-83; the consumer's first ask mints the person's pseudonym and answers it, no other caller reads it (#339), a query naming no `targetSystem` mints nothing and carries the caller's own domains alone; one pseudonym per `(person, domain)` under concurrency; each mint its own BALP Create record; PIXm resolves no pseudonym back, which stays the steward's audited resolution | PIXm 3.1.0 §2:3.83.4.1.3 has the Manager use the `targetSystem` to determine the identifiers that match, and §2:3.83.4.1.2.2 selects the answer from the domains it names; the clinical record carries only the pseudonym, so it must exist on the clinical domain's first ask (FerroHEALTH/FerroEHR#3380); who may mint and read no specification governs: our own design, holding the domains apart (GDPR Art. 4(5), Art. 25(2)) |
+| D38 | Minting a pseudonym on the ITI-83 ask | a pseudonymisation domain is a `targetSystem` of ITI-83; the first ask of a consumer the domain names mints the person's pseudonym and answers it, no other caller reads it (#339, #1259), a query naming no `targetSystem` mints nothing and carries the caller's own domains alone; one pseudonym per `(person, domain)` under concurrency; each mint its own BALP Create record; PIXm resolves no pseudonym back, which stays the steward's audited resolution | PIXm 3.1.0 §2:3.83.4.1.3 has the Manager use the `targetSystem` to determine the identifiers that match, and §2:3.83.4.1.2.2 selects the answer from the domains it names; the clinical record carries only the pseudonym, so it must exist on the clinical domain's first ask (FerroHEALTH/FerroEHR#3380); who may mint and read no specification governs: our own design, holding the domains apart (GDPR Art. 4(5), Art. 25(2)) |
 | D39 | What the top bar's search panel answers as the steward types | the console's pages, the identifier domains and the preferences whose names hold the words, the domains read from the operator API's domain list; never a person, so the panel writes no BALP record and no steward action; a patient search runs only on Enter or the panel's last row, posted, and records what D26 records | no specification governs it; BALP 1.1.4 §1:52.4.1.6 wants a Query record per patient search, and a search at every pause in typing would record searches the steward never submitted |
 | D40 | The error body outside the FHIR and IHE routes | RFC 9457 problem details, `application/problem+json`, through the `problem` module of `ferrohealth-server`: the operator API, the health and metrics routes and the stack's own `408` (a body that had not arrived), `413`, `429`, `503` (load, and a handler past its timeout, RFC 9110 §15.6.4) and panic `500` there; FerroPIX's types defined once in a `ProblemTypes` registry under `https://ferropix.eu/docs/operate/problems.html#`, each `type` a section of that book page; a status that says all there is to say is `about:blank`; a detail is a fixed sentence, never a value of the request; the FHIR face and the XCPD gateway keep the `OperationOutcome` and the SOAP answer | RFC 9457 §3.1 and §4 define the members and ask that a type URI resolve to its documentation, §5 that a problem carry no more than the client needs; FHIR R4 `http.html` §3.1.0.4.2 prescribes the `OperationOutcome` on a FHIR route; the family adopts RFC 9457 for every other error body (owner, 2026-10-28, #379) |
 | D41 | Where a write's audit record waits | inserted into `pix.audit_outbox` in the write's transaction, before COMMIT, DEFLATE-compressed and sealed under the store's key; delivered by `ihe-atna`'s forwarder, the delivered row deleted, a refused one moved to `pix.audit_quarantine`; a read's record stays on the segment spool, withdrawn and replaced by the record of the refusal when it is late (#742) | ITI TF-2 §3.20.4.1.1 asks a sender to store a record and send it when it can, and BALP 1.1.4 that the access be recorded; where the record waits no specification governs: our own design, so a committed change never lacks its record and a refused one never claims success |

@@ -136,10 +136,10 @@ fn laboratory() -> DomainPage {
     }
 }
 
-/// One pseudonymisation domain for `recipient`.
+/// One pseudonymisation domain for `recipients`.
 fn pseudonym_domain(
     (id, namespace, name): (&str, &str, &str),
-    recipient: &str,
+    recipients: &[&str],
     (pseudonyms, resolutions): (u64, u64),
     created_at: &str,
 ) -> PseudonymDomain {
@@ -147,7 +147,11 @@ fn pseudonym_domain(
         id: format!("0193f2c0-0000-7000-8000-0000000000{id}"),
         namespace: format!("urn:oid:{namespace}"),
         name: name.to_owned(),
-        consumer_client_id: Some(recipient.to_owned()),
+        consumer_client_ids: recipients.iter().map(|&client| client.to_owned()).collect(),
+        reader_client_ids: (id == "40")
+            .then(|| String::from("cohort-query"))
+            .into_iter()
+            .collect(),
         created_at: created_at.to_owned(),
         retired_at: None,
         pseudonyms,
@@ -160,7 +164,7 @@ fn pseudonym_domain(
 pub(super) fn pseudonym_domains() -> PseudonymDomains {
     let mut pilot = pseudonym_domain(
         ("43", "2.999.40.9", "Pilot study 2023"),
-        "research-office",
+        &["research-office"],
         (2_041, 0),
         "2023-02-01T09:00:00Z",
     );
@@ -169,19 +173,19 @@ pub(super) fn pseudonym_domains() -> PseudonymDomains {
         domains: vec![
             pseudonym_domain(
                 ("40", "2.999.40.1", "Research cohort A"),
-                "research-office",
+                &["research-office", "cohort-data-warehouse"],
                 (48_210, 3),
                 "2025-01-14T09:00:00Z",
             ),
             pseudonym_domain(
                 ("41", "2.999.40.2", "Quality registry"),
-                "quality-department",
+                &["quality-department"],
                 (112_904, 0),
                 "2024-05-06T09:00:00Z",
             ),
             pseudonym_domain(
                 ("42", "2.999.40.3", "Regional exchange"),
-                "regio-xchg",
+                &["regio-xchg"],
                 (9_377, 1),
                 "2026-10-01T09:00:00Z",
             ),

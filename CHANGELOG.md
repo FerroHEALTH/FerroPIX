@@ -13,6 +13,107 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.71] - 2026-12-24
+
+**Upgrade every FerroPIX that serves more than a test.** Earlier versions could leave
+data with the wrong patient in three ways, and this release ends them:
+
+- **Two patients became one on a shared number.** A number two records had in common
+  joined them even when the names differed, short of another birth year or gender.
+- **An undone merge of a hospital left the number with the other person.** FerroPIX
+  answered the undo with `200`, and results sent under the merged number went on into
+  the other person's record.
+- **A system that follows FerroPIX and was away for about nine minutes never heard of a
+  merge, or of its undoing.** It could keep a separated patient under the other one.
+
+**At the upgrade:**
+
+1. Rename `consumer_client_id` of each pseudonymisation domain to
+   `consumer_client_ids`, a list. The server does not start with the old key.
+2. The server completes the merges of a source undone earlier when it starts, and tells
+   the subscribers. Check the records your other systems filed under such a number
+   between the merge and this release: FerroPIX does not move them.
+3. Run `ferropix matching unconfirmed`. It lists the patients a shared number joined
+   whose records do not agree. A steward looks at each one, since a patient who took
+   another name is listed too ([A shared
+   number](https://ferropix.eu/docs/operate/matching.html#a-shared-number)).
+4. A subscriber whose subscription is in `error` reads its patients again (ITI-78): the
+   changes made in that time were never written for it.
+
+### Added
+
+- `ihe-iti` 0.45.3: a `targetIdentifier` of ITI-83 carries what it is for
+  (`Identifier.use`), on the client and on the Manager side.
+  `CrossReferences::current_in` returns the identifier of a domain that is not
+  `old`, and refuses when it cannot tell, so a client can read a patient under
+  every identifier and write under the current one. An answer with a use FHIR R4
+  does not define is refused. FerroPIX itself states no use yet (#1260)
+- `ihe-iti` 0.45.3: `PmirSubscriber::switch` turns a subscription on or off
+  (PMIR 1.6.0 §2:3.94.4.4), so a subscriber starts its feed again itself. `current` reads the status
+  with the text of the latest error and what the Registry states in an
+  extension. The feed reader hands over each identifier's type, and the names, the birth date
+  and the administrative gender of a patient. A message with a gender or a name
+  use FHIR R4 does not define is refused (#1260)
+- `ihe-iti` 0.45.3: `PdqmClient::retrieve` reads one patient by its resource id as
+  it stands now (ITI-78, PDQm 3.2.0 §2:3.78.4.3), a merged one with what replaced
+  it, and `PatientIdentity::read` reads from it what a feed message gives (#1260)
+- `GET /operator/deliveries` names the subscribers and consumers that do not take
+  their messages, since when, how many wait and why. An administrator has one
+  tried at once, or passes over a message a recipient refuses for good, with a
+  reason the action trail keeps. The `feed_recipients` readiness indicator is
+  `degraded` meanwhile (#1264)
+
+### Changed
+
+- **Breaking:** a pseudonymisation domain names every client that reads its
+  pseudonyms, `consumer_client_ids`, in place of the one `consumer_client_id`.
+  The clinical record and the interface engine in front of it can each ask with
+  a client of their own, the first ask of either mints the pseudonym, and the
+  audit record names the one that asked. A client named in `reader_client_ids`
+  reads a pseudonym that exists and never causes one, so a query over many
+  patients leaves nothing behind. A client that is not named still gets none.
+  **Before you upgrade:** write `consumer_client_ids = ["ferroehr"]` where your configuration has `consumer_client_id = "ferroehr"`; the old key is
+  refused by name. A domain already in the store keeps its client. **For a
+  client of the operator API:** the domain, the create and the change hold
+  `consumer_client_ids` and `reader_client_ids`, and a change gives both (#1259)
+
+### Fixed
+
+- **A shared number alone no longer joins two patients.** Two records that share
+  a number in an `authoritative` domain, such as a BSN, are joined only when they
+  also state the same family name, first given name and full birth date, and no
+  different gender. Every other pair waits for a steward, who is asked once.
+  Until now another name was no obstacle, so a number typed for want of a real
+  one, such as `000000000`, joined the patients it was typed for. `ferropix
+  matching unconfirmed` lists the patients a number may have joined wrongly: run
+  it after the upgrade, which changes none of them (#1253)
+- `ihe-iti` 0.45.3: a PDQm search that found a merged patient was refused, because
+  the survivor the Supplier includes was counted as a match. It is now in
+  `SearchResult::included` (#1260)
+- A PMIR subscriber or an HL7 v2 consumer that was away for more than about nine
+  minutes missed merges, undone merges and other changes for good. FerroPIX gave
+  the message up, wrote no new ones while the subscription was in `error`, and
+  went on with a later one when it was enabled. Now every message waits until its
+  recipient takes it, in order, and changes made meanwhile wait behind it.
+  Each `Subscription` states so with the extension
+  `https://ferropix.eu/fhir/StructureDefinition/subscription-resumes`.
+  `pmir.feed.max_attempts` says when a subscription is in `error`, which the first
+  message taken ends. A subscription in `error` at the upgrade gets the message it
+  was given up on; the changes made while it was in `error` were never written,
+  so read its patients again (ITI-78) (#1264)
+- **Undoing a merge a source sent gives the number back.** After the undo of a
+  merge from an ADT^A40, an ITI-104 Resolve Duplicate or an ITI-93 message, the
+  merged number answers its own person again, with the name, the identifiers
+  and the pseudonym from before the merge, and its source can revise it. Until
+  now the undo answered `200` while the number stayed with the other person, so
+  results sent under it went on into that person's record. The preview of an
+  undo names in `stays` the numbers that arrived during the merge and stay with
+  the survivor, and an earlier merge can be undone once a later one is.
+  **Merges undone before this release are completed when the server starts,**
+  and subscribers are told. Check the records your other systems filed under
+  such a number between the merge and this release: FerroPIX does not move
+  them (#1267).
+
 ## [0.0.70] - 2026-12-24
 
 **Upgrade if another system asks FerroPIX for a match (`Patient/$match`, ITI-119).**

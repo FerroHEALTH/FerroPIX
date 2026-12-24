@@ -105,7 +105,7 @@ async fn the_person_created_first_survives_whatever_the_format_of_its_id() {
         &harness,
         LABORATORY_DOMAIN,
         "L-1",
-        &patient(LABORATORY_DOMAIN, "L-1", "Visser", false),
+        &patient(LABORATORY_DOMAIN, "L-1", "Brouwer", false),
     )
     .await;
     let own = person_of(&harness, "L-1").await;
@@ -119,7 +119,7 @@ async fn the_person_created_first_survives_whatever_the_format_of_its_id() {
         &harness,
         LABORATORY_DOMAIN,
         "L-1",
-        &patient(LABORATORY_DOMAIN, "L-1", "Visser", true),
+        &patient(LABORATORY_DOMAIN, "L-1", "Brouwer", true),
     )
     .await;
     assert_eq!(

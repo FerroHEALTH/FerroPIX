@@ -275,7 +275,7 @@ async fn notifications(connection: &mut PgConnection) -> Result<Vec<Backlog>, Op
 }
 
 /// Returns the channel the outbox spells `stored`.
-fn notification_channel(stored: &str) -> Result<NotificationChannel, OperatorError> {
+pub(super) fn notification_channel(stored: &str) -> Result<NotificationChannel, OperatorError> {
     match stored {
         "xcpd" => Ok(NotificationChannel::Xcpd),
         "pmir" => Ok(NotificationChannel::Pmir),

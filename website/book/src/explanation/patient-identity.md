@@ -100,8 +100,10 @@ already holds, in three tiers ([Matching](../operate/matching.md)):
 
 1. **An authoritative identifier links.** Two records whose current
    versions carry the same identifier in an `authoritative` domain are one
-   person, unless their birth year or stated gender disagree, or the two
-   patients hold different numbers where a person has one, such as two BSNs. A
+   person when they also state the same name and birth date. A number alone
+   joins nobody, since one is sometimes typed for several patients. Nor do two
+   patients become one who hold different numbers where a person has one, such
+   as two BSNs. A
    `local`
    value never links across domains: two hospitals that both number a
    patient `12345` say nothing.
@@ -163,15 +165,17 @@ records that have been merged"). A merge has four origins:
 | Who | How | Specification |
 |---|---|---|
 | A Source | an ITI-104 update whose `Patient` has a `replaced-by` link, an HL7 v2 ADT^A40, or an ITI-93 merge from the master domain's Source | PIXm 3.1.0 §2:3.104.4.2, ITI TF-2 §3.8, PMIR 1.6.0 §2:3.93.4.1.2.4 |
-| An authoritative identifier | a feed whose record carries an authoritative identifier a record of another person carries | FerroPIX's own design |
+| An authoritative identifier | a feed whose record carries an authoritative identifier a record of another person carries, with the same name and birth date | FerroPIX's own design |
 | The scorer | a `certain` pair, with `auto_link = true` | FerroPIX's own design |
 | A data steward | a link decision in the review queue, or Merge on a patient's page | FerroPIX's own design |
 
 Every merge records what it moved, so it can be reverted. A steward reverts
 a merge through the operator API or the console, never a Source: an ITI-93
-update that would reactivate a merged person is refused with `405`. Only the
-latest merge into a survivor can be reverted, so merges unwind in the order
-they were made; PMIR leaves unmerge to the Registry's local policy (PMIR
+update that would reactivate a merged person is refused with `405`, and an
+ITI-104 update under a merged number with `422`. After the revert each number
+answers the person it belonged to before the merge, with the name and
+identifiers from before it, and its Source can revise it again. Only the
+latest merge of a survivor can be reverted, so merges unwind from the last; PMIR leaves unmerge to the Registry's local policy (PMIR
 1.6.0 §2:3.93.4.1.3), and this order is FerroPIX's.
 
 ```mermaid
@@ -220,8 +224,9 @@ A pseudonymisation domain is a namespace the clinical store names as a
 answers to the Manager (PIXm 3.1.0 §2:3.83.4.1.2.2, §2:3.83.4.1.3), and
 FerroPIX uses that room for three rules of its own design:
 
-- only the domain's one consumer (`consumer_client_id`) reads its
-  pseudonyms, and its first ask mints one;
+- only the clients the domain names read its pseudonyms: the first ask of a
+  consumer (`consumer_client_ids`) mints one, and a reader
+  (`reader_client_ids`) never causes one;
 - no other client reads them or causes a mint, so two clinical domains
   cannot be linked through FerroPIX;
 - a pseudonym never translates back through PIXm: a `sourceIdentifier` in a
@@ -229,7 +234,7 @@ FerroPIX uses that room for three rules of its own design:
 
 ```mermaid
 sequenceDiagram
-    participant E as Clinical store (the domain's consumer)
+    participant E as Clinical store (a consumer of the domain)
     participant P as FerroPIX
     participant St as Data steward
     E->>P: ITI-83, sourceIdentifier hospital|H-100001, targetSystem the namespace

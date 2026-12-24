@@ -240,9 +240,12 @@ The notification is written to the outbox in the transaction that made the
 change, and the outbox sender delivers each consumer's notifications in
 order, one at a time, over MLLP. An acknowledgment `AA` whose MSA-2 names
 the notification is a delivery; another code, a reply to another message,
-a refused connection or a timeout is retried within
-`[hl7v2.notification]`, after which the notification is abandoned and the
-next one goes. Each notification that reaches the consumer writes the
+a refused connection or a timeout is retried with a doubling wait, up to
+`hl7v2.notification.max_backoff`, until the consumer takes it. The later ones
+wait behind it. An administrator sees who is behind with
+`GET /operator/deliveries` and can pass over a notification a consumer refuses
+for good ([The operator API](../operate/operator-api.md)). A notification for a
+consumer the configuration no longer names is given up. Each notification that reaches the consumer writes the
 Manager's audit record of ITI TF-2 3.10.5.1.1: a Patient Record read with
 the consumer as the destination, a patient per identifier of PID-3 and
 MSH-10 as a detail. The dependency report shows each consumer's latest

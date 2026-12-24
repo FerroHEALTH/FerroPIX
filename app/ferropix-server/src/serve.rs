@@ -7,7 +7,8 @@
 
 use crate::config::settings::Settings;
 use crate::{
-    METER, audit, auth, config, fhir, hl7v2, http, operator, outbox, store, usage_report, xcpd,
+    METER, audit, auth, config, feed, fhir, hl7v2, http, operator, outbox, store, usage_report,
+    xcpd,
 };
 use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
@@ -258,8 +259,11 @@ fn with_xcpd(
     Ok((guarded.merge(xcpd::routes(gateway)), channels))
 }
 
-/// Starts the store `settings` name for `serve`, seeds its pseudonymisation
-/// domains and has it announce changes when `[pmir]` is on, waking `wake`.
+/// Starts the store `settings` name for `serve` and seeds it.
+///
+/// The pseudonymisation domains are seeded, the store announces changes when
+/// `[pmir]` is on, waking `wake`, and the undone merges that still hold their
+/// number are completed.
 ///
 /// # Errors
 /// Returns [`ServeError::Store`] when the store refuses to start or seed.
@@ -273,11 +277,11 @@ async fn start_store(
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;
-    Ok(with_consumers(
-        with_feed(store, settings, wake),
-        settings,
-        wake,
-    ))
+    let store = with_consumers(with_feed(store, settings, wake), settings, wake);
+    feed::undone::complete(&store)
+        .await
+        .map_err(ServeError::Store)?;
+    Ok(store)
 }
 
 /// Returns `store` notifying every cross-reference change as an ITI-10
@@ -417,7 +421,8 @@ fn audit_trail(
 }
 
 /// Returns the readiness registry: the database, the audit spool's
-/// headroom, the audit outbox's quarantine, the outbox sender's backlog and, when the HL7 v2 face runs, its
+/// headroom, the audit outbox's quarantine, the outbox sender's backlog, the
+/// recipients that are behind and, when the HL7 v2 face runs, its
 /// listener.
 fn registry(
     store: &store::Store,
@@ -428,7 +433,8 @@ fn registry(
         .and(Arc::new(store::indicator::Database::new(store.clone())))
         .and(Arc::new(audit::Headroom(audit.clone())))
         .and(Arc::new(audit::Quarantine(audit.clone())))
-        .and(Arc::new(outbox::Backlog::new(store.clone())));
+        .and(Arc::new(outbox::Backlog::new(store.clone())))
+        .and(Arc::new(outbox::Behind::new(store.clone())));
     match listening {
         Some(listening) => health.and(Arc::new(listening.clone())),
         None => health,

@@ -62,6 +62,41 @@ async fn a_search_is_recorded_as_the_consumer_audit_profile_fixes_it() {
 }
 
 #[tokio::test]
+async fn a_retrieve_is_recorded_with_the_patient_it_asks_for() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(
+            r#"{"resourceType":"Patient","id":"p-1","active":true}"#,
+            FHIR_JSON,
+        ))
+        .mount(&server)
+        .await;
+    let kept = Arc::new(Kept::default());
+    client(&server)
+        .audited(Arc::<Kept>::clone(&kept))
+        .retrieve(&SecretString::from("p-1"), &OnBehalfOf::System, PROMPT)
+        .await
+        .expect("an answer");
+    let [exchange] = kept.taken().try_into().expect("one record");
+    assert_eq!(exchange.outcome, Outcome::Success);
+    let record = written(&exchange);
+    holds_to(
+        &record,
+        &vendored(
+            "ihe-pdqm",
+            "package/StructureDefinition-IHE.PDQm.Query.Audit.Consumer.json",
+        ),
+    );
+    let entities = record["entity"].as_array().expect("entities");
+    assert!(
+        entities
+            .iter()
+            .any(|entity| entity["what"]["reference"] == "Patient/p-1"),
+        "the patient: {record}"
+    );
+}
+
+#[tokio::test]
 async fn an_unreachable_supplier_is_recorded_as_a_serious_failure() {
     let kept = Arc::new(Kept::default());
     let client = unreachable_client().audited(Arc::<Kept>::clone(&kept));

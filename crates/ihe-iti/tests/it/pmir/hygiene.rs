@@ -3,8 +3,8 @@
 
 //! The identifiers an ITI-93 message carries reach the caller only through
 //! `ExposeSecret`: no `Debug` of a feed, an event or an identity shows one,
-//! no refusal's `Display`, `Debug` or body quotes one, and no demographic is
-//! kept at all; nor does a subscriber or a subscription error show the
+//! no refusal's `Display`, `Debug` or body quotes one, and no rendering shows a
+//! demographic; nor does a subscriber or a subscription error show the
 //! Registry's credentials or text.
 
 use ihe_iti::pmir::PmirSubscriber;

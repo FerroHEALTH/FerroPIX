@@ -53,7 +53,8 @@ fn pseudonym_domain() -> PseudonymDomain {
         id: String::from(PSEUDONYM_DOMAIN),
         namespace: String::from("urn:oid:2.999.40.1"),
         name: String::from("Synthetic cohort"),
-        consumer_client_id: Some(String::from("synthetic-research")),
+        consumer_client_ids: vec![String::from("synthetic-research")],
+        reader_client_ids: Vec::new(),
         created_at: String::from("2026-01-14T09:00:00Z"),
         retired_at: None,
         pseudonyms: 3,
@@ -445,14 +446,16 @@ async fn a_pseudonym_domain_is_changed_and_retired_with_a_reason() {
                 format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
                 json!({
                     "name": "Research cohort B",
-                    "consumer_client_id": "cohort-b",
+                    "consumer_client_ids": ["cohort-b", "cohort-c"],
+                    "reader_client_ids": ["cohort-query"],
                     "retire": sent,
                     "reason": "the study ended",
                 }),
             ),
             format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
             json!({
-                "name": " Research cohort B ", "recipient": "cohort-b",
+                "name": " Research cohort B ", "recipients": " cohort-b\r\n\r\ncohort-c ",
+                "readers": "cohort-query",
                 "retire": retire, "reason": " the study ended ",
             }),
         )
@@ -470,13 +473,15 @@ async fn a_new_pseudonym_domain_carries_its_reason() {
             json!({
                 "namespace": "urn:oid:2.999.40.1",
                 "name": "Research cohort A",
+                "consumer_client_ids": [],
+                "reader_client_ids": [],
                 "reason": "a new study",
             }),
         ),
         String::from("/pseudonym-domains"),
         json!({
             "name": "Research cohort A", "namespace": "2.999.40.1",
-            "recipient": "", "reason": "a new study",
+            "recipients": "", "reason": "a new study",
         }),
     )
     .await
@@ -484,17 +489,21 @@ async fn a_new_pseudonym_domain_carries_its_reason() {
 }
 
 #[tokio::test]
-async fn a_pseudonym_domain_with_no_recipient_is_renamed() {
+async fn a_pseudonym_domain_is_left_with_no_recipient() {
     written(
         (
             "PATCH",
             format!("/operator/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
-            json!({ "name": "Quality registry", "retire": false, "reason": "its new name" }),
+            json!({
+                "name": "Quality registry", "consumer_client_ids": [],
+                "reader_client_ids": [],
+                "retire": false, "reason": "nobody reads it",
+            }),
         ),
         format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
         json!({
-            "name": "Quality registry", "recipient": "",
-            "retire": "false", "reason": "its new name",
+            "name": "Quality registry", "recipients": "",
+            "retire": "false", "reason": "nobody reads it",
         }),
     )
     .await

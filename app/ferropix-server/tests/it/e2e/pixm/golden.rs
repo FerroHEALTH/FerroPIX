@@ -9,7 +9,7 @@
 
 use std::fmt::Write as _;
 
-use ferropix_server::config::section::pseudonym::PseudonymSeed;
+use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::store::pseudonym;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
@@ -110,7 +110,10 @@ async fn the_iti_83_answers_keep_their_bytes() {
         &[PseudonymSeed {
             namespace: NAMESPACE.to_owned(),
             name: String::from("Clinical domain"),
-            consumer_client_id: Some(EHR.to_owned()),
+            clients: Clients {
+                consumers: vec![EHR.to_owned()],
+                readers: Vec::new(),
+            },
         }],
     )
     .await

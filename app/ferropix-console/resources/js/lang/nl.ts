@@ -722,7 +722,7 @@ export const nl: ConsoleMessages = {
         create: 'Nieuw pseudoniemdomein',
         resolve: 'Pseudoniem herleiden',
         namespace: 'Naamruimte',
-        recipient: 'Ontvanger',
+        recipients: 'Ontvangers',
         pseudonyms: 'Pseudoniemen',
         resolutions: 'Herleidingen, 30 dagen',
         created: 'Aangemaakt',
@@ -734,7 +734,11 @@ export const nl: ConsoleMessages = {
         newTitle: 'Nieuw pseudoniemdomein',
         newLine: 'Elke persoon krijgt een pseudoniem in dit domein zodra een ontvanger erom vraagt.',
         name: 'Naam',
-        recipientHint: 'De client-id van het systeem dat pseudoniemen opvraagt. Laat leeg voor geen.',
+        recipientsHint:
+            'De client-id van elk systeem dat pseudoniemen opvraagt, één per regel. De eerste die vraagt maakt er een.',
+        readers: 'Alleen lezen',
+        readersHint:
+            'De client-id van elk systeem dat een bestaand pseudoniem leest en er nooit een maakt, zoals een vraag over veel patiënten. Eén per regel.',
         namespaceHint: 'Een OID, cijfers gescheiden door punten, of een absolute URI.',
         cancel: 'Annuleren',
         createDomain: 'Domein aanmaken',
@@ -749,14 +753,13 @@ export const nl: ConsoleMessages = {
         change: 'Wijzigen',
         changeTitle: 'Het pseudoniemdomein wijzigen',
         changeLine: 'De pseudoniemen die er al zijn houden hun waarde.',
-        recipientKept: 'Een ontvanger kan worden vervangen, niet verwijderd.',
         retire: 'Dit domein opheffen',
         retireHint:
             'Het maakt geen pseudoniemen meer en zijn pseudoniemen leiden naar niemand. Een opgeheven domein kan niet terugkomen.',
         saveChange: 'Wijzigingen opslaan',
         saveRetire: 'Het domein opheffen',
-        line: (recipient: string) =>
-            `Pseudoniemen voor ${recipient}. Een pseudoniem onthult de persoon nooit; herleiden wordt vastgelegd en vraagt een reden.`,
+        line: (recipients: string) =>
+            `Pseudoniemen voor ${recipients}. Een pseudoniem onthult de persoon nooit; herleiden wordt vastgelegd en vraagt een reden.`,
         noRecipientLine: 'Een pseudoniem onthult de persoon nooit; herleiden wordt vastgelegd en vraagt een reden.',
         pseudonyms: 'Pseudoniemen',
         added: (count: string) => `${count} deze maand toegevoegd`,
@@ -766,7 +769,7 @@ export const nl: ConsoleMessages = {
         sinceMonth: 'Deze maand',
         details: 'Details',
         namespace: 'Naamruimte',
-        recipient: 'Ontvanger',
+        recipients: 'Ontvangers',
         form: 'Vorm',
         formValue: 'Een willekeurige UUID, eenmaal per persoon aangemaakt',
         created: 'Aangemaakt',

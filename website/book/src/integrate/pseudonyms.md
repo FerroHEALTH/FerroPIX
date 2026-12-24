@@ -11,26 +11,27 @@ clinical record.
 ## Pseudonymisation domains
 
 A pseudonymisation domain is a namespace: an absolute URI, the system the
-pseudonyms carry. It names the one client its pseudonyms are minted for, the
-domain's consumer. Declare one in the configuration:
+pseudonyms carry. It names the clients that read its pseudonyms, the domain's
+consumers, and those that only read. Declare one in the configuration:
 
 ```toml
 [[pseudonym_domain]]
 namespace = "urn:oid:2.999.7.1"
 name = "Clinical domain"
-consumer_client_id = "ferroehr"
+consumer_client_ids = ["ferrobridge"]
+reader_client_ids = ["ferroehr"]
 ```
 
 The server adds a domain the store lacks at every start and leaves one it
 holds as it is ([Configuration](../operate/configuration.md)). An
-administrator adds, renames, gives another consumer or retires a domain
+administrator adds or renames a domain, names its consumers or retires it
 through the operator API ([The operator API](../operate/operator-api.md)).
 A namespace that an identifier domain holds is refused. A retired domain
 mints nothing and answers as unknown.
 
 ## Minting on the first ask
 
-The consumer asks for a person's pseudonym through PIXm ITI-83, naming the
+A consumer asks for a person's pseudonym through PIXm ITI-83, naming the
 namespace as `targetSystem`:
 
 ```text
@@ -40,13 +41,27 @@ GET {base}/fhir/Patient/$ihe-pix?sourceIdentifier=urn:oid:2.999.1.1|H-1&targetSy
 When the person has no pseudonym in the domain yet, FerroPIX mints one in
 that request and answers it as a `targetIdentifier` whose system is the
 namespace. Every later ask answers the same value, by `GET` and by `POST`.
-Two first asks at once answer one value. Each mint writes its own BALP
+Two first asks at once answer one value, also
+when two consumers ask. Each mint writes its own BALP
 Create record, which names the patient and the domain and never the value.
 
 ## Who reads a pseudonym
 
-Only the domain's consumer reads its pseudonyms, so no other client can
-link two domains:
+Only the clients a domain names read its pseudonyms, so no other client can
+link two domains. There are two lists, and a client is in one of them:
+
+- **`consumer_client_ids`** read a pseudonym and mint one when the person has
+  none. Name the system that registers a patient here.
+- **`reader_client_ids`** read a pseudonym that exists. Asked about a person
+  without one, FerroPIX answers `200` with no pseudonym and makes none. Name a
+  system here that only looks patients up, such as a query over many patients: a
+  question then leaves nothing behind about somebody nobody registered.
+
+Give each system that shares the domain a client of its own,
+such as the clinical record and the interface engine in front of it. Each then
+has its own credential, and the audit record of every read names the one that
+asked. A client in two domains can link them, so name
+one in two only when it may.
 
 - **Another client** that names the namespace as `targetSystem` gets no
   pseudonym for it and never causes a mint. The answer is `200` with the

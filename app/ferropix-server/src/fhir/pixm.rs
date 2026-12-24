@@ -246,7 +246,10 @@ impl Manager {
         for (domain, already) in &served {
             match already {
                 Some(value) => held.push((domain.namespace.clone(), value.to_string())),
-                None => minting.push(domain),
+                // NOTE: PIXm 3.1.0 §2:3.83.4.1.2.2: a requested domain is answered "if a value is
+                // known", so a client that only reads gets none for a person that has none.
+                None if domain.mints(client) => minting.push(domain),
+                None => {}
             }
         }
         if !minting.is_empty() {

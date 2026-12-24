@@ -511,7 +511,8 @@ namespace named twice, or one an identifier domain holds, is refused.
 |---|---|---|
 | `pseudonym_domain[].namespace` | none, required | The system of the pseudonyms: a `urn:oid:` OID in the FHIR `oid` form, or another absolute URI. |
 | `pseudonym_domain[].name` | none, required | The name a steward reads. |
-| `pseudonym_domain[].consumer_client_id` | none | The client id whose ITI-83 query mints a pseudonym in the domain; without one, only a steward mints. |
+| `pseudonym_domain[].consumer_client_ids` | `[]` | The client ids whose ITI-83 queries read the domain's pseudonyms and mint one on the first ask; without any, only a steward mints. |
+| `pseudonym_domain[].reader_client_ids` | `[]` | The client ids that read a pseudonym that exists and never cause one. A client is named in one of the two lists. |
 
 ### `[matching]`
 

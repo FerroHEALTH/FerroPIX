@@ -6,8 +6,8 @@
 //! `GET {base}/operator/pseudonym-domains` lists the domains with their
 //! counts and `GET {base}/operator/pseudonym-domains/{id}` is one with its
 //! month and its latest resolutions; behind the administrator scope, `POST` adds one and `PATCH
-//! {base}/operator/pseudonym-domains/{id}` renames it, names another
-//! consumer or retires it. `POST {base}/operator/pseudonyms` mints a
+//! {base}/operator/pseudonym-domains/{id}` renames it, names its
+//! consumers or retires it. `POST {base}/operator/pseudonyms` mints a
 //! person's pseudonym in a domain when it has none, and answers whether it
 //! minted, never the value, which the reveal shows. `POST
 //! {base}/operator/pseudonyms/resolve` answers the person a pseudonym
@@ -36,9 +36,12 @@ pub struct PseudonymDomain {
     pub namespace: String,
     /// The domain's name.
     pub name: String,
-    /// The client id a pseudonym is minted for when it asks through ITI-83.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consumer_client_id: Option<String>,
+    /// The client ids that read the domain's pseudonyms through ITI-83, each
+    /// minting one when it asks first.
+    pub consumer_client_ids: Vec<String>,
+    /// The client ids that read a pseudonym already minted and never cause
+    /// one.
+    pub reader_client_ids: Vec<String>,
     /// When the domain was made, RFC 3339 UTC.
     pub created_at: String,
     /// When the domain was retired, RFC 3339 UTC; a retired domain mints
@@ -100,9 +103,13 @@ pub struct NewPseudonymDomain {
     pub namespace: String,
     /// The domain's name.
     pub name: String,
-    /// The client id a pseudonym is minted for through ITI-83.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consumer_client_id: Option<String>,
+    /// The client ids that read and mint its pseudonyms through ITI-83.
+    #[serde(default)]
+    pub consumer_client_ids: Vec<String>,
+    /// The client ids that read a pseudonym already minted and never cause
+    /// one.
+    #[serde(default)]
+    pub reader_client_ids: Vec<String>,
     /// Why, in the administrator's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -115,9 +122,13 @@ pub struct PseudonymDomainChange {
     /// The new name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The new consumer.
+    /// The clients that read and mint from now on, in place of those named
+    /// before; an empty list leaves none. Given with `reader_client_ids`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consumer_client_id: Option<String>,
+    pub consumer_client_ids: Option<Vec<String>>,
+    /// The clients that only read from now on, in place of those named before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader_client_ids: Option<Vec<String>>,
     /// Whether the domain is retired, which cannot be undone.
     #[serde(default)]
     pub retire: bool,

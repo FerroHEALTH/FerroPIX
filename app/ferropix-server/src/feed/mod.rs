@@ -589,14 +589,7 @@ impl Feeder {
                 .collect(),
         )
         .await?;
-        let held = sqlx::query_scalar::<_, Uuid>(
-            "SELECT person_id FROM pix.link WHERE record_id = $1 AND upper_inf(valid)",
-        )
-        .bind(kept.id.uuid())
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(store)?
-        .map(PersonId::from_uuid);
+        let held = link::open_person(&mut *transaction, kept.id).await?;
         let mut merged = Vec::new();
         if let (Some(former), Some(held)) = (former, held)
             && former != held

@@ -13,6 +13,8 @@ export type Action = {
     by: ActedBy;
     at: string;
     person?: string;
+    /** The other person of a decision that keeps the two of a pair apart. */
+    second_person?: string;
     record?: string;
     candidate?: string;
     merge?: string;

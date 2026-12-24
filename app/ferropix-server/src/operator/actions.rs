@@ -32,7 +32,7 @@ use crate::problem::{self, Kind};
 pub const CSV: &str = "text/csv; charset=utf-8";
 
 /// The header row of an export.
-const HEADER: &str = "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by\r\n";
+const HEADER: &str = "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by,second_person\r\n";
 
 /// A filter whose values have been read.
 #[derive(Debug, Clone, Default)]
@@ -101,6 +101,7 @@ struct ActionRow {
     system: bool,
     at: String,
     person_id: Option<Uuid>,
+    second_person_id: Option<Uuid>,
     record_id: Option<Uuid>,
     candidate_id: Option<Uuid>,
     merge_id: Option<Uuid>,
@@ -119,6 +120,7 @@ impl From<ActionRow> for Action {
             by: by(row.system),
             at: row.at,
             person: row.person_id.map(|id| id.to_string()),
+            second_person: row.second_person_id.map(|id| id.to_string()),
             record: row.record_id.map(|id| id.to_string()),
             candidate: row.candidate_id.map(|id| id.to_string()),
             merge: row.merge_id.map(|id| id.to_string()),
@@ -208,7 +210,7 @@ macro_rules! trail_filter {
     () => {
         "WHERE ($1::text IS NULL OR actor = $1)
            AND ($2::text IS NULL OR kind = $2)
-           AND ($3::uuid IS NULL OR person_id = $3)
+           AND ($3::uuid IS NULL OR person_id = $3 OR second_person_id = $3)
            AND ($4::text IS NULL OR at >= $4::timestamptz)
            AND ($5::text IS NULL OR at < $5::timestamptz)
            AND ($6::uuid IS NULL OR id < $6)"
@@ -229,7 +231,7 @@ async fn page(
         by_system!(),
         " AS system,
                 to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at,
-                person_id, record_id, candidate_id, merge_id, domain_id,
+                person_id, second_person_id, record_id, candidate_id, merge_id, domain_id,
                 pseudonym_domain_id, reason, request_id
          FROM pix.steward_action ",
         trail_filter!(),
@@ -283,6 +285,7 @@ pub fn csv(actions: &[Action]) -> String {
                 By::Person => "person",
                 By::System => "system",
             }),
+            action.second_person.as_deref(),
         ];
         let line: Vec<String> = cells
             .iter()
@@ -325,6 +328,7 @@ mod tests {
             by: By::Person,
             at: String::from("2026-10-24T10:00:00.000000Z"),
             person: Some(String::from("p-1")),
+            second_person: None,
             record: None,
             candidate: None,
             merge: None,
@@ -337,12 +341,12 @@ mod tests {
         let mut lines = text.split("\r\n");
         assert_eq!(
             Some(
-                "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by"
+                "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by,second_person"
             ),
             lines.next()
         );
         assert_eq!(
-            "a-1,view,'=steward,2026-10-24T10:00:00.000000Z,p-1,,,,,,\"asked, \"\"twice\"\"\nby phone\",,person",
+            "a-1,view,'=steward,2026-10-24T10:00:00.000000Z,p-1,,,,,,\"asked, \"\"twice\"\"\nby phone\",,person,",
             text.split_once("\r\n")
                 .map_or_default(|(_, rest)| rest.trim_end())
         );

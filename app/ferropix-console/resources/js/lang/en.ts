@@ -161,6 +161,7 @@ export const en = {
         identifierOf: (domain: string) => `the ${domain} identifier`,
         pseudonymOf: (domain: string) => `the ${domain} pseudonym`,
         states: { active: 'Active', subsumed: 'Replaced', removed: 'Removed' },
+        retired: 'Domain retired',
         pseudonyms: 'Pseudonyms',
         namespace: 'Namespace',
         pseudonym: 'Pseudonym',
@@ -331,7 +332,7 @@ export const en = {
         shared: 'Domains in both persons',
         authoritative: 'Authoritative identifiers',
         othersNote:
-            'Other persons that scored above the review threshold against a record of this pair. Decide this pair first; the others stay in the queue.',
+            'Other pairs in the review queue that hold a record of this one. Decide this pair first; the others stay in the queue.',
         othersEmpty: 'No other open pair holds either record.',
         candidate: 'Candidate',
         source: 'Source',
@@ -343,7 +344,7 @@ export const en = {
         gone: 'The pair can no longer be linked. Choose “Not a match” to take it out of the queue.',
         deferredUntil: (by: string, day: string) => `Deferred by ${by} until ${day}.`,
         thisPair: 'This pair',
-        nothing: 'Nothing',
+        nothing: 'Nothing that both state',
         decided: (status: string, by: string, at: string) => `${status} by ${by}, ${at}.`,
     },
     decide: {
@@ -405,8 +406,7 @@ export const en = {
         retired: 'Merged (retired)',
         survivor: 'Survivor',
         moved: (count: number, shown: string) => `${shown} ${count === 1 ? 'identifier' : 'identifiers'} moved`,
-        after: (count: number, shown: string) =>
-            `${shown} ${count === 1 ? 'identifier' : 'identifiers'} after the merge`,
+        after: (count: number, shown: string) => `${shown} ${count === 1 ? 'identifier' : 'identifiers'} now`,
         decision: 'Decision',
         kind: 'Kind',
         madeBy: 'Made by',
@@ -834,6 +834,7 @@ export const en = {
         days: 'Days',
         clear: 'Clear',
         subject: 'Person',
+        secondPerson: 'Other person',
         empty: 'No action matches these filters.',
         record: 'Record',
         candidate: 'Pair',

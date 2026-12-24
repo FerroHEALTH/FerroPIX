@@ -185,7 +185,8 @@ names its last action in its `x-ferropix-next` header: post that id as
 the action with this id), each in the query; the actor is a
 steward or a Source's client id, never a patient value. Each action names
 its kind, who acted, whether a `person` at the operator API did it or the
-`system` on a Source's feed (`by`), when, the person, record, candidate or merge it
+`system` on a Source's feed (`by`), when, the person (and in `second_person` the
+other one of a pair kept apart, which the `person` filter finds too), record, candidate or merge it
 concerns, the reason given and the request id. The kinds a feed records
 are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the

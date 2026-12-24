@@ -7,19 +7,6 @@ import { useState } from 'react';
 import { useConsoleMessages } from '@/lang';
 import type { HistoryEntry, Person } from '@/types/person';
 
-/** The merge into `person` that an undo may take back: its latest one, while it stands. */
-export function latestMerge(person: Person): string | undefined {
-    const undone = new Set<string>();
-    for (const entry of person.history) {
-        if ('unmerged' in entry.event) {
-            undone.add(entry.event.unmerged.merge);
-        } else if ('merged' in entry.event && entry.event.merged.survivor === person.id) {
-            return undone.has(entry.event.merged.merge) ? undefined : entry.event.merged.merge;
-        }
-    }
-    return undefined;
-}
-
 /** The kind of `entry`, as the filter names it. */
 export function kindOf(entry: HistoryEntry): string {
     return 'action' in entry.event ? entry.event.action.kind : (Object.keys(entry.event)[0] ?? 'action');
@@ -62,7 +49,6 @@ export function History({ person, onUndo }: Readonly<{ person: Person; onUndo: (
     const title = useTitle();
     const [kinds, setKinds] = useState<string[]>([]);
     const [actors, setActors] = useState<string[]>([]);
-    const latest = latestMerge(person);
     const count = (values: string[]) =>
         [...new Set(values)].sort().map((value) => ({
             value,
@@ -117,7 +103,7 @@ export function History({ person, onUndo }: Readonly<{ person: Person; onUndo: (
                                 {h.openMerge}
                             </AppLink>
                         ) : null}
-                        {'merged' in entry.event && entry.event.merged.merge === latest ? (
+                        {'merged' in entry.event && entry.event.merged.merge === person.undo ? (
                             <Button variant="outline" size="sm" onClick={onUndo}>
                                 {h.undo}
                             </Button>

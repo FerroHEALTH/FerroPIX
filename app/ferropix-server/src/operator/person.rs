@@ -27,6 +27,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
+use crate::feed::merging;
 use crate::operator::actions::{by, by_system};
 use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_kind, opened, record_action,
@@ -34,6 +35,7 @@ use crate::operator::{
 };
 use crate::pdqm::patient::SERVED;
 use crate::problem::{self, Kind};
+use crate::store::record::PersonId;
 use crate::store::seal::Sealer;
 
 /// The format every timestamp of the document is written in, RFC 3339 UTC.
@@ -105,6 +107,10 @@ pub async fn read(operator: &Operator, id: Uuid) -> Result<Option<Person>, Opera
     identifiers.extend(carried(&mut snapshot, sealer, &[id]).await?);
     identifiers.sort_by(|left, right| left.domain.system.cmp(&right.domain.system));
     let (history, history_truncated) = history(&mut snapshot, id).await?;
+    let undo = match status {
+        PersonStatus::Active => merging::latest(&mut snapshot, PersonId::from_uuid(id)).await?,
+        PersonStatus::Merged => None,
+    };
     let pseudonyms = pseudonyms(&mut snapshot, id).await?;
     snapshot.commit().await?;
     Ok(Some(Person {
@@ -117,6 +123,7 @@ pub async fn read(operator: &Operator, id: Uuid) -> Result<Option<Person>, Opera
         records,
         history,
         history_truncated,
+        undo: undo.map(|merge| merge.to_string()),
         pseudonyms,
     }))
 }
@@ -152,6 +159,7 @@ struct RecordRow {
     received_at: String,
     channel: String,
     demographics: String,
+    retired: bool,
     link_kind: String,
     made_by: String,
     made_at: String,
@@ -179,13 +187,14 @@ pub(super) async fn records(
                 r.replaced_by IS NOT NULL AS subsumed, r.removed_at IS NOT NULL AS removed,
                 v.version, to_char(v.received_at AT TIME ZONE 'UTC', '{UTC}') AS received_at,
                 v.channel, v.demographics::text AS demographics,
+                d.retired_at IS NOT NULL AS retired,
                 la.kind AS link_kind, la.made_by,
                 to_char(la.made_at AT TIME ZONE 'UTC', '{UTC}') AS made_at, la.open
          FROM latest la
          JOIN pix.source_record r ON r.id = la.record_id
          JOIN pix.identifier_domain d ON d.id = r.domain_id
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-         WHERE la.person_id = $1 AND d.retired_at IS NULL
+         WHERE la.person_id = $1
            AND (la.open OR r.replaced_by IS NOT NULL OR r.removed_at IS NOT NULL)
          ORDER BY d.system, r.id"
     )))
@@ -219,6 +228,7 @@ pub(super) async fn records(
             domain: domain.clone(),
             last: Masked::of(value.expose()),
             state,
+            retired: row.retired,
             last_fed: Some(row.received_at.clone()),
             link: if row.open {
                 Some(Link {
@@ -238,6 +248,7 @@ pub(super) async fn records(
             received_at: row.received_at,
             channel: channel(&row.channel)?,
             state,
+            retired: row.retired,
             demographics: demographics::stored(&row.demographics)?,
         });
     }
@@ -255,6 +266,7 @@ struct CarriedRow {
     sealed: Option<Vec<u8>>,
     plain: Option<String>,
     received_at: String,
+    retired: bool,
 }
 
 /// Reads the authoritative identifiers the current records of `persons` carry
@@ -268,7 +280,8 @@ pub(super) async fn carried(
         "SELECT DISTINCT ON (d.system, c.identifier_hmac)
                 c.id, d.id AS domain_id, d.system, d.name, d.kind,
                 c.identifier_sealed AS sealed, c.identifier_value AS plain,
-                to_char(v.received_at AT TIME ZONE 'UTC', '{UTC}') AS received_at
+                to_char(v.received_at AT TIME ZONE 'UTC', '{UTC}') AS received_at,
+                d.retired_at IS NOT NULL AS retired
          FROM pix.link l
          JOIN pix.source_record r ON r.id = l.record_id
          JOIN pix.carried_identifier c ON c.record_id = r.id AND c.version = r.head_version
@@ -276,7 +289,7 @@ pub(super) async fn carried(
          JOIN pix.identifier_domain d ON d.id = c.domain_id
          WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
            AND r.active AND r.removed_at IS NULL
-           AND d.kind = 'authoritative' AND d.retired_at IS NULL
+           AND d.kind = 'authoritative'
            AND NOT EXISTS (
                SELECT 1 FROM pix.source_record o
                WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
@@ -304,6 +317,7 @@ pub(super) async fn carried(
                 },
                 last: Masked::of(value.expose()),
                 state: RecordState::Active,
+                retired: row.retired,
                 last_fed: Some(row.received_at),
                 link: None,
             })
@@ -367,7 +381,7 @@ async fn history(
              SELECT a.at, a.actor, a.reason, 'action', a.id, NULL, a.kind, NULL, NULL, ",
             by_system!(),
             ", a.id
-             FROM pix.steward_action a WHERE a.person_id = $1
+             FROM pix.steward_action a WHERE $1 IN (a.person_id, a.second_person_id)
          ) h
          ORDER BY h.at DESC, h.tie DESC
          LIMIT $2"

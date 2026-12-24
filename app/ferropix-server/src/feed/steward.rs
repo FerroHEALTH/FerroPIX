@@ -206,7 +206,8 @@ async fn settle(
             .bind(reason)
             .execute(&mut *connection)
             .await?;
-            let action = recorded(connection, "not-a-match", decision, a, context).await?;
+            let action =
+                recorded(connection, "not-a-match", decision, (a, &persons), context).await?;
             Ok(Decided {
                 action,
                 merge: None,
@@ -227,7 +228,7 @@ async fn settle(
             .bind(until.to_string())
             .execute(&mut *connection)
             .await?;
-            let action = recorded(connection, "defer", decision, a, context).await?;
+            let action = recorded(connection, "defer", decision, (a, &persons), context).await?;
             Ok(Decided {
                 action,
                 merge: None,
@@ -300,7 +301,7 @@ async fn link_pair(
                     person: Some(*person),
                     record: Some(a),
                     candidate: Some(candidate),
-                    merge: None,
+                    ..Subjects::default()
                 },
                 reason,
             )
@@ -326,20 +327,23 @@ pub(super) async fn refuse_contradicting(
     }
 }
 
-/// Records the steward action `kind` of `decision`.
+/// Records the steward action `kind` of `decision` on the record `a` and the
+/// `persons` of both records, who are one only when the pair is in one person.
 async fn recorded(
     connection: &mut PgConnection,
     kind: &'static str,
     decision: &Decision,
-    a: RecordId,
+    (a, persons): (RecordId, &[PersonId]),
     context: &Context,
 ) -> Result<Uuid, DecideError> {
+    let person = persons.first().copied();
     let action = write::recorded(
         connection,
         kind,
         context,
         Subjects {
-            person: None,
+            person,
+            second_person: persons.last().copied().filter(|last| Some(*last) != person),
             record: Some(a),
             candidate: Some(decision.candidate),
             merge: None,

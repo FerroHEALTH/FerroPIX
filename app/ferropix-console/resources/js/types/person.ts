@@ -47,6 +47,8 @@ export interface IdentifierRow {
     domain: DomainRef;
     last: string;
     state: RecordState;
+    /** Whether its domain is retired, so no query answers it any more. */
+    retired: boolean;
     last_fed?: string;
     link?: { kind: LinkKind; made_by: string; made_at: string };
 }
@@ -58,6 +60,8 @@ export interface SourceRecord {
     received_at: string;
     channel: Channel;
     state: RecordState;
+    /** Whether its domain is retired, so no query answers it any more. */
+    retired: boolean;
     demographics: Demographics;
 }
 
@@ -93,6 +97,8 @@ export interface Person {
     records: SourceRecord[];
     history: HistoryEntry[];
     history_truncated: boolean;
+    /** The merge into this person an undo may take back: the latest that stands, however old. */
+    undo?: string;
     pseudonyms: PseudonymRow[];
 }
 

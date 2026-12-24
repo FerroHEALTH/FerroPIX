@@ -62,6 +62,7 @@ fn person() -> Person {
         records: Vec::new(),
         history: Vec::new(),
         history_truncated: false,
+        undo: None,
         pseudonyms: Vec::new(),
     }
 }

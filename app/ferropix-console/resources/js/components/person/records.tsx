@@ -3,6 +3,7 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
 
+import { RecordStatus } from '@/components/person/identifiers';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Demographics, Person, SourceRecord } from '@/types/person';
@@ -11,29 +12,37 @@ type Field = 'family' | 'given' | 'birth' | 'sex' | 'postcode' | 'phone';
 
 const fields: readonly Field[] = ['family', 'given', 'birth', 'sex', 'postcode', 'phone'];
 
-/** The value of `field` that `demographics` states, as the comparison reads it. */
-function valueOf(demographics: Demographics, field: Field): string | undefined {
-    const name = demographics.names?.[0];
-    switch (field) {
-        case 'family':
-            return name?.family;
-        case 'given':
-            return name?.given?.join(' ') || undefined;
-        case 'birth':
-            return demographics.birth_date;
-        case 'sex':
-            return demographics.gender;
-        case 'postcode':
-            return demographics.addresses?.find((address) => address.postal_code)?.postal_code;
-        case 'phone':
-            return demographics.telecom?.find((telecom) => telecom.system === 'phone')?.value;
-    }
+/** Every value of `field` that `demographics` states, each once: a record may hold several names, addresses and numbers. */
+function valuesOf(demographics: Demographics, field: Field): string[] {
+    const all = (): (string | undefined)[] => {
+        switch (field) {
+            case 'family':
+                return (demographics.names ?? []).map((name) => name.family);
+            case 'given':
+                return (demographics.names ?? []).map((name) => name.given?.join(' '));
+            case 'birth':
+                return [demographics.birth_date];
+            case 'sex':
+                return [demographics.gender];
+            case 'postcode':
+                return (demographics.addresses ?? []).map((address) => address.postal_code);
+            case 'phone':
+                return (demographics.telecom ?? [])
+                    .filter((telecom) => telecom.system === 'phone')
+                    .map((telecom) => telecom.value);
+        }
+    };
+    return [...new Set(all().filter((value): value is string => Boolean(value)))];
 }
 
 /** The record the person's leading demographics come from, else its first record. */
 function leadingRecord(person: Person): SourceRecord | undefined {
     const leading = JSON.stringify(person.leading ?? {});
-    return person.records.find((record) => JSON.stringify(record.demographics) === leading) ?? person.records[0];
+    return (
+        person.records.find((record) => JSON.stringify(record.demographics) === leading) ??
+        person.records.find((record) => record.state === 'active') ??
+        person.records[0]
+    );
 }
 
 /** Every record of the person side by side, each field marked against the leading record. */
@@ -43,11 +52,7 @@ export function Records({ person }: Readonly<{ person: Person }>) {
     const format = useFormat();
     const leading = leadingRecord(person);
     const records = leading ? [leading, ...person.records.filter((record) => record.id !== leading.id)] : [];
-    const shown = (record: SourceRecord, field: Field): string | undefined => {
-        const value = valueOf(record.demographics, field);
-        if (value === undefined) {
-            return undefined;
-        }
+    const shown = (field: Field, value: string): string => {
         if (field === 'birth') {
             return format.date(value);
         }
@@ -69,19 +74,19 @@ export function Records({ person }: Readonly<{ person: Person }>) {
                         <TableRow key={field}>
                             <TableHead scope="row">{r.fields[field]}</TableHead>
                             {records.map((record, index) => {
-                                const value = shown(record, field);
-                                const lead = leading ? valueOf(leading.demographics, field) : undefined;
-                                const same = valueOf(record.demographics, field) === lead;
+                                const values = valuesOf(record.demographics, field);
+                                const lead = leading ? valuesOf(leading.demographics, field) : [];
+                                const same = values.some((value) => lead.includes(value));
                                 return (
                                     <TableCell key={record.id}>
-                                        {value === undefined ? (
+                                        {values.length === 0 ? (
                                             <span aria-label={r.absent} className="text-muted-foreground">
                                                 –
                                             </span>
                                         ) : (
                                             <span className="flex items-center gap-1">
-                                                {value}
-                                                {index > 0 ? (
+                                                {values.map((value) => shown(field, value)).join(', ')}
+                                                {index > 0 && lead.length > 0 ? (
                                                     <span
                                                         aria-label={same ? r.agrees : r.differs}
                                                         className={
@@ -100,6 +105,14 @@ export function Records({ person }: Readonly<{ person: Person }>) {
                             })}
                         </TableRow>
                     ))}
+                    <TableRow>
+                        <TableHead scope="row">{t.person.state}</TableHead>
+                        {records.map((record) => (
+                            <TableCell key={record.id}>
+                                <RecordStatus state={record.state} retired={record.retired} />
+                            </TableCell>
+                        ))}
+                    </TableRow>
                     <TableRow>
                         <TableHead scope="row">{r.lastFed}</TableHead>
                         {records.map((record) => (

@@ -82,6 +82,7 @@ fn actions() -> serde_json::Value {
             },
             at: format!("2026-12-18T{at}:04.000000Z"),
             person: person.map(str::to_owned),
+            second_person: None,
             record: None,
             candidate: (*subject == Some("candidate")).then(|| PAIR.to_owned()),
             merge: (*subject == Some("merge")).then(|| MERGE.to_owned()),

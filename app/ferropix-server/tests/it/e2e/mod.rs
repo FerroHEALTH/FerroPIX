@@ -34,6 +34,7 @@ mod operator_writes;
 mod outbox;
 mod pdqm_match;
 mod pdqm_search;
+mod person_page;
 mod pixm;
 mod pseudo_bsn;
 mod pseudonyms;

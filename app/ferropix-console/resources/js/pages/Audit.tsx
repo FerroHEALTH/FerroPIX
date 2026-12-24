@@ -72,6 +72,9 @@ export default function Audit({
     const subjects = (action: Action) =>
         [
             action.person ? { id: 'person', label: a.subject, value: <code>{action.person}</code> } : null,
+            action.second_person
+                ? { id: 'second-person', label: a.secondPerson, value: <code>{action.second_person}</code> }
+                : null,
             action.record ? { id: 'record', label: a.record, value: <code>{action.record}</code> } : null,
             action.candidate ? { id: 'candidate', label: a.candidate, value: <code>{action.candidate}</code> } : null,
             action.merge ? { id: 'merge', label: a.merge, value: <code>{action.merge}</code> } : null,

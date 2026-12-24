@@ -191,7 +191,7 @@ async fn read(
 }
 
 /// The live records of each of `persons`: how many, and their domains by
-/// system.
+/// system, a retired one included, whose records the person still holds.
 async fn held(
     connection: &mut PgConnection,
     persons: &[Uuid],
@@ -202,7 +202,7 @@ async fn held(
          JOIN pix.source_record r ON r.id = l.record_id
          JOIN pix.identifier_domain d ON d.id = r.domain_id
          WHERE l.person_id = ANY($1) AND upper_inf(l.valid) AND r.active
-           AND r.removed_at IS NULL AND d.retired_at IS NULL
+           AND r.removed_at IS NULL
          GROUP BY l.person_id, d.id
          ORDER BY l.person_id, d.system",
     )

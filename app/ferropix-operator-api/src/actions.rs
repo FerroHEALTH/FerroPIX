@@ -70,6 +70,10 @@ pub struct Action {
     /// The person the action concerns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    /// The other person of a decision that keeps the two persons of a pair
+    /// apart, `not-a-match` or `defer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_person: Option<String>,
     /// The record the action concerns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,

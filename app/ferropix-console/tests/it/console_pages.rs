@@ -39,6 +39,7 @@ fn action() -> Action {
         by: By::Person,
         at: String::from("2026-12-18T09:00:00.000000Z"),
         person: Some(String::from(PERSON)),
+        second_person: None,
         record: None,
         candidate: None,
         merge: None,

@@ -162,6 +162,7 @@ export const nl: ConsoleMessages = {
         identifierOf: (domain: string) => `De identificator van ${domain}`,
         pseudonymOf: (domain: string) => `Het pseudoniem van ${domain}`,
         states: { active: 'Actief', subsumed: 'Vervangen', removed: 'Verwijderd' },
+        retired: 'Domein buiten gebruik',
         pseudonyms: 'Pseudoniemen',
         namespace: 'Naamruimte',
         pseudonym: 'Pseudoniem',
@@ -332,7 +333,7 @@ export const nl: ConsoleMessages = {
         shared: 'Domeinen in beide personen',
         authoritative: 'Gezaghebbende identificaties',
         othersNote:
-            'Andere personen die boven de beoordelingsdrempel scoorden tegen een record van dit paar. Besluit eerst over dit paar; de andere blijven in de rij.',
+            'Andere paren in de beoordelingsrij met een record van dit paar. Besluit eerst over dit paar; de andere blijven in de rij.',
         othersEmpty: 'Geen ander open paar bevat een van beide records.',
         candidate: 'Kandidaat',
         source: 'Bron',
@@ -344,7 +345,7 @@ export const nl: ConsoleMessages = {
         gone: 'Het paar kan niet meer worden gekoppeld. Kies “Geen match” om het uit de rij te halen.',
         deferredUntil: (by: string, day: string) => `Uitgesteld door ${by} tot ${day}.`,
         thisPair: 'Dit paar',
-        nothing: 'Niets',
+        nothing: 'Niets dat beide vermelden',
         decided: (status: string, by: string, at: string) => `${status} door ${by}, ${at}.`,
     },
     decide: {
@@ -412,8 +413,7 @@ export const nl: ConsoleMessages = {
         survivor: 'Blijvend',
         moved: (count: number, shown: string) =>
             `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} verhuisd`,
-        after: (count: number, shown: string) =>
-            `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} na de samenvoeging`,
+        after: (count: number, shown: string) => `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} nu`,
         decision: 'Besluit',
         kind: 'Soort',
         madeBy: 'Gemaakt door',
@@ -843,6 +843,7 @@ export const nl: ConsoleMessages = {
         days: 'Dagen',
         clear: 'Wissen',
         subject: 'Persoon',
+        secondPerson: 'Andere persoon',
         empty: 'Geen handeling past bij deze filters.',
         record: 'Registratie',
         candidate: 'Paar',

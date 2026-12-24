@@ -413,8 +413,11 @@ pub(super) struct Version<'a> {
 /// What a steward action row names.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Subjects {
-    /// The person the action concerns.
+    /// The person the action concerns, the first record's for a decision that
+    /// keeps two apart.
     pub person: Option<PersonId>,
+    /// The other person of such a decision.
+    pub second_person: Option<PersonId>,
     /// The record the action concerns.
     pub record: Option<RecordId>,
     /// The candidate the action recorded.
@@ -434,8 +437,9 @@ pub(super) async fn recorded(
 ) -> Result<Uuid, StoreError> {
     let id = sqlx::query_scalar(
         "INSERT INTO pix.steward_action
-             (kind, actor, person_id, record_id, candidate_id, merge_id, request_id, reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             (kind, actor, person_id, record_id, candidate_id, merge_id, request_id, reason,
+              second_person_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING id",
     )
     .bind(kind)
@@ -446,6 +450,7 @@ pub(super) async fn recorded(
     .bind(subjects.merge)
     .bind(context.request_id.as_deref())
     .bind(reason)
+    .bind(subjects.second_person.map(PersonId::uuid))
     .fetch_one(&mut *connection)
     .await?;
     Ok(id)

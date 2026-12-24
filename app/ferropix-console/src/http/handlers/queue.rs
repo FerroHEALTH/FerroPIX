@@ -16,7 +16,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::http::handlers::{Page, domains, filter_word, refused};
-use crate::pix::Pix;
+use crate::pix::{AccessToken, Pix};
 use crate::views::operator::Steward;
 
 /// The queue's filters, from the address.
@@ -51,7 +51,22 @@ struct Filters {
     size: u32,
 }
 
-/// `GET /queue`: one page of the open pairs, and the pair `?pair=` opens.
+/// Reads `page` of the queue under the filters `filtered`.
+async fn listed(
+    pix: &Pix,
+    token: &AccessToken,
+    page: Page,
+    filtered: &[(&'static str, String)],
+) -> laravel::Result<Candidates> {
+    let mut asked = page.asked();
+    asked.extend_from_slice(filtered);
+    pix.read::<Candidates>(token, &["operator", "candidates"], &asked)
+        .await
+        .map_err(|error| refused(&error))
+}
+
+/// `GET /queue`: one page of the open pairs, the last one for a page past the
+/// end, and the pair `?pair=` opens.
 ///
 /// # Errors
 /// Fails with `422` for an unknown grade or a page size the pager does not
@@ -64,25 +79,27 @@ pub async fn index(
 ) -> laravel::Result<Response> {
     let query: QueueQuery = request.query().await?;
     let grade = filter_word::<Grade>(query.grade.as_deref())?;
-    let page = Page::of(query.page, query.size.or(Some(PAGE)))?;
+    let mut page = Page::of(query.page, query.size.or(Some(PAGE)))?;
     let domain = query.domain.filter(|domain| !domain.is_empty());
-    let mut asked = page.asked();
+    let mut filtered: Vec<(&'static str, String)> = Vec::new();
     if let Some(grade) = query.grade.as_deref().filter(|grade| !grade.is_empty()) {
-        asked.push(("grade", grade.to_owned()));
+        filtered.push(("grade", grade.to_owned()));
     }
     if let Some(domain) = &domain {
-        asked.push(("domain", domain.clone()));
+        filtered.push(("domain", domain.clone()));
     }
     if let Some(days) = query.days {
-        asked.push(("older_than_days", days.to_string()));
+        filtered.push(("older_than_days", days.to_string()));
     }
     if query.deferred {
-        asked.push(("deferred", String::from("true")));
+        filtered.push(("deferred", String::from("true")));
     }
-    let candidates = pix
-        .read::<Candidates>(&token, &["operator", "candidates"], &asked)
-        .await
-        .map_err(|error| refused(&error))?;
+    let mut candidates = listed(&pix, &token, page, &filtered).await?;
+    // A decision can empty the last page, so a page past the end shows the last one that holds pairs.
+    if candidates.rows.is_empty() && candidates.total > 0 {
+        page = page.last(candidates.total);
+        candidates = listed(&pix, &token, page, &filtered).await?;
+    }
     // NOTE: a `?pair=` that is no UUID names no pair, so the list opens alone.
     let opened = query
         .pair

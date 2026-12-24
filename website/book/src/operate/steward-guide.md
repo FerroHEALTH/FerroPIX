@@ -53,7 +53,14 @@ and next pair.
   first in a dialog that names what moves.
 - **Not a match:** the records are two patients. The pair stays out
   of the queue until a record's demographics change.
-- **Defer:** decide later. Give the day the pair comes back.
+- **Defer:** decide later. Give the day the pair comes back. A deferred pair
+  can be decided on any day, also before it comes back.
+
+A source can change a record while its pair waits. The list and the page then
+show what the records state now, and say that the pair changed since it was
+found; the page scores it again on that. When a source removed one of the
+records, the pair can no longer be linked: choose **Not a match** to take it out
+of the queue.
 
 Previous and Next lead to the neighbouring pairs. After a decision the next
 pair opens. If another steward decided the

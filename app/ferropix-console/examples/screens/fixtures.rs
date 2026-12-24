@@ -8,7 +8,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{MERGE, PAIR, PERSON, TWINS};
+use super::{CHANGED, MERGE, PAIR, PERSON, TWINS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -260,7 +260,7 @@ pub(super) fn candidates() -> serde_json::Value {
                 "id": format!("0193f2b0-1a2b-7000-8000-00000001049{}", n + 1),
                 "a": { "domain": ehr, "summary": summary },
                 "b": { "domain": if n % 2 == 0 { &gp } else { &lab }, "summary": summary },
-                "score": score, "grade": grade, "status": "open", "created_at": at,
+                "score": score, "grade": grade, "status": "open", "changed": n == 3, "created_at": at,
             })
         })
         .collect();
@@ -301,7 +301,7 @@ pub(super) fn candidate() -> serde_json::Value {
         json!({ "handle": handle, "domain": domain, "last": last, "state": "active", "last_fed": fed })
     };
     json!({
-        "id": PAIR, "status": "open", "score": 0.97, "grade": "probable",
+        "id": PAIR, "status": "open", "changed": false, "gone": false, "score": 0.97, "grade": "probable",
         "evidence": {
             "blocking_key": "birth_date", "total": 18.9, "score": 0.97, "grade": "probable",
             "fields": [
@@ -426,6 +426,30 @@ pub(super) fn twins() -> serde_json::Value {
     with(candidate(), changes)
 }
 
+/// A deferred pair that is back, whose record changed meanwhile and whose other
+/// record its source removed.
+pub(super) fn changed() -> serde_json::Value {
+    let changes = [
+        ("/id", json!(CHANGED)),
+        ("/status", json!("deferred")),
+        ("/changed", json!(true)),
+        ("/gone", json!(true)),
+        ("/score", json!(0.12)),
+        ("/grade", json!("possible")),
+        ("/decided_by", json!("Ava Steward")),
+        ("/decided_at", json!("2026-12-10T09:00:00Z")),
+        ("/deferred_until", json!("2026-12-17T00:00:00Z")),
+        (
+            "/reason",
+            json!("Asked the ward which of the two dates is right"),
+        ),
+    ];
+    with(
+        candidate(),
+        changes.map(|(pointer, value)| (pointer.to_owned(), value)),
+    )
+}
+
 /// The merges list.
 pub(super) fn merges() -> serde_json::Value {
     let party = |id: &str, name: &str, born: &str| json!({ "id": id, "summary": { "name": name, "birth_date": born, "gender": "female" } });
@@ -542,6 +566,7 @@ pub(super) async fn mount(pix: &MockServer) {
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),
         ("GET", format!("/operator/candidates/{TWINS}"), twins()),
+        ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (

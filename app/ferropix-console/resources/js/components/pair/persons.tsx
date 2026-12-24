@@ -84,34 +84,40 @@ export function PairIdentifiers({ pair }: Readonly<{ pair: Pair }>) {
                 <PersonCard record={pair.a} />
                 <PersonCard record={pair.b} />
             </div>
-            <section className="flex flex-col gap-3 rounded-lg border p-4" aria-labelledby={`link-${pair.id}`}>
-                <h2 id={`link-${pair.id}`} className="text-base font-semibold">
-                    {p.linkTitle}
-                </h2>
-                {pair.link.conflicts.length > 0 ? (
-                    <p className="text-sm">{p.ifLinkRefused}</p>
-                ) : (
-                    <p className="text-sm">{pair.link.shared.length === 0 ? p.linkNone : p.linkShared}</p>
-                )}
-                <DefinitionList
-                    items={[
-                        {
-                            id: 'moves',
-                            label: p.moves,
-                            value: `${format.number(pair.link.moves.length)} (${listed(pair.link.moves, p.none)})`,
-                        },
-                        {
-                            id: 'shared',
-                            label: p.shared,
-                            value:
-                                pair.link.shared.length === 0
-                                    ? p.none
-                                    : pair.link.shared.map((domain) => domain.name).join(', '),
-                        },
-                        { id: 'authoritative', label: p.authoritative, value: listed(pair.link.authoritative, p.none) },
-                    ]}
-                />
-            </section>
+            {pair.gone ? null : (
+                <section className="flex flex-col gap-3 rounded-lg border p-4" aria-labelledby={`link-${pair.id}`}>
+                    <h2 id={`link-${pair.id}`} className="text-base font-semibold">
+                        {p.linkTitle}
+                    </h2>
+                    {pair.link.conflicts.length > 0 ? (
+                        <p className="text-sm">{p.ifLinkRefused}</p>
+                    ) : (
+                        <p className="text-sm">{pair.link.shared.length === 0 ? p.linkNone : p.linkShared}</p>
+                    )}
+                    <DefinitionList
+                        items={[
+                            {
+                                id: 'moves',
+                                label: p.moves,
+                                value: `${format.number(pair.link.moves.length)} (${listed(pair.link.moves, p.none)})`,
+                            },
+                            {
+                                id: 'shared',
+                                label: p.shared,
+                                value:
+                                    pair.link.shared.length === 0
+                                        ? p.none
+                                        : pair.link.shared.map((domain) => domain.name).join(', '),
+                            },
+                            {
+                                id: 'authoritative',
+                                label: p.authoritative,
+                                value: listed(pair.link.authoritative, p.none),
+                            },
+                        ]}
+                    />
+                </section>
+            )}
         </div>
     );
 }

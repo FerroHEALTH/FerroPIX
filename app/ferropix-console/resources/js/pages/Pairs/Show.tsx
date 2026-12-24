@@ -6,12 +6,12 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
-import { ConflictAlert } from '@/components/identifier-conflict';
 import { Compare } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
+import { PairNotices } from '@/components/pair/notices';
 import { OtherPairs, PairIdentifiers } from '@/components/pair/persons';
 import { useConsoleMessages } from '@/lang';
-import type { Decided, Pair } from '@/types/pair';
+import { isWaiting, type Decided, type Pair } from '@/types/pair';
 
 type Tab = 'compare' | 'identifiers' | 'others';
 
@@ -84,7 +84,7 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
                 }
             />
             <LoggedNote>{p.logged}</LoggedNote>
-            <ConflictAlert conflicts={pair.link.conflicts} />
+            <PairNotices pair={pair} />
             <PageTabs
                 label={p.title(name)}
                 tabs={[
@@ -100,8 +100,8 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
             {tab === 'compare' ? <Compare pair={pair} /> : null}
             {tab === 'identifiers' ? <PairIdentifiers pair={pair} /> : null}
             {tab === 'others' ? <OtherPairs pair={pair} /> : null}
-            {pair.status === 'open' ? (
-                <div className="sticky bottom-0 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
+            {isWaiting(pair) ? (
+                <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
                     <DecisionBar pair={pair} onDecided={onDecided} />
                 </div>
             ) : (

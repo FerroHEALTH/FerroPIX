@@ -6,7 +6,9 @@
 //!
 //! The candidate is locked, and the decision is refused as stale when it is
 //! no longer waiting or when either record's head states other
-//! demographics than the version the steward read. A link of two records in
+//! demographics than the version the steward read. What the candidate was
+//! scored on plays no part: a pair whose record changed before the steward read
+//! it is renewed on the versions they read ([`crate::feed::pair`]) and decided. A link of two records in
 //! two persons merges the persons, the older surviving, and is refused when
 //! they hold different identifiers in a domain that gives a person one; not
 //! a match and a deferral settle the candidate.
@@ -19,7 +21,8 @@ use uuid::Uuid;
 use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, FeedError, announce};
+use crate::feed::{Context, FeedError, announce, pair};
+use crate::matching::scorer::Scorer;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError, held};
 
@@ -74,7 +77,7 @@ pub enum DecideError {
     #[error("no candidate has the id")]
     NotFound,
     /// The candidate was decided, or a record moved, since the steward read
-    /// it.
+    /// it, or a link names a record its Source removed.
     #[error("the candidate changed since it was read")]
     Stale,
     /// The two persons hold different identifiers in a domain that gives a
@@ -98,11 +101,8 @@ impl From<sqlx::Error> for DecideError {
     }
 }
 
-/// The candidate's row as the decision reads it.
-type CandidateRow = (Uuid, Uuid, i32, i32, String, bool, bool);
-
-/// Makes `decision` as `context`'s actor in one transaction on `store`,
-/// and returns the transaction open, so the caller writes the audit record
+/// Makes `decision` as `context`'s actor in one transaction on `store`, a
+/// changed pair scored again by `scorer`, and returns the transaction open, so the caller writes the audit record
 /// before it commits.
 ///
 /// # Errors
@@ -115,11 +115,12 @@ type CandidateRow = (Uuid, Uuid, i32, i32, String, bool, bool);
 /// [`DecideError::Feed`] when the store refuses a statement.
 pub async fn decide(
     store: &Store,
+    scorer: &Scorer,
     decision: &Decision,
     context: &Context,
 ) -> Result<(Transaction<'static, Postgres>, Decided), DecideError> {
     let mut transaction = store.pool().begin().await?;
-    let decided = settle(&mut transaction, decision, context).await?;
+    let decided = settle(&mut transaction, scorer, decision, context).await?;
     if let (Some(_), Some(person)) = (decided.merge, decided.person) {
         let mut changes: Vec<announce::Change> = decided
             .persons
@@ -137,6 +138,7 @@ pub async fn decide(
 /// Settles `decision` on `connection`, inside its transaction.
 async fn settle(
     connection: &mut PgConnection,
+    scorer: &Scorer,
     decision: &Decision,
     context: &Context,
 ) -> Result<Decided, DecideError> {
@@ -149,33 +151,30 @@ async fn settle(
     .fetch_all(&mut *connection)
     .await?;
     write::hold_records(connection, &records).await?;
-    let row: Option<CandidateRow> = sqlx::query_as(
-        "SELECT c.record_a, c.record_b, c.a_version, c.b_version, c.status,
-                ra.head_version = c.a_version OR ha.demographics = va.demographics,
-                rb.head_version = c.b_version OR hb.demographics = vb.demographics
-         FROM pix.candidate c
-         JOIN pix.source_record ra ON ra.id = c.record_a
-         JOIN pix.source_record rb ON rb.id = c.record_b
-         JOIN pix.source_record_version va ON va.record_id = c.record_a AND va.version = c.a_version
-         JOIN pix.source_record_version vb ON vb.record_id = c.record_b AND vb.version = c.b_version
-         JOIN pix.source_record_version ha ON ha.record_id = ra.id AND ha.version = ra.head_version
-         JOIN pix.source_record_version hb ON hb.record_id = rb.id AND hb.version = rb.head_version
-         WHERE c.id = $1
-         FOR UPDATE OF c",
-    )
-    .bind(decision.candidate)
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some((a, b, a_version, b_version, status, a_current, b_current)) = row else {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM pix.candidate WHERE id = $1 FOR UPDATE")
+            .bind(decision.candidate)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let (Some(status), Some(pair)) = (status, pair::read(connection, decision.candidate).await?)
+    else {
         return Err(DecideError::NotFound);
     };
     let waiting = status == "open" || status == "deferred";
-    let read = decision.a_version == a_version && decision.b_version == b_version;
-    let current = a_current && b_current;
-    if !(waiting && read && current) {
+    let read = (decision.a_version, decision.b_version);
+    if !waiting || !pair::stands(connection, &pair, read).await? {
         return Err(DecideError::Stale);
     }
-    let (a, b) = (RecordId::from_uuid(a), RecordId::from_uuid(b));
+    if pair.gone() && decision.verdict == Verdict::Link {
+        return Err(DecideError::Stale);
+    }
+    if pair.changed() {
+        pair::renew(connection, scorer, &pair).await?;
+    }
+    let (a, b) = (
+        RecordId::from_uuid(pair.a.record),
+        RecordId::from_uuid(pair.b.record),
+    );
     let persons: Vec<PersonId> = [
         link::open_person(connection, a).await?,
         link::open_person(connection, b).await?,

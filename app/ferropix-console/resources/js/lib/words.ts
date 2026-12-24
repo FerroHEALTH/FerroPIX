@@ -8,9 +8,9 @@ export function sexWord(t: ConsoleMessages, gender?: string): string {
     return gender !== undefined && gender in t.sex ? t.sex[gender as keyof ConsoleMessages['sex']] : t.sex.unknown;
 }
 
-/** An identifier shown without a reveal: the dots `MaskedIdentifier` draws, then its `last` characters. */
+/** An identifier shown without a reveal: the dots `MaskedIdentifier` draws and its `last` characters, kept on one line. */
 export function masked(last: string): string {
-    return `•••• ${last}`;
+    return `••••\u00a0${last}`;
 }
 
 /** The tone the health of a source is drawn in. */

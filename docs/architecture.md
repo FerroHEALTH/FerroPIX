@@ -372,8 +372,8 @@ boundaries: our own design.
   because the audit trail must still say what was held and when.
 - **A steward link, not-a-match or deferral** (section 5.3): lock the
   candidate; refuse `409` when it is no longer `open` or when either
-  record's head states other demographics than the version the candidate
-  was computed on (a revision that states the same demographics leaves an
+  record's head states other demographics than the version the steward read
+  (a revision that states the same demographics leaves an
   open candidate it scores the same as it is, and writes no steward action
   for it, #752); a link of two records that sit in two persons is a merge of the
   persons, the older surviving, and takes the merge path below, refused when
@@ -383,7 +383,12 @@ boundaries: our own design.
   action with the steward's reason; commit. A `not-a-match` holds while
   both records' current versions state the demographics the decided
   versions stated: a feed that changes only what the scorer does not
-  compare leaves the pair out of the queue.
+  compare leaves the pair out of the queue. A waiting pair whose record changed
+  is shown, scored and decided on the current versions, and the decision
+  writes those versions, their score and their evidence to the candidate, so a
+  change a feed left standing never keeps a pair from being decided. A link of
+  a pair whose record was removed or subsumed is refused; the other two
+  decisions stand open.
 - **A merge** (section 5.3): lock the source records of both persons in id
   order, then take the advisory locks on both persons in `uuid` order;
   refuse `409` when either is no longer `active` or its version moved. A
@@ -639,7 +644,11 @@ weights alone make a family name and a birth date `certain` (14.91 bits, where
 deterministic tier links alone always, because an authoritative identifier
 is the Source's statement. A feed refreshes the open candidate of a pair it
 scores again with the new versions, score and evidence, and leaves a
-deferred one as the steward left it. Whether an open or deferred candidate
+deferred one as the steward left it. An open candidate whose records no longer
+grade or share a blocking key stays in the queue too: only a steward takes a
+pair out. Reading a pair whose record changed scores it on the current versions
+and says that it changed, at least `possible`, so the feed spends nothing on
+either case. Whether an open or deferred candidate
 already holds what a pair scores to is read from the open pair index
 alone, which carries the status, the score, the grade and a 32-bit hash of
 the evidence the candidate keeps beside it, so the question reads no

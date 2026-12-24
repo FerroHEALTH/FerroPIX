@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import { Alert, AlertDescription, AlertTitle, useFormat } from '@ferrohealth/ui';
+import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
+
+import { ConflictAlert } from '@/components/identifier-conflict';
+import { useConsoleMessages } from '@/lang';
+import type { Pair } from '@/types/pair';
+
+/** What a steward has to know of a waiting pair before its fields: what bars a link, first, and what changed. */
+export function PairNotices({ pair }: Readonly<{ pair: Pair }>) {
+    const p = useConsoleMessages().pair;
+    const format = useFormat();
+    return (
+        <>
+            <ConflictAlert conflicts={pair.link.conflicts} />
+            {pair.gone ? (
+                <Alert variant="destructive">
+                    <TriangleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{p.goneTitle}</AlertTitle>
+                    <AlertDescription>{p.gone}</AlertDescription>
+                </Alert>
+            ) : null}
+            {pair.changed ? (
+                <Alert>
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>{p.changedTitle}</AlertTitle>
+                    <AlertDescription>{p.changed}</AlertDescription>
+                </Alert>
+            ) : null}
+            {pair.status === 'deferred' && pair.deferred_until ? (
+                <p className="text-sm text-muted-foreground">
+                    {p.deferredUntil(pair.decided_by ?? '', format.date(pair.deferred_until))}
+                    {pair.reason ? ` ${pair.reason}` : null}
+                </p>
+            ) : null}
+        </>
+    );
+}

@@ -70,8 +70,7 @@ pub struct CandidateQuery {
 pub struct Side {
     /// The record's domain.
     pub domain: DomainRef,
-    /// The name, birth date and sex the record states at the candidate's
-    /// version.
+    /// The name, birth date and sex the record states now.
     pub summary: Summary,
 }
 
@@ -85,12 +84,15 @@ pub struct CandidateRow {
     pub a: Side,
     /// The second record.
     pub b: Side,
-    /// The score, in `[0, 1]`.
+    /// The score, in `[0, 1]`, as the pair was last scored by a feed.
     pub score: f64,
-    /// The grade of the score.
+    /// The grade of that score.
     pub grade: Grade,
     /// Where the candidate stands.
     pub status: Status,
+    /// Whether a record states other demographics than those the score was
+    /// computed on; the row shows the current ones.
+    pub changed: bool,
     /// When the candidate was queued, RFC 3339 UTC.
     pub created_at: String,
     /// The date a deferred candidate comes back, RFC 3339 UTC.
@@ -103,7 +105,8 @@ pub struct CandidateRow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidates {
-    /// Every candidate the filters admit.
+    /// Every candidate the filters admit, also when the page is past the
+    /// last one.
     pub total: u64,
     /// The candidates skipped before this page.
     pub offset: u32,
@@ -193,13 +196,15 @@ pub struct PersonIdentifier {
 pub struct CandidateRecord {
     /// The record's id.
     pub id: String,
-    /// The version the candidate was computed on, which a decision carries.
+    /// The version shown, which a decision carries: the one the candidate was
+    /// computed on, or the current one of a waiting candidate's record that
+    /// states other demographics since.
     pub version: i32,
     /// The record's current version.
     pub head_version: i32,
     /// The record's domain.
     pub domain: DomainRef,
-    /// The record's demographics at the candidate's version.
+    /// The record's demographics at the version shown.
     pub demographics: Demographics,
     /// The person the record is in.
     pub person: String,
@@ -250,8 +255,7 @@ pub struct OtherPair {
     pub person: String,
     /// Its other record's domain.
     pub domain: DomainRef,
-    /// The name, birth date and sex its other record states at the pair's
-    /// version.
+    /// The name, birth date and sex its other record states now.
     pub summary: Summary,
     /// The score.
     pub score: f64,
@@ -304,6 +308,13 @@ pub struct Candidate {
     pub id: String,
     /// Where the candidate stands.
     pub status: Status,
+    /// Whether a record of a waiting candidate states other demographics than
+    /// those it was queued on; the score, the evidence and the records are the
+    /// current ones.
+    pub changed: bool,
+    /// Whether a Source removed or replaced a record of a waiting candidate,
+    /// which then can be held apart or deferred and never linked.
+    pub gone: bool,
     /// The score, in `[0, 1]`.
     pub score: f64,
     /// The grade of the score.

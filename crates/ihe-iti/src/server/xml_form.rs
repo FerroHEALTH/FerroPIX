@@ -73,10 +73,7 @@ fn element(kind: Kind, value: &Value) -> bool {
         (Kind::Primitive(ValueKind::Boolean), Value::Bool(_)) => true,
         (Kind::Complex(name), Value::Object(object)) => {
             SCHEMAS.type_named(name).is_some_and(|schema| {
-                !object.is_empty()
-                    && object
-                        .iter()
-                        .all(|(key, value)| self::member(schema, key, value))
+                !object.is_empty() && object.iter().all(|(key, value)| member(schema, key, value))
             })
         }
         (Kind::Resource, Value::Object(resource)) => is_plain(resource),

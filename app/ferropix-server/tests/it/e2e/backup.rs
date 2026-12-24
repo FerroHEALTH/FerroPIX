@@ -72,7 +72,14 @@ async fn serving(postgres: Postgres, url: &str, key: &SealingKey) -> Harness {
     let store = Store::start(&settings(url, key, true), &synthetic_seeds(), Job::Serve)
         .await
         .expect("serve starts on the store");
-    Harness::serving((postgres, None), store, synthetic_seeds(), |_settings| {}).await
+    let seeds = synthetic_seeds();
+    Box::pin(Harness::serving(
+        (postgres, None),
+        store,
+        seeds,
+        |_settings| {},
+    ))
+    .await
 }
 
 impl Kept {

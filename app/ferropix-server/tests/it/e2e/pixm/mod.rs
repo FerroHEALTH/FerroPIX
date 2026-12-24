@@ -175,7 +175,7 @@ impl Harness {
         if pool == Some(1) {
             fix_domain_ids(&postgres, &seeds).await;
         }
-        Self::serving((postgres, wire), store, seeds, tweak).await
+        Box::pin(Self::serving((postgres, wire), store, seeds, tweak)).await
     }
 
     /// Starts the router over `store`, which runs on the PostgreSQL given and

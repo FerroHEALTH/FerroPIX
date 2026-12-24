@@ -488,7 +488,7 @@ pub(super) async fn add_version(
 
 /// The keys of `carried`, ordered by domain and HMAC, as a head's block row
 /// keeps them.
-fn packed(carried: &[Carried]) -> Option<Vec<u8>> {
+pub(super) fn packed(carried: &[Carried]) -> Option<Vec<u8>> {
     blocking::packed_keys(
         carried
             .iter()

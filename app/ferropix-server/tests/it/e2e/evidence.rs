@@ -124,6 +124,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.pseudonym_domain DROP COLUMN consumer_client_ids,
              DROP COLUMN reader_client_ids,
              ADD COLUMN consumer_client_id text",
+        "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {
         sqlx::query(statement)
@@ -183,7 +184,7 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 26 })
+            Err(StoreError::MigrationsPending { missing: 28 })
         ),
         "a server that does not migrate refuses to start"
     );

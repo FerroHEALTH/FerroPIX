@@ -28,9 +28,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
-use crate::feed::Context;
 use crate::feed::merging::{self, Change, MergeRequest, RevertError};
 use crate::feed::steward::DecideError;
+use crate::feed::{Context, undone};
 use crate::operator::candidates::TWO_IDENTIFIERS;
 use crate::operator::person::{UTC, carried, leading, records as person_records};
 use crate::operator::{
@@ -282,6 +282,7 @@ async fn read_merge(
         first_revert: None,
         conflicts,
         identifiers: merged_party.identifiers.clone(),
+        stays: Vec::new(),
         merged: merged_party,
         pseudonyms,
         subscriptions: subscriptions(&mut snapshot).await?,
@@ -309,13 +310,9 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
     ) else {
         return Ok(None);
     };
-    let moved: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT record_id FROM pix.merge_effect WHERE merge_id = $1 ORDER BY record_id",
-    )
-    .bind(merge)
-    .fetch_all(&mut *snapshot)
-    .await?;
-    let records = records_of(&mut snapshot, sealer, &moved).await?;
+    let moved = undone::records(&mut snapshot, merge).await?;
+    let records = records_of(&mut snapshot, sealer, &moved.back).await?;
+    let stays = records_of(&mut snapshot, sealer, &moved.stay).await?;
     let first_revert = merging::latest(&mut snapshot, PersonId::from_uuid(survivor))
         .await?
         .filter(|latest| *latest != merge);
@@ -327,6 +324,7 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
         first_revert: first_revert.map(|merge| merge.to_string()),
         conflicts: Vec::new(),
         identifiers: records,
+        stays,
         pseudonyms: pseudonyms_of(&mut snapshot, merged).await?,
         subscriptions: subscriptions(&mut snapshot).await?,
         candidates: Vec::new(),

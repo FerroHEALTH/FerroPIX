@@ -6,8 +6,9 @@
 
 use ferropix_testkit::problem::{ProblemError, refusal};
 use serde_json::json;
+use stub_server::MockServer;
 use wiremock::matchers::{body_partial_json, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{CHANGED, MERGE, PAIR, PERSON, TWINS};
 

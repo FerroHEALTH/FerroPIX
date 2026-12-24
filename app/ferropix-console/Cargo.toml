@@ -62,6 +62,8 @@ ferropix-testkit = { path = "../../tools/ferropix-testkit" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
 # The subscriber the log's case writes through.
 tracing-subscriber.workspace = true
+# The stub servers, each let go on a thread of its own.
+stub-server = { path = "../../tools/stub-server" }
 wiremock.workspace = true
 
 [lints]

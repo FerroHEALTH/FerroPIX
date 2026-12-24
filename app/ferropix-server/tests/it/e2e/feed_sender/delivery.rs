@@ -19,9 +19,10 @@ use ferropix_testkit::containers::e2e_enabled;
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
 use ihe_iti::server::format::Format;
 use serde_json::Value;
+use stub_server::MockServer;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::super::leak::Capture;
 use super::super::pixm::Harness;

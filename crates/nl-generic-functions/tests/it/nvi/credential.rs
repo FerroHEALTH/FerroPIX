@@ -20,8 +20,9 @@ use http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
 use nl_generic_functions::nvi::NviClient;
 use nl_generic_functions::nvi::error::NviError;
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{Mock, Request, ResponseTemplate};
 
 use super::{FHIR_JSON, PATIENT, PROMPT, SEARCH, patient, record, searchset};
 use crate::outbound::{build, endpoint};

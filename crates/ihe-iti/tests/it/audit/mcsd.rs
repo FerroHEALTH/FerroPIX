@@ -12,8 +12,9 @@ use ihe_atna::balp::Outcome;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::mcsd::client::CareService;
 use ihe_iti::mcsd::error::McsdError;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::profile::{
     Kept, Refusing, base64_decoded, holds_to, like, names_no_user, vendored, written,

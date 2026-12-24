@@ -20,9 +20,10 @@ use ihe_iti::pmir::audit::received;
 use ihe_iti::pmir::error::SubscribeError;
 use ihe_iti::pmir::feed::Feed;
 use ihe_iti::pmir::subscription::{Criteria, SubscriptionRequest};
+use stub_server::MockServer;
 use url::Url;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::profile::{
     Kept, Refusing, base64_decoded, holds_to, like, names_no_user, vendored, written,

@@ -15,8 +15,9 @@ use ferropix_server::store::outbox::Wake;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers::method;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::super::BSN_SYSTEM;
 use super::super::pixm::Harness;

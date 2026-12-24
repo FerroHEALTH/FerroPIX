@@ -8,8 +8,9 @@
 use ihe_iti::mcsd::client::{CareResource, CareService, McsdClient, Version};
 use ihe_iti::mcsd::error::{Malformation, McsdError};
 use ihe_iti::outcome::IssueType;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     BASE, FHIR_JSON, budget, bundle, client, deletion, endpoint, full_url, matched, organization,

@@ -13,8 +13,9 @@ use ihe_iti::mcsd::budget::{Budget, Limits};
 use ihe_iti::mcsd::client::CareService;
 use ihe_iti::mcsd::error::McsdError;
 use ihe_iti::mcsd::replica::{Replica, Scope};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{BASE, FHIR_JSON, bundle, client, endpoint, full_url, matched, organization};
 use crate::timing;

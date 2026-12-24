@@ -165,6 +165,9 @@ The build order is the milestones:
   holding a value outside the synthetic set; `oidc`, the test OpenID
   Provider the console's suites sign in at; and the operator API
   fixtures under `fixtures/operator/`.
+- `tools/stub-server`: the `wiremock` server every suite stubs another system
+  with, `publish = false`, let go on a thread of its own so its drop cannot
+  hang a test.
 - `tools/forwarders`: the forwarder ratchet's detector, `publish = false`
   (#403): it parses the hand-written Rust with `syn` and lists every
   function whose whole body forwards to one other call, for

@@ -16,8 +16,9 @@ use ihe_iti::pixm::error::PixmError;
 use ihe_iti::pixm::identifier::{CrossReference, SourceIdentifier};
 use ihe_iti::pixm::{Invocation, PixmClient};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     BLUE, FHIR_JSON, OPERATION, PROMPT, RED, client, manager, outcome, posting_client,

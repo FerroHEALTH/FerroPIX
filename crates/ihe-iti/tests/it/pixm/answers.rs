@@ -11,8 +11,9 @@ use ihe_iti::outcome::{IssueType, Unreadable};
 use ihe_iti::pixm::error::{Malformation, PixmError};
 use ihe_iti::pixm::identifier::{CrossReference, CrossReferences};
 use secrecy::ExposeSecret;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     BLUE, FHIR_JSON, GREEN, OPERATION, PROMPT, client, manager, outcome, red_source, target,

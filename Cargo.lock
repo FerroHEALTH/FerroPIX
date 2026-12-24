@@ -1715,6 +1715,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "stub-server",
  "thiserror",
  "tokio",
  "tracing",
@@ -1779,6 +1780,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "strsim",
+ "stub-server",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1813,6 +1815,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "stub-server",
  "testcontainers",
  "thiserror",
  "tokio",
@@ -2642,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.45.2"
+version = "0.45.3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2661,6 +2664,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "stub-server",
  "tempfile",
  "thiserror",
  "tokio",
@@ -3908,7 +3912,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nl-generic-functions"
-version = "0.45.1"
+version = "0.45.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3929,6 +3933,7 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "stub-server",
  "tempfile",
  "thiserror",
  "tokio",
@@ -5593,6 +5598,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "stub-server"
+version = "0.0.70"
+dependencies = [
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]

@@ -24,8 +24,9 @@ use ferropix_operator_api::overview::{
 };
 use ferropix_operator_api::patient::{DomainKind, DomainRef, Grade, Summary};
 use ferropix_testkit::oidc::Provider;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The console's client id at the provider.
 const CLIENT_ID: &str = "ferropix-console";

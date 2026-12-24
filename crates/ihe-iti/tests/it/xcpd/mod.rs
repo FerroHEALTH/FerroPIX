@@ -23,9 +23,10 @@ use ihe_iti::xcpd::XcpdClient;
 use ihe_iti::xcpd::identifier::{Oid, PatientIdentifier};
 use ihe_iti::xcpd::request::{DiscoveryQuery, RespondingGateway};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use url::Url;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{Mock, Request, Respond, ResponseTemplate};
 
 /// The path the stub gateway serves.
 pub(crate) const PATH: &str = "/RespondingGateway";

@@ -6,8 +6,9 @@
 
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pdqm::error::{Malformation, PdqmError};
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{FHIR_JSON, PROMPT, SEARCH, client, entry, schmidt, searchset};
 

@@ -359,7 +359,7 @@ fn identify(
 /// its server, which the suites keep alive while they translate.
 #[cfg(test)]
 pub(crate) async fn stub_terminology() -> (
-    wiremock::MockServer,
+    stub_server::MockServer,
     ferropix_testkit::terminology::Translations,
     Terminology,
 ) {

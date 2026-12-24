@@ -28,8 +28,9 @@ use ferropix_server::config::Profile;
 use ferropix_server::usage_report::{self, Facts, Pix, Service};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::auth::{
     Captured, EVERY_SCOPE, Issuer, application_logged, backend, bearer, send, settings,

@@ -22,8 +22,9 @@ use std::time::Duration;
 use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pdqm::query::{PatientQuery, StringMatch};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The FHIR base the stub Supplier serves under.
 pub(crate) const BASE: &str = "/fhir/";

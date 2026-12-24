@@ -6,7 +6,7 @@ description = "The Dutch Generic Functions for health data exchange: GF-Localiza
 # The crate's own version line, continued from FerroFED's 0.0.24 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.45.1"
+version = "0.45.2"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -145,6 +145,8 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync"] }
 url = { workspace = true }
 uuid = { workspace = true }
+# The stub servers, each let go on a thread of its own.
+stub-server = { path = "../../tools/stub-server" }
 wiremock = { workspace = true }
 
 # docs.rs builds with the default features unless told otherwise, and this

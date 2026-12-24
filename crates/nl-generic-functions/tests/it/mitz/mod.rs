@@ -20,8 +20,9 @@ use nl_generic_functions::mitz::question::{
     Purpose, RoleCode,
 };
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The BSN every question asks about.
 pub(crate) const PATIENT: &str = "bsn-synthetic-0001";

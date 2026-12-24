@@ -38,6 +38,7 @@ use crate::hl7v2::{fault, fault_at, location};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
+use crate::v2::stated::stated;
 use ferrobridge_hl7v2::parse::ErrorCode;
 
 /// What applying a message settled: the code, the faults, and whether the
@@ -302,7 +303,7 @@ async fn read(
         )
     })?;
     let stated = match &feed {
-        Feed::Revise(revision) => Some(pid::stated(pid, revision.patient(), event(message))),
+        Feed::Revise(revision) => Some(stated(pid, revision.patient(), event(message))),
         _ => None,
     };
     Ok(Read {

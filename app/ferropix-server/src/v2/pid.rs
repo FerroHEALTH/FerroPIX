@@ -15,6 +15,7 @@
 //! ITI TF-2 §3.21.4.2.2.5 names. PID-1 and PID-3 are FerroPIX's own, from
 //! its identifier domains, and so are the PID-5 forms of ITI-9 and ITI-10.
 
+use ferrobridge_hl7v2::map::convert::ConvertError;
 use ferrobridge_hl7v2::map::inverse::{self, InverseError};
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::single::{self, SegmentError};
@@ -24,10 +25,8 @@ use ferrobridge_hl7v2::parse::structure::segment_of;
 use ferrobridge_hl7v2::parse::{self, Parsed};
 use ferrobridge_hl7v2::write::value::{Component, Field, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
-use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 
 use crate::config::section::hl7v2::authority::Authorities;
-use crate::feed::change::{Part, Parts, Stated};
 
 /// One identifier of PID-3 or MRG-1: its domain, when its assigning
 /// authority names one the face knows, and its value.
@@ -162,9 +161,7 @@ pub async fn patient(
     if mapped.outcomes().iter().any(|outcome| no_date(outcome, 7)) {
         return Err(PidError::BirthDate);
     }
-    if mapped.outcomes().iter().any(|outcome| no_date(outcome, 29)) {
-        return Err(PidError::DeathTime);
-    }
+    let died = local_death(parsed, index, mapped.outcomes())?;
     for outcome in mapped.outcomes() {
         tracing::debug!(kind = outcome.kind(), "a PID element is not mapped");
     }
@@ -172,6 +169,9 @@ pub async fn patient(
     else {
         return Err(PidError::Unplaced);
     };
+    if let Some(day) = died {
+        patient.insert(text("deceasedDateTime"), string(&day));
+    }
     patient.insert(
         text("identifier"),
         Value::Array(
@@ -198,6 +198,36 @@ pub async fn patient(
     Ok(patient)
 }
 
+/// Returns the day of a PID-29 that states a time without an offset, `None` for
+/// one the maps read and for an empty one.
+///
+/// FHIR R4 `dateTime`: "If hours and minutes are specified, a time zone SHALL be
+/// populated", so the maps leave such a value out, and PID-30 beside it with it.
+/// The day is what it says without a zone, and the death is not lost: our own
+/// design.
+fn local_death(
+    parsed: &Parsed,
+    index: usize,
+    outcomes: &[Outcome],
+) -> Result<Option<String>, PidError> {
+    let Some(refused) = outcomes.iter().find(|outcome| no_date(outcome, 29)) else {
+        return Ok(None);
+    };
+    let Outcome::Unconvertible {
+        error: ConvertError::NoOffset,
+        ..
+    } = refused
+    else {
+        return Err(PidError::DeathTime);
+    };
+    let segments = parsed.message().segments();
+    let day = segments
+        .get(index)
+        .and_then(|pid| pid.text(29))
+        .and_then(birth_date);
+    day.map(Some).ok_or(PidError::DeathTime)
+}
+
 /// Whether `outcome` is PID-`field` left out as no date.
 fn no_date(outcome: &Outcome, field: usize) -> bool {
     match outcome {
@@ -205,98 +235,6 @@ fn no_date(outcome: &Outcome, field: usize) -> bool {
             at.segment == "PID" && at.field == Some(field)
         }
         _ => false,
-    }
-}
-
-/// The part each PID field states on its own.
-const PARTS: [(usize, Part); 18] = [
-    (3, Part::Identifiers),
-    (5, Part::Names),
-    (6, Part::MothersMaidenName),
-    (7, Part::BirthDate),
-    (8, Part::Gender),
-    (9, Part::Aliases),
-    (11, Part::Addresses),
-    (13, Part::HomeNumbers),
-    (14, Part::OtherNumbers),
-    (15, Part::Language),
-    (16, Part::MaritalStatus),
-    (17, Part::Religion),
-    (23, Part::BirthPlace),
-    (26, Part::Citizenship),
-    (28, Part::Nationality),
-    (35, Part::Animal),
-    (39, Part::Citizenship),
-    (40, Part::OtherNumbers),
-];
-
-/// Returns what `pid` states of the patient it mapped to, `patient`, in an
-/// event at `at`.
-///
-/// A field states its part when it holds a value or the null value `""`, and an
-/// empty one leaves it unchanged (HL7 v2.4 §2.7). Two pairs of fields say one
-/// thing together, the death (PID-29, PID-30) and the multiple birth (PID-25,
-/// PID-24): the first gives its detail and so states the second, and a second
-/// that says no states that there is no detail. No specification governs the
-/// pairs: our own design, after the `segment-pid-to-patient` map, which reads
-/// the second of each only without the first. PID-12, a part of the address that
-/// HL7 v2.3 withdrew, goes with PID-11.
-#[must_use]
-pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestamp>) -> Stated {
-    let valued = |field: usize| pid.field(field).is_some_and(parse::Field::is_valued);
-    let states = |field: usize| {
-        pid.field(field)
-            .is_some_and(|read| read.is_valued() || read.written().contains("\"\""))
-    };
-    let mut parts: Parts = PARTS
-        .into_iter()
-        .filter(|(field, _)| states(*field))
-        .map(|(_, part)| part)
-        .collect();
-    let none = |flag: &fhir_types::r4::primitives::Boolean| flag.value == Some(false);
-    let alive = matches!(&patient.deceased, Some(PatientDeceased::Boolean(flag)) if none(flag));
-    let single =
-        matches!(&patient.multiple_birth, Some(PatientMultipleBirth::Boolean(flag)) if none(flag));
-    for ((detail, flag), (detailed, flagged), denied) in [
-        ((29, 30), (Part::DeathTime, Part::Death), alive),
-        ((25, 24), (Part::BirthOrder, Part::MultipleBirth), single),
-    ] {
-        if states(detail) || denied {
-            parts.insert(detailed);
-        }
-        if valued(detail) || states(flag) {
-            parts.insert(flagged);
-        }
-    }
-    Stated {
-        parts,
-        at,
-        late: false,
-        names: counted(pid, 5, &[9], patient.name.len()),
-        home_numbers: counted(pid, 13, &[14, 40], patient.telecom.len()),
-        dead: valued(29),
-        multiple: valued(25),
-    }
-}
-
-/// Returns how many of the `mapped` items came from the field `first`, whose
-/// repetitions the maps place before those of `rest`; `None` when a repetition
-/// was not mapped, so the items do not tell.
-fn counted(pid: &parse::Segment, first: usize, rest: &[usize], mapped: usize) -> Option<u8> {
-    let valued = |field: usize| {
-        pid.field(field).map_or(0, |read| {
-            read.repetitions()
-                .iter()
-                .filter(|repetition| repetition.is_valued())
-                .count()
-        })
-    };
-    let own = valued(first);
-    let others: usize = rest.iter().copied().map(valued).sum();
-    if own.saturating_add(others) == mapped {
-        u8::try_from(own).ok()
-    } else {
-        None
     }
 }
 
@@ -489,7 +427,7 @@ mod tests {
     use ferrobridge_hl7v2::write::Writer;
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
     use fhir_types::codec::{Json as _, Path, Value};
-    use fhir_types::r4::patient::Patient;
+    use fhir_types::r4::patient::{Patient, PatientDeceased};
 
     use super::{
         PidError, Shown, birth_date, demographics, identifiers, patient, segment,
@@ -634,6 +572,38 @@ mod tests {
         let parsed = parsed(&message("PID|1||PAT-1^^^EAST||Proefsma||19801329|F"));
         let refused = patient(&parsed, 2, &[], Vec::new(), &client).await;
         assert!(matches!(refused, Err(PidError::BirthDate)), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_death_at_a_local_time_is_kept_by_its_day_and_one_that_is_no_date_refused() {
+        let (_server, _stub, client) = terminology().await;
+        let pid = |died: &str| {
+            format!("PID|1||PAT-1^^^EAST||Proefsma||19800229|F|||||||||||||||||||||{died}|Y")
+        };
+        for (died, held) in [
+            ("202612200410", Some("2026-12-20")),
+            ("20261220041000+0100", Some("2026-12-20T04:10:00+01:00")),
+            ("20261220", Some("2026-12-20")),
+            ("", None),
+        ] {
+            let parsed = parsed(&message(&pid(died)));
+            let read = patient(&parsed, 2, &[], Vec::new(), &client)
+                .await
+                .expect("the PID reads");
+            let read = Patient::from_json(&read, &mut Path::root("Patient")).expect("a Patient");
+            let time = match read.deceased {
+                Some(PatientDeceased::DateTime(time)) => time.value,
+                Some(PatientDeceased::Boolean(flag)) => {
+                    assert_eq!(Some(true), flag.value, "PID-30 alone");
+                    None
+                }
+                None => panic!("the death of {died:?} is lost"),
+            };
+            assert_eq!(held, time.as_deref(), "{died:?}");
+        }
+        let parsed = parsed(&message(&pid("unknown")));
+        let refused = patient(&parsed, 2, &[], Vec::new(), &client).await;
+        assert!(matches!(refused, Err(PidError::DeathTime)), "{refused:?}");
     }
 
     #[tokio::test]

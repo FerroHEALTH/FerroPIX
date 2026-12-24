@@ -82,10 +82,38 @@ patient (name, birth date, gender, address, telecom and the mother's maiden
 name, through the HL7 v2-to-FHIR structure maps that FerroBRIDGE's
 `ferrobridge-hl7v2` is built with, every table value translated on the
 [terminology server](#the-terminology-server)) and applies it through the same feed
-transaction as ITI-104, so the version written, the deterministic match and
-the merge are the same. An A40 is the Resolve Duplicate message: the
+transaction as ITI-104, so the deterministic match and the merge are the same.
+An A40 is the Resolve Duplicate message: the
 subsumed record is replaced by the survivor, its person merged into the
 survivor's.
+
+### What a message changes
+
+An ITI-104 revision states the whole patient. An ITI-8 message states what
+changed, as HL7 v2.4 §2.7 has it:
+
+| In PID | What happens |
+|---|---|
+| a field left empty | what this source said before stays |
+| a field that holds `""` | the value is deleted |
+| a field with a value | the value replaces the one before it, a list as a whole |
+
+So an A08 without PID-7, PID-8, PID-29 and PID-30 leaves the birth date, the sex
+and the death as they were. Only what the same source said of the same identifier
+is kept, never what another source said.
+
+- **The death:** PID-30 `N` ends a death, also one with a time. PID-30 `Y` keeps
+  the time sent before. A PID-29 with a time and no time zone is kept as its day.
+- **The order:** EVN-2 orders the messages of a source. An older message that
+  arrives after a newer one gives only the fields no newer message stated, so a
+  late death still arrives and an old name takes no new one away. A message
+  without an EVN-2 to the minute, or with one more than a day ahead, counts as the
+  newest. Write the times of one source alike, all with a time zone or all without.
+- **After an ITI-104 revision** or an undone merge, the messages count as they
+  arrive.
+
+HL7 has no rule for a late message, and none for how long a value stays: both are
+our own design.
 
 The acknowledgment is in original mode:
 
@@ -96,6 +124,7 @@ The acknowledgment is in original mode:
 | `AE`, ERR code `101` | PID-3 or MRG-1 is missing. |
 | `AE`, ERR `MRG^1^1^1^4` code `204` | MRG-1 is not in the sender's domain. |
 | `AE`, ERR `PID^1^7` code `102` | PID-7 is no date. |
+| `AE`, ERR `PID^1^29` code `102` | PID-29 is no date. |
 | `AE`, ERR code `204` | An A40 names a survivor FerroPIX does not hold. |
 | `AR`, ERR code `200` | Any other message type or trigger event. |
 | `AR`, ERR code `207` | The store, the audit spool or the terminology server cannot take the message; send it again. |

@@ -259,7 +259,7 @@ row reads in order without a sequence.
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
-| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
+| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
@@ -1001,6 +1001,18 @@ transaction reads its text in full.
   prune reads the table in heap order: the oldest receipts lie at its
   head, and only the last statement of each hourly run reads to the end.
   No specification governs the window: our own design.
+- **What an ITI-8 message states.** HL7 v2.4 §2.7 leaves the value of an omitted
+  field unchanged and deletes one sent as `""`, where an ITI-104 revision brings
+  the whole `Patient`. So the version of an add or revise is the record's
+  current version with the parts the message states taken from it
+  (`feed::change`), completed under the record's lock; a list a field holds is
+  one part. The version keeps, in `stated`, which parts its message stated and
+  its EVN-2, in at most fifteen bytes. A message older than one applied before
+  gives only the parts no newer one stated, read from the record's versions in
+  that case alone. A message without a usable EVN-2 counts as the newest, and
+  after a version that states the whole record (`stated` NULL) the order is that
+  of arrival. PID-29 and PID-30 are read together: `N` ends a time, `Y` keeps it.
+  No specification governs the order or the pairs: our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4

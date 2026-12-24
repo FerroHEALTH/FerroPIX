@@ -378,20 +378,46 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
     Ok(claimed)
 }
 
-/// Returns how long until the next row falls due, zero for an overdue row,
-/// and `None` when none waits.
+/// What the sender does next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Next {
+    /// How long until the next row falls due, zero for an overdue row, and
+    /// `None` when none waits.
+    pub due: Option<Duration>,
+    /// Whether pseudonyms that exist already are to be written for a
+    /// subscription nothing else waits for ([`crate::feed::load`]).
+    pub load: bool,
+}
+
+/// The loads of pseudonyms the sender may go on with, as `FROM` and `WHERE`
+/// over `l`: those of a subscription that is sent to and has nothing waiting.
+pub(crate) const OPEN_LOADS: &str =
+    "FROM pix.pseudonym_load l JOIN pix.subscription s ON s.id = l.subscription_id
+     WHERE l.done_at IS NULL AND l.domain_id IS NOT NULL
+       AND s.status IN ('active', 'error') AND s.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM pix.outbox o
+                       WHERE o.subscription_id = l.subscription_id
+                         AND o.delivered_at IS NULL AND o.abandoned_at IS NULL)";
+
+/// Returns when the next row falls due and whether a load is open, in one
+/// statement, since the sender asks it on every pass.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn next_due(store: &Store) -> Result<Option<Duration>, StoreError> {
+pub async fn next_due(store: &Store) -> Result<Next, StoreError> {
     // NOTE: PostgreSQL 18 §9.18.4: GREATEST skips a NULL argument, so the overdue clamp
     // stays in Rust and `min` over no waiting row stays NULL, which is `None` (#490).
-    let wait: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT extract(epoch FROM min(p.next_at) - now())::double precision FROM {PENDING} p"
+    let (wait, load): (Option<f64>, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
+                EXISTS (SELECT 1 {OPEN_LOADS})
+         FROM {PENDING} p"
     )))
     .fetch_one(store.pool())
     .await?;
-    Ok(wait.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, 86_400.0))))
+    Ok(Next {
+        due: wait.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, 86_400.0))),
+        load,
+    })
 }
 
 /// Returns how long the most overdue claimable row has waited past its due

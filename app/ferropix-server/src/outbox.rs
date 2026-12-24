@@ -41,7 +41,7 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::{FeedConsumer, consumer_of};
 use crate::feed::load;
-use crate::store::outbox::{self, Channel, Claimed, LEASE, Wake};
+use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
 use crate::store::{Store, StoreError};
 use crate::v2::notification::{self, Acknowledged, Party};
 
@@ -168,16 +168,10 @@ async fn run(
             prune(&store, retention).await;
             pruned = Some(tokio::time::Instant::now());
         }
-        let mut progressed = match load::step(&store).await {
-            Ok(progressed) => progressed,
-            Err(error) => {
-                tracing::error!(error = %ferrohealth_server::run::chain(&error), "the pseudonyms that exist could not be written for a subscriber");
-                false
-            }
-        };
+        let mut progressed = false;
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
-                progressed |= !claimed.is_empty();
+                progressed = !claimed.is_empty();
                 for row in claimed {
                     deliver(&store, &channels, row).await;
                     if *stopped.borrow() {
@@ -190,14 +184,23 @@ async fn run(
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
             }
         }
-        let due = match outbox::next_due(&store).await {
-            Ok(due) => due,
+        let next = match outbox::next_due(&store).await {
+            Ok(next) => next,
             Err(error) => {
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
-                None
+                Next::default()
             }
         };
-        let wait = wait_after(progressed, due);
+        if next.load {
+            match load::step(&store).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::error!(error = %ferrohealth_server::run::chain(&error), "the pseudonyms that exist could not be written for a subscriber");
+                }
+            }
+        }
+        let wait = wait_after(progressed, next.due);
         if wait.is_zero() {
             continue;
         }

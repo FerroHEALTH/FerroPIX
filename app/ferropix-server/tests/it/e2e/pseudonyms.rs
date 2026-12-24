@@ -535,14 +535,18 @@ async fn a_retired_domain_is_no_target_and_parallel_first_asks_mint_one() {
 }
 
 /// Asserts `count` resolutions, each a steward action with its reason and a disclosure record.
-async fn resolutions_recorded(harness: &Harness, count: i64) {
+async fn resolutions_recorded(harness: &Harness, count: usize) {
     let actions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pix.steward_action WHERE kind = 'pseudonym-resolve' AND reason IS NOT NULL",
     )
     .fetch_one(harness.store.pool())
     .await
     .expect("the actions count");
-    assert_eq!(count, actions, "each resolution is a steward action");
+    assert_eq!(
+        Ok(count),
+        usize::try_from(actions),
+        "each resolution is a steward action"
+    );
     assert_eq!(
         count,
         disclosure_records(harness).await,

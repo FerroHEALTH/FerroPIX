@@ -24,14 +24,14 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, GitCompareIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
-import { ConflictAlert } from '@/components/identifier-conflict';
 import { FieldTable } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
+import { PairNotices } from '@/components/pair/notices';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
 import type { Grade } from '@/types/overview';
-import type { Decided, Pair, PairRow, Pairs } from '@/types/pair';
+import { isWaiting, type Decided, type Pair, type PairRow, type Pairs } from '@/types/pair';
 
 type Filters = { grade?: Grade; domain?: string; days?: number; deferred: boolean; page: number; size: PageSize };
 
@@ -78,7 +78,7 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
                     </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
-                    <ConflictAlert conflicts={pair.link.conflicts} />
+                    <PairNotices pair={pair} />
                     <FieldTable pair={pair} compact />
                     <AppLink
                         href={`/pairs/${pair.id}`}
@@ -87,7 +87,7 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
                         <GitCompareIcon aria-hidden="true" />
                         {q.full}
                     </AppLink>
-                    {pair.status === 'open' ? <DecisionBar pair={pair} onDecided={onDecided} /> : null}
+                    {isWaiting(pair) ? <DecisionBar pair={pair} onDecided={onDecided} /> : null}
                 </div>
             </SheetContent>
         </Sheet>
@@ -208,11 +208,14 @@ export default function Queue({
             header: q.status,
             enableSorting: false,
             cell: ({ row }) => (
-                <StatusBadge tone={statusTones[row.original.status]}>
-                    {row.original.deferred_until
-                        ? `${q.statuses[row.original.status]} ${q.until(format.date(row.original.deferred_until))}`
-                        : q.statuses[row.original.status]}
-                </StatusBadge>
+                <span className="flex items-center gap-2">
+                    <StatusBadge tone={statusTones[row.original.status]}>
+                        {row.original.deferred_until
+                            ? `${q.statuses[row.original.status]} ${q.until(format.date(row.original.deferred_until))}`
+                            : q.statuses[row.original.status]}
+                    </StatusBadge>
+                    {row.original.changed ? <StatusBadge tone="warn">{q.changed}</StatusBadge> : null}
+                </span>
             ),
         },
     ];

@@ -71,7 +71,7 @@ pub struct Overview {
     /// The versions received in each of the last [`FEED_HOURS`] hours, the
     /// oldest hour first.
     pub feeds_per_hour: Vec<HourFeeds>,
-    /// The open candidates waiting longest, at most [`OLDEST`], as the
+    /// The candidates in the queue waiting longest, at most [`OLDEST`], as the
     /// review queue lists them.
     pub oldest: Vec<CandidateRow>,
 }
@@ -106,11 +106,12 @@ pub struct Quiet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Queue {
-    /// The candidates open for a decision.
+    /// The candidates in the review queue: the open ones, and the deferred
+    /// ones whose day has come.
     pub open: u64,
     /// Of those, the candidates waiting more than seven days.
     pub waiting_over_week: u64,
-    /// The candidates a steward deferred.
+    /// The candidates a steward deferred to a day that has not come.
     pub deferred: u64,
 }
 

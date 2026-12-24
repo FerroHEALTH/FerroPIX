@@ -31,7 +31,7 @@ use sqlx::PgConnection;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-use crate::operator::candidates::{QueueRow, queue_rows, shown_persons};
+use crate::operator::candidates::{IN_QUEUE, QueueRow, queue_rows, shown_persons};
 use crate::operator::person::UTC;
 use crate::operator::sources::{FEED_KINDS, admitted, days_sent, lags};
 use crate::operator::{Operator, OperatorError, count, snapshot, wire};
@@ -56,12 +56,12 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
 /// Reads the dashboard, and the persons its oldest pairs show.
 async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
-    let (open, waiting, deferred, created, linked, fed, in_error): Counts = sqlx::query_as(
+    let (open, waiting, deferred, created, linked, fed, in_error): Counts = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT
-             (SELECT count(*) FROM pix.candidate WHERE status = 'open'),
-             (SELECT count(*) FROM pix.candidate
-              WHERE status = 'open' AND created_at < now() - interval '7 days'),
-             (SELECT count(*) FROM pix.candidate WHERE status = 'deferred'),
+             (SELECT count(*) FROM pix.candidate c WHERE {IN_QUEUE}),
+             (SELECT count(*) FROM pix.candidate c
+              WHERE {IN_QUEUE} AND c.created_at < now() - interval '7 days'),
+             (SELECT count(*) FROM pix.candidate WHERE status = 'deferred' AND deferred_until > now()),
              (SELECT count(*) FROM pix.source_record
               WHERE created_at >= now() - interval '24 hours'),
              (SELECT count(DISTINCT l.record_id) FROM pix.link l
@@ -71,8 +71,8 @@ async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorErro
                 AND r.created_at >= now() - interval '24 hours'),
              (SELECT count(*) FROM pix.source_record_version
               WHERE received_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
-             (SELECT count(*) FROM pix.subscription WHERE status = 'error' AND deleted_at IS NULL)",
-    )
+             (SELECT count(*) FROM pix.subscription WHERE status = 'error' AND deleted_at IS NULL)"
+    )))
     .fetch_one(&mut *snapshot)
     .await?;
     let activity = activity(operator, &mut snapshot).await?;
@@ -366,7 +366,7 @@ async fn feeds_per_hour(connection: &mut PgConnection) -> Result<Vec<HourFeeds>,
         .collect())
 }
 
-/// Reads the open candidates waiting longest, at most [`OLDEST`], as the
+/// Reads the candidates in the queue waiting longest, at most [`OLDEST`], as the
 /// review queue lists them, and the persons they show.
 async fn oldest(
     connection: &mut PgConnection,
@@ -375,8 +375,9 @@ async fn oldest(
     let rows: Vec<QueueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         concat!(
             queue_rows!(),
-            "WHERE c.status = 'open' ORDER BY c.created_at, c.id LIMIT $1"
+            "WHERE {IN_QUEUE} ORDER BY c.created_at, c.id LIMIT $1"
         ),
+        IN_QUEUE = IN_QUEUE,
         UTC = UTC,
     )))
     .bind(limit)

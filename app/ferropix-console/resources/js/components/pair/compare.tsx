@@ -39,7 +39,7 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
         if (value === undefined) {
             return <span className="text-muted-foreground">{none}</span>;
         }
-        if (field === 'birth_date' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        if (field === 'birth_date') {
             return format.date(value);
         }
         return field === 'gender' ? sexWord(t, value) : value;
@@ -166,7 +166,7 @@ export function Compare({ pair }: Readonly<{ pair: Pair }>) {
                 </div>
             </div>
             <div className="flex flex-col gap-4">
-                <IfLink pair={pair} />
+                {pair.gone ? null : <IfLink pair={pair} />}
                 <WhyScore pair={pair} />
             </div>
         </div>

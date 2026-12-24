@@ -93,6 +93,9 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
         }
     };
     const start = (verdict: Verdict) => {
+        if (verdict === 'link' && pair.gone) {
+            return;
+        }
         if (blank && !(verdict === 'link' && refusedLink)) {
             reasonField.current?.focus();
             return;
@@ -151,7 +154,7 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
                 <Button variant="outline" disabled={processing} onClick={() => start('not-a-match')}>
                     {d.notAMatch}
                 </Button>
-                <Button disabled={processing} onClick={() => start('link')}>
+                <Button disabled={processing || pair.gone} onClick={() => start('link')}>
                     {d.link}
                 </Button>
             </div>

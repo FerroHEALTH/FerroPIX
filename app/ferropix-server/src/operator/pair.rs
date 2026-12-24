@@ -251,12 +251,11 @@ pub async fn others(
                 to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at
          FROM pix.candidate c
          CROSS JOIN LATERAL (
-             SELECT CASE WHEN c.record_a IN ($2, $3) THEN c.record_b ELSE c.record_a END AS record,
-                    CASE WHEN c.record_a IN ($2, $3) THEN c.b_version ELSE c.a_version END AS version
+             SELECT CASE WHEN c.record_a IN ($2, $3) THEN c.record_b ELSE c.record_a END AS record
          ) o
          JOIN pix.source_record r ON r.id = o.record
          JOIN pix.identifier_domain d ON d.id = r.domain_id
-         JOIN pix.source_record_version v ON v.record_id = o.record AND v.version = o.version
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          JOIN pix.link l ON l.record_id = o.record AND upper_inf(l.valid)
          WHERE {IN_QUEUE} AND c.id <> $1
            AND (c.record_a IN ($2, $3) OR c.record_b IN ($2, $3))

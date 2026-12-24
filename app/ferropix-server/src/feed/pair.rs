@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A waiting candidate's two records as they stand now.
+//!
+//! A candidate is held against the versions it was scored on, and a feed
+//! renews it only while the pair still grades and still shares a blocking
+//! key, and never while a steward deferred it. So a waiting pair can name
+//! versions its records have left. This module reads which version of each
+//! record a steward is shown, the scored one while the record still states
+//! the same demographics and its current one otherwise, and scores the pair
+//! again when a record changed, so no pair is ever undecidable for a change
+//! made before it was read (`docs/architecture.md` §5.3). The feed does no
+//! work for it. No specification governs the candidates: our own design.
+
+use std::collections::BTreeSet;
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::matching::conflict::{self, Conflict};
+use crate::matching::features;
+use crate::matching::scorer::{Grade, Scored, Scorer};
+use crate::matching::subject::Subject;
+use crate::store::StoreError;
+use crate::store::blocking::carried_keys;
+use crate::store::evidence;
+use crate::store::held::Held;
+use crate::store::record;
+
+/// One record of a pair.
+#[derive(Debug, Clone, Copy)]
+pub struct Side {
+    /// The record.
+    pub record: Uuid,
+    /// The version a steward is shown and decides on.
+    pub version: i32,
+    /// Whether it states other demographics than the version the pair was
+    /// scored on.
+    pub changed: bool,
+    /// Whether the Source removed or subsumed the record.
+    pub gone: bool,
+}
+
+/// The two records of a candidate.
+#[derive(Debug)]
+pub struct Pair {
+    /// The candidate.
+    candidate: Uuid,
+    /// The first record.
+    pub a: Side,
+    /// The second record.
+    pub b: Side,
+}
+
+impl Pair {
+    /// Whether a record changed since the pair was scored.
+    #[must_use]
+    pub const fn changed(&self) -> bool {
+        self.a.changed || self.b.changed
+    }
+
+    /// Whether a Source removed or subsumed a record, so the pair links
+    /// nothing any more.
+    #[must_use]
+    pub const fn gone(&self) -> bool {
+        self.a.gone || self.b.gone
+    }
+}
+
+/// A row of [`read`]: the first record, its scored and its head version,
+/// whether they state the same demographics and whether it is gone, then the
+/// second record's.
+type PairRow = (Uuid, i32, i32, bool, bool, Uuid, i32, i32, bool, bool);
+
+/// Reads the pair of the candidate `candidate`, or `None` when the store
+/// holds none.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn read(
+    connection: &mut PgConnection,
+    candidate: Uuid,
+) -> Result<Option<Pair>, StoreError> {
+    let row: Option<PairRow> = sqlx::query_as(
+        "SELECT ra.id, c.a_version, ra.head_version,
+                ra.head_version = c.a_version OR ha.demographics = va.demographics,
+                NOT ra.active OR ra.removed_at IS NOT NULL,
+                rb.id, c.b_version, rb.head_version,
+                rb.head_version = c.b_version OR hb.demographics = vb.demographics,
+                NOT rb.active OR rb.removed_at IS NOT NULL
+         FROM pix.candidate c
+         JOIN pix.source_record ra ON ra.id = c.record_a
+         JOIN pix.source_record rb ON rb.id = c.record_b
+         JOIN pix.source_record_version va ON va.record_id = ra.id AND va.version = c.a_version
+         JOIN pix.source_record_version vb ON vb.record_id = rb.id AND vb.version = c.b_version
+         JOIN pix.source_record_version ha ON ha.record_id = ra.id AND ha.version = ra.head_version
+         JOIN pix.source_record_version hb ON hb.record_id = rb.id AND hb.version = rb.head_version
+         WHERE c.id = $1",
+    )
+    .bind(candidate)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let side = |record, scored, head, same: bool, gone| Side {
+        record,
+        version: if same { scored } else { head },
+        changed: !same,
+        gone,
+    };
+    Ok(row.map(
+        |(a, a_at, a_head, a_same, a_gone, b, b_at, b_head, b_same, b_gone)| Pair {
+            candidate,
+            a: side(a, a_at, a_head, a_same, a_gone),
+            b: side(b, b_at, b_head, b_same, b_gone),
+        },
+    ))
+}
+
+/// Returns whether the versions `(a, b)` a steward read of `pair` still state
+/// what the records state now.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn stands(
+    connection: &mut PgConnection,
+    pair: &Pair,
+    (a, b): (i32, i32),
+) -> Result<bool, StoreError> {
+    let same: Option<bool> = sqlx::query_scalar(
+        "SELECT bool_and(v.demographics = h.demographics) AND count(*) = 2
+         FROM (VALUES ($1::uuid, $2::integer), ($3::uuid, $4::integer)) AS shown (record, version)
+         JOIN pix.source_record r ON r.id = shown.record
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = shown.version
+         JOIN pix.source_record_version h ON h.record_id = r.id AND h.version = r.head_version",
+    )
+    .bind(pair.a.record)
+    .bind(a)
+    .bind(pair.b.record)
+    .bind(b)
+    .fetch_one(&mut *connection)
+    .await?;
+    // A version the store does not hold joins no row, so nothing stands.
+    Ok(same.unwrap_or(false))
+}
+
+/// A record's scoring features and their version, and the keys of the
+/// identifiers its head carries.
+type HeadRow = (Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
+
+/// Scores the current versions of `pair` with `scorer`, with the evidence a
+/// candidate keeps.
+///
+/// The blocking key stays the one that found the pair. A pair in the queue
+/// grades at least `possible`, whatever it scores now, since only a steward
+/// takes it out.
+///
+/// # Errors
+/// Returns [`StoreError`] when a statement fails or what the store keeps of a
+/// record or the candidate does not read.
+pub async fn rescored(
+    connection: &mut PgConnection,
+    scorer: &Scorer,
+    pair: &Pair,
+) -> Result<Scored, StoreError> {
+    let domains = record::domains(&mut *connection).await?;
+    let (local, single) = (
+        record::local_domains(&domains),
+        record::single_domains(&domains),
+    );
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT evidence FROM pix.candidate WHERE id = $1")
+        .bind(pair.candidate)
+        .fetch_one(&mut *connection)
+        .await?;
+    let found = evidence::unpack(&stored)?;
+    let rows: Vec<HeadRow> = sqlx::query_as(
+        "SELECT record_id, features, features_version, carried
+         FROM pix.record_block WHERE record_id IN ($1, $2)",
+    )
+    .bind(pair.a.record)
+    .bind(pair.b.record)
+    .fetch_all(&mut *connection)
+    .await?;
+    let head = |record: Uuid| -> Result<(Subject, Held), StoreError> {
+        let (_, features, version, keys) = rows
+            .iter()
+            .find(|row| row.0 == record)
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let mut carried = BTreeSet::new();
+        carried_keys(keys.as_deref(), &local, &mut carried).map_err(StoreError::Seal)?;
+        let subject = features::decode(features.as_deref(), *version, carried)?;
+        Ok((subject, Held::read(keys.as_deref(), &single)?))
+    };
+    let ((a, a_held), (b, b_held)) = (head(pair.a.record)?, head(pair.b.record)?);
+    let mut result = scorer.score(&a, &b, found.blocking_key);
+    let mut conflicts = conflict::conflicts(&a, &b);
+    if a_held.contradicts(&b_held) {
+        conflicts.insert(0, Conflict::AuthoritativeIdentifier);
+    }
+    result.evidence.conflicts = conflicts;
+    result.grade = result.grade.max(Grade::Possible);
+    result.evidence.grade = result.grade;
+    Ok(result)
+}
+
+/// Holds the candidate of `pair` against the versions it is shown at, with
+/// what it scores there, before a decision on it is written.
+///
+/// # Errors
+/// As [`rescored`], and [`StoreError::Evidence`] when the evidence cannot be
+/// written.
+pub(super) async fn renew(
+    connection: &mut PgConnection,
+    scorer: &Scorer,
+    pair: &Pair,
+) -> Result<(), StoreError> {
+    let result = rescored(&mut *connection, scorer, pair).await?;
+    sqlx::query(
+        "UPDATE pix.candidate
+         SET a_version = $2, b_version = $3, score = $4, grade = $5, evidence = $6
+         WHERE id = $1",
+    )
+    .bind(pair.candidate)
+    .bind(pair.a.version)
+    .bind(pair.b.version)
+    .bind(result.score)
+    .bind(result.grade.code())
+    .bind(evidence::pack(&result.evidence)?)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}

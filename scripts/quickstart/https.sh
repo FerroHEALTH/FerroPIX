@@ -44,18 +44,29 @@ curl --fail-with-body -s -o /dev/null "$BASE/up"
 curl --fail-with-body -s "$BASE/fhir/metadata" -H 'Accept: application/fhir+json' \
   | jq -e '.resourceType == "CapabilityStatement"' > /dev/null || fail "the FHIR face did not answer"
 
-# A source's token names the FHIR base the source calls as its audience.
-token="$(curl --fail-with-body -s "$BASE/ferropix/token" -d grant_type=client_credentials \
-  -d client_id=quickstart-source -d client_secret=any -d 'scope=system/Patient.cud' | jq -er .access_token)"
-audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr '@base64d | fromjson | .aud | tostring')"
-[[ "$audience" == "[\"$BASE/fhir\"]" ]] || fail "a source's token is for $audience"
-curl --fail-with-body -s -X PUT "$BASE/fhir/Patient?identifier=urn:oid:2.999.1.1|H-100002" \
+# A source's token names the FHIR base the source calls as its audience. A
+# refusal below says what came back, never the token.
+status="$(curl -s -o "$work/token.json" -w '%{http_code}' "$BASE/ferropix/token" \
+  -d grant_type=client_credentials -d client_id=quickstart-source -d client_secret=any \
+  -d 'scope=system/Patient.cud')"
+token="$(jq -r '.access_token // empty' "$work/token.json")" || token=""
+[[ "$status" == 200 && -n "$token" ]] || fail "the provider answered $status and gave a source no token"
+# NOTE: RFC 7519 section 4.1.3: `aud` is an array of strings, or one string for a single audience.
+audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr '@base64d | fromjson | [.aud] | flatten | join(" ")')" ||
+  fail "the claims of a source's token do not read as JSON"
+[[ "$audience" == "$BASE/fhir" ]] || fail "a source's token names the audience '$audience' and not '$BASE/fhir'"
+status="$(curl -s -o "$work/fed.json" -w '%{http_code}' -X PUT \
+  "$BASE/fhir/Patient?identifier=urn:oid:2.999.1.1|H-100002" \
   -H "Authorization: Bearer $token" -H 'Content-Type: application/fhir+json' --data-binary '{
     "resourceType": "Patient",
     "identifier": [{ "system": "urn:oid:2.999.1.1", "value": "H-100002" }],
     "name": [{ "family": "Proefsma", "given": ["Bram"] }],
     "birthDate": "1972-05-06"
-  }' | jq -e '.issue[0].severity == "information"' > /dev/null || fail "a source could not feed a patient"
+  }')"
+if [[ "$status" != 20[01] ]] ||
+  ! jq -e '.issue[0].severity == "information"' "$work/fed.json" > /dev/null; then
+  fail "a source's feed was answered $status: $(head -c 600 "$work/fed.json")"
+fi
 
 for closed in 3000 8080 8180 2575 5432; do
   status=0

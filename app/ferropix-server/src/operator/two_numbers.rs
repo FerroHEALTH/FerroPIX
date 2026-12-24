@@ -84,25 +84,17 @@ pub(super) async fn of_person(
     let single: Vec<Uuid> = record::single_domains(&record::domains(&mut *connection).await?)
         .into_iter()
         .collect();
-    let rows: Vec<StatedRow> = sqlx::query_as(
+    let rows: Vec<StatedRow> = sqlx::query_as(concat!(
         "SELECT DISTINCT ON (d.system, i.hmac, s.system)
                 d.id AS domain_id, d.system, d.name, d.kind, i.hmac, i.sealed, i.plain,
                 s.id AS by_id, s.system AS by_system, s.name AS by_name, s.kind AS by_kind
-         FROM pix.link l
-         JOIN pix.source_record r ON r.id = l.record_id
+         FROM ",
+        held::held_identifiers!(),
+        "
          JOIN pix.identifier_domain s ON s.id = r.domain_id
-         CROSS JOIN LATERAL (
-             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
-                    r.identifier_value AS plain
-             UNION ALL
-             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
-             FROM pix.carried_identifier c
-             WHERE c.record_id = r.id AND c.version = r.head_version
-         ) i
-         JOIN pix.identifier_domain d ON d.id = i.domain_id
          WHERE l.person_id = $1 AND upper_inf(l.valid) AND d.id = ANY($2)
          ORDER BY d.system, i.hmac, s.system",
-    )
+    ))
     .bind(person)
     .bind(&single)
     .fetch_all(&mut *connection)

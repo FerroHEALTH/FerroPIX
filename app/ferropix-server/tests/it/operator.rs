@@ -131,7 +131,7 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
         }
         checked += 1;
     }
-    assert_eq!(33, checked, "every served route was driven");
+    assert_eq!(34, checked, "every served route was driven");
 }
 
 #[tokio::test]

@@ -33,7 +33,25 @@ macro_rules! held_keys {
     };
 }
 
-pub(crate) use held_keys;
+/// The identifiers `i` the head of the record `r` states, its own and those it
+/// carries, each with its domain `d`, over the links `l`.
+macro_rules! held_identifiers {
+    () => {
+        "pix.link l
+         JOIN pix.source_record r ON r.id = l.record_id
+         CROSS JOIN LATERAL (
+             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
+                    r.identifier_value AS plain
+             UNION ALL
+             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
+             FROM pix.carried_identifier c
+             WHERE c.record_id = r.id AND c.version = r.head_version
+         ) i
+         JOIN pix.identifier_domain d ON d.id = i.domain_id"
+    };
+}
+
+pub(crate) use {held_identifiers, held_keys};
 
 /// The identifiers a person holds in the domains that give a person one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -91,7 +109,7 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
 /// Pushes the subquery of the persons that hold two different numbers in one of
 /// the domains `single`, a person once for each such domain.
 ///
-/// A person holds what [`held_keys`] reads: the identifiers of the records whose
+/// A person holds the identifiers of the records whose
 /// open link names it, and those the records' heads carry.
 pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
     query.push(

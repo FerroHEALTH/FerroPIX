@@ -44,6 +44,7 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::Disclosed};
 use crate::auth::table::Route;
 use crate::config::section::domain::is_system;
+use crate::config::section::pseudonym::Clients;
 use crate::operator::{
     Operator, OperatorError, Recorded, change, count, record_action, snapshot, wire,
 };
@@ -55,7 +56,10 @@ use crate::store::record::PersonId;
 pub const NO_SUCH_DOMAIN: &str = "no pseudonymisation domain has this id";
 
 /// The detail of a domain write whose fields do not hold.
-pub const NOT_A_DOMAIN: &str = "a pseudonymisation domain names an absolute URI as its namespace and a name, and a consumer is no blank";
+pub const NOT_A_DOMAIN: &str = "a pseudonymisation domain names an absolute URI as its namespace and a name, and each consumer once, none blank";
+
+/// The detail of a change that gives one of the two lists of clients.
+pub const ONE_LIST: &str = "a change gives consumer_client_ids and reader_client_ids together, since they take the place of both";
 
 /// The detail of a namespace another domain holds.
 pub const NAMESPACE_TAKEN: &str =
@@ -74,7 +78,7 @@ pub const NO_SUCH_PERSON: &str = "no person has this id";
 pub const NOT_RESOLVED: &str = "no unretired pseudonymisation domain holds this pseudonym";
 
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
-const COLUMNS: &str = "d.id, d.namespace, d.name, d.consumer_client_id,
+const COLUMNS: &str = "d.id, d.namespace, d.name, d.consumer_client_ids, d.reader_client_ids,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
      (SELECT count(*) FROM pix.pseudonym p WHERE p.domain_id = d.id) AS pseudonyms,
@@ -91,7 +95,8 @@ struct DomainRow {
     id: Uuid,
     namespace: String,
     name: String,
-    consumer_client_id: Option<String>,
+    consumer_client_ids: Vec<String>,
+    reader_client_ids: Vec<String>,
     created_at: String,
     retired_at: Option<String>,
     pseudonyms: i64,
@@ -105,7 +110,8 @@ impl From<DomainRow> for PseudonymDomain {
             id: row.id.to_string(),
             namespace: row.namespace,
             name: row.name,
-            consumer_client_id: row.consumer_client_id,
+            consumer_client_ids: row.consumer_client_ids,
+            reader_client_ids: row.reader_client_ids,
             created_at: row.created_at,
             retired_at: row.retired_at,
             pseudonyms: count(row.pseudonyms),
@@ -269,13 +275,11 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
-    let blank_consumer = new
-        .consumer_client_id
-        .as_deref()
-        .is_some_and(|client| client.trim().is_empty());
-    if !is_system(&new.namespace) || new.name.trim().is_empty() || blank_consumer {
+    let clients = Clients::named(&new.consumer_client_ids, &new.reader_client_ids);
+    let named = is_system(&new.namespace) && !new.name.trim().is_empty();
+    let Some(clients) = clients.filter(|_| named) else {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
-    }
+    };
     if new
         .reason
         .as_deref()
@@ -287,15 +291,16 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         operator,
         &PSEUDONYM_DOMAINS,
         sqlx::query_scalar(
-            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_id)
-             SELECT $1, $2, $3
+            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids)
+             SELECT $1, $2, $3, $4
              WHERE NOT EXISTS (SELECT 1 FROM pix.identifier_domain WHERE system = $1)
              ON CONFLICT (namespace) DO NOTHING
              RETURNING id",
         )
         .bind(&new.namespace)
         .bind(new.name.trim())
-        .bind(new.consumer_client_id.as_deref().map(str::trim)),
+        .bind(clients.consumers)
+        .bind(clients.readers),
         (&new.namespace, new.reason.as_deref()),
     )
     .await;
@@ -315,17 +320,41 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     if !reasoned(&change.reason) {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    if change::blank(change.name.as_deref()) || change::blank(change.consumer_client_id.as_deref())
-    {
+    // The two lists take the place of both, so no client is left in each.
+    let clients = match (&change.consumer_client_ids, &change.reader_client_ids) {
+        (None, None) => None,
+        (Some(consumers), Some(readers)) => match Clients::named(consumers, readers) {
+            Some(clients) => Some(clients),
+            None => return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN),
+        },
+        _ => return problem::refuse(Kind::InvalidRequest, ONE_LIST),
+    };
+    if change::blank(change.name.as_deref()) {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
-    let asked = change::Asked {
-        name: change.name.as_deref(),
-        holder: change.consumer_client_id.as_deref(),
-        retire: change.retire,
-        reason: &change.reason,
-    };
-    let written = change::change(operator, &PSEUDONYM_DOMAINS, (id, asked)).await;
+    let (consumers, readers) = clients
+        .map(|clients| (clients.consumers, clients.readers))
+        .unzip();
+    let update = sqlx::query(
+        "UPDATE pix.pseudonym_domain
+         SET name = coalesce($2, name),
+             consumer_client_ids = coalesce($3, consumer_client_ids),
+             reader_client_ids = coalesce($4, reader_client_ids),
+             retired_at = CASE WHEN $5 THEN now() ELSE retired_at END
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(change.name.as_deref().map(str::trim))
+    .bind(consumers)
+    .bind(readers)
+    .bind(change.retire);
+    let written = change::change(
+        operator,
+        &PSEUDONYM_DOMAINS,
+        (id, change.reason.as_str()),
+        update,
+    )
+    .await;
     match finish(operator, &parts, written).await {
         Ok(domain) => outcome::body(StatusCode::OK, &domain, wire::JSON),
         Err(refused) => *refused,
@@ -336,11 +365,6 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
 const PSEUDONYM_DOMAINS: change::Domains = change::Domains {
     lock: "SELECT namespace, retired_at IS NOT NULL FROM pix.pseudonym_domain
              WHERE id = $1 FOR UPDATE",
-    update: "UPDATE pix.pseudonym_domain
-             SET name = coalesce($2, name),
-                 consumer_client_id = coalesce($3, consumer_client_id),
-                 retired_at = CASE WHEN $4 THEN now() ELSE retired_at END
-             WHERE id = $1",
     taken: NAMESPACE_TAKEN,
     missing: NO_SUCH_DOMAIN,
     retired: RETIRED,

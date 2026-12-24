@@ -35,7 +35,8 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
     const p = useConsoleMessages().pseudonyms;
     const refusal = useRefusal();
     const [name, setName] = useState('');
-    const [recipient, setRecipient] = useState('');
+    const [recipients, setRecipients] = useState('');
+    const [readers, setReaders] = useState('');
     const [namespace, setNamespace] = useState('');
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
@@ -45,7 +46,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
         if (ready) {
             router.post(
                 '/pseudonym-domains',
-                { name, recipient, namespace, reason },
+                { name, recipients, readers, namespace, reason },
                 { onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
             );
         }
@@ -70,14 +71,30 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="pseudonym-domain-recipient">{p.recipient}</Label>
-                            <Input
-                                id="pseudonym-domain-recipient"
-                                value={recipient}
-                                onChange={(event) => setRecipient(event.target.value)}
+                            <Label htmlFor="pseudonym-domain-recipients">{p.recipients}</Label>
+                            <Textarea
+                                id="pseudonym-domain-recipients"
+                                value={recipients}
+                                onChange={(event) => setRecipients(event.target.value)}
                                 autoComplete="off"
+                                aria-describedby="pseudonym-domain-recipients-hint"
                             />
-                            <p className="text-sm text-muted-foreground">{p.recipientHint}</p>
+                            <p id="pseudonym-domain-recipients-hint" className="text-sm text-muted-foreground">
+                                {p.recipientsHint}
+                            </p>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="pseudonym-domain-readers">{p.readers}</Label>
+                            <Textarea
+                                id="pseudonym-domain-readers"
+                                value={readers}
+                                onChange={(event) => setReaders(event.target.value)}
+                                autoComplete="off"
+                                aria-describedby="pseudonym-domain-readers-hint"
+                            />
+                            <p id="pseudonym-domain-readers-hint" className="text-sm text-muted-foreground">
+                                {p.readersHint}
+                            </p>
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="pseudonym-domain-namespace">{p.namespace}</Label>
@@ -147,12 +164,16 @@ export default function PseudonymsIndex({ domains }: Readonly<{ domains: Pseudon
             ),
         },
         {
-            id: 'recipient',
+            id: 'recipients',
             meta: { phone: 'hide' },
-            header: p.recipient,
+            header: p.recipients,
             enableSorting: false,
             cell: ({ row }) =>
-                row.original.consumer_client_id ?? <span className="text-muted-foreground">{p.noRecipient}</span>,
+                row.original.consumer_client_ids.length === 0 ? (
+                    <span className="text-muted-foreground">{p.noRecipient}</span>
+                ) : (
+                    row.original.consumer_client_ids.join(', ')
+                ),
         },
         {
             id: 'pseudonyms',

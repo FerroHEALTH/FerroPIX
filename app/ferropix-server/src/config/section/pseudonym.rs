@@ -6,15 +6,17 @@
 //! stays the record.
 //!
 //! A pseudonymisation domain is a namespace, the system a person's pseudonym
-//! carries in ITI-83 (PIXm 3.1.0 §2:3.83.4.1.2.2), and names the one client
-//! a pseudonym is minted for when it asks. No specification governs the
-//! seed: our own design.
+//! carries in ITI-83 (PIXm 3.1.0 §2:3.83.4.1.2.2), and names the clients
+//! that read its pseudonyms, each of which mints one when it asks first. No
+//! specification governs the seed: our own design.
 
 use std::collections::BTreeSet;
 
+use ferrohealth_config::removed::{Removals, Removed};
 use serde::{Deserialize, Serialize};
 
 use crate::config::error::Error;
+use crate::config::retired;
 use crate::config::section::domain::{DomainSeed, is_system};
 
 /// One `[[pseudonym_domain]]` entry as written.
@@ -25,9 +27,15 @@ pub struct PseudonymDomain {
     pub namespace: String,
     /// The name a steward reads.
     pub name: String,
-    /// The client id a pseudonym is minted for in ITI-83, when one is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub consumer_client_id: Option<String>,
+    /// The client ids that read the domain's pseudonyms in ITI-83, each
+    /// minting one when it asks first; none when only a steward mints.
+    pub consumer_client_ids: Vec<String>,
+    /// The client ids that read a pseudonym already minted and never cause
+    /// one.
+    pub reader_client_ids: Vec<String>,
+    /// `consumer_client_id`, replaced by the list and refused by name for
+    /// this release.
+    pub consumer_client_id: Removed,
 }
 
 /// One seeded pseudonymisation domain, resolved.
@@ -37,8 +45,40 @@ pub struct PseudonymSeed {
     pub namespace: String,
     /// The name a steward reads.
     pub name: String,
-    /// The client id a pseudonym is minted for in ITI-83.
-    pub consumer_client_id: Option<String>,
+    /// The clients that read its pseudonyms in ITI-83.
+    pub clients: Clients,
+}
+
+/// The clients a pseudonymisation domain names, each once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clients {
+    /// Those that read its pseudonyms and mint one when they ask first.
+    pub consumers: Vec<String>,
+    /// Those that read a pseudonym already minted and never cause one.
+    pub readers: Vec<String>,
+}
+
+impl Clients {
+    /// Returns the clients `consumers` and `readers` name, trimmed, or `None`
+    /// when one is blank or named twice in the two.
+    #[must_use]
+    pub fn named(consumers: &[String], readers: &[String]) -> Option<Self> {
+        let mut seen = BTreeSet::new();
+        let mut trimmed = |given: &[String]| -> Option<Vec<String>> {
+            given
+                .iter()
+                .map(|client| client.trim())
+                .map(|client| {
+                    (!client.is_empty() && seen.insert(client.to_owned()))
+                        .then(|| client.to_owned())
+                })
+                .collect()
+        };
+        Some(Self {
+            consumers: trimmed(consumers)?,
+            readers: trimmed(readers)?,
+        })
+    }
 }
 
 /// Resolves the seed against the identifier domains `domains` it may not
@@ -46,8 +86,9 @@ pub struct PseudonymSeed {
 ///
 /// # Errors
 /// Returns [`Error::Missing`] for an entry without its namespace or name,
-/// [`Error::Value`] for a namespace that is no absolute URI or a blank
-/// consumer, and [`Error::DuplicateNamespace`] for a namespace seeded twice
+/// [`Error::Value`] for a namespace that is no absolute URI or a consumer
+/// that is blank or named twice, [`Error::Removed`] for the retired
+/// `consumer_client_id`, and [`Error::DuplicateNamespace`] for a namespace seeded twice
 /// or held by an identifier domain.
 pub fn resolve(
     entries: &[PseudonymDomain],
@@ -57,6 +98,11 @@ pub fn resolve(
         .iter()
         .map(|domain| domain.system.as_str())
         .collect();
+    let mut removals = Removals::new();
+    for entry in entries {
+        removals.check(entry.consumer_client_id, &retired::PSEUDONYM_CONSUMER);
+    }
+    removals.finish().map_err(Error::Removed)?;
     let mut seen = BTreeSet::new();
     let mut seeds = Vec::with_capacity(entries.len());
     for (index, entry) in entries.iter().enumerate() {
@@ -72,16 +118,13 @@ pub fn resolve(
                 rule: "an absolute URI without whitespace, and a urn:oid: that is a FHIR R4 oid",
             });
         }
-        if entry
-            .consumer_client_id
-            .as_deref()
-            .is_some_and(|client| client.trim().is_empty())
-        {
+        let Some(clients) = Clients::named(&entry.consumer_client_ids, &entry.reader_client_ids)
+        else {
             return Err(Error::Value {
-                key: key("consumer_client_id"),
-                rule: "a client id, or the key left out",
+                key: key("consumer_client_ids"),
+                rule: "client ids, none blank and each named once, in these and in reader_client_ids",
             });
-        }
+        };
         if systems.contains(entry.namespace.as_str()) || !seen.insert(entry.namespace.as_str()) {
             return Err(Error::DuplicateNamespace {
                 index,
@@ -91,10 +134,7 @@ pub fn resolve(
         seeds.push(PseudonymSeed {
             namespace: entry.namespace.clone(),
             name: entry.name.trim().to_owned(),
-            consumer_client_id: entry
-                .consumer_client_id
-                .as_deref()
-                .map(|client| client.trim().to_owned()),
+            clients,
         });
     }
     Ok(seeds)
@@ -110,7 +150,8 @@ mod tests {
         PseudonymDomain {
             namespace: namespace.to_owned(),
             name: String::from("Clinical domain"),
-            consumer_client_id: Some(String::from("ferroehr")),
+            consumer_client_ids: vec![String::from("ferroehr"), String::from(" ferrobridge ")],
+            ..PseudonymDomain::default()
         }
     }
 
@@ -126,7 +167,7 @@ mod tests {
         };
         let seeds = resolve(&[entry("urn:oid:2.999.9.1")], std::slice::from_ref(&domain))
             .expect("resolves");
-        assert_eq!(Some("ferroehr"), seeds[0].consumer_client_id.as_deref());
+        assert_eq!(vec!["ferroehr", "ferrobridge"], seeds[0].clients.consumers);
         assert!(matches!(
             resolve(&[entry("not a uri")], &[]),
             Err(Error::Value { .. })
@@ -142,5 +183,37 @@ mod tests {
             resolve(&[entry("urn:oid:2.999.1.1")], &[domain]),
             Err(Error::DuplicateNamespace { index: 0, .. })
         ));
+    }
+
+    #[test]
+    fn a_consumer_is_named_once_and_never_blank() {
+        for named in [vec!["ferroehr", " "], vec!["ferroehr", "ferroehr "]] {
+            let entry = PseudonymDomain {
+                consumer_client_ids: named.into_iter().map(str::to_owned).collect(),
+                ..entry("urn:oid:2.999.9.1")
+            };
+            assert!(matches!(resolve(&[entry], &[]), Err(Error::Value { .. })));
+        }
+        let both = PseudonymDomain {
+            reader_client_ids: vec![String::from("ferroehr")],
+            ..entry("urn:oid:2.999.9.1")
+        };
+        assert!(
+            matches!(resolve(&[both], &[]), Err(Error::Value { .. })),
+            "a client mints or only reads"
+        );
+    }
+
+    #[test]
+    fn the_retired_consumer_client_id_is_refused_naming_its_replacement() {
+        let entry: PseudonymDomain = toml::from_str(
+            "namespace = \"urn:oid:2.999.9.1\"\nname = \"Clinical\"\nconsumer_client_id = \"ferroehr\"\n",
+        )
+        .expect("the retired key reads");
+        let refused = resolve(&[entry], &[]).expect_err("the retired key is refused");
+        assert!(
+            refused.to_string().contains("consumer_client_ids"),
+            "{refused}"
+        );
     }
 }

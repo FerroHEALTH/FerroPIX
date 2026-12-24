@@ -17,7 +17,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::config::section::pseudonym::PseudonymSeed;
+use crate::config::section::pseudonym::{Clients, PseudonymSeed};
 use crate::store::record::PersonId;
 use crate::store::{Store, StoreError};
 
@@ -31,21 +31,32 @@ pub struct PseudonymDomain {
     pub id: Uuid,
     /// The namespace, the pseudonyms' system.
     pub namespace: String,
-    /// The client id that reads and mints the domain's pseudonyms through
-    /// ITI-83, when one is.
-    pub consumer_client_id: Option<String>,
+    /// The clients that read the domain's pseudonyms through ITI-83.
+    pub clients: Clients,
     /// Whether the domain is retired: it mints nothing and answers as
     /// unknown.
     pub retired: bool,
 }
 
 impl PseudonymDomain {
-    /// Returns whether a caller of client id `client` reads and mints the
-    /// domain's pseudonyms through ITI-83: only the domain's consumer does,
-    /// so no other Consumer can link two domains.
+    /// Returns whether a caller of client id `client` reads the domain's
+    /// pseudonyms through ITI-83: only a client the domain names does, so no
+    /// other Consumer can link two domains.
     #[must_use]
     pub fn serves(&self, client: Option<&str>) -> bool {
-        !self.retired && client.is_some() && self.consumer_client_id.as_deref() == client
+        self.mints(client) || self.names(&self.clients.readers, client)
+    }
+
+    /// Returns whether the ask of a caller of client id `client` mints the
+    /// pseudonym of a person that has none.
+    #[must_use]
+    pub fn mints(&self, client: Option<&str>) -> bool {
+        self.names(&self.clients.consumers, client)
+    }
+
+    /// Returns whether `clients` name `client` and the domain is in use.
+    fn names(&self, clients: &[String], client: Option<&str>) -> bool {
+        !self.retired && client.is_some_and(|client| clients.iter().any(|named| named == client))
     }
 }
 
@@ -147,13 +158,14 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
     let mut inserted = 0;
     for seed in seeds {
         let added = sqlx::query(
-            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_id)
-             VALUES ($1, $2, $3)
+            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids)
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT (namespace) DO NOTHING",
         )
         .bind(&seed.namespace)
         .bind(&seed.name)
-        .bind(seed.consumer_client_id.as_deref())
+        .bind(&seed.clients.consumers)
+        .bind(&seed.clients.readers)
         .execute(&mut *transaction)
         .await?
         .rows_affected();
@@ -173,23 +185,30 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
 mod tests {
     use uuid::Uuid;
 
-    use super::PseudonymDomain;
+    use super::{Clients, PseudonymDomain};
 
     #[test]
-    fn only_the_named_consumer_is_served_and_a_retired_domain_serves_no_one() {
+    fn only_a_named_consumer_is_served_and_a_retired_domain_serves_no_one() {
         let mut domain = PseudonymDomain {
             id: Uuid::nil(),
             namespace: String::from("urn:oid:2.999.9.1"),
-            consumer_client_id: Some(String::from("ferroehr")),
+            clients: Clients {
+                consumers: vec![String::from("ferrobridge")],
+                readers: vec![String::from("ferroehr")],
+            },
             retired: false,
         };
         assert!(domain.serves(Some("ferroehr")));
+        assert!(domain.serves(Some("ferrobridge")));
         assert!(!domain.serves(Some("other")));
         assert!(!domain.serves(None));
+        assert!(domain.mints(Some("ferrobridge")));
+        assert!(!domain.mints(Some("ferroehr")), "a reader mints nothing");
+        assert!(!domain.mints(Some("other")));
         domain.retired = true;
         assert!(!domain.serves(Some("ferroehr")));
         domain.retired = false;
-        domain.consumer_client_id = None;
+        domain.clients = Clients::default();
         assert!(!domain.serves(Some("ferroehr")));
     }
 }

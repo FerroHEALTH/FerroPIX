@@ -22,7 +22,7 @@ import { useConsoleMessages } from '@/lang';
 import { useRefusal } from '@/lib/refusal';
 import type { PseudonymDomain } from '@/types/pseudonym';
 
-/** "Change": a side sheet that renames `domain`, names another recipient or retires it, with a reason. */
+/** "Change": a side sheet that renames `domain`, names its recipients or retires it, with a reason. */
 export function ChangeSheet({
     domain,
     open,
@@ -33,19 +33,18 @@ export function ChangeSheet({
     const c = t.pseudonymDomain;
     const refusal = useRefusal();
     const [name, setName] = useState(domain.name);
-    const [recipient, setRecipient] = useState(domain.consumer_client_id ?? '');
+    const [recipients, setRecipients] = useState(domain.consumer_client_ids.join('\n'));
+    const [readers, setReaders] = useState(domain.reader_client_ids.join('\n'));
     const [retire, setRetire] = useState(false);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
-    // The operator API replaces a recipient and never removes one.
-    const removed = domain.consumer_client_id !== undefined && recipient.trim() === '';
-    const ready = name.trim() !== '' && !removed && reason.trim() !== '' && !processing;
+    const ready = name.trim() !== '' && reason.trim() !== '' && !processing;
     const send = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (ready) {
             router.post(
                 `/pseudonym-domains/${domain.id}`,
-                { name, recipient, retire: String(retire), reason },
+                { name, recipients, readers, retire: String(retire), reason },
                 {
                     onStart: () => setProcessing(true),
                     onSuccess: () => onOpenChange(false),
@@ -74,17 +73,29 @@ export function ChangeSheet({
                             />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="change-recipient">{p.recipient}</Label>
-                            <Input
-                                id="change-recipient"
-                                value={recipient}
-                                onChange={(event) => setRecipient(event.target.value)}
+                            <Label htmlFor="change-recipients">{p.recipients}</Label>
+                            <Textarea
+                                id="change-recipients"
+                                value={recipients}
+                                onChange={(event) => setRecipients(event.target.value)}
                                 autoComplete="off"
-                                aria-invalid={removed ? true : undefined}
-                                aria-describedby="change-recipient-hint"
+                                aria-describedby="change-recipients-hint"
                             />
-                            <p id="change-recipient-hint" className="text-sm text-muted-foreground">
-                                {domain.consumer_client_id === undefined ? p.recipientHint : c.recipientKept}
+                            <p id="change-recipients-hint" className="text-sm text-muted-foreground">
+                                {p.recipientsHint}
+                            </p>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="change-readers">{p.readers}</Label>
+                            <Textarea
+                                id="change-readers"
+                                value={readers}
+                                onChange={(event) => setReaders(event.target.value)}
+                                autoComplete="off"
+                                aria-describedby="change-readers-hint"
+                            />
+                            <p id="change-readers-hint" className="text-sm text-muted-foreground">
+                                {p.readersHint}
                             </p>
                         </div>
                         <SwitchField

@@ -8,7 +8,10 @@ export interface PseudonymDomain {
     id: string;
     namespace: string;
     name: string;
-    consumer_client_id?: string;
+    /** The clients that read its pseudonyms, each creating one when it asks first. */
+    consumer_client_ids: string[];
+    /** The clients that read a pseudonym that exists and never cause one. */
+    reader_client_ids: string[];
     created_at: string;
     retired_at?: string;
     pseudonyms: number;

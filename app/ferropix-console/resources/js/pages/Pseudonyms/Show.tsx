@@ -55,7 +55,9 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                             <StatusBadge tone="ok">{t.pseudonyms.states.active}</StatusBadge>
                         )}
                         {domain.created_by === undefined ? <SettingSourceBadge source="file" /> : null}
-                        {domain.consumer_client_id ? p.line(domain.consumer_client_id) : p.noRecipientLine}
+                        {domain.consumer_client_ids.length > 0
+                            ? p.line(domain.consumer_client_ids.join(', '))
+                            : p.noRecipientLine}
                     </span>
                 }
                 secondary={
@@ -109,9 +111,14 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                                     value: <span className="font-mono text-xs">{systemText(domain.namespace)}</span>,
                                 },
                                 {
-                                    id: 'recipient',
-                                    label: p.recipient,
-                                    value: domain.consumer_client_id ?? t.pseudonyms.noRecipient,
+                                    id: 'recipients',
+                                    label: p.recipients,
+                                    value: domain.consumer_client_ids.join(', ') || t.pseudonyms.noRecipient,
+                                },
+                                {
+                                    id: 'readers',
+                                    label: t.pseudonyms.readers,
+                                    value: domain.reader_client_ids.join(', ') || t.pseudonyms.noRecipient,
                                 },
                                 { id: 'form', label: p.form, value: p.formValue },
                                 {

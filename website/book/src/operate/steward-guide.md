@@ -105,6 +105,26 @@ back and needs your reason, or names the later merge to undo first.
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
 
+## Persons with two numbers
+
+A person has one national number, so a person that holds two is probably two
+patients. No match, link or merge a steward makes joins two such persons
+([Hard conflicts](matching.md#hard-conflicts)). Three ways remain: a
+source merges two of its own records, a source changes the number of a record
+that is already linked, or the store holds the person from before v0.0.69.
+
+The overview counts these persons under **Needs attention**, and **Persons**
+lists them with the filter **Numbers**. The person's page names both numbers
+first, masked, with the sources that state each one.
+
+To repair it:
+
+- **A merge joined two patients:** open **History**, and undo the merge. Undos
+  unwind from the newest merge, as [above](#undo-a-merge).
+- **One source has the wrong number:** ask it to send the record again with the
+  right one, or with the wrong one marked as retired (`use` is `old`). The
+  person leaves the list with that message.
+
 ## The merges
 
 **Merges** (`/merges`) lists every merge, the newest first, with both

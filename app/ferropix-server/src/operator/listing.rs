@@ -20,7 +20,7 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::auth::table::Route;
-use crate::operator::{Operator, merged, persons};
+use crate::operator::{Operator, merged, persons, two_numbers};
 
 /// The most name words a text filter reads; the rest are left out.
 const WORDS: usize = 4;
@@ -45,6 +45,10 @@ pub fn handler(
         (Method::POST, "/operator/persons/filter") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { persons::filter(&operator, request).await }
+        }),
+        (Method::GET, "/operator/persons/two-numbers") => on(filter, move || {
+            let operator = Arc::clone(&operator);
+            async move { two_numbers::count(&operator).await }
         }),
         (Method::GET, "/operator/merges") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);

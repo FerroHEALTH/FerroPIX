@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::matching::subject::IdentifierKey;
@@ -86,6 +86,38 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
     fn from_iter<I: IntoIterator<Item = &'k IdentifierKey>>(keys: I) -> Self {
         Self(keys.into_iter().copied().collect())
     }
+}
+
+/// Pushes the subquery of the persons that hold two different numbers in one of
+/// the domains `single`, a person once for each such domain.
+///
+/// A person holds what [`held_keys`] reads: the identifiers of the records whose
+/// open link names it, and those the records' heads carry.
+pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
+    query.push(
+        "SELECT h.person_id
+         FROM (SELECT b.person_id, b.domain_id, r.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               WHERE b.person_id IS NOT NULL AND b.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")
+               UNION ALL
+               SELECT b.person_id, c.domain_id, c.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               JOIN pix.carried_identifier c
+                   ON c.record_id = r.id AND c.version = r.head_version
+               WHERE b.person_id IS NOT NULL AND b.carried IS NOT NULL AND c.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")) h
+         GROUP BY h.person_id, h.domain_id
+         HAVING min(h.identifier_hmac) <> max(h.identifier_hmac)",
+    );
 }
 
 /// Reads what each of `persons` holds in the domains `single`.

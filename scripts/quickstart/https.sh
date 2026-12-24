@@ -11,8 +11,8 @@
 # The `quickstart` job of ci.yml runs it after scripts/quickstart/tour.sh,
 # whose secrets it uses, and it starts from empty volumes. It holds what the
 # book's page "Serve it over HTTPS" promises:
-# a steward signs in over HTTPS and reads the overview, the FHIR face
-# answers, no port but Caddy's is open, plain http goes to https, Caddy runs
+# a steward signs in over HTTPS and reads the overview, a source feeds a
+# patient with a token for the address it calls, the FHIR face answers, no port but Caddy's is open, plain http goes to https, Caddy runs
 # as an ordinary user, and its log names no address. It needs docker compose,
 # curl and jq. It removes nothing: `docker compose -f compose.yaml -f
 # compose.caddy.yaml --profile console down --volumes` does.
@@ -42,6 +42,19 @@ export CURL_CA_BUNDLE="$work/root.crt"
 curl --fail-with-body -s -o /dev/null "$BASE/up"
 curl --fail-with-body -s "$BASE/fhir/metadata" -H 'Accept: application/fhir+json' \
   | jq -e '.resourceType == "CapabilityStatement"' > /dev/null || fail "the FHIR face did not answer"
+
+# A source's token names the FHIR base the source calls as its audience.
+token="$(curl --fail-with-body -s "$BASE/ferropix/token" -d grant_type=client_credentials \
+  -d client_id=quickstart-source -d client_secret=any -d 'scope=system/Patient.cud' | jq -er .access_token)"
+audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr ' | fromjson | .aud | tostring')"
+[[ "$audience" == "[\"$BASE/fhir\"]" ]] || fail "a source's token is for $audience"
+curl --fail-with-body -s -X PUT "$BASE/fhir/Patient?identifier=urn:oid:2.999.1.1|H-100002" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/fhir+json' --data-binary '{
+    "resourceType": "Patient",
+    "identifier": [{ "system": "urn:oid:2.999.1.1", "value": "H-100002" }],
+    "name": [{ "family": "Proefsma", "given": ["Bram"] }],
+    "birthDate": "1972-05-06"
+  }' | jq -e '.issue[0].severity == "information"' > /dev/null || fail "a source could not feed a patient"
 
 for closed in 3000 8080 8180 2575 5432; do
   status=0

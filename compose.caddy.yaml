@@ -89,6 +89,17 @@ services:
   issuer:
     network_mode: service:caddy
     ports: !reset []
+    environment:
+      # compose.yaml's callbacks, with the FHIR base this overlay serves as the
+      # audience of a source's token.
+      JSON_CONFIG: >-
+        {"interactiveLogin":true,"tokenCallbacks":[{"issuerId":"ferropix",
+        "requestMappings":[{"requestParam":"grant_type","match":"client_credentials",
+        "typeHeader":"at+jwt","claims":{"sub":"$${clientId}","client_id":"$${clientId}",
+        "aud":["https://${FERROPIX_HOST:-localhost}/fhir"],"scope":"$${scope}"}},
+        {"requestParam":"grant_type","match":"authorization_code|refresh_token",
+        "typeHeader":"at+jwt","claims":{"client_id":"$${clientId}","aud":["$${clientId}"],
+        "scope":"openid __ferropix.steward"}}]}]}
 
   ferropix:
     network_mode: service:caddy
@@ -101,6 +112,9 @@ services:
       FERROPIX__SERVER__TRUSTED_PROXIES__0: 127.0.0.1
       FERROPIX__SERVER__FORWARDED_HEADER: x-forwarded-for
       FERROPIX__AUTH__ISSUER__DEV__ISSUER: ${FERROPIX_ISSUER:-https://localhost/ferropix}
+      # A token names the address its client calls (RFC 9068 section 4), and a
+      # login's the console.
+      FERROPIX__AUTH__ISSUER__DEV__AUDIENCE: '["https://${FERROPIX_HOST:-localhost}/fhir", "ferropix-console"]'
       FERROPIX__AUTH__TLS__TRUST_ROOTS_WITHOUT_REVOCATION_FILE: /etc/caddy-ca/root.crt
     volumes:
       - caddy-ca:/etc/caddy-ca:ro

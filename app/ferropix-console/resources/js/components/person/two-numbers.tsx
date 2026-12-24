@@ -28,10 +28,10 @@ export function TwoNumbersAlert({
         <Alert variant="destructive">
             <TriangleAlertIcon aria-hidden="true" />
             <AlertTitle>{p.title}</AlertTitle>
-            <AlertDescription>
+            <AlertDescription className="flex flex-col gap-2">
                 {conflicts.map(({ domain, numbers }) => (
                     <div key={domain.system}>
-                        <p>{domain.name}</p>
+                        <div>{domain.name}</div>
                         <ul className="list-disc pl-5">
                             {numbers.map(({ last, stated_by }) => {
                                 const sources = stated_by.map((source) => source.name).join(', ');
@@ -39,22 +39,22 @@ export function TwoNumbersAlert({
                             })}
                         </ul>
                         {new Set(numbers.map(({ last }) => last)).size < numbers.length ? (
-                            <p>{messages.conflict.alike}</p>
+                            <div>{messages.conflict.alike}</div>
                         ) : null}
                     </div>
                 ))}
-                <p>
+                <div>
                     {p.why} {merged ? `${p.undo} ` : null}
                     {p.correct}
-                </p>
-                <p className="flex flex-wrap gap-x-4 gap-y-1">
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
                     <AppLink href={historyHref} className="underline">
                         {p.history}
                     </AppLink>
                     <AppLink href={recordsHref} className="underline">
                         {p.records}
                     </AppLink>
-                </p>
+                </div>
             </AlertDescription>
         </Alert>
     );

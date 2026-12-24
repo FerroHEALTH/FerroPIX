@@ -70,6 +70,12 @@ export const en = {
         merges: 'Merges this week',
         mergesLine: (count: number, stewards: string, undone: string) =>
             `By ${stewards} ${count === 1 ? 'steward' : 'stewards'}, ${undone} undone`,
+        twoNumbersItem: (count: number, shown: string) =>
+            count === 1 ? '1 person holds two different numbers' : `${shown} persons hold two different numbers`,
+        twoNumbersMeta: 'Probably two patients in one person',
+        twoNumbersState: 'Check',
+        twoNumbersUnread: 'Persons with two different numbers could not be counted',
+        twoNumbersUnreadState: 'Unknown',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',
@@ -139,8 +145,19 @@ export const en = {
         empty: 'FerroPIX holds no person yet.',
         noneFound: 'No person matches the filter.',
         states: { active: 'Active', inactive: 'No live record', merged: 'Merged' },
+        numbers: 'Numbers',
+        twoNumbers: 'Two different numbers',
     },
     person: {
+        twoNumbers: {
+            title: 'Two different numbers in one person',
+            stated: (last: string, sources: string) => `${last}, stated by ${sources}`,
+            why: 'A person has one number here, so these records probably belong to two patients.',
+            undo: 'If the latest merge joined them, undo it.',
+            correct: 'If one source has the wrong number, it has to correct it.',
+            history: 'See how they came together',
+            records: 'Compare the records',
+        },
         born: (date: string) => `Born ${date}`,
         noBirthDate: 'Birth date unknown',
         merged: 'Merged',

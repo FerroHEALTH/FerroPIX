@@ -71,6 +71,14 @@ export const nl: ConsoleMessages = {
         merges: 'Samenvoegingen deze week',
         mergesLine: (count: number, stewards: string, undone: string) =>
             `Door ${stewards} ${count === 1 ? 'beheerder' : 'beheerders'}, ${undone} ongedaan`,
+        twoNumbersItem: (count: number, shown: string) =>
+            count === 1
+                ? '1 persoon heeft twee verschillende nummers'
+                : `${shown} personen hebben twee verschillende nummers`,
+        twoNumbersMeta: 'Waarschijnlijk twee patiënten in één persoon',
+        twoNumbersState: 'Nakijken',
+        twoNumbersUnread: 'Personen met twee verschillende nummers konden niet worden geteld',
+        twoNumbersUnreadState: 'Onbekend',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',
@@ -140,8 +148,19 @@ export const nl: ConsoleMessages = {
         empty: 'FerroPIX kent nog geen persoon.',
         noneFound: 'Geen persoon voldoet aan het filter.',
         states: { active: 'Actief', inactive: 'Geen levend record', merged: 'Samengevoegd' },
+        numbers: 'Nummers',
+        twoNumbers: 'Twee verschillende nummers',
     },
     person: {
+        twoNumbers: {
+            title: 'Twee verschillende nummers in één persoon',
+            stated: (last: string, sources: string) => `${last}, volgens ${sources}`,
+            why: 'Een persoon heeft hier één nummer, dus deze records horen waarschijnlijk bij twee patiënten.',
+            undo: 'Heeft de laatste samenvoeging ze samengebracht, maak die dan ongedaan.',
+            correct: 'Heeft een bron het verkeerde nummer, dan moet die bron het verbeteren.',
+            history: 'Bekijk hoe ze samenkwamen',
+            records: 'Vergelijk de records',
+        },
         born: (date: string) => `Geboren ${date}`,
         noBirthDate: 'Geboortedatum onbekend',
         merged: 'Samengevoegd',

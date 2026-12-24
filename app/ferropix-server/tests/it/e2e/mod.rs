@@ -47,6 +47,7 @@ mod shared_number;
 mod subscriptions;
 pub(crate) mod supplier;
 mod survival;
+mod two_numbers;
 mod undone;
 mod waiting_pairs;
 mod wire;

@@ -12,7 +12,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
-use ferropix_operator_api::candidate::Candidate;
+use ferropix_operator_api::candidate::{Candidate, IdentifierConflict};
 use ferropix_operator_api::patient::{Grade, IdentifierType};
 use ferropix_server::config::section::domain::{DomainKind, DomainSeed};
 use ferropix_testkit::containers::e2e_enabled;
@@ -501,7 +501,11 @@ async fn a_preview_shows_the_record_the_person_s_page_shows() {
         seen.survivor.summary.name.as_deref(),
         "the national number's record, though the hospital's is newer"
     );
-    assert!(seen.conflicts.is_empty());
+    assert_eq!(
+        Vec::<IdentifierConflict>::new(),
+        seen.conflicts,
+        "one of the two holds a national number"
+    );
     let made: ferropix_operator_api::merge::Outcome =
         document(&merge(&harness, &seen).await, "the merge");
     let undo = super::merges::revert_preview(&harness, &made.merge).await;

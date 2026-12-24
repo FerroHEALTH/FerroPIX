@@ -116,12 +116,7 @@ impl Format {
                 };
                 // NOTE: PIXm 3.1.0 §2:3.104.4.1.2, the server writes FHIR XML too, so a JSON
                 // body with no XML form, or one that does not read back as itself, is refused.
-                let schemas = &fhir_types::r4::schema::SCHEMAS;
-                let round_trips = fhir_types::xml::to_xml(schemas, &object)
-                    .ok()
-                    .and_then(|xml| fhir_types::xml::from_xml(schemas, &xml).ok())
-                    .is_some_and(|read| read == object);
-                if !round_trips {
+                if !super::xml_form::has_xml_form(&object) {
                     return Err(BodyError::NoXmlForm);
                 }
                 object

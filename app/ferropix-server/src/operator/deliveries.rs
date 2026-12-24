@@ -26,7 +26,7 @@ use crate::operator::overview::notification_channel;
 use crate::operator::{Operator, OperatorError, Recorded, count, record_action, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
-use crate::store::outbox;
+use crate::store::outbox::{self, Decision};
 
 /// The refusal of an id that holds no recipient back.
 const NOT_WAITING: &str = "no message that a recipient did not take has this id";
@@ -91,7 +91,7 @@ pub async fn list(operator: &Operator) -> Response {
 /// Has the message the path names tried at once.
 pub async fn retry(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
-    decided(operator, &parts, Decision::Retry).await
+    decided(operator, &parts, Decision::TryNow, None).await
 }
 
 /// Passes over the message the path names, for the reason posted.
@@ -105,29 +105,33 @@ pub async fn skip(operator: &Operator, request: Request) -> Response {
     if reason.is_empty() {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    decided(operator, &parts, Decision::Skip(reason.to_owned())).await
+    decided(operator, &parts, Decision::PassOver, Some(reason)).await
 }
 
-/// What an administrator decides about a message.
-enum Decision {
-    /// Try it now.
-    Retry,
-    /// Pass over it, for the reason given.
-    Skip(String),
-}
-
-/// Writes `decision` on the message the path names with its action in one
-/// transaction, and wakes the sender.
+/// Writes `decision` on the message the path names, with its action and the
+/// `reason` given in one transaction, and wakes the sender.
 async fn decided(
     operator: &Operator,
     parts: &http::request::Parts,
     decision: Decision,
+    reason: Option<&str>,
 ) -> Response {
     let Some(id) = wire::path_id(parts) else {
         return problem::refuse(Kind::NotFound, NOT_WAITING);
     };
-    match write(operator, parts, id, decision).await {
+    let recorded = Recorded {
+        kind: match decision {
+            Decision::TryNow => "retry-delivery",
+            Decision::PassOver => "skip-delivery",
+        },
+        actor: wire::actor(parts),
+        reason: reason.map(str::to_owned),
+        request_id: wire::request_id(parts),
+        ..Recorded::default()
+    };
+    match write(operator, id, decision, &recorded).await {
         Ok(true) => {
+            tracing::info!(row = %id, kind = recorded.kind, "an operator decided on a waiting message");
             operator.store.announced();
             StatusCode::NO_CONTENT.into_response()
         }
@@ -136,38 +140,19 @@ async fn decided(
     }
 }
 
-/// Writes `decision` on the message `id`, and returns whether it holds a
-/// recipient back.
+/// Writes `decision` on the message `id` with the action `recorded`, and
+/// returns whether it holds a recipient back.
 async fn write(
     operator: &Operator,
-    parts: &http::request::Parts,
     id: Uuid,
     decision: Decision,
+    recorded: &Recorded,
 ) -> Result<bool, OperatorError> {
     let mut transaction = operator.store.pool().begin().await?;
-    let (kind, held, reason) = match decision {
-        Decision::Retry => (
-            "retry-delivery",
-            outbox::retry_now(&mut transaction, id).await?,
-            None,
-        ),
-        Decision::Skip(reason) => (
-            "skip-delivery",
-            outbox::skip(&mut transaction, id).await?,
-            Some(reason),
-        ),
-    };
+    let held = outbox::decide(&mut transaction, id, decision).await?;
     if held {
-        let recorded = Recorded {
-            kind,
-            actor: wire::actor(parts),
-            reason,
-            request_id: wire::request_id(parts),
-            ..Recorded::default()
-        };
-        record_action(&mut *transaction, &recorded).await?;
+        record_action(&mut *transaction, recorded).await?;
         transaction.commit().await?;
-        tracing::info!(row = %id, kind, "an operator decided on a waiting message");
     }
     Ok(held)
 }

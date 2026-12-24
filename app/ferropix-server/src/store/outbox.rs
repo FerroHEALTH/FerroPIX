@@ -9,7 +9,7 @@
 //! notification, waits until its recipient takes it, however long that is, and
 //! the later ones of that recipient wait behind it. A merge concerns two persons
 //! and their later changes, so no message overtakes another. Only an operator
-//! passes over one ([`skip`]).
+//! passes over one ([`Decision::PassOver`]).
 //!
 //! The payload names a patient, so it is sealed under the store's key with
 //! the row's id as the associated data. A claim moves the row's `next_at`
@@ -499,31 +499,30 @@ where
     .await?)
 }
 
-/// Makes the message `id` that holds its recipient back fall due now, and
-/// returns whether it is one ([`behind`]).
+/// What an operator decides on the message that holds a recipient back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// It falls due now.
+    TryNow,
+    /// It is passed over: the recipient never receives it, and the next one
+    /// falls due.
+    PassOver,
+}
+
+/// Writes `decision` on the message `id`, and returns whether it holds its
+/// recipient back ([`behind`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn retry_now(connection: &mut PgConnection, id: Uuid) -> Result<bool, StoreError> {
-    settle_first(connection, id, "next_at = now()").await
-}
-
-/// Passes over the message `id` that holds its recipient back, which never
-/// receives it, and returns whether it is one ([`behind`]). The next message of
-/// the recipient falls due.
-///
-/// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
-pub async fn skip(connection: &mut PgConnection, id: Uuid) -> Result<bool, StoreError> {
-    settle_first(connection, id, "abandoned_at = now()").await
-}
-
-/// Sets `change` on the message `id` while it holds its recipient back.
-async fn settle_first(
+pub async fn decide(
     connection: &mut PgConnection,
     id: Uuid,
-    change: &'static str,
+    decision: Decision,
 ) -> Result<bool, StoreError> {
+    let change = match decision {
+        Decision::TryNow => "next_at = now()",
+        Decision::PassOver => "abandoned_at = now()",
+    };
     let changed = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE pix.outbox SET {change}
          WHERE id = $1 AND id IN (SELECT p.id FROM {PENDING} p)

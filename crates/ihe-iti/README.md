@@ -114,6 +114,12 @@ Query Patient Resource Response Message profile: a `searchset` with a
 `total`, and a `fullUrl` on every entry. The Patients are decoded as FHIR R4,
 not held to the PDQm Patient profile, as the profile asks of a Consumer.
 
+`retrieve` reads one Patient by its resource id as it stands now (ITI-78,
+§2:3.78.4.3), `None` when the Supplier has none. A merged Patient is `active`
+false, and `replaced_by` names what replaced it when the Supplier says so. A
+search keeps the survivor a Supplier includes beside a merged match apart from
+the matches, in `included`.
+
 The same client is the Consumer of ITI-119, Patient Demographics Match:
 `match_patient` posts a `MatchInput` (the input Patient's identifiers, with
 `onlyCertainMatches` and `count` when set) in a `Parameters` resource to

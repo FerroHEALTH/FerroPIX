@@ -106,14 +106,7 @@ impl PatientQuery {
     /// [`InvalidInput::Id`] when `id` is not a FHIR `id`
     /// (<http://hl7.org/fhir/R4/datatypes.html#id>).
     pub fn id(self, id: &SecretString) -> Result<Self, InvalidInput> {
-        let valid = {
-            let text = id.expose_secret();
-            (1..=64).contains(&text.len())
-                && text
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
-        };
-        if !valid {
+        if !fhir_id(id.expose_secret()) {
             return Err(InvalidInput::Id);
         }
         Ok(self.with("_id", SecretString::from(id.expose_secret())))
@@ -368,6 +361,15 @@ fn absolute_uri(text: &str) -> Result<&str, InvalidInput> {
         return Err(InvalidInput::System);
     }
     Ok(text)
+}
+
+/// Whether `text` is a FHIR `id`: one to 64 of `A-Z`, `a-z`, `0-9`, `-` and `.`
+/// (FHIR R4 datatypes.html#id).
+pub(super) fn fhir_id(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
 }
 
 /// `date` read as a FHIR `date` (<http://hl7.org/fhir/R4/datatypes.html#date>):

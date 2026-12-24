@@ -121,7 +121,13 @@ Update or Delete Source audit profile fixes it.
   the criteria of a `PatientQuery` (every Patient search parameter ITI-78
   names), read into a page of matching Patients with the `total`, each
   match's score and grade, and the `next` link, which `next_page` follows on
-  the Supplier's own origin only.
+  the Supplier's own origin only. The survivor a Supplier includes beside a
+  merged match is in `included`, since `total` counts the matches alone.
+- **ITI-78, the retrieve:** `retrieve` reads one Patient by its resource id as
+  it stands now, or `None` for a `404` with a `not-found` issue and for a `410`.
+  A merged Patient is `active` false, and `replaced_by` names what replaced it
+  when the Supplier says so. With `pmir`, `PatientIdentity::read` reads the same
+  identity from it that a feed message gives.
 - **ITI-119, the demographics match:** `match_patient` posts a `MatchInput`
   to `[base]/Patient/$match` and reads the matched Patients, most likely
   first, each with its score between 0 and 1 and its `match-grade`. The

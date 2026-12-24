@@ -18,6 +18,7 @@
 use std::fmt;
 
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
+use fhir_types::r4::patient::Patient;
 use secrecy::SecretString;
 
 use ihe_atna::redact::REDACTED;
@@ -235,6 +236,54 @@ impl PatientIdentity {
             links: Vec::new(),
             demographics: Demographics::default(),
         }
+    }
+
+    /// Reads the identity of `patient`, the one at entry `index` of a message or
+    /// a Patient read alone, such as the answer to an ITI-78 retrieve, for which
+    /// `index` is 0 and names nothing.
+    ///
+    /// It holds the Patient to what a message is held to: its `active`, which it
+    /// must state, and every link, each with a FHIR R4 `link-type` code and a
+    /// reference. A merged Patient has `active` false and a
+    /// [`LinkType::ReplacedBy`] link.
+    ///
+    /// # Errors
+    /// [`FeedError::NoActive`], [`FeedError::Link`] or [`FeedError::Code`] at
+    /// `index`.
+    pub fn read(index: usize, patient: &Patient) -> Result<Self, FeedError> {
+        // NOTE: FHIR R4 Patient.active is 0..1 and PMIR 1.6.0 §2:3.93.4.1.3
+        // reads an unmerge from it, so requiring it is our own design.
+        let active = patient
+            .active
+            .as_ref()
+            .and_then(|active| active.value)
+            .ok_or(FeedError::NoActive { index })?;
+        let links = patient
+            .link
+            .iter()
+            .map(|link| {
+                let kind = link
+                    .r#type
+                    .value
+                    .as_deref()
+                    .and_then(LinkType::from_code)
+                    .ok_or(FeedError::Link { index })?;
+                let other = link
+                    .other
+                    .reference
+                    .as_ref()
+                    .and_then(|reference| reference.value.clone())
+                    .filter(|reference| !reference.is_empty())
+                    .ok_or(FeedError::Link { index })?;
+                Ok(Link::new(kind, SecretString::from(other)))
+            })
+            .collect::<Result<Vec<_>, FeedError>>()?;
+        let demographics =
+            Demographics::read(patient).map_err(|element| FeedError::Code { index, element })?;
+        Ok(message::identity(patient)
+            .with_active(active)
+            .with_links(links)
+            .with_demographics(demographics))
     }
 
     /// The identity with `active` as its state.

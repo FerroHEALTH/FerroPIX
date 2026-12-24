@@ -56,7 +56,7 @@ use crate::feed::attempt::{
     Resolving, Revising, announced, authoritative_keys, condition, current, identity_keys,
     local_keys, me,
 };
-use crate::feed::change::Stated;
+use crate::feed::change::{Completed, Stated};
 use crate::feed::link::MergeKind;
 use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
@@ -604,6 +604,14 @@ impl<'a> Fed<'a> {
             stated: None,
             unchanged: None,
         })
+    }
+
+    /// Adds what the version keeps of its message: of `completed` when it was
+    /// made of the version before it, and else of `stated`.
+    fn stating(mut self, completed: Option<&Completed>, stated: Option<Stated>) -> Self {
+        self.stated = completed.map(|made| made.stated).or(stated);
+        self.unchanged = completed.map(|made| made.unchanged);
+        self
     }
 }
 

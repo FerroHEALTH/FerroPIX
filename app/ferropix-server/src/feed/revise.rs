@@ -150,14 +150,7 @@ impl Feeder {
             own,
         } = identity;
         let domain = &domain;
-        let fed = Fed {
-            stated: completed
-                .as_ref()
-                .map(|made| made.stated)
-                .or(revising.stated),
-            unchanged: completed.as_ref().map(|made| made.unchanged),
-            ..Fed::new(patient, &carried)?
-        };
+        let fed = Fed::new(patient, &carried)?.stating(completed.as_ref(), revising.stated);
         let locked = match locked {
             Some(locked) => locked,
             None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,

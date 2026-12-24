@@ -12,6 +12,8 @@ export interface PseudonymDomain {
     consumer_client_ids: string[];
     /** The clients that read a pseudonym that exists and never cause one. */
     reader_client_ids: string[];
+    /** The clients whose PMIR subscriptions carry the pseudonyms. */
+    subscriber_client_ids: string[];
     created_at: string;
     retired_at?: string;
     pseudonyms: number;

@@ -1,4 +1,5 @@
-<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+| `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `created_at` | ITI-94; `client_id` is the client that wrote it last |
+| `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
 # Architecture
@@ -266,7 +267,7 @@ row reads in order without a sequence.
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
 | `merge` | `id`, `survivor_id`, `merged_id` (empty for a Source's merge that joined no two persons), `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
 | `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message; `from_person`, `link_closed` and `version_before` are empty for a number the store knows from the merge message alone |
-| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
+| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `subscriber_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `created_at` | ITI-94 |
@@ -1099,6 +1100,24 @@ in ITI-83 (PIXm 3.1.0 §2:3.83.4.1.2.2):
   by `GET` and by `POST` (#339);
 - a mint is an insert that returns the row already there, so concurrent first
   asks yield one pseudonym, and each mint writes its own BALP Create record.
+
+**In the feed** (#1262). A record store ties its pseudonym to a patient from
+the PMIR feed, so a domain also names the clients whose subscriptions carry
+its pseudonyms (`subscriber_client_ids`, none by default), each of which reads
+the domain. PMIR 1.6.0 leaves `Patient.identifier` open and makes a new
+business identifier a change to announce (§2:3.93.4.1.1), so a pseudonym is
+one more identifier and a mint an update; the rest is our own design:
+
+- a subscription keeps the client whose token wrote it last, and one without a
+  client carries nothing. A client is a subscriber in one domain, since one
+  message with the pseudonyms of two would link them (GDPR Art. 4(5));
+- the pseudonym of a merged person goes on the survivor with `use` `old`;
+- the outbox row names the domain and holds the message twice, with the
+  pseudonyms and without, both sealed. The sender asks the right again as it
+  sends, and a message that tells of a pseudonym alone then goes to nobody;
+- a mint is announced in its own transaction, to those subscriptions alone;
+- the pseudonyms that exist are sent once (`pseudonym_load`): the sender writes
+  the next 50 only while nothing else waits for the subscription.
 
 `POST {base}/operator/pseudonyms` (and the console) resolves a person,
 through the merge chain to the active survivor, to its pseudonym in a domain,

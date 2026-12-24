@@ -129,7 +129,11 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "CREATE INDEX outbox_due_idx ON pix.outbox (next_at)",
         "CREATE INDEX outbox_subscription_pending_idx ON pix.outbox (subscription_id)",
         "CREATE INDEX outbox_consumer_pending_idx ON pix.outbox (consumer)",
-        "DROP INDEX pix.merge_effect_record_idx",
+        "DROP INDEX pix.merge_effect_record_idx, pix.person_merged_into_idx",
+        "DROP TABLE pix.pseudonym_load",
+        "ALTER TABLE pix.outbox DROP COLUMN pseudonym_domain_id, DROP COLUMN without_sealed",
+        "ALTER TABLE pix.pseudonym_domain DROP COLUMN subscriber_client_ids",
+        "ALTER TABLE pix.subscription DROP COLUMN client_id",
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
@@ -191,7 +195,7 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 34 })
+            Err(StoreError::MigrationsPending { missing: 36 })
         ),
         "a server that does not migrate refuses to start"
     );

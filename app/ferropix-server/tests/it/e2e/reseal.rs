@@ -221,6 +221,7 @@ async fn db_reseal_rewrites_the_payloads_waiting_in_the_outbox() {
         max_attempts: 3,
         subscription: None,
         consumer: None,
+        carrying: None,
     };
     outbox::enqueue(old.pool(), old.sealer(), &message)
         .await

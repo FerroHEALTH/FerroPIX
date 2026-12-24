@@ -292,6 +292,7 @@ impl Gateway {
             max_attempts: self.settings.delivery.attempts,
             subscription: None,
             consumer: None,
+            carrying: None,
         };
         if let Err(error) = outbox::enqueue(self.store.pool(), self.store.sealer(), &message).await
         {

@@ -257,7 +257,7 @@ impl CrossReferences {
     }
 
     /// Returns the identifiers the domain `system` holds for the patient.
-    pub fn in_domain<'a>(&'a self, system: &'a str) -> impl Iterator<Item = &'a TargetIdentifier> {
+    pub fn in_domain<'a>(&'a self, system: &str) -> impl Iterator<Item = &'a TargetIdentifier> {
         self.identifiers
             .iter()
             .filter(move |identifier| identifier.system == system)

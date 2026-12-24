@@ -211,14 +211,22 @@ async fn no_identifier_or_name_reaches_a_log_a_debug_rendering_or_an_error_throu
     let mut broken = shared.clone();
     broken.pop();
     broken.push(if shared.ends_with('0') { '1' } else { '0' });
-    let not_a_bsn = feeder
+    let mistyped = feeder
         .revise(
             &super::feeds::Patient::new(BSN_SYSTEM, &broken, family, given).revision(),
             &context,
         )
         .await
-        .expect_err("the eleven-proof fails");
-    shown.push(format!("{not_a_bsn} {not_a_bsn:?} {}", chain(&not_a_bsn)));
+        .expect("any number is taken");
+    shown.push(format!("{mistyped:?}"));
+    let empty = feeder
+        .revise(
+            &super::feeds::Patient::new(BSN_SYSTEM, " - ", family, given).revision(),
+            &context,
+        )
+        .await
+        .expect_err("a number of separators alone is empty");
+    shown.push(format!("{empty} {empty:?} {}", chain(&empty)));
     let mut connection = started.store.pool().acquire().await.unwrap();
     let ask = ferropix_server::store::xref::Ask {
         system: ferropix_testkit::synthetic::HOSPITAL_DOMAIN,

@@ -227,3 +227,34 @@ async fn the_trail_says_whether_a_steward_or_the_system_linked() {
         "the steward's link after the two a feed made"
     );
 }
+
+#[tokio::test]
+async fn any_national_number_finds_its_person_however_it_is_written() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL_DOMAIN, "H-1", Some("12345678")).await;
+    for written in ["012345678", "12345678", "12.345.678", "0123-45-678"] {
+        let searched = harness
+            .send(
+                Method::GET,
+                &format!("/fhir/Patient?identifier={BSN_SYSTEM}%7C{written}"),
+                Some(&harness.consumer()),
+                &[(header::ACCEPT, "application/fhir+json")],
+                None,
+            )
+            .await;
+        assert_eq!(StatusCode::OK, searched.status, "{}", searched.body);
+        assert_eq!(1, searched.json()["total"], "{written} is searched");
+        let asked = sanne(&json!([identifier(BSN_SYSTEM, written)]));
+        let found = graded(&matched(&harness, &asked, true).await);
+        assert_eq!(1, found.len(), "{written} is a certain match");
+    }
+    let other = sanne(&json!([identifier(BSN_SYSTEM, "12345")]));
+    assert_eq!(
+        Vec::<(String, f64)>::new(),
+        graded(&matched(&harness, &other, true).await),
+        "a number of five digits is compared too, and is another one"
+    );
+}

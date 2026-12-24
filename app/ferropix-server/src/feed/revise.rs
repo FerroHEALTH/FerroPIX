@@ -201,18 +201,22 @@ impl Feeder {
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
-        let action = if locked.created {
+        Ok(applied(&locked, linked))
+    }
+}
+
+/// Returns what the revision of `locked` did, which `linked` it.
+fn applied(locked: &write::Locked, linked: link::Linked) -> Applied {
+    Applied {
+        action: if locked.created {
             Action::Create
         } else {
             Action::Update
-        };
-        Ok(Applied {
-            action,
-            record: locked.id,
-            person: linked.person,
-            merged: linked.merged,
-            candidates: linked.candidates,
-            scored: linked.scored,
-        })
+        },
+        record: locked.id,
+        person: linked.person,
+        merged: linked.merged,
+        candidates: linked.candidates,
+        scored: linked.scored,
     }
 }

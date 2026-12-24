@@ -127,8 +127,9 @@ trail lists both with their reasons ([Security](security-and-audit.md)).
 
 ## Persons with two numbers
 
-A person has one national number, so a person that holds two is probably two
-patients. No match, link or merge a steward makes joins two such persons
+In some domains a person has one number: those whose `identifier_type` is `NI`,
+`SS`, `JHN` or `HI`, whatever country they are from. A person that holds two
+different numbers there is probably two patients. No match, link or merge a steward makes joins two such persons
 ([Hard conflicts](matching.md#hard-conflicts)). Three ways remain: a
 source merges two of its own records, a source changes the number of a record
 that is already linked, or the store holds the person from before v0.0.69.

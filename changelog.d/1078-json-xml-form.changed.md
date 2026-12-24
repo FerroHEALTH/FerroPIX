@@ -1,1 +1,0 @@
-- A JSON request that holds a resource is no longer written to XML and read back to check that it has an XML form, unless it holds a narrative or an unusual value. What is refused stays the same (`ihe-iti` 0.45.2) (#1078).

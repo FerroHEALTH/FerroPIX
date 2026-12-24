@@ -13,6 +13,75 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.70] - 2026-12-24
+
+**Upgrade if another system asks FerroPIX for a match (`Patient/$match`, ITI-119).**
+In v0.0.3 to v0.0.69 FerroPIX did not compare the national number in the question
+with the numbers it holds. A person with another national number could therefore be
+answered as `certain` when the family name and the birth date agreed. This release grades
+such a person `possible` at most, and `onlyCertainMatches` leaves it out.
+
+A system that acts on `certain` without a person looking may have taken two patients
+for one, and stored or shown data under the wrong one. The cross-community gateway
+(XCPD, ITI-55) could answer such a person too, from v0.0.5 on.
+
+**To find these answers, use your audit repository.** FerroPIX's own log does not name
+them, and no record holds the grade.
+
+1. Select the audit records of `ITI-119`. Each person in an answer has a record of its
+   own, with the question base64-encoded in `entity.query`.
+2. Keep the questions that hold a national number, and the ones with
+   `onlyCertainMatches` first: every person answered to those was called `certain`.
+3. Open that person in the console and compare its national number with the one in the
+   question. When they differ, tell whoever runs the system that asked.
+
+This follows from the code. We know of no case where it happened.
+
+**You run the Caddy overlay with an OpenID Provider of your own?** Set the audience of
+your sources' tokens to `https://<host>/fhir` before you start this release. A token
+with the earlier audience is refused with `401`.
+
+### Changed
+
+- A feed takes one round trip less to the store: a revision opens its transaction and takes its identity locks in one (#1078).
+- A JSON request that holds a resource is no longer written to XML and read back to check that it has an XML form, unless it holds a narrative or an unusual value. What is refused stays the same (`ihe-iti` 0.45.2) (#1078).
+
+### Fixed
+
+- ITI-119 `$match` no longer grades a person `certain` that holds another
+  national number than the one sent: such a person scores and grades at most
+  `possible`, over every record of the person, and `onlyCertainMatches` leaves
+  it out. The operator's search and XCPD ITI-55 follow. Until now the number in
+  the input was not compared at all (#1241)
+- Behind the Caddy overlay a source's access token names the address the source
+  calls, `https://<host>/fhir`, as its audience. It had to name
+  `http://localhost:8080/fhir`, also on a public name. **If you run the
+  overlay:** set that audience at your OpenID Provider before you start this
+  release, or a source's token is refused with `401` (#1223)
+- A search nobody can be found by is refused and says what it needs, where it
+  answered that no person matches: a family name with a birth date, or a
+  postal code with a full birth date. The console says so in place, and says
+  when a search stated few fields. **ITI-119:** a `Patient` that states none of
+  the two and no identifier of a `local` domain is answered `400` with a
+  `required` issue, where it was `200` with an empty set (#1235)
+- A person's history and the audit trail say whether a steward linked or merged
+  or FerroPIX did on a source's feed; both read "by a steward". Every kind of
+  action has its words in both languages. **For a client of the operator API:**
+  an action and a history entry hold `by` (`person` or `system`), which the CSV
+  export adds after `request_id` (#1236)
+- The persons and the merges lists say that nothing matches the filter when a
+  filter finds nothing, where they said that none had been made yet (#1237)
+- A person's page leaves out less: a "not a match" and a deferral are in the
+  history and the audit trail of both persons (those made from now on), the
+  merge before an undone one can be undone, also when it is older than the 200
+  history entries shown, and a record of a retired domain stays visible and
+  counted, marked as retired. The Records tab shows whether a source removed or
+  replaced a record, compares every name, postcode and telephone number, and
+  marks no difference where the leading record states nothing. A merge's page
+  says how many identifiers the survivor holds now. **For a client of the
+  operator API:** a person holds `undo`, an identifier and a record `retired`,
+  and an action `second_person`, which the CSV export adds as its last column (#1238)
+
 ## [0.0.69] - 2026-12-24
 
 **Do you run with `[matching] auto_link = true`? Check your automatic links after

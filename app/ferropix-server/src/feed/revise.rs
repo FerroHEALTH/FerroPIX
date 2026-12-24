@@ -17,7 +17,9 @@ use crate::feed::attempt::{self, Revising, announced, authoritative_keys, curren
 use crate::feed::change::{self, Completed, Part};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{self, Carried};
-use crate::feed::{Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master};
+use crate::feed::{
+    Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
+};
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
 use crate::store::demographics;
@@ -130,8 +132,9 @@ impl Feeder {
         let (locked, head) = self
             .locked(&mut *transaction, revising, &identity, under)
             .await?;
-        if locked.is_some_and(|locked| !locked.active) {
-            return Err(FeedError::Subsumed);
+        if let Some(subsumed) = locked.filter(|locked| !locked.active) {
+            let merge = undone::standing(&mut *transaction, subsumed.id).await?;
+            return Err(FeedError::Subsumed(merge));
         }
         let completed = self
             .completed(
@@ -158,7 +161,8 @@ impl Feeder {
         if let Some(master) = revising.master
             && master::merged(&mut *transaction, master.identity).await?
         {
-            return Err(FeedError::Subsumed);
+            let merge = undone::standing(&mut *transaction, locked.id).await?;
+            return Err(FeedError::Subsumed(merge));
         }
         let mut me = me(
             locked.id,

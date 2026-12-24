@@ -436,12 +436,12 @@ fn event(row: &HistoryRow) -> Result<HistoryEvent, OperatorError> {
         "merged" => HistoryEvent::Merged {
             merge: present(row.subject)?,
             survivor: present(row.survivor)?,
-            merged: present(row.merged)?,
+            merged: row.merged.map(|id| id.to_string()),
         },
         "unmerged" => HistoryEvent::Unmerged {
             merge: present(row.subject)?,
             survivor: present(row.survivor)?,
-            merged: present(row.merged)?,
+            merged: row.merged.map(|id| id.to_string()),
         },
         "action" => HistoryEvent::Action {
             kind: detail()?.to_owned(),

@@ -348,7 +348,7 @@ async fn a_removal_makes_the_identifier_not_found_and_leaves_the_versions_readab
     ));
     assert!(matches!(
         feeder.revise(&subsumed.revision(), &context()).await,
-        Err(FeedError::Subsumed)
+        Err(FeedError::Subsumed(Some(_)))
     ));
     drop(connection);
     started.store.close().await;

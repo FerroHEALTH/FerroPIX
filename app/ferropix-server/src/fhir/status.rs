@@ -9,7 +9,8 @@
 //! that meets the case answers the same code and issue; the cases no
 //! profile names are FerroPIX's own and say so. The guard's `401` and `403`
 //! live with the guard (`crate::auth::guard`). Every diagnostics text is
-//! fixed: no identifier, value or name from the request reaches it.
+//! fixed: no identifier, value or name from the request reaches it. A feed
+//! of a merged number names the merge beside it ([`crate::feed::undone`]).
 
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use http::StatusCode;

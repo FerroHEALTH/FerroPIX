@@ -198,6 +198,7 @@ export const nl: ConsoleMessages = {
         version: (version: number) => `Er kwam een nieuwe versie binnen, versie ${version}`,
         linked: (how: string) => `Er is een record gekoppeld: ${how}`,
         unlinked: 'Er is een record ontkoppeld',
+        mergedNumber: 'Een bron verving een nummer van deze persoon',
         mergedHere: (merged: string) => `${merged} is met deze persoon samengevoegd`,
         mergedAway: (survivor: string) => `Samengevoegd met ${survivor}`,
         unmerged: 'Een samenvoeging is ongedaan gemaakt',
@@ -386,6 +387,7 @@ export const nl: ConsoleMessages = {
         merge: 'Samenvoeging',
         survivor: 'Blijvend',
         merged: 'Samengevoegd',
+        noSecond: 'Geen tweede persoon',
         when: 'Wanneer',
         kinds: {
             steward: 'Beheerder',
@@ -411,6 +413,9 @@ export const nl: ConsoleMessages = {
         undoneLine: (by: string, at: string) => `Ongedaan gemaakt door ${by}, ${at}.`,
         logged: 'Deze pagina toont namen en geboortedata. Uw inzage wordt vastgelegd in het auditspoor.',
         retired: 'Samengevoegd (opgeheven)',
+        noSecond: 'De bron verving een nummer; er is geen tweede persoon samengevoegd.',
+        undoNumberText:
+            'Ongedaan maken laat het vervangen nummer weer op zichzelf staan, en de bron kan het weer aanleveren.',
         survivor: 'Blijvend',
         moved: (count: number, shown: string) =>
             `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} verhuisd`,
@@ -434,7 +439,7 @@ export const nl: ConsoleMessages = {
         none: 'Geen',
         undoTitle: 'Ongedaan maken',
         undoText:
-            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug, licht dezelfde bronnen in en zet de gesloten paren terug in de rij.',
+            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug en licht dezelfde bronnen in. De paren die de samenvoeging sloot, blijven gesloten.',
     },
     shortcuts: {
         queue: 'Beoordelingsrij',
@@ -486,7 +491,9 @@ export const nl: ConsoleMessages = {
         noBirthDate: 'Geboortedatum onbekend',
         moves: 'Identificatoren die meegaan',
         pseudonyms: 'Pseudoniemen die meegaan',
+        noSecond: 'Geen tweede persoon',
         stays: 'Sindsdien binnengekomen, blijft bij wie overblijft',
+        removes: 'Alleen bekend van de samenvoeging, wordt verwijderd',
         told: 'Wie het hoort',
         subscriptions: (count: string) => `${count} abonnementen`,
         closed: 'Paren die sluiten',
@@ -495,7 +502,7 @@ export const nl: ConsoleMessages = {
         reason: 'Reden',
         confirm: 'Samenvoegen',
         undoTitle: 'De laatste samenvoeging ongedaan maken',
-        undoDescription: 'De samengevoegde persoon komt terug met zijn records, en de bronnen horen het.',
+        undoDescription: 'Wat de samenvoeging meenam gaat terug naar waar het was, en de abonnees horen het.',
         undo: 'Ongedaan maken',
     },
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },

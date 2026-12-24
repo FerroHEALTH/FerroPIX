@@ -68,7 +68,7 @@ use ferrohealth_telemetry::request_log::RequestId;
 const UNMERGE: Applied = Applied::Refused {
     status: StatusCode::METHOD_NOT_ALLOWED,
     issue: IssueType::NotSupported,
-    diagnostics: "an unmerge is not supported by this transaction",
+    diagnostics: "an unmerge is not supported by this transaction; a data steward can undo the merge",
 };
 
 /// The refusal of a Patient id that is no UUID.
@@ -350,7 +350,7 @@ fn plan<'m>(registry: &Registry, change: &'m Change) -> Planned<'m> {
 /// ([`FeedError::refuses_change`]).
 fn refused_change(error: &FeedError) -> Applied {
     match error {
-        FeedError::Subsumed => UNMERGE,
+        FeedError::Subsumed(_) => UNMERGE,
         FeedError::Identifier { .. } => IDENTIFIER_REFUSED,
         _ => NOT_HELD,
     }

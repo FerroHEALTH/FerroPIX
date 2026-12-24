@@ -11,8 +11,11 @@
 //! ADT^A40 states the survivor in it (ITI TF-2 §3.8.4.2), so the undo writes
 //! the version from before the merge again.
 //!
-//! What a Source stated after the merge stands: a record it removed, or
-//! merged once more, is not given back. PMIR 1.6.0 §2:3.93.4.1.3 leaves the
+//! A merge a Source announced is kept also when it joined no two persons:
+//! its record goes back to the person it was in all along, or, when the store
+//! knows it from the merge message alone, is removed, so the next feed adds
+//! it as a new patient. A record its Source removed since the merge is not
+//! given back. PMIR 1.6.0 §2:3.93.4.1.3 leaves the
 //! undo to local policy: these rules are our own design.
 
 use sqlx::PgConnection;
@@ -20,7 +23,8 @@ use uuid::Uuid;
 
 use crate::feed::announce::{self, Change};
 use crate::feed::attempt::current;
-use crate::feed::write::{self, Subjects, packed};
+use crate::feed::link::{self, MergeKind};
+use crate::feed::write::{self, Locked, Subjects, packed};
 use crate::feed::{Context, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
@@ -33,8 +37,7 @@ const SERVER: &str = "ferropix";
 /// Whether an undo gives the record `r` of the effect `e` back.
 macro_rules! returns {
     () => {
-        "(r.removed_at IS NULL AND CASE WHEN e.replaced_by IS NULL THEN r.active
-          ELSE r.replaced_by IS NOT DISTINCT FROM e.replaced_by END)"
+        "(r.removed_at IS NULL AND r.active = (e.replaced_by IS NULL))"
     };
 }
 
@@ -43,36 +46,92 @@ macro_rules! returns {
 pub(super) struct Effect {
     /// The record.
     record: RecordId,
-    /// The person it was in.
-    from: PersonId,
-    /// For a record the Source subsumed, its version before the merge.
-    before: Option<i32>,
+    /// How an undo gives it back.
+    back: Back,
 }
 
-/// Keeps that `merge` took the record `subsumed`, whose link the action
-/// `action` closed, with its version `before` the merge message, `kept`
-/// being the record that replaced it.
-pub(super) async fn keep_subsumed(
+/// How an undo gives one record back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Back {
+    /// Its link moves from the survivor to the person it was in.
+    Moved(PersonId),
+    /// The Source subsumed it: it stands on its own again in the person it
+    /// was in, with its version from before the merge.
+    Reinstated(PersonId, i32),
+    /// The store knows it from the merge message alone: it is removed.
+    Removed,
+}
+
+/// Keeps the merge a Source announced, and returns the person it merged, if
+/// it joined two.
+///
+/// The record `subsumed`, whose link to `former` the action `action` closed,
+/// was replaced by the record `kept` of the person `held`.
+/// A message that repeats a merge which holds the record already keeps no
+/// second one.
+pub(super) async fn keep_announced(
     connection: &mut PgConnection,
-    merge: Uuid,
-    (subsumed, action, before): (RecordId, Uuid, i32),
-    kept: RecordId,
-) -> Result<(), FeedError> {
+    (subsumed, action, former): (&Locked, Uuid, Option<PersonId>),
+    (kept, held): (RecordId, Option<PersonId>),
+    context: &Context,
+) -> Result<Option<PersonId>, FeedError> {
+    let Some(held) = held.filter(|_held| subsumed.active) else {
+        return Ok(None);
+    };
+    let merged = former.filter(|former| *former != held);
+    let mut persons = vec![held];
+    persons.extend(merged);
+    link::lock_persons(connection, &persons).await?;
+    let merge = match merged {
+        Some(merged) => {
+            link::merge::merge(connection, merged, held, MergeKind::Source, context)
+                .await?
+                .merge
+        }
+        None => alone(connection, held, context).await?,
+    };
     let written = sqlx::query(
         "INSERT INTO pix.merge_effect
              (merge_id, record_id, from_person, link_closed, replaced_by, version_before)
-         SELECT $1, l.record_id, l.person_id, l.id, $4, $5
-         FROM pix.link l WHERE l.record_id = $2 AND l.ended_by_action = $3",
+         SELECT $1, $2, l.person_id, l.id, $4, CASE WHEN l.id IS NOT NULL THEN $5::integer END
+         FROM (SELECT 1) AS one
+         LEFT JOIN pix.link l ON l.record_id = $2 AND l.ended_by_action = $3",
     )
     .bind(merge)
-    .bind(subsumed.uuid())
+    .bind(subsumed.id.uuid())
     .bind(action)
     .bind(kept.uuid())
-    .bind(before)
+    .bind(subsumed.head)
     .execute(&mut *connection)
     .await
     .map_err(StoreError::from)?;
-    one(&written)
+    one(&written)?;
+    Ok(merged)
+}
+
+/// Inserts the merge of a Source into `survivor` that joined no two
+/// persons, with its steward action, and returns it.
+async fn alone(
+    connection: &mut PgConnection,
+    survivor: PersonId,
+    context: &Context,
+) -> Result<Uuid, FeedError> {
+    let merge: Uuid = sqlx::query_scalar(
+        "INSERT INTO pix.merge (survivor_id, kind, made_by) VALUES ($1, 'source', $2)
+         RETURNING id",
+    )
+    .bind(survivor.uuid())
+    .bind(&context.actor)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
+    let subjects = Subjects {
+        person: Some(survivor),
+        merge: Some(merge),
+        ..Subjects::default()
+    };
+    write::recorded(connection, "merge", context, subjects, None).await?;
+    Ok(merge)
 }
 
 /// Refuses with [`FeedError::Contention`] a statement that did not change
@@ -101,7 +160,7 @@ pub(super) async fn returning(
     connection: &mut PgConnection,
     merge: Uuid,
 ) -> Result<Vec<Effect>, sqlx::Error> {
-    let rows: Vec<(Uuid, Uuid, Option<i32>)> = sqlx::query_as(concat!(
+    let rows: Vec<(Uuid, Option<Uuid>, Option<i32>)> = sqlx::query_as(concat!(
         "SELECT e.record_id, e.from_person, e.version_before
          FROM pix.merge_effect e JOIN pix.source_record r ON r.id = e.record_id
          WHERE e.merge_id = $1 AND ",
@@ -115,19 +174,48 @@ pub(super) async fn returning(
         .into_iter()
         .map(|(record, from, before)| Effect {
             record: RecordId::from_uuid(record),
-            from: PersonId::from_uuid(from),
-            before,
+            back: match (from.map(PersonId::from_uuid), before) {
+                (Some(from), Some(before)) => Back::Reinstated(from, before),
+                (Some(from), None) => Back::Moved(from),
+                (None, _) => Back::Removed,
+            },
         })
         .collect())
+}
+
+/// Returns the merge that took `record` last and stands, or `None` when none
+/// did.
+pub(super) async fn standing(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Option<Uuid>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
+         WHERE e.record_id = $1 AND m.reverted_at IS NULL
+         ORDER BY m.made_at DESC, m.id DESC LIMIT 1",
+    )
+    .bind(record.uuid())
+    .fetch_optional(&mut *connection)
+    .await?)
+}
+
+/// What a Source is told when it feeds a number that `merge` holds: which
+/// merge it is and who can undo it, since the feed cannot.
+pub(crate) fn advice(merge: Uuid) -> String {
+    format!(
+        "the identifier was merged into another and takes no revision; \
+         a data steward can undo the merge {merge}"
+    )
 }
 
 /// The records an undo of a merge moves and the ones it leaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Records {
-    /// The records given back to the person merged.
+    /// The records given back to the person they were in.
     pub back: Vec<Uuid>,
-    /// The records that stay: those that joined the survivor since the
-    /// merge, and those the Source merged once more since.
+    /// The records removed, known from the merge message alone.
+    pub removed: Vec<Uuid>,
+    /// The records that stay: those that joined the survivor since the merge.
     pub stay: Vec<Uuid>,
 }
 
@@ -137,11 +225,11 @@ pub struct Records {
 ///
 /// Returns the driver's error when a statement fails.
 pub async fn records(connection: &mut PgConnection, merge: Uuid) -> Result<Records, sqlx::Error> {
-    let back = returning(connection, merge)
+    let (removed, back): (Vec<Effect>, Vec<Effect>) = returning(connection, merge)
         .await?
-        .iter()
-        .map(|effect| effect.record.uuid())
-        .collect();
+        .into_iter()
+        .partition(|effect| effect.back == Back::Removed);
+    let ids = |effects: Vec<Effect>| effects.iter().map(|effect| effect.record.uuid()).collect();
     let stay = sqlx::query_scalar(concat!(
         "SELECT e.record_id AS id
          FROM pix.merge_effect e JOIN pix.source_record r ON r.id = e.record_id
@@ -162,11 +250,24 @@ pub async fn records(connection: &mut PgConnection, merge: Uuid) -> Result<Recor
     .bind(merge)
     .fetch_all(&mut *connection)
     .await?;
-    Ok(Records { back, stay })
+    Ok(Records {
+        back: ids(back),
+        removed: ids(removed),
+        stay,
+    })
 }
 
-/// Gives each of `effects` back to the person it was in, the links on
-/// `survivor` closed by `action`, and returns how many records moved.
+/// What an undo did to the records of a merge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Given {
+    /// How many went back to the person they were in.
+    pub(super) moved: u64,
+    /// How many were removed.
+    pub(super) removed: u64,
+}
+
+/// Gives each of `effects` back as it says, the links on `survivor` closed by
+/// `action`, and returns what became of the records.
 ///
 /// The caller holds the records and both persons.
 pub(super) async fn give_back(
@@ -175,27 +276,54 @@ pub(super) async fn give_back(
     effects: &[Effect],
     (survivor, action): (PersonId, Uuid),
     context: &Context,
-) -> Result<u64, FeedError> {
+) -> Result<Given, FeedError> {
+    let mut given = Given::default();
     for effect in effects {
-        match effect.before {
-            Some(before) => {
-                reinstate(connection, store, (effect.record, before), context).await?;
+        let from = match effect.back {
+            Back::Moved(from) => {
+                close(connection, effect.record, survivor, action).await?;
+                from
             }
-            None => close(connection, effect.record, survivor, action).await?,
-        }
+            Back::Reinstated(from, before) => {
+                reinstate(connection, store, (effect.record, before), context).await?;
+                from
+            }
+            Back::Removed => {
+                remove(connection, effect.record).await?;
+                given.removed = given.removed.saturating_add(1);
+                continue;
+            }
+        };
         sqlx::query(
             "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
              INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
              VALUES ($1, $2, 'steward', tstzrange(clock_timestamp(), NULL), $3)",
         )
         .bind(effect.record.uuid())
-        .bind(effect.from.uuid())
+        .bind(from.uuid())
         .bind(&context.actor)
         .execute(&mut *connection)
         .await
         .map_err(StoreError::from)?;
+        given.moved = given.moved.saturating_add(1);
     }
-    Ok(u64::try_from(effects.len()).unwrap_or(u64::MAX))
+    Ok(given)
+}
+
+/// Removes the subsumed `record`, which the store knows from the merge
+/// message alone, so the next feed of its number adds it as a new patient.
+async fn remove(connection: &mut PgConnection, record: RecordId) -> Result<(), FeedError> {
+    let removed = sqlx::query(
+        "WITH block AS (UPDATE pix.record_block SET active = true, removed = true
+                        WHERE record_id = $1)
+         UPDATE pix.source_record SET active = true, replaced_by = NULL, removed_at = now()
+         WHERE id = $1 AND NOT active",
+    )
+    .bind(record.uuid())
+    .execute(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
+    one(&removed)
 }
 
 /// Closes the open link of `record` on `survivor`, ended by `action`.
@@ -291,7 +419,8 @@ const INCOMPLETE: &str = "SELECT DISTINCT m.id, m.survivor_id, m.merged_id
      JOIN pix.merge_effect e ON e.merge_id = m.id AND e.replaced_by IS NOT NULL
      JOIN pix.source_record r ON r.id = e.record_id
      JOIN pix.person p ON p.id = e.from_person
-     WHERE m.reverted_at IS NOT NULL AND ($1::uuid IS NULL OR m.id = $1)
+     WHERE m.reverted_at IS NOT NULL AND m.merged_id IS NOT NULL
+       AND ($1::uuid IS NULL OR m.id = $1)
        AND r.replaced_by = e.replaced_by AND r.removed_at IS NULL AND p.status = 'active'
        AND NOT EXISTS (SELECT 1 FROM pix.source_record_version v
                        WHERE v.record_id = r.id AND v.received_at >= m.reverted_at)
@@ -358,7 +487,7 @@ async fn complete_one(
     let mut effects = returning(&mut transaction, merge)
         .await
         .map_err(StoreError::from)?;
-    effects.retain(|effect| effect.before.is_some());
+    effects.retain(|effect| matches!(effect.back, Back::Reinstated(..)));
     let subjects = Subjects {
         person: Some(merged),
         merge: Some(merge),

@@ -81,12 +81,15 @@ pub async fn preview(operator: &Operator, request: Request) -> Response {
         Ok(None) => return problem::refuse(Kind::NotFound, NOT_FOUND),
         Err(error) => return wire::failed(&error),
     };
-    let shown = [&preview.survivor.id, &preview.merged.id];
+    let shown: Vec<&String> = std::iter::once(&preview.survivor)
+        .chain(&preview.merged)
+        .map(|party| &party.id)
+        .collect();
     if let Err(error) = wire::record_views(operator, &parts, &shown).await {
         return wire::failed(&error);
     }
     let call = records::Call::of_request(&parts, &operator.endpoint);
-    let exchanges = [&preview.survivor.id, &preview.merged.id]
+    let exchanges = shown
         .iter()
         .map(|person| {
             records::operator::steward(
@@ -165,7 +168,8 @@ pub async fn revert(operator: &Operator, request: Request) -> Response {
         }
         Err(RevertError::Decide(error)) => return refused(&error),
     };
-    finish(operator, &parts, transaction, &change, change.merged).await
+    let restored = change.merged.unwrap_or(change.survivor);
+    finish(operator, &parts, transaction, &change, restored).await
 }
 
 /// Writes the BALP record of `change` on `person`, commits, and answers.
@@ -197,8 +201,9 @@ async fn finish(
             merge: change.merge.to_string(),
             action: change.action.to_string(),
             survivor: change.survivor.uuid().to_string(),
-            merged: change.merged.uuid().to_string(),
+            merged: change.merged.map(|merged| merged.uuid().to_string()),
             moved: change.moved,
+            removed: change.removed,
         },
         wire::JSON,
     )
@@ -283,7 +288,8 @@ async fn read_merge(
         conflicts,
         identifiers: merged_party.identifiers.clone(),
         stays: Vec::new(),
-        merged: merged_party,
+        removes: Vec::new(),
+        merged: Some(merged_party),
         pseudonyms,
         subscriptions: subscriptions(&mut snapshot).await?,
         candidates: candidates.iter().map(Uuid::to_string).collect(),
@@ -294,7 +300,7 @@ async fn read_merge(
 /// store holds no such merge.
 async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
-    let row: Option<(Uuid, Uuid, Option<String>)> =
+    let row: Option<(Uuid, Option<Uuid>, Option<String>)> =
         sqlx::query_as("SELECT survivor_id, merged_id, reason FROM pix.merge WHERE id = $1")
             .bind(merge)
             .fetch_optional(&mut *snapshot)
@@ -304,15 +310,20 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
     };
     let sealer = operator.store.sealer();
     let (survivor_shown, merged_shown) = merged::summaries(&mut snapshot, merge).await?;
-    let (Some(survivor_party), Some(merged_party)) = (
-        party(&mut snapshot, sealer, survivor, survivor_shown).await?,
-        party(&mut snapshot, sealer, merged, merged_shown).await?,
-    ) else {
+    let Some(survivor_party) = party(&mut snapshot, sealer, survivor, survivor_shown).await? else {
         return Ok(None);
+    };
+    let (merged_party, pseudonyms) = match merged {
+        Some(merged) => (
+            party(&mut snapshot, sealer, merged, merged_shown).await?,
+            pseudonyms_of(&mut snapshot, merged).await?,
+        ),
+        None => (None, Vec::new()),
     };
     let moved = undone::records(&mut snapshot, merge).await?;
     let records = records_of(&mut snapshot, sealer, &moved.back).await?;
     let stays = records_of(&mut snapshot, sealer, &moved.stay).await?;
+    let removes = records_of(&mut snapshot, sealer, &moved.removed).await?;
     let first_revert = merging::latest(&mut snapshot, PersonId::from_uuid(survivor))
         .await?
         .filter(|latest| *latest != merge);
@@ -325,7 +336,8 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
         conflicts: Vec::new(),
         identifiers: records,
         stays,
-        pseudonyms: pseudonyms_of(&mut snapshot, merged).await?,
+        removes,
+        pseudonyms,
         subscriptions: subscriptions(&mut snapshot).await?,
         candidates: Vec::new(),
     }))

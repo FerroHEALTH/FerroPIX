@@ -75,8 +75,10 @@ pub struct PseudonymMove {
 pub struct Preview {
     /// The person that survives the merge.
     pub survivor: Party,
-    /// The person merged into it, or reactivated by a revert.
-    pub merged: Party,
+    /// The person merged into it, or reactivated by a revert; none for the
+    /// revert of a Source's merge that joined no two persons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<Party>,
     /// The merge a revert undoes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revert: Option<String>,
@@ -93,11 +95,14 @@ pub struct Preview {
     pub conflicts: Vec<IdentifierConflict>,
     /// The identifiers that move from one person to the other, masked.
     pub identifiers: Vec<PersonIdentifier>,
-    /// For a revert, the identifiers that stay where they are, masked: those
-    /// that joined the survivor since the merge, and those their Source
-    /// merged once more since. FerroPIX does not decide whose they are.
+    /// For a revert, the identifiers that joined the survivor since the merge
+    /// and stay, masked: FerroPIX does not decide whose they are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stays: Vec<PersonIdentifier>,
+    /// For a revert, the identifiers it removes, masked: FerroPIX knows them
+    /// from the merge message alone, and the Source's next feed adds them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removes: Vec<PersonIdentifier>,
     /// The pseudonyms that resolve to the other person afterwards.
     pub pseudonyms: Vec<PseudonymMove>,
     /// The PMIR subscriptions the change is announced to.
@@ -143,10 +148,15 @@ pub struct Outcome {
     pub action: String,
     /// The surviving person.
     pub survivor: String,
-    /// The person merged, or reactivated.
-    pub merged: String,
+    /// The person merged, or reactivated; none for the revert of a merge that
+    /// joined no two persons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<String>,
     /// How many identifiers moved.
     pub moved: u64,
+    /// How many identifiers a revert removed.
+    #[serde(default)]
+    pub removed: u64,
 }
 
 /// How a merge was made.
@@ -254,7 +264,8 @@ pub struct MergeRow {
     /// The person that survived.
     pub survivor: MergeParty,
     /// The person merged into it.
-    pub merged: MergeParty,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<MergeParty>,
     /// How the merge was made.
     pub kind: MergeKind,
     /// Who made it: a steward or a Source's client id.

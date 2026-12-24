@@ -57,7 +57,6 @@ use crate::feed::attempt::{
     local_keys, me,
 };
 use crate::feed::change::{Completed, Stated};
-use crate::feed::link::MergeKind;
 use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
@@ -510,22 +509,15 @@ impl Feeder {
             current(&mut *transaction, keys, kept.id, &domains).await?;
         write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
         let held = link::open_person(&mut *transaction, kept.id).await?;
-        let mut merged = Vec::new();
-        if let (Some(former), Some(held)) = (former, held)
-            && former != held
-        {
-            write::advisory(
-                &mut *transaction,
-                vec![write::person_key(former), write::person_key(held)],
-            )
-            .await?;
-            let made =
-                link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context)
-                    .await?;
-            let taken = (locked.id, action, locked.head);
-            undone::keep_subsumed(&mut *transaction, made.merge, taken, kept.id).await?;
-            merged.push(former);
-        }
+        let mut merged: Vec<PersonId> = undone::keep_announced(
+            &mut *transaction,
+            (&locked, action, former),
+            (kept.id, held),
+            context,
+        )
+        .await?
+        .into_iter()
+        .collect();
         let local_domains = record::local_domains(&domains);
         let single_domains = record::single_domains(&domains);
         let me = me(
@@ -747,9 +739,10 @@ pub enum FeedError {
         #[source]
         source: Refused,
     },
-    /// The condition names an identifier the Source subsumed.
-    #[error("the identifier was subsumed by the Source and takes no new version")]
-    Subsumed,
+    /// The condition names an identifier that was merged into another, by
+    /// the merge named when it joined two persons.
+    #[error("the identifier was merged into another and takes no new version")]
+    Subsumed(Option<Uuid>),
     /// The identifier is not held, or was removed.
     #[error("the identifier is not held by the store")]
     NotFound,
@@ -793,7 +786,7 @@ impl FeedError {
             self,
             Self::UnknownDomain
                 | Self::Identifier { .. }
-                | Self::Subsumed
+                | Self::Subsumed(_)
                 | Self::NotFound
                 | Self::SurvivorNotFound
         )
@@ -847,7 +840,10 @@ mod tests {
             Outcome::MinorFailure,
             recorded(false, &FeedError::UnknownDomain)
         );
-        assert_eq!(Outcome::MinorFailure, recorded(false, &FeedError::Subsumed));
+        assert_eq!(
+            Outcome::MinorFailure,
+            recorded(false, &FeedError::Subsumed(None))
+        );
     }
 
     #[test]

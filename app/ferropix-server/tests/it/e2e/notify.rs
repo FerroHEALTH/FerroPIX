@@ -28,8 +28,8 @@ use ferropix_server::feed::Context;
 use ferropix_server::feed::merging::{self, MergeRequest};
 use ferropix_server::outbox::{self, Backoff, Channels, MllpChannel};
 use ferropix_server::store::Store;
-use ferropix_server::store::outbox::last_notification;
 use ferropix_server::store::outbox::{Notifying, Wake};
+use ferropix_server::store::outbox::{behind, last_notification};
 use ferropix_server::store::record::{Channel, PersonId};
 use ferropix_testkit::consumer::Consumer as Stub;
 use ferropix_testkit::containers::e2e_enabled;
@@ -346,7 +346,7 @@ async fn a_steward_merge_notifies_each_matching_consumer_once_with_the_survivor(
 }
 
 #[tokio::test]
-async fn an_unreachable_consumer_is_retried_within_the_bounds_and_reported() {
+async fn an_unreachable_consumer_is_behind_until_the_configuration_names_it_no_more() {
     if !e2e_enabled() {
         return;
     }
@@ -374,13 +374,16 @@ async fn an_unreachable_consumer_is_retried_within_the_bounds_and_reported() {
     let spool = tempfile::tempdir().expect("a temporary directory");
     let directory = spool.path().join("spool");
     let trail = audit(&directory);
-    let _stop = sender(&store, &consumers, &trail, &wake);
-    until(&store, |rows| rows.iter().all(|row| row.3)).await;
-    let settled = rows(&store).await;
-    assert_eq!(2, settled[0].1, "two attempts, the bound");
+    let stop = sender(&store, &consumers, &trail, &wake);
+    until(&store, |rows| rows.iter().all(|row| row.1 >= 4)).await;
+    let waiting = rows(&store).await;
+    assert!(
+        !waiting[0].2 && !waiting[0].3,
+        "past the two attempts it waits still"
+    );
     assert_eq!(
         Some("the consumer refused the connection"),
-        settled[0].4.as_deref()
+        waiting[0].4.as_deref()
     );
     let last = last_notification(&store, "gone")
         .await
@@ -395,6 +398,13 @@ async fn an_unreachable_consumer_is_retried_within_the_bounds_and_reported() {
         audited(&directory).is_empty(),
         "nothing reached the consumer"
     );
+    let late = behind(store.pool()).await.expect("reads");
+    assert_eq!(1, late.len());
+    assert_eq!(("gone", 1), (late[0].destination.as_str(), late[0].waiting));
+    let removed: [Consumer; 0] = [];
+    drop(stop);
+    let _without = sender(&store, &removed, &trail, &wake);
+    until(&store, |rows| rows.iter().all(|row| row.3)).await;
 }
 
 #[tokio::test]
@@ -422,8 +432,8 @@ async fn no_identifier_or_name_of_a_notification_reaches_the_log() {
     let spool = tempfile::tempdir().expect("a temporary directory");
     let trail = audit(&spool.path().join("spool"));
     let _stop = sender(&store, &consumers, &trail, &wake);
-    until(&store, |rows| rows.iter().all(|row| row.3)).await;
-    assert_eq!(2, refusing.received().len(), "both attempts reached it");
+    until(&store, |rows| rows.iter().all(|row| row.1 >= 2)).await;
+    assert!(refusing.received().len() >= 2, "both attempts reached it");
     let logs = capture.text();
     assert!(logs.contains("ITI-10"), "the notifier logged: {logs}");
     assert!(logs.contains("acknowledged AE"), "the failure is named");

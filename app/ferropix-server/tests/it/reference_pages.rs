@@ -162,6 +162,30 @@ fn the_cli_reference_names_every_job() {
     }
 }
 
+#[test]
+fn the_site_serves_the_definition_of_the_extension_a_subscription_carries() {
+    use ferropix_server::store::subscription::RESUMES;
+    let at = RESUMES
+        .strip_prefix("https://ferropix.eu/")
+        .expect("an address of the site");
+    let text = std::fs::read_to_string(path(&format!("website/landing/{at}.json")))
+        .expect("the definition");
+    let object: fhir_types::codec::Value = serde_json::from_str(&text).expect("JSON");
+    let member = |name: &str| {
+        object
+            .get(name)
+            .and_then(fhir_types::codec::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!("StructureDefinition", member("resourceType"));
+    assert_eq!(RESUMES, member("url"), "its canonical address");
+    assert!(
+        path(&format!("website/landing/{at}.html")).is_file(),
+        "a page answers at the address itself"
+    );
+}
+
 /// The console's page, which lists the console binary's jobs.
 const CONSOLE_PAGE: &str = "website/book/src/operate/console-deployment.md";
 

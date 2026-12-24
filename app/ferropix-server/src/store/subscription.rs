@@ -11,13 +11,29 @@
 //! Subscription Resource status shall be changed to active"). An update with
 //! status `off` disables it and one with `requested` activates it again
 //! (§2:3.94.4.4). A delete marks the row deleted and keeps it (§2:3.94.4.5).
+//!
+//! `error` says that the subscriber does not take its messages and why
+//! (§2:3.94.4.1.3). It ends nothing: the messages go on waiting, new ones wait
+//! behind them, and the first that is taken makes the subscription `active`
+//! again. Only `off` and a delete stop them. No text of PMIR says what an error
+//! stops, so this is our own design.
 
+use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::subscription::Subscription;
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::store::{Store, StoreError};
+
+/// The extension by which a `Subscription` states that its feed goes on with the
+/// first message the subscriber did not take, `true` on each one the Registry
+/// answers with.
+///
+/// Its definition is served at this address (`website/landing/fhir/`). PMIR 1.6.0
+/// does not say whether a Registry resumes there, so a subscriber reads it here
+/// before it relies on it.
+pub const RESUMES: &str = "https://ferropix.eu/fhir/StructureDefinition/subscription-resumes";
 
 /// What became of an update.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +68,7 @@ pub async fn create(
     .bind(requested.endpoint().as_str())
     .execute(&mut *connection)
     .await?;
-    Ok(resource)
+    Ok(resuming(resource))
 }
 
 /// Reads the live subscription `id`, `None` when there is none.
@@ -70,12 +86,16 @@ pub async fn read(store: &Store, id: Uuid) -> Result<Option<Subscription>, Store
         let mut resource = resource.0;
         resource.status = status.as_str().into();
         resource.error = error.map(|error| error.as_str().into());
-        resource
+        resuming(resource)
     }))
 }
 
 /// Replaces the live subscription `id` with `requested`, enabling or
 /// disabling it by the status it states (§2:3.94.4.4).
+///
+/// An enable starts at the first message the subscriber did not take, at once
+/// and with every attempt before it. The messages that wait go to the endpoint
+/// the update states.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -103,14 +123,26 @@ pub async fn update(
     .execute(&mut *connection)
     .await?
     .rows_affected();
-    Ok(if changed == 0 {
-        Updated::NotFound
-    } else {
-        Updated::Done(Box::new(resource))
-    })
+    if changed == 0 {
+        return Ok(Updated::NotFound);
+    }
+    sqlx::query(
+        "UPDATE pix.outbox
+         SET destination = $2,
+             attempts = CASE WHEN $3 THEN 0 ELSE attempts END,
+             next_at = CASE WHEN $3 THEN now() ELSE next_at END
+         WHERE subscription_id = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
+    )
+    .bind(id)
+    .bind(requested.endpoint().as_str())
+    .bind(status == "active")
+    .execute(&mut *connection)
+    .await?;
+    Ok(Updated::Done(Box::new(resuming(resource))))
 }
 
-/// Deletes the live subscription `id`, returning whether there was one.
+/// Deletes the live subscription `id`, returning whether there was one. What
+/// waited for it is settled as abandoned, so its retention ends it.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -123,12 +155,19 @@ pub async fn delete(connection: &mut PgConnection, id: Uuid) -> Result<bool, Sto
     .execute(&mut *connection)
     .await?
     .rows_affected();
+    sqlx::query(
+        "UPDATE pix.outbox SET abandoned_at = now()
+         WHERE subscription_id = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *connection)
+    .await?;
     Ok(changed > 0)
 }
 
-/// One active subscription, as the ITI-93 sender reads it.
+/// One subscription the changes are written for, as the ITI-93 sender reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Active {
+pub struct Fed {
     /// The subscription's id.
     pub id: Uuid,
     /// Its criteria, as written.
@@ -143,7 +182,8 @@ pub struct Active {
 /// What the Registry sends a subscriber with.
 ///
 /// It holds the Registry's FHIR base, the Master Patient Identification
-/// Domain's system, the attempts one message is given (`[pmir.feed]`), and
+/// Domain's system, the attempts after which a subscription is in `error`
+/// (`[pmir.feed]`), and
 /// what wakes the sender once a message is committed.
 #[derive(Debug, Clone)]
 pub struct FeedSettings {
@@ -153,41 +193,41 @@ pub struct FeedSettings {
     /// The system of the Master Patient Identification Domain, the public
     /// base URL.
     pub master: String,
-    /// The most attempts one message is given.
+    /// The attempts of one message after which its subscription is in `error`.
     pub max_attempts: u32,
     /// What wakes the outbox sender.
     pub wake: crate::store::outbox::Wake,
 }
 
-/// Returns every live subscription whose status is `active`, by id: a
-/// disabled, failed or deleted one is sent nothing (§2:3.94.4.4,
-/// §2:3.94.4.5).
+/// Returns every live subscription that is `active` or in `error`, by id.
+///
+/// A disabled or deleted one is sent nothing (§2:3.94.4.4, §2:3.94.4.5), and one
+/// in error receives what it missed once it takes its messages again.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn active(store: &Store) -> Result<Vec<Active>, StoreError> {
-    active_in(store.pool()).await
+pub async fn fed(store: &Store) -> Result<Vec<Fed>, StoreError> {
+    fed_in(store.pool()).await
 }
 
-/// Returns every live, active subscription through `executor`, by id, as
-/// [`active`] does: a transaction that changes a person reads them inside
-/// itself.
+/// Returns the subscriptions [`fed`] does, through `executor`: a transaction that
+/// changes a person reads them inside itself.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn active_in<'c, E>(executor: E) -> Result<Vec<Active>, StoreError>
+pub async fn fed_in<'c, E>(executor: E) -> Result<Vec<Fed>, StoreError>
 where
     E: sqlx::PgExecutor<'c>,
 {
     let rows: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
         "SELECT id, criteria, endpoint, resource #>> '{channel,payload}' FROM pix.subscription
-         WHERE status = 'active' AND deleted_at IS NULL ORDER BY id",
+         WHERE status IN ('active', 'error') AND deleted_at IS NULL ORDER BY id",
     )
     .fetch_all(executor)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, criteria, endpoint, payload)| Active {
+        .map(|(id, criteria, endpoint, payload)| Fed {
             id,
             criteria,
             endpoint,
@@ -213,16 +253,17 @@ pub async fn headers(store: &Store, id: Uuid) -> Result<Vec<String>, StoreError>
     Ok(headers.map_or_default(|headers| headers.0))
 }
 
-/// Sets the active subscription `id` to `error` with `text`, once its
-/// message could not be delivered within the retry bounds (PMIR 1.6.0
-/// §2:3.94.4.1.3); returns whether it was active.
+/// Sets the subscription `id` to `error` with `text`, its latest failure.
+///
+/// The sender does so once its message was tried as often as `[pmir.feed]` allows (PMIR 1.6.0
+/// §2:3.94.4.1.3); returns whether it is one that is sent to.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn failed(store: &Store, id: Uuid, text: &str) -> Result<bool, StoreError> {
     let changed = sqlx::query(
         "UPDATE pix.subscription SET status = 'error', error = $2
-         WHERE id = $1 AND status = 'active' AND deleted_at IS NULL",
+         WHERE id = $1 AND status IN ('active', 'error') AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(text)
@@ -298,6 +339,20 @@ fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> Subscrip
     resource.id = Some(id.to_string());
     resource.status = status.into();
     resource.error = None;
+    // A subscriber that writes back what it read carries the Registry's statement.
+    resource
+        .extension
+        .retain(|extension| extension.url != RESUMES);
+    resource
+}
+
+/// `resource` with the Registry's statement that its feed resumes ([`RESUMES`]).
+fn resuming(mut resource: Subscription) -> Subscription {
+    resource.extension.push(Extension {
+        url: RESUMES.to_owned(),
+        value: Some(ExtensionValue::Boolean(true.into())),
+        ..Extension::default()
+    });
     resource
 }
 

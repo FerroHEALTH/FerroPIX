@@ -41,6 +41,7 @@ pub mod actions;
 pub mod candidates;
 pub mod change;
 pub mod configuration;
+pub mod deliveries;
 pub mod demographics;
 pub mod domains;
 pub mod listing;

@@ -901,12 +901,30 @@ replaces any `Authorization` header it names, and an endpoint under no
 prefix gets no credential, so a token never reaches an endpoint the
 operator did not name; the prefix rule is our own design. A `401` or `403`
 after the renewal counts as a failed attempt like any other and names the
-refusal in the subscription's `error`. When the bounds are spent it sets the subscription's `status` to `error`
-with the error text (PMIR 1.6.0 §2:3.94.4.1.3), and its later messages wait
-until an enable makes it `active` again. The dependency report names each
+refusal in the subscription's `error`. No message is dropped: a merge or a
+merge undone that a subscriber never hears of leaves a record under the wrong
+person there. Once the attempts of `[pmir] feed` are spent the subscription's
+`status` is `error` with the latest failure (PMIR 1.6.0 §2:3.94.4.1.3), and the
+sender goes on with the same message at the longest wait. A change made
+meanwhile is queued too, since only `off` disables a subscription
+(§2:3.94.4.4). The first message taken sets the `status` back to `active` (FHIR R4
+`Subscription`, on errors), and an enable makes the first one due at once. The
+messages of a recipient go out strictly in the order they were written: a merge
+concerns two persons and what follows for both, so none may overtake another. A
+row's id gives that order, made while its transaction holds the person's lock.
+PMIR leaves open whether a Registry resumes there, so each `Subscription` it
+answers with states it in an extension whose definition the site serves
+(`subscription-resumes`). FHIR's Subscriptions R5 Backport numbers events and
+leaves the recovery to the subscriber, and states nothing about resuming.
+An operator passes over a message a recipient refuses for good, with a reason in
+the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits
+the same way for its consumer. A deleted subscription and a consumer the
+configuration no longer names end what waited for them. No specification sets a
+retry policy or an order: our own design. The dependency report names each
 subscriber with the outcome of its latest message, and the `outbox`
 readiness indicator is down only while a due message waits past the
-sender's lease, a stuck sender rather than a refusing subscriber. The
+sender's lease, a stuck sender rather than a refusing subscriber, which
+`feed_recipients` names as `degraded`. The
 subscriber side is `ihe_iti::pmir`, already built.
 
 **ITI-94.** `POST {base}/fhir/Subscription` creates one (`201`,
@@ -1599,6 +1617,8 @@ an RFC 9457 problem of a type the book documents (D40).
 | Route | Does |
 |---|---|
 | `GET /operator/overview` | the dashboard document |
+| `GET /operator/deliveries` | the PMIR subscribers and HL7 v2 consumers that are behind (section 6.3) |
+| `POST /operator/deliveries/{id}/retry`, `POST /operator/deliveries/{id}/skip` | the message that holds one back tried at once, or passed over with a reason; the administrator's |
 | `GET /operator/dependencies` | the dependency report (section 9) |
 | `POST /operator/search/identifier`, `POST /operator/search/demographics` | the two searches |
 | `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain and state in the query and by posted text (a person id prefix or name words) |

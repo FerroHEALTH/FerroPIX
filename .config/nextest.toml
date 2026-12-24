@@ -46,3 +46,9 @@ threads-required = 2
 filter = 'package(ferropix-server) & test(=pdqm::search::e2e::every_search_of_the_matrix_answers_as_the_oracle_over_the_corpus)'
 slow-timeout = { period = "30s", terminate-after = 6 }
 threads-required = 2
+
+# The budget cases print what each request cost, so a run's log holds the
+# figures of a case that passes too, and a change can state its gain (#713).
+[[profile.default.overrides]]
+filter = 'package(ferropix-server) & test(/^e2e::budget::/)'
+success-output = "immediate"

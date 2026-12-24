@@ -52,7 +52,7 @@ const OTHER: &str = "synthetic-other";
 /// Starts a server that feeds, with the clinical domain, and a stub that takes
 /// every message.
 async fn started() -> (Harness, MockServer) {
-    let harness = Harness::start_with(with_master(), |settings| settings.pmir.enabled = true).await;
+    let harness = Harness::start_feeding(with_master()).await;
     pseudonym::seed(
         &harness.store,
         &[PseudonymSeed {

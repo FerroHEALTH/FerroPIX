@@ -483,7 +483,8 @@ async fn nothing_falls_due_in_an_empty_outbox() {
         None,
         store_outbox::next_due(&store)
             .await
-            .expect("the outbox reads"),
+            .expect("the outbox reads")
+            .due,
         "an empty outbox has no next due row"
     );
 }
@@ -506,7 +507,8 @@ async fn nothing_falls_due_once_every_row_is_delivered_or_abandoned() {
         None,
         store_outbox::next_due(&store)
             .await
-            .expect("the outbox reads"),
+            .expect("the outbox reads")
+            .due,
         "a settled row never falls due"
     );
 }
@@ -524,6 +526,7 @@ async fn an_overdue_row_falls_due_at_once() {
         store_outbox::next_due(&store)
             .await
             .expect("the outbox reads")
+            .due
     );
 }
 
@@ -538,6 +541,7 @@ async fn a_row_due_later_is_waited_for() {
     let wait = store_outbox::next_due(&store)
         .await
         .expect("the outbox reads")
+        .due
         .expect("a row waits");
     assert!(
         wait > Duration::from_secs(50) && wait <= Duration::from_secs(60),
@@ -576,7 +580,8 @@ async fn a_sender_that_claims_nothing_waits_though_a_row_reads_as_due() {
         Some(Duration::ZERO),
         store_outbox::next_due(&store)
             .await
-            .expect("the outbox reads"),
+            .expect("the outbox reads")
+            .due,
         "the locked row reads as due"
     );
     let committed = idle_commits(&store, &admin).await;

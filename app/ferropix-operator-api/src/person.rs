@@ -34,6 +34,10 @@ pub struct Person {
     /// authoritative domain's record first, then the most recently received.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leading: Option<Demographics>,
+    /// The domains that give a person one number in which this one holds
+    /// several, ordered by system.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<NumberConflict>,
     /// The identifiers, ordered by domain system.
     pub identifiers: Vec<IdentifierRow>,
     /// The source records, one per domain record, ordered by domain system.
@@ -48,6 +52,26 @@ pub struct Person {
     pub undo: Option<String>,
     /// Every pseudonymisation domain, with the person's pseudonym in it.
     pub pseudonyms: Vec<PseudonymRow>,
+}
+
+/// The different numbers a person holds in one domain that gives a person one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumberConflict {
+    /// The domain.
+    pub domain: DomainRef,
+    /// The numbers, two or more.
+    pub numbers: Vec<StatedNumber>,
+}
+
+/// One number of a [`NumberConflict`], with who states it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatedNumber {
+    /// The number, masked.
+    pub last: Masked,
+    /// The domains whose records state it, by system, each once.
+    pub stated_by: Vec<DomainRef>,
 }
 
 /// What a reveal names to unmask one identifier.

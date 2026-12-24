@@ -20,12 +20,14 @@ import {
 } from '@ferrohealth/ui';
 import { Head, setLayoutProps } from '@inertiajs/react';
 import { GitCompareIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
+import { postJson } from '@/lib/fetch';
 import { sexWord } from '@/lib/words';
 import type { Overview as OverviewDocument } from '@/types/overview';
+import type { TwoNumbers } from '@/types/person';
 
 /** Whole days since `iso`, at least zero. */
 function daysSince(iso: string): number {
@@ -34,6 +36,24 @@ function daysSince(iso: string): number {
 
 /** The periods the queue depth chart offers, in days. */
 const PERIODS = { '30d': 30, '7d': 7 } as const;
+
+/**
+ * How many persons hold two different numbers, asked for once the page is drawn since the server reads every
+ * record for it: nothing while it is asked for, and `null` when the server did not answer.
+ */
+function useTwoNumbers(): number | null | undefined {
+    const [persons, setPersons] = useState<number | null>();
+    useEffect(() => {
+        let shown = true;
+        postJson<TwoNumbers>('/persons/two-numbers', {})
+            .then((counted) => (shown ? setPersons(counted.persons) : undefined))
+            .catch(() => (shown ? setPersons(null) : undefined));
+        return () => {
+            shown = false;
+        };
+    }, []);
+    return persons;
+}
 
 /** The overview: the queue, what needs attention, the feeds, the listeners and the oldest pairs. */
 export default function Overview({ overview }: Readonly<{ overview: OverviewDocument }>) {
@@ -47,7 +67,26 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
         overview.records_created_24h === 0
             ? null
             : Math.round((overview.records_linked_24h / overview.records_created_24h) * 100);
+    const twoNumbers = useTwoNumbers();
     const attention: AttentionItem[] = [];
+    if (twoNumbers === null) {
+        attention.push({
+            id: 'two-numbers',
+            title: o.twoNumbersUnread,
+            tone: 'warn',
+            state: o.twoNumbersUnreadState,
+            href: '/persons?two_numbers=true',
+        });
+    } else if (twoNumbers !== undefined && twoNumbers > 0) {
+        attention.push({
+            id: 'two-numbers',
+            title: o.twoNumbersItem(twoNumbers, n(twoNumbers)),
+            meta: o.twoNumbersMeta,
+            tone: 'bad',
+            state: o.twoNumbersState,
+            href: '/persons?two_numbers=true',
+        });
+    }
     if (overview.queue.waiting_over_week > 0) {
         attention.push({
             id: 'waiting',

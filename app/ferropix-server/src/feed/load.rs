@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::feed::announce::tell_pseudonyms;
 use crate::feed::{FeedError, merging};
 use crate::pdqm::patient;
+use crate::store::outbox::OPEN_LOADS;
 use crate::store::record::PersonId;
 use crate::store::subscription::{self, carried};
 use crate::store::{Store, StoreError};
@@ -80,16 +81,10 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
         return Ok(false);
     }
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
-    let open: Option<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
-        "SELECT l.subscription_id, l.domain_id, l.after_person
-         FROM pix.pseudonym_load l JOIN pix.subscription s ON s.id = l.subscription_id
-         WHERE l.done_at IS NULL AND l.domain_id IS NOT NULL
-           AND s.status IN ('active', 'error') AND s.deleted_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM pix.outbox o
-                           WHERE o.subscription_id = l.subscription_id
-                             AND o.delivered_at IS NULL AND o.abandoned_at IS NULL)
-         ORDER BY l.asked_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED",
-    )
+    let open: Option<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT l.subscription_id, l.domain_id, l.after_person {OPEN_LOADS}
+         ORDER BY l.asked_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED"
+    )))
     .fetch_optional(&mut *transaction)
     .await
     .map_err(StoreError::from)?;

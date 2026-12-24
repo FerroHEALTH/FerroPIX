@@ -331,7 +331,8 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
         .expect("disabled");
     let next = ferropix_server::store::outbox::next_due(&store)
         .await
-        .expect("reads");
+        .expect("reads")
+        .due;
     assert_eq!(None, next, "nothing is sent to it");
     assert!(!rows(&store).await[0].3, "its message waits");
     assert!(

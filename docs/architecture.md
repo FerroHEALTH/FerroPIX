@@ -1646,7 +1646,8 @@ an RFC 9457 problem of a type the book documents (D40).
 | `POST /operator/deliveries/{id}/retry`, `POST /operator/deliveries/{id}/skip` | the message that holds one back tried at once, or passed over with a reason; the administrator's |
 | `GET /operator/dependencies` | the dependency report (section 9) |
 | `POST /operator/search/identifier`, `POST /operator/search/demographics` | the two searches |
-| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain and state in the query and by posted text (a person id prefix or name words) |
+| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain, state and two different numbers held in the query and by posted text (a person id prefix or name words) |
+| `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |

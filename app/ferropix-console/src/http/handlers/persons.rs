@@ -20,7 +20,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::http::handlers::{Page, domains, filter_word, refused, route_id, yes};
-use crate::pix::Pix;
+use crate::pix::{AccessToken, Pix};
 use crate::preferences::Preferences;
 use crate::views::operator::Steward;
 
@@ -98,7 +98,6 @@ pub async fn index(
         .read::<Persons>(&token, &["operator", "persons"], &asked)
         .await
         .map_err(|error| refused(&error))?;
-    let domains = domains(&pix, &token).await?;
     let filters = Filters {
         state,
         domain,
@@ -106,11 +105,7 @@ pub async fn index(
         page: page.number,
         size: page.size,
     };
-    Ok(inertia::render(
-        "Persons/Index",
-        props! { persons => persons, filters => filters, filtered => false, domains => domains },
-    )
-    .into_response())
+    listed(&pix, &token, persons, filters, false).await
 }
 
 /// `POST /persons`: the persons a typed name or id prefix finds.
@@ -149,7 +144,6 @@ pub async fn filter(
         )
         .await
         .map_err(|error| refused(&error))?;
-    let domains = domains(&pix, &token).await?;
     let filters = Filters {
         state,
         domain,
@@ -157,9 +151,22 @@ pub async fn filter(
         page: page.number,
         size: page.size,
     };
+    listed(&pix, &token, persons, filters, true).await
+}
+
+/// Draws the page of `persons` that `filters` admit, `filtered` when a typed text
+/// found them.
+async fn listed(
+    pix: &Pix,
+    token: &AccessToken,
+    persons: Persons,
+    filters: Filters,
+    filtered: bool,
+) -> laravel::Result<Response> {
+    let domains = domains(pix, token).await?;
     Ok(inertia::render(
         "Persons/Index",
-        props! { persons => persons, filters => filters, filtered => true, domains => domains },
+        props! { persons => persons, filters => filters, filtered => filtered, domains => domains },
     )
     .into_response())
 }

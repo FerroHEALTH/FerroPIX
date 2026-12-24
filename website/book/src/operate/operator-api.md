@@ -195,7 +195,7 @@ other one of a pair kept apart, which the `person` filter finds too), record, ca
 concerns, the reason given and the request id. The kinds a feed records
 are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the
-steward's reason, and `not-a-match`, `defer`, `unmerge`, `view`, `reveal`,
+steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
 `pseudonym-domain-update`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it

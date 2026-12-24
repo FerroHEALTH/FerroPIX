@@ -25,7 +25,7 @@ use crate::store::{Store, StoreError};
 /// The kind of the steward action that takes a record out of a person.
 ///
 /// Its row names the person, the person the record got, and the record, which
-/// is what [`kept`] reads.
+/// is what the feed reads before it joins two persons.
 pub const SEPARATE: &str = "separate";
 
 /// The persons merged into each of `$1`, itself included.

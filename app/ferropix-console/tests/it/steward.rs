@@ -118,11 +118,13 @@ async fn a_page_past_the_end_of_the_queue_shows_the_last_one_that_holds_pairs() 
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
-    let shown = page.assert_inertia();
-    let props = &shown.page().props;
-    assert_eq!(PAIR, props["candidates"]["rows"][0]["id"]);
     assert_eq!(
-        1, props["filters"]["page"],
+        PAIR,
+        page.assert_inertia().page().props["candidates"]["rows"][0]["id"]
+    );
+    assert_eq!(
+        1,
+        page.assert_inertia().page().props["filters"]["page"],
         "the pager names the page shown"
     );
 }

@@ -226,6 +226,34 @@ async fn a_status_outside_the_value_set_is_malformed() {
 }
 
 #[tokio::test]
+async fn a_subscription_in_error_says_why_and_what_its_registry_states() {
+    const RESUMES: &str = "https://registry.example.org/fhir/StructureDefinition/resumes";
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/fhir/Subscription/s-7"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            format!(
+                r#"{{"resourceType":"Subscription","extension":[{{"url":"{RESUMES}","valueBoolean":true}},{{"url":"https://registry.example.org/fhir/StructureDefinition/note","valueString":"x"}}],"status":"error","error":"the endpoint answered 503","reason":"x","criteria":"Patient","channel":{{"type":"message"}}}}"#
+            ),
+            FHIR_JSON,
+        ))
+        .mount(&server)
+        .await;
+    let client = subscriber(&server);
+    let subscribed = Subscribed::at(client.endpoint(), "Subscription/s-7").expect("a location");
+    let current = client.current(&subscribed, PROMPT).await.expect("read");
+    assert_eq!(SubscriptionStatus::Error, current.status);
+    assert_eq!(Some("the endpoint answered 503"), current.error.as_deref());
+    assert_eq!(Some(true), current.states(RESUMES));
+    assert_eq!(
+        None,
+        current.states("https://registry.example.org/fhir/StructureDefinition/note"),
+        "a text states no yes or no"
+    );
+    assert_eq!(None, current.states("https://registry.example.org/other"));
+}
+
+#[tokio::test]
 async fn a_delete_of_a_gone_subscription_is_a_deletion() {
     for status in [204, 404, 410] {
         let server = registry_creating("Subscription/s-1").await;

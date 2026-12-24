@@ -85,7 +85,9 @@ use crate::outbound;
 use crate::outcome;
 use error::{InvalidInput, SubscribeError, SubscriptionMalformation};
 use ihe_atna::redact::RedactedUrl;
-use subscription::{FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch};
+use subscription::{
+    Current, FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch,
+};
 
 /// The longest answer the subscriber reads: a `Subscription` or an
 /// `OperationOutcome`, a few kilobytes at most.
@@ -326,6 +328,21 @@ impl PmirSubscriber {
         subscribed: &Subscribed,
         timeout: Duration,
     ) -> Result<SubscriptionStatus, SubscribeError> {
+        self.current(subscribed, timeout)
+            .await
+            .map(|current| current.status)
+    }
+
+    /// Reads `subscribed` as [`PmirSubscriber::status`] does, with the text of
+    /// its latest error and what the Registry states of it in extensions.
+    ///
+    /// # Errors
+    /// As [`PmirSubscriber::status`].
+    pub async fn current(
+        &self,
+        subscribed: &Subscribed,
+        timeout: Duration,
+    ) -> Result<Current, SubscribeError> {
         let result = self.read(subscribed, timeout).await;
         #[cfg(feature = "balp")]
         let result = self
@@ -349,14 +366,17 @@ impl PmirSubscriber {
         &self,
         subscribed: &Subscribed,
         timeout: Duration,
-    ) -> Result<SubscriptionStatus, SubscribeError> {
+    ) -> Result<Current, SubscribeError> {
         let answer = self
             .exchange(&Method::GET, subscribed.location(), timeout)
             .await?;
         if answer.status != StatusCode::OK {
             return Err(rejected(&answer));
         }
-        Ok(subscription::status(answer.media.as_deref(), &answer.body)?)
+        Ok(subscription::current(
+            answer.media.as_deref(),
+            &answer.body,
+        )?)
     }
 
     /// Switches `subscribed` on or off: an HTTP `PUT` of the `Subscription` at

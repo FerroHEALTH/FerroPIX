@@ -148,7 +148,7 @@ const fn row(
 /// operator API (§12.4), with what it requires.
 // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: "u" admits an
 // update that creates, so ITI-104's conditional update needs `u` alone.
-pub static ROUTES: [Route; 51] = [
+pub static ROUTES: [Route; 52] = [
     row(
         Method::GET,
         "/fhir/metadata",

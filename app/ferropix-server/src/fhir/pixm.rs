@@ -296,7 +296,7 @@ impl Manager {
                         &domain.namespace,
                         Outcome::Success,
                     ));
-                    crate::feed::announce::minted(&mut transaction, &self.store, person, domain.id)
+                    feed::announce::minted(&mut transaction, &self.store, person, domain.id)
                         .await
                         .map_err(|error| untold(&error))?;
                 }

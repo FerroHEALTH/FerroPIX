@@ -6,17 +6,17 @@
 
 use ferropix_operator_api::actions::KINDS;
 
-/// The keys of the object `name` in the words of a language, `text`.
-fn keys<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
-    let (_, after) = text
-        .split_once(&format!("\n    {name}: {{\n"))
-        .expect("the language holds the object");
-    let (object, _) = after.split_once("\n    }").expect("the object ends");
-    object
+/// The keys of the object `name` in the words of a language, `text`, or
+/// `None` when it holds no such object.
+fn keys<'t>(text: &'t str, name: &str) -> Option<Vec<&'t str>> {
+    let (_, after) = text.split_once(&format!("\n    {name}: {{\n"))?;
+    let (object, _) = after.split_once("\n    }")?;
+    let keys = object
         .lines()
         .filter_map(|line| line.trim().split_once(':'))
         .map(|(key, _)| key.trim_matches('\''))
-        .collect()
+        .collect();
+    Some(keys)
 }
 
 #[test]
@@ -25,7 +25,7 @@ fn every_action_kind_has_a_word_in_every_language() {
         ("en", include_str!("../../resources/js/lang/en.ts")),
         ("nl", include_str!("../../resources/js/lang/nl.ts")),
     ] {
-        let worded = keys(text, "actionKinds");
+        let worded = keys(text, "actionKinds").expect("the language words the action kinds");
         for kind in KINDS {
             assert!(worded.contains(&kind), "{language} has no word for {kind}");
         }

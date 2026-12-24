@@ -153,8 +153,7 @@ struct RecordRow {
     kind: String,
     sealed: Option<Vec<u8>>,
     plain: Option<String>,
-    subsumed: bool,
-    removed: bool,
+    state: String,
     version: i32,
     received_at: String,
     channel: String,
@@ -184,7 +183,9 @@ pub(super) async fn records(
          )
          SELECT r.id, d.id AS domain_id, d.system, d.name, d.kind,
                 r.identifier_sealed AS sealed, r.identifier_value AS plain,
-                r.replaced_by IS NOT NULL AS subsumed, r.removed_at IS NOT NULL AS removed,
+                CASE WHEN r.removed_at IS NOT NULL THEN 'removed'
+                     WHEN r.replaced_by IS NOT NULL THEN 'subsumed'
+                     ELSE 'active' END AS state,
                 v.version, to_char(v.received_at AT TIME ZONE 'UTC', '{UTC}') AS received_at,
                 v.channel, v.demographics::text AS demographics,
                 d.retired_at IS NOT NULL AS retired,
@@ -216,12 +217,11 @@ pub(super) async fn records(
             row.sealed.as_deref(),
             row.plain.as_deref(),
         )?;
-        let state = if row.removed {
-            RecordState::Removed
-        } else if row.subsumed {
-            RecordState::Subsumed
-        } else {
-            RecordState::Active
+        let state = match row.state.as_str() {
+            "removed" => RecordState::Removed,
+            "subsumed" => RecordState::Subsumed,
+            "active" => RecordState::Active,
+            _ => return Err(OperatorError::Unadmitted("record state")),
         };
         identifiers.push(IdentifierRow {
             handle: IdentifierHandle::Record(row.id.to_string()),

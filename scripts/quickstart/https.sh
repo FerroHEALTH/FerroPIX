@@ -12,9 +12,10 @@
 # whose secrets it uses, and it starts from empty volumes. It holds what the
 # book's page "Serve it over HTTPS" promises:
 # a steward signs in over HTTPS and reads the overview, a source feeds a
-# patient with a token for the address it calls, the FHIR face answers, no port but Caddy's is open, plain http goes to https, Caddy runs
-# as an ordinary user, and its log names no address. It needs docker compose,
-# curl and jq. It removes nothing: `docker compose -f compose.yaml -f
+# patient with a token for the address it calls, the FHIR face answers, no
+# port but Caddy's is open, plain http goes to https, Caddy runs as an
+# ordinary user, and its log names no address. It needs docker compose, curl
+# and jq. It removes nothing: `docker compose -f compose.yaml -f
 # compose.caddy.yaml --profile console down --volumes` does.
 
 set -euo pipefail
@@ -46,7 +47,7 @@ curl --fail-with-body -s "$BASE/fhir/metadata" -H 'Accept: application/fhir+json
 # A source's token names the FHIR base the source calls as its audience.
 token="$(curl --fail-with-body -s "$BASE/ferropix/token" -d grant_type=client_credentials \
   -d client_id=quickstart-source -d client_secret=any -d 'scope=system/Patient.cud' | jq -er .access_token)"
-audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr ' | fromjson | .aud | tostring')"
+audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr '@base64d | fromjson | .aud | tostring')"
 [[ "$audience" == "[\"$BASE/fhir\"]" ]] || fail "a source's token is for $audience"
 curl --fail-with-body -s -X PUT "$BASE/fhir/Patient?identifier=urn:oid:2.999.1.1|H-100002" \
   -H "Authorization: Bearer $token" -H 'Content-Type: application/fhir+json' --data-binary '{

@@ -181,7 +181,7 @@ impl Frames {
                 self.skip -= passed;
                 if self.query {
                     let body = bytes.get(..passed).unwrap_or_default();
-                    let marks = body.iter().filter(|byte| **byte == b';').count();
+                    let marks = body.split(|byte| *byte == b';').skip(1).count();
                     further += u64::try_from(marks).expect("a count fits");
                 }
                 bytes = bytes.get(passed..).unwrap_or_default();

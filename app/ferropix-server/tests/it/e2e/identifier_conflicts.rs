@@ -475,15 +475,19 @@ async fn a_preview_shows_the_record_the_person_s_page_shows() {
     }
     let harness = started(false).await;
     let national = number(4);
-    let own: Document = serde_json::from_str(&format!(
-        r#"{{"resourceType":"Patient","identifier":[{{"system":"{BSN_SYSTEM}","value":"{national}"}}],"name":[{{"family":"Wolderink","given":["Adelheid"]}}],"gender":"female","birthDate":"1960-08-17"}}"#
-    ))
-    .expect("a patient");
-    fed(&harness, BSN_SYSTEM, &national, &own).await;
-    Stated::ada(HOSPITAL_DOMAIN, "H-1")
-        .carrying(BSN_SYSTEM, &national, "")
-        .feed(&harness)
-        .await;
+    // The two join under one name, and the national number's record states
+    // another one later.
+    for given in ["Ada", "Adelheid"] {
+        let own: Document = serde_json::from_str(&format!(
+            r#"{{"resourceType":"Patient","identifier":[{{"system":"{BSN_SYSTEM}","value":"{national}"}}],"name":[{{"family":"Wolderink","given":["{given}"]}}],"gender":"female","birthDate":"1960-08-17"}}"#
+        ))
+        .expect("a patient");
+        fed(&harness, BSN_SYSTEM, &national, &own).await;
+        Stated::ada(HOSPITAL_DOMAIN, "H-1")
+            .carrying(BSN_SYSTEM, &national, "")
+            .feed(&harness)
+            .await;
+    }
     Stated {
         given: &["Bram"],
         ..Stated::ada(LABORATORY_DOMAIN, "L-1")

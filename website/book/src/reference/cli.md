@@ -196,9 +196,11 @@ Works on the matching
 Usage: ferropix matching [OPTIONS] <COMMAND>
 
 Commands:
-  estimate  Estimates each field's `u` from how often its values occur in the store, and prints them
-            as `[matching.fields]` tables
-  help      Print this message or the help of the given subcommand(s)
+  estimate     Estimates each field's `u` from how often its values occur in the store, and prints
+               them as `[matching.fields]` tables
+  unconfirmed  Prints the persons whose records a shared number joined while their names or birth
+               dates do not agree, for a steward to look at
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
       --config <PATH>
@@ -218,6 +220,25 @@ Estimates each field's `u` from how often its values occur in the store, and pri
 `[matching.fields]` tables
 
 Usage: ferropix matching estimate [OPTIONS]
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
+```
+
+### `ferropix matching unconfirmed`
+
+```text
+Prints the persons whose records a shared number joined while their names or birth dates do not
+agree, for a steward to look at
+
+Usage: ferropix matching unconfirmed [OPTIONS]
 
 Options:
       --config <PATH>

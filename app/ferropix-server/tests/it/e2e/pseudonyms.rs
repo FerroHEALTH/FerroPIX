@@ -534,6 +534,22 @@ async fn a_retired_domain_is_no_target_and_parallel_first_asks_mint_one() {
     assert_eq!("targetSystem not found", refused.issue().1);
 }
 
+/// Asserts `count` resolutions, each a steward action with its reason and a disclosure record.
+async fn resolutions_recorded(harness: &Harness, count: i64) {
+    let actions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.steward_action WHERE kind = 'pseudonym-resolve' AND reason IS NOT NULL",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("the actions count");
+    assert_eq!(count, actions, "each resolution is a steward action");
+    assert_eq!(
+        count,
+        disclosure_records(harness).await,
+        "and a disclosure record"
+    );
+}
+
 #[tokio::test]
 async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_revert() {
     if !e2e_enabled() {
@@ -622,18 +638,7 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
     assert_eq!(merged.to_string(), resolution["person"]);
     reverted_page(&harness, &own[0]).await;
 
-    let actions: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pix.steward_action WHERE kind = 'pseudonym-resolve' AND reason IS NOT NULL",
-    )
-    .fetch_one(harness.store.pool())
-    .await
-    .expect("the actions count");
-    assert_eq!(2, actions, "each resolution is a steward action");
-    assert_eq!(
-        2,
-        disclosure_records(&harness).await,
-        "and a disclosure record"
-    );
+    resolutions_recorded(&harness, 2).await;
     let logs = capture.text();
     for value in kept.iter().chain(&own) {
         assert!(

@@ -426,9 +426,11 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     }
 }
 
-/// Returns `row` as its recipient may read it now: with the pseudonyms it
-/// carries, or without them when its subscription carries them no more; `None`
-/// when that leaves nothing to say, and the row is settled.
+/// Returns `row` as its recipient may read it now.
+///
+/// A message with pseudonyms goes out without them when its subscription
+/// carries them no more. When that leaves nothing to say, the row is settled and
+/// `None` returned.
 async fn readable(store: &Store, mut row: Claimed) -> Result<Option<Claimed>, StoreError> {
     let Some((carrying, subscription)) = row.carrying.take().zip(row.subscription) else {
         return Ok(Some(row));

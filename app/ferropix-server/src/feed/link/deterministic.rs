@@ -95,16 +95,7 @@ pub(super) async fn join(
     let mut ranked =
         lock_ranked(connection, &persons, compared.then_some(me.single_domains)).await?;
     let (contradicting, kept) = if compared {
-        let kept = if persons.len() > 1 {
-            keep_apart(
-                &mut ranked,
-                &apart::kept(connection, &persons).await?,
-                stays,
-            )
-        } else {
-            BTreeSet::new()
-        };
-        (set_apart(&mut ranked, me, stays), kept)
+        hold_apart(connection, &mut ranked, me, &persons, stays).await?
     } else {
         (BTreeSet::new(), BTreeSet::new())
     };
@@ -235,6 +226,24 @@ fn held_for_review(
     scored.grade = scored.grade.max(Grade::Possible);
     scored.evidence.grade = scored.grade;
     scored
+}
+
+/// Takes out of `ranked`, which holds `persons`, each one that may not join: those
+/// that hold another identifier, then those a steward keeps apart, returned in
+/// that order. A person that `stays` is never taken out.
+async fn hold_apart(
+    connection: &mut PgConnection,
+    ranked: &mut Vec<Ranked>,
+    me: &Me<'_>,
+    persons: &[PersonId],
+    stays: impl Fn(PersonId) -> bool,
+) -> Result<(BTreeSet<PersonId>, BTreeSet<PersonId>), FeedError> {
+    let kept = if persons.len() > 1 {
+        keep_apart(ranked, &apart::kept(connection, persons).await?, &stays)
+    } else {
+        BTreeSet::new()
+    };
+    Ok((set_apart(ranked, me, &stays), kept))
 }
 
 /// Takes out of `ranked` each person a steward keeps apart, as the pairs `kept`

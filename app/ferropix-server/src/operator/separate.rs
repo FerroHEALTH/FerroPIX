@@ -20,6 +20,7 @@ use ihe_atna::balp::Outcome;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::apart::{self, SeparateError, Separation};
+use crate::operator::change::requested;
 use crate::operator::merges::{context, reason, refused};
 use crate::operator::{Operator, wire};
 use crate::outcome;
@@ -40,12 +41,8 @@ const MASTER: &str = "this record is the master identity's own, which only its s
 
 /// Takes the record the body names out of the person the path names.
 pub async fn answer(operator: &Operator, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    let Some(person) = wire::path_id(&parts) else {
-        return problem::refuse(Kind::NotFound, NO_PERSON);
-    };
-    let (posted, _bytes) = match wire::posted::<Separate>(&parts, body).await {
-        Ok(posted) => posted,
+    let (parts, person, posted) = match requested::<Separate>(request, NO_PERSON).await {
+        Ok(asked) => asked,
         Err(refused) => return *refused,
     };
     let reason = match reason(&posted.reason) {

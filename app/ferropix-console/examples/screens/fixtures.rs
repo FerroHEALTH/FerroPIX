@@ -429,25 +429,25 @@ pub(super) fn twins() -> serde_json::Value {
 /// A deferred pair that is back, whose record changed meanwhile and whose other
 /// record its source removed.
 pub(super) fn changed() -> serde_json::Value {
-    let mut pair = candidate();
-    for (field, value) in [
-        ("id", json!(CHANGED)),
-        ("status", json!("deferred")),
-        ("changed", json!(true)),
-        ("gone", json!(true)),
-        ("score", json!(0.12)),
-        ("grade", json!("possible")),
-        ("decided_by", json!("Ava Steward")),
-        ("decided_at", json!("2026-12-10T09:00:00Z")),
-        ("deferred_until", json!("2026-12-17T00:00:00Z")),
+    let changes = [
+        ("/id", json!(CHANGED)),
+        ("/status", json!("deferred")),
+        ("/changed", json!(true)),
+        ("/gone", json!(true)),
+        ("/score", json!(0.12)),
+        ("/grade", json!("possible")),
+        ("/decided_by", json!("Ava Steward")),
+        ("/decided_at", json!("2026-12-10T09:00:00Z")),
+        ("/deferred_until", json!("2026-12-17T00:00:00Z")),
         (
-            "reason",
+            "/reason",
             json!("Asked the ward which of the two dates is right"),
         ),
-    ] {
-        pair[field] = value;
-    }
-    pair
+    ];
+    with(
+        candidate(),
+        changes.map(|(pointer, value)| (pointer.to_owned(), value)),
+    )
 }
 
 /// The merges list.

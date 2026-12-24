@@ -14,7 +14,10 @@
 //!   {base}/operator/pseudonym-domains/{id}` renames one, names another
 //!   consumer or retires it; a retired domain stays retired. Each write is a
 //!   `pseudonym-domain-create` or `pseudonym-domain-update` steward action
-//!   with its record, in one transaction.
+//!   with its record, in one transaction. `POST
+//!   {base}/operator/pseudonym-domains/{id}/send` has the pseudonyms that
+//!   exist sent to the domain's subscribers once more, a
+//!   `pseudonym-domain-send` action.
 //! - `POST {base}/operator/pseudonyms` mints a person's pseudonym in a
 //!   domain when its survivor has none: a `pseudonym-mint` action and a BALP
 //!   Create record, and the answer says whether it minted, never the value.
@@ -34,7 +37,7 @@ use axum::response::Response;
 use axum::routing::{MethodFilter, MethodRouter, on};
 use ferropix_operator_api::pseudonym::{
     LATEST, MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange,
-    PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry, Resolve,
+    PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry, Resolve, SendPseudonyms,
 };
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
@@ -45,6 +48,7 @@ use crate::audit::records::{self, operator::Disclosed};
 use crate::auth::table::Route;
 use crate::config::section::domain::is_system;
 use crate::config::section::pseudonym::Clients;
+use crate::feed::{announce, load};
 use crate::operator::{
     Operator, OperatorError, Recorded, change, count, record_action, snapshot, wire,
 };
@@ -56,10 +60,14 @@ use crate::store::record::PersonId;
 pub const NO_SUCH_DOMAIN: &str = "no pseudonymisation domain has this id";
 
 /// The detail of a domain write whose fields do not hold.
-pub const NOT_A_DOMAIN: &str = "a pseudonymisation domain names an absolute URI as its namespace and a name, and each consumer once, none blank";
+pub const NOT_A_DOMAIN: &str = "a pseudonymisation domain names an absolute URI as its namespace and a name, each consumer once, none blank, and as subscribers clients that read its pseudonyms";
+
+/// The detail of a client whose subscriptions another domain's pseudonyms go
+/// with already.
+pub const SUBSCRIBES_ELSEWHERE: &str = "a client in subscriber_client_ids is one in another pseudonymisation domain, and one feed never carries the pseudonyms of two";
 
 /// The detail of a change that gives one of the two lists of clients.
-pub const ONE_LIST: &str = "a change gives consumer_client_ids and reader_client_ids together, since they take the place of both";
+pub const ONE_LIST: &str = "a change gives consumer_client_ids and reader_client_ids together, since they take the place of both, and subscriber_client_ids only with them";
 
 /// The detail of a namespace another domain holds.
 pub const NAMESPACE_TAKEN: &str =
@@ -79,6 +87,7 @@ pub const NOT_RESOLVED: &str = "no unretired pseudonymisation domain holds this 
 
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
 const COLUMNS: &str = "d.id, d.namespace, d.name, d.consumer_client_ids, d.reader_client_ids,
+     d.subscriber_client_ids,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
      (SELECT count(*) FROM pix.pseudonym p WHERE p.domain_id = d.id) AS pseudonyms,
@@ -97,6 +106,7 @@ struct DomainRow {
     name: String,
     consumer_client_ids: Vec<String>,
     reader_client_ids: Vec<String>,
+    subscriber_client_ids: Vec<String>,
     created_at: String,
     retired_at: Option<String>,
     pseudonyms: i64,
@@ -112,6 +122,7 @@ impl From<DomainRow> for PseudonymDomain {
             name: row.name,
             consumer_client_ids: row.consumer_client_ids,
             reader_client_ids: row.reader_client_ids,
+            subscriber_client_ids: row.subscriber_client_ids,
             created_at: row.created_at,
             retired_at: row.retired_at,
             pseudonyms: count(row.pseudonyms),
@@ -147,6 +158,12 @@ pub fn handler(
             on(filter, move |request: Request| {
                 let operator = Arc::clone(&operator);
                 async move { update(&operator, request).await }
+            })
+        }
+        (Method::POST, "/operator/pseudonym-domains/{id}/send") => {
+            on(filter, move |request: Request| {
+                let operator = Arc::clone(&operator);
+                async move { send(&operator, request).await }
             })
         }
         (Method::POST, "/operator/pseudonyms") => on(filter, move |request: Request| {
@@ -275,9 +292,13 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         Ok(read) => read,
         Err(refused) => return *refused,
     };
-    let clients = Clients::named(&new.consumer_client_ids, &new.reader_client_ids);
+    let clients =
+        Clients::named(&new.consumer_client_ids, &new.reader_client_ids).and_then(|clients| {
+            let subscribers = clients.subscribing(&new.subscriber_client_ids)?;
+            Some((clients, subscribers))
+        });
     let named = is_system(&new.namespace) && !new.name.trim().is_empty();
-    let Some(clients) = clients.filter(|_| named) else {
+    let Some((clients, subscribers)) = clients.filter(|_| named) else {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     };
     if new
@@ -291,8 +312,9 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         operator,
         &PSEUDONYM_DOMAINS,
         sqlx::query_scalar(
-            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids)
-             SELECT $1, $2, $3, $4
+            "INSERT INTO pix.pseudonym_domain (namespace, name, consumer_client_ids, reader_client_ids,
+                                               subscriber_client_ids)
+             SELECT $1, $2, $3, $4, $5
              WHERE NOT EXISTS (SELECT 1 FROM pix.identifier_domain WHERE system = $1)
              ON CONFLICT (namespace) DO NOTHING
              RETURNING id",
@@ -300,11 +322,13 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         .bind(&new.namespace)
         .bind(new.name.trim())
         .bind(clients.consumers)
-        .bind(clients.readers),
+        .bind(clients.readers)
+        .bind(subscribers),
         (&new.namespace, new.reason.as_deref()),
     )
     .await;
-    match finish(operator, &parts, written).await {
+    let written = subscribing(written).await;
+    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
         Ok(domain) => outcome::body(StatusCode::CREATED, &domain, wire::JSON),
         Err(refused) => *refused,
     }
@@ -320,14 +344,9 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     if !reasoned(&change.reason) {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    // The two lists take the place of both, so no client is left in each.
-    let clients = match (&change.consumer_client_ids, &change.reader_client_ids) {
-        (None, None) => None,
-        (Some(consumers), Some(readers)) => match Clients::named(consumers, readers) {
-            Some(clients) => Some(clients),
-            None => return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN),
-        },
-        _ => return problem::refuse(Kind::InvalidRequest, ONE_LIST),
+    let (clients, subscribers) = match lists(&change) {
+        Ok(lists) => lists,
+        Err(detail) => return problem::refuse(Kind::InvalidRequest, detail),
     };
     if change::blank(change.name.as_deref()) {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
@@ -340,14 +359,16 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
          SET name = coalesce($2, name),
              consumer_client_ids = coalesce($3, consumer_client_ids),
              reader_client_ids = coalesce($4, reader_client_ids),
-             retired_at = CASE WHEN $5 THEN now() ELSE retired_at END
+             retired_at = CASE WHEN $5 THEN now() ELSE retired_at END,
+             subscriber_client_ids = coalesce($6, subscriber_client_ids)
          WHERE id = $1",
     )
     .bind(id)
     .bind(change.name.as_deref().map(str::trim))
     .bind(consumers)
     .bind(readers)
-    .bind(change.retire);
+    .bind(change.retire)
+    .bind(subscribers);
     let written = change::change(
         operator,
         &PSEUDONYM_DOMAINS,
@@ -355,8 +376,86 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    match finish(operator, &parts, written).await {
+    let written = subscribing(written).await;
+    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
         Ok(domain) => outcome::body(StatusCode::OK, &domain, wire::JSON),
+        Err(refused) => *refused,
+    }
+}
+
+/// The clients a change names: those that read, in place of both lists, and
+/// those whose subscriptions carry.
+type Lists = (Option<Clients>, Option<Vec<String>>);
+
+/// Reads the lists of `change`.
+///
+/// The two reading lists take the place of both, so no client is left in each,
+/// and a subscriber is one of them. A change that names no subscribers leaves
+/// them; one that reads no more carries nothing.
+///
+/// # Errors
+/// The detail of the refusal.
+fn lists(change: &PseudonymDomainChange) -> Result<Lists, &'static str> {
+    let (consumers, readers) = match (&change.consumer_client_ids, &change.reader_client_ids) {
+        (None, None) if change.subscriber_client_ids.is_none() => return Ok((None, None)),
+        (Some(consumers), Some(readers)) => (consumers, readers),
+        _ => return Err(ONE_LIST),
+    };
+    let clients = Clients::named(consumers, readers).ok_or(NOT_A_DOMAIN)?;
+    let subscribers = match &change.subscriber_client_ids {
+        Some(given) => Some(clients.subscribing(given).ok_or(NOT_A_DOMAIN)?),
+        None => None,
+    };
+    Ok((Some(clients), subscribers))
+}
+
+/// Holds the domain just written to one feed, and begins and ends the loads of
+/// the subscriptions it concerns in the same transaction.
+async fn subscribing(written: change::Written<'_>) -> change::Written<'_> {
+    let (mut transaction, write) = written?;
+    let failed = |error: OperatorError| Box::new(wire::failed(&error));
+    let elsewhere: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM pix.pseudonym_domain d JOIN pix.pseudonym_domain o ON o.id <> d.id
+             WHERE d.id = $1 AND d.retired_at IS NULL AND o.retired_at IS NULL
+               AND o.subscriber_client_ids && d.subscriber_client_ids)",
+    )
+    .bind(write.id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| failed(error.into()))?;
+    if elsewhere {
+        return Err(Box::new(problem::refuse(
+            Kind::InvalidRequest,
+            SUBSCRIBES_ELSEWHERE,
+        )));
+    }
+    load::align(&mut transaction)
+        .await
+        .map_err(|error| failed(error.into()))?;
+    Ok((transaction, write))
+}
+
+/// Answers `POST {base}/operator/pseudonym-domains/{id}/send`: the pseudonyms
+/// that exist go to every subscription that carries them once more.
+pub async fn send(operator: &Operator, request: Request) -> Response {
+    let (parts, id, asked) =
+        match change::requested::<SendPseudonyms>(request, NO_SUCH_DOMAIN).await {
+            Ok(requested) => requested,
+            Err(refused) => return *refused,
+        };
+    if !reasoned(&asked.reason) {
+        return problem::refuse(Kind::ReasonRequired, NO_REASON);
+    }
+    let again = sqlx::query(
+        "UPDATE pix.pseudonym_load SET after_person = NULL, asked_at = now(), done_at = NULL
+         WHERE domain_id = $1",
+    )
+    .bind(id);
+    let reason = (id, asked.reason.as_str());
+    let written = change::change(operator, &PSEUDONYM_DOMAINS, reason, again).await;
+    match finish(operator, &parts, &SENT, written).await {
+        Ok(domain) => outcome::body(StatusCode::ACCEPTED, &domain, wire::JSON),
         Err(refused) => *refused,
     }
 }
@@ -371,17 +470,24 @@ const PSEUDONYM_DOMAINS: change::Domains = change::Domains {
     actions: ("pseudonym-domain-create", "pseudonym-domain-update"),
 };
 
+/// Those of the pseudonyms of a domain sent once more.
+const SENT: change::Domains = change::Domains {
+    actions: ("pseudonym-domain-create", "pseudonym-domain-send"),
+    ..PSEUDONYM_DOMAINS
+};
+
 /// Writes the steward action and the record of `write` in its open
 /// `transaction`, commits it and reads the domain back.
 async fn finish(
     operator: &Operator,
     parts: &http::request::Parts,
+    domains: &change::Domains,
     written: change::Written<'_>,
 ) -> Result<PseudonymDomain, Box<Response>> {
     let failed = |error: OperatorError| Box::new(wire::failed(&error));
     let write = change::commit(
         (operator, parts),
-        &PSEUDONYM_DOMAINS,
+        domains,
         written,
         |recorded, write| recorded.pseudonym_domain = Some(write.id),
         |call, write| {
@@ -394,6 +500,7 @@ async fn finish(
         },
     )
     .await?;
+    operator.store.announced();
     tracing::info!(
         namespace = &write.key,
         created = write.created,
@@ -439,6 +546,14 @@ pub async fn mint(operator: &Operator, request: Request) -> Response {
         };
         let resolved = pseudonym::resolve(&mut transaction, survivor, domain, true).await?;
         let minted = resolved.is_some_and(|resolved| resolved.minted);
+        if minted {
+            announce::minted(&mut transaction, &operator.store, survivor, domain)
+                .await
+                .map_err(|error| {
+                    tracing::error!(error = %ferrohealth_server::run::chain(&error), "a pseudonym is not made: its subscribers could not be told");
+                    OperatorError::Unadmitted("pseudonym notice")
+                })?;
+        }
         Ok::<_, OperatorError>(Minting::Done(transaction, survivor, minted))
     }
     .await;
@@ -487,6 +602,7 @@ pub async fn mint(operator: &Operator, request: Request) -> Response {
     if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
         return *refused;
     }
+    operator.store.announced();
     outcome::body(
         StatusCode::OK,
         &Minted {

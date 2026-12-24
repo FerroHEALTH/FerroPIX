@@ -24,6 +24,7 @@ use ihe_iti::pmir::server::subscription::RequestedSubscription;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::load;
 use crate::store::{Store, StoreError};
 
 /// The extension by which a `Subscription` states that its feed goes on with the
@@ -34,6 +35,24 @@ use crate::store::{Store, StoreError};
 /// does not say whether a Registry resumes there, so a subscriber reads it here
 /// before it relies on it.
 pub const RESUMES: &str = "https://ferropix.eu/fhir/StructureDefinition/subscription-resumes";
+
+/// The one pseudonymisation domain whose pseudonyms the messages of the
+/// subscription `s` carry, as the subquery `d (id, namespace)` of no or one
+/// row.
+///
+/// The domain names the client that made the subscription, which reads its
+/// pseudonyms. A client named by two domains gets those of neither.
+// NOTE: GDPR Art 4(5): one message with the pseudonyms of two domains links them.
+macro_rules! carried {
+    () => {
+        "(SELECT (array_agg(p.id))[1] AS id, (array_agg(p.namespace))[1] AS namespace
+          FROM pix.pseudonym_domain p
+          WHERE p.retired_at IS NULL AND s.client_id = ANY(p.subscriber_client_ids)
+            AND s.client_id = ANY(p.consumer_client_ids || p.reader_client_ids)
+          HAVING count(*) = 1) d"
+    };
+}
+pub(crate) use carried;
 
 /// What became of an update.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,27 +66,30 @@ pub enum Updated {
     Status,
 }
 
-/// Stores `requested` as a new, active subscription and returns it with its
-/// id.
+/// Stores `requested` as a new, active subscription of the client `client` and
+/// returns it with its id.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn create(
     connection: &mut PgConnection,
     requested: &RequestedSubscription,
+    client: Option<&str>,
 ) -> Result<Subscription, StoreError> {
     let id = Uuid::now_v7();
     let resource = stored(requested, id, "active");
     sqlx::query(
-        "INSERT INTO pix.subscription (id, resource, status, criteria, endpoint)
-         VALUES ($1, $2, 'active', $3, $4)",
+        "INSERT INTO pix.subscription (id, resource, status, criteria, endpoint, client_id)
+         VALUES ($1, $2, 'active', $3, $4, $5)",
     )
     .bind(id)
     .bind(sqlx::types::Json(&resource))
     .bind(criteria(requested))
     .bind(requested.endpoint().as_str())
+    .bind(client)
     .execute(&mut *connection)
     .await?;
+    load::begin(&mut *connection, id).await?;
     Ok(resuming(resource))
 }
 
@@ -95,7 +117,8 @@ pub async fn read(store: &Store, id: Uuid) -> Result<Option<Subscription>, Store
 ///
 /// An enable starts at the first message the subscriber did not take, at once
 /// and with every attempt before it. The messages that wait go to the endpoint
-/// the update states.
+/// the update states. The subscription is that of the client `client` from then
+/// on, and carries the pseudonyms that client reads.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -103,6 +126,7 @@ pub async fn update(
     connection: &mut PgConnection,
     id: Uuid,
     requested: &RequestedSubscription,
+    client: Option<&str>,
 ) -> Result<Updated, StoreError> {
     let status = match requested.status() {
         "off" => "off",
@@ -112,7 +136,7 @@ pub async fn update(
     let resource = stored(requested, id, status);
     let changed = sqlx::query(
         "UPDATE pix.subscription
-         SET resource = $2, status = $3, criteria = $4, endpoint = $5, error = NULL
+         SET resource = $2, status = $3, criteria = $4, endpoint = $5, error = NULL, client_id = $6
          WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)
@@ -120,6 +144,7 @@ pub async fn update(
     .bind(status)
     .bind(criteria(requested))
     .bind(requested.endpoint().as_str())
+    .bind(client)
     .execute(&mut *connection)
     .await?
     .rows_affected();
@@ -138,6 +163,9 @@ pub async fn update(
     .bind(status == "active")
     .execute(&mut *connection)
     .await?;
+    if status == "active" {
+        load::begin(&mut *connection, id).await?;
+    }
     Ok(Updated::Done(Box::new(resuming(resource))))
 }
 
@@ -177,6 +205,17 @@ pub struct Fed {
     /// The media type its channel asks the messages in (FHIR R4
     /// `Subscription.channel.payload`).
     pub payload: String,
+    /// The pseudonymisation domain whose pseudonyms its messages carry.
+    pub carries: Option<Carries>,
+}
+
+/// A pseudonymisation domain whose pseudonyms a subscription carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carries {
+    /// The domain's id.
+    pub domain: Uuid,
+    /// Its namespace, the pseudonyms' system.
+    pub namespace: String,
 }
 
 /// What the Registry sends a subscriber with.
@@ -219,21 +258,52 @@ pub async fn fed_in<'c, E>(executor: E) -> Result<Vec<Fed>, StoreError>
 where
     E: sqlx::PgExecutor<'c>,
 {
-    let rows: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, criteria, endpoint, resource #>> '{channel,payload}' FROM pix.subscription
-         WHERE status IN ('active', 'error') AND deleted_at IS NULL ORDER BY id",
-    )
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<String>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT s.id, s.criteria, s.endpoint, s.resource #>> '{channel,payload}', d.id, d.namespace
+         FROM pix.subscription s LEFT JOIN LATERAL ",
+        carried!(),
+        " ON true
+         WHERE s.status IN ('active', 'error') AND s.deleted_at IS NULL ORDER BY s.id"
+    ))
     .fetch_all(executor)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, criteria, endpoint, payload)| Fed {
+        .map(|(id, criteria, endpoint, payload, domain, namespace)| Fed {
             id,
             criteria,
             endpoint,
             payload: payload.unwrap_or_default(),
+            carries: domain
+                .zip(namespace)
+                .map(|(domain, namespace)| Carries { domain, namespace }),
         })
         .collect())
+}
+
+/// Returns whether the messages of the live subscription `id` carry the
+/// pseudonyms of `domain` now.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn carries(store: &Store, id: Uuid, domain: Uuid) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar(concat!(
+        "SELECT EXISTS (SELECT 1 FROM pix.subscription s CROSS JOIN LATERAL ",
+        carried!(),
+        " WHERE s.id = $1 AND s.deleted_at IS NULL AND d.id = $2)"
+    ))
+    .bind(id)
+    .bind(domain)
+    .fetch_one(store.pool())
+    .await?)
 }
 
 /// Returns the headers the live subscription `id` asks each message to carry

@@ -114,6 +114,7 @@ async fn the_iti_83_answers_keep_their_bytes() {
                 consumers: vec![EHR.to_owned()],
                 readers: Vec::new(),
             },
+            subscribers: Vec::new(),
         }],
     )
     .await

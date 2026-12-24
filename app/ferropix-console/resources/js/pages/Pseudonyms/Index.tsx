@@ -37,6 +37,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
     const [name, setName] = useState('');
     const [recipients, setRecipients] = useState('');
     const [readers, setReaders] = useState('');
+    const [subscribers, setSubscribers] = useState('');
     const [namespace, setNamespace] = useState('');
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
@@ -46,7 +47,7 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
         if (ready) {
             router.post(
                 '/pseudonym-domains',
-                { name, recipients, readers, namespace, reason },
+                { name, recipients, readers, subscribers, namespace, reason },
                 { onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
             );
         }
@@ -94,6 +95,19 @@ function NewDomainSheet({ open, onOpenChange }: Readonly<{ open: boolean; onOpen
                             />
                             <p id="pseudonym-domain-readers-hint" className="text-sm text-muted-foreground">
                                 {p.readersHint}
+                            </p>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="pseudonym-domain-subscribers">{p.subscribers}</Label>
+                            <Textarea
+                                id="pseudonym-domain-subscribers"
+                                value={subscribers}
+                                onChange={(event) => setSubscribers(event.target.value)}
+                                autoComplete="off"
+                                aria-describedby="pseudonym-domain-subscribers-hint"
+                            />
+                            <p id="pseudonym-domain-subscribers-hint" className="text-sm text-muted-foreground">
+                                {p.subscribersHint}
                             </p>
                         </div>
                         <div className="grid gap-2">

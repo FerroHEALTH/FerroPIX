@@ -120,6 +120,11 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                                     label: t.pseudonyms.readers,
                                     value: domain.reader_client_ids.join(', ') || t.pseudonyms.noRecipient,
                                 },
+                                {
+                                    id: 'subscribers',
+                                    label: t.pseudonyms.subscribers,
+                                    value: domain.subscriber_client_ids.join(', ') || t.pseudonyms.noRecipient,
+                                },
                                 { id: 'form', label: p.form, value: p.formValue },
                                 {
                                     id: 'created',

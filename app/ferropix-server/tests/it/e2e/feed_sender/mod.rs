@@ -48,6 +48,7 @@ use super::pixm::{Harness, SOURCE, synthetic_seeds};
 
 mod delivery;
 mod identifiers;
+mod pseudonyms;
 mod steward;
 
 /// The master domain: the harness's public base URL.
@@ -133,6 +134,7 @@ async fn subscribe(store: &Store, criteria: &str, endpoint: &str) -> Uuid {
     let created = subscription::create(
         &mut store.pool().acquire().await.expect("a connection"),
         &requested,
+        None,
     )
     .await
     .expect("stored");

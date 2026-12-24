@@ -767,6 +767,9 @@ export const en = {
         readers: 'Only read',
         readersHint:
             'The client id of each system that reads a pseudonym that exists and never creates one, such as a query over many patients. One to a line.',
+        subscribers: 'Told in the feed',
+        subscribersHint:
+            'The client id of each system above whose subscriptions carry the pseudonyms, one to a line. Name one only when it can take them.',
         namespaceHint: 'An OID, digits separated by dots, or an absolute URI.',
         cancel: 'Cancel',
         createDomain: 'Create domain',
@@ -862,6 +865,7 @@ export const en = {
         'domain-update': 'Changed a domain',
         'pseudonym-domain-create': 'Added a pseudonym domain',
         'pseudonym-domain-update': 'Changed a pseudonym domain',
+        'pseudonym-domain-send': 'Sent the pseudonyms of a domain again',
         'pseudonym-mint': 'Minted a pseudonym',
         'pseudonym-resolve': 'Resolved a pseudonym',
     } as Record<string, string>,

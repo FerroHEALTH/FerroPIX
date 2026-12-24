@@ -34,6 +34,7 @@ pub const KINDS: [&str; 20] = [
     "not-a-match",
     "pseudonym-domain-create",
     "pseudonym-domain-update",
+    "pseudonym-domain-send",
     "pseudonym-mint",
     "pseudonym-resolve",
     "remove",

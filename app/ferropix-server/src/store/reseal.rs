@@ -358,22 +358,26 @@ async fn reseal_outbox_batch(
     batch: i64,
 ) -> Result<u64, StoreError> {
     let mut transaction = store.pool().begin().await?;
-    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, payload_sealed FROM pix.outbox WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
+    let rows: Vec<(Uuid, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT id, payload_sealed, without_sealed FROM pix.outbox WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
     )
     .bind(old.key_id().as_bytes().as_slice())
     .bind(batch)
     .fetch_all(&mut *transaction)
     .await?;
     let mut rewritten: u64 = 0;
-    for (id, sealed) in rows {
-        let payload = old.open(id, &sealed)?;
-        sqlx::query("UPDATE pix.outbox SET payload_sealed = $2, key_id = $3 WHERE id = $1")
-            .bind(id)
-            .bind(new.seal(id, &payload)?)
-            .bind(new.key_id().as_bytes().as_slice())
-            .execute(&mut *transaction)
-            .await?;
+    for (id, sealed, without) in rows {
+        let again = |sealed: &[u8]| new.seal(id, &old.open(id, sealed)?);
+        sqlx::query(
+            "UPDATE pix.outbox SET payload_sealed = $2, key_id = $3, without_sealed = $4
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(again(&sealed)?)
+        .bind(new.key_id().as_bytes().as_slice())
+        .bind(without.as_deref().map(again).transpose()?)
+        .execute(&mut *transaction)
+        .await?;
         rewritten = rewritten.saturating_add(1);
     }
     transaction.commit().await?;

@@ -122,7 +122,7 @@ pub async fn version(
 /// the check of the persons and the commit of their merge. The records come
 /// first, the order a feed locks in (`docs/architecture.md` §4.3); a record
 /// linked after they were locked changes the person's [`version`].
-async fn hold(
+pub(super) async fn hold(
     connection: &mut PgConnection,
     persons: &[PersonId],
     taken: Vec<Uuid>,

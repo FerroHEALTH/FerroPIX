@@ -33,6 +33,9 @@ pub struct PseudonymDomain {
     /// The client ids that read a pseudonym already minted and never cause
     /// one.
     pub reader_client_ids: Vec<String>,
+    /// The client ids whose PMIR subscriptions carry the pseudonyms, each one
+    /// of those that read them.
+    pub subscriber_client_ids: Vec<String>,
     /// `consumer_client_id`, replaced by the list and refused by name for
     /// this release.
     pub consumer_client_id: Removed,
@@ -47,6 +50,8 @@ pub struct PseudonymSeed {
     pub name: String,
     /// The clients that read its pseudonyms in ITI-83.
     pub clients: Clients,
+    /// The clients whose PMIR subscriptions carry them.
+    pub subscribers: Vec<String>,
 }
 
 /// The clients a pseudonymisation domain names, each once.
@@ -79,6 +84,22 @@ impl Clients {
             readers: trimmed(readers)?,
         })
     }
+
+    /// Returns the clients `given` names whose subscriptions carry the
+    /// pseudonyms, trimmed, or `None` when one is named twice or reads none.
+    #[must_use]
+    pub fn subscribing(&self, given: &[String]) -> Option<Vec<String>> {
+        let mut seen = BTreeSet::new();
+        given
+            .iter()
+            .map(|client| client.trim())
+            .map(|client| {
+                let reads = self.consumers.iter().chain(&self.readers);
+                (reads.into_iter().any(|named| named == client) && seen.insert(client))
+                    .then(|| client.to_owned())
+            })
+            .collect()
+    }
 }
 
 /// Resolves the seed against the identifier domains `domains` it may not
@@ -88,7 +109,8 @@ impl Clients {
 /// Returns [`Error::Missing`] for an entry without its namespace or name,
 /// [`Error::Value`] for a namespace that is no absolute URI or a consumer
 /// that is blank or named twice, [`Error::Removed`] for the retired
-/// `consumer_client_id`, and [`Error::DuplicateNamespace`] for a namespace seeded twice
+/// `consumer_client_id`, a subscriber that reads none of the domain's
+/// pseudonyms or is one in two domains, and [`Error::DuplicateNamespace`] for a namespace seeded twice
 /// or held by an identifier domain.
 pub fn resolve(
     entries: &[PseudonymDomain],
@@ -104,7 +126,7 @@ pub fn resolve(
     }
     removals.finish().map_err(Error::Removed)?;
     let mut seen = BTreeSet::new();
-    let mut seeds = Vec::with_capacity(entries.len());
+    let mut seeds: Vec<PseudonymSeed> = Vec::with_capacity(entries.len());
     for (index, entry) in entries.iter().enumerate() {
         let key = |field: &str| format!("pseudonym_domain[{index}].{field}");
         for (field, text) in [("namespace", &entry.namespace), ("name", &entry.name)] {
@@ -125,6 +147,19 @@ pub fn resolve(
                 rule: "client ids, none blank and each named once, in these and in reader_client_ids",
             });
         };
+        // NOTE: GDPR Art 4(5): one message with the pseudonyms of two domains links them.
+        let subscribers = clients
+            .subscribing(&entry.subscriber_client_ids)
+            .filter(|named| {
+                let mut taken = seeds.iter().flat_map(|seed| &seed.subscribers);
+                !taken.any(|client| named.contains(client))
+            });
+        let Some(subscribers) = subscribers else {
+            return Err(Error::Value {
+                key: key("subscriber_client_ids"),
+                rule: "client ids that consumer_client_ids or reader_client_ids name, each in one domain",
+            });
+        };
         if systems.contains(entry.namespace.as_str()) || !seen.insert(entry.namespace.as_str()) {
             return Err(Error::DuplicateNamespace {
                 index,
@@ -135,6 +170,7 @@ pub fn resolve(
             namespace: entry.namespace.clone(),
             name: entry.name.trim().to_owned(),
             clients,
+            subscribers,
         });
     }
     Ok(seeds)
@@ -202,6 +238,27 @@ mod tests {
             matches!(resolve(&[both], &[]), Err(Error::Value { .. })),
             "a client mints or only reads"
         );
+    }
+
+    #[test]
+    fn a_subscriber_reads_the_domain_and_is_one_in_no_other() {
+        let subscribing = |namespace: &str, clients: &[&str]| PseudonymDomain {
+            subscriber_client_ids: clients.iter().map(|&client| client.to_owned()).collect(),
+            ..entry(namespace)
+        };
+        let seeds = resolve(&[subscribing("urn:oid:2.999.9.1", &["ferroehr "])], &[])
+            .expect("a reader may subscribe");
+        assert_eq!(vec!["ferroehr"], seeds[0].subscribers);
+        for refused in [
+            vec![subscribing("urn:oid:2.999.9.1", &["other"])],
+            vec![subscribing("urn:oid:2.999.9.1", &["ferroehr", "ferroehr"])],
+            vec![
+                subscribing("urn:oid:2.999.9.1", &["ferroehr"]),
+                subscribing("urn:oid:2.999.9.2", &["ferroehr"]),
+            ],
+        ] {
+            assert!(matches!(resolve(&refused, &[]), Err(Error::Value { .. })));
+        }
     }
 
     #[test]

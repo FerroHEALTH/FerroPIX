@@ -147,6 +147,7 @@ fn pseudonym_domain(
         namespace: format!("urn:oid:{namespace}"),
         name: name.to_owned(),
         consumer_client_ids: recipients.iter().map(|&client| client.to_owned()).collect(),
+        subscriber_client_ids: Vec::new(),
         reader_client_ids: (id == "40")
             .then(|| String::from("cohort-query"))
             .into_iter()

@@ -95,6 +95,7 @@ pub async fn notify(
                     max_attempts: settings.notification.max_attempts,
                     subscription: None,
                     consumer: Some(consumer.name.clone()),
+                    carrying: None,
                 },
             )
             .await?;

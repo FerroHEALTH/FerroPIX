@@ -34,6 +34,7 @@ use ferropix_operator_api::patient::IdentifierType;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::config::section::pseudonym::Clients;
 use crate::store::identifier::Rule;
 use crate::store::pseudonym::PseudonymDomain;
 use crate::store::record::{self, DomainId, PersonId};
@@ -184,19 +185,20 @@ const QUERY: &str = concat!(
      ",
     identified_cte!(),
     "
-     SELECT part, id, text, sealed, plain, client, flag, value FROM (
+     SELECT part, id, text, sealed, plain, consumers, readers, flag, value FROM (
          SELECT 0 AS part, d.id AS id, NULL::text AS text, NULL::bytea AS sealed,
-                NULL::text AS plain, NULL::text AS client,
+                NULL::text AS plain, NULL::text[] AS consumers,
+                NULL::text[] AS readers,
                 d.retired_at IS NOT NULL AS flag, NULL::uuid AS value,
                 0 AS sub, NULL::uuid AS rid, NULL::bytea AS hmac, 0::bigint AS ord
          FROM pix.identifier_domain d WHERE d.id = $1
          UNION ALL
-         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, 0, id, NULL, 0 FROM found
+         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, id, NULL, 0 FROM found
          UNION ALL
-         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, part, rid, hmac, 0
+         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, NULL, part, rid, hmac, 0
          FROM identified
          UNION ALL
-         SELECT 3, NULL, t.system, NULL, NULL, NULL,
+         SELECT 3, NULL, t.system, NULL, NULL, NULL, NULL,
                 EXISTS (
                     SELECT 1 FROM pix.identifier_domain d
                     WHERE d.system = t.system AND d.retired_at IS NULL
@@ -204,7 +206,8 @@ const QUERY: &str = concat!(
                 NULL, 0, NULL, NULL, t.ord
          FROM unnest($4::text[]) WITH ORDINALITY AS t (system, ord)
          UNION ALL
-         SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_id,
+         SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_ids,
+                p.reader_client_ids,
                 p.retired_at IS NOT NULL, s.value, 0, NULL, NULL, 0
          FROM pix.pseudonym_domain p
          LEFT JOIN pix.pseudonym s
@@ -338,14 +341,16 @@ type TypedRow = (Uuid, String, Option<Vec<u8>>, Option<String>, String);
 /// A [`TypedRow`] read for one of several persons, its person first.
 type PersonRow = (Uuid, Uuid, String, Option<Vec<u8>>, Option<String>, String);
 
-/// One row of [`QUERY`]: part, id, text, sealed, plain, client, flag, value.
+/// One row of [`QUERY`]: part, id, text, sealed, plain, consumers, readers, flag,
+/// value.
 type QueryRow = (
     i32,
     Option<Uuid>,
     Option<String>,
     Option<Vec<u8>>,
     Option<String>,
-    Option<String>,
+    Option<Vec<String>>,
+    Option<Vec<String>>,
     Option<bool>,
     Option<Uuid>,
 );
@@ -426,7 +431,7 @@ fn assemble(
     let mut held = Vec::new();
     let mut targets = Vec::with_capacity(ask.targets.len());
     let mut pseudonymised = Vec::new();
-    for (part, id, text, sealed, plain, client, flag, value) in rows {
+    for (part, id, text, sealed, plain, consumers, readers, flag, value) in rows {
         match (part, id, text, flag) {
             (0, Some(_), None, Some(flag)) => retired = Some(flag),
             (1, Some(person), None, None) => persons.push(person),
@@ -436,7 +441,10 @@ fn assemble(
                 PseudonymDomain {
                     id,
                     namespace,
-                    consumer_client_id: client,
+                    clients: Clients {
+                        consumers: consumers.unwrap_or_default(),
+                        readers: readers.unwrap_or_default(),
+                    },
                     retired: flag,
                 },
                 value,

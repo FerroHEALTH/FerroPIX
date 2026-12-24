@@ -713,7 +713,7 @@ export const en = {
         create: 'New pseudonym domain',
         resolve: 'Resolve a pseudonym',
         namespace: 'Namespace',
-        recipient: 'Recipient',
+        recipients: 'Recipients',
         pseudonyms: 'Pseudonyms',
         resolutions: 'Resolutions, 30 days',
         created: 'Created',
@@ -725,7 +725,11 @@ export const en = {
         newTitle: 'New pseudonym domain',
         newLine: 'Every person gets a pseudonym in this domain the first time a recipient asks for one.',
         name: 'Name',
-        recipientHint: 'The client id of the system that asks for pseudonyms. Leave it empty for none.',
+        recipientsHint:
+            'The client id of each system that asks for pseudonyms, one to a line. The first to ask creates one.',
+        readers: 'Only read',
+        readersHint:
+            'The client id of each system that reads a pseudonym that exists and never creates one, such as a query over many patients. One to a line.',
         namespaceHint: 'An OID, digits separated by dots, or an absolute URI.',
         cancel: 'Cancel',
         createDomain: 'Create domain',
@@ -740,14 +744,13 @@ export const en = {
         change: 'Change',
         changeTitle: 'Change the pseudonym domain',
         changeLine: 'The pseudonyms already minted keep their values.',
-        recipientKept: 'A recipient can be replaced, not removed.',
         retire: 'Retire this domain',
         retireHint:
             'It mints no more pseudonyms and its pseudonyms resolve to no one. A retired domain cannot come back.',
         saveChange: 'Save changes',
         saveRetire: 'Retire the domain',
-        line: (recipient: string) =>
-            `Pseudonyms for ${recipient}. A pseudonym never reveals the person; resolving one is logged and needs a reason.`,
+        line: (recipients: string) =>
+            `Pseudonyms for ${recipients}. A pseudonym never reveals the person; resolving one is logged and needs a reason.`,
         noRecipientLine: 'A pseudonym never reveals the person; resolving one is logged and needs a reason.',
         pseudonyms: 'Pseudonyms',
         added: (count: string) => `${count} added this month`,
@@ -757,7 +760,7 @@ export const en = {
         sinceMonth: 'This month',
         details: 'Details',
         namespace: 'Namespace',
-        recipient: 'Recipient',
+        recipients: 'Recipients',
         form: 'Form',
         formValue: 'A random UUID, minted once per person',
         created: 'Created',

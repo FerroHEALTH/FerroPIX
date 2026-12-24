@@ -20,10 +20,18 @@ use ferrohealth_config::removed::Retired;
 /// fails the test below until every refusal of the release just cut is
 /// deleted. A test holds it to the workspace version or the release after
 /// it, so it cannot fall behind.
-pub const PREPARING: &str = "0.0.70";
+pub const PREPARING: &str = "0.0.71";
+
+/// `pseudonym_domain[].consumer_client_id`, the one consumer of a domain
+/// before it could name several (#1259).
+pub const PSEUDONYM_CONSUMER: Retired = Retired::replaced(
+    "pseudonym_domain[].consumer_client_id",
+    "pseudonym_domain[].consumer_client_ids, a list such as [\"ferroehr\"]",
+    "0.0.71",
+);
 
 /// Every key refused by name.
-pub const ALL: [Retired; 0] = [];
+pub const ALL: [Retired; 1] = [PSEUDONYM_CONSUMER];
 
 #[cfg(test)]
 mod tests {

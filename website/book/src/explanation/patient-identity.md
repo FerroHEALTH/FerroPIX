@@ -222,8 +222,9 @@ A pseudonymisation domain is a namespace the clinical store names as a
 answers to the Manager (PIXm 3.1.0 §2:3.83.4.1.2.2, §2:3.83.4.1.3), and
 FerroPIX uses that room for three rules of its own design:
 
-- only the domain's one consumer (`consumer_client_id`) reads its
-  pseudonyms, and its first ask mints one;
+- only the clients the domain names read its pseudonyms: the first ask of a
+  consumer (`consumer_client_ids`) mints one, and a reader
+  (`reader_client_ids`) never causes one;
 - no other client reads them or causes a mint, so two clinical domains
   cannot be linked through FerroPIX;
 - a pseudonym never translates back through PIXm: a `sourceIdentifier` in a
@@ -231,7 +232,7 @@ FerroPIX uses that room for three rules of its own design:
 
 ```mermaid
 sequenceDiagram
-    participant E as Clinical store (the domain's consumer)
+    participant E as Clinical store (a consumer of the domain)
     participant P as FerroPIX
     participant St as Data steward
     E->>P: ITI-83, sourceIdentifier hospital|H-100001, targetSystem the namespace

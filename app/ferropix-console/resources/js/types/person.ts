@@ -65,6 +65,12 @@ export interface SourceRecord {
     demographics: Demographics;
 }
 
+/** The different numbers a person holds in one domain that gives a person one, each with who states it. */
+export interface NumberConflict {
+    domain: DomainRef;
+    numbers: { last: string; stated_by: DomainRef[] }[];
+}
+
 export type HistoryEvent =
     | { version: { record: string; version: number; channel: Channel } }
     | { linked: { record: string; kind: LinkKind } }
@@ -93,6 +99,8 @@ export interface Person {
     merged_into?: string;
     created_at: string;
     leading?: Demographics;
+    /** The domains that give a person one number in which this one holds several. */
+    conflicts?: NumberConflict[];
     identifiers: IdentifierRow[];
     records: SourceRecord[];
     history: HistoryEntry[];
@@ -118,6 +126,11 @@ export interface Persons {
     offset: number;
     next?: number;
     rows: PersonRow[];
+}
+
+/** `ferropix_operator_api::persons::TwoNumbers`. */
+export interface TwoNumbers {
+    persons: number;
 }
 
 export interface Hit {

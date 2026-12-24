@@ -5,7 +5,7 @@
 //! every person, the latest change first (`docs/architecture.md` §12.4).
 //!
 //! The query string carries only filters that identify no one (a domain, a
-//! state, the page); the text that may name someone is posted. Each row
+//! state, whether two numbers are held, the page); the text that may name someone is posted. Each row
 //! shows the name, birth date and sex the PDQm Supplier serves, the live
 //! records and their domains, and the time the person last changed, which
 //! `pix.person.changed_at` keeps. A page records a `view` steward action
@@ -27,6 +27,7 @@ use crate::operator::listing::{Page, Text};
 use crate::operator::person::UTC;
 use crate::operator::{Operator, OperatorError, demographics, domain_kind, snapshot, wire};
 use crate::outcome;
+use crate::store::{held, record};
 
 /// The filters a request names, read from its query or its body.
 #[derive(Debug, Default)]
@@ -35,6 +36,8 @@ struct Filters {
     domain: Option<String>,
     /// The state.
     state: Option<PersonState>,
+    /// Whether only persons that hold two different numbers are listed.
+    two_numbers: bool,
     /// The text.
     text: Option<Text>,
 }
@@ -49,6 +52,7 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
     let filters = Filters {
         domain: query.domain,
         state: query.state,
+        two_numbers: query.two_numbers,
         text: None,
     };
     let page = Page::of(query.offset, query.limit);
@@ -65,6 +69,7 @@ pub async fn filter(operator: &Operator, request: Request) -> Response {
     let filters = Filters {
         domain: posted.domain,
         state: posted.state,
+        two_numbers: posted.two_numbers,
         text: Text::read(&posted.text),
     };
     let page = Page::of(posted.offset, posted.limit);
@@ -91,8 +96,8 @@ async fn answer(
 }
 
 /// Pushes the conditions of `filters` on the person `p` and its served row
-/// `s`.
-fn push_filters(query: &mut QueryBuilder<Postgres>, filters: &Filters) {
+/// `s`, with `single` the domains that give a person one number.
+fn push_filters(query: &mut QueryBuilder<Postgres>, filters: &Filters, single: &[Uuid]) {
     query.push(" WHERE true");
     match filters.state {
         Some(PersonState::Active) => query.push(" AND s.person_id IS NOT NULL"),
@@ -111,6 +116,11 @@ fn push_filters(query: &mut QueryBuilder<Postgres>, filters: &Filters) {
                  AND r.removed_at IS NULL AND d.retired_at IS NULL AND d.system = ",
         );
         query.push_bind(domain.clone());
+        query.push(")");
+    }
+    if filters.two_numbers {
+        query.push(" AND p.id IN (");
+        held::push_holding_two(query, single);
         query.push(")");
     }
     if let Some(text) = &filters.text {
@@ -136,11 +146,18 @@ async fn read(
     page: Page,
 ) -> Result<Persons, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
+    let single: Vec<Uuid> = if filters.two_numbers {
+        record::single_domains(&record::domains(&mut *snapshot).await?)
+            .into_iter()
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut count: QueryBuilder<Postgres> = QueryBuilder::new(
         "SELECT count(*) FROM pix.person p
          LEFT JOIN pix.person_served s ON s.person_id = p.id",
     );
-    push_filters(&mut count, filters);
+    push_filters(&mut count, filters, &single);
     let total: i64 = count.build_query_scalar().fetch_one(&mut *snapshot).await?;
     let mut rows: QueryBuilder<Postgres> = QueryBuilder::new(format!(
         "SELECT p.id, p.status, s.person_id IS NOT NULL AS live,
@@ -152,7 +169,7 @@ async fn read(
          FROM pix.person p
          LEFT JOIN pix.person_served s ON s.person_id = p.id"
     ));
-    push_filters(&mut rows, filters);
+    push_filters(&mut rows, filters, &single);
     rows.push(" ORDER BY p.changed_at DESC, p.id DESC LIMIT ");
     rows.push_bind(i64::from(page.limit));
     rows.push(" OFFSET ");

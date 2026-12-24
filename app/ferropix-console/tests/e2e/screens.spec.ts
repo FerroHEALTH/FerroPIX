@@ -13,6 +13,7 @@ test('the sign-in page', async ({ page }) => {
 test('the overview', async ({ page }) => {
     await signIn(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+    await expect(page.getByText('3 persons hold two different numbers')).toBeVisible();
     await capture(page, 'overview');
 });
 
@@ -68,6 +69,21 @@ test('a person, its identifiers', async ({ page }) => {
     await page.goto(`/persons/${PERSON}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Jordan A. Sample' })).toBeVisible();
     await capture(page, 'person');
+});
+
+test('a person of two numbers, the numbers named first', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/persons/0193f2a4-7c1e-7000-8000-000000000002');
+    await expect(page.getByText('Two different numbers in one person')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Compare the records' })).toBeVisible();
+    await capture(page, 'person-two-numbers');
+});
+
+test('the persons that hold two numbers', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/persons?two_numbers=true');
+    await expect(page.getByRole('heading', { level: 1, name: 'Persons' })).toBeVisible();
+    await capture(page, 'persons-two-numbers');
 });
 
 test('a person, its records', async ({ page }) => {

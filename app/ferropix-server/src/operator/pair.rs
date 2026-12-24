@@ -89,24 +89,16 @@ pub async fn conflicts(
         return Ok(Vec::new());
     }
     let domains: Vec<Uuid> = domains.into_iter().collect();
-    let rows: Vec<ConflictRow> = sqlx::query_as(
+    let rows: Vec<ConflictRow> = sqlx::query_as(concat!(
         "SELECT DISTINCT ON (d.system, l.person_id, i.hmac)
                 l.person_id AS person, d.id AS domain_id, d.system, d.name, d.kind,
                 i.sealed, i.plain
-         FROM pix.link l
-         JOIN pix.source_record r ON r.id = l.record_id
-         CROSS JOIN LATERAL (
-             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
-                    r.identifier_value AS plain
-             UNION ALL
-             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
-             FROM pix.carried_identifier c
-             WHERE c.record_id = r.id AND c.version = r.head_version
-         ) i
-         JOIN pix.identifier_domain d ON d.id = i.domain_id
+         FROM ",
+        held::held_identifiers!(),
+        "
          WHERE l.person_id IN ($1, $2) AND upper_inf(l.valid) AND d.id = ANY($3)
          ORDER BY d.system, l.person_id, i.hmac",
-    )
+    ))
     .bind(first)
     .bind(second)
     .bind(&domains)

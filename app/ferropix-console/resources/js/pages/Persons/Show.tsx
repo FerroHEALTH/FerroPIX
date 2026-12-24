@@ -10,6 +10,7 @@ import { History } from '@/components/person/history';
 import { Identifiers } from '@/components/person/identifiers';
 import { MergeSheet, UndoDialog } from '@/components/person/merge';
 import { Records } from '@/components/person/records';
+import { TwoNumbersAlert } from '@/components/person/two-numbers';
 import { useReveal } from '@/components/person/reveal';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
@@ -66,6 +67,12 @@ export default function Show({ person, tab }: Readonly<{ person: Person; tab: Ta
                 }
             />
             <LoggedNote>{p.logged}</LoggedNote>
+            <TwoNumbersAlert
+                conflicts={person.conflicts ?? []}
+                merged={latest !== undefined}
+                historyHref={href('history')}
+                recordsHref={href('records')}
+            />
             {person.status === 'merged' && person.merged_into ? (
                 <p className="text-sm">
                     {p.mergedInto}{' '}

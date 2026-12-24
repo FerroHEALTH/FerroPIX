@@ -9,6 +9,7 @@ import {
     ErrorState,
     Input,
     Label,
+    PersonSummary,
     Sheet,
     SheetContent,
     SheetDescription,
@@ -21,11 +22,40 @@ import {
 import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { ConflictAlert } from '@/components/identifier-conflict';
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
-import { masked } from '@/lib/words';
-import type { Outcome, Preview } from '@/types/person';
+import { masked, sexWord } from '@/lib/words';
+import type { Outcome, Party, Preview } from '@/types/person';
+
+/** One person of a preview: what tells it from the other, down to its identifiers. */
+function PartyFacts({ party }: Readonly<{ party: Party }>) {
+    const t = useConsoleMessages();
+    const m = t.merge;
+    const format = useFormat();
+    const { name, birth_date, gender } = party.summary;
+    return (
+        <div className="flex min-w-0 flex-col gap-1">
+            <PersonSummary
+                name={name ?? m.unnamed}
+                birthDate={birth_date ? format.date(birth_date) : m.noBirthDate}
+                sex={sexWord(t, gender)}
+            />
+            <span className="font-mono text-xs break-all text-muted-foreground">{party.id}</span>
+            {party.identifiers.length === 0 ? null : (
+                <ul className="text-sm" aria-label={m.identifiers}>
+                    {party.identifiers.map((row, at) => (
+                        // Two numbers of one domain may be masked alike, so a row's place tells them apart.
+                        <li key={`${row.domain.system}-${at}`}>
+                            {row.domain.name} <span className="font-mono">{masked(row.last)}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
 
 /** The change table of a preview: who survives, what moves and who is told. */
 function Effect({ preview }: Readonly<{ preview: Preview }>) {
@@ -35,12 +65,8 @@ function Effect({ preview }: Readonly<{ preview: Preview }>) {
     return (
         <DefinitionList
             items={[
-                {
-                    id: 'survivor',
-                    label: m.survivor,
-                    value: `${preview.survivor.name ?? m.unnamed} · ${preview.survivor.id}`,
-                },
-                { id: 'merged', label: m.merged, value: `${preview.merged.name ?? m.unnamed} · ${preview.merged.id}` },
+                { id: 'survivor', label: m.survivor, value: <PartyFacts party={preview.survivor} /> },
+                { id: 'merged', label: m.merged, value: <PartyFacts party={preview.merged} /> },
                 { id: 'moves', label: m.moves, value: moves === '' ? m.nothing : moves },
                 {
                     id: 'pseudonyms',
@@ -79,7 +105,7 @@ function Reason({ value, onChange }: Readonly<{ value: string; onChange: (value:
 }
 
 /** Why a preview, a merge or an undo did not happen, as its words are keyed. */
-type Failure = 'refused' | 'unreachable' | 'stale' | 'laterMerge' | 'rejected' | 'unconfirmed';
+type Failure = 'refused' | 'unreachable' | 'stale' | 'laterMerge' | 'identifierConflict' | 'rejected' | 'unconfirmed';
 
 /** Whether the server refused the request itself; anything else is a server that did not answer. */
 function isRefusal(error: unknown): error is Refused {
@@ -95,6 +121,7 @@ function previewFailure(error: unknown): Failure {
 function changeFailure(error: unknown): Failure {
     if (!isRefusal(error)) return 'unconfirmed';
     if (error.refusal === 'later-merge') return 'laterMerge';
+    if (error.refusal === 'identifier-conflict') return 'identifierConflict';
     return error.status === 409 ? 'stale' : 'rejected';
 }
 
@@ -133,7 +160,7 @@ export function MergeSheet({
         }
     };
     const merge = async () => {
-        if (!preview || reason.trim() === '') {
+        if (!preview || preview.conflicts.length > 0 || reason.trim() === '') {
             return;
         }
         setProcessing(true);
@@ -199,8 +226,9 @@ export function MergeSheet({
                     {failure ? <ErrorState title={m[failure]} /> : null}
                     {preview ? (
                         <>
+                            <ConflictAlert conflicts={preview.conflicts} />
                             <Effect preview={preview} />
-                            <Reason value={reason} onChange={setReason} />
+                            {preview.conflicts.length > 0 ? null : <Reason value={reason} onChange={setReason} />}
                         </>
                     ) : null}
                 </div>

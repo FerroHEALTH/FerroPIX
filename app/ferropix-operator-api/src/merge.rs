@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::candidate::PersonIdentifier;
+use crate::candidate::{IdentifierConflict, PersonIdentifier};
 use crate::patient::{Masked, Summary};
 
 /// The query of `GET {base}/operator/merges/preview`: the two persons of a
@@ -46,11 +46,14 @@ pub struct Party {
     /// opaque digest of the person and its records, which names no time and
     /// no order.
     pub version: String,
-    /// The leading name, when the person's records state one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    /// The person's name, birth date and sex: what the PDQm Supplier serves
+    /// for it, or for a person merged away what its records stated when they
+    /// moved.
+    pub summary: Summary,
     /// When the person was created, RFC 3339 UTC.
     pub created_at: String,
+    /// The identifiers the person holds, masked.
+    pub identifiers: Vec<PersonIdentifier>,
 }
 
 /// A pseudonym that resolves to another person after the change.
@@ -84,6 +87,10 @@ pub struct Preview {
     /// reverted first, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_revert: Option<String>,
+    /// The domains in which the two persons hold different identifiers and a
+    /// person has one, the survivor's first; a merge is refused while there
+    /// is one. A revert's preview names none.
+    pub conflicts: Vec<IdentifierConflict>,
     /// The identifiers that move from one person to the other, masked.
     pub identifiers: Vec<PersonIdentifier>,
     /// The pseudonyms that resolve to the other person afterwards.

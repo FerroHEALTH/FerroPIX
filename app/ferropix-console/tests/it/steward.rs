@@ -43,7 +43,7 @@ fn pair() -> Value {
         "a": record("r-a"), "b": record("r-b"),
         "thresholds": { "certain": 0.98, "probable": 0.8, "possible": 0.6 },
         "merges": false,
-        "link": { "survivor": PERSON, "moves": [], "shared": [], "authoritative": [] },
+        "link": { "survivor": PERSON, "moves": [], "shared": [], "authoritative": [], "conflicts": [] },
         "others": [],
         "created_at": "2026-12-18T08:00:00Z"
     })
@@ -299,4 +299,33 @@ async fn a_merge_page_reads_its_merge() {
         .await;
     page.assert_ok();
     page.assert_inertia().component("Merges/Show");
+}
+
+#[tokio::test]
+async fn a_link_over_two_national_numbers_answers_the_server_s_word_for_it() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    for (code, word) in [
+        ("identifier-conflict", json!("identifier-conflict")),
+        ("stale", json!(null)),
+    ] {
+        console.pix.reset().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/operator/candidates/{PAIR}/decide")))
+            .respond_with(refusal(code).expect("a type the server has"))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+        let refused = console
+            .app
+            .post(format!("/pairs/{PAIR}/decide"))
+            .header("accept", "application/json")
+            .form(json!({
+                "verdict": "link", "a_version": "3", "b_version": "3", "reason": "the same patient",
+            }))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        refused.assert_status(409);
+        assert_eq!(word, refused.json()["refusal"], "{code}");
+    }
 }

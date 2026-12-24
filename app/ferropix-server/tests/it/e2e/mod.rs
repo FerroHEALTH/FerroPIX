@@ -22,6 +22,7 @@ mod feed_sender;
 pub(crate) mod feeds;
 mod gate;
 mod hl7v2;
+mod identifier_conflicts;
 mod indicator;
 mod leak;
 mod lists;

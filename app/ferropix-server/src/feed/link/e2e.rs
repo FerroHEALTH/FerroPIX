@@ -39,7 +39,7 @@ async fn blocked(
         .map(|row| {
             let mut subject = Subject::default();
             row.read_into(&mut subject, me).expect("the features read");
-            row.other(subject)
+            row.other(subject, me).expect("the identifiers read")
         })
         .collect()
 }
@@ -118,12 +118,13 @@ async fn a_pair_is_written_only_for_the_block_row_it_was_scored_on() {
             .expect("the domain is seeded"),
     ];
     let local_domains = record::local_domains(&domains);
+    let single_domains = record::single_domains(&domains);
     let me = attempt::me(
         RecordId::from_uuid(mine),
         version,
         &subject,
         &[],
-        &local_domains,
+        (&local_domains, &single_domains),
         false,
     );
 

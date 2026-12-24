@@ -38,6 +38,12 @@ thresholds. **Identifiers** shows the two persons the records are in,
 with their identifiers masked, and what a link would move or keep.
 **Other candidates** lists the other open pairs either record is in.
 
+When the two persons hold different numbers in a domain that gives a person
+one, such as two BSNs, the page, the side panel and the link dialog say so
+first, with the last characters of both. Such a pair cannot be linked: choose
+**Not a match**, or defer it and ask the source that holds the wrong number to
+correct it ([Hard conflicts](matching.md#hard-conflicts)).
+
 You decide in the bar at the foot of the page, always with a reason. The
 keys `l`, `n` and `d` start a decision, and `[` and `]` go to the previous
 and next pair.
@@ -65,7 +71,10 @@ On a person's page choose **Merge with…**, name the other person by the id
 FerroPIX gave it, from a search or a pair, and choose which person to
 keep. **Preview** shows, before anything is written:
 
-- both persons, the one you keep surviving;
+- different numbers in a domain that gives a person one, first, since a merge
+  over them is refused;
+- both persons, the one you keep surviving, each with its name, birth date, sex
+  and identifiers;
 - the identifiers that move to the survivor;
 - the pseudonyms that then resolve to the survivor, whose values never
   change ([Pseudonyms](../integrate/pseudonyms.md));

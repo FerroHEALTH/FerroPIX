@@ -55,7 +55,7 @@ use crate::feed::link::MergeKind;
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
-use crate::matching::subject::Subject;
+use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
 use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
@@ -432,9 +432,10 @@ impl Feeder {
                 .ok_or(StoreError::VersionOverflow)?,
             &fed.subject,
             &carried,
-            &domains.local,
+            (&domains.local, &domains.single),
             domain.kind == DomainKind::Master,
         );
+        me.own = Some(IdentifierKey::new(domain.id.uuid(), own));
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         let binds = Binds::of(self, &me, locked.person);
@@ -552,12 +553,13 @@ impl Feeder {
             merged.push(former);
         }
         let local_domains = record::local_domains(&domains);
+        let single_domains = record::single_domains(&domains);
         let me = me(
             kept.id,
             version,
             &subject,
             &survivor_carried,
-            &local_domains,
+            (&local_domains, &single_domains),
             domain.kind == DomainKind::Master,
         );
         let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;

@@ -15,6 +15,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use ferropix_operator_api::patient::IdentifierType;
 use serde_json::value::RawValue;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -87,6 +88,9 @@ pub struct Domain {
     pub sensitive: bool,
     /// Whether the domain is retired, so it answers as unknown.
     pub retired: bool,
+    /// Whether the domain gives a person one identifier: an `authoritative`
+    /// domain whose identifier type does.
+    pub single: bool,
 }
 
 /// The channel a version arrived on.
@@ -155,7 +159,7 @@ where
     E: sqlx::PgExecutor<'c>,
 {
     let row: Option<DomainRow> = sqlx::query_as(
-        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL
+        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type
          FROM pix.identifier_domain WHERE system = $1",
     )
     .bind(system)
@@ -174,7 +178,7 @@ where
     E: sqlx::PgExecutor<'c>,
 {
     let rows: Vec<DomainRow> = sqlx::query_as(
-        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL
+        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type
          FROM pix.identifier_domain ORDER BY system",
     )
     .fetch_all(executor)
@@ -182,16 +186,17 @@ where
     rows.into_iter().map(read_domain).collect()
 }
 
-/// A domain row: id, system, kind, sensitive, retired.
-type DomainRow = (Uuid, String, String, bool, bool);
+/// A domain row: id, system, kind, sensitive, retired, identifier type.
+type DomainRow = (Uuid, String, String, bool, bool, String);
 
 /// The fingerprint of every domain row the store holds.
 ///
-/// It is an MD5 over each row's id, system, kind, sensitive flag and
-/// retirement, in system order. A statement that reads it beside its own
-/// work tells whether the domains a server keeps are still the store's.
+/// It is an MD5 over each row's id, system, kind, sensitive flag,
+/// retirement and identifier type, in system order. A statement that reads
+/// it beside its own work tells whether the domains a server keeps are still
+/// the store's.
 pub const DOMAINS_FINGERPRINT: &str = "(SELECT md5(coalesce(string_agg(concat_ws('|', id, system, kind, \
-     sensitive, retired_at IS NOT NULL), ',' ORDER BY system), '')) FROM pix.identifier_domain)";
+     sensitive, retired_at IS NOT NULL, identifier_type), ',' ORDER BY system), '')) FROM pix.identifier_domain)";
 
 /// Every domain the store holds, as [`domains`] reads them, with the
 /// [`DOMAINS_FINGERPRINT`] they were read under.
@@ -204,6 +209,8 @@ pub struct Domains {
     /// The ids of the `local` domains, which the scorer compares a record's
     /// identifiers in.
     pub local: BTreeSet<Uuid>,
+    /// The ids of the domains that give a person one identifier.
+    pub single: BTreeSet<Uuid>,
 }
 
 /// The domains a server keeps between feeds (#1078).
@@ -258,9 +265,11 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
         Option<String>,
         Option<bool>,
         Option<bool>,
+        Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL
+        "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL,
+                d.identifier_type
          FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint) AS f
          LEFT JOIN pix.identifier_domain d ON true
          ORDER BY d.system"
@@ -275,16 +284,20 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
         .into_iter()
         // NOTE: no specification governs this: our own design; the one row of a store
         // with no domain holds the fingerprint alone, and names no domain.
-        .filter_map(|(_, id, system, kind, sensitive, retired)| {
-            Some((id?, system?, kind?, sensitive?, retired?))
-        })
+        .filter_map(
+            |(_, id, system, kind, sensitive, retired, identifier_type)| {
+                Some((id?, system?, kind?, sensitive?, retired?, identifier_type?))
+            },
+        )
         .map(read_domain)
         .collect::<Result<Vec<Domain>, _>>()?;
     let local = local_domains(&list);
+    let single = single_domains(&list);
     Ok(Domains {
         fingerprint,
         list,
         local,
+        single,
     })
 }
 
@@ -297,13 +310,28 @@ pub fn local_domains(list: &[Domain]) -> BTreeSet<Uuid> {
         .collect()
 }
 
+/// Returns the ids of the domains of `list` that give a person one
+/// identifier, a retired one aside, whose identifiers name nobody any more.
+#[must_use]
+pub fn single_domains(list: &[Domain]) -> BTreeSet<Uuid> {
+    list.iter()
+        .filter(|domain| domain.single && !domain.retired)
+        .map(|domain| domain.id.uuid())
+        .collect()
+}
+
 /// Reads one domain row.
-fn read_domain((id, system, kind, sensitive, retired): DomainRow) -> Result<Domain, StoreError> {
+fn read_domain(
+    (id, system, kind, sensitive, retired, identifier_type): DomainRow,
+) -> Result<Domain, StoreError> {
     let kind = match kind.as_str() {
         "local" => DomainKind::Local,
         "authoritative" => DomainKind::Authoritative,
         "master" => DomainKind::Master,
         _ => return Err(StoreError::UnknownDomainKind { system }),
+    };
+    let Some(identifier_type) = IdentifierType::from_code(&identifier_type) else {
+        return Err(StoreError::UnknownIdentifierType { system });
     };
     Ok(Domain {
         id: DomainId(id),
@@ -311,6 +339,7 @@ fn read_domain((id, system, kind, sensitive, retired): DomainRow) -> Result<Doma
         kind,
         sensitive,
         retired,
+        single: kind == DomainKind::Authoritative && identifier_type.one_per_person(),
     })
 }
 

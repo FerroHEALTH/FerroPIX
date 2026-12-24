@@ -101,7 +101,7 @@ pub async fn read(operator: &Operator, id: Uuid) -> Result<Option<Person>, Opera
     let leading = leading(&mut snapshot, id).await?;
     let sealer = operator.store.sealer();
     let (mut identifiers, records) = records(&mut snapshot, sealer, id).await?;
-    identifiers.extend(carried(&mut snapshot, sealer, id).await?);
+    identifiers.extend(carried(&mut snapshot, sealer, &[id]).await?);
     identifiers.sort_by(|left, right| left.domain.system.cmp(&right.domain.system));
     let (history, history_truncated) = history(&mut snapshot, id).await?;
     let pseudonyms = pseudonyms(&mut snapshot, id).await?;
@@ -256,12 +256,12 @@ struct CarriedRow {
     received_at: String,
 }
 
-/// Reads the authoritative identifiers the person's current records carry
-/// with no record of their own, masked.
+/// Reads the authoritative identifiers the current records of `persons` carry
+/// with no record of their own, masked, each value once.
 pub(super) async fn carried(
     connection: &mut PgConnection,
     sealer: &Sealer,
-    person: Uuid,
+    persons: &[Uuid],
 ) -> Result<Vec<IdentifierRow>, OperatorError> {
     let rows: Vec<CarriedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT ON (d.system, c.identifier_hmac)
@@ -273,7 +273,7 @@ pub(super) async fn carried(
          JOIN pix.carried_identifier c ON c.record_id = r.id AND c.version = r.head_version
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          JOIN pix.identifier_domain d ON d.id = c.domain_id
-         WHERE l.person_id = $1 AND upper_inf(l.valid)
+         WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
            AND r.active AND r.removed_at IS NULL
            AND d.kind = 'authoritative' AND d.retired_at IS NULL
            AND NOT EXISTS (
@@ -282,7 +282,7 @@ pub(super) async fn carried(
            )
          ORDER BY d.system, c.identifier_hmac, v.received_at DESC"
     )))
-    .bind(person)
+    .bind(persons)
     .fetch_all(&mut *connection)
     .await?;
     rows.into_iter()

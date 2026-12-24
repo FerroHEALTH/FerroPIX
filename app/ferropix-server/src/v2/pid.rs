@@ -36,6 +36,8 @@ pub struct Cx {
     pub system: Option<String>,
     /// CX-1.
     pub value: String,
+    /// CX-8, the last date the identifier is valid, as a FHIR `date`.
+    pub expires: Option<String>,
 }
 
 impl std::fmt::Debug for Cx {
@@ -72,7 +74,15 @@ pub fn identifiers(
             } else {
                 authorities.system(&hd)
             };
-            Some(Cx { system, value })
+            let expires = repetition
+                .component(8)
+                .and_then(|component| component.subcomponent(1))
+                .and_then(birth_date);
+            Some(Cx {
+                system,
+                value,
+                expires,
+            })
         })
         .collect()
 }
@@ -109,15 +119,15 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 }
 
 /// Returns the `Patient` of the PID at `index` of `parsed`, carrying
-/// `identifiers`, each with a system, and `links`, the `Patient.link`
+/// `identifiers`, those with a system, and `links`, the `Patient.link`
 /// entries.
 ///
 /// The PID maps through `segment-pid-to-patient` of the HL7 v2-to-FHIR
 /// 1.0.0 maps, with every table value translated on `terminology`. PID-3 is
 /// FerroPIX's own: the Manager reads each CX-4 against its identifier
 /// domains (ITI TF-2 §3.8.4.1.3), so `identifiers` replace the map's
-/// `identifier`. A table value the server translates to nothing is left
-/// out and counted, as a value the hand-written map knew no code for was.
+/// `identifier`, each with its CX-8 as the end of its `period`. A table value
+/// the server translates to nothing is left out and counted.
 ///
 /// # Errors
 /// Returns [`PidError::BirthDate`] when PID-7 is valued and no date,
@@ -127,7 +137,7 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 pub async fn patient(
     parsed: &Parsed,
     index: usize,
-    identifiers: &[(String, String)],
+    identifiers: &[Cx],
     links: Vec<Value>,
     terminology: &Terminology,
 ) -> Result<Object, PidError> {
@@ -158,8 +168,17 @@ pub async fn patient(
         Value::Array(
             identifiers
                 .iter()
-                .map(|(system, value)| {
-                    object([("system", string(system)), ("value", string(value))])
+                .filter_map(|cx| {
+                    let system = string(cx.system.as_deref()?);
+                    let value = string(&cx.value);
+                    Some(match &cx.expires {
+                        Some(end) => object([
+                            ("system", system),
+                            ("value", value),
+                            ("period", object([("end", string(end))])),
+                        ]),
+                        None => object([("system", system), ("value", value)]),
+                    })
                 })
                 .collect(),
         ),
@@ -419,11 +438,7 @@ mod tests {
         let (_server, stub, client) = terminology().await;
         let parsed = parsed(text);
         let pid = parsed.message().segments().get(2).expect("a PID").clone();
-        let known: Vec<(String, String)> =
-            identifiers(pid.field(3), &authorities(), HOSPITAL_DOMAIN)
-                .into_iter()
-                .filter_map(|cx| Some((cx.system?, cx.value)))
-                .collect();
+        let known = identifiers(pid.field(3), &authorities(), HOSPITAL_DOMAIN);
         let read = patient(&parsed, 2, &known, Vec::new(), &client)
             .await
             .expect("the PID reads");
@@ -472,6 +487,21 @@ mod tests {
         assert_eq!(fhir.telecom.len(), 3);
         assert_eq!(fhir.address.len(), 1);
         assert_eq!(fhir.extension.len(), 1, "the mother's maiden name");
+    }
+
+    #[tokio::test]
+    async fn a_cx_8_is_the_end_of_the_identifier_s_period() {
+        let object = read(&message(
+            "PID|1||PAT-1^^^EAST^^^^20201231~PAT-2^^^EAST||Proefsma||19800229|F",
+        ))
+        .await;
+        let fhir = Patient::from_json(&object, &mut Path::root("Patient")).expect("a Patient");
+        let ends: Vec<Option<&str>> = fhir
+            .identifier
+            .iter()
+            .map(|identifier| identifier.period.as_ref()?.end.as_ref()?.value.as_deref())
+            .collect();
+        assert_eq!(vec![Some("2020-12-31"), None], ends);
     }
 
     #[tokio::test]

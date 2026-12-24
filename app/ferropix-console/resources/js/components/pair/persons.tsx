@@ -15,7 +15,7 @@ import {
     buttonVariants,
     useFormat,
 } from '@ferrohealth/ui';
-import { personIdPrefix } from '@/lib/person';
+import { handleKey, personIdPrefix } from '@/lib/person';
 
 import { useConsoleMessages } from '@/lang';
 import { masked, sexWord } from '@/lib/words';
@@ -53,7 +53,7 @@ function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
                 </TableHeader>
                 <TableBody>
                     {record.identifiers.map((identifier) => (
-                        <TableRow key={`${identifier.domain.system}-${identifier.last}`}>
+                        <TableRow key={handleKey(identifier.handle)}>
                             <TableCell>{identifier.domain.name}</TableCell>
                             <TableCell className="font-mono">{masked(identifier.last)}</TableCell>
                             <TableCell oneLine className="hidden sm:table-cell">
@@ -88,7 +88,11 @@ export function PairIdentifiers({ pair }: Readonly<{ pair: Pair }>) {
                 <h2 id={`link-${pair.id}`} className="text-base font-semibold">
                     {p.linkTitle}
                 </h2>
-                <p className="text-sm">{pair.link.shared.length === 0 ? p.linkNone : p.linkShared}</p>
+                {pair.link.conflicts.length > 0 ? (
+                    <p className="text-sm">{p.ifLinkRefused}</p>
+                ) : (
+                    <p className="text-sm">{pair.link.shared.length === 0 ? p.linkNone : p.linkShared}</p>
+                )}
                 <DefinitionList
                     items={[
                         {

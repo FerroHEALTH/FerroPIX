@@ -58,6 +58,12 @@ impl IdentifierKey {
     pub const fn hmac(&self) -> &[u8; 32] {
         &self.hmac
     }
+
+    /// Returns whether `other` is a different value in the same domain.
+    #[must_use]
+    pub fn contradicts(&self, other: &Self) -> bool {
+        self.domain == other.domain && self.hmac != other.hmac
+    }
 }
 
 impl fmt::Debug for IdentifierKey {

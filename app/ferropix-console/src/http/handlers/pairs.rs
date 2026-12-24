@@ -7,7 +7,8 @@
 //! its Compare, Identifiers and Other candidates tabs, and
 //! `POST /pairs/{pair}/decide` posts a steward's link, not-a-match or
 //! deferral with the reason and the record versions the page read. The
-//! decision answers JSON, so a refusal such as `409` shows in place and the
+//! decision answers JSON, so a refusal such as `409` shows in place, with the
+//! server's word for one over two different identifiers, and the
 //! page goes on to the next pair itself.
 
 use ferropix_operator_api::candidate::{Candidate, Decided, Decision, Verdict};
@@ -15,7 +16,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::{filter_word, refused, route_id};
+use crate::http::handlers::{answered, filter_word, refused, route_id};
 use crate::pix::Pix;
 use crate::views::operator::Steward;
 
@@ -95,9 +96,6 @@ pub async fn decide(
             &["operator", "candidates", &id, "decide"],
             &body,
         )
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Json(decided)
-        .with_header("cache-control", "no-store")
-        .into_response())
+        .await;
+    answered(decided)
 }

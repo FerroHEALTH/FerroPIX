@@ -352,39 +352,78 @@ pub(super) fn candidate() -> serde_json::Value {
     })
 }
 
+/// Returns `document` with each value of `changes` set at its JSON pointer
+/// (RFC 6901), whose last name is a member of an object the document holds.
+fn with(
+    mut document: serde_json::Value,
+    changes: impl IntoIterator<Item = (String, serde_json::Value)>,
+) -> serde_json::Value {
+    for (pointer, value) in changes {
+        let member = pointer.rsplit_once('/').and_then(|(parent, name)| {
+            let parent = document.pointer_mut(parent)?.as_object_mut()?;
+            Some((parent, name))
+        });
+        if let Some((parent, name)) = member {
+            parent.insert(name.to_owned(), value);
+        }
+    }
+    document
+}
+
 /// A pair of twins with long names, who hold two national numbers that end
 /// alike.
 pub(super) fn twins() -> serde_json::Value {
-    let mut pair = candidate();
     let bsn = domain(
         "0193f2c0-0000-7000-8000-000000000010",
         "urn:oid:2.999.10.0",
         "National ID (BSN)",
         "authoritative",
     );
+    let gp = domain(
+        "0193f2c0-0000-7000-8000-000000000012",
+        "urn:oid:2.999.10.2",
+        "GP network",
+        "local",
+    );
     let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
-    let (first, second) = ("Wilhelmina Alexandra", "Wilhelmina Anastasia");
-    pair["id"] = json!(TWINS);
-    pair["score"] = json!(0.99);
-    pair["grade"] = json!("certain");
-    pair["evidence"]["score"] = json!(0.99);
-    pair["evidence"]["grade"] = json!("certain");
-    pair["evidence"]["conflicts"] = json!(["authoritative_identifier"]);
-    for (side, given) in [("a", first), ("b", second)] {
-        pair[side]["demographics"]["names"] = json!([{ "family": family, "given": [given] }]);
-        pair["evidence"]["fields"][0][side] = json!(family);
-        pair["evidence"]["fields"][1][side] = json!(given);
-    }
-    if let Some(identifiers) = pair["b"]["identifiers"].as_array_mut() {
-        identifiers.push(json!({
-            "handle": { "carried": "c-bsn-b" }, "domain": bsn, "last": "123",
-            "state": "active", "last_fed": "2026-12-17T10:00:00Z"
-        }));
-    }
     let national = json!({ "domain": bsn, "last": "123" });
-    pair["link"]["authoritative"] = json!([national, national]);
-    pair["link"]["conflicts"] = json!([{ "domain": bsn, "first": ["123"], "second": ["123"] }]);
-    pair
+    let mut changes = vec![
+        ("/id", json!(TWINS)),
+        ("/score", json!(0.99)),
+        ("/grade", json!("certain")),
+        ("/evidence/score", json!(0.99)),
+        ("/evidence/grade", json!("certain")),
+        (
+            "/evidence/conflicts",
+            json!(["authoritative_identifier"]),
+        ),
+        ("/link/authoritative", json!([national, national])),
+        (
+            "/link/conflicts",
+            json!([{ "domain": bsn, "first": ["123"], "second": ["123"] }]),
+        ),
+        (
+            "/b/identifiers",
+            json!([
+                { "handle": { "record": "r-gp" }, "domain": gp, "last": "218", "state": "active", "last_fed": "2026-12-17T10:00:00Z" },
+                { "handle": { "carried": "c-bsn-b" }, "domain": bsn, "last": "123", "state": "active", "last_fed": "2026-12-17T10:00:00Z" },
+            ]),
+        ),
+    ]
+    .into_iter()
+    .map(|(pointer, value)| (pointer.to_owned(), value))
+    .collect::<Vec<_>>();
+    for (side, given) in [("a", "Wilhelmina Alexandra"), ("b", "Wilhelmina Anastasia")] {
+        changes.extend([
+            (
+                format!("/{side}/demographics/names"),
+                json!([{ "family": family, "given": [given] }]),
+            ),
+            (format!("/evidence/fields/0/{side}"), json!(family)),
+            (format!("/evidence/fields/1/{side}"), json!(given)),
+        ]);
+    }
+    with(candidate(), changes)
 }
 
 /// The merges list.

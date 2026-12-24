@@ -386,8 +386,9 @@ async fn a_merge_posts_the_persons_and_versions_it_previewed_and_answers_the_sur
             merge: String::from("0193f2a5-0000-7000-8000-00000000000b"),
             action: String::from("0193f2a5-0000-7000-8000-00000000000c"),
             survivor: SURVIVOR.to_owned(),
-            merged: PERSON.to_owned(),
+            merged: Some(PERSON.to_owned()),
             moved: 1,
+            removed: 0,
         }))
         .expect(1)
         .mount(&console.pix)
@@ -500,8 +501,9 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
             merge: merge.to_owned(),
             action: String::from("0193f2a5-0000-7000-8000-00000000000c"),
             survivor: PERSON.to_owned(),
-            merged: SURVIVOR.to_owned(),
+            merged: Some(SURVIVOR.to_owned()),
             moved: 1,
+            removed: 0,
         }))
         .expect(1)
         .mount(&console.pix)

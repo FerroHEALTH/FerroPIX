@@ -10,7 +10,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
-use ferropix_operator_api::candidate::{Candidate, Decided, Status};
+use ferropix_operator_api::candidate::{Candidate, CandidateRecord, Decided, Status};
 use ferropix_operator_api::overview::Overview;
 use ferropix_operator_api::patient::Grade;
 use ferropix_testkit::containers::e2e_enabled;
@@ -61,7 +61,7 @@ async fn another_patient(harness: &Harness, n: usize) {
 }
 
 /// The side of `read` that shows the laboratory's record, with its version.
-fn laboratory(read: &Candidate) -> &ferropix_operator_api::candidate::CandidateRecord {
+fn laboratory(read: &Candidate) -> &CandidateRecord {
     [&read.a, &read.b]
         .into_iter()
         .find(|record| record.domain.system == LABORATORY_DOMAIN)

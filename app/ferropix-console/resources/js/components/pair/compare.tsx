@@ -166,7 +166,7 @@ export function Compare({ pair }: Readonly<{ pair: Pair }>) {
                 </div>
             </div>
             <div className="flex flex-col gap-4">
-                <IfLink pair={pair} />
+                {pair.gone ? null : <IfLink pair={pair} />}
                 <WhyScore pair={pair} />
             </div>
         </div>

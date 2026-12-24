@@ -190,6 +190,7 @@ test('a deferred pair that is back, changed meanwhile, can be decided and not li
     await page.goto(`/pairs/${CHANGED}`);
     await expect(page.getByText('A record changed since this pair was found')).toBeVisible();
     await expect(page.getByText('A source removed one of the records')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'If you link' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Not a match' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Link records' })).toBeDisabled();
     await capture(page, 'pair-changed');

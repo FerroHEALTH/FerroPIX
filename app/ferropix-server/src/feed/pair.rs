@@ -191,15 +191,15 @@ pub async fn rescored(
         Ok((subject, Held::read(keys.as_deref(), &single)?))
     };
     let ((a, a_held), (b, b_held)) = (head(pair.a.record)?, head(pair.b.record)?);
-    let mut scored = scorer.score(&a, &b, found.blocking_key);
+    let mut result = scorer.score(&a, &b, found.blocking_key);
     let mut conflicts = conflict::conflicts(&a, &b);
     if a_held.contradicts(&b_held) {
         conflicts.insert(0, Conflict::AuthoritativeIdentifier);
     }
-    scored.evidence.conflicts = conflicts;
-    scored.grade = scored.grade.max(Grade::Possible);
-    scored.evidence.grade = scored.grade;
-    Ok(scored)
+    result.evidence.conflicts = conflicts;
+    result.grade = result.grade.max(Grade::Possible);
+    result.evidence.grade = result.grade;
+    Ok(result)
 }
 
 /// Holds the candidate of `pair` against the versions it is shown at, with
@@ -213,7 +213,7 @@ pub(super) async fn renew(
     scorer: &Scorer,
     pair: &Pair,
 ) -> Result<(), StoreError> {
-    let scored = rescored(&mut *connection, scorer, pair).await?;
+    let result = rescored(&mut *connection, scorer, pair).await?;
     sqlx::query(
         "UPDATE pix.candidate
          SET a_version = $2, b_version = $3, score = $4, grade = $5, evidence = $6
@@ -222,9 +222,9 @@ pub(super) async fn renew(
     .bind(pair.candidate)
     .bind(pair.a.version)
     .bind(pair.b.version)
-    .bind(scored.score)
-    .bind(scored.grade.code())
-    .bind(evidence::pack(&scored.evidence)?)
+    .bind(result.score)
+    .bind(result.grade.code())
+    .bind(evidence::pack(&result.evidence)?)
     .execute(&mut *connection)
     .await?;
     Ok(())

@@ -12,16 +12,12 @@
 //! decided it and why. The answers name no person. No specification governs
 //! these routes: our own design.
 
-use std::sync::Arc;
-
 use axum::extract::Request;
 use axum::response::{IntoResponse as _, Response};
-use axum::routing::{MethodFilter, MethodRouter, on};
 use ferropix_operator_api::delivery::{Deliveries, Delivery, Skip};
-use http::{Method, StatusCode};
+use http::StatusCode;
 use uuid::Uuid;
 
-use crate::auth::table::Route;
 use crate::operator::overview::notification_channel;
 use crate::operator::{Operator, OperatorError, Recorded, count, record_action, wire};
 use crate::outcome;
@@ -33,33 +29,6 @@ const NOT_WAITING: &str = "no message that a recipient did not take has this id"
 
 /// The refusal of a skip that gives no reason.
 const NO_REASON: &str = "passing over a message states its reason";
-
-/// Returns the handler of `route` when it is one of the deliveries, under
-/// `filter`.
-#[must_use]
-pub fn handler(
-    route: &Route,
-    filter: MethodFilter,
-    operator: &Arc<Operator>,
-) -> Option<MethodRouter> {
-    let operator = Arc::clone(operator);
-    let handler = match (route.method.clone(), route.path) {
-        (Method::GET, "/operator/deliveries") => on(filter, move || {
-            let operator = Arc::clone(&operator);
-            async move { list(&operator).await }
-        }),
-        (Method::POST, "/operator/deliveries/{id}/retry") => on(filter, move |request: Request| {
-            let operator = Arc::clone(&operator);
-            async move { retry(&operator, request).await }
-        }),
-        (Method::POST, "/operator/deliveries/{id}/skip") => on(filter, move |request: Request| {
-            let operator = Arc::clone(&operator);
-            async move { skip(&operator, request).await }
-        }),
-        _ => return None,
-    };
-    Some(handler)
-}
 
 /// Answers the recipients that are behind.
 pub async fn list(operator: &Operator) -> Response {

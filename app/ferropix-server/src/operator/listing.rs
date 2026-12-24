@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the person list and the merge list share: their routes, the page a
-//! request asks for, and the text filter read as an id prefix or as names.
+//! request asks for, and the text filter read as an id prefix or as names. The
+//! routes of the deliveries are served here too.
 //!
 //! An id prefix is read through the primary key as the range of uuids that
 //! start with it, and each name word as the prefix of a family or a given
@@ -20,7 +21,7 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::auth::table::Route;
-use crate::operator::{Operator, merged, persons};
+use crate::operator::{Operator, deliveries, merged, persons};
 
 /// The most name words a text filter reads; the rest are left out.
 const WORDS: usize = 4;
@@ -28,8 +29,8 @@ const WORDS: usize = 4;
 /// The fewest characters an id prefix holds, so a short word is a name.
 const ID_PREFIX: usize = 4;
 
-/// Returns the handler of `route` when it is a route of the two lists, under
-/// `filter`.
+/// Returns the handler of `route` when it is a route of the two lists or of
+/// the deliveries, under `filter`.
 #[must_use]
 pub fn handler(
     route: &Route,
@@ -57,6 +58,18 @@ pub fn handler(
         (Method::GET, "/operator/merges/{id}") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { merged::one(&operator, request).await }
+        }),
+        (Method::GET, "/operator/deliveries") => on(filter, move || {
+            let operator = Arc::clone(&operator);
+            async move { deliveries::list(&operator).await }
+        }),
+        (Method::POST, "/operator/deliveries/{id}/retry") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { deliveries::retry(&operator, request).await }
+        }),
+        (Method::POST, "/operator/deliveries/{id}/skip") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { deliveries::skip(&operator, request).await }
         }),
         _ => return None,
     };

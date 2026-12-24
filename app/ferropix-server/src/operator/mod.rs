@@ -190,9 +190,6 @@ pub fn handler(
     if let Some(handler) = listing::handler(route, filter, operator) {
         return Some(handler);
     }
-    if let Some(handler) = deliveries::handler(route, filter, operator) {
-        return Some(handler);
-    }
     let operator = Arc::clone(operator);
     let handler = match (route.method.clone(), route.path) {
         (Method::GET, "/operator/overview") => on(filter, move |request: Request| {

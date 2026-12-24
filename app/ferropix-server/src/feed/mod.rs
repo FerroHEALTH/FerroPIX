@@ -33,6 +33,7 @@ pub mod master;
 pub mod merging;
 pub mod notify;
 pub mod pair;
+mod revise;
 pub mod steward;
 pub mod undone;
 mod write;
@@ -56,9 +57,9 @@ use crate::feed::attempt::{
     Resolving, Revising, announced, authoritative_keys, condition, current, identity_keys,
     local_keys, me,
 };
-use crate::feed::change::{Completed, Part, Stated};
+use crate::feed::change::Stated;
 use crate::feed::link::MergeKind;
-use crate::feed::link::candidates::{self, Binds};
+use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -452,194 +453,6 @@ impl Feeder {
             merged: Vec::new(),
             candidates: Vec::new(),
             scored: 0,
-        })
-    }
-
-    /// Locks the record `identity` names for `revising`, `None` when the store
-    /// holds none, with its head when the revision states only what changed.
-    ///
-    /// `under` is the fingerprint of the domains the identity was read under,
-    /// when the transaction opened with its locks.
-    async fn locked(
-        &self,
-        transaction: &mut PgConnection,
-        revising: &Revising<'_>,
-        identity: &attempt::Identity,
-        under: Option<&str>,
-    ) -> Result<(Option<write::Locked>, Option<write::Head>), FeedError> {
-        let (domain, own) = (&identity.domain, &identity.own);
-        let completing = revising.stated.is_some();
-        if let Some(fingerprint) = under {
-            let read = write::lock_under(&mut *transaction, (domain, fingerprint), own, completing)
-                .await?;
-            let Some(read) = read else {
-                self.store.domains().read(&mut *transaction).await?;
-                return Err(FeedError::Contention);
-            };
-            return Ok(read);
-        }
-        let locked = write::lock(&mut *transaction, domain.id, own).await?;
-        if revising.master.is_some_and(|master| master.known)
-            && locked.is_none_or(|locked| locked.removed)
-        {
-            return Err(FeedError::NotFound);
-        }
-        let head = match &locked {
-            Some(locked) if completing => write::head(&mut *transaction, locked).await?,
-            _ => None,
-        };
-        Ok((locked, head))
-    }
-
-    /// Returns the version `patient` and `stated` make of the locked record
-    /// `locked`, whose current version is `head`, and gives `carried` the
-    /// record's own identifiers when a newer message stated them.
-    async fn completed(
-        &self,
-        transaction: &mut PgConnection,
-        (locked, head): (&write::Locked, write::Head),
-        (patient, stated): (&Patient, Stated),
-        domains: &[record::Domain],
-        carried: &mut Vec<Carried>,
-    ) -> Result<Completed, FeedError> {
-        let stated = match &head.stated {
-            Some(before) if stated.needs_history(before) => {
-                stated.take(&write::history(&mut *transaction, locked.id).await?)
-            }
-            Some(before) => stated.take(&[*before]),
-            None => stated.take(&[]),
-        };
-        if !stated.parts.has(Part::Identifiers) {
-            let keys = self.store.sealer();
-            (_, *carried, _) = current(&mut *transaction, keys, locked.id, domains).await?;
-            write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
-        }
-        let held = demographics::patient(&head.demographics)?;
-        Ok(change::complete(
-            held,
-            head.stated.as_ref(),
-            patient,
-            stated,
-        ))
-    }
-
-    /// Writes the revision `revising` with `patient` in `transaction`, which
-    /// holds the locks of the identity `foreseen` when one is given.
-    async fn revise_in(
-        &self,
-        transaction: &mut PgConnection,
-        revising: &Revising<'_>,
-        patient: &Patient,
-        context: &Context,
-        foreseen: Option<(Arc<Domains>, attempt::Identity)>,
-    ) -> Result<Applied, FeedError> {
-        let keys = self.store.sealer();
-        let held = foreseen.is_some();
-        let (domains, mut identity) = match foreseen {
-            Some(foreseen) => foreseen,
-            None => {
-                attempt::identified(
-                    &mut *transaction,
-                    &self.store,
-                    (revising.system, revising.value),
-                    patient,
-                )
-                .await?
-            }
-        };
-        let under = held.then_some(domains.fingerprint.as_str());
-        let (locked, head) = self
-            .locked(&mut *transaction, revising, &identity, under)
-            .await?;
-        if locked.is_some_and(|locked| !locked.active) {
-            return Err(FeedError::Subsumed);
-        }
-        let completed = match (locked.filter(|locked| !locked.removed), revising.stated) {
-            (Some(locked), Some(stated)) => {
-                // NOTE: PostgreSQL 18 §13.2.1: a statement that waited for the row lock still
-                // reads other tables as of its start, so a version just committed is not seen.
-                let head = head.ok_or(FeedError::Contention)?;
-                Some(
-                    self.completed(
-                        &mut *transaction,
-                        (&locked, head),
-                        (patient, stated),
-                        &domains.list,
-                        &mut identity.carried,
-                    )
-                    .await?,
-                )
-            }
-            _ => None,
-        };
-        let patient = completed.as_ref().map_or(patient, |made| &made.patient);
-        let attempt::Identity {
-            domain,
-            value,
-            carried,
-            own,
-        } = identity;
-        let domain = &domain;
-        let fed = Fed {
-            stated: completed
-                .as_ref()
-                .map(|made| made.stated)
-                .or(revising.stated),
-            unchanged: completed.as_ref().map(|made| made.unchanged),
-            ..Fed::new(patient, &carried)?
-        };
-        let locked = match locked {
-            Some(locked) => locked,
-            None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,
-        };
-        if let Some(master) = revising.master
-            && master::merged(&mut *transaction, master.identity).await?
-        {
-            return Err(FeedError::Subsumed);
-        }
-        let mut me = me(
-            locked.id,
-            locked
-                .head
-                .checked_add(1)
-                .ok_or(StoreError::VersionOverflow)?,
-            &fed.subject,
-            &carried,
-            (&domains.local, &domains.single),
-            domain.kind == DomainKind::Master,
-        );
-        me.own = Some(IdentifierKey::new(domain.id.uuid(), own));
-        me.identity = revising.master.map(|master| master.identity);
-        me.current = link::Current::Read(locked.person);
-        let binds = Binds::of(self, &me, locked.person);
-        let (_version, unchanged, rows) = self
-            .write_version(
-                &mut *transaction,
-                (&locked, &fed),
-                Some("feed"),
-                binds.as_ref(),
-                context,
-            )
-            .await?;
-        let read = candidates::others(&rows, &me)?;
-        me.unchanged = unchanged;
-        let linked =
-            link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;
-        let created = revising.master.is_some_and(|master| !master.known) && locked.created;
-        let changes = announced(linked.person, &linked.merged, created);
-        announce::announce(&mut *transaction, &self.store, &changes).await?;
-        let action = if locked.created {
-            Action::Create
-        } else {
-            Action::Update
-        };
-        Ok(Applied {
-            action,
-            record: locked.id,
-            person: linked.person,
-            merged: linked.merged,
-            candidates: linked.candidates,
-            scored: linked.scored,
         })
     }
 

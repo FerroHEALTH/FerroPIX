@@ -55,6 +55,7 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`not-found`](#not-found) | `404` | What the request names does not exist |
 | [`stale`](#stale) | `409` | What the request was decided on changed since it was read |
 | [`later-merge`](#later-merge) | `409` | A later merge of the survivor has to be reverted first |
+| [`identifier-conflict`](#identifier-conflict) | `409` | The two persons hold different identifiers in a domain that gives a person one |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
 | [`unknown-domain`](#unknown-domain) | `422` | The identifier domain is unknown or retired |
@@ -117,6 +118,15 @@ says now.
 
 Only the latest merge into a survivor can be reverted. The revert preview
 names the later merge; revert that one first.
+
+### `identifier-conflict`
+
+A link or a merge would give one person two different identifiers in an
+`authoritative` domain whose identifier type gives a person one, such as two
+BSNs ([Matching](matching.md#hard-conflicts)). Nothing was changed. If the
+two are one patient, one of the identifiers is wrong: its source corrects it
+in a new feed, and the link or the merge can then be made. A person that
+already held two may be the result of an earlier merge; undo that one first.
 
 ### `retired`
 

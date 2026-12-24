@@ -88,13 +88,13 @@ pub(super) async fn candidate(harness: &Harness, id: &str) -> Candidate {
 }
 
 /// Posts the decision `body` on the candidate `id`.
-async fn decide(harness: &Harness, id: &str, body: &str) -> Answer {
+pub(super) async fn decide(harness: &Harness, id: &str, body: &str) -> Answer {
     post(harness, &format!("/operator/candidates/{id}/decide"), body).await
 }
 
 /// The decision body of `verdict` on the versions of `read`, with `extra`
 /// members.
-fn body(verdict: &str, read: &Candidate, extra: &str) -> String {
+pub(super) fn body(verdict: &str, read: &Candidate, extra: &str) -> String {
     format!(
         r#"{{"verdict":"{verdict}","a_version":{},"b_version":{},"reason":"synthetic review"{extra}}}"#,
         read.a.version, read.b.version

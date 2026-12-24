@@ -8,7 +8,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{MERGE, PAIR, PERSON};
+use super::{MERGE, PAIR, PERSON, TWINS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -336,7 +336,8 @@ pub(super) fn candidate() -> serde_json::Value {
             "survivor": PERSON,
             "moves": [{ "domain": gp, "last": "218" }],
             "shared": [],
-            "authoritative": [{ "domain": bsn, "last": "123" }]
+            "authoritative": [{ "domain": bsn, "last": "123" }],
+            "conflicts": []
         },
         "others": [
             { "id": "0193f2b0-1a2b-7000-8000-000000010492", "shares": "a", "person": "0193f2a3-f9a2-7000-8000-000000000003",
@@ -349,6 +350,41 @@ pub(super) fn candidate() -> serde_json::Value {
         "created_at": "2026-12-18T11:02:00Z",
         "next": "0193f2b0-1a2b-7000-8000-000000010492"
     })
+}
+
+/// A pair of twins with long names, who hold two national numbers that end
+/// alike.
+pub(super) fn twins() -> serde_json::Value {
+    let mut pair = candidate();
+    let bsn = domain(
+        "0193f2c0-0000-7000-8000-000000000010",
+        "urn:oid:2.999.10.0",
+        "National ID (BSN)",
+        "authoritative",
+    );
+    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
+    let (first, second) = ("Wilhelmina Alexandra", "Wilhelmina Anastasia");
+    pair["id"] = json!(TWINS);
+    pair["score"] = json!(0.99);
+    pair["grade"] = json!("certain");
+    pair["evidence"]["score"] = json!(0.99);
+    pair["evidence"]["grade"] = json!("certain");
+    pair["evidence"]["conflicts"] = json!(["authoritative_identifier"]);
+    for (side, given) in [("a", first), ("b", second)] {
+        pair[side]["demographics"]["names"] = json!([{ "family": family, "given": [given] }]);
+        pair["evidence"]["fields"][0][side] = json!(family);
+        pair["evidence"]["fields"][1][side] = json!(given);
+    }
+    if let Some(identifiers) = pair["b"]["identifiers"].as_array_mut() {
+        identifiers.push(json!({
+            "handle": { "carried": "c-bsn-b" }, "domain": bsn, "last": "123",
+            "state": "active", "last_fed": "2026-12-17T10:00:00Z"
+        }));
+    }
+    let national = json!({ "domain": bsn, "last": "123" });
+    pair["link"]["authoritative"] = json!([national, national]);
+    pair["link"]["conflicts"] = json!([{ "domain": bsn, "first": ["123"], "second": ["123"] }]);
+    pair
 }
 
 /// The merges list.
@@ -398,8 +434,17 @@ pub(super) fn merges() -> serde_json::Value {
 pub(super) fn undo_preview() -> serde_json::Value {
     let pharmacy = domain("d-rx", "urn:oid:2.999.10.4", "Pharmacy", "local");
     json!({
-        "survivor": { "id": PERSON, "version": "7", "name": "Jordan Sample", "created_at": "2025-01-14T09:00:00Z" },
-        "merged": { "id": "0193f2a3-d740-7000-8000-000000000009", "version": "3", "name": "Jordan Sample", "created_at": "2025-11-03T09:00:00Z" },
+        "survivor": {
+            "id": PERSON, "version": "7", "created_at": "2025-01-14T09:00:00Z",
+            "summary": { "name": "Jordan Sample", "birth_date": "1980-01-01", "gender": "female" },
+            "identifiers": [{ "domain": domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local"), "last": "471" }]
+        },
+        "merged": {
+            "id": "0193f2a3-d740-7000-8000-000000000009", "version": "3", "created_at": "2025-11-03T09:00:00Z",
+            "summary": { "name": "Jordan Sample", "birth_date": "1980-01-01", "gender": "female" },
+            "identifiers": []
+        },
+        "conflicts": [],
         "revert": MERGE,
         "reason": "Same patient, confirmed by the ward",
         "identifiers": [{ "domain": pharmacy, "last": "339" }],
@@ -457,6 +502,7 @@ pub(super) async fn mount(pix: &MockServer) {
         ),
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),
+        ("GET", format!("/operator/candidates/{TWINS}"), twins()),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (

@@ -47,6 +47,10 @@ pub const NO_SUCH_CANDIDATE: &str = "no candidate has this id";
 pub const STALE: &str =
     "the candidate was decided or a record changed since it was read; reload it";
 
+/// The detail of a link of two persons that hold different identifiers where
+/// a person has one.
+pub const TWO_IDENTIFIERS: &str = "the two persons hold different identifiers in a domain that gives a person one, so they cannot be made one person";
+
 /// The detail of a decision without a reason, or one too long.
 pub const NO_REASON: &str = "a decision needs a reason of at most 500 characters";
 
@@ -145,6 +149,9 @@ pub async fn decide(operator: &Operator, request: Request) -> Response {
         Err(DecideError::NotFound) => return problem::refuse(Kind::NotFound, NO_SUCH_CANDIDATE),
         Err(DecideError::Stale) => {
             return problem::refuse(Kind::Stale, STALE);
+        }
+        Err(DecideError::IdentifierConflict) => {
+            return problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS);
         }
         // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
         // pair moved with the transaction that won it.
@@ -469,7 +476,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
     let b = record(&mut snapshot, sealer, fields.record_b, fields.b_version).await?;
     let (previous, next) = neighbours(&mut snapshot, id).await?;
     let merges = a.person != b.person;
-    let link = pair::link(&a, &b);
+    let link = pair::effect(&mut snapshot, sealer, &a, &b).await?;
     let others = pair::others(&mut snapshot, id, fields.record_a, fields.record_b).await?;
     Ok(Some(Candidate {
         id: id.to_string(),
@@ -537,7 +544,7 @@ async fn record(
     .fetch_one(&mut *connection)
     .await?;
     let (own, _records) = person_records(connection, sealer, fields.person).await?;
-    let carried = carried(connection, sealer, fields.person).await?;
+    let carried = carried(connection, sealer, &[fields.person]).await?;
     let live: Vec<IdentifierRow> = own.into_iter().filter(|row| row.link.is_some()).collect();
     let records = u64::try_from(live.len()).unwrap_or(u64::MAX);
     let identifiers = live.into_iter().chain(carried).collect();

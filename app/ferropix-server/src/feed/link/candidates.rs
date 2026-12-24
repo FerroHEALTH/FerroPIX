@@ -15,7 +15,7 @@ use crate::feed::{FeedError, Feeder};
 use crate::matching::features;
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
-use crate::store::blocking::{FEED_OTHERS, PhoneticBinds, carried_keys};
+use crate::store::blocking::{FEED_OTHERS, PhoneticBinds, carried_keys, unpacked_keys};
 use crate::store::record::{PersonId, RecordId};
 
 use super::{Head, Me, Other, store};
@@ -57,14 +57,16 @@ impl Blocked {
         read_into(subject, &self.features, self.keys.as_deref(), me)
     }
 
-    /// Returns the record as an [`Other`] of demographics `subject`.
-    pub(super) fn other(&self, subject: Subject) -> Other {
-        Other {
+    /// Returns the record as an [`Other`] of demographics `subject`, compared
+    /// with `me`.
+    pub(super) fn other(&self, subject: Subject, me: &Me<'_>) -> Result<Other, FeedError> {
+        Ok(Other {
             record: self.record,
             head: Head::Unread(self.written_by),
             person: self.person,
             subject,
-        }
+            contradicts: contradicts(self.keys.as_deref(), me)?,
+        })
     }
 }
 
@@ -206,6 +208,7 @@ pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedE
                 head: Head::Read(head),
                 person,
                 subject,
+                contradicts: contradicts(keys.as_deref(), me)?,
             });
         } else {
             read.blocked.push(Blocked {
@@ -232,6 +235,18 @@ fn read_into(
         .map_err(|error| FeedError::Store(StoreError::Seal(error)))?;
     features::decode_into(subject, features.0.as_deref(), features.1)
         .map_err(|error| FeedError::Store(error.into()))
+}
+
+/// Returns whether one of the packed keys `keys` a record's head carries is
+/// another identifier than `me` holds in a domain that gives a person one.
+fn contradicts(keys: Option<&[u8]>, me: &Me<'_>) -> Result<bool, FeedError> {
+    for theirs in unpacked_keys(keys) {
+        let theirs = theirs.map_err(StoreError::Seal)?;
+        if me.single().any(|mine| mine.contradicts(&theirs)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Splits `keys` into the domain and HMAC arrays a statement binds.

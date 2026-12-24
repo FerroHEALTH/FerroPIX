@@ -115,6 +115,7 @@ fn conflict_code(conflict: Conflict) -> u8 {
         Conflict::BirthYear => 0,
         Conflict::Gender => 1,
         Conflict::MasterIdentities => 2,
+        Conflict::AuthoritativeIdentifier => 3,
     }
 }
 
@@ -124,6 +125,7 @@ fn conflict_of(code: u8) -> Result<Conflict, EvidenceError> {
         0 => Ok(Conflict::BirthYear),
         1 => Ok(Conflict::Gender),
         2 => Ok(Conflict::MasterIdentities),
+        3 => Ok(Conflict::AuthoritativeIdentifier),
         _ => Err(EvidenceError::Code("conflict")),
     }
 }
@@ -590,6 +592,7 @@ mod tests {
             vec![],
             vec![Conflict::BirthYear],
             vec![Conflict::Gender, Conflict::MasterIdentities],
+            vec![Conflict::AuthoritativeIdentifier],
         ];
         let mut shapes = 0;
         for grade in GRADES {
@@ -616,7 +619,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(4 * 4 * 3 * 4, shapes);
+        assert_eq!(4 * 4 * 4 * 4, shapes);
     }
 
     #[test]

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
-use crate::feed::steward::DecideError;
+use crate::feed::steward::{DecideError, refuse_contradicting};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, announce};
 use crate::store::record::PersonId;
@@ -137,7 +137,9 @@ async fn hold(connection: &mut PgConnection, persons: [PersonId; 2]) -> Result<(
 ///
 /// Returns [`DecideError::NotFound`] when either person is unknown,
 /// [`DecideError::Stale`] when either is no longer active or its version
-/// moved, and [`DecideError::Feed`] when the store refuses a statement.
+/// moved, [`DecideError::IdentifierConflict`] when they hold different
+/// identifiers in a domain that gives a person one, and
+/// [`DecideError::Feed`] when the store refuses a statement.
 pub async fn merge(
     store: &Store,
     request: &MergeRequest,
@@ -159,6 +161,7 @@ pub async fn merge(
             return Err(DecideError::Stale);
         }
     }
+    refuse_contradicting(&mut transaction, request.survivor, request.merged).await?;
     let recording = Recording {
         context,
         kind: "merge",

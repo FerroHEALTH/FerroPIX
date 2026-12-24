@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import type { Grade } from '@/types/overview';
-import type { Demographics, DomainRef, IdentifierRow, PersonStatus, Summary } from '@/types/person';
+import type { Demographics, DomainRef, IdentifierConflict, IdentifierRow, PersonStatus, Summary } from '@/types/person';
 
 /** Where a pair stands, as `ferropix_operator_api::candidate::Status` writes it. */
 export type PairStatus = 'open' | 'linked' | 'not-a-match' | 'deferred';
@@ -99,6 +99,7 @@ export interface LinkEffect {
     moves: PersonIdentifier[];
     shared: DomainRef[];
     authoritative: PersonIdentifier[];
+    conflicts: IdentifierConflict[];
 }
 
 /** `ferropix_operator_api::candidate::Candidate`, one pair with its evidence. */

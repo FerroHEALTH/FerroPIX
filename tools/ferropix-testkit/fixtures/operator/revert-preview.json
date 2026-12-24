@@ -2,14 +2,24 @@
   "survivor": {
     "id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
     "version": "3",
-    "name": "Ada Proefsma",
-    "created_at": "2026-10-20T08:00:00Z"
+    "summary": {
+      "name": "Ada Proefsma",
+      "birth_date": "1980-02-29",
+      "gender": "female"
+    },
+    "created_at": "2026-10-20T08:00:00Z",
+    "identifiers": []
   },
   "merged": {
     "id": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e",
     "version": "1",
-    "name": "A. Proefsma",
-    "created_at": "2026-10-22T08:00:00Z"
+    "summary": {
+      "name": "A. Proefsma",
+      "birth_date": "1980-02-29",
+      "gender": "female"
+    },
+    "created_at": "2026-10-22T08:00:00Z",
+    "identifiers": []
   },
   "identifiers": [
     {
@@ -34,5 +44,6 @@
     "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01"
   ],
   "revert": "0192a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01",
-  "reason": "Synthetic ward call"
+  "reason": "Synthetic ward call",
+  "conflicts": []
 }

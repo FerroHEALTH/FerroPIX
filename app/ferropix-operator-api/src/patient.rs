@@ -249,6 +249,24 @@ impl IdentifierType {
         Self::ALL.into_iter().find(|kind| kind.code() == code)
     }
 
+    /// Whether an authority that issues numbers of this type gives a person
+    /// one: a number of the person, and none of a passport, a card, an
+    /// insurance, a facility or a region, which one person may hold several of.
+    #[must_use]
+    pub const fn one_per_person(self) -> bool {
+        match self {
+            Self::Ni | Self::Ss | Self::Jhn | Self::Hi => true,
+            Self::Pi
+            | Self::Mr
+            | Self::Ppn
+            | Self::Nh
+            | Self::Hc
+            | Self::Hin
+            | Self::Regpid
+            | Self::Region => false,
+        }
+    }
+
     /// The display of a v2-0203 code, or `None` for an EHDS code, which no
     /// published code system holds yet.
     #[must_use]

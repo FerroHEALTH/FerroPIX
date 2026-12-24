@@ -8,9 +8,10 @@
 //! identifier values, [`key`] the check that the configured key is the one the
 //! store was written under, [`seed`] the `[[domain]]` seed, [`record`] the
 //! source records found by their identifier, [`identifier`] the rule each
-//! domain's values are normalised by, [`xref`] the cross-reference a PIX
-//! query reads, [`estimate`] the field frequencies `matching estimate`
-//! reads, [`reseal`] the key rotation and [`indicator`] the readiness
+//! domain's values are normalised by, [`held`] the identifiers a person holds
+//! where a domain gives it one, [`xref`] the cross-reference a PIX query
+//! reads, [`estimate`] the field frequencies `matching estimate` reads,
+//! [`reseal`] the key rotation and [`indicator`] the readiness
 //! indicator.
 //! [`Store::start`] runs them in the order a job needs.
 //!
@@ -25,6 +26,7 @@ pub mod estimate;
 pub mod evidence;
 pub mod features;
 pub mod gate;
+pub mod held;
 pub mod identifier;
 pub mod indicator;
 pub mod key;

@@ -9,7 +9,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{CHANGED, MERGE, PAIR, PERSON, TWINS};
+use super::{CHANGED, MERGE, PAIR, PERSON, TWINS, TWO_NUMBERS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -438,6 +438,37 @@ pub(super) fn twins() -> serde_json::Value {
     with(candidate(), changes)
 }
 
+/// A person that holds two national numbers that end alike, one of them stated by
+/// two sources.
+fn person_of_two_numbers() -> serde_json::Value {
+    let source = |id: &str, name: &str| {
+        domain(
+            &format!("0193f2c0-0000-7000-8000-0000000000{id}"),
+            &format!("urn:oid:2.999.10.{id}"),
+            name,
+            "local",
+        )
+    };
+    let national = domain(
+        "0193f2c0-0000-7000-8000-000000000010",
+        "urn:oid:2.999.10.0",
+        "National ID (BSN)",
+        "authoritative",
+    );
+    let conflicts = json!([{ "domain": national, "numbers": [
+        { "last": "123", "stated_by": [
+            source("11", "Hospital EHR"),
+            source("14", "Regional exchange of the northern general practices")
+        ] },
+        { "last": "123", "stated_by": [source("13", "Laboratory")] }
+    ] }]);
+    let mut held = with(person(), [(String::from("/id"), json!(TWO_NUMBERS))]);
+    if let Some(fields) = held.as_object_mut() {
+        fields.insert(String::from("conflicts"), conflicts);
+    }
+    held
+}
+
 /// A deferred pair that is back, whose record changed meanwhile and whose other
 /// record its source removed.
 pub(super) fn changed() -> serde_json::Value {
@@ -577,6 +608,16 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),
         ("GET", format!("/operator/persons/{PERSON}"), person()),
+        (
+            "GET",
+            format!("/operator/persons/{TWO_NUMBERS}"),
+            person_of_two_numbers(),
+        ),
+        (
+            "GET",
+            String::from("/operator/persons/two-numbers"),
+            json!({ "persons": 3 }),
+        ),
         (
             "POST",
             String::from("/operator/search/demographics"),

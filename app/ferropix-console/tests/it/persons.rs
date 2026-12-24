@@ -58,6 +58,7 @@ fn person() -> Person {
         merged_into: None,
         created_at: String::from("2026-12-01T08:00:00Z"),
         leading: None,
+        conflicts: Vec::new(),
         identifiers: Vec::new(),
         records: Vec::new(),
         history: Vec::new(),
@@ -159,6 +160,41 @@ async fn the_list_reads_a_page_of_persons_by_filters_that_identify_no_one() {
         .component("Persons/Index")
         .has("persons")
         .has("domains");
+}
+
+#[tokio::test]
+async fn the_persons_with_two_numbers_are_listed_and_counted() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons"))
+        .and(query_param("two_numbers", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(persons()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons/two-numbers"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "persons": 3 })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .get("/persons?two_numbers=true")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia().equals("filters.two_numbers", true);
+    let counted = console
+        .app
+        .post("/persons/two-numbers")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    counted.assert_ok();
+    assert_eq!(Some("no-store"), counted.header("cache-control"));
+    assert_eq!(3, counted.json()["persons"]);
 }
 
 #[tokio::test]

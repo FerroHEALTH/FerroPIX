@@ -29,7 +29,7 @@ use super::supplier::{
     patients_of, populate, profile, query_of, request, search_both, serve,
 };
 
-mod paging;
+pub(super) mod paging;
 
 /// The hospital domain, written as a query value.
 const HOSPITAL: &str = "urn%3Aoid%3A2.999.1.1";

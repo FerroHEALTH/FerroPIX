@@ -418,5 +418,10 @@ pub(super) fn matched_persons(
     Matched {
         found: best.found(),
         few_fields: input.stated() < FEW_FIELDS,
+        looked: keys.iter().any(|key| match key {
+            BlockingKey::BirthYearFamilyPhonetic => phonetic_key(input).is_some(),
+            BlockingKey::PostalCodeBirthDate => postal_key(input).is_some(),
+            BlockingKey::SharedIdentifier => !input.local_identifiers.is_empty(),
+        }),
     }
 }

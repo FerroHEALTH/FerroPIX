@@ -238,6 +238,9 @@ async fn retrieve(face: Arc<Face>, request: Request) -> Response {
     }
 }
 
+/// The diagnostics of a match input that states nothing a person is found by.
+pub const NOTHING_TO_FIND_BY: &str = "the input Patient has to state a family name with a birth date, a postal code with a full birth date, or an identifier of a local domain; nobody was looked for";
+
 /// ITI-119, `$match` (PDQm 3.2.0 §2:3.119.4.1.2).
 async fn matches(face: Arc<Face>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
@@ -291,6 +294,18 @@ async fn matches(face: Arc<Face>, request: Request) -> Response {
                 Outcome::Success,
             );
             send(&face, &parts, exchanges, &found.answer, format).await
+        }
+        // NOTE: PDQm 3.2.0 §2:3.119.4.1.3, Case 9: an empty set would say that no person matches,
+        // where nobody was looked for.
+        Err(PdqError::NothingToFindBy) => {
+            let answer = Answer::outcome(
+                StatusCode::BAD_REQUEST,
+                Severity::Error,
+                IssueType::Required,
+                NOTHING_TO_FIND_BY,
+            );
+            let exchanges = none_found(&call, Search::Match, &raw, Outcome::MinorFailure);
+            send(&face, &parts, exchanges, &answer, format).await
         }
         Err(error) => failed(&face, &parts, &call, Search::Match, &raw, &error, format).await,
     }

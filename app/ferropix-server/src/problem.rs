@@ -36,6 +36,8 @@ pub enum Kind {
     InvalidRequest,
     /// `400`: a change or a disclosure states no reason, or one too long.
     ReasonRequired,
+    /// `400`: a search states nothing a person is found by.
+    TooFewFields,
     /// `401`: the request carries no valid credential.
     Unauthenticated,
     /// `403`: the credential does not permit the request.
@@ -67,9 +69,10 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
+        Self::TooFewFields,
         Self::Unauthenticated,
         Self::NotPermitted,
         Self::NotFound,
@@ -98,6 +101,11 @@ impl Kind {
             Self::ReasonRequired => (
                 "reason-required",
                 "The request states no reason, or one longer than 500 characters",
+                StatusCode::BAD_REQUEST,
+            ),
+            Self::TooFewFields => (
+                "too-few-fields",
+                "The search states nothing a person is found by, so nobody was looked for",
                 StatusCode::BAD_REQUEST,
             ),
             Self::Unauthenticated => (

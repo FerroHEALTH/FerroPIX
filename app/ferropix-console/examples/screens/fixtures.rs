@@ -4,6 +4,7 @@
 //! The operator API documents the person, queue and merge pages read, as
 //! the wiremock server answers them.
 
+use ferropix_testkit::problem::{ProblemError, refusal};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -67,6 +68,12 @@ pub(super) fn person() -> serde_json::Value {
         "National ID (BSN)",
         "authoritative",
     );
+    let old = domain(
+        "0193f2c0-0000-7000-8000-000000000019",
+        "urn:oid:2.999.10.9",
+        "Old lab system",
+        "local",
+    );
     let demographics = |given: &str, phone: &str| {
         json!({
             "names": [{ "family": "Sample", "given": [given] }],
@@ -86,7 +93,9 @@ pub(super) fn person() -> serde_json::Value {
             { "handle": { "record": "r-gp" }, "domain": gp, "last": "218", "state": "active",
               "last_fed": "2026-12-17T10:00:00Z", "link": { "kind": "merge", "made_by": "Ava Steward", "made_at": "2026-12-16T10:12:00Z" } },
             { "handle": { "record": "r-lab" }, "domain": lab, "last": "804", "state": "active",
-              "last_fed": "2026-12-02T08:40:00Z", "link": { "kind": "probabilistic", "made_by": "ferropix", "made_at": "2026-12-02T08:40:00Z" } }
+              "last_fed": "2026-12-02T08:40:00Z", "link": { "kind": "probabilistic", "made_by": "ferropix", "made_at": "2026-12-02T08:40:00Z" } },
+            { "handle": { "record": "r-old" }, "domain": old, "last": "055", "state": "removed", "retired": true,
+              "last_fed": "2025-06-02T08:40:00Z" }
         ],
         "records": [
             { "id": "r-ehr", "domain": ehr, "version": 4, "received_at": "2026-12-18T08:02:00Z", "channel": "fhir", "state": "active",
@@ -94,16 +103,19 @@ pub(super) fn person() -> serde_json::Value {
             { "id": "r-gp", "domain": gp, "version": 2, "received_at": "2026-12-17T10:00:00Z", "channel": "v2", "state": "active",
               "demographics": demographics("Jordan", "+31 6 0000 0009") },
             { "id": "r-lab", "domain": lab, "version": 1, "received_at": "2026-12-02T08:40:00Z", "channel": "v2", "state": "active",
-              "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" } }
+              "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" } },
+            { "id": "r-old", "domain": old, "version": 3, "received_at": "2025-06-02T08:40:00Z", "channel": "v2", "state": "removed", "retired": true,
+              "demographics": { "names": [{ "family": "Voorbeeldenberg-Proefstra", "given": ["Jordan"] }, { "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-10-01",
+                "telecom": [{ "system": "phone", "value": "+31 6 0000 0042" }, { "system": "phone", "value": "+31 6 0000 0001" }] } }
         ],
         "history": [
-            { "at": "2026-12-18T12:58:00Z", "actor": "Sam Example", "event": { "action": { "kind": "view" } } },
+            { "at": "2026-12-18T12:58:00Z", "actor": "Sam Example", "event": { "action": { "kind": "view", "by": "person" } } },
             { "at": "2026-12-16T10:12:00Z", "actor": "Ava Steward", "reason": "Same patient, confirmed by the ward",
               "event": { "merged": { "merge": "0193f2a5-0000-7000-8000-00000000000b", "survivor": PERSON, "merged": "0193f2a3-d740-7000-8000-000000000009" } } },
             { "at": "2026-12-12T09:30:00Z", "actor": "hospital-ehr", "event": { "version": { "record": "r-ehr", "version": 4, "channel": "fhir" } } },
             { "at": "2026-12-02T08:40:00Z", "event": { "linked": { "record": "r-lab", "kind": "probabilistic" } } }
         ],
-        "history_truncated": false,
+        "history_truncated": false, "undo": MERGE,
         "pseudonyms": [
             { "domain": "p-research", "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" },
             { "domain": "p-quality", "namespace": "urn:oid:2.999.40.2", "name": "Quality registry", "last": "c91" },
@@ -542,7 +554,18 @@ pub(super) fn merge() -> serde_json::Value {
 }
 
 /// Answers the person, queue and merge pages' reads on `pix`.
-pub(super) async fn mount(pix: &MockServer) {
+///
+/// # Errors
+///
+/// Returns [`ProblemError`] for a problem type the server does not have.
+pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .and(body_partial_json(json!({ "family": "Namealone" })))
+        .respond_with(refusal("too-few-fields")?)
+        .with_priority(1)
+        .mount(pix)
+        .await;
     Mock::given(method("POST"))
         .and(path("/operator/search/demographics"))
         .and(body_partial_json(json!({ "offset": 25 })))
@@ -582,4 +605,5 @@ pub(super) async fn mount(pix: &MockServer) {
             .mount(pix)
             .await;
     }
+    Ok(())
 }

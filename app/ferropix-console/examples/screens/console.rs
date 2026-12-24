@@ -5,7 +5,7 @@
 //! read, as the wiremock server answers them. Every actor, address and
 //! value is invented.
 
-use ferropix_operator_api::actions::{Action, Actions};
+use ferropix_operator_api::actions::{Action, Actions, By};
 use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -75,8 +75,14 @@ fn actions() -> serde_json::Value {
             id: format!("0193f2b1-0000-7000-8000-0000000001{n:02}"),
             kind: (*kind).to_owned(),
             actor: (*actor).to_owned(),
+            by: if *actor == "system" {
+                By::System
+            } else {
+                By::Person
+            },
             at: format!("2026-12-18T{at}:04.000000Z"),
             person: person.map(str::to_owned),
+            second_person: None,
             record: None,
             candidate: (*subject == Some("candidate")).then(|| PAIR.to_owned()),
             merge: (*subject == Some("merge")).then(|| MERGE.to_owned()),

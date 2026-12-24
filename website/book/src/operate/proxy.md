@@ -41,7 +41,8 @@ so do not skip the backup:
    same release.
 3. Start both files with the command above. The services restart.
 4. Give each source its new addresses: the FHIR face at
-   `https://localhost/fhir`, and its token from `https://localhost/ferropix`.
+   `https://localhost/fhir`, and its token from `https://localhost/ferropix`,
+   whose audience is that FHIR address.
    The ports 3000, 8080 and 8180 are closed.
 
 Name both files in every later `docker compose` command. The HL7 v2 port is
@@ -65,7 +66,10 @@ FERROPIX_ISSUER=https://idp.example.org/realms/ferropix
 `FERROPIX_ISSUER` is your own OpenID Provider. The quickstart's development
 provider lets anyone sign in as a steward, so Caddy serves it on localhost
 alone. With a public name, nobody can sign in until you name a provider of
-your own. [Running the console](console-deployment.md#the-consoles-file)
+your own. Your provider issues a source's access token for the audience
+`https://pix.example.org/fhir`, the address the source calls (RFC 9068, section
+4), and a login's token for that audience or for the console's client id,
+`ferropix-console`. [Running the console](console-deployment.md#the-consoles-file)
 lists what the provider has to know of the console.
 
 ### What the overlay sets

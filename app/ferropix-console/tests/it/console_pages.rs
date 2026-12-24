@@ -13,7 +13,9 @@
 
 use std::error::Error;
 
-use ferropix_operator_api::actions::{Action, ActionFilter, Actions, EXPORT_LIMIT, EXPORT_NEXT};
+use ferropix_operator_api::actions::{
+    Action, ActionFilter, Actions, By, EXPORT_LIMIT, EXPORT_NEXT,
+};
 use ferropix_operator_api::configuration::{Configuration, Origin, Section, Setting};
 use ferropix_operator_api::matching::{FieldWeights, Matching, Origins};
 use ferropix_operator_api::persons::Persons;
@@ -34,8 +36,10 @@ fn action() -> Action {
         id: String::from("0193f2b1-0000-7000-8000-000000000009"),
         kind: String::from("link"),
         actor: String::from("steward-1"),
+        by: By::Person,
         at: String::from("2026-12-18T09:00:00.000000Z"),
         person: Some(String::from(PERSON)),
+        second_person: None,
         record: None,
         candidate: None,
         merge: None,

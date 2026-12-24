@@ -62,6 +62,7 @@ fn person() -> Person {
         records: Vec::new(),
         history: Vec::new(),
         history_truncated: false,
+        undo: None,
         pseudonyms: Vec::new(),
     }
 }
@@ -261,6 +262,7 @@ async fn a_search_posts_its_fields_in_the_body() {
             total: 0,
             offset: 0,
             next: None,
+            few_fields: false,
             persons: Vec::new(),
         }))
         .expect(1)
@@ -277,6 +279,29 @@ async fn a_search_posts_its_fields_in_the_body() {
 }
 
 #[tokio::test]
+async fn a_search_nobody_can_be_found_by_draws_the_form_again_with_the_reason() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .respond_with(refusal("too-few-fields").expect("a type the server has"))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .post("/search/demographics")
+        .form(json!({ "family": "Oosterveld" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .component("Search")
+        .equals("refusal", "too-few-fields");
+}
+
+#[tokio::test]
 async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");
@@ -289,6 +314,7 @@ async fn a_search_with_more_persons_than_a_page_reaches_the_next_one() {
                 total: 26,
                 offset: 25,
                 next: None,
+                few_fields: false,
                 persons: Vec::new(),
             }))
             .expect(1)
@@ -328,6 +354,7 @@ async fn an_identifier_search_without_a_domain_asks_for_every_domain() {
             total: 0,
             offset: 0,
             next: None,
+            few_fields: false,
             persons: Vec::new(),
         }))
         .expect(1)

@@ -254,9 +254,8 @@ pub async fn revert(
         context,
         Subjects {
             person: Some(merged),
-            record: None,
-            candidate: None,
             merge: Some(merge),
+            ..Subjects::default()
         },
         Some(reason),
     )

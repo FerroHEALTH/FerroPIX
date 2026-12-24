@@ -6,7 +6,7 @@ import { Head, setLayoutProps, usePage } from '@inertiajs/react';
 import { MergeIcon, Undo2Icon } from 'lucide-react';
 import { useState } from 'react';
 
-import { History, latestMerge } from '@/components/person/history';
+import { History } from '@/components/person/history';
 import { Identifiers } from '@/components/person/identifiers';
 import { MergeSheet, UndoDialog } from '@/components/person/merge';
 import { Records } from '@/components/person/records';
@@ -27,7 +27,7 @@ export default function Show({ person, tab }: Readonly<{ person: Person; tab: Ta
     const seconds = usePage().props.preferences.revealSeconds;
     const { reveal, dialog } = useReveal(person.id, seconds);
     const name = leadingName(person.leading) ?? t.persons.unnamed;
-    const latest = latestMerge(person);
+    const latest = person.undo;
     setLayoutProps({ crumbs: [{ title: t.persons.title, href: '/persons' }, { title: name }] });
 
     const facts = [

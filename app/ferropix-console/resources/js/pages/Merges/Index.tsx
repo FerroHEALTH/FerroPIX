@@ -57,6 +57,7 @@ export default function MergesIndex({
     const [undoing, setUndoing] = useState<MergeRow | null>(null);
     setLayoutProps({ crumbs: [{ title: m.title }] });
 
+    const narrowed = filtered || Boolean(filters.kind ?? filters.actor ?? filters.state);
     const data = (wanted: Filters) => ({
         kind: wanted.kind ?? '',
         actor: wanted.actor ?? '',
@@ -166,7 +167,7 @@ export default function MergesIndex({
                 empty={
                     <div className="flex flex-col items-center gap-2 py-8 text-center">
                         <MergeIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-                        <p className="font-medium">{filtered ? m.noneFound : m.empty}</p>
+                        <p className="font-medium">{narrowed ? m.noneFound : m.empty}</p>
                     </div>
                 }
                 filters={

@@ -269,8 +269,9 @@ impl Supplier {
     /// Runs the ITI-119 match `request` (PDQm 3.2.0 §2:3.119.4.1.3).
     ///
     /// # Errors
-    /// Returns [`PdqError`] when the store cannot be read or the answer
-    /// cannot be written.
+    /// Returns [`PdqError::NothingToFindBy`] for an input that forms no
+    /// blocking key, and [`PdqError`] when the store cannot be read or the
+    /// answer cannot be written.
     pub async fn matches(&self, request: &MatchRequest) -> Result<Matches, PdqError> {
         let mut snapshot = self.snapshot().await?;
         let matched = matching::run(
@@ -281,6 +282,9 @@ impl Supplier {
             request.patient(),
         )
         .await?;
+        if !matched.looked {
+            return Err(PdqError::NothingToFindBy);
+        }
         let ids: Vec<Uuid> = matched.found.iter().map(|found| found.person).collect();
         let persons = patient::persons(&mut snapshot, &ids).await?;
         let wanted: Vec<Person> = ids
@@ -400,6 +404,9 @@ pub enum PdqError {
     /// A criterion, modifier, prefix or code the search does not read.
     #[error("the search names a criterion this server does not read")]
     Unsupported,
+    /// The input of a match states nothing a person is found by.
+    #[error("the input Patient states nothing a person is found by")]
+    NothingToFindBy,
     /// A score fell outside `[0, 1]`.
     #[error("a score fell outside the unit interval")]
     Score(#[from] ScoreError),

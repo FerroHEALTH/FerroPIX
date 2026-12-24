@@ -325,6 +325,7 @@ mod tests {
             },
             last: Masked(last.to_owned()),
             state: RecordState::Active,
+            retired: false,
             last_fed: None,
             link: None,
         }

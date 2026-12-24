@@ -35,7 +35,8 @@ const MAILTO: &str = "mailto:";
 /// Returns the `Patient` the scorer matches for `parameters`.
 ///
 /// A birth time is read when it is one moment; a range names no birth date
-/// the scorer compares, so it adds nothing. A telecom address is a
+/// the scorer compares, so it adds nothing. The identifiers go in too, so a
+/// person that holds another one where a person has one is no match. A telecom address is a
 /// telephone number under `tel:` and an e-mail address under `mailto:`;
 /// any other names neither.
 #[must_use]
@@ -68,7 +69,17 @@ pub fn input(parameters: &Parameters) -> Patient {
             value: Some(ExtensionValue::String(family.as_str().into())),
             ..Extension::default()
         });
+    let identifier = parameters
+        .ids
+        .iter()
+        .map(|id| Identifier {
+            system: Some(id.authority().urn().into()),
+            value: Some(id.value().expose_secret().to_owned().into()),
+            ..Identifier::default()
+        })
+        .collect();
     Patient {
+        identifier,
         extension: mothers_maiden_name.into_iter().collect(),
         name: parameters.names.iter().map(human_name).collect(),
         gender: parameters

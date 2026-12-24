@@ -8,7 +8,11 @@
 //! and each person is graded by its best record. The candidates are found by the configured blocking keys of
 //! `docs/architecture.md` §5.2, as the feed finds them; the input's
 //! identifiers in `local` domains are read by their HMAC, never compared in
-//! clear. A person whose best score grades `certainly-not` is no match and
+//! clear. A person that holds another identifier than the input, where a
+//! person has one, scores and grades at most `possible` whatever else
+//! agrees: the `match-grade` code `certain` lets a consumer take the record
+//! as a full match with nobody looking, and `possible` asks for a review
+//! (FHIR R4 `match-grade`). A person whose best score grades `certainly-not` is no match and
 //! is left out. A merged person holds no record, so the match finds its
 //! survivor (PDQm 3.2.0 §2:3.119.4.1.3, Case 8, the second option). PDQm
 //! leaves the matching to the Supplier (§2:3.119.4.1.3): our own design.
@@ -31,7 +35,8 @@ use crate::store::StoreError;
 use crate::store::blocking::{
     MATCH_BY_BLOCK, MATCH_BY_PHONETIC, MATCH_BY_POSTAL, MATCH_BY_SHARED, carried_keys,
 };
-use crate::store::identifier::Rule;
+use crate::store::held::{self, Held};
+use crate::store::identifier::{Rule, retired};
 use crate::store::record;
 use crate::store::seal::Sealer;
 
@@ -68,6 +73,9 @@ pub struct Matched {
     /// Whether the input states fewer than [`FEW_FIELDS`] of the scorer's
     /// fields.
     pub few_fields: bool,
+    /// Whether the input forms a blocking key, without which nobody was looked
+    /// for and `found` says nothing.
+    pub looked: bool,
 }
 
 /// A candidate record: id, person, scoring features and their version, and
@@ -87,9 +95,15 @@ pub async fn run(
     keys: &[BlockingKey],
     input: &Patient,
 ) -> Result<Matched, PdqError> {
-    let subject = Subject::from_patient(input, local_keys(&mut *connection, sealer, input).await?);
+    let Identified {
+        local,
+        single,
+        held,
+    } = identified(&mut *connection, sealer, input).await?;
+    let subject = Subject::from_patient(input, local);
     let local = &subject.local_identifiers;
     let few_fields = subject.stated() < FEW_FIELDS;
+    let mut looked = false;
     let mut candidates: BTreeMap<Uuid, CandidateRow> = BTreeMap::new();
     for key in keys {
         let rows: Vec<CandidateRow> = match key {
@@ -133,6 +147,7 @@ pub async fn run(
                     .map_err(store)?
             }
         };
+        looked = true;
         for row in rows {
             candidates.entry(row.0).or_insert(row);
         }
@@ -148,8 +163,35 @@ pub async fn run(
         features::decode_into(&mut other, stored.as_deref(), version).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));
     }
-    let found = best.found();
-    Ok(Matched { found, few_fields })
+    let mut found = best.found();
+    if !held.is_empty() && !found.is_empty() {
+        let persons: Vec<Uuid> = found.iter().map(|found| found.person).collect();
+        let theirs = held::of_persons(connection, &persons, &single).await?;
+        for one in &mut found {
+            if theirs
+                .get(&one.person)
+                .is_some_and(|theirs| held.contradicts(theirs))
+            {
+                (one.score, one.grade) = scorer.held_for_review(one.score);
+            }
+        }
+        likeliest_first(&mut found);
+    }
+    Ok(Matched {
+        found,
+        few_fields,
+        looked,
+    })
+}
+
+/// Orders `found` from the highest score to the lowest, ties by id.
+fn likeliest_first(found: &mut [Found]) {
+    found.sort_by(|left, right| {
+        right
+            .score
+            .total_cmp(&left.score)
+            .then(left.person.cmp(&right.person))
+    });
 }
 
 /// The best score and grade of each person's records, scored in record
@@ -180,30 +222,39 @@ impl Best {
                 grade,
             })
             .collect();
-        found.sort_by(|left, right| {
-            right
-                .score
-                .total_cmp(&left.score)
-                .then(left.person.cmp(&right.person))
-        });
+        likeliest_first(&mut found);
         found
     }
 }
 
-/// Returns the keys of the input's identifiers in `local` domains the store
-/// knows: each value normalised by its domain's rule and read as its HMAC.
-async fn local_keys(
+/// The identifiers of an input in the domains the store knows.
+#[derive(Debug, Default)]
+struct Identified {
+    /// Those in `local` domains, which the scorer compares.
+    local: BTreeSet<IdentifierKey>,
+    /// The domains that give a person one identifier.
+    single: BTreeSet<Uuid>,
+    /// Those the input holds in them, a retired one left out.
+    held: Held,
+}
+
+/// Returns the input's identifiers in the domains the store knows, each value
+/// normalised by its domain's rule and read as its HMAC.
+async fn identified(
     connection: &mut PgConnection,
     sealer: &Sealer,
     input: &Patient,
-) -> Result<BTreeSet<IdentifierKey>, PdqError> {
-    let mut keys = BTreeSet::new();
+) -> Result<Identified, PdqError> {
     // NOTE: no specification governs this: our own design; an input with no
     // identifier reads no domains, so its match pays no round trip for them.
     if input.identifier.is_empty() {
-        return Ok(keys);
+        return Ok(Identified::default());
     }
     let domains = record::domains(&mut *connection).await?;
+    let single = record::single_domains(&domains);
+    let now = jiff::Timestamp::now();
+    let mut local = BTreeSet::new();
+    let mut held: Vec<IdentifierKey> = Vec::new();
     for identifier in &input.identifier {
         let (Some(system), Some(value)) = (
             identifier.system.as_ref().and_then(|s| s.value.as_deref()),
@@ -211,21 +262,34 @@ async fn local_keys(
         ) else {
             continue;
         };
-        let Some(domain) = domains.iter().find(|domain| {
-            domain.system == system && domain.kind == DomainKind::Local && !domain.retired
-        }) else {
+        let Some(domain) = domains
+            .iter()
+            .find(|domain| domain.system == system && !domain.retired)
+        else {
             continue;
         };
+        let compared = domain.kind == DomainKind::Local
+            || (single.contains(&domain.id.uuid()) && !retired(identifier, now));
+        if !compared {
+            continue;
+        }
         // NOTE: PDQm 3.2.0 §2:3.119.4.1.3, the matching is the Supplier's; a
         // value its domain's rule refuses is no identifier to compare.
-        if let Ok(normalised) = Rule::of(system).normalise(value) {
-            keys.insert(IdentifierKey::new(
-                domain.id.uuid(),
-                sealer.hmac(domain.id.uuid(), &normalised),
-            ));
+        let Ok(normalised) = Rule::of(system).normalise(value) else {
+            continue;
+        };
+        let key = IdentifierKey::new(domain.id.uuid(), sealer.hmac(domain.id.uuid(), &normalised));
+        if domain.kind == DomainKind::Local {
+            local.insert(key);
+        } else {
+            held.push(key);
         }
     }
-    Ok(keys)
+    Ok(Identified {
+        local,
+        single,
+        held: held.iter().collect(),
+    })
 }
 
 /// Wraps a driver error.

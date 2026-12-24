@@ -11,6 +11,9 @@ export type PersonStatus = 'active' | 'merged';
 export type RecordState = 'active' | 'subsumed' | 'removed';
 export type LinkKind = 'feed' | 'deterministic' | 'probabilistic' | 'steward' | 'source' | 'merge';
 
+/** Whose doing an action is: someone at the operator API, or FerroPIX itself on a source's feed. */
+export type ActedBy = 'person' | 'system';
+
 export interface DomainRef {
     id: string;
     system: string;
@@ -44,6 +47,8 @@ export interface IdentifierRow {
     domain: DomainRef;
     last: string;
     state: RecordState;
+    /** Whether its domain is retired, so no query answers it any more. */
+    retired: boolean;
     last_fed?: string;
     link?: { kind: LinkKind; made_by: string; made_at: string };
 }
@@ -55,6 +60,8 @@ export interface SourceRecord {
     received_at: string;
     channel: Channel;
     state: RecordState;
+    /** Whether its domain is retired, so no query answers it any more. */
+    retired: boolean;
     demographics: Demographics;
 }
 
@@ -64,7 +71,7 @@ export type HistoryEvent =
     | { unlinked: { record: string } }
     | { merged: { merge: string; survivor: string; merged: string } }
     | { unmerged: { merge: string; survivor: string; merged: string } }
-    | { action: { kind: string } };
+    | { action: { kind: string; by: ActedBy } };
 
 export interface HistoryEntry {
     at: string;
@@ -90,6 +97,8 @@ export interface Person {
     records: SourceRecord[];
     history: HistoryEntry[];
     history_truncated: boolean;
+    /** The merge into this person an undo may take back: the latest that stands, however old. */
+    undo?: string;
     pseudonyms: PseudonymRow[];
 }
 
@@ -125,6 +134,8 @@ export interface Results {
     total: number;
     offset: number;
     next?: number;
+    /** Whether the search stated too few fields for a reliable match. */
+    few_fields: boolean;
     persons: Hit[];
 }
 

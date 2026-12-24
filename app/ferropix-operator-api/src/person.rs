@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::actions::By;
 use crate::patient::{Channel, Demographics, DomainRef, Masked, PersonStatus};
 
 /// The most entries [`Person::history`] holds, the newest first.
@@ -41,6 +42,10 @@ pub struct Person {
     pub history: Vec<HistoryEntry>,
     /// Whether older history entries were left out.
     pub history_truncated: bool,
+    /// The latest merge into the person that stands, the one a revert may undo,
+    /// however old; none for a person merged away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<String>,
     /// Every pseudonymisation domain, with the person's pseudonym in it.
     pub pseudonyms: Vec<PseudonymRow>,
 }
@@ -111,6 +116,10 @@ pub struct IdentifierRow {
     pub last: Masked,
     /// The state of the record the identifier belongs to.
     pub state: RecordState,
+    /// Whether the identifier's domain is retired: no query answers it any
+    /// more and no reveal opens it.
+    #[serde(default)]
+    pub retired: bool,
     /// When the record was last fed, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_fed: Option<String>,
@@ -136,6 +145,9 @@ pub struct SourceRecord {
     pub channel: Channel,
     /// The record's state.
     pub state: RecordState,
+    /// Whether the record's domain is retired.
+    #[serde(default)]
+    pub retired: bool,
     /// The demographics of the current version.
     pub demographics: Demographics,
 }
@@ -201,9 +213,10 @@ pub enum HistoryEvent {
     },
     /// A steward action or a system action on the person, by its kind.
     Action {
-        /// The action's kind: `view`, `reveal`, `link`, `merge` and the
-        /// others the audit trail lists.
+        /// The action's kind, one of [`KINDS`](crate::actions::KINDS).
         kind: String,
+        /// Whose doing it is.
+        by: By,
     },
 }
 

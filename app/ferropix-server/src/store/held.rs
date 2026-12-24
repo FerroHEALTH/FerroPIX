@@ -10,7 +10,7 @@
 //! compared by their HMAC, never by a masked text. No specification governs
 //! the comparison: our own design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -51,6 +51,12 @@ impl Held {
         Ok(Self(keys))
     }
 
+    /// Whether it holds no identifier.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Takes the identifiers of `other` too.
     pub fn absorb(&mut self, other: Self) {
         self.0.extend(other.0);
@@ -82,6 +88,28 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
     }
 }
 
+/// Reads what each of `persons` holds in the domains `single`.
+///
+/// # Errors
+/// Returns [`StoreError`] when the statement fails or stored keys do not read.
+pub async fn of_persons(
+    connection: &mut PgConnection,
+    persons: &[Uuid],
+    single: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, Held>, StoreError> {
+    let rows: Vec<(Uuid, Option<Vec<u8>>)> = sqlx::query_as(concat!(
+        "SELECT p.id, ",
+        held_keys!(),
+        " FROM pix.person p WHERE p.id = ANY($1)"
+    ))
+    .bind(persons)
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.into_iter()
+        .map(|(person, keys)| Ok((person, Held::read(keys.as_deref(), single)?)))
+        .collect()
+}
+
 /// Reads the domains in which the persons `first` and `second` hold
 /// different identifiers, of those that give a person one.
 ///
@@ -93,19 +121,10 @@ pub async fn contradictions(
     second: PersonId,
 ) -> Result<BTreeSet<Uuid>, StoreError> {
     let single = record::single_domains(&record::domains(&mut *connection).await?);
-    let (first, second): (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(concat!(
-        "SELECT (SELECT ",
-        held_keys!(),
-        " FROM pix.person p WHERE p.id = $1), (SELECT ",
-        held_keys!(),
-        " FROM pix.person p WHERE p.id = $2)"
-    ))
-    .bind(first.uuid())
-    .bind(second.uuid())
-    .fetch_one(&mut *connection)
-    .await?;
-    let first = Held::read(first.as_deref(), &single)?;
-    Ok(first.contradicted(&Held::read(second.as_deref(), &single)?))
+    let mut held = of_persons(connection, &[first.uuid(), second.uuid()], &single).await?;
+    let first = held.remove(&first.uuid()).unwrap_or_default();
+    let second = held.remove(&second.uuid()).unwrap_or_default();
+    Ok(first.contradicted(&second))
 }
 
 #[cfg(test)]

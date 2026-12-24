@@ -268,7 +268,7 @@ row reads in order without a sequence.
 | `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened` | what the merge moved, which the revert replays backwards |
 | `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_id`, `created_at`, `retired_at` | the consumer is the one client whose ITI-83 query reads and mints in it (D38); seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
-| `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
+| `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `created_at` | ITI-94 |
 | `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
@@ -811,7 +811,17 @@ scorer of section 5.2 against the input as if it were a record: the
 records sharing one of the configured blocking keys with the input are
 scored, the input's `local` identifiers compared by their HMAC, and each
 person takes the best score of its records; a person graded
-`certainly-not` is no match and is left out (decision D23). With
+`certainly-not` is no match and is left out (decision D23). A person that holds
+another identifier than the input where a person has one (section 5.1), in any
+of its current records, scores and grades at most `possible`: FHIR R4
+`match-grade` has a consumer take a `certain` record as a full match with nobody
+looking, and asks for a review of a `possible` one, and leaving the person out
+would hide a number typed wrong. An input that forms no blocking key is refused
+with `400` and code `required`, since an empty set would say that no person
+matches where nobody was looked for (case 9; the FHIR R4 `$match` operation
+names insufficient properties as such a refusal). The operator's search is
+refused the same way with `too-few-fields`, and XCPD gives the match the
+identifiers of its query. With
 `onlyCertainMatches = true` only `certain` entries are returned, and when the
 certain entries are more than one and not one person, the Bundle is empty
 (case 5). `count` cuts the ordered list. A merged person holds no records,

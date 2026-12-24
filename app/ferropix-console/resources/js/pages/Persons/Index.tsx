@@ -42,6 +42,7 @@ export default function PersonsIndex({
     const [text, setText] = useState('');
     setLayoutProps({ crumbs: [{ title: p.title }] });
 
+    const narrowed = filtered || Boolean(filters.state ?? filters.domain);
     const visit = (next: Partial<Filters>) => {
         const wanted = { ...filters, ...next };
         const data = {
@@ -154,7 +155,7 @@ export default function PersonsIndex({
                 empty={
                     <div className="flex flex-col items-center gap-2 py-8 text-center">
                         <UsersIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-                        <p className="font-medium">{filtered ? p.noneFound : p.empty}</p>
+                        <p className="font-medium">{narrowed ? p.noneFound : p.empty}</p>
                     </div>
                 }
                 filters={

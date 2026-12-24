@@ -20,23 +20,60 @@ pub const EXPORT_LIMIT: u32 = 10_000;
 /// with: the rest are the actions before it ([`ActionFilter::before`]).
 pub const EXPORT_NEXT: &str = "x-ferropix-next";
 
+/// Every kind of action the server records.
+pub const KINDS: [&str; 19] = [
+    "auto-link",
+    "candidate",
+    "defer",
+    "domain-create",
+    "domain-update",
+    "export",
+    "feed",
+    "link",
+    "merge",
+    "not-a-match",
+    "pseudonym-domain-create",
+    "pseudonym-domain-update",
+    "pseudonym-mint",
+    "pseudonym-resolve",
+    "remove",
+    "resolve-duplicate",
+    "reveal",
+    "unmerge",
+    "view",
+];
+
+/// Whose doing an action is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum By {
+    /// Someone at the operator API: a steward, an administrator or a client.
+    Person,
+    /// FerroPIX itself, on a Source's feed: the actor is that Source.
+    System,
+}
+
 /// One action of the trail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
     /// The action's id.
     pub id: String,
-    /// The action's kind: `view`, `reveal`, `export`, `domain-create`,
-    /// `domain-update`, `feed`, `link`, `merge`, `candidate`, `remove` and
-    /// `resolve-duplicate`.
+    /// The action's kind, one of [`KINDS`].
     pub kind: String,
-    /// Who acted: a steward or a Source's client id.
+    /// Who acted: a steward, or the Source whose feed made FerroPIX act.
     pub actor: String,
+    /// Whose doing it is: a `link` and a `merge` can be either's.
+    pub by: By,
     /// When, RFC 3339 UTC.
     pub at: String,
     /// The person the action concerns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    /// The other person of a decision that keeps the two persons of a pair
+    /// apart, `not-a-match` or `defer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_person: Option<String>,
     /// The record the action concerns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,

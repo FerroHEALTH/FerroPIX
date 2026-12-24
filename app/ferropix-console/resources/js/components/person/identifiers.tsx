@@ -17,9 +17,21 @@ import {
 import { useTitle } from '@/components/person/history';
 import type { Handle } from '@/components/person/reveal';
 import { useConsoleMessages } from '@/lang';
-import type { IdentifierRow, Person } from '@/types/person';
+import { masked } from '@/lib/words';
+import type { IdentifierRow, Person, RecordState } from '@/types/person';
 
 const tones = { active: 'ok', subsumed: 'neutral', removed: 'bad' } as const;
+
+/** Where a record stands: with its source, and whether its domain still answers. */
+export function RecordStatus({ state, retired }: Readonly<{ state: RecordState; retired: boolean }>) {
+    const p = useConsoleMessages().person;
+    return (
+        <span className="flex flex-wrap items-center gap-1">
+            <StatusBadge tone={tones[state]}>{p.states[state]}</StatusBadge>
+            {retired ? <StatusBadge tone="warn">{p.retired}</StatusBadge> : null}
+        </span>
+    );
+}
 
 /** The handle a reveal of `row` names. */
 function handleOf(row: IdentifierRow): Handle {
@@ -63,15 +75,19 @@ export function Identifiers({
                             <TableRow key={`${handle.kind}-${handle.id}`}>
                                 <TableCell>{row.domain.name}</TableCell>
                                 <TableCell>
-                                    <MaskedIdentifier
-                                        last={row.last}
-                                        label={p.identifierOf(row.domain.name)}
-                                        reveal={reveal(handle)}
-                                        seconds={seconds}
-                                    />
+                                    {row.retired ? (
+                                        <span className="font-mono">{masked(row.last)}</span>
+                                    ) : (
+                                        <MaskedIdentifier
+                                            last={row.last}
+                                            label={p.identifierOf(row.domain.name)}
+                                            reveal={reveal(handle)}
+                                            seconds={seconds}
+                                        />
+                                    )}
                                 </TableCell>
                                 <TableCell oneLine>
-                                    <StatusBadge tone={tones[row.state]}>{p.states[row.state]}</StatusBadge>
+                                    <RecordStatus state={row.state} retired={row.retired} />
                                 </TableCell>
                                 <TableCell oneLine className="hidden md:table-cell">
                                     {row.last_fed ? format.moment(row.last_fed) : p.never}

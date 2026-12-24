@@ -11,10 +11,11 @@
 # The `quickstart` job of ci.yml runs it after scripts/quickstart/tour.sh,
 # whose secrets it uses, and it starts from empty volumes. It holds what the
 # book's page "Serve it over HTTPS" promises:
-# a steward signs in over HTTPS and reads the overview, the FHIR face
-# answers, no port but Caddy's is open, plain http goes to https, Caddy runs
-# as an ordinary user, and its log names no address. It needs docker compose,
-# curl and jq. It removes nothing: `docker compose -f compose.yaml -f
+# a steward signs in over HTTPS and reads the overview, a source feeds a
+# patient with a token for the address it calls, the FHIR face answers, no
+# port but Caddy's is open, plain http goes to https, Caddy runs as an
+# ordinary user, and its log names no address. It needs docker compose, curl
+# and jq. It removes nothing: `docker compose -f compose.yaml -f
 # compose.caddy.yaml --profile console down --volumes` does.
 
 set -euo pipefail
@@ -42,6 +43,30 @@ export CURL_CA_BUNDLE="$work/root.crt"
 curl --fail-with-body -s -o /dev/null "$BASE/up"
 curl --fail-with-body -s "$BASE/fhir/metadata" -H 'Accept: application/fhir+json' \
   | jq -e '.resourceType == "CapabilityStatement"' > /dev/null || fail "the FHIR face did not answer"
+
+# A source's token names the FHIR base the source calls as its audience. A
+# refusal below says what came back, never the token.
+status="$(curl -s -o "$work/token.json" -w '%{http_code}' "$BASE/ferropix/token" \
+  -d grant_type=client_credentials -d client_id=quickstart-source -d client_secret=any \
+  -d 'scope=system/Patient.cud')"
+token="$(jq -r '.access_token // empty' "$work/token.json")" || token=""
+[[ "$status" == 200 && -n "$token" ]] || fail "the provider answered $status and gave a source no token"
+# NOTE: RFC 7519 section 4.1.3: `aud` is an array of strings, or one string for a single audience.
+audience="$(cut -d. -f2 <<< "$token" | tr '_-' '/+' | jq -Rr '@base64d | fromjson | [.aud] | flatten | join(" ")')" ||
+  fail "the claims of a source's token do not read as JSON"
+[[ "$audience" == "$BASE/fhir" ]] || fail "a source's token names the audience '$audience' and not '$BASE/fhir'"
+status="$(curl -s -o "$work/fed.json" -w '%{http_code}' -X PUT \
+  "$BASE/fhir/Patient?identifier=urn:oid:2.999.1.1|H-100002" \
+  -H "Authorization: Bearer $token" -H 'Content-Type: application/fhir+json' --data-binary '{
+    "resourceType": "Patient",
+    "identifier": [{ "system": "urn:oid:2.999.1.1", "value": "H-100002" }],
+    "name": [{ "family": "Proefsma", "given": ["Bram"] }],
+    "birthDate": "1972-05-06"
+  }')"
+if [[ "$status" != 20[01] ]] ||
+  ! jq -e '.issue[0].severity == "information"' "$work/fed.json" > /dev/null; then
+  fail "a source's feed was answered $status: $(head -c 600 "$work/fed.json")"
+fi
 
 for closed in 3000 8080 8180 2575 5432; do
   status=0

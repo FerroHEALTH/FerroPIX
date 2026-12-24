@@ -110,8 +110,11 @@ pub async fn identifier(
     found(&pix, &token, "identifier", &body, page).await
 }
 
+/// The server's word for a search that states nothing a person is found by.
+const TOO_FEW_FIELDS: &str = "too-few-fields";
+
 /// Runs the search `by`, which is also the tab it is typed on, with `body` and
-/// draws its `page`.
+/// draws its `page`, or why nobody was looked for.
 async fn found<B: Serialize + Sync>(
     pix: &Pix,
     token: &AccessToken,
@@ -119,10 +122,21 @@ async fn found<B: Serialize + Sync>(
     body: &B,
     page: Page,
 ) -> laravel::Result<Response> {
-    let results = pix
+    let answer = pix
         .send::<_, Results>(Method::POST, token, &["operator", "search", by], body)
-        .await
-        .map_err(|error| refused(&error))?;
+        .await;
+    let results = match answer {
+        Ok(results) => results,
+        Err(error) if error.code() == Some(TOO_FEW_FIELDS) => {
+            let domains = domains(pix, token).await?;
+            return Ok(inertia::render(
+                "Search",
+                props! { domains => domains, tab => by, refusal => TOO_FEW_FIELDS },
+            )
+            .into_response());
+        }
+        Err(error) => return Err(refused(&error)),
+    };
     let domains = domains(pix, token).await?;
     Ok(inertia::render(
         "Search",

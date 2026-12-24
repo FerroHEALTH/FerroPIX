@@ -53,6 +53,52 @@ fn values(lookup: &Lookup) -> Vec<(String, String)> {
     }
 }
 
+/// Two updates of one patient that arrive together take the same two locks,
+/// so they run one after the other and both commit.
+#[tokio::test]
+async fn two_updates_of_the_same_patient_at_once_both_commit_as_versions_of_one_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    let started = start().await;
+    let feeder = feeder(&started.store);
+    for round in 0..12 {
+        let value = format!("H-{round}");
+        let shared = bsn(round).expose().to_owned();
+        let named = |given: &str| {
+            Patient::new(HOSPITAL_DOMAIN, &value, FAMILY_NAMES[0], given)
+                .carrying(BSN_SYSTEM, &shared)
+                .revision()
+        };
+        let created = feeder
+            .revise(&named(GIVEN_NAMES[0]), &context())
+            .await
+            .expect("the patient is fed");
+        let (first, second, ctx) = (named(GIVEN_NAMES[1]), named(GIVEN_NAMES[2]), context());
+        let (a, b) = tokio::join!(feeder.revise(&first, &ctx), feeder.revise(&second, &ctx));
+        for updated in [a, b] {
+            let updated = updated.expect("the update commits");
+            assert_eq!(created.record, updated.record, "round {round}: one record");
+            assert_eq!(created.person, updated.person, "round {round}: one person");
+        }
+        let (head, versions): (i32, i64) = sqlx::query_as(
+            "SELECT r.head_version, (SELECT count(*) FROM pix.source_record_version v
+                                     WHERE v.record_id = r.id)
+             FROM pix.source_record r WHERE r.id = $1",
+        )
+        .bind(created.record.uuid())
+        .fetch_one(started.store.pool())
+        .await
+        .expect("the record reads");
+        assert_eq!(
+            (3, 3),
+            (head, versions),
+            "round {round}: each update a version"
+        );
+    }
+    started.store.close().await;
+}
+
 #[tokio::test]
 async fn two_feeds_that_join_the_same_persons_concurrently_both_commit_with_one_person() {
     if !e2e_enabled() {

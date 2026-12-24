@@ -146,6 +146,26 @@ pub(super) async fn advisory(
     Ok(())
 }
 
+/// The statement that opens a transaction with its advisory lock on each of
+/// `keys`, in one round trip (#1078).
+///
+/// The locks are statements of their own, in ascending order and each once,
+/// so they are taken one after the other in the order [`advisory`] takes
+/// them. A key is a number, so the text holds nothing a caller wrote; it is
+/// cut from an HMAC under the store's key and names no identifier.
+pub(super) fn begin_holding(mut keys: Vec<i64>) -> String {
+    use std::fmt::Write as _;
+    keys.sort_unstable();
+    keys.dedup();
+    let mut statement = String::from("BEGIN");
+    for key in keys {
+        // NOTE: PostgreSQL 19 §4.1.2.7: a quoted constant with a cast takes every bigint, where
+        // the least one written bare is the negation of a numeric.
+        let _infallible = write!(statement, "; SELECT pg_advisory_xact_lock('{key}'::bigint)");
+    }
+    statement
+}
+
 /// Locks each of the records `ids` in id order for the transaction, so no
 /// feed gives one of them a version or removes it before the commit.
 pub(super) async fn hold_records(
@@ -232,6 +252,75 @@ pub(super) async fn lock(
     }))
 }
 
+/// Locks the record `hmac` names in `domain` as [`lock`] does.
+///
+/// The same statement returns the store's [`record::DOMAINS_FINGERPRINT`],
+/// whether or not the store holds the record.
+async fn lock_seeing_domains(
+    connection: &mut PgConnection,
+    domain: DomainId,
+    hmac: &[u8; 32],
+) -> Result<(Option<Locked>, String), StoreError> {
+    type Row = (
+        String,
+        Option<Uuid>,
+        Option<i32>,
+        Option<bool>,
+        Option<bool>,
+        Option<Uuid>,
+    );
+    let (fingerprint, id, head, active, removed, person): Row =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id
+             FROM (SELECT {} AS fingerprint) AS f
+             LEFT JOIN LATERAL (
+                 SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
+                        (SELECT l.person_id FROM pix.link l
+                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
+                 FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
+                 FOR UPDATE OF s
+             ) AS r ON true",
+            record::DOMAINS_FINGERPRINT
+        )))
+        .bind(domain.uuid())
+        .bind(hmac.as_slice())
+        .fetch_one(&mut *connection)
+        .await?;
+    let locked = match (id, head, active, removed) {
+        (Some(id), Some(head), Some(active), Some(removed)) => Some(Locked {
+            id: RecordId::from_uuid(id),
+            created: false,
+            head,
+            active,
+            removed,
+            person: person.map(PersonId::from_uuid),
+        }),
+        _ => None,
+    };
+    Ok((locked, fingerprint))
+}
+
+/// Locks the record of `value` in `domain` as [`lock_or_insert`] does.
+///
+/// The revision's identity `hmac` was read under the domains of `fingerprint`;
+/// it returns `None` when the store's domains have moved since.
+pub(super) async fn lock_or_insert_under(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    (domain, fingerprint): (&Domain, &str),
+    (value, hmac): (&IdentifierValue, &[u8; 32]),
+    fed: &Fed<'_>,
+) -> Result<Option<Locked>, StoreError> {
+    let (locked, seen) = lock_seeing_domains(connection, domain.id, hmac).await?;
+    if seen != fingerprint {
+        return Ok(None);
+    }
+    match locked {
+        Some(locked) => Ok(Some(locked)),
+        None => insert(connection, keys, domain, value, fed).await.map(Some),
+    }
+}
+
 /// Locks the record of `value` in `domain`, or inserts it with the blocking
 /// keys and the identifiers of `fed`, the first version it is about to take.
 ///
@@ -249,6 +338,18 @@ pub(super) async fn lock_or_insert(
     if let Some(locked) = lock(connection, domain.id, &hmac).await? {
         return Ok(locked);
     }
+    insert(connection, keys, domain, value, fed).await
+}
+
+/// Inserts the record of `value` in `domain` with the blocking keys and the
+/// identifiers of `fed`.
+async fn insert(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    domain: &Domain,
+    value: &IdentifierValue,
+    fed: &Fed<'_>,
+) -> Result<Locked, StoreError> {
     let packed = packed(fed.carried);
     let id = record::insert(
         connection,
@@ -486,7 +587,7 @@ mod tests {
     use fhir_types::r4::identifier::Identifier;
     use fhir_types::r4::period::Period;
 
-    use super::retired;
+    use super::{begin_holding, retired};
 
     fn at(instant: &str) -> jiff::Timestamp {
         instant.parse().expect("an instant")
@@ -535,5 +636,20 @@ mod tests {
         ] {
             assert!(!retired(&ending(open), now), "{open} is not over");
         }
+    }
+
+    #[test]
+    fn a_transaction_opens_with_its_locks_in_ascending_order_and_each_once() {
+        assert_eq!(
+            "BEGIN; SELECT pg_advisory_xact_lock('-9223372036854775808'::bigint)\
+             ; SELECT pg_advisory_xact_lock('-7'::bigint)\
+             ; SELECT pg_advisory_xact_lock('3'::bigint)",
+            begin_holding(vec![3, -7, i64::MIN, 3])
+        );
+    }
+
+    #[test]
+    fn a_transaction_with_no_lock_opens_alone() {
+        assert_eq!("BEGIN", begin_holding(Vec::new()));
     }
 }

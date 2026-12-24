@@ -120,6 +120,23 @@ fn identify(
     })
 }
 
+/// Returns the revision's identity under the domains `store` keeps, before
+/// its transaction opens, or `None` when none are kept or they refuse it.
+///
+/// The transaction then opens with the identity's locks
+/// ([`crate::feed::write::begin_holding`]), and the statement that locks the
+/// record tells whether the domains still stand. A refusal is not trusted
+/// here: [`identified`] answers it once it has read the store's domains.
+pub(super) fn foreseen(
+    store: &Store,
+    revised: (&str, &str),
+    patient: &Patient,
+) -> Option<(Arc<Domains>, Identity)> {
+    let cached = store.domains().cached()?;
+    let found = identify(&cached.list, revised, patient, store.sealer()).ok()?;
+    Some((cached, found))
+}
+
 /// Takes the identity locks of the revision of `value` in `system` carrying
 /// `patient`'s identifiers, and returns the store's domains with the
 /// revision's identity under them.

@@ -1111,7 +1111,11 @@ one more identifier and a mint an update; the rest is our own design:
 through the merge chain to the active survivor, to its pseudonym in a domain,
 minting one when the survivor has none. A pseudonym row is immutable and attached to the person it was minted
 for: after a merge, both persons' pseudonyms resolve to the survivor,
-through `merged_into`; after an unmerge, each resolves to its own person
+through `merged_into`, and ITI-83 answers both, the merged person's with
+`Identifier.use` `old` (#1261). PIXm 3.1.0 §2:3.83.4.2.2.1 asks for each
+business identifier of the patient; the `use` is our own design. A survivor
+without one gets its own, since a pseudonym never passes to another person.
+After an unmerge, each resolves to its own person
 again. The reverse resolution, from a pseudonym to a person, is a steward
 action with a reason, audited as a disclosure (section 9). No specification
 governs the pseudonym: our own design, after FerroEHR's linkage domain. Its

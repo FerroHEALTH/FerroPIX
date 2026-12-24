@@ -30,7 +30,7 @@ use http::request::Parts;
 use http::{HeaderValue, Method, header};
 use ihe_atna::balp::Outcome;
 use ihe_iti::pixm::audit::manager_query;
-use ihe_iti::pixm::identifier::{PatientReference, TargetIdentifier, TargetSystem};
+use ihe_iti::pixm::identifier::{IdentifierUse, PatientReference, TargetIdentifier, TargetSystem};
 use ihe_iti::pixm::server::answer;
 use ihe_iti::pixm::server::feed::{Feed, Removal};
 use ihe_iti::pixm::server::query::PixQuery;
@@ -179,7 +179,8 @@ impl Manager {
     /// domain it names as `targetSystem` answers the person's pseudonym,
     /// minted on this ask when the person has none; with no `targetSystem`,
     /// the answer carries the pseudonyms already minted in the caller's own
-    /// domains and mints none. Another Consumer gets no pseudonym (PIXm
+    /// domains and mints none. The pseudonyms of the persons merged into this
+    /// one come beside its own with `use` `old`. Another Consumer gets no pseudonym (PIXm
     /// 3.1.0 §2:3.83.4.1.2.2 and §2:3.83.4.1.3 leave the selection to the
     /// Manager).
     async fn lookup(
@@ -206,18 +207,18 @@ impl Manager {
         if answered.lookup == Lookup::UnknownDomain {
             return Err(Case::SourceDomainNotRecognized);
         }
-        let asked: Vec<&(pseudonym::PseudonymDomain, Option<uuid::Uuid>)> = answered
+        let asked: Vec<&xref::Pseudonymised> = answered
             .pseudonymised
             .iter()
-            .filter(|(domain, _held)| {
-                !domain.retired && targets.iter().any(|target| *target == domain.namespace)
+            .filter(|held| {
+                !held.domain.retired
+                    && targets
+                        .iter()
+                        .any(|target| *target == held.domain.namespace)
             })
             .collect();
         let known = |(system, identifier_domain): &(String, bool)| {
-            *identifier_domain
-                || asked
-                    .iter()
-                    .any(|(domain, _held)| domain.namespace == *system)
+            *identifier_domain || asked.iter().any(|held| held.domain.namespace == *system)
         };
         if !answered.targets.iter().all(known) {
             return Err(Case::TargetDomainNotRecognized);
@@ -235,32 +236,31 @@ impl Manager {
             .iter()
             .map(|(system, value)| (system.clone(), value.expose().to_owned()))
             .collect();
-        if targets.is_empty() {
-            held.extend(own_pseudonyms(&answered.pseudonymised, client));
-        }
-        let served: Vec<_> = asked
-            .iter()
-            .filter(|(domain, _held)| domain.serves(client))
-            .collect();
+        // A query naming no domain reads what is there and mints nothing.
+        let minted = !targets.is_empty();
+        let read = if minted {
+            asked
+        } else {
+            answered.pseudonymised.iter().collect()
+        };
+        let mut old = Vec::new();
         let mut minting = Vec::new();
-        for (domain, already) in &served {
-            match already {
-                Some(value) => held.push((domain.namespace.clone(), value.to_string())),
+        for read in read.iter().filter(|read| read.domain.serves(client)) {
+            let domain = &read.domain;
+            let named = |value: &uuid::Uuid| (domain.namespace.clone(), value.to_string());
+            old.extend(read.old.iter().map(named));
+            match &read.current {
+                Some(value) => held.push(named(value)),
                 // NOTE: PIXm 3.1.0 §2:3.83.4.1.2.2: a requested domain is answered "if a value is
                 // known", so a client that only reads gets none for a person that has none.
-                None if domain.mints(client) => minting.push(domain),
+                None if minted && domain.mints(client) => minting.push(domain),
                 None => {}
             }
         }
         if !minting.is_empty() {
             held.extend(self.mint(&mut connection, person, &minting, call).await?);
         }
-        let mut identifiers = Vec::with_capacity(held.len());
-        for (system, value) in held {
-            let identifier = TargetIdentifier::new(system, SecretString::from(value))
-                .map_err(|_invalid| internal("a stored identifier is no target identifier"))?;
-            identifiers.push(identifier);
-        }
+        let identifiers = stated(held, old)?;
         let patient = PatientReference::new(SecretString::from(format!(
             "Patient/{}",
             cross_reference.person.uuid()
@@ -532,6 +532,24 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
     }
 }
 
+/// Returns the identifiers an answer states: `held`, then `old`, those of the
+/// persons merged into this one, each a system and a value.
+// NOTE: PIXm 3.1.0 §2:3.83.4.2.2.1 asks for each business identifier and does not say how an older
+// one is told apart: `Identifier.use` `old` (FHIR R4) is our own design.
+fn stated(
+    held: Vec<(String, String)>,
+    old: Vec<(String, String)>,
+) -> Result<Vec<TargetIdentifier>, Case> {
+    let identifier = |(system, value): (String, String)| {
+        TargetIdentifier::new(system, SecretString::from(value))
+            .map_err(|_invalid| internal("a stored identifier is no target identifier"))
+    };
+    let old = old
+        .into_iter()
+        .map(|one| identifier(one).map(|one| one.used_as(IdentifierUse::Old)));
+    held.into_iter().map(identifier).chain(old).collect()
+}
+
 /// The case of a pool that could not lend a connection.
 fn unavailable(error: sqlx::Error) -> Case {
     store_failure(&crate::store::StoreError::from(error))
@@ -554,22 +572,6 @@ fn untold(error: &FeedError) -> Case {
 fn internal(what: &'static str) -> Case {
     tracing::error!(fault = what, "an ITI-83 answer could not be written");
     Case::Internal
-}
-
-/// The pseudonyms the person already holds in the domains of
-/// `pseudonymised` the caller of client id `client` is the consumer of, as
-/// `(namespace, value)`: a query naming no `targetSystem` carries no other
-/// domain's.
-fn own_pseudonyms(
-    pseudonymised: &[(pseudonym::PseudonymDomain, Option<uuid::Uuid>)],
-    client: Option<&str>,
-) -> impl Iterator<Item = (String, String)> {
-    pseudonymised
-        .iter()
-        .filter(move |(domain, _held)| domain.serves(client))
-        .filter_map(|(domain, held)| {
-            held.map(|value| (domain.namespace.clone(), value.to_string()))
-        })
 }
 
 #[cfg(test)]

@@ -7,7 +7,8 @@
 //!
 //! A person is resolved to its pseudonym through `merged_into`: the caller
 //! passes the active survivor, so after a merge both persons' identifiers
-//! answer the survivor's pseudonym, and after an unmerge each its own. The
+//! answer the survivor's pseudonym, with the merged person's beside it as an
+//! old one, and after an unmerge each its own. The
 //! reverse resolution follows the person a pseudonym was minted for to its
 //! survivor the same way. A mint is an insert that returns the row already
 //! there, so two first asks at once yield one pseudonym: the primary key

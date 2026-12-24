@@ -137,6 +137,32 @@ fn pseudonyms_in(answer: &Answer, namespace: &str) -> Vec<String> {
         .collect()
 }
 
+/// The pseudonyms of the clinical domain an ITI-83 answer carries, the
+/// current ones and the ones it states as `old`.
+fn current_and_old(answer: &Answer) -> (Vec<String>, Vec<String>) {
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let body = answer.json();
+    let stated: Vec<(String, bool)> = body["parameter"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|parameter| &parameter["valueIdentifier"])
+        .filter(|identifier| identifier["system"] == NAMESPACE)
+        .map(|identifier| {
+            let value = identifier["value"].as_str().unwrap_or_default();
+            (value.to_owned(), identifier["use"] == "old")
+        })
+        .collect();
+    let of = |wanted: bool| {
+        stated
+            .iter()
+            .filter(|(_, old)| *old == wanted)
+            .map(|(value, _)| value.clone())
+            .collect()
+    };
+    (of(false), of(true))
+}
+
 /// Seeds the research domain beside the clinical one.
 async fn research(harness: &Harness) {
     pseudonym::seed(
@@ -557,9 +583,9 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
         .expect("merged");
     transaction.commit().await.expect("committed");
     assert_eq!(
-        kept,
-        pseudonyms(&lab_ask(&harness).await),
-        "the merged identifier answers the survivor's pseudonym"
+        (kept.clone(), own.clone()),
+        current_and_old(&lab_ask(&harness).await),
+        "the merged identifier answers the survivor's pseudonym, and its own as an old one"
     );
     let resolved = post(&harness, "/operator/pseudonyms/resolve", &resolve(&own[0])).await;
     assert_eq!(StatusCode::OK, resolved.status, "{}", resolved.body);
@@ -581,7 +607,16 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
     .await
     .expect("reverted");
     transaction.commit().await.expect("committed");
-    assert_eq!(own, pseudonyms(&lab_ask(&harness).await), "its own again");
+    assert_eq!(
+        (own.clone(), Vec::new()),
+        current_and_old(&lab_ask(&harness).await),
+        "its own again, alone"
+    );
+    assert_eq!(
+        (kept.clone(), Vec::new()),
+        current_and_old(&ask(&harness, EHR, "H-704", &[NAMESPACE]).await),
+        "and so has the survivor"
+    );
     let resolved = post(&harness, "/operator/pseudonyms/resolve", &resolve(&own[0])).await;
     let resolution: Value = serde_json::from_str(&resolved.body).expect("JSON");
     assert_eq!(merged.to_string(), resolution["person"]);
@@ -605,6 +640,49 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
             !logs.contains(value.as_str()),
             "a pseudonym reached the log"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_survivor_without_a_pseudonym_gets_its_own_beside_the_merged_persons() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness, "H-705", "Kroonenberg").await;
+    fed(
+        &harness,
+        LABORATORY_DOMAIN,
+        "L-704",
+        &patient(LABORATORY_DOMAIN, "L-704", "Verhoeven", "Bo", "1980-07-08"),
+    )
+    .await;
+    let old = pseudonyms(&lab_ask(&harness).await);
+    let survivor = person_of(&harness, "H-705").await.to_string();
+    let merged = person_of(&harness, "L-704").await.to_string();
+    let seen = super::merges::preview(&harness, &survivor, &merged).await;
+    let made = super::merges::merge(&harness, &seen).await;
+    assert_eq!(StatusCode::OK, made.status, "{}", made.body);
+
+    let read = ask(&harness, COHORT, "H-705", &[NAMESPACE]).await;
+    assert_eq!(
+        (Vec::new(), old.clone()),
+        current_and_old(&read),
+        "a client that only reads makes none"
+    );
+    let named_none = ask(&harness, EHR, "H-705", &[]).await;
+    assert_eq!((Vec::new(), old.clone()), current_and_old(&named_none));
+    assert_eq!(1, minted(&harness).await);
+
+    let (current, beside) = current_and_old(&ask(&harness, EHR, "H-705", &[NAMESPACE]).await);
+    assert_eq!(1, current.len(), "the survivor gets one of its own");
+    assert_ne!(old, current, "a pseudonym never passes to another person");
+    assert_eq!(old, beside, "the merged person's stands beside it");
+    assert_eq!(2, minted(&harness).await);
+    for targets in [&[NAMESPACE][..], &[]] {
+        let other = ask(&harness, OTHER, "H-705", targets).await;
+        assert_eq!((Vec::new(), Vec::new()), current_and_old(&other));
+        assert!(!other.body.contains(&old[0]), "nobody else gets either");
     }
 }
 

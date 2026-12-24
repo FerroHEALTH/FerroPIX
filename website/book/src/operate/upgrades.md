@@ -21,10 +21,10 @@ lists the state an upgrade carries across.
    renamed or removed is refused by name in that one release, and as an
    unknown key from the next release on, so upgrade one release at a time
    when you skip several, or read each skipped section's Removed entries.
-3. **Back up the store.** Dump schema `pix` of the PostgreSQL database
-   (`pg_dump --schema=pix`), and keep the file `db.data_key_file` names
-   beside the dump in your secret store: the identifiers in the dump open
-   only with that key. The migrations only move forward, so the backup is
+3. **Back up the store** with the command of
+   [Back up and restore](backup.md#back-up), and keep the file
+   `db.data_key_file` names in your secret store: the identifiers in the
+   dump open only with that key. The migrations only move forward, so the backup is
    your way back.
 
 ## The rollout
@@ -50,7 +50,8 @@ lists the state an upgrade carries across.
 
 ## Rolling back
 
-Restore the backup and start the release it was taken under. Do not start
+[Restore the backup](backup.md#restore) and start the release it was taken
+under. Do not start
 an older release against a store a newer one migrated: with `db.migrate =
 true` it refuses the migrations it does not know, and with `db.migrate =
 false` it would run against tables its code was not written for.

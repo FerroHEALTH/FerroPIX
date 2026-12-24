@@ -281,8 +281,9 @@ Before these steps, `serve` refuses to start when the role it connects as
 can read anything outside `pix`: a superuser, a member of
 `pg_read_all_data`, or a role with `SELECT` on any table, view or sequence
 in another schema. Connect `serve` as a role that has `CREATE` on the
-database (the migrations create the schema and the `btree_gist` extension,
-which PostgreSQL trusts any such role to create) and nothing else. To
+database (the migrations create the schema and the `btree_gist` and
+`unaccent` extensions, which PostgreSQL trusts any such role to create) and
+nothing else. To
 migrate with another role, run `ferropix db migrate` as that role first;
 the last migration grants a role named `ferropix` the rows it needs, so
 `serve` can connect as `ferropix` with `db.migrate = false`.

@@ -175,6 +175,17 @@ impl Harness {
         if pool == Some(1) {
             fix_domain_ids(&postgres, &seeds).await;
         }
+        Self::serving((postgres, wire), store, seeds, tweak).await
+    }
+
+    /// Starts the router over `store`, which runs on the PostgreSQL given and
+    /// holds `seeds`, with the settings `tweak` changes.
+    pub(crate) async fn serving(
+        (postgres, wire): (Postgres, Option<Wire>),
+        store: Store,
+        seeds: Vec<DomainSeed>,
+        tweak: impl FnOnce(&mut ferropix_server::config::settings::Settings),
+    ) -> Self {
         let issuer = Issuer::start().await;
         let secrets = Secrets::new();
         let mut settings = crate::auth::settings(&issuer, &secrets);
@@ -249,6 +260,12 @@ impl Harness {
     /// The PostgreSQL the store runs on.
     pub(crate) fn postgres(&self) -> &Postgres {
         &self.postgres
+    }
+
+    /// Stops the server and hands its PostgreSQL back.
+    pub(crate) async fn stopped(self) -> Postgres {
+        self.store.pool().close().await;
+        self.postgres
     }
 
     /// A Consumer's token.

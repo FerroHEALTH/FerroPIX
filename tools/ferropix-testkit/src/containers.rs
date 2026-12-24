@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use testcontainers::core::{Healthcheck, IntoContainerPort, WaitFor};
+use testcontainers::core::{ExecCommand, Healthcheck, IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
 
@@ -262,6 +262,28 @@ impl Postgres {
     #[must_use]
     pub fn container(&self) -> &ContainerAsync<GenericImage> {
         &self.container
+    }
+
+    /// Runs `script` in the container's `bash` with the environment `env`,
+    /// where PostgreSQL's own client programs are, and returns its exit code
+    /// with what it wrote to standard error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Container`] when Docker refuses the command.
+    pub async fn shell(
+        &self,
+        script: &str,
+        env: &[(&str, &str)],
+    ) -> Result<(Option<i64>, String), HarnessError> {
+        let refused = |source| container_error(POSTGRES, source);
+        let command = ExecCommand::new(["bash", "-euo", "pipefail", "-c", script])
+            .with_env_vars(env.iter().copied());
+        let mut ran = self.container.exec(command).await.map_err(refused)?;
+        ran.stdout_to_vec().await.map_err(refused)?;
+        let said = ran.stderr_to_vec().await.map_err(refused)?;
+        let code = ran.exit_code().await.map_err(refused)?;
+        Ok((code, String::from_utf8_lossy(&said).into_owned()))
     }
 }
 

@@ -23,48 +23,47 @@ use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 
 /// One part of a patient that a message states or leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub enum Part {
     /// The identifiers.
-    Identifiers = 0,
+    Identifiers,
     /// The names.
-    Names = 1,
+    Names,
     /// The other names a second field lists.
-    Aliases = 2,
+    Aliases,
     /// The birth date.
-    BirthDate = 3,
+    BirthDate,
     /// The administrative gender.
-    Gender = 4,
+    Gender,
     /// The addresses.
-    Addresses = 5,
+    Addresses,
     /// The contact points of the home.
-    HomeNumbers = 6,
+    HomeNumbers,
     /// Every other contact point.
-    OtherNumbers = 7,
+    OtherNumbers,
     /// The language.
-    Language = 8,
+    Language,
     /// The marital status.
-    MaritalStatus = 9,
+    MaritalStatus,
     /// Whether the patient is one of a multiple birth.
-    MultipleBirth = 10,
+    MultipleBirth,
     /// The order in the multiple birth.
-    BirthOrder = 11,
+    BirthOrder,
     /// The time of the death.
-    DeathTime = 12,
+    DeathTime,
     /// Whether the patient died.
-    Death = 13,
+    Death,
     /// The mother's maiden name.
-    MothersMaidenName = 14,
+    MothersMaidenName,
     /// The religion.
-    Religion = 15,
+    Religion,
     /// The birth place.
-    BirthPlace = 16,
+    BirthPlace,
     /// The citizenships.
-    Citizenship = 17,
+    Citizenship,
     /// The nationality.
-    Nationality = 18,
+    Nationality,
     /// The species and the breed of an animal.
-    Animal = 19,
+    Animal,
 }
 
 impl Part {
@@ -91,6 +90,33 @@ impl Part {
         Self::Nationality,
         Self::Animal,
     ];
+
+    /// The bit that stands for the part in what a version keeps, never given
+    /// to another part.
+    const fn bit(self) -> u32 {
+        match self {
+            Self::Identifiers => 1 << 0,
+            Self::Names => 1 << 1,
+            Self::Aliases => 1 << 2,
+            Self::BirthDate => 1 << 3,
+            Self::Gender => 1 << 4,
+            Self::Addresses => 1 << 5,
+            Self::HomeNumbers => 1 << 6,
+            Self::OtherNumbers => 1 << 7,
+            Self::Language => 1 << 8,
+            Self::MaritalStatus => 1 << 9,
+            Self::MultipleBirth => 1 << 10,
+            Self::BirthOrder => 1 << 11,
+            Self::DeathTime => 1 << 12,
+            Self::Death => 1 << 13,
+            Self::MothersMaidenName => 1 << 14,
+            Self::Religion => 1 << 15,
+            Self::BirthPlace => 1 << 16,
+            Self::Citizenship => 1 << 17,
+            Self::Nationality => 1 << 18,
+            Self::Animal => 1 << 19,
+        }
+    }
 
     /// The FHIR R4 patient extension that holds the part, for a part that is
     /// one.
@@ -120,18 +146,13 @@ pub struct Parts(u32);
 impl Parts {
     /// Adds `part`.
     pub fn insert(&mut self, part: Part) {
-        self.0 |= Self::bit(part);
+        self.0 |= part.bit();
     }
 
     /// Whether `part` is in the set.
     #[must_use]
     pub const fn has(self, part: Part) -> bool {
-        self.0 & Self::bit(part) != 0
-    }
-
-    /// The bit of `part`.
-    const fn bit(part: Part) -> u32 {
-        1 << (part as u8)
+        self.0 & part.bit() != 0
     }
 }
 

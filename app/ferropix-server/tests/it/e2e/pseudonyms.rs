@@ -44,10 +44,10 @@ use super::pixm::{Answer, Harness, pix_parameters, pix_uri, synthetic_seeds};
 use crate::auth::bearer;
 
 /// The clinical domain's namespace.
-const NAMESPACE: &str = "urn:oid:2.999.7.1";
+pub(super) const NAMESPACE: &str = "urn:oid:2.999.7.1";
 
 /// The client of the clinical record, a consumer of the clinical domain.
-const EHR: &str = "synthetic-ehr";
+pub(super) const EHR: &str = "synthetic-ehr";
 
 /// The client of the interface engine, the domain's other consumer.
 const BRIDGE: &str = "synthetic-bridge";
@@ -65,7 +65,7 @@ const REGISTRY: &str = "synthetic-registry";
 const OTHER: &str = "synthetic-consumer";
 
 /// Starts the harness with the clinical pseudonymisation domain.
-async fn started() -> Harness {
+pub(super) async fn started() -> Harness {
     let harness = Harness::start(synthetic_seeds()).await;
     pseudonym::seed(
         &harness.store,
@@ -89,7 +89,7 @@ fn token(harness: &Harness, client: &str) -> String {
 }
 
 /// ITI-83 by GET from the hospital's `value`, as `client`, asking `targets`.
-async fn ask(harness: &Harness, client: &str, value: &str, targets: &[&str]) -> Answer {
+pub(super) async fn ask(harness: &Harness, client: &str, value: &str, targets: &[&str]) -> Answer {
     harness
         .send(
             Method::GET,
@@ -118,7 +118,7 @@ async fn ask_posted(harness: &Harness, client: &str, value: &str, targets: &[&st
 }
 
 /// The pseudonyms of the clinical domain an ITI-83 answer carries.
-fn pseudonyms(answer: &Answer) -> Vec<String> {
+pub(super) fn pseudonyms(answer: &Answer) -> Vec<String> {
     pseudonyms_in(answer, NAMESPACE)
 }
 

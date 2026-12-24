@@ -93,6 +93,11 @@ pub struct Preview {
     pub conflicts: Vec<IdentifierConflict>,
     /// The identifiers that move from one person to the other, masked.
     pub identifiers: Vec<PersonIdentifier>,
+    /// For a revert, the identifiers that stay where they are, masked: those
+    /// that joined the survivor since the merge, and those their Source
+    /// merged once more since. FerroPIX does not decide whose they are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stays: Vec<PersonIdentifier>,
     /// The pseudonyms that resolve to the other person afterwards.
     pub pseudonyms: Vec<PseudonymMove>,
     /// The PMIR subscriptions the change is announced to.

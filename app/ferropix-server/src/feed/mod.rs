@@ -33,6 +33,7 @@ pub mod merging;
 pub mod notify;
 pub mod pair;
 pub mod steward;
+pub mod undone;
 mod write;
 
 use fhir_types::r4::patient::Patient;
@@ -605,7 +606,11 @@ impl Feeder {
                 vec![write::person_key(former), write::person_key(held)],
             )
             .await?;
-            link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context).await?;
+            let made =
+                link::merge::merge(&mut *transaction, former, held, MergeKind::Source, context)
+                    .await?;
+            let taken = (locked.id, action, locked.head);
+            undone::keep_subsumed(&mut *transaction, made.merge, taken, kept.id).await?;
             merged.push(former);
         }
         let local_domains = record::local_domains(&domains);

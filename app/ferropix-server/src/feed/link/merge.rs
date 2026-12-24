@@ -39,23 +39,22 @@ pub(in crate::feed) struct Merged {
     pub(in crate::feed) action: Uuid,
 }
 
-/// Merges `merged` into `survivor` as a system action of the feed.
+/// Merges `merged` into `survivor` as a system action of the feed, and
+/// returns what it wrote.
 pub(in crate::feed) async fn merge(
     connection: &mut PgConnection,
     merged: PersonId,
     survivor: PersonId,
     kind: MergeKind,
     context: &Context,
-) -> Result<(), FeedError> {
+) -> Result<Merged, FeedError> {
     let recording = Recording {
         context,
         kind: "merge",
         candidate: None,
         reason: None,
     };
-    merge_recorded(connection, merged, survivor, kind, recording)
-        .await
-        .map(|_merged| ())
+    merge_recorded(connection, merged, survivor, kind, recording).await
 }
 
 /// What the links a merge moves are reopened as.

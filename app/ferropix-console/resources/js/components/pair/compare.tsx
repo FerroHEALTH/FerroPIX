@@ -4,6 +4,7 @@
 import { StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
 
 import { useConsoleMessages } from '@/lang';
+import { handleKey } from '@/lib/person';
 import { masked, sexWord } from '@/lib/words';
 import type { Agreement, FieldEvidence, Pair, PairRecord } from '@/types/pair';
 
@@ -121,9 +122,11 @@ export function IfLink({ pair }: Readonly<{ pair: Pair }>) {
                 {p.ifLink}
             </h2>
             <p className="text-sm">
-                {pair.merges
-                    ? p.ifLinkMerges(pair.link.moves.length, format.number(pair.link.moves.length))
-                    : p.ifLinkJoins}
+                {pair.link.conflicts.length > 0
+                    ? p.ifLinkRefused
+                    : pair.merges
+                      ? p.ifLinkMerges(pair.link.moves.length, format.number(pair.link.moves.length))
+                      : p.ifLinkJoins}
             </p>
         </section>
     );
@@ -140,7 +143,7 @@ function OtherIdentifiers({ record }: Readonly<{ record: PairRecord }>) {
             ) : (
                 <ul className="flex flex-col gap-1 text-sm">
                     {record.identifiers.map((identifier) => (
-                        <li key={`${identifier.domain.system}-${identifier.last}`} className="flex gap-3">
+                        <li key={handleKey(identifier.handle)} className="flex gap-3">
                             <span className="mr-auto">{identifier.domain.name}</span>
                             <span className="font-mono">{masked(identifier.last)}</span>
                         </li>

@@ -46,6 +46,9 @@ pub enum Kind {
     Stale,
     /// `409`: a later merge of the survivor has to be reverted first.
     LaterMerge,
+    /// `409`: the two persons hold different identifiers where a person has
+    /// one.
+    IdentifierConflict,
     /// `409`: the domain is retired.
     Retired,
     /// `409`: another domain holds the system or the namespace.
@@ -64,7 +67,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::Unauthenticated,
@@ -72,6 +75,7 @@ impl Kind {
         Self::NotFound,
         Self::Stale,
         Self::LaterMerge,
+        Self::IdentifierConflict,
         Self::Retired,
         Self::AlreadyHeld,
         Self::UnknownDomain,
@@ -119,6 +123,11 @@ impl Kind {
             Self::LaterMerge => (
                 "later-merge",
                 "A later merge of the survivor has to be reverted first",
+                StatusCode::CONFLICT,
+            ),
+            Self::IdentifierConflict => (
+                "identifier-conflict",
+                "The two persons hold different identifiers in a domain that gives a person one",
                 StatusCode::CONFLICT,
             ),
             Self::Retired => ("retired", "The domain is retired", StatusCode::CONFLICT),

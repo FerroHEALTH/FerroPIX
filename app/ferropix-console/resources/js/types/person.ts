@@ -128,11 +128,19 @@ export interface Results {
     persons: Hit[];
 }
 
+/** Two persons that hold different identifiers in a domain that gives a person one, masked. */
+export interface IdentifierConflict {
+    domain: DomainRef;
+    first: string[];
+    second: string[];
+}
+
 export interface Party {
     id: string;
     version: string;
-    name?: string;
+    summary: Summary;
     created_at: string;
+    identifiers: { domain: DomainRef; last: string }[];
 }
 
 /** A merge or an undo the server made. */
@@ -150,6 +158,7 @@ export interface Preview {
     revert?: string;
     reason?: string;
     first_revert?: string;
+    conflicts: IdentifierConflict[];
     identifiers: { domain: DomainRef; last: string }[];
     pseudonyms: { namespace: string; name: string; last: string }[];
     subscriptions: number;

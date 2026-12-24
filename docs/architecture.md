@@ -373,7 +373,9 @@ boundaries: our own design.
   was computed on (a revision that states the same demographics leaves an
   open candidate it scores the same as it is, and writes no steward action
   for it, #752); a link of two records that sit in two persons is a merge of the
-  persons, the older surviving, and takes the merge path below; a link of
+  persons, the older surviving, and takes the merge path below, refused when
+  the two hold different identifiers where a person has one (section 5.1); a
+  link of
   two records already in one person settles the candidate; record the
   action with the steward's reason; commit. A `not-a-match` holds while
   both records' current versions state the demographics the decided
@@ -388,7 +390,9 @@ boundaries: our own design.
   revises a linked record locks the record and no person, so the record
   locks keep it from committing between the check and the merge's commit;
   a decision on a pair locks its two records first for the same reason. A
-  deadlock the database breaks is answered `409` too. The merged person
+  deadlock the database breaks is answered `409` too, and so is a merge of two
+  persons that hold different identifiers where a person has one (section 5.1).
+  The merged person
   gets `status = merged` and `merged_into`; every open link of the merged
   person is closed and reopened on the survivor, each move a `merge_effect`
   row; the candidates between the two persons' records are closed as
@@ -443,6 +447,10 @@ where both are stated). The rule of a BSN system keeps the nine digits
 eight-digit number restored) and requires the eleven-proof; every other
 domain trims the value and keeps its case, as FHIR R4 compares an
 `Identifier.value`. A value its domain's rule refuses refuses the feed.
+An identifier of an `authoritative` domain its Source says is retired, its
+`use` `old` (FHIR R4 `identifier-use`: "no longer considered valid") or its
+`period` ended (CX-8 of a v2 PID-3), is not among those a version carries: it
+links to nobody, conflicts with nothing and is answered to nobody.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created
@@ -457,6 +465,26 @@ least `possible`. A `local` domain never links
 deterministically across domains: two hospitals that both number a patient
 `12345` say nothing. The feed's own `replaced-by` is deterministic by
 definition (section 4.3).
+
+**Two identifiers where a person has one.** Two persons that hold different
+current values in one `authoritative` domain whose identifier type gives a
+person one (`NI`, `SS`, `JHN` and `HI`; a passport, a card, an insurance, a
+facility or a region may give a person several) are two patients until a
+Source corrects a value, and nothing outweighs that. The conflict is one of
+persons: every current record of both counts, not the two that were compared,
+since the merge would give one person both values. So the deterministic tier
+merges only persons that do not contradict the version, the person it is in or
+one joined before them, and records the rest as candidates with the
+`authoritative_identifier` conflict; the scorer links no such pair alone,
+whatever it scores; and a steward's link and merge of two such persons is
+refused with `409` `identifier-conflict` and writes nothing, while a
+not-a-match and a deferral stand open. The values are compared by their HMAC
+in the store, never by what a mask shows. The merge reads what each person
+holds in the statement that checks the persons once they are locked, so a feed
+spends no statement on it. A Source's own `replaced-by` and ITI-93 merge still
+join, since the Source's statement is their ground (PIXm 3.1.0
+§2:3.104.4.2.3, PMIR 1.6.0 §2:3.93.4.1.3). No specification governs the
+conflict: our own design.
 
 ### 5.2 Probabilistic, on demographics, with explainable scores
 
@@ -502,7 +530,7 @@ deployments. The grade follows the thresholds:
 
 | Grade | When | Used for |
 |---|---|---|
-| `certain` | score at or above `link_at` (default 0.95) | ITI-119 `onlyCertainMatches`; an automatic link when `auto_link = true` |
+| `certain` | score at or above `link_at` (default 0.95) | ITI-119 `onlyCertainMatches`; an automatic link when `auto_link = true`, above the floor and with no hard conflict |
 | `probable` | at or above `review_at` (default 0.80) | a candidate in the review queue |
 | `possible` | at or above `possible_at` (default 0.60) | a candidate in the review queue, below the probable ones |
 | `certainly-not` | below | not queued; answered by ITI-119 only without `onlyCertainMatches` and within `count` |
@@ -592,10 +620,19 @@ and the next drops the JSON, so the set ends with every row in the layout.
 **Automatic linking is off by default.** `[matching] auto_link = false`
 means a `certain` pair is still a candidate at the top of the queue: a
 deployment decides, with its own data, when the scorer has earned the
-right to link alone. With `auto_link = true` a `certain` pair merges the
+right to link alone. With `auto_link = true` a `certain` pair that has no hard
+conflict (section 5.1) and reaches the floor merges the
 two persons, the younger into the older, with `kind = probabilistic`, and
 each moved record's link is of kind `probabilistic` and keeps the score
 and the evidence; the merge is an `auto-link` system action. The
+floor is what two records have to state alike before a score may link them:
+the same family name and the same first given name in one name of each, the
+same full birth date, and no two different genders. The values have to be
+equal once folded, where the scorer also counts a similar given name, an equal
+second one and a birth date one digit off. The floor is no weight: a pair below
+it keeps its score and its grade and waits for a steward. Without it the
+weights alone make a family name and a birth date `certain` (14.91 bits, where
+14.25 suffice), and two children of one birth and one sex at one address with one telephone (about 44). The
 deterministic tier links alone always, because an authoritative identifier
 is the Source's statement. A feed refreshes the open candidate of a pair it
 scores again with the new versions, score and evidence, and leaves a

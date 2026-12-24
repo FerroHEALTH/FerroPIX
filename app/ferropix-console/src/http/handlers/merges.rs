@@ -13,12 +13,12 @@
 use ferropix_operator_api::merge::{
     MergeFilter, MergeKind, MergeRecord, MergeState, Merges, NewMerge, Outcome, Preview, Revert,
 };
-use http::{Method, StatusCode};
+use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{Page, filter_word, minted, refused, route_id};
+use crate::http::handlers::{Page, answered, filter_word, minted, refused, route_id};
 use crate::pix::Pix;
 use crate::views::operator::Steward;
 
@@ -132,13 +132,10 @@ pub async fn merge(
         merged_version: form.merged_version,
         reason: form.reason,
     };
-    let outcome = pix
+    let made = pix
         .send::<_, Outcome>(Method::POST, &token, &["operator", "merges"], &body)
-        .await
-        .map_err(|error| refused(&error))?;
-    Ok(Json(outcome)
-        .with_header("cache-control", "no-store")
-        .into_response())
+        .await;
+    answered(made)
 }
 
 /// `POST /persons/{person}/undo/preview`: what undoing the posted merge
@@ -193,32 +190,7 @@ pub async fn undo(
             &body,
         )
         .await;
-    match answer {
-        Ok(outcome) => Ok(Json(outcome)
-            .with_header("cache-control", "no-store")
-            .into_response()),
-        Err(error) if error.code() == Some(LATER_MERGE) => {
-            let refusal = Json(RefusedUndo {
-                refusal: LATER_MERGE,
-            });
-            Ok((
-                StatusCode::CONFLICT,
-                refusal.with_header("cache-control", "no-store"),
-            )
-                .into_response())
-        }
-        Err(error) => Err(refused(&error)),
-    }
-}
-
-/// The server's word for an undo that a later merge stands in the way of.
-const LATER_MERGE: &str = "later-merge";
-
-/// What the dialog reads of a refused undo.
-#[derive(Debug, Serialize)]
-struct RefusedUndo {
-    /// The server's word for the refusal.
-    refusal: &'static str,
+    answered(answer)
 }
 
 /// The filters of the merges list that identify no one, from the address.

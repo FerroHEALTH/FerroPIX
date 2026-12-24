@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import {
+    AlertDialog,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
     Button,
     ConfirmDialog,
     ErrorState,
@@ -15,6 +22,7 @@ import {
 import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
+import { ConflictAlert } from '@/components/identifier-conflict';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
 import type { Decided, Pair, Verdict } from '@/types/pair';
@@ -31,8 +39,10 @@ function weekAhead(): string {
 
 /**
  * The reason and the three decisions on a pair. A link that merges two
- * persons names its effect before it is confirmed, a deferral asks its day,
- * and a refusal, such as a record that changed, shows in place.
+ * persons names its effect before it is confirmed, one over two different
+ * numbers says why the server refuses it and offers no confirmation, a
+ * deferral asks its day, and a refusal, such as a record that changed, shows
+ * in place.
  * `l`, `n` and `d` start a decision.
  */
 export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecided: (decided: Decided) => void }>) {
@@ -42,10 +52,11 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
     const [reason, setReason] = useState('');
     const [asking, setAsking] = useState<Verdict | null>(null);
     const [until, setUntil] = useState(weekAhead);
-    const [refusal, setRefusal] = useState<number | null>(null);
+    const [refusal, setRefusal] = useState<Refused | null>(null);
     const [processing, setProcessing] = useState(false);
     const reasonField = useRef<HTMLTextAreaElement>(null);
     const blank = reason.trim() === '';
+    const refusedLink = pair.link.conflicts.length > 0;
 
     const decide = async (verdict: Verdict) => {
         setProcessing(true);
@@ -76,13 +87,13 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
             onDecided(decided);
         } catch (error) {
             setAsking(null);
-            setRefusal(error instanceof Refused ? error.status : 503);
+            setRefusal(error instanceof Refused ? error : new Refused(503));
         } finally {
             setProcessing(false);
         }
     };
     const start = (verdict: Verdict) => {
-        if (blank) {
+        if (blank && !(verdict === 'link' && refusedLink)) {
             reasonField.current?.focus();
             return;
         }
@@ -108,13 +119,14 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
         return () => window.removeEventListener('keydown', onKey);
     });
 
+    const twoNumbers = refusal?.refusal === 'identifier-conflict';
     return (
         <div className="flex flex-col gap-3">
             {refusal === null ? null : (
                 <ErrorState
-                    status={refusal}
-                    title={refusal === 409 ? d.changed : d.refused}
-                    onRetry={refusal === 409 ? () => router.reload() : undefined}
+                    status={refusal.status}
+                    title={refusal.status !== 409 ? d.refused : twoNumbers ? t.pair.ifLinkRefused : d.changed}
+                    onRetry={refusal.status === 409 ? () => router.reload() : undefined}
                 />
             )}
             <div className="grid gap-2">
@@ -143,8 +155,20 @@ export function DecisionBar({ pair, onDecided }: Readonly<{ pair: Pair; onDecide
                     {d.link}
                 </Button>
             </div>
+            <AlertDialog open={asking === 'link' && refusedLink} onOpenChange={() => setAsking(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{d.cannotLink}</AlertDialogTitle>
+                        <AlertDialogDescription>{d.cannotLinkText}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <ConflictAlert conflicts={pair.link.conflicts} />
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{d.close}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <ConfirmDialog
-                open={asking === 'link'}
+                open={asking === 'link' && !refusedLink}
                 onOpenChange={(open) => setAsking(open ? 'link' : null)}
                 title={d.linkTitle}
                 description={

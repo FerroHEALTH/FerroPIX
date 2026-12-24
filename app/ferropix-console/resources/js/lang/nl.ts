@@ -246,7 +246,15 @@ export const nl: ConsoleMessages = {
         mothers_maiden_name: 'Meisjesnaam moeder',
         local_identifier: 'Gedeelde lokale identificatie',
         birth_year: 'Geboortejaar',
+        authoritative_identifier: 'Twee verschillende nummers',
+        master_identities: 'Twee hoofdidentiteiten',
     } as Record<string, string>,
+    conflict: {
+        title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',
+        numbers: (domain: string, first: string, second: string) => `${domain}: ${first} en ${second}.`,
+        alike: 'De twee nummers eindigen gelijk en zijn verschillend.',
+        why: 'Een persoon heeft hier één nummer, dus deze twee kunnen niet één persoon worden. Zijn ze toch één patiënt, dan moet de bron met het verkeerde nummer dat eerst verbeteren.',
+    },
     agreement: { agree: 'Gelijk', partial: 'Deels', disagree: 'Verschilt', absent: 'Ontbreekt' },
     queue: {
         title: 'Beoordelingsrij',
@@ -300,6 +308,7 @@ export const nl: ConsoleMessages = {
         ifLinkMerges: (count: number, shown: string) =>
             `De twee personen worden één. ${shown} ${count === 1 ? 'identificatie verhuist' : 'identificaties verhuizen'}.`,
         ifLinkJoins: 'Het record komt bij de persoon van het andere record.',
+        ifLinkRefused: 'FerroPIX weigert de koppeling: de twee personen hebben verschillende nummers.',
         why: (score: string) => `Waarom ${score}`,
         review: (score: string) => `Beoordelen ${score}`,
         auto: (score: string) => `Automatisch koppelen ${score}`,
@@ -312,7 +321,7 @@ export const nl: ConsoleMessages = {
         lastFed: 'Laatst gevoed',
         never: 'Nooit',
         linkTitle: 'Conflicten als u koppelt',
-        linkNone: 'Geen domein heeft na de koppeling twee identificaties, dus niets houdt haar tegen.',
+        linkNone: 'De twee personen hebben geen verschillende nummers waar een persoon er één heeft.',
         linkShared: 'Beide personen hebben een identificatie in deze domeinen; de blijvende persoon houdt beide.',
         moves: 'Identificaties die verhuizen',
         shared: 'Domeinen in beide personen',
@@ -337,6 +346,9 @@ export const nl: ConsoleMessages = {
         deferTitle: 'Dit paar uitstellen',
         deferDescription: 'Het paar verlaat de rij tot de dag die u kiest.',
         until: 'Tot',
+        cannotLink: 'Deze records kunnen niet worden gekoppeld',
+        cannotLinkText: 'Kies “Geen match”, of stel het paar uit tot de bron haar nummer heeft verbeterd.',
+        close: 'Sluiten',
         linkTitle: 'Deze records koppelen?',
         linkMerges: (count: number, shown: string) =>
             `De twee personen worden één. ${shown} ${count === 1 ? 'identificatie verhuist' : 'identificaties verhuizen'} naar de blijvende persoon, en de bronnen worden ingelicht.`,
@@ -450,6 +462,8 @@ export const nl: ConsoleMessages = {
         unreachable: 'FerroPIX antwoordde niet, dus er is geen voorbeeld. Probeer het opnieuw.',
         stale: 'Een van de twee personen is sinds het voorbeeld veranderd, dus er is niets gedaan. Vraag het voorbeeld opnieuw.',
         rejected: 'FerroPIX weigerde dit, dus er is niets gedaan.',
+        identifierConflict:
+            'De twee personen hebben verschillende nummers waar een persoon er één heeft, dus er is niets gedaan.',
         laterMerge: 'Een latere samenvoeging van deze persoon staat nog, dus die wordt eerst ongedaan gemaakt.',
         unconfirmed:
             'FerroPIX antwoordde niet, dus het is onbekend of dit is gedaan. Vraag het voorbeeld opnieuw voordat u het nog eens probeert.',
@@ -457,6 +471,8 @@ export const nl: ConsoleMessages = {
         undoFirst: (id: string) => `Een latere samenvoeging, ${id}, moet eerst ongedaan worden gemaakt.`,
         survivor: 'Blijft',
         merged: 'Gaat erin op',
+        identifiers: 'Identificatoren',
+        noBirthDate: 'Geboortedatum onbekend',
         moves: 'Identificatoren die meegaan',
         pseudonyms: 'Pseudoniemen die meegaan',
         told: 'Wie het hoort',

@@ -17,13 +17,13 @@
 //! patient, so it is compressed and sealed under the store's key (D7, D34).
 //! No specification governs the storage: our own design.
 
-use std::io::{Read as _, Write as _};
+use std::cell::RefCell;
+use std::io::Read as _;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use flate2::Compression;
 use flate2::read::DeflateDecoder;
-use flate2::write::DeflateEncoder;
+use flate2::{Compress, Compression, FlushCompress, Status};
 use ihe_atna::atna::forwarder::{Outbox, OutboxError};
 use ihe_atna::atna::spool::{Depth, Stored};
 use secrecy::{ExposeSecret as _, SecretSlice};
@@ -98,11 +98,35 @@ pub async fn insert(
     Ok(())
 }
 
+thread_local! {
+    /// The compressor of this thread, whose buffers take about 320 kB: built
+    /// once and reset after each record, which also clears the record's text
+    /// from them.
+    static COMPRESSOR: RefCell<Compress> =
+        RefCell::new(Compress::new(Compression::default(), false));
+}
+
 /// Returns `record` compressed with DEFLATE (RFC 1951).
 fn compress(record: &[u8]) -> std::io::Result<Vec<u8>> {
-    let mut encoder = DeflateEncoder::new(Vec::with_capacity(record.len()), Compression::default());
-    encoder.write_all(record)?;
-    encoder.finish()
+    COMPRESSOR.with_borrow_mut(|compressor| {
+        let compressed = deflate(compressor, record);
+        compressor.reset();
+        compressed
+    })
+}
+
+/// Returns `record` as one DEFLATE stream `compressor` writes from its start.
+fn deflate(compressor: &mut Compress, record: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut compressed = Vec::with_capacity(record.len().max(64));
+    loop {
+        let read = usize::try_from(compressor.total_in()).map_err(std::io::Error::other)?;
+        let rest = record.get(read..).unwrap_or_default();
+        match compressor.compress_vec(rest, &mut compressed, FlushCompress::Finish)? {
+            Status::StreamEnd => return Ok(compressed),
+            // The output is full: a record that does not compress is longer than it was.
+            Status::Ok | Status::BufError => compressed.reserve(compressed.capacity().max(64)),
+        }
+    }
 }
 
 /// Returns `compressed`, which [`compress`] wrote, as it was.
@@ -283,7 +307,7 @@ impl Outbox for AuditOutbox {
 mod tests {
     use secrecy::ExposeSecret as _;
 
-    use super::{compress, decompress};
+    use super::{Compress, Compression, compress, decompress, deflate};
 
     #[test]
     fn a_record_decompresses_to_its_bytes() {
@@ -294,5 +318,42 @@ mod tests {
             record.as_slice(),
             decompress(&compressed).expect("it reads").expose_secret()
         );
+    }
+
+    #[test]
+    fn a_record_that_does_not_compress_is_kept_whole() {
+        // A multiplicative generator (no key and no patient): bytes DEFLATE finds nothing in.
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let record: Vec<u8> = (0..70_000)
+            .map(|_| {
+                state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+                state.to_be_bytes()[0]
+            })
+            .collect();
+        let compressed = compress(&record).expect("it compresses");
+        assert!(compressed.len() > record.len(), "it did compress");
+        assert_eq!(
+            record.as_slice(),
+            decompress(&compressed).expect("it reads").expose_secret()
+        );
+    }
+
+    /// What a compressor that has seen no other record writes for `record`.
+    fn fresh(record: &[u8]) -> Vec<u8> {
+        let mut compressor = Compress::new(Compression::default(), false);
+        deflate(&mut compressor, record).expect("it compresses")
+    }
+
+    #[test]
+    fn a_record_leaves_nothing_in_the_next() {
+        let one = br#"{"resourceType":"AuditEvent","agent":"source one"}"#.repeat(12);
+        let other = br#"{"resourceType":"AuditEvent","agent":"source two"}"#.repeat(900);
+        for record in [&one, &other, &one, &one, &other] {
+            assert_eq!(
+                fresh(record),
+                compress(record).expect("it compresses"),
+                "the thread's compressor writes what a fresh one writes"
+            );
+        }
     }
 }

@@ -20,8 +20,10 @@ pub mod queue;
 pub mod search;
 pub mod sources;
 
+use http::StatusCode;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde::de::IntoDeserializer as _;
 use uuid::Uuid;
@@ -190,6 +192,43 @@ pub async fn domains(pix: &Pix, token: &AccessToken) -> laravel::Result<Domains>
 pub fn refused(error: &PixError) -> laravel::Error {
     tracing::warn!(status = %error.status(), kind = error_kind(error), "a call to the FerroPIX server failed");
     laravel::abort(error.status())
+}
+
+/// The server's words for a refusal a page explains in a sentence of its own,
+/// beside its status.
+const EXPLAINED: [&str; 2] = ["later-merge", "identifier-conflict"];
+
+/// What a page reads of a refusal it explains.
+#[derive(Debug, Serialize)]
+struct Explained {
+    /// The server's word for the refusal.
+    refusal: &'static str,
+}
+
+/// The JSON answer to a page's decision, merge or undo: what the server made,
+/// or its word for a refusal the page explains, kept by no cache.
+///
+/// # Errors
+/// Fails with the status of any other refusal.
+pub fn answered<T: Serialize>(answer: Result<T, PixError>) -> laravel::Result<Response> {
+    let error = match answer {
+        Ok(made) => {
+            return Ok(Json(made)
+                .with_header("cache-control", "no-store")
+                .into_response());
+        }
+        Err(error) => error,
+    };
+    let word = EXPLAINED
+        .into_iter()
+        .find(|word| error.code() == Some(*word));
+    match word {
+        Some(refusal) => {
+            let refusal = Json(Explained { refusal }).with_header("cache-control", "no-store");
+            Ok((StatusCode::CONFLICT, refusal).into_response())
+        }
+        None => Err(refused(&error)),
+    }
 }
 
 /// The answer to a form's write: on to the page `answer` names, or why not.

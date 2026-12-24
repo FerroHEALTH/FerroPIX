@@ -121,6 +121,7 @@ test('find a person by an identifier in every domain', async ({ page }) => {
 });
 
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
+const TWINS = '0193f2b0-1a2b-7000-8000-000000010493';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 
 test('the review queue', async ({ page }) => {
@@ -163,6 +164,24 @@ test('a pair, the link named before it is confirmed', async ({ page }) => {
     await page.getByRole('button', { name: 'Link records' }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await capture(page, 'pair-link');
+});
+
+test('a pair of two national numbers, named first and never linked', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${TWINS}`);
+    await expect(page.getByRole('alert')).toContainText('The two numbers end alike and are different.');
+    await capture(page, 'pair-two-numbers');
+    await page.getByRole('button', { name: 'Link records' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('National ID (BSN): •••• 123 and •••• 123.');
+    await expect(dialog.getByRole('button')).toHaveText(['Close']);
+    await capture(page, 'pair-link-two-numbers');
+    await page.goto(`/pairs/${TWINS}?tab=identifiers`);
+    await expect(page.getByText('so nothing blocks it')).toHaveCount(0);
+    await capture(page, 'pair-identifiers-two-numbers');
+    await page.goto(`/queue?pair=${TWINS}`);
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Two different numbers');
+    await capture(page, 'queue-pair-two-numbers');
 });
 
 test('the merges', async ({ page }) => {

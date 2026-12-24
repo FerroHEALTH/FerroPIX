@@ -10,16 +10,30 @@ const SEEN = '0193f2a3-d740-7000-8000-000000000009';
 const OTHER = '0193f2a3-d740-7000-8000-000000000010';
 const LONG = 'Wilhelmina Alexandra Sample-Testperson van den Voorbeeldenberg-Proefstra';
 
-/** The preview of merging `merged` into the person of the page. */
-function previewOf(merged: string) {
+const EHR = { id: 'd-ehr', system: 'urn:oid:2.999.10.1', name: 'Hospital EHR', kind: 'local' };
+const NATIONAL = { id: 'd-bsn', system: 'urn:oid:2.999.10.0', name: 'National ID (BSN)', kind: 'authoritative' };
+
+/** The preview of merging `merged` into the person of the page, `conflicts` between them. */
+function previewOf(merged: string, conflicts: object[] = []) {
     return {
         survivor: {
             id: PERSON,
             version: 'version-of-this',
-            name: 'Jordan A. Sample',
+            summary: { name: 'Jordan A. Sample', birth_date: '1980-01-01', gender: 'female' },
             created_at: '2025-01-14T09:00:00Z',
+            identifiers: [
+                { domain: EHR, last: '471' },
+                { domain: NATIONAL, last: '123' },
+            ],
         },
-        merged: { id: merged, version: `version-of-${merged}`, name: LONG, created_at: '2025-11-03T09:00:00Z' },
+        merged: {
+            id: merged,
+            version: `version-of-${merged}`,
+            summary: { name: LONG, birth_date: '1980-01-01', gender: 'female' },
+            created_at: '2025-11-03T09:00:00Z',
+            identifiers: conflicts.length === 0 ? [] : [{ domain: NATIONAL, last: '456' }],
+        },
+        conflicts,
         identifiers: [],
         pseudonyms: [],
         subscriptions: 2,
@@ -76,6 +90,19 @@ test('a changed form clears the preview, and the merge sends the persons it show
     ]);
     await expect(confirm).toBeDisabled();
     await capture(page, 'person-merge-changed');
+});
+
+test('a merge over two national numbers names them first and offers no confirmation', async ({ page }) => {
+    await page.route('**/merge/preview', (route) =>
+        route.fulfill({ json: previewOf(SEEN, [{ domain: NATIONAL, first: ['123'], second: ['456'] }]) }),
+    );
+    const dialog = await sheet(page);
+    await dialog.getByLabel('The other person, by its id').fill(SEEN);
+    await dialog.getByRole('button', { name: 'Preview' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('National ID (BSN): •••• 123 and •••• 456.');
+    await expect(dialog.getByLabel('Reason')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled();
+    await capture(page, 'person-merge-two-numbers');
 });
 
 test('a late preview of an earlier id never shows beside the changed one', async ({ page }) => {

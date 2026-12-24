@@ -124,6 +124,25 @@ fn upstream(url: &str) -> std::net::SocketAddr {
         .expect("the database host has an address")
 }
 
+/// Returns `store` announcing its changes when `settings` turn PMIR on, as the
+/// server does.
+fn feeding(store: Store, settings: &ferropix_server::config::settings::Settings) -> Store {
+    if !settings.pmir.enabled {
+        return store;
+    }
+    let master = settings
+        .public_base_url
+        .as_str()
+        .trim_end_matches('/')
+        .to_owned();
+    store.with_feed(ferropix_server::store::subscription::FeedSettings {
+        registry: url::Url::parse(&format!("{master}/fhir")).expect("a URL"),
+        master,
+        max_attempts: settings.pmir.max_attempts,
+        wake: ferropix_server::store::outbox::Wake::default(),
+    })
+}
+
 impl Harness {
     /// Starts PostgreSQL, the store with `seeds`, and the router.
     pub(crate) async fn start(seeds: Vec<DomainSeed>) -> Self {
@@ -180,21 +199,7 @@ impl Harness {
         let mut settings = crate::auth::settings(&issuer, &secrets);
         settings.domains = seeds;
         tweak(&mut settings);
-        let store = if settings.pmir.enabled {
-            let master = settings
-                .public_base_url
-                .as_str()
-                .trim_end_matches('/')
-                .to_owned();
-            store.with_feed(ferropix_server::store::subscription::FeedSettings {
-                registry: url::Url::parse(&format!("{master}/fhir")).expect("a URL"),
-                master,
-                max_attempts: settings.pmir.max_attempts,
-                wake: ferropix_server::store::outbox::Wake::default(),
-            })
-        } else {
-            store
-        };
+        let store = feeding(store, &settings);
         let smart = Arc::new(
             Smart::discover(settings.auth, &settings.domains)
                 .await

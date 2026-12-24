@@ -403,7 +403,7 @@ async fn the_pseudonyms_that_exist_are_sent_once_and_again_when_asked() {
     assert_eq!(StatusCode::ACCEPTED, asked.status, "{}", asked.body);
     settled(&harness, 2).await;
     assert_eq!(2, bodies(&stub, "/ehr").await.len());
-    assert!(bodies(&stub, "/other").await.is_empty());
+    assert_eq!(0, bodies(&stub, "/other").await.len());
 }
 
 #[tokio::test]

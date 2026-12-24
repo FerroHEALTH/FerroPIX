@@ -228,7 +228,9 @@ test('a merge, the undo dialog', async ({ page }) => {
     await signIn(page);
     await page.goto(`/merges/${MERGE}`);
     await page.getByRole('button', { name: 'Undo merge' }).first().click();
-    await expect(page.getByRole('alertdialog')).toBeVisible();
+    const undo = page.getByRole('alertdialog');
+    await expect(undo.getByText('Laboratory •••• 815')).toBeVisible();
+    await expect(undo.getByText('Pairs it closes')).toHaveCount(0);
     await capture(page, 'merge-undo');
 });
 

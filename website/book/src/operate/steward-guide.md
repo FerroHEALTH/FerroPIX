@@ -122,6 +122,12 @@ not decide whose they are, so check each of them. Results that other systems
 filed under the merged number during the merge are in the survivor's record
 there, and FerroPIX does not move them.
 
+A source can also merge two numbers without a second person in FerroPIX: both
+were one person already, or FerroPIX never had the merged number. Merges lists
+such a merge with "No second person", and you undo it the same way. A number
+FerroPIX already had stands on its own again. A number it knows from the merge
+alone is removed, and the source's next message adds it as a new patient.
+
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
 

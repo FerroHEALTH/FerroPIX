@@ -189,13 +189,14 @@ async fn a_merge_is_listed_with_its_parties_and_read_with_what_it_changed() {
     assert_eq!(1, listed.total);
     let row = &listed.rows[0];
     assert_eq!(made.merge, row.id);
+    let party = row.merged.as_ref().expect("the merge joined two persons");
     assert_eq!(
         (survivor.as_str(), merged.as_str()),
-        (row.survivor.id.as_str(), row.merged.id.as_str())
+        (row.survivor.id.as_str(), party.id.as_str())
     );
     assert_eq!(
         Some("Mira Lindeboom"),
-        row.merged.summary.name.as_deref(),
+        party.summary.name.as_deref(),
         "the merged person shows its moved record"
     );
     assert_eq!((MergeState::Active, true), (row.state, row.latest));

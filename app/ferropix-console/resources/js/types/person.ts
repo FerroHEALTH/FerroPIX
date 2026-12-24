@@ -69,8 +69,8 @@ export type HistoryEvent =
     | { version: { record: string; version: number; channel: Channel } }
     | { linked: { record: string; kind: LinkKind } }
     | { unlinked: { record: string } }
-    | { merged: { merge: string; survivor: string; merged: string } }
-    | { unmerged: { merge: string; survivor: string; merged: string } }
+    | { merged: { merge: string; survivor: string; merged?: string } }
+    | { unmerged: { merge: string; survivor: string; merged?: string } }
     | { action: { kind: string; by: ActedBy } };
 
 export interface HistoryEntry {
@@ -159,13 +159,15 @@ export interface Outcome {
     merge: string;
     action: string;
     survivor: string;
-    merged: string;
+    merged?: string;
     moved: number;
+    removed: number;
 }
 
 export interface Preview {
     survivor: Party;
-    merged: Party;
+    /** Absent for the undo of a source's merge that joined no two persons. */
+    merged?: Party;
     revert?: string;
     reason?: string;
     first_revert?: string;
@@ -173,6 +175,8 @@ export interface Preview {
     identifiers: { domain: DomainRef; last: string }[];
     /** For an undo, what arrived during the merge and stays with the survivor. */
     stays?: { domain: DomainRef; last: string }[];
+    /** For an undo, what only the merge message named and the undo removes. */
+    removes?: { domain: DomainRef; last: string }[];
     pseudonyms: { namespace: string; name: string; last: string }[];
     subscriptions: number;
     candidates: string[];

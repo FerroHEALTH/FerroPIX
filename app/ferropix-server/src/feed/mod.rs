@@ -27,6 +27,7 @@
 
 pub mod announce;
 mod attempt;
+pub mod change;
 mod link;
 pub mod master;
 pub mod merging;
@@ -52,8 +53,10 @@ use crate::audit::{Audit, Unrecorded};
 use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{
-    Resolving, Revising, announced, condition, current, identity_keys, local_keys, me,
+    Resolving, Revising, announced, authoritative_keys, condition, current, identity_keys,
+    local_keys, me,
 };
+use crate::feed::change::{Completed, Part, Stated};
 use crate::feed::link::MergeKind;
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{Carried, Subjects};
@@ -180,10 +183,43 @@ impl Feeder {
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
+        self.revised(revision, None, context, recording).await
+    }
+
+    /// Applies a message that states only what changed of a patient: the
+    /// identifier and the `Patient` of `revision`, of which `stated` names the
+    /// parts the message states.
+    ///
+    /// The record's next version is the one before it with those parts taken
+    /// from the message ([`change`]). A record the store does not hold yet, or
+    /// removed, begins with what the message states.
+    ///
+    /// # Errors
+    /// As [`Feeder::revise`].
+    pub async fn change(
+        &self,
+        revision: &Revision,
+        stated: Stated,
+        context: &Context,
+        recording: Recording<'_>,
+    ) -> Result<Applied, FeedError> {
+        self.revised(revision, Some(stated), context, recording)
+            .await
+    }
+
+    /// Applies `revision`, stating the whole record or the parts `stated`.
+    async fn revised(
+        &self,
+        revision: &Revision,
+        stated: Option<Stated>,
+        context: &Context,
+        recording: Recording<'_>,
+    ) -> Result<Applied, FeedError> {
         let revising = Revising {
             system: revision.identifier().system(),
             value: revision.identifier().value().expose_secret(),
             master: None,
+            stated,
         };
         self.apply(
             Step::Revise(revising, revision.patient()),
@@ -419,6 +455,74 @@ impl Feeder {
         })
     }
 
+    /// Locks the record `identity` names for `revising`, `None` when the store
+    /// holds none, with its head when the revision states only what changed.
+    ///
+    /// `under` is the fingerprint of the domains the identity was read under,
+    /// when the transaction opened with its locks.
+    async fn locked(
+        &self,
+        transaction: &mut PgConnection,
+        revising: &Revising<'_>,
+        identity: &attempt::Identity,
+        under: Option<&str>,
+    ) -> Result<(Option<write::Locked>, Option<write::Head>), FeedError> {
+        let (domain, own) = (&identity.domain, &identity.own);
+        let completing = revising.stated.is_some();
+        if let Some(fingerprint) = under {
+            let read = write::lock_under(&mut *transaction, (domain, fingerprint), own, completing)
+                .await?;
+            let Some(read) = read else {
+                self.store.domains().read(&mut *transaction).await?;
+                return Err(FeedError::Contention);
+            };
+            return Ok(read);
+        }
+        let locked = write::lock(&mut *transaction, domain.id, own).await?;
+        if revising.master.is_some_and(|master| master.known)
+            && locked.is_none_or(|locked| locked.removed)
+        {
+            return Err(FeedError::NotFound);
+        }
+        let head = match &locked {
+            Some(locked) if completing => write::head(&mut *transaction, locked).await?,
+            _ => None,
+        };
+        Ok((locked, head))
+    }
+
+    /// Returns the version `patient` and `stated` make of the locked record
+    /// `locked`, whose current version is `head`, and gives `carried` the
+    /// record's own identifiers when a newer message stated them.
+    async fn completed(
+        &self,
+        transaction: &mut PgConnection,
+        (locked, head): (&write::Locked, write::Head),
+        (patient, stated): (&Patient, Stated),
+        domains: &[record::Domain],
+        carried: &mut Vec<Carried>,
+    ) -> Result<Completed, FeedError> {
+        let stated = match &head.stated {
+            Some(before) if stated.needs_history(before) => {
+                stated.take(&write::history(&mut *transaction, locked.id).await?)
+            }
+            Some(before) => stated.take(&[*before]),
+            None => stated.take(&[]),
+        };
+        if !stated.parts.has(Part::Identifiers) {
+            let keys = self.store.sealer();
+            (_, *carried, _) = current(&mut *transaction, keys, locked.id, domains).await?;
+            write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
+        }
+        let held = demographics::patient(&head.demographics)?;
+        Ok(change::complete(
+            held,
+            head.stated.as_ref(),
+            patient,
+            stated,
+        ))
+    }
+
     /// Writes the revision `revising` with `patient` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     async fn revise_in(
@@ -431,7 +535,7 @@ impl Feeder {
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
         let held = foreseen.is_some();
-        let (domains, identity) = match foreseen {
+        let (domains, mut identity) = match foreseen {
             Some(foreseen) => foreseen,
             None => {
                 attempt::identified(
@@ -443,6 +547,32 @@ impl Feeder {
                 .await?
             }
         };
+        let under = held.then_some(domains.fingerprint.as_str());
+        let (locked, head) = self
+            .locked(&mut *transaction, revising, &identity, under)
+            .await?;
+        if locked.is_some_and(|locked| !locked.active) {
+            return Err(FeedError::Subsumed);
+        }
+        let completed = match (locked.filter(|locked| !locked.removed), revising.stated) {
+            (Some(locked), Some(stated)) => {
+                // NOTE: PostgreSQL 18 §13.2.1: a statement that waited for the row lock still
+                // reads other tables as of its start, so a version just committed is not seen.
+                let head = head.ok_or(FeedError::Contention)?;
+                Some(
+                    self.completed(
+                        &mut *transaction,
+                        (&locked, head),
+                        (patient, stated),
+                        &domains.list,
+                        &mut identity.carried,
+                    )
+                    .await?,
+                )
+            }
+            _ => None,
+        };
+        let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,
             value,
@@ -450,32 +580,18 @@ impl Feeder {
             own,
         } = identity;
         let domain = &domain;
-        let fed = Fed::new(patient, &carried)?;
-        let locked = match revising.master {
-            Some(master) if master.known => write::lock(&mut *transaction, domain.id, &own)
-                .await?
-                .filter(|locked| !locked.removed)
-                .ok_or(FeedError::NotFound)?,
-            _ if held => {
-                let locked = write::lock_or_insert_under(
-                    &mut *transaction,
-                    keys,
-                    (domain, domains.fingerprint.as_str()),
-                    (&value, &own),
-                    &fed,
-                )
-                .await?;
-                let Some(locked) = locked else {
-                    self.store.domains().read(&mut *transaction).await?;
-                    return Err(FeedError::Contention);
-                };
-                locked
-            }
-            _ => write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed).await?,
+        let fed = Fed {
+            stated: completed
+                .as_ref()
+                .map(|made| made.stated)
+                .or(revising.stated),
+            unchanged: completed.as_ref().map(|made| made.unchanged),
+            ..Fed::new(patient, &carried)?
         };
-        if !locked.active {
-            return Err(FeedError::Subsumed);
-        }
+        let locked = match locked {
+            Some(locked) => locked,
+            None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,
+        };
         if let Some(master) = revising.master
             && master::merged(&mut *transaction, master.identity).await?
         {
@@ -580,15 +696,7 @@ impl Feeder {
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let (subject, survivor_carried, version) =
             current(&mut *transaction, keys, kept.id, &domains).await?;
-        write::advisory(
-            &mut *transaction,
-            survivor_carried
-                .iter()
-                .filter(|c| c.kind == DomainKind::Authoritative)
-                .map(|c| record::identity_key(&c.hmac))
-                .collect(),
-        )
-        .await?;
+        write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
         let held = link::open_person(&mut *transaction, kept.id).await?;
         let mut merged = Vec::new();
         if let (Some(former), Some(held)) = (former, held)
@@ -650,6 +758,8 @@ impl Feeder {
             blocks: &fed.blocks,
             carried: fed.carried,
             action,
+            stated: fed.stated,
+            unchanged: fed.unchanged,
         };
         Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
     }
@@ -663,6 +773,10 @@ struct Fed<'a> {
     carried: &'a [Carried],
     subject: Subject,
     blocks: Blocks,
+    /// What the version takes from a message that states only what changed.
+    stated: Option<Stated>,
+    /// Whether that left the demographics as they were.
+    unchanged: Option<bool>,
 }
 
 impl<'a> Fed<'a> {
@@ -675,6 +789,8 @@ impl<'a> Fed<'a> {
             carried,
             subject,
             blocks,
+            stated: None,
+            unchanged: None,
         })
     }
 }

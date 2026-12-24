@@ -230,8 +230,8 @@ async fn reinstate(
     let reinstated = sqlx::query(
         "WITH written AS (
              INSERT INTO pix.source_record_version
-                 (record_id, version, demographics, channel, request_id)
-             SELECT r.id, r.head_version + 1, v.demographics, v.channel, $3
+                 (record_id, version, demographics, channel, request_id, stated)
+             SELECT r.id, r.head_version + 1, v.demographics, v.channel, $3, v.stated
              FROM pix.source_record r
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = $2
              WHERE r.id = $1 AND NOT r.active

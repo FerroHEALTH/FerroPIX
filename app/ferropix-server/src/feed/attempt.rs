@@ -55,6 +55,9 @@ pub(super) struct Revising<'a> {
     pub(super) value: &'a str,
     /// The master identity an ITI-93 change writes, `None` for a feed.
     pub(super) master: Option<master::Identity>,
+    /// The parts of the record the message states, `None` when it states the
+    /// whole record.
+    pub(super) stated: Option<Stated>,
 }
 
 /// Which record a resolved duplicate subsumes, and into which.
@@ -177,13 +180,17 @@ pub(super) async fn identified(
 /// Returns the advisory keys of the record's own identifier and of every
 /// authoritative identifier it carries.
 pub(super) fn identity_keys(own: &[u8; 32], carried: &[Carried]) -> Vec<i64> {
-    std::iter::once(record::identity_key(own))
-        .chain(
-            carried
-                .iter()
-                .filter(|c| c.kind == DomainKind::Authoritative)
-                .map(|c| record::identity_key(&c.hmac)),
-        )
+    let mut keys = authoritative_keys(carried);
+    keys.push(record::identity_key(own));
+    keys
+}
+
+/// Returns the advisory key of every authoritative identifier `carried` holds.
+pub(super) fn authoritative_keys(carried: &[Carried]) -> Vec<i64> {
+    carried
+        .iter()
+        .filter(|c| c.kind == DomainKind::Authoritative)
+        .map(|c| record::identity_key(&c.hmac))
         .collect()
 }
 

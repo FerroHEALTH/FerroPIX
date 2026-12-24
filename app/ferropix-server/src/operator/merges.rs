@@ -20,7 +20,7 @@ use ferropix_operator_api::candidate::PersonIdentifier;
 use ferropix_operator_api::merge::{
     NewMerge, Outcome as MergeOutcome, Party, Preview, PreviewQuery, PseudonymMove, Revert,
 };
-use ferropix_operator_api::patient::{DomainRef, Masked};
+use ferropix_operator_api::patient::{DomainRef, Masked, Summary};
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
@@ -31,8 +31,11 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Context;
 use crate::feed::merging::{self, Change, MergeRequest, RevertError};
 use crate::feed::steward::DecideError;
-use crate::operator::person::{UTC, carried, records as person_records};
-use crate::operator::{Operator, OperatorError, demographics, domain_kind, opened, snapshot, wire};
+use crate::operator::candidates::TWO_IDENTIFIERS;
+use crate::operator::person::{UTC, carried, leading, records as person_records};
+use crate::operator::{
+    Operator, OperatorError, demographics, domain_kind, merged, opened, pair, snapshot, wire,
+};
 use crate::problem::{self, Kind};
 use crate::store::record::{Channel, PersonId};
 use crate::store::seal::Sealer;
@@ -224,6 +227,9 @@ fn refused(error: &DecideError) -> Response {
     match error {
         DecideError::NotFound => problem::refuse(Kind::NotFound, NOT_FOUND),
         DecideError::Stale => problem::refuse(Kind::Stale, STALE),
+        DecideError::IdentifierConflict => {
+            problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS)
+        }
         // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
         // persons moved with the transaction that won it.
         DecideError::Feed(error) if error.retryable() => problem::refuse(Kind::Stale, STALE),
@@ -242,14 +248,20 @@ async fn read_merge(
     merged: Uuid,
 ) -> Result<Option<Preview>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
+    let sealer = operator.store.sealer();
+    let shown = [
+        leading(&mut snapshot, survivor).await?,
+        leading(&mut snapshot, merged).await?,
+    ]
+    .map(|served| served.map_or_default(demographics::shown));
+    let [survivor_shown, merged_shown] = shown;
     let (Some(survivor_party), Some(merged_party)) = (
-        party(&mut snapshot, survivor).await?,
-        party(&mut snapshot, merged).await?,
+        party(&mut snapshot, sealer, survivor, survivor_shown).await?,
+        party(&mut snapshot, sealer, merged, merged_shown).await?,
     ) else {
         return Ok(None);
     };
-    let sealer = operator.store.sealer();
-    let identifiers = identifiers_of(&mut snapshot, sealer, merged).await?;
+    let conflicts = pair::conflicts(&mut snapshot, sealer, survivor, merged).await?;
     let pseudonyms = pseudonyms_of(&mut snapshot, merged).await?;
     let candidates: Vec<Uuid> = sqlx::query_scalar(
         "SELECT c.id FROM pix.candidate c
@@ -265,11 +277,12 @@ async fn read_merge(
     .await?;
     Ok(Some(Preview {
         survivor: survivor_party,
-        merged: merged_party,
         revert: None,
         reason: None,
         first_revert: None,
-        identifiers,
+        conflicts,
+        identifiers: merged_party.identifiers.clone(),
+        merged: merged_party,
         pseudonyms,
         subscriptions: subscriptions(&mut snapshot).await?,
         candidates: candidates.iter().map(Uuid::to_string).collect(),
@@ -288,9 +301,11 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
     let Some((survivor, merged, reason)) = row else {
         return Ok(None);
     };
+    let sealer = operator.store.sealer();
+    let (survivor_shown, merged_shown) = merged::summaries(&mut snapshot, merge).await?;
     let (Some(survivor_party), Some(merged_party)) = (
-        party(&mut snapshot, survivor).await?,
-        party(&mut snapshot, merged).await?,
+        party(&mut snapshot, sealer, survivor, survivor_shown).await?,
+        party(&mut snapshot, sealer, merged, merged_shown).await?,
     ) else {
         return Ok(None);
     };
@@ -300,7 +315,7 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
     .bind(merge)
     .fetch_all(&mut *snapshot)
     .await?;
-    let records = records_of(&mut snapshot, operator.store.sealer(), &moved).await?;
+    let records = records_of(&mut snapshot, sealer, &moved).await?;
     let first_revert = merging::latest(&mut snapshot, PersonId::from_uuid(survivor))
         .await?
         .filter(|latest| *latest != merge);
@@ -310,6 +325,7 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
         revert: Some(merge.to_string()),
         reason,
         first_revert: first_revert.map(|merge| merge.to_string()),
+        conflicts: Vec::new(),
         identifiers: records,
         pseudonyms: pseudonyms_of(&mut snapshot, merged).await?,
         subscriptions: subscriptions(&mut snapshot).await?,
@@ -317,10 +333,13 @@ async fn read_revert(operator: &Operator, merge: Uuid) -> Result<Option<Preview>
     }))
 }
 
-/// Reads `person` as a party of a merge, or `None` when it is unknown.
+/// Reads `person` as a party of a merge that shows `summary`, or `None` when it
+/// is unknown.
 async fn party(
     connection: &mut PgConnection,
+    sealer: &Sealer,
     person: Uuid,
+    summary: Summary,
 ) -> Result<Option<Party>, OperatorError> {
     let Some(version) = merging::version(connection, PersonId::from_uuid(person))
         .await
@@ -328,28 +347,18 @@ async fn party(
     else {
         return Ok(None);
     };
-    let row: (String, Option<String>) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT to_char(p.created_at AT TIME ZONE 'UTC', '{UTC}'),
-                (SELECT v.demographics::text
-                 FROM pix.link l
-                 JOIN pix.source_record r ON r.id = l.record_id
-                 JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-                 WHERE l.person_id = p.id AND upper_inf(l.valid)
-                 ORDER BY v.received_at DESC LIMIT 1)
-         FROM pix.person p WHERE p.id = $1"
+    let created_at: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT to_char(created_at AT TIME ZONE 'UTC', '{UTC}') FROM pix.person WHERE id = $1"
     )))
     .bind(person)
     .fetch_one(&mut *connection)
     .await?;
-    let name = match row.1 {
-        Some(stored) => demographics::leading_name(&demographics::stored(&stored)?),
-        None => None,
-    };
     Ok(Some(Party {
         id: person.to_string(),
         version,
-        name,
-        created_at: row.0,
+        summary,
+        created_at,
+        identifiers: identifiers_of(connection, sealer, person).await?,
     }))
 }
 
@@ -360,7 +369,7 @@ pub(super) async fn identifiers_of(
     person: Uuid,
 ) -> Result<Vec<PersonIdentifier>, OperatorError> {
     let (own, _records) = person_records(connection, sealer, person).await?;
-    let carried = carried(connection, sealer, person).await?;
+    let carried = carried(connection, sealer, &[person]).await?;
     Ok(own
         .into_iter()
         .filter(|row| row.link.is_some())

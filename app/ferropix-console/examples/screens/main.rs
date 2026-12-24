@@ -181,6 +181,9 @@ const PERSON: &str = "0193f2a4-7c1e-7000-8000-000000000001";
 /// The invented pair the queue and the compare page show.
 const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
 
+/// The invented pair of twins that hold two national numbers.
+const TWINS: &str = "0193f2b0-1a2b-7000-8000-000000010493";
+
 /// The invented merge the merges pages show.
 const MERGE: &str = "0193f2a5-0000-7000-8000-00000000000b";
 

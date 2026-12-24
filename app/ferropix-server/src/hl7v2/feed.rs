@@ -240,10 +240,6 @@ async fn read(
                 "PID-3 carries no identifier in the domain the sender feeds",
             )
         })?;
-    let known: Vec<(String, String)> = carried
-        .iter()
-        .filter_map(|cx| Some((cx.system.clone()?, cx.value.clone())))
-        .collect();
     let (identifiers, links, subsumed) = if merge {
         let mrg = segment(message, "MRG").ok_or_else(|| {
             fault_at(
@@ -269,12 +265,16 @@ async fn read(
                 "MRG-1 is not in the domain the sender feeds",
             ))));
         }
-        let mut identifiers = vec![(domain.to_owned(), subsumed.value.clone())];
-        identifiers.extend(known.into_iter().filter(|(system, _)| system != domain));
+        let mut identifiers = vec![subsumed.clone()];
+        identifiers.extend(
+            carried
+                .into_iter()
+                .filter(|cx| cx.system.as_deref() != Some(domain)),
+        );
         let links = vec![pid::replaced_by(domain, &own.value)];
         (identifiers, links, Some(subsumed))
     } else {
-        (known, Vec::new(), None)
+        (carried, Vec::new(), None)
     };
     let patient = pid::patient(parsed, index, &identifiers, links, &face.terminology)
         .await

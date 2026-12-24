@@ -92,15 +92,17 @@ pub fn leading_name(demographics: &Demographics) -> Option<String> {
 ///
 /// Returns [`DemographicsError`] when the text is no `Patient`.
 pub fn summary(stored: Option<&str>) -> Result<Summary, DemographicsError> {
-    let Some(stored) = stored else {
-        return Ok(Summary::default());
-    };
-    let demographics = self::stored(stored)?;
-    Ok(Summary {
+    Ok(stored.map(self::stored).transpose()?.map_or_default(shown))
+}
+
+/// Returns what a list row shows of `demographics`.
+#[must_use]
+pub fn shown(demographics: Demographics) -> Summary {
+    Summary {
         name: leading_name(&demographics),
         birth_date: demographics.birth_date,
         gender: demographics.gender,
-    })
+    }
 }
 
 #[cfg(test)]

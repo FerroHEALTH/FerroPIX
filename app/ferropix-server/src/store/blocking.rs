@@ -355,6 +355,23 @@ pub fn packed_keys<'k>(keys: impl IntoIterator<Item = (Uuid, &'k [u8; 32])>) -> 
     (!packed.is_empty()).then_some(packed)
 }
 
+/// Returns the identifier keys of the 48-byte keys `packed`, null for a record
+/// with none, and an error after the last when the bytes are not whole keys.
+pub fn unpacked_keys(
+    packed: Option<&[u8]>,
+) -> impl Iterator<Item = Result<IdentifierKey, SealError>> {
+    // A record that carries no identifier has no bytes.
+    let (whole, rest) = packed.unwrap_or_default().as_chunks::<48>();
+    whole
+        .iter()
+        .map(|key| {
+            let (domain, hmac) = key.split_first_chunk::<16>().ok_or(SealError::Malformed)?;
+            let hmac = hmac.try_into().map_err(|_short| SealError::Malformed)?;
+            Ok(IdentifierKey::new(Uuid::from_bytes(*domain), hmac))
+        })
+        .chain((!rest.is_empty()).then_some(Err(SealError::Malformed)))
+}
+
 /// Reads the identifier keys of one row of a read in the `domains` a
 /// comparison reads, from its `bytea` of 48-byte keys, null for a record
 /// with none, into `carried`, which keeps nothing else.
@@ -371,18 +388,10 @@ pub fn carried_keys(
     carried: &mut BTreeSet<IdentifierKey>,
 ) -> Result<(), SealError> {
     carried.clear();
-    // A record with no local identifiers has no bytes.
-    let keys = keys.unwrap_or_default();
-    let (whole, rest) = keys.as_chunks::<48>();
-    if !rest.is_empty() {
-        return Err(SealError::Malformed);
-    }
-    for key in whole {
-        let (domain, hmac) = key.split_first_chunk::<16>().ok_or(SealError::Malformed)?;
-        let domain = Uuid::from_bytes(*domain);
-        if domains.contains(&domain) {
-            let hmac: [u8; 32] = (*hmac).try_into().map_err(|_short| SealError::Malformed)?;
-            carried.insert(IdentifierKey::new(domain, hmac));
+    for key in unpacked_keys(keys) {
+        let key = key?;
+        if domains.contains(&key.domain()) {
+            carried.insert(key);
         }
     }
     Ok(())

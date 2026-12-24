@@ -6,6 +6,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
+import { ConflictAlert } from '@/components/identifier-conflict';
 import { Compare } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
 import { OtherPairs, PairIdentifiers } from '@/components/pair/persons';
@@ -83,6 +84,7 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
                 }
             />
             <LoggedNote>{p.logged}</LoggedNote>
+            <ConflictAlert conflicts={pair.link.conflicts} />
             <PageTabs
                 label={p.title(name)}
                 tabs={[

@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The identifiers a person holds in the domains that give a person one.
+//!
+//! A person holds every identifier the current versions of its records
+//! carry, and each record's own. Two persons that hold different values in
+//! one of those domains contradict each other, which no match, link or merge
+//! a steward makes outweighs (`docs/architecture.md` §5.1). The values are
+//! compared by their HMAC, never by a masked text. No specification governs
+//! the comparison: our own design.
+
+use std::collections::BTreeSet;
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::matching::subject::IdentifierKey;
+use crate::store::StoreError;
+use crate::store::blocking::carried_keys;
+use crate::store::record::{self, PersonId};
+
+/// The packed identifier keys the open links of the person `p` hold: each
+/// record's own identifier and those its head's block row keeps.
+macro_rules! held_keys {
+    () => {
+        "(SELECT string_agg(uuid_send(r.domain_id) || r.identifier_hmac
+                            || coalesce(b.carried, ''::bytea), ''::bytea)
+          FROM pix.link l
+          JOIN pix.source_record r ON r.id = l.record_id
+          LEFT JOIN pix.record_block b ON b.record_id = r.id
+          WHERE l.person_id = p.id AND upper_inf(l.valid))"
+    };
+}
+
+pub(crate) use held_keys;
+
+/// The identifiers a person holds in the domains that give a person one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held(BTreeSet<IdentifierKey>);
+
+impl Held {
+    /// Reads the packed keys `packed`, keeping those of the domains
+    /// `single`.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::Seal`] when the bytes are not whole keys.
+    pub fn read(packed: Option<&[u8]>, single: &BTreeSet<Uuid>) -> Result<Self, StoreError> {
+        let mut keys = BTreeSet::new();
+        carried_keys(packed, single, &mut keys).map_err(StoreError::Seal)?;
+        Ok(Self(keys))
+    }
+
+    /// Takes the identifiers of `other` too.
+    pub fn absorb(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    /// Returns whether `other` holds a different value in a domain both
+    /// hold one in.
+    #[must_use]
+    pub fn contradicts(&self, other: &Self) -> bool {
+        self.0
+            .iter()
+            .any(|mine| other.0.iter().any(|theirs| mine.contradicts(theirs)))
+    }
+
+    /// Returns the domains in which `other` holds a different value.
+    #[must_use]
+    pub fn contradicted(&self, other: &Self) -> BTreeSet<Uuid> {
+        self.0
+            .iter()
+            .filter(|mine| other.0.iter().any(|theirs| mine.contradicts(theirs)))
+            .map(IdentifierKey::domain)
+            .collect()
+    }
+}
+
+impl<'k> FromIterator<&'k IdentifierKey> for Held {
+    fn from_iter<I: IntoIterator<Item = &'k IdentifierKey>>(keys: I) -> Self {
+        Self(keys.into_iter().copied().collect())
+    }
+}
+
+/// Reads the domains in which the persons `first` and `second` hold
+/// different identifiers, of those that give a person one.
+///
+/// # Errors
+/// Returns [`StoreError`] when a statement fails or stored keys do not read.
+pub async fn contradictions(
+    connection: &mut PgConnection,
+    first: PersonId,
+    second: PersonId,
+) -> Result<BTreeSet<Uuid>, StoreError> {
+    let single = record::single_domains(&record::domains(&mut *connection).await?);
+    let (first, second): (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(concat!(
+        "SELECT (SELECT ",
+        held_keys!(),
+        " FROM pix.person p WHERE p.id = $1), (SELECT ",
+        held_keys!(),
+        " FROM pix.person p WHERE p.id = $2)"
+    ))
+    .bind(first.uuid())
+    .bind(second.uuid())
+    .fetch_one(&mut *connection)
+    .await?;
+    let first = Held::read(first.as_deref(), &single)?;
+    Ok(first.contradicted(&Held::read(second.as_deref(), &single)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use uuid::Uuid;
+
+    use super::Held;
+    use crate::matching::subject::IdentifierKey;
+    use crate::store::blocking::packed_keys;
+
+    const NATIONAL: Uuid = Uuid::from_u128(1);
+    const OTHER: Uuid = Uuid::from_u128(2);
+
+    fn held(keys: &[(Uuid, u8)]) -> Held {
+        let hmacs: Vec<(Uuid, [u8; 32])> = keys.iter().map(|(d, h)| (*d, [*h; 32])).collect();
+        let packed = packed_keys(hmacs.iter().map(|(domain, hmac)| (*domain, hmac)));
+        Held::read(packed.as_deref(), &BTreeSet::from([NATIONAL])).expect("whole keys")
+    }
+
+    #[test]
+    fn two_values_in_one_domain_that_gives_a_person_one_contradict() {
+        let mine = held(&[(NATIONAL, 1)]);
+        assert!(mine.contradicts(&held(&[(NATIONAL, 2)])));
+        assert_eq!(
+            BTreeSet::from([NATIONAL]),
+            mine.contradicted(&held(&[(NATIONAL, 2)]))
+        );
+        assert!(
+            mine.contradicts(&held(&[(NATIONAL, 1), (NATIONAL, 2)])),
+            "a person that holds both values already is no clean match for either"
+        );
+    }
+
+    #[test]
+    fn an_equal_or_an_absent_value_and_another_domain_do_not_contradict() {
+        let mine = held(&[(NATIONAL, 1), (OTHER, 1)]);
+        assert!(!mine.contradicts(&held(&[(NATIONAL, 1)])));
+        assert!(!mine.contradicts(&held(&[])));
+        assert!(
+            !mine.contradicts(&held(&[(OTHER, 2)])),
+            "a domain that may give a person several holds no contradiction"
+        );
+    }
+
+    #[test]
+    fn what_a_person_absorbs_counts_as_its_own() {
+        let mut mine = held(&[]);
+        mine.absorb([IdentifierKey::new(NATIONAL, [1; 32])].iter().collect());
+        assert!(mine.contradicts(&held(&[(NATIONAL, 2)])));
+    }
+}

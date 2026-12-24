@@ -24,6 +24,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, GitCompareIcon } from 'lucide-react';
 import { useEffect } from 'react';
 
+import { ConflictAlert } from '@/components/identifier-conflict';
 import { FieldTable } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
@@ -77,6 +78,7 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
                     </SheetDescription>
                 </SheetHeader>
                 <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
+                    <ConflictAlert conflicts={pair.link.conflicts} />
                     <FieldTable pair={pair} compact />
                     <AppLink
                         href={`/pairs/${pair.id}`}

@@ -31,8 +31,9 @@ Each ITI-104 message is one database transaction:
   the patient that survives (a master identity first, then the one created
   first) and any other is merged into it, unless the
   two records disagree on the birth year or on a stated administrative
-  gender. Such a hard conflict links nothing: the pair becomes a candidate
-  for review, with the conflict in its evidence. A value in a `local`
+  gender, or the two patients hold different numbers where a person has one.
+  Such a [hard conflict](#hard-conflicts) links nothing: the pair becomes a
+  candidate for review, with the conflict in its evidence. A value in a `local`
   domain never links across domains, even when two domains share it. Two
   master identities are never merged by matching: they become a candidate
   with the `master_identities` conflict, and only their Source merges them.
@@ -40,7 +41,8 @@ Each ITI-104 message is one database transaction:
   patient that shares a blocking key with it. A pair graded `possible` or
   better becomes an open candidate, or refreshes the open candidate of the
   pair. With `auto_link = true`, a `certain` pair merges the two patients
-  instead.
+  instead, unless a hard conflict stands between them or the two records state
+  too little alike ([Automatic linking](#automatic-linking)).
 - **Resolve duplicate.** When the Source says that one of its identifiers
   is replaced by another, the subsumed record stops answering for itself: a
   PIX query of it answers the survivor's identifiers, its patient is merged
@@ -52,6 +54,29 @@ Each ITI-104 message is one database transaction:
 Every link, merge, candidate and removal is recorded as an action in the
 audit trail the operator console reads. Two feeds that join the same
 patients at the same moment both commit and end as one patient.
+
+## Hard conflicts
+
+A hard conflict keeps two patients from becoming one, whatever else agrees:
+
+- **Two numbers where a person has one.** The two patients hold different
+  values in one `authoritative` domain whose `identifier_type` gives a person
+  one: `NI`, `SS`, `JHN` or `HI`, such as two BSNs. FerroPIX compares the
+  values of every current record of both patients. No feed joins them, and a
+  steward's link and merge is refused too
+  ([`identifier-conflict`](problems.md#identifier-conflict)). A passport
+  (`PPN`), a health card, an insurance, a facility or a regional number is no
+  conflict, since one person may hold several.
+- **Another birth year or another gender**, when both records state one. No
+  feed joins them, and a steward decides.
+- **Two master identities**, which only their Source merges.
+
+When a Source corrects a number, it sends the new one, and the old one either
+no longer or marked as retired: `Identifier.use` is `old`, or
+`Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of
+PID-3). A retired number in an `authoritative` domain links nothing, conflicts
+with nothing and is not answered by ITI-83. A Source's own `replaced-by`, A40
+or ITI-93 merge joins two patients whatever they hold.
 
 ## How a pair is scored
 
@@ -99,7 +124,7 @@ field under `[matching.fields.<field>]` in the
 
 | Grade | When | What happens |
 |---|---|---|
-| `certain` | the score is at or above `link_at` (0.95) | a candidate at the top of the queue; linked without a steward only with `auto_link = true` |
+| `certain` | the score is at or above `link_at` (0.95) | a candidate at the top of the queue; linked without a steward only as [Automatic linking](#automatic-linking) says |
 | `probable` | at or above `review_at` (0.80) | a candidate in the review queue |
 | `possible` | at or above `possible_at` (0.60) | a candidate, below the probable ones |
 | `certainly-not` | below `possible_at` | not queued |
@@ -122,11 +147,23 @@ records, run `ferropix matching estimate` (below), set the weights it
 prints, and read the scores of the candidates your stewards link and hold
 apart against `link_at`.
 
-With `auto_link = true`, a `certain` pair links in the feed that scored it:
+With `auto_link = true`, a `certain` pair links in the feed that scored it when
+both hold:
+
+- no [hard conflict](#hard-conflicts) stands between the two patients;
+- one name of each record states the same family name and the same first given
+  name, both records state the same full birth date, and they do not state
+  different genders. Accents and capitals aside, the values have to be equal.
+
+Every other `certain` pair goes to a steward. The score alone is not enough: a
+family name with a birth date already grades `certain`, and so do twins at one
+address. When such a pair links,
 the younger patient merges into the older, and each record that moves gets
 a link of kind `probabilistic` that keeps the score and the evidence the
 pair was graded on. The merge is recorded as an `auto-link` action of the
-Source's client and can be reverted like any other merge. The dashboard's
+Source's client and can be reverted like any other merge. To look through the
+merges made this way, open **Merges** in the console and set **Kind** to
+Probabilistic, or read `GET /operator/merges?kind=probabilistic`. The dashboard's
 auto-link rate counts these links alone: the records created in the last 24
 hours that the scorer linked, over all the records created in that time.
 

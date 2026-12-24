@@ -174,7 +174,7 @@ plan install this version through `taiki-e/install-action` (#586).
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| cargo-semver-checks | `0.51.0` | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
+| cargo-semver-checks | `0.52.0` | read by `scripts/checks/semver.sh --pin` for the `crate-version-guard` job of `.github/workflows/ci.yml` and the `plan` job of `.github/workflows/release.yml` |
 
 ## The performance gate
 

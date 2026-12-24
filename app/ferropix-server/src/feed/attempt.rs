@@ -198,13 +198,14 @@ pub(super) fn local_keys(carried: &[Carried]) -> BTreeSet<IdentifierKey> {
 
 /// Returns the version the cross-referencing runs over, of a record in the
 /// master domain when `master`, compared in the `local` domains
-/// `local_domains`.
+/// `local_domains` and, over persons, in the domains `single_domains` that
+/// give a person one identifier.
 pub(super) fn me<'s>(
     record: RecordId,
     version: i32,
     subject: &'s Subject,
     carried: &[Carried],
-    local_domains: &'s BTreeSet<Uuid>,
+    (local_domains, single_domains): (&'s BTreeSet<Uuid>, &'s BTreeSet<Uuid>),
     master: bool,
 ) -> Me<'s> {
     Me {
@@ -218,6 +219,8 @@ pub(super) fn me<'s>(
             .filter(|c| c.kind == DomainKind::Authoritative)
             .map(|c| IdentifierKey::new(c.domain.uuid(), c.hmac))
             .collect(),
+        own: None,
+        single_domains,
         local_domains,
         phonetic: blocking::phonetic_key(subject),
         postal: blocking::postal_key(subject),

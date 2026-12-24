@@ -158,8 +158,9 @@ pub struct FieldEvidence {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
-    /// The hard conflicts that held a shared authoritative identifier from
-    /// linking the pair (`birth_year`, `gender`).
+    /// The hard conflicts that keep the pair from linking alone, as it was
+    /// scored: `authoritative_identifier`, `birth_year`, `gender` or
+    /// `master_identities`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<String>,
     /// The blocking key that produced the pair, as `[matching]` names it;
@@ -211,6 +212,21 @@ pub struct CandidateRecord {
     pub records: u64,
 }
 
+/// Two persons that hold different identifiers in one domain that gives a
+/// person one, which the server refuses to make one person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentifierConflict {
+    /// The domain.
+    pub domain: DomainRef,
+    /// What the first person holds in it, masked: the person of record `a`
+    /// of a candidate, or the survivor of a merge.
+    pub first: Vec<Masked>,
+    /// What the second person holds in it, masked: the person of record `b`
+    /// of a candidate, or the person merged away.
+    pub second: Vec<Masked>,
+}
+
 /// Which record of a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,8 +276,12 @@ pub struct LinkEffect {
     /// identifiers after the link.
     pub shared: Vec<DomainRef>,
     /// The identifiers of authoritative domains the survivor holds after the
-    /// link, masked.
+    /// link, masked, each value once.
     pub authoritative: Vec<PersonIdentifier>,
+    /// The domains in which the two persons hold different identifiers and a
+    /// person has one, compared by value; a link is refused while there is
+    /// one.
+    pub conflicts: Vec<IdentifierConflict>,
 }
 
 /// The `[matching]` thresholds, drawn on the score's scale.

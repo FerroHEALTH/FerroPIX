@@ -6,8 +6,10 @@
 //!
 //! The candidate is locked, and the decision is refused as stale when it is
 //! no longer waiting or when either record's head states other
-//! demographics than the version the steward read. A link of two records in two persons merges the persons,
-//! the older surviving; not a match and a deferral settle the candidate.
+//! demographics than the version the steward read. A link of two records in
+//! two persons merges the persons, the older surviving, and is refused when
+//! they hold different identifiers in a domain that gives a person one; not
+//! a match and a deferral settle the candidate.
 //! Each decision is one steward action with its reason, and nothing is
 //! deleted. No specification governs the decisions: our own design.
 
@@ -19,7 +21,7 @@ use crate::feed::link::{self, MergeKind};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, announce};
 use crate::store::record::{PersonId, RecordId};
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, held};
 
 /// What a steward decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,10 @@ pub enum DecideError {
     /// it.
     #[error("the candidate changed since it was read")]
     Stale,
+    /// The two persons hold different identifiers in a domain that gives a
+    /// person one, so nothing makes them one person.
+    #[error("the two persons hold different identifiers in a domain that gives a person one")]
+    IdentifierConflict,
     /// The store refused the decision.
     #[error("the store refused the decision")]
     Feed(#[from] FeedError),
@@ -103,8 +109,10 @@ type CandidateRow = (Uuid, Uuid, i32, i32, String, bool, bool);
 ///
 /// Returns [`DecideError::NotFound`] for an unknown candidate,
 /// [`DecideError::Stale`] when it was decided or either record's head
-/// states other demographics than the versions the decision carries, and [`DecideError::Feed`] when the
-/// store refuses a statement.
+/// states other demographics than the versions the decision carries,
+/// [`DecideError::IdentifierConflict`] for a link of two persons that hold
+/// different identifiers in a domain that gives a person one, and
+/// [`DecideError::Feed`] when the store refuses a statement.
 pub async fn decide(
     store: &Store,
     decision: &Decision,
@@ -250,6 +258,7 @@ async fn link_pair(
             link::lock_persons(connection, &sorted)
                 .await
                 .map_err(stale)?;
+            refuse_contradicting(connection, *survivor, *merged).await?;
             let recording = Recording {
                 context,
                 kind: "link",
@@ -300,6 +309,21 @@ async fn link_pair(
             Ok((None, *person, action))
         }
         _ => Err(DecideError::Stale),
+    }
+}
+
+/// Refuses to make `survivor` and `merged`, both locked, one person when they
+/// hold different identifiers in a domain that gives a person one.
+pub(super) async fn refuse_contradicting(
+    connection: &mut PgConnection,
+    survivor: PersonId,
+    merged: PersonId,
+) -> Result<(), DecideError> {
+    let domains = held::contradictions(connection, survivor, merged).await?;
+    if domains.is_empty() {
+        Ok(())
+    } else {
+        Err(DecideError::IdentifierConflict)
     }
 }
 

@@ -83,7 +83,8 @@ pub enum Grade {
     Possible,
     /// At or above `review_at`: a candidate in the review queue.
     Probable,
-    /// At or above `link_at`: linked alone only with `auto_link = true`.
+    /// At or above `link_at`: linked alone only with `auto_link = true`, and
+    /// only as far as [`crate::matching::conflict`] allows.
     Certain,
 }
 
@@ -263,8 +264,8 @@ pub struct Scored {
 /// `Debug` leaves the masked values out.
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
 pub struct Evidence {
-    /// The hard conflicts that held a shared authoritative identifier from
-    /// linking the pair, the first line of the evidence when there are any.
+    /// The hard conflicts that keep the pair from linking alone, the first
+    /// line of the evidence when there are any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
     /// The blocking key that produced the pair, `None` for a pair the

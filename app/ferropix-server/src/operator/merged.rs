@@ -23,6 +23,7 @@ use ferropix_operator_api::merge::{
     MergeFilter, MergeKind, MergeParty, MergeQuery, MergeRecord, MergeRow, MergeState, Merges,
     Notice, NoticeChannel,
 };
+use ferropix_operator_api::patient::Summary;
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
@@ -88,6 +89,32 @@ const COLUMNS: &str = concat!(
     party!("merged_id"),
     " AS merged_demographics FROM pix.merge m"
 );
+
+/// Reads what the survivor and the merged person of the merge `id` show.
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when the store cannot be read or stored
+/// demographics are no `Patient`.
+pub(super) async fn summaries(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<(Summary, Summary), OperatorError> {
+    let (survivor, merged): (Option<String>, Option<String>) = sqlx::query_as(concat!(
+        "SELECT ",
+        party!("survivor_id"),
+        ", ",
+        party!("merged_id"),
+        " FROM pix.merge m WHERE m.id = $1"
+    ))
+    .bind(id)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok((
+        demographics::summary(survivor.as_deref())?,
+        demographics::summary(merged.as_deref())?,
+    ))
+}
 
 /// Answers `GET {base}/operator/merges`.
 pub async fn list(operator: &Operator, request: Request) -> Response {

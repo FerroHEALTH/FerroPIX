@@ -100,7 +100,9 @@ already holds, in three tiers ([Matching](../operate/matching.md)):
 
 1. **An authoritative identifier links.** Two records whose current
    versions carry the same identifier in an `authoritative` domain are one
-   person, unless their birth year or stated gender disagree. A `local`
+   person, unless their birth year or stated gender disagree, or the two
+   patients hold different numbers where a person has one, such as two BSNs. A
+   `local`
    value never links across domains: two hospitals that both number a
    patient `12345` say nothing.
 2. **The scorer grades the rest.** The demographics of the new version are
@@ -108,7 +110,7 @@ already holds, in three tiers ([Matching](../operate/matching.md)):
    pair is graded `certain`, `probable`, `possible` or `certainly-not`.
 3. **A data steward decides.** A graded pair waits in the review queue,
    and only a steward links it, unless `[matching] auto_link` lets a
-   `certain` pair link on its own.
+   `certain` pair that states enough alike link on its own.
 
 No IHE profile governs this: PIXm places the cross-referencing outside its
 scope (§2:3.104.4.1.3), and PDQm asks only that a match carry a score and a

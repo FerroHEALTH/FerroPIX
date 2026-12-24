@@ -8,7 +8,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{MERGE, PAIR, PERSON};
+use super::{MERGE, PAIR, PERSON, TWINS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -336,7 +336,8 @@ pub(super) fn candidate() -> serde_json::Value {
             "survivor": PERSON,
             "moves": [{ "domain": gp, "last": "218" }],
             "shared": [],
-            "authoritative": [{ "domain": bsn, "last": "123" }]
+            "authoritative": [{ "domain": bsn, "last": "123" }],
+            "conflicts": []
         },
         "others": [
             { "id": "0193f2b0-1a2b-7000-8000-000000010492", "shares": "a", "person": "0193f2a3-f9a2-7000-8000-000000000003",
@@ -349,6 +350,80 @@ pub(super) fn candidate() -> serde_json::Value {
         "created_at": "2026-12-18T11:02:00Z",
         "next": "0193f2b0-1a2b-7000-8000-000000010492"
     })
+}
+
+/// Returns `document` with each value of `changes` set at its JSON pointer
+/// (RFC 6901), whose last name is a member of an object the document holds.
+fn with(
+    mut document: serde_json::Value,
+    changes: impl IntoIterator<Item = (String, serde_json::Value)>,
+) -> serde_json::Value {
+    for (pointer, value) in changes {
+        let member = pointer.rsplit_once('/').and_then(|(parent, name)| {
+            let parent = document.pointer_mut(parent)?.as_object_mut()?;
+            Some((parent, name))
+        });
+        if let Some((parent, name)) = member {
+            parent.insert(name.to_owned(), value);
+        }
+    }
+    document
+}
+
+/// A pair of twins with long names, who hold two national numbers that end
+/// alike.
+pub(super) fn twins() -> serde_json::Value {
+    let bsn = domain(
+        "0193f2c0-0000-7000-8000-000000000010",
+        "urn:oid:2.999.10.0",
+        "National ID (BSN)",
+        "authoritative",
+    );
+    let gp = domain(
+        "0193f2c0-0000-7000-8000-000000000012",
+        "urn:oid:2.999.10.2",
+        "GP network",
+        "local",
+    );
+    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
+    let national = json!({ "domain": bsn, "last": "123" });
+    let mut changes = vec![
+        ("/id", json!(TWINS)),
+        ("/score", json!(0.99)),
+        ("/grade", json!("certain")),
+        ("/evidence/score", json!(0.99)),
+        ("/evidence/grade", json!("certain")),
+        (
+            "/evidence/conflicts",
+            json!(["authoritative_identifier"]),
+        ),
+        ("/link/authoritative", json!([national, national])),
+        (
+            "/link/conflicts",
+            json!([{ "domain": bsn, "first": ["123"], "second": ["123"] }]),
+        ),
+        (
+            "/b/identifiers",
+            json!([
+                { "handle": { "record": "r-gp" }, "domain": gp, "last": "218", "state": "active", "last_fed": "2026-12-17T10:00:00Z" },
+                { "handle": { "carried": "c-bsn-b" }, "domain": bsn, "last": "123", "state": "active", "last_fed": "2026-12-17T10:00:00Z" },
+            ]),
+        ),
+    ]
+    .into_iter()
+    .map(|(pointer, value)| (pointer.to_owned(), value))
+    .collect::<Vec<_>>();
+    for (side, given) in [("a", "Wilhelmina Alexandra"), ("b", "Wilhelmina Anastasia")] {
+        changes.extend([
+            (
+                format!("/{side}/demographics/names"),
+                json!([{ "family": family, "given": [given] }]),
+            ),
+            (format!("/evidence/fields/0/{side}"), json!(family)),
+            (format!("/evidence/fields/1/{side}"), json!(given)),
+        ]);
+    }
+    with(candidate(), changes)
 }
 
 /// The merges list.
@@ -398,8 +473,17 @@ pub(super) fn merges() -> serde_json::Value {
 pub(super) fn undo_preview() -> serde_json::Value {
     let pharmacy = domain("d-rx", "urn:oid:2.999.10.4", "Pharmacy", "local");
     json!({
-        "survivor": { "id": PERSON, "version": "7", "name": "Jordan Sample", "created_at": "2025-01-14T09:00:00Z" },
-        "merged": { "id": "0193f2a3-d740-7000-8000-000000000009", "version": "3", "name": "Jordan Sample", "created_at": "2025-11-03T09:00:00Z" },
+        "survivor": {
+            "id": PERSON, "version": "7", "created_at": "2025-01-14T09:00:00Z",
+            "summary": { "name": "Jordan Sample", "birth_date": "1980-01-01", "gender": "female" },
+            "identifiers": [{ "domain": domain("d-ehr", "urn:oid:2.999.10.1", "Hospital EHR", "local"), "last": "471" }]
+        },
+        "merged": {
+            "id": "0193f2a3-d740-7000-8000-000000000009", "version": "3", "created_at": "2025-11-03T09:00:00Z",
+            "summary": { "name": "Jordan Sample", "birth_date": "1980-01-01", "gender": "female" },
+            "identifiers": []
+        },
+        "conflicts": [],
         "revert": MERGE,
         "reason": "Same patient, confirmed by the ward",
         "identifiers": [{ "domain": pharmacy, "last": "339" }],
@@ -457,6 +541,7 @@ pub(super) async fn mount(pix: &MockServer) {
         ),
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),
+        ("GET", format!("/operator/candidates/{TWINS}"), twins()),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (

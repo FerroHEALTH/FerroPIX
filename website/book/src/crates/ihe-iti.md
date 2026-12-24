@@ -44,6 +44,23 @@ the same parameters in a `Parameters` body to `[base]/Patient/$ihe-pix`
 instead (FHIR R4 Operations §3.2.0.1), so the source identifier is in no
 request URL.
 
+### Several identifiers in one domain
+
+After a merge a Manager may answer more than one identifier of the patient in a
+domain (PIXm 3.1.0 §2:3.83.4.2.2.1 asks for each one). Each
+`TargetIdentifier` says what it is for, `Identifier.use` of FHIR R4, when the
+answer states it, and `old` is the one a merged account had.
+
+- `CrossReferences::in_domain` returns every one. Read a patient's data under
+  all of them.
+- `CrossReferences::current_in` returns the one that is not `old`. Write under
+  it. It refuses with `Undecided` when the domain holds several that are not
+  `old`, or `old` ones alone, so no reader picks one.
+
+PIXm does not say how the current one is told: reading `use` for it is our own
+design. A Manager built on `pixm-server` states a use with
+`TargetIdentifier::used_as`.
+
 ### Lookups by a patient identifier use POST
 
 ITI-83 prescribes the `GET`, which puts the patient identifier, a BSN for a
@@ -104,7 +121,13 @@ Update or Delete Source audit profile fixes it.
   the criteria of a `PatientQuery` (every Patient search parameter ITI-78
   names), read into a page of matching Patients with the `total`, each
   match's score and grade, and the `next` link, which `next_page` follows on
-  the Supplier's own origin only.
+  the Supplier's own origin only. The survivor a Supplier includes beside a
+  merged match is in `included`, since `total` counts the matches alone.
+- **ITI-78, the retrieve:** `retrieve` reads one Patient by its resource id as
+  it stands now, or `None` for a `404` with a `not-found` issue and for a `410`.
+  A merged Patient is `active` false, and `replaced_by` names what replaced it
+  when the Supplier says so. With `pmir`, `PatientIdentity::read` reads the same
+  identity from it that a feed message gives.
 - **ITI-119, the demographics match:** `match_patient` posts a `MatchInput`
   to `[base]/Patient/$match` and reads the matched Patients, most likely
   first, each with its score between 0 and 1 and its `match-grade`. The
@@ -127,17 +150,19 @@ is refused.
 The Patient Identity Subscriber and Consumer sides of PMIR 1.6.0:
 
 - **ITI-94, Subscribe to Patient Updates:** `ihe_iti::pmir::PmirSubscriber`
-  creates a `Subscription` at the Patient Identity Registry, reads its status
-  and deletes it. `find` searches the subscriptions on the channel endpoint,
+  creates a `Subscription` at the Patient Identity Registry, reads its status,
+  enables it again after an `error`, disables it, and deletes it. `find` searches the subscriptions on the channel endpoint,
   and reads a `400`, `404` or `405` as a Registry that does not search them.
   `Subscribed::at` rebuilds the handle from a stored `Location`, refusing
   one off the Registry's base.
 - **ITI-93, Mobile Patient Identity Feed:** `ihe_iti::pmir::feed::Feed::read`
   reads a message the Registry sends to the subscription's channel into
   typed creates, updates, deletes and merges, and `acknowledgement` writes the
-  response. The feed keeps the resource ids, the identifiers, `active` and
-  every link (its type and the other reference) and drops every demographic
-  as it reads. It refuses a created, updated or merged `Patient` that omits
+  response. The feed keeps the resource ids, the identifiers with their types,
+  `active` and every link (its type and the other reference).
+  `PatientIdentity::demographics` hands over the names, the birth date and the
+  administrative gender, for a Consumer that has to show whose record it is.
+  Every other demographic is dropped as it reads. It refuses a created, updated or merged `Patient` that omits
   `active`, so an update that reinstates a merged patient reads as the
   unmerge it is.
 

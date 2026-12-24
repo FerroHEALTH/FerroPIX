@@ -171,9 +171,11 @@ records that have been merged"). A merge has four origins:
 
 Every merge records what it moved, so it can be reverted. A steward reverts
 a merge through the operator API or the console, never a Source: an ITI-93
-update that would reactivate a merged person is refused with `405`. Only the
-latest merge into a survivor can be reverted, so merges unwind in the order
-they were made; PMIR leaves unmerge to the Registry's local policy (PMIR
+update that would reactivate a merged person is refused with `405`, and an
+ITI-104 update under a merged number with `422`. After the revert each number
+answers the person it belonged to before the merge, with the name and
+identifiers from before it, and its Source can revise it again. Only the
+latest merge of a survivor can be reverted, so merges unwind from the last; PMIR leaves unmerge to the Registry's local policy (PMIR
 1.6.0 §2:3.93.4.1.3), and this order is FerroPIX's.
 
 ```mermaid

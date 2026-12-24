@@ -67,6 +67,10 @@ pub enum PdqmError {
         /// The issue types of the `OperationOutcome`, in order.
         issues: Vec<IssueType>,
     },
+    /// The id to retrieve is not a FHIR `id`, so it names no Patient and nothing
+    /// was sent.
+    #[error("the id to retrieve is not a FHIR id")]
+    NoId,
     /// A page link points away from the Supplier the client is bound to, so
     /// the client does not follow it.
     #[error("the page link points away from the Supplier")]
@@ -108,6 +112,13 @@ pub enum Malformation {
     /// The answer is a resource other than a Bundle.
     #[error("the answer is not a Bundle")]
     UnexpectedResource,
+    /// The answer to a retrieve is a resource other than a Patient
+    /// (§2:3.78.4.4).
+    #[error("the answer is not a Patient")]
+    NotAPatient,
+    /// The answer to a retrieve is another Patient than the one asked for.
+    #[error("the answer is not the Patient asked for")]
+    AnotherPatient,
     /// The Bundle's `type` is not `searchset`.
     #[error("the Bundle is not a searchset")]
     NotSearchset,
@@ -130,7 +141,7 @@ pub enum Malformation {
         index: usize,
     },
     /// An entry holds a resource that is neither a `Patient` nor an
-    /// `OperationOutcome`; the client asks for no `_include`.
+    /// `OperationOutcome`.
     #[error("entry {index} holds a resource ITI-78 does not answer with")]
     UnexpectedEntry {
         /// The entry's position.

@@ -101,7 +101,7 @@ use error::{InvalidInput, PdqmError};
 use ihe_atna::redact::RedactedUrl;
 use ihe_atna::user::OnBehalfOf;
 use input::MatchInput;
-use matches::{MatchResult, Page, SearchResult};
+use matches::{MatchResult, Page, Retrieved, SearchResult};
 use query::PatientQuery;
 
 /// The media type ITI-78 asks for and reads (ITI TF-2 Appendix Z.6).
@@ -161,20 +161,23 @@ impl PdqmClient {
         self
     }
 
-    /// Records the request `request`, when the client is audited, and
-    /// returns `result` unless the record was refused, or was not accepted
+    /// Records the request `request`, for the patient `patient` when it names one,
+    /// when the client is audited, and returns `result` unless the record was refused, or was not accepted
     /// by `deadline` for an answer that would be used
     /// ([`ihe_atna::balp::recording`]).
     #[cfg(feature = "balp")]
-    async fn audit(
+    async fn audit<T>(
         &self,
-        request: impl FnOnce() -> secrecy::SecretString,
+        (request, patient): (
+            impl FnOnce() -> secrecy::SecretString,
+            Option<secrecy::SecretString>,
+        ),
         on_behalf: &OnBehalfOf,
-        result: Result<SearchResult, PdqmError>,
+        result: Result<T, PdqmError>,
         deadline: Option<tokio::time::Instant>,
-    ) -> Result<SearchResult, PdqmError> {
+    ) -> Result<T, PdqmError> {
         if let Some(recorder) = &self.audit {
-            let exchange = audit::exchange(&self.base, request(), on_behalf, &result);
+            let exchange = audit::exchange(&self.base, (request(), patient), on_behalf, &result);
             // NOTE: PDQm §2:3.78.5.1 makes the audit record part of the query, so
             // an answer whose record was refused is not used.
             return crate::audited::settled(
@@ -325,18 +328,21 @@ impl PdqmClient {
         #[cfg(feature = "balp")]
         let result = self
             .audit(
-                || {
-                    // NOTE: BALP Query records the raw request; a POST search is its
-                    // request line, media type and form body, as BALP's own example writes.
-                    secrecy::SecretString::from(format!(
-                        "POST {}\nContent-Type: {}\n\n{}",
-                        secrecy::ExposeSecret::expose_secret(&ihe_atna::balp::request_text(
-                            &self.endpoint
-                        )),
-                        request::FORM,
-                        query.form()
-                    ))
-                },
+                (
+                    || {
+                        // NOTE: BALP Query records the raw request; a POST search is its
+                        // request line, media type and form body, as BALP's own example writes.
+                        secrecy::SecretString::from(format!(
+                            "POST {}\nContent-Type: {}\n\n{}",
+                            secrecy::ExposeSecret::expose_secret(&ihe_atna::balp::request_text(
+                                &self.endpoint
+                            )),
+                            request::FORM,
+                            query.form()
+                        ))
+                    },
+                    None,
+                ),
                 on_behalf,
                 result,
                 deadline,
@@ -392,13 +398,80 @@ impl PdqmClient {
         #[cfg(feature = "balp")]
         let result = self
             .audit(
-                || ihe_atna::balp::request_text(page.url()),
+                (|| ihe_atna::balp::request_text(page.url()), None),
                 on_behalf,
                 result,
                 deadline,
             )
             .await;
         result
+    }
+
+    /// Retrieves the Patient whose resource id is `id` as it stands now (ITI-78,
+    /// §2:3.78.4.3), on behalf of `on_behalf`, whom an audited client's record
+    /// names: an HTTP `GET [base]/Patient/[id]`.
+    ///
+    /// A Patient merged into another one is `active` false, with its
+    /// `replaced-by` link when the Supplier states one ([`Retrieved`]).
+    ///
+    /// `None` is the Supplier's answer that it has no such Patient: a `404` whose
+    /// `OperationOutcome` carries a `not-found` issue (§2:3.78.4.3.3, Case 2),
+    /// or the `410` of a deleted one (FHIR R4 http.html, read). A Supplier may
+    /// answer a merged Patient so too (Case 3). A `404` without that issue is an
+    /// error, since a request that went astray says nothing about a patient.
+    ///
+    /// # Errors
+    /// [`PdqmError::NoId`] before anything is sent when `id` is not a FHIR id,
+    /// and a [`PdqmError`] for every other answer and for a failure to get an
+    /// answer at all.
+    pub async fn retrieve(
+        &self,
+        id: &secrecy::SecretString,
+        #[cfg_attr(
+            not(feature = "balp"),
+            expect(
+                unused_variables,
+                reason = "only an audited client names whom it acted for"
+            )
+        )]
+        on_behalf: &OnBehalfOf,
+        timeout: Duration,
+    ) -> Result<Option<Retrieved>, PdqmError> {
+        let url = request::patient(&self.base, id)?;
+        #[cfg(feature = "balp")]
+        let deadline = ihe_atna::balp::recording::deadline(timeout);
+        let result = self.read(&url, id, timeout).await;
+        #[cfg(feature = "balp")]
+        let result = self
+            .audit(
+                (
+                    || ihe_atna::balp::request_text(&url),
+                    Some(secrecy::SecretString::from(format!(
+                        "Patient/{}",
+                        secrecy::ExposeSecret::expose_secret(id)
+                    ))),
+                ),
+                on_behalf,
+                result,
+                deadline,
+            )
+            .await;
+        result
+    }
+
+    async fn read(
+        &self,
+        url: &Url,
+        id: &secrecy::SecretString,
+        timeout: Duration,
+    ) -> Result<Option<Retrieved>, PdqmError> {
+        let response = self
+            .send(&Method::GET, url, timeout, |request| {
+                request.header(ACCEPT, FHIR_JSON)
+            })
+            .await?;
+        let answer = exchange::read(response, response::LIMIT, response::too_large).await?;
+        response::read_patient(answer.status, answer.media.as_deref(), &answer.body, id)
     }
 
     async fn get(&self, page: &Page, timeout: Duration) -> Result<SearchResult, PdqmError> {

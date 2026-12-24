@@ -49,6 +49,9 @@ pub fn cross_references(
         .map(|identifier| ParametersParameter {
             name: "targetIdentifier".into(),
             value: Some(ParametersParameterValue::Identifier(Box::new(Identifier {
+                r#use: identifier
+                    .identifier_use()
+                    .map(|stated| stated.code().into()),
                 system: Some(identifier.system().into()),
                 value: Some(identifier.value().expose_secret().into()),
                 ..Identifier::default()
@@ -78,7 +81,7 @@ mod tests {
     use secrecy::SecretString;
 
     use super::cross_references;
-    use crate::pixm::identifier::{PatientReference, TargetIdentifier};
+    use crate::pixm::identifier::{IdentifierUse, PatientReference, TargetIdentifier};
     use crate::pixm::server::query::PixQuery;
     use crate::server::format::Format;
 
@@ -107,6 +110,27 @@ mod tests {
             r#"{"parameter":[{"name":"targetIdentifier","valueIdentifier":{"system":"urn:oid:2.999.2","value":"2"}},{"name":"targetId","valueReference":{"reference":"Patient/p"}}],"resourceType":"Parameters"}"#,
             "one identifier from the asked domain, then the Patient"
         );
+    }
+
+    #[test]
+    fn an_identifier_carries_the_use_it_is_stated_as() {
+        let query = PixQuery::from_query("sourceIdentifier=urn:oid:2.999.1%7C1").expect("a query");
+        let answer = cross_references(
+            &query,
+            &[
+                identifier("urn:oid:2.999.2", "2"),
+                identifier("urn:oid:2.999.2", "1").used_as(IdentifierUse::Old),
+            ],
+            &[],
+        );
+        let text =
+            |format| String::from_utf8(answer.encode(format).expect("it encodes")).expect("UTF-8");
+        assert_eq!(
+            text(Format::Json).matches(r#""use":"old""#).count(),
+            1,
+            "the old one alone states a use"
+        );
+        assert_eq!(text(Format::Xml).matches(r#"<use value="old""#).count(), 1);
     }
 
     #[test]

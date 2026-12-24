@@ -477,6 +477,7 @@ export const en = {
         noBirthDate: 'Birth date unknown',
         moves: 'Identifiers that move',
         pseudonyms: 'Pseudonyms that move',
+        stays: 'Arrived since, stays with the survivor',
         told: 'Who is told',
         subscriptions: (count: string) => `${count} subscriptions`,
         closed: 'Pairs it closes',

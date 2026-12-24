@@ -8,8 +8,8 @@
 //!
 //! - **ITI-94, Subscribe to Patient Updates** (§2:3.94): [`PmirSubscriber`]
 //!   creates a `Subscription` at the Patient Identity Registry
-//!   ([`subscription::SubscriptionRequest`]), reads its status and deletes
-//!   it.
+//!   ([`subscription::SubscriptionRequest`]), reads its status, switches
+//!   it on or off, and deletes it.
 //! - **ITI-93, Mobile Patient Identity Feed** (§2:3.93): [`feed::Feed::read`]
 //!   reads a message the Registry sends to the subscription's channel into
 //!   typed creates, updates, deletes and merges, and refuses one that departs
@@ -17,9 +17,9 @@
 //!   response.
 //!
 //! An ITI-93 message carries Patient Master Identities: business identifiers
-//! and demographics. The feed keeps the resource ids and the identifiers
-//! only, each value in a `SecretString`, and drops every demographic as it
-//! reads. No type here has `Display`, `Debug` shows no value, and no error
+//! and demographics. The feed keeps the resource ids, the identifiers, the name,
+//! the birth date and the administrative gender, each value in a `SecretString`,
+//! and drops every other demographic as it reads. No type here has `Display`, `Debug` shows no value, and no error
 //! carries a value, a request URL or text the Registry wrote.
 //!
 //! How the Registry authenticates to the Consumer's channel is left to the
@@ -62,6 +62,7 @@
 
 #[cfg(feature = "balp")]
 pub mod audit;
+pub mod demographics;
 pub mod error;
 pub mod feed;
 mod message;
@@ -84,7 +85,9 @@ use crate::outbound;
 use crate::outcome;
 use error::{InvalidInput, SubscribeError, SubscriptionMalformation};
 use ihe_atna::redact::RedactedUrl;
-use subscription::{FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus};
+use subscription::{
+    Current, FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch,
+};
 
 /// The longest answer the subscriber reads: a `Subscription` or an
 /// `OperationOutcome`, a few kilobytes at most.
@@ -325,6 +328,21 @@ impl PmirSubscriber {
         subscribed: &Subscribed,
         timeout: Duration,
     ) -> Result<SubscriptionStatus, SubscribeError> {
+        self.current(subscribed, timeout)
+            .await
+            .map(|current| current.status)
+    }
+
+    /// Reads `subscribed` as [`PmirSubscriber::status`] does, with the text of
+    /// its latest error and what the Registry states of it in extensions.
+    ///
+    /// # Errors
+    /// As [`PmirSubscriber::status`].
+    pub async fn current(
+        &self,
+        subscribed: &Subscribed,
+        timeout: Duration,
+    ) -> Result<Current, SubscribeError> {
         let result = self.read(subscribed, timeout).await;
         #[cfg(feature = "balp")]
         let result = self
@@ -348,14 +366,84 @@ impl PmirSubscriber {
         &self,
         subscribed: &Subscribed,
         timeout: Duration,
-    ) -> Result<SubscriptionStatus, SubscribeError> {
+    ) -> Result<Current, SubscribeError> {
         let answer = self
             .exchange(&Method::GET, subscribed.location(), timeout)
             .await?;
         if answer.status != StatusCode::OK {
             return Err(rejected(&answer));
         }
-        Ok(subscription::status(answer.media.as_deref(), &answer.body)?)
+        Ok(subscription::current(
+            answer.media.as_deref(),
+            &answer.body,
+        )?)
+    }
+
+    /// Switches `subscribed` on or off: an HTTP `PUT` of the `Subscription` at
+    /// its location with `status` `requested` or `off` (§2:3.94.4.4).
+    ///
+    /// Switch it [`Switch::On`] again when its status is
+    /// [`SubscriptionStatus::Error`]. The update replaces the whole resource, so
+    /// `request` is the one the subscription was created with, or the one it
+    /// becomes. Read the status afterwards: the Registry sets it to `active`.
+    /// PMIR does not say whether a Registry sends what it could not deliver
+    /// before, so ask yours.
+    ///
+    /// # Errors
+    /// [`SubscribeError::Rejected`] for any status but `200`, among them the
+    /// `404` or `410` of a subscription the Registry no longer holds, and
+    /// [`SubscribeError::Timeout`] or [`SubscribeError::Transport`] when no
+    /// answer arrives.
+    pub async fn switch(
+        &self,
+        subscribed: &Subscribed,
+        request: &SubscriptionRequest,
+        to: Switch,
+        timeout: Duration,
+    ) -> Result<(), SubscribeError> {
+        let result = self.put(subscribed, request, to, timeout).await;
+        #[cfg(feature = "balp")]
+        let result = self
+            .audit(
+                |result| {
+                    audit::subscription(
+                        audit::subscription_update(),
+                        &self.endpoint,
+                        audit::subscription_reference(subscribed.location()),
+                        None,
+                        result,
+                    )
+                },
+                result,
+            )
+            .await;
+        result
+    }
+
+    async fn put(
+        &self,
+        subscribed: &Subscribed,
+        request: &SubscriptionRequest,
+        to: Switch,
+        timeout: Duration,
+    ) -> Result<(), SubscribeError> {
+        // NOTE: FHIR R4 http.html, update: "The request body SHALL be a Resource with
+        // an id element that has an identical value to the [id] in the URL".
+        let mut resource = request.resource();
+        resource.id = Some(subscribed.id().to_owned());
+        resource.status = to.status().as_str().into();
+        let body = serde_json::to_vec(&resource).map_err(SubscribeError::Unwritable)?;
+        let response = self
+            .send(&Method::PUT, subscribed.location(), timeout, |request| {
+                request.header(CONTENT_TYPE, FHIR_JSON).body(body.clone())
+            })
+            .await?;
+        let answer = exchange::read(response, LIMIT, too_large).await?;
+        if answer.status == StatusCode::OK {
+            Ok(())
+        } else {
+            Err(rejected(&answer))
+        }
     }
 
     /// Deletes `subscribed`, so the Registry stops sending the feed: an HTTP

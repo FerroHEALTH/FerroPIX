@@ -8,6 +8,7 @@ use std::fmt;
 
 use fhir_types::codec::{Json, Object, Path, Value};
 use fhir_types::r4::bundle::Bundle;
+use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::resource::Resource;
 use fhir_types::r4::subscription::{Subscription, SubscriptionChannel};
 use url::Url;
@@ -145,6 +146,11 @@ impl Subscribed {
         &self.location
     }
 
+    /// The `[id]` of the location.
+    pub(super) fn id(&self) -> &str {
+        self.location.path().rsplit('/').next().unwrap_or_default()
+    }
+
     /// The subscription at `location`, the `Location` the Registry answered
     /// its create with (FHIR R4 http.html, create), resolved against
     /// `endpoint`, the `[base]/Subscription` it was created at
@@ -226,6 +232,25 @@ impl SubscriptionStatus {
     }
 }
 
+/// What a subscriber may ask of a subscription it has (§2:3.94.4.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// The feed is sent, again when it was not.
+    On,
+    /// The feed is not sent until it is switched on.
+    Off,
+}
+
+impl Switch {
+    /// The status an update asks for it with.
+    pub(super) const fn status(self) -> SubscriptionStatus {
+        match self {
+            Self::On => SubscriptionStatus::Requested,
+            Self::Off => SubscriptionStatus::Off,
+        }
+    }
+}
+
 /// The JSON of an answer with `media` and `body`, which is FHIR JSON
 /// (ITI TF-2 Appendix Z.6).
 fn json(media: Option<&str>, body: &[u8]) -> Result<Value, SubscriptionMalformation> {
@@ -238,12 +263,42 @@ fn json(media: Option<&str>, body: &[u8]) -> Result<Value, SubscriptionMalformat
     })
 }
 
-/// The status a read of the subscription answered with `media` and `body`
-/// holds.
-pub(super) fn status(
+/// A subscription as the Registry holds it (§2:3.94.4.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Current {
+    /// Its status.
+    pub status: SubscriptionStatus,
+    /// The text of its latest error, in the Registry's own words, when it has
+    /// one.
+    pub error: Option<String>,
+    /// What the Registry states of it beside the profile.
+    extensions: Vec<Extension>,
+}
+
+impl Current {
+    /// What the Registry states with the extension `url`, whose value is a
+    /// boolean, and `None` when it carries no such extension.
+    ///
+    /// PMIR leaves open whether a Registry goes on with the first message a
+    /// subscriber did not take. One that states it does so in an extension of
+    /// its own, whose address its documentation gives.
+    #[must_use]
+    pub fn states(&self, url: &str) -> Option<bool> {
+        self.extensions
+            .iter()
+            .filter(|extension| extension.url == url)
+            .find_map(|extension| match &extension.value {
+                Some(ExtensionValue::Boolean(stated)) => stated.value,
+                _ => None,
+            })
+    }
+}
+
+/// The subscription a read answered with `media` and `body`.
+pub(super) fn current(
     media: Option<&str>,
     body: &[u8],
-) -> Result<SubscriptionStatus, SubscriptionMalformation> {
+) -> Result<Current, SubscriptionMalformation> {
     let value = json(media, body)?;
     let object: &Object = value
         .as_object()
@@ -253,12 +308,17 @@ pub(super) fn status(
     }
     let subscription = Subscription::from_json(object, &mut Path::root("Subscription"))
         .map_err(|error| SubscriptionMalformation::Decode { kind: error.kind })?;
-    subscription
+    let status = subscription
         .status
         .value
         .as_deref()
         .and_then(SubscriptionStatus::from_code)
-        .ok_or(SubscriptionMalformation::Status)
+        .ok_or(SubscriptionMalformation::Status)?;
+    Ok(Current {
+        status,
+        error: subscription.error.and_then(|error| error.value),
+        extensions: subscription.extension,
+    })
 }
 
 /// A subscription a search found: where it is, and its status.

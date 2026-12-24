@@ -61,13 +61,17 @@ function PartyFacts({ party }: Readonly<{ party: Party }>) {
 function Effect({ preview }: Readonly<{ preview: Preview }>) {
     const m = useConsoleMessages().merge;
     const format = useFormat();
-    const moves = preview.identifiers.map((row) => `${row.domain.name} ${masked(row.last)}`).join(', ');
+    const listed = (rows: Preview['identifiers']) =>
+        rows.map((row) => `${row.domain.name} ${masked(row.last)}`).join(', ');
+    const moves = listed(preview.identifiers);
+    const stays = listed(preview.stays ?? []);
     return (
         <DefinitionList
             items={[
                 { id: 'survivor', label: m.survivor, value: <PartyFacts party={preview.survivor} /> },
                 { id: 'merged', label: m.merged, value: <PartyFacts party={preview.merged} /> },
                 { id: 'moves', label: m.moves, value: moves === '' ? m.nothing : moves },
+                ...(stays === '' ? [] : [{ id: 'stays', label: m.stays, value: stays }]),
                 {
                     id: 'pseudonyms',
                     label: m.pseudonyms,

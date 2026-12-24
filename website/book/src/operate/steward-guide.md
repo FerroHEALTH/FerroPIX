@@ -115,6 +115,13 @@ the survivor's page choose **Undo latest merge**, or **Undo this merge**
 on that merge in its History tab. The dialog shows what the undo moves
 back and needs your reason, or names the later merge to undo first.
 
+After the undo each number leads to the person it belonged to before the
+merge, also when a source sent the merge. The dialog names the numbers that
+stay with the survivor because they arrived during the merge: FerroPIX does
+not decide whose they are, so check each of them. Results that other systems
+filed under the merged number during the merge are in the survivor's record
+there, and FerroPIX does not move them.
+
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
 

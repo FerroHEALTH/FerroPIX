@@ -8,8 +8,8 @@ use std::time::Duration;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::outcome::{IssueType, Unreadable};
-use ihe_iti::pixm::error::{Malformation, PixmError};
-use ihe_iti::pixm::identifier::{CrossReference, CrossReferences};
+use ihe_iti::pixm::error::{Malformation, PixmError, Undecided};
+use ihe_iti::pixm::identifier::{CrossReference, CrossReferences, IdentifierUse, TargetIdentifier};
 use secrecy::ExposeSecret;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -101,6 +101,61 @@ async fn one_target_returns_its_identifier() {
         identifiers(&found),
         [(BLUE.to_owned(), "IHEBLUE-994".to_owned())],
         "the IG's red-to-blue example"
+    );
+}
+
+/// An answer that holds an identifier of the blue domain for each of `members`,
+/// the JSON members beside its system and value.
+fn blue(members: &[&str]) -> String {
+    let identifiers = members
+        .iter()
+        .enumerate()
+        .map(|(index, more)| {
+            format!(
+                r#"{{"name":"targetIdentifier","valueIdentifier":{{"system":"{BLUE}","value":"B-{index}"{more}}}}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(r#"{{"resourceType":"Parameters","parameter":[{identifiers}]}}"#)
+}
+
+#[tokio::test]
+async fn the_identifier_of_a_merged_account_is_read_beside_the_current_one() {
+    let server = manager(200, FHIR_JSON, blue(&[r#","use":"old""#, ""])).await;
+    let found = matched(ask(&server, &[BLUE]).await);
+    let uses: Vec<Option<IdentifierUse>> = found
+        .in_domain(BLUE)
+        .map(TargetIdentifier::identifier_use)
+        .collect();
+    assert_eq!(
+        uses,
+        [Some(IdentifierUse::Old), None],
+        "both, each as stated"
+    );
+    let current = found
+        .current_in(BLUE)
+        .expect("one is current")
+        .expect("the domain holds it");
+    assert_eq!(current.value().expose_secret(), "B-1");
+}
+
+#[tokio::test]
+async fn two_identifiers_of_no_stated_use_leave_none_current() {
+    let server = manager(200, FHIR_JSON, blue(&["", ""])).await;
+    let found = matched(ask(&server, &[BLUE]).await);
+    assert_eq!(
+        found.current_in(BLUE).err(),
+        Some(Undecided::Several { current: 2 })
+    );
+}
+
+#[tokio::test]
+async fn a_use_fhir_does_not_define_is_refused() {
+    let server = manager(200, FHIR_JSON, blue(&[r#","use":"retired""#])).await;
+    assert_eq!(
+        malformation(ask(&server, &[BLUE]).await),
+        Malformation::UnknownUse { index: 0 }
     );
 }
 

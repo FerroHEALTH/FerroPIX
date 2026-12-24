@@ -486,6 +486,7 @@ export const nl: ConsoleMessages = {
         noBirthDate: 'Geboortedatum onbekend',
         moves: 'Identificatoren die meegaan',
         pseudonyms: 'Pseudoniemen die meegaan',
+        stays: 'Sindsdien binnengekomen, blijft bij wie overblijft',
         told: 'Wie het hoort',
         subscriptions: (count: string) => `${count} abonnementen`,
         closed: 'Paren die sluiten',

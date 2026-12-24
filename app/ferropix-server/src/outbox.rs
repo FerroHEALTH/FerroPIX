@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The outbox sender: one task that delivers every due message of the
-//! outbox, retries a failed one with a doubling wait, and abandons it once
-//! its attempts are spent.
+//! outbox and retries a failed one with a doubling wait.
+//!
+//! An XCPD answer is abandoned once its attempts are spent. A message that says
+//! who a person is, an ITI-93 message or an ITI-10 notification, is not: after the
+//! attempts it is tried again at the longest wait until its recipient takes it
+//! or an operator passes over it, and the subscriber's subscription says `error`
+//! meanwhile (PMIR 1.6.0 §2:3.94.4.1.3). Only an ITI-10 notification to a
+//! consumer the configuration no longer names is given up.
 //!
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
@@ -11,7 +17,8 @@
 //! never a pending one. On `SIGTERM` it finishes the message in
 //! flight and claims no other; the server waits for it within its drain
 //! timeout, and a message it never reached stays in the outbox for the next
-//! start. [`Backlog`] is its readiness indicator. An ITI-10 notification
+//! start. [`Backlog`] is its readiness indicator, and [`Behind`] names the
+//! recipients that do not take their messages. An ITI-10 notification
 //! goes over MLLP through `ferrobridge-hl7v2`'s sender ([`MllpChannel`]),
 //! its acknowledgment read and checked (ITI TF-2 §3.10.4.1.2). An ITI-93
 //! message to an endpoint under a `[[pmir.feed.consumers]]` prefix goes
@@ -46,6 +53,13 @@ pub const NOTHING_CLAIMED: Duration = Duration::from_secs(1);
 
 /// How often the sender prunes the settled messages past their retention.
 pub const PRUNE_EVERY: Duration = Duration::from_secs(3600);
+
+/// The waits of a message whose channel is switched off for now, which waits
+/// for it to be switched on again.
+const SWITCHED_OFF: Backoff = Backoff {
+    initial: Duration::from_secs(300),
+    max: Duration::from_secs(300),
+};
 
 /// The rows one claim takes.
 const BATCH: i64 = 16;
@@ -208,8 +222,8 @@ pub const STUCK: Duration = Duration::from_secs(LEASE.as_secs() + 2 * IDLE.as_se
 /// The readiness indicator of the outbox sender's backlog.
 ///
 /// It is down while a due message has waited past [`STUCK`], which a running
-/// sender never lets happen. A subscriber that refuses its messages leaves them retried or
-/// abandoned, never overdue, so it keeps the server ready.
+/// sender never lets happen. A recipient that refuses its messages leaves them
+/// retried, never overdue, and [`Behind`] names it.
 #[derive(Debug, Clone)]
 pub struct Backlog {
     /// The store whose outbox is read.
@@ -249,6 +263,68 @@ impl HealthIndicator for Backlog {
     }
 }
 
+/// The readiness indicator of the recipients that are behind.
+///
+/// It is degraded while a PMIR subscriber or an HL7 v2 consumer did not take the
+/// first message waiting for it, and names the one behind the longest. The
+/// server serves on, so it stays ready.
+#[derive(Debug, Clone)]
+pub struct Behind {
+    /// The store whose outbox is read.
+    store: Store,
+}
+
+impl Behind {
+    /// The name the indicator answers under in the readiness document.
+    pub const NAME: &str = ferropix_operator_api::health::FEED_RECIPIENTS;
+
+    /// Returns the indicator of the recipients of `store`'s outbox.
+    #[must_use]
+    pub fn new(store: Store) -> Self {
+        Self { store }
+    }
+}
+
+impl HealthIndicator for Behind {
+    fn name(&self) -> &'static str {
+        Self::NAME
+    }
+
+    fn check(&self) -> Check<'_> {
+        Box::pin(async move {
+            match outbox::behind(self.store.pool()).await {
+                Ok(behind) => match behind.first() {
+                    None => Outcome::up(),
+                    Some(first) => Outcome::degraded(format!(
+                        "{} recipients do not take their messages; {} is behind since {} with {} waiting",
+                        behind.len(),
+                        recipient(first),
+                        first.since,
+                        first.waiting
+                    )),
+                },
+                Err(error) => Outcome::down(format!(
+                    "the outbox could not be read: {}",
+                    ferrohealth_server::run::chain(&error)
+                )),
+            }
+        })
+    }
+}
+
+/// Returns the name a recipient is shown by: the host of a subscriber's
+/// endpoint, which may hold more in its query, or a consumer's name.
+#[must_use]
+pub fn recipient(behind: &outbox::Behind) -> String {
+    if behind.subscription.is_none() {
+        return behind.destination.clone();
+    }
+    url::Url::parse(&behind.destination)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| String::from("a subscriber"))
+}
+
 /// Deletes every settled message past `retention`, a batch at a time.
 async fn prune(store: &Store, retention: Retention) {
     let mut total: u64 = 0;
@@ -286,11 +362,24 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
         },
         Channel::Pmir => match channels.pmir.as_ref() {
             Some(channel) => (feed(store, channel, &row).await, Some(channel.backoff)),
-            None => (Err(String::from("the channel is switched off")), None),
+            None => (
+                Err(String::from("the channel is switched off")),
+                Some(SWITCHED_OFF),
+            ),
         },
-        Channel::Hl7v2 => match channels.hl7v2.as_ref() {
-            Some(channel) => (notify(channel, &row).await, Some(channel.backoff)),
-            None => (Err(String::from("the channel is switched off")), None),
+        Channel::Hl7v2 => match channels.hl7v2.as_ref().and_then(|channel| {
+            let consumer = configured(channel, &row)?;
+            Some((channel, consumer))
+        }) {
+            Some((channel, consumer)) => {
+                (notify(channel, consumer, &row).await, Some(channel.backoff))
+            }
+            None => (
+                Err(String::from(
+                    "no configured consumer has the notification's name",
+                )),
+                None,
+            ),
         },
     };
     let attempt = row.attempts.saturating_add(1);
@@ -300,13 +389,18 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
             outbox::delivered(store, row.id).await
         }
         Err(failure) => {
-            let retry = (attempt < row.max_attempts)
-                .then(|| backoff.map(|backoff| backoff.after(attempt)))
-                .flatten();
-            if retry.is_some() {
+            let spent = attempt >= row.max_attempts;
+            let retry = backoff
+                .filter(|_| !spent || row.channel != Channel::Xcpd)
+                .map(|backoff| backoff.after(attempt));
+            if retry.is_some() && attempt == row.max_attempts {
+                tracing::error!(row = %row.id, channel = row.channel.as_str(), attempt, failure = %failure, "a recipient does not take its messages; they wait until it does");
+            } else if retry.is_some() {
                 tracing::warn!(row = %row.id, channel = row.channel.as_str(), attempt, failure = %failure, "an outbox message is not delivered; it is tried again");
             } else {
                 tracing::error!(row = %row.id, channel = row.channel.as_str(), attempt, failure = %failure, "an outbox message is abandoned after its last attempt");
+            }
+            if spent {
                 subscription_failed(store, &row, &failure).await;
             }
             outbox::failed(store, row.id, &failure, retry).await
@@ -317,9 +411,10 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     }
 }
 
-/// Sets the subscription of an abandoned ITI-93 row to `error` with the
-/// failure, so the subscriber reads why it is sent nothing more (PMIR 1.6.0
-/// §2:3.94.4.1.3); its later messages wait until it is enabled again.
+/// Sets the subscription of an ITI-93 row whose attempts are spent to `error`.
+///
+/// It holds the latest failure, so the subscriber reads why it is behind (PMIR 1.6.0
+/// §2:3.94.4.1.3).
 async fn subscription_failed(store: &Store, row: &Claimed, failure: &str) {
     let Some(subscription) = row.subscription else {
         return;
@@ -327,7 +422,7 @@ async fn subscription_failed(store: &Store, row: &Claimed, failure: &str) {
     let text = format!("an ITI-93 message could not be delivered: {failure}");
     match crate::store::subscription::failed(store, subscription, &text).await {
         Ok(true) => {
-            tracing::warn!(subscription = %subscription, "a PMIR subscription is set to error");
+            tracing::warn!(subscription = %subscription, "a PMIR subscription is in error; its messages wait");
         }
         Ok(false) => {}
         Err(error) => {
@@ -336,7 +431,16 @@ async fn subscription_failed(store: &Store, row: &Claimed, failure: &str) {
     }
 }
 
-/// Sends the row's ITI-10 notification to its consumer over MLLP and reads
+/// Returns the consumer the configuration gives the row's name to.
+fn configured<'c>(channel: &'c MllpChannel, row: &Claimed) -> Option<&'c Consumer> {
+    let name = row.consumer.as_deref().unwrap_or(row.destination.as_str());
+    channel
+        .consumers
+        .iter()
+        .find(|consumer| consumer.name == name)
+}
+
+/// Sends the row's ITI-10 notification to `consumer` over MLLP and reads
 /// the acknowledgment: `AA` for this notification is delivered, anything
 /// else a failure named by its kind, never the message's content.
 ///
@@ -345,17 +449,7 @@ async fn subscription_failed(store: &Store, row: &Claimed, failure: &str) {
 /// answered, `AA` a success and another code a minor failure (ITI TF-2
 /// §3.10.5.1.1). A consumer that never answered received nothing to audit;
 /// no specification governs that choice: our own design.
-async fn notify(channel: &MllpChannel, row: &Claimed) -> Result<(), String> {
-    let name = row.consumer.as_deref().unwrap_or(row.destination.as_str());
-    let Some(consumer) = channel
-        .consumers
-        .iter()
-        .find(|consumer| consumer.name == name)
-    else {
-        return Err(String::from(
-            "no configured consumer has the notification's name",
-        ));
-    };
+async fn notify(channel: &MllpChannel, consumer: &Consumer, row: &Claimed) -> Result<(), String> {
     let text = row.payload.expose_secret();
     let Some(written) = notification::read(text, &channel.authorities) else {
         return Err(String::from("the notification does not read back"));

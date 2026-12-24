@@ -963,6 +963,7 @@ export const en = {
             store: 'Database',
             hl7v2_listener: 'HL7 v2 listener',
             outbox: 'Notifications',
+            feed_recipients: 'Subscribers and consumers',
         } as Record<string, string>,
         upstreams: { audit_repository: 'Audit repository', subscriber: 'Subscriber', consumer: 'Consumer' },
         notYet: 'nothing sent yet',

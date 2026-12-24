@@ -46,7 +46,7 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::feed_sender::{
-    FIRST, MASTER, context, feeding, patient, person, request, rows, until, with_master,
+    FIRST, MASTER, context, feeding, in_error, patient, person, request, rows, until, with_master,
 };
 use super::pixm::Harness;
 use super::xcpd_mtls::{Pki, connections, endpoint, pki, written};
@@ -237,7 +237,7 @@ async fn a_consumer_gets_its_iua_token_renewed_once_and_an_endpoint_under_no_pre
 }
 
 #[tokio::test]
-async fn a_consumer_refusing_the_credential_is_retried_within_the_bounds_and_set_to_error() {
+async fn a_consumer_refusing_the_credential_is_set_to_error_and_its_message_waits() {
     if !e2e_enabled() {
         return;
     }
@@ -258,12 +258,13 @@ async fn a_consumer_refusing_the_credential_is_retried_within_the_bounds_and_set
         table.credentials = grant(&tokens);
     })];
     let _stop = sender(&store, &wake, consumers);
-    until(&store, |rows| rows.first().is_some_and(|row| row.3)).await;
-    assert_eq!(
-        2,
-        authorizations(&stub, "/pmir").await.len(),
-        "two attempts within the bounds"
+    in_error(&store).await;
+    assert!(
+        authorizations(&stub, "/pmir").await.len() >= 2,
+        "in error after the two attempts"
     );
+    let waiting = rows(&store).await;
+    assert!(!waiting[0].2 && !waiting[0].3, "the message waits");
     let read = subscription::read(&store, id)
         .await
         .expect("reads")
@@ -317,10 +318,11 @@ async fn a_consumer_that_requires_a_client_certificate_takes_the_message_only_wi
             vec![tls_consumer(&base, &pki, &dir, identity)],
         );
         let (handshakes, requests) = connections(&seen, 1).await;
-        until(&store, |rows| {
-            rows.first().is_some_and(|row| row.2 || row.3)
-        })
-        .await;
+        if identity {
+            until(&store, |rows| rows.first().is_some_and(|row| row.2)).await;
+        } else {
+            in_error(&store).await;
+        }
         let settled = rows(&store).await;
         if identity {
             assert_eq!(vec![true], handshakes, "the handshake completes");
@@ -333,7 +335,7 @@ async fn a_consumer_that_requires_a_client_certificate_takes_the_message_only_wi
                 "no client certificate, no handshake"
             );
             assert!(requests.is_empty(), "no request reached the consumer");
-            assert!(settled[0].3, "abandoned after its one attempt: {settled:?}");
+            assert!(!settled[0].2, "not delivered: {settled:?}");
         }
     }
 }

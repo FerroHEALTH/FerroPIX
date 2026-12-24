@@ -169,12 +169,22 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     let uri = format!("/fhir/Subscription/{id}");
     let read = send(&harness, Method::GET, &uri, None).await;
     assert_eq!(StatusCode::OK, read.status, "{}", read.body);
-    let mut off = request("Patient");
+    let mut off: Value = serde_json::from_str(&read.body).expect("JSON");
+    let resumes = serde_json::json!([{
+        "url": subscription::RESUMES,
+        "valueBoolean": true
+    }]);
+    assert_eq!(resumes, off["extension"], "the feed states that it resumes");
     off["status"] = Value::String(String::from("off"));
     let disabled = send(&harness, Method::PUT, &uri, Some(&off)).await;
     assert_eq!(StatusCode::OK, disabled.status, "{}", disabled.body);
+    let written: Value = serde_json::from_str(&disabled.body).expect("JSON");
+    assert_eq!(
+        resumes, written["extension"],
+        "once, when it is written back"
+    );
     assert!(
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .is_empty(),
@@ -186,7 +196,7 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     assert_eq!("active", body["status"]);
     assert_eq!(
         1,
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .len()
@@ -207,7 +217,7 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     );
     assert_eq!(
         0,
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .len()

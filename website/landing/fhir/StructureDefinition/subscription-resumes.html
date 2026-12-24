@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- GitHub Pages serves this page at the canonical address of the definition,
+       which has no extension, so every URL on it is absolute from the site root. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Subscription resumes, a FHIR extension: FerroPIX</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <picture>
+          <source srcset="/assets/brand/ferropix-icon-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/assets/brand/ferropix-icon.svg" alt="" aria-hidden="true" width="28" height="28">
+        </picture>
+        <span>FerroPIX</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/FerroHEALTH/FerroPIX" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="wrap">
+      <span class="eyebrow">FHIR R4 extension</span>
+      <h1>Subscription resumes</h1>
+      <p>
+        A FerroPIX <code>Subscription</code> carries this extension with
+        <code>valueBoolean</code> <code>true</code>. The server keeps the first
+        notification the subscriber did not take and every later one while the
+        status is <code>active</code> or <code>error</code>, and sends them in
+        order from the first one on.
+      </p>
+      <p>
+        <a href="/fhir/StructureDefinition/subscription-resumes.json">The definition</a>
+        (FHIR JSON) states it in full.
+        <a href="/docs/integrate/pmir-registry.html">The PMIR Registry</a>
+        describes the feed.
+      </p>
+    </div>
+  </main>
+
+</body>
+</html>

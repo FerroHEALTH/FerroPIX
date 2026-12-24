@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The delivery of the outbox to its subscribers: each in order, a refusing
-//! one retried then set to `error`, and no value of a message in the log.
+//! one retried for as long as it refuses, and no value of a message in the log.
 
 #![expect(
     clippy::disallowed_types,
@@ -11,11 +11,17 @@
 
 use std::time::Duration;
 
+use ferrohealth_health::document::State;
+use ferrohealth_health::registry::HealthIndicator as _;
+use ferropix_operator_api::delivery::{Deliveries, Delivery};
 use ferropix_server::feed::Feeder;
 use ferropix_server::feed::master::MasterChange;
+use ferropix_server::outbox::Behind;
+use ferropix_server::store::Store;
 use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::subscription::{self, Updated};
 use ferropix_testkit::containers::e2e_enabled;
+use http::{Method, StatusCode, header};
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
 use ihe_iti::server::format::Format;
 use serde_json::Value;
@@ -24,10 +30,11 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::leak::Capture;
+use super::super::operator::{document, get};
 use super::super::pixm::Harness;
 use super::{
-    BSN, FAMILY, FIRST, MASTER, SECOND, context, feeding, patient, person, request, rows, sender,
-    subscribe, until, with_master,
+    BSN, FAMILY, FIRST, MASTER, SECOND, context, feeding, in_error, patient, person, request, rows,
+    sender, subscribe, until, with_master,
 };
 
 #[tokio::test]
@@ -103,95 +110,324 @@ async fn each_matching_subscription_gets_its_messages_in_order_and_no_other() {
     assert_eq!(Vec::<Vec<String>>::new(), methods(&stub, "/other").await);
 }
 
+/// A subscriber that is away: it answers `503` until [`Away::back`].
+struct Away {
+    stub: MockServer,
+    id: Uuid,
+    endpoint: String,
+}
+
+impl Away {
+    /// Subscribes one that is away to every change `store` makes.
+    async fn subscribed(store: &Store) -> Self {
+        let stub = MockServer::start().await;
+        answering(&stub, 503).await;
+        let endpoint = format!("{}/pmir", stub.uri());
+        let id = subscribe(store, "Patient", &endpoint).await;
+        Self { stub, id, endpoint }
+    }
+
+    /// Answers `200` from now on, and forgets the requests before.
+    async fn back(&self) {
+        self.stub.reset().await;
+        answering(&self.stub, 200).await;
+    }
+
+    /// The subscription's status and error.
+    async fn status(&self, store: &Store) -> (String, Option<String>) {
+        let read = subscription::read(store, self.id)
+            .await
+            .expect("reads")
+            .expect("there");
+        (
+            read.status.value.expect("a status"),
+            read.error.and_then(|error| error.value),
+        )
+    }
+
+    /// Waits until the first message was tried `attempts` times.
+    async fn tried(&self, store: &Store, attempts: i32) {
+        for _ in 0..400 {
+            let made: Option<i32> = sqlx::query_scalar(
+                "SELECT attempts FROM pix.outbox WHERE subscription_id = $1 ORDER BY id LIMIT 1",
+            )
+            .bind(self.id)
+            .fetch_optional(store.pool())
+            .await
+            .expect("the attempts read");
+            if made.is_some_and(|made| made >= attempts) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the first message was not tried {attempts} times");
+    }
+}
+
+/// Has `stub` answer every post with `status`.
+async fn answering(stub: &MockServer, status: u16) {
+    Mock::given(method("POST"))
+        .and(path("/pmir"))
+        .respond_with(ResponseTemplate::new(status))
+        .mount(stub)
+        .await;
+}
+
+/// Creates the first master identity, then writes it as `names` one after the
+/// other.
+async fn changed(feeder: &super::super::feeds::Fed, names: &[&str]) {
+    for (index, name) in names.iter().enumerate() {
+        let change = if index == 0 {
+            MasterChange::Create
+        } else {
+            MasterChange::Update
+        };
+        feeder
+            .master(
+                change,
+                MASTER,
+                person(FIRST),
+                &patient(FIRST, name),
+                &context(),
+            )
+            .await
+            .expect("changed");
+    }
+}
+
+/// The given names of the patients `stub` received, a list for each message.
+async fn named(stub: &MockServer) -> Vec<Vec<String>> {
+    stub.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(|request| {
+            let message: Value = serde_json::from_slice(&request.body).expect("a JSON message");
+            message["entry"][1]["resource"]["entry"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry["resource"]["name"][0]["given"][0].as_str())
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn a_refusing_subscriber_is_set_to_error_and_an_enable_resumes_from_the_next_message() {
+async fn a_subscriber_away_past_the_attempts_gets_every_message_in_order_once_it_is_back() {
     if !e2e_enabled() {
         return;
     }
     let harness = Harness::start(with_master()).await;
     let wake = Wake::default();
     let store = feeding(&harness, 2, &wake);
-    let stub = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/pmir"))
-        .respond_with(ResponseTemplate::new(503))
-        .up_to_n_times(2)
-        .with_priority(1)
-        .mount(&stub)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/pmir"))
-        .respond_with(ResponseTemplate::new(200))
-        .with_priority(2)
-        .mount(&stub)
-        .await;
-    let endpoint = format!("{}/pmir", stub.uri());
-    let id = subscribe(&store, "Patient", &endpoint).await;
+    let away = Away::subscribed(&store).await;
     let feeder =
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
-    feeder
-        .master(
-            MasterChange::Create,
-            MASTER,
-            person(FIRST),
-            &patient(FIRST, "Anna"),
-            &context(),
-        )
-        .await
-        .expect("created");
+    changed(&feeder, &["Anna", "Annie"]).await;
+    let _stop = sender(&store, &wake);
+    away.tried(&store, 5).await;
+    let (status, error) = away.status(&store).await;
+    assert_eq!("error", status);
+    assert!(
+        error.is_some_and(|error| error.contains("503")),
+        "the error names the failure"
+    );
+    assert!(
+        rows(&store).await.iter().all(|row| !row.2 && !row.3),
+        "nothing is given up and nothing overtakes"
+    );
     feeder
         .master(
             MasterChange::Update,
             MASTER,
             person(FIRST),
-            &patient(FIRST, "Annie"),
+            &patient(FIRST, "Anouk"),
             &context(),
         )
         .await
         .expect("updated");
-
-    let _stop = sender(&store, &wake);
-    until(&store, |rows| rows.first().is_some_and(|row| row.3)).await;
-    let read = subscription::read(&store, id)
-        .await
-        .expect("reads")
-        .expect("there");
-    assert_eq!(Some("error"), read.status.value.as_deref());
-    assert!(
-        read.error
-            .as_ref()
-            .and_then(|error| error.value.as_deref())
-            .is_some_and(|error| error.contains("503")),
-        "the error names the failure: {:?}",
-        read.error
-    );
-    tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(
-        2,
-        stub.received_requests().await.unwrap_or_default().len(),
-        "two attempts within the bounds, and nothing sent while in error"
+        3,
+        rows(&store).await.len(),
+        "a change made while the subscription is in error waits too"
     );
-    assert!(!rows(&store).await[1].2, "the next message waits");
+    away.back().await;
+    until(&store, |rows| rows.iter().all(|row| row.2)).await;
+    assert_eq!(
+        vec![vec!["Anna"], vec!["Annie"], vec!["Anouk"]],
+        named(&away.stub).await,
+        "each once, in the order they were made"
+    );
+    assert_eq!(
+        (String::from("active"), None),
+        away.status(&store).await,
+        "a message that is taken ends the error"
+    );
+}
 
-    let enable = request("Patient", &endpoint, "requested");
+#[tokio::test]
+async fn an_enable_starts_at_once_with_the_first_message_not_taken() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 1, &wake);
+    let away = Away::subscribed(&store).await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    changed(&feeder, &["Anna", "Annie"]).await;
+    let stop = sender(&store, &wake);
+    away.tried(&store, 1).await;
+    stop.send(true).expect("the sender runs");
+    // No attempt falls due by itself any more, so what follows is the enable's.
+    sqlx::query("UPDATE pix.outbox SET next_at = now() + interval '1 hour'")
+        .execute(store.pool())
+        .await
+        .expect("the attempts are put off");
+    away.back().await;
+    let enable = request("Patient", &away.endpoint, "requested");
     let requested = RequestedSubscription::read(Format::Json, enable.to_string().as_bytes())
         .expect("a PMIR Subscription");
     assert!(matches!(
         subscription::update(
             &mut store.pool().acquire().await.expect("a connection"),
-            id,
+            away.id,
             &requested
         )
         .await,
         Ok(Updated::Done(_))
     ));
-    wake.now();
-    until(&store, |rows| rows.get(1).is_some_and(|row| row.2)).await;
+    let _stop = sender(&store, &wake);
+    until(&store, |rows| rows.iter().all(|row| row.2)).await;
     assert_eq!(
-        vec![vec![String::from("PUT")]],
-        methods(&stub, "/pmir").await.split_off(2),
-        "the enable resumes with the update"
+        vec![vec!["Anna"], vec!["Annie"]],
+        named(&away.stub).await,
+        "the message it did not take comes first"
     );
+}
+
+#[tokio::test]
+async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 1, &wake);
+    let away = Away::subscribed(&store).await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    changed(&feeder, &["Anna"]).await;
+    let mut connection = store.pool().acquire().await.expect("a connection");
+    let disable = request("Patient", &away.endpoint, "off");
+    let requested = RequestedSubscription::read(Format::Json, disable.to_string().as_bytes())
+        .expect("a PMIR Subscription");
+    subscription::update(&mut connection, away.id, &requested)
+        .await
+        .expect("disabled");
+    let next = ferropix_server::store::outbox::next_due(&store)
+        .await
+        .expect("reads");
+    assert_eq!(None, next, "nothing is sent to it");
+    assert!(!rows(&store).await[0].3, "its message waits");
+    assert!(
+        subscription::delete(&mut connection, away.id)
+            .await
+            .expect("deleted")
+    );
+    assert!(rows(&store).await[0].3, "nobody waits for it any more");
+}
+
+#[tokio::test]
+async fn an_operator_sees_who_is_behind_and_has_it_tried_or_passes_over_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 1, &wake);
+    let away = Away::subscribed(&store).await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    assert_eq!(Vec::<Delivery>::new(), behind(&harness).await);
+    changed(&feeder, &["Anna", "Annie"]).await;
+    let stop = sender(&store, &wake);
+    away.tried(&store, 1).await;
+    stop.send(true).expect("the sender runs");
+    let listed = behind(&harness).await;
+    assert_eq!(1, listed.len(), "one recipient");
+    let first = &listed[0];
+    assert_eq!("127.0.0.1", first.recipient);
+    assert_eq!(Some(away.id.to_string()), first.subscription);
+    assert_eq!(2, first.waiting);
+    assert!(first.failure.contains("503"), "{}", first.failure);
+    let health = Behind::new(store.clone()).check().await;
+    assert_eq!(State::Degraded, health.state());
+    let retry = format!("/operator/deliveries/{}/retry", first.id);
+    assert_eq!(StatusCode::NO_CONTENT, decide(&harness, &retry, "").await);
+    let skip = format!("/operator/deliveries/{}/skip", first.id);
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        decide(&harness, &skip, r#"{"reason":" "}"#).await,
+        "a reason is asked"
+    );
+    let reason = r#"{"reason":"the subscriber refuses this message"}"#;
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        decide(&harness, &skip, reason).await
+    );
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        decide(&harness, &skip, reason).await,
+        "it holds nobody back any more"
+    );
+    let trail: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT kind, reason FROM pix.steward_action WHERE kind LIKE '%-delivery' ORDER BY id",
+    )
+    .fetch_all(store.pool())
+    .await
+    .expect("the trail reads");
+    assert_eq!(
+        vec![
+            (String::from("retry-delivery"), None),
+            (
+                String::from("skip-delivery"),
+                Some(String::from("the subscriber refuses this message"))
+            ),
+        ],
+        trail
+    );
+    away.back().await;
+    let _stop = sender(&store, &wake);
+    until(&store, |rows| rows.get(1).is_some_and(|row| row.2)).await;
+    assert_eq!(vec![vec!["Annie"]], named(&away.stub).await);
+    assert_eq!(Vec::<Delivery>::new(), behind(&harness).await);
+}
+
+/// The recipients the server lists as behind.
+async fn behind(harness: &Harness) -> Vec<Delivery> {
+    document::<Deliveries>(
+        &get(harness, "/operator/deliveries").await,
+        "the deliveries",
+    )
+    .behind
+}
+
+/// Posts `body` to `uri` as an administrator, and returns the answer's status.
+async fn decide(harness: &Harness, uri: &str, body: &str) -> StatusCode {
+    harness
+        .send(
+            Method::POST,
+            uri,
+            Some(&harness.admin()),
+            &[(header::CONTENT_TYPE, "application/json")],
+            Some(body.to_owned()),
+        )
+        .await
+        .status
 }
 
 #[tokio::test]
@@ -223,7 +459,7 @@ async fn no_identifier_or_name_of_a_message_reaches_the_log() {
         .await
         .expect("created");
     let _stop = sender(&store, &wake);
-    until(&store, |rows| rows.iter().all(|row| row.3)).await;
+    in_error(&store).await;
     let logs = capture.text();
     assert!(logs.contains("ITI-93"), "the sender logged: {logs}");
     for (label, secret) in [

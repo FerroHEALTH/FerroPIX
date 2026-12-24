@@ -1,0 +1,41 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "subscription-resumes",
+  "url": "https://ferropix.eu/fhir/StructureDefinition/subscription-resumes",
+  "version": "1.0.0",
+  "name": "SubscriptionResumes",
+  "title": "Subscription resumes",
+  "status": "active",
+  "date": "2026-12-24",
+  "publisher": "FerroHEALTH",
+  "description": "States whether the server goes on with the first notification the subscriber did not take. True: the server keeps that notification and every later one while the status of the subscription is active or error, and sends them in the order they were written, from the first one on, once the subscriber takes them again or enables the subscription. A notification may arrive twice. It says nothing of changes made while the status is off, which are not kept, and an operator of the server may pass over a notification. False, or no extension: the server does not state it, so a subscriber that was in error reads the resources again.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [{ "type": "element", "expression": "Subscription" }],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Whether delivery goes on with the first notification not taken",
+        "max": "1"
+      },
+      { "id": "Extension.extension", "path": "Extension.extension", "max": "0" },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferropix.eu/fhir/StructureDefinition/subscription-resumes"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "min": 1,
+        "type": [{ "code": "boolean" }]
+      }
+    ]
+  }
+}

@@ -48,14 +48,21 @@ Create record, which names the patient and the domain and never the value.
 ## Who reads a pseudonym
 
 Only the clients a domain names read its pseudonyms, so no other client can
-link two domains. There are two lists, and a client is in one of them:
+link two domains. A domain has three lists of client ids:
 
-- **`consumer_client_ids`** read a pseudonym and mint one when the person has
-  none. Name the system that registers a patient here.
-- **`reader_client_ids`** read a pseudonym that exists. Asked about a person
-  without one, FerroPIX answers `200` with no pseudonym and makes none. Name a
-  system here that only looks patients up, such as a query over many patients: a
-  question then leaves nothing behind about somebody nobody registered.
+| List | Makes one by asking | Reads one by asking | Is told in the feed | Name here |
+|---|---|---|---|---|
+| `consumer_client_ids` | yes | yes | no | the system that registers a patient |
+| `reader_client_ids` | no | yes | no | a system that only looks patients up |
+| `subscriber_client_ids` | no | no | yes | a record store that follows the patients |
+
+- A client is in `consumer_client_ids` or in `reader_client_ids`, never in both.
+- `subscriber_client_ids` comes on top: a client in it is in one of the other two
+  as well, or the server refuses the configuration. Being in one of those two
+  does not put a client in the feed.
+- A reader that asks about a person without a pseudonym gets `200` with none, and
+  FerroPIX makes none. A query over many patients then leaves nothing behind
+  about somebody nobody registered.
 
 Give each system that shares the domain a client of its own,
 such as the clinical record and the interface engine in front of it. Each then
@@ -79,7 +86,7 @@ A steward can also mint through `POST {base}/operator/pseudonyms`.
 A record store that follows the patients through the PMIR feed
 ([The PMIR Registry](pmir-registry.md)) can get their pseudonyms there. None is
 sent until you name the store's client in `subscriber_client_ids`, beside the
-list it reads the domain by:
+list it reads the domain by ([Who reads a pseudonym](#who-reads-a-pseudonym)):
 
 ```toml
 [[pseudonym_domain]]

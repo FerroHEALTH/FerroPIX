@@ -106,7 +106,7 @@ impl fmt::Debug for AdministrativeGender {
 /// `Debug` shows its use alone.
 #[derive(Clone, Default)]
 pub struct Name {
-    name_use: Option<NameUse>,
+    usage: Option<NameUse>,
     family: Option<SecretString>,
     given: Vec<SecretString>,
     prefix: Vec<SecretString>,
@@ -117,8 +117,8 @@ pub struct Name {
 impl Name {
     /// What the name is for, when the message says so.
     #[must_use]
-    pub const fn name_use(&self) -> Option<NameUse> {
-        self.name_use
+    pub const fn usage(&self) -> Option<NameUse> {
+        self.usage
     }
 
     /// The family name.
@@ -153,7 +153,7 @@ impl Name {
 
     /// Reads `name`, or returns `None` for a use outside its value set.
     fn read(name: &HumanName) -> Option<Self> {
-        let name_use = match name.r#use.as_ref().and_then(|code| code.value.as_deref()) {
+        let usage = match name.r#use.as_ref().and_then(|code| code.value.as_deref()) {
             Some(code) => Some(
                 NameUse::ALL
                     .into_iter()
@@ -163,7 +163,7 @@ impl Name {
         };
         let one = |text: Option<&str>| text.map(SecretString::from);
         Some(Self {
-            name_use,
+            usage,
             family: one(name.family.as_ref().and_then(|text| text.value.as_deref())),
             given: name
                 .given
@@ -188,7 +188,7 @@ impl Name {
 impl fmt::Debug for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Name")
-            .field("name_use", &self.name_use)
+            .field("usage", &self.usage)
             .finish_non_exhaustive()
     }
 }

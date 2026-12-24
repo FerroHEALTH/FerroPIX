@@ -66,7 +66,7 @@ fn a_patient_is_read_with_its_name_birth_date_gender_and_identifier_types() {
     let [official, written] = patient.demographics().names() else {
         panic!("two names");
     };
-    assert_eq!(Some(NameUse::Official), official.name_use());
+    assert_eq!(Some(NameUse::Official), official.usage());
     assert_eq!(
         Some("Proefsma"),
         official.family().map(ExposeSecret::expose_secret)

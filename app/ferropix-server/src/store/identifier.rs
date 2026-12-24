@@ -132,7 +132,9 @@ fn ended(end: &str, now: jiff::Timestamp) -> bool {
     if let Ok(instant) = end.parse::<jiff::Timestamp>() {
         return instant < now;
     }
-    let today = now.to_zoned(jiff::tz::TimeZone::UTC).date().to_string();
+    let today = jiff::ZonedDateTime::new(now, jiff::tz::TimeZone::UTC)
+        .date()
+        .to_string();
     today.get(..end.len()).is_some_and(|today| today > end)
 }
 

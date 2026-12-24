@@ -194,7 +194,7 @@ export const nl: ConsoleMessages = {
         action: 'Uitnemen',
         title: (source: string) => `Neem het record van ${source} uit deze persoon`,
         description:
-            'Het record krijgt een eigen persoon en de abonnees horen het. Geen bericht voegt de twee weer samen; alleen een beheerder doet dat.',
+            'Het record krijgt een eigen persoon en de abonnees horen het. Het matchen voegt de twee niet opnieuw samen. Een beheerder kan dat wel, en een samenvoeging die de bron stuurt ook.',
         reason: 'Reden',
         confirm: 'Uitnemen',
         refused: 'Het record is niet uitgenomen. Laad de pagina opnieuw.',

@@ -191,7 +191,7 @@ export const en = {
         action: 'Take out',
         title: (source: string) => `Take the ${source} record out of this person`,
         description:
-            'The record gets a person of its own, and the subscribers are told. No message joins the two again; only a steward does.',
+            'The record gets a person of its own, and the subscribers are told. Matching does not join the two again. A steward can, and so can a merge the source sends.',
         reason: 'Reason',
         confirm: 'Take out',
         refused: 'The record was not taken out. Load the page again.',

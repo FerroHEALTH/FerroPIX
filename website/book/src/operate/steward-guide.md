@@ -138,9 +138,9 @@ undo: it joined as it arrived, because it stated the same number, name and birth
 date. Open the person, choose **Records**, and **Take out** under the record that
 does not belong. The dialog needs your reason.
 
-The record gets a person of its own, and the subscribers are told of both. No
-message joins the two again
-([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). The
+The record gets a person of its own, and the subscribers are told of both.
+Matching does not join the two again; a steward can, and so can a merge the
+source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). The
 pseudonyms stay with the person the record left. Tell the systems that filed
 results under the record's number, since FerroPIX does not move those.
 

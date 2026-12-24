@@ -492,6 +492,18 @@ deterministically across domains: two hospitals that both number a patient
 `12345` say nothing. The feed's own `replaced-by` is deterministic by
 definition (section 4.3).
 
+**What a steward keeps apart.** A steward takes persons apart by undoing a merge,
+by calling a pair two patients and by taking one record out of a person
+(`POST /operator/persons/{id}/separate`), which gives it a person of its own when
+no merge put it there. Neither tier joins such a pair again, whatever it shares
+and scores, also after either person was merged into a third; it is a candidate
+with the `kept_apart` conflict, unless a not-a-match stands on it. A steward's link
+and a Source's own merge still join them. The decisions are read only when a
+message would join two persons, so a feed that joins nobody spends no statement
+on it. A master identity's own record and a person's only one stay. No
+specification governs this: our own design (PIXm 3.1.0 §2:3.104.4.1.3, PMIR 1.6.0
+§2:3.93.4.1.3).
+
 **Two identifiers where a person has one.** Two persons that hold different
 current values in one `authoritative` domain whose identifier type gives a
 person one (`NI`, `SS`, `JHN` and `HI`; a passport, a card, an insurance, a
@@ -1626,6 +1638,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain, state and two different numbers held in the query and by posted text (a person id prefix or name words) |
 | `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
+| `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |
 | `POST /operator/candidates/{id}/decide` | link, not-a-match or defer, with the versions and the reason |

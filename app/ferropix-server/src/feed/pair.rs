@@ -211,6 +211,10 @@ pub async fn rescored(
     {
         conflicts.push(Conflict::NumberAlone);
     }
+    // Which decision kept them apart is not read again: it holds until a steward's link.
+    if found.conflicts.contains(&Conflict::KeptApart) {
+        conflicts.push(Conflict::KeptApart);
+    }
     result.evidence.conflicts = conflicts;
     result.grade = result.grade.max(Grade::Possible);
     result.evidence.grade = result.grade;

@@ -556,6 +556,34 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
 }
 
 #[tokio::test]
+async fn a_separation_posts_the_record_and_its_version_and_answers_its_person() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let record = "0193f2a5-0000-7000-8000-00000000000d";
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/persons/{PERSON}/separate")))
+        .and(body_partial_json(
+            json!({ "record": record, "version": 2, "reason": "two patients" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "action": "0193f2a5-0000-7000-8000-00000000000c",
+            "person": SURVIVOR
+        })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let answered = console
+        .app
+        .post(format!("/persons/{PERSON}/separate"))
+        .form(json!({ "record": record, "version": "2", "reason": "two patients" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    answered.assert_ok();
+    assert_eq!(Some("no-store"), answered.header("cache-control"));
+    assert_eq!(SURVIVOR, answered.json()["person"]);
+}
+
+#[tokio::test]
 async fn a_chosen_page_size_is_the_size_of_the_page_in_every_list() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");

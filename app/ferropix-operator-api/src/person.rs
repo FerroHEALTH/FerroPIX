@@ -54,6 +54,29 @@ pub struct Person {
     pub pseudonyms: Vec<PseudonymRow>,
 }
 
+/// The body of `POST {base}/operator/persons/{id}/separate`: the record that
+/// is taken out of the person into one of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Separate {
+    /// The record's id.
+    pub record: String,
+    /// The record's version as the steward read it.
+    pub version: u32,
+    /// Why, required and at most 500 characters.
+    pub reason: String,
+}
+
+/// What a separation answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Separated {
+    /// The steward action that records it.
+    pub action: String,
+    /// The person the record got.
+    pub person: String,
+}
+
 /// The different numbers a person holds in one domain that gives a person one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

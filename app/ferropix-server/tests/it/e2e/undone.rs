@@ -12,6 +12,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::actions::{Actions, By};
 use ferropix_operator_api::merge::Outcome;
 use ferropix_server::feed::undone;
 use ferropix_server::hl7v2::cursor::Cursors;
@@ -24,7 +25,7 @@ use http::{Method, StatusCode};
 use super::decisions::{fed, patient};
 use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::merges::{merged_of, person, revert, revert_preview};
-use super::operator::document;
+use super::operator::{document, get};
 use super::pixm::{Harness, carrying, synthetic_seeds};
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
 use super::{BSN_SYSTEM, admin, assert_blocks_mirror, bsn};
@@ -470,6 +471,12 @@ async fn an_undo_made_before_the_repair_is_completed_once() {
     let completed = undone::complete(&harness.store).await;
     assert_eq!(1, completed.expect("the undone merges read"));
     assert_blocks_mirror(harness.store.pool(), "a completed undo").await;
+    let trail: Actions = document(
+        &get(&harness, "/operator/actions?kind=unmerge").await,
+        "the trail",
+    );
+    assert_eq!(1, trail.total);
+    assert_eq!(By::System, trail.actions[0].by, "no person made it (#1277)");
     assert_owner(&harness, "H-3", &c).await;
     assert_owner(&harness, "H-2", &a).await;
     let completed = undone::complete(&harness.store).await;

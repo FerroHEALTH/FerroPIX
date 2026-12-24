@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
 use crate::feed::write::{self, Subjects};
-use crate::feed::{CandidateId, Context, FeedError, Feeder};
+use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
@@ -345,12 +345,14 @@ async fn probabilistic(
                 .candidates
                 .extend(candidates(connection, me, &pending, context).await?);
             pending.clear();
-            let Some((older, younger)) =
-                link_alone(connection, me, &pair, &scored, context).await?
-            else {
-                scored.evidence.conflicts = vec![Conflict::AuthoritativeIdentifier];
-                pending.push((other, scored));
-                continue;
+            let (older, younger) = match link_alone(connection, me, &pair, &scored, context).await?
+            {
+                Ok(joined) => joined,
+                Err(conflict) => {
+                    scored.evidence.conflicts = vec![conflict];
+                    pending.push((other, scored));
+                    continue;
+                }
             };
             linked.merged.push(younger);
             merged_away.insert(younger);
@@ -371,21 +373,24 @@ async fn probabilistic(
 
 /// Merges the younger person of `pair` into the older on the score `scored`
 /// with no steward, and returns the older and the younger, or merges nothing
-/// and returns `None` when the two hold different identifiers in a domain
-/// that gives a person one.
+/// and returns the conflict that forbids it: the two hold different identifiers
+/// in a domain that gives a person one, or a steward keeps them apart.
 async fn link_alone(
     connection: &mut PgConnection,
     me: &Me<'_>,
     pair: &[PersonId; 2],
     scored: &Scored,
     context: &Context,
-) -> Result<Option<(PersonId, PersonId)>, FeedError> {
+) -> Result<Result<(PersonId, PersonId), Conflict>, FeedError> {
     let ranked = lock_ranked(connection, pair, Some(me.single_domains)).await?;
     let [older, younger] = ranked.as_slice() else {
         return Err(FeedError::Contention);
     };
     if older.held.contradicts(&younger.held) {
-        return Ok(None);
+        return Ok(Err(Conflict::AuthoritativeIdentifier));
+    }
+    if !apart::kept(connection, pair).await?.is_empty() {
+        return Ok(Err(Conflict::KeptApart));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {
@@ -402,7 +407,7 @@ async fn link_alone(
         Moved::Scored(scored),
     )
     .await?;
-    Ok(Some((older, younger)))
+    Ok(Ok((older, younger)))
 }
 
 /// Grades `me` against each record of `blocked` that `kept` keeps, and

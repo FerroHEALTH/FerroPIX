@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A steward takes one record out of a person.
+//!
+//! `POST {base}/operator/persons/{id}/separate` gives the record a person of its
+//! own, and no message joins the two again ([`crate::feed::apart`]). It carries
+//! the version of the record the steward read and a reason, and writes one
+//! steward action and a BALP Patient Update of each of the two persons before
+//! the transaction commits. An undo takes a merge back; this is for a record that
+//! joined its person as it arrived, which no merge put there. No specification
+//! governs it: our own design (PMIR 1.6.0 §2:3.93.4.1.3 leaves the undo to local
+//! policy).
+
+use axum::extract::Request;
+use axum::response::Response;
+use ferropix_operator_api::person::{Separate, Separated};
+use http::StatusCode;
+use ihe_atna::balp::Outcome;
+
+use crate::audit::records::{self, operator::StewardAction};
+use crate::feed::apart::{self, SeparateError, Separation};
+use crate::operator::merges::{context, reason, refused};
+use crate::operator::{Operator, wire};
+use crate::outcome;
+use crate::problem::{self, Kind};
+use crate::store::record::{PersonId, RecordId};
+
+/// The refusal of a path that names no person.
+const NO_PERSON: &str = "no person has this id";
+
+/// The refusal of a body whose record is no id or whose version is none.
+const NOT_A_RECORD: &str = "a separation names one record of the person and its version";
+
+/// The refusal of the person's only record.
+const ALONE: &str = "the person holds no other record, so there is nothing to keep apart";
+
+/// The refusal of a master identity's own record.
+const MASTER: &str = "this record is the master identity's own, which only its source moves";
+
+/// Takes the record the body names out of the person the path names.
+pub async fn answer(operator: &Operator, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let Some(person) = wire::path_id(&parts) else {
+        return problem::refuse(Kind::NotFound, NO_PERSON);
+    };
+    let (posted, _bytes) = match wire::posted::<Separate>(&parts, body).await {
+        Ok(posted) => posted,
+        Err(refused) => return *refused,
+    };
+    let reason = match reason(&posted.reason) {
+        Ok(reason) => reason,
+        Err(refused) => return *refused,
+    };
+    let (Some(record), Ok(version)) = (wire::uuid(&posted.record), i32::try_from(posted.version))
+    else {
+        return problem::refuse(Kind::InvalidRequest, NOT_A_RECORD);
+    };
+    let asked = Separation {
+        person: PersonId::from_uuid(person),
+        record: RecordId::from_uuid(record),
+        version,
+        reason,
+    };
+    let made = apart::separate(&operator.store, &asked, &context(&parts)).await;
+    let (transaction, separated) = match made {
+        Ok(made) => made,
+        Err(SeparateError::Alone) => return problem::refuse(Kind::InvalidRequest, ALONE),
+        Err(SeparateError::Master) => return problem::refuse(Kind::InvalidRequest, MASTER),
+        Err(SeparateError::Decide(error)) => return refused(&error),
+    };
+    let call = records::Call::of_request(&parts, &operator.endpoint);
+    let exchanges = [asked.person, separated.person].map(|person| {
+        records::operator::steward(
+            &call,
+            StewardAction::Decide,
+            &format!("Patient/{}", person.uuid()),
+            Outcome::Success,
+        )
+    });
+    if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
+        return *refused;
+    }
+    operator.store.announced();
+    tracing::info!("a steward took a record out of a person");
+    let answer = Separated {
+        action: separated.action.to_string(),
+        person: separated.person.uuid().to_string(),
+    };
+    outcome::body(StatusCode::OK, &answer, wire::JSON)
+}

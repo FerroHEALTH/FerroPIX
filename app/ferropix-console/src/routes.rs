@@ -42,6 +42,7 @@ pub fn web(route: &mut Router) {
         route.post("/persons/two-numbers", persons::two_numbers);
         route.get("/persons/{person}", persons::show);
         route.post("/persons/{person}/reveal", persons::reveal);
+        route.post("/persons/{person}/separate", persons::separate);
         route.post("/persons/{person}/merge/preview", merges::preview);
         route.post("/persons/{person}/merge", merges::merge);
         route.post("/persons/{person}/undo/preview", merges::undo_preview);

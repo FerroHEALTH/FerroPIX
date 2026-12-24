@@ -92,6 +92,17 @@ test('a person, its records', async ({ page }) => {
     await capture(page, 'person-records');
 });
 
+test('one record is taken out of a person', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}?tab=records`);
+    await page
+        .getByRole('button', { name: /^Take out/ })
+        .last()
+        .click();
+    await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText('out of this person');
+    await capture(page, 'person-separate');
+});
+
 test('a person, its history', async ({ page }) => {
     await signIn(page);
     await page.goto(`/persons/${PERSON}?tab=history`);

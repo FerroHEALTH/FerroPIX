@@ -41,6 +41,7 @@ pub mod actions;
 pub mod candidates;
 pub mod change;
 pub mod configuration;
+pub mod deliveries;
 pub mod demographics;
 pub mod domains;
 pub mod listing;
@@ -187,6 +188,9 @@ pub fn handler(
         return Some(handler);
     }
     if let Some(handler) = listing::handler(route, filter, operator) {
+        return Some(handler);
+    }
+    if let Some(handler) = deliveries::handler(route, filter, operator) {
         return Some(handler);
     }
     let operator = Arc::clone(operator);

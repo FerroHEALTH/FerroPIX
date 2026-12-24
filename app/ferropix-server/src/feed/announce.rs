@@ -5,7 +5,8 @@
 //! inside the transaction that made the change, so a committed change is
 //! never unannounced (PMIR 1.6.0 §2:3.93.4.1.1).
 //!
-//! Each active subscription whose criteria match a changed person gets one
+//! Each subscription that is sent to, in `error` or not, and whose criteria match a
+//! changed person gets one
 //! message naming every change of the transaction it matches, in the
 //! subscription's payload format (§2:3.94.4.1.2.1.1). A person is matched
 //! as the PDQm Supplier serves it. The sender delivers each subscription's
@@ -54,8 +55,8 @@ impl Change {
     }
 }
 
-/// Writes the ITI-93 message of `changes` for each active subscription of
-/// `store` that matches them, through `connection`, and returns how many
+/// Writes the ITI-93 message of `changes` for each subscription of `store` that
+/// is sent to and matches them, through `connection`, and returns how many
 /// messages it wrote; none while PMIR is off.
 ///
 /// # Errors
@@ -73,8 +74,8 @@ pub async fn announce(
     Ok(announced.saturating_add(notified))
 }
 
-/// Writes the ITI-93 message of `changes` for each active subscription of
-/// `store` that matches them, and returns how many it wrote.
+/// Writes the ITI-93 message of `changes` for each subscription of `store` that
+/// is sent to and matches them, and returns how many it wrote.
 #[expect(
     clippy::disallowed_methods,
     reason = "a message id and a history id are non-key randomness, random version 4 UUIDs"
@@ -90,7 +91,7 @@ async fn feed(
     if changes.is_empty() {
         return Ok(0);
     }
-    let subscriptions = subscription::active_in(&mut *connection).await?;
+    let subscriptions = subscription::fed_in(&mut *connection).await?;
     if subscriptions.is_empty() {
         return Ok(0);
     }

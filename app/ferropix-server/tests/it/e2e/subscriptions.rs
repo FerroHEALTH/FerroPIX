@@ -174,7 +174,7 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     let disabled = send(&harness, Method::PUT, &uri, Some(&off)).await;
     assert_eq!(StatusCode::OK, disabled.status, "{}", disabled.body);
     assert!(
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .is_empty(),
@@ -186,7 +186,7 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     assert_eq!("active", body["status"]);
     assert_eq!(
         1,
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .len()
@@ -207,7 +207,7 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     );
     assert_eq!(
         0,
-        subscription::active(&harness.store)
+        subscription::fed(&harness.store)
             .await
             .expect("reads")
             .len()

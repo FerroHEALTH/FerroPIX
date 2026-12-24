@@ -23,6 +23,7 @@
 pub mod actions;
 pub mod candidate;
 pub mod configuration;
+pub mod delivery;
 pub mod domain;
 pub mod health;
 pub mod matching;

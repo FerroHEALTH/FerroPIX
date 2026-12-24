@@ -16,6 +16,10 @@ pub const MLLP_LISTENER: &str = "hl7v2_listener";
 /// outbox it sends from.
 pub const FEED_SENDER: &str = "outbox";
 
+/// The readiness indicator of the PMIR subscribers and HL7 v2 consumers that
+/// did not take a message waiting for them.
+pub const FEED_RECIPIENTS: &str = "feed_recipients";
+
 /// What an upstream is to FerroPIX.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

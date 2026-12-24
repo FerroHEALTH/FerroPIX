@@ -417,7 +417,8 @@ fn audit_trail(
 }
 
 /// Returns the readiness registry: the database, the audit spool's
-/// headroom, the audit outbox's quarantine, the outbox sender's backlog and, when the HL7 v2 face runs, its
+/// headroom, the audit outbox's quarantine, the outbox sender's backlog, the
+/// recipients that are behind and, when the HL7 v2 face runs, its
 /// listener.
 fn registry(
     store: &store::Store,
@@ -428,7 +429,8 @@ fn registry(
         .and(Arc::new(store::indicator::Database::new(store.clone())))
         .and(Arc::new(audit::Headroom(audit.clone())))
         .and(Arc::new(audit::Quarantine(audit.clone())))
-        .and(Arc::new(outbox::Backlog::new(store.clone())));
+        .and(Arc::new(outbox::Backlog::new(store.clone())))
+        .and(Arc::new(outbox::Behind::new(store.clone())));
     match listening {
         Some(listening) => health.and(Arc::new(listening.clone())),
         None => health,

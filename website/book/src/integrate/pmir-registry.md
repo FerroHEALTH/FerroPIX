@@ -82,9 +82,25 @@ its client certificate for ATNA mutual TLS (§2:3.93.5,
 [Configuration](../operate/configuration.md)). An endpoint under no entry
 gets no credential. A `401` or `403` after the renewal is a failed attempt,
 and the subscription's `error` names the refusal. A failed post is tried again with a doubling
-wait, within `[pmir.feed]`. Once the attempts are spent, the subscription's
-`status` becomes `error` and its `error` says why. Its later messages wait,
-and an enable (`PUT` with `status` `requested`) resumes from the next one.
+wait.
+
+No message is dropped because a subscriber is away. After
+`pmir.feed.max_attempts` attempts the subscription's `status` becomes `error`
+and its `error` says why, and FerroPIX goes on trying the same message, every
+`pmir.feed.max_backoff`. Its later messages wait behind it, those of changes made
+meanwhile included, so the subscriber receives everything in the order it
+happened. The first message it takes sets the `status` back to `active`. An
+enable (`PUT` with `status` `requested`) starts at once with the first message it
+did not take. A message can arrive twice when its answer got lost: the
+`MessageHeader.id` is then the same.
+
+A subscriber that refuses one message for good holds back the ones behind it. An
+administrator sees who is behind with `GET /operator/deliveries`, and can pass
+over that message with a reason
+([The operator API](../operate/operator-api.md)). The subscriber then never
+learns of that change. The `feed_recipients` readiness indicator is `degraded`
+while anybody is behind; the server stays ready.
+
 The operator API's dependency report names each subscriber with the outcome
 of its latest message ([Operations](../operate/operations.md)).
 
@@ -101,14 +117,15 @@ A subscriber holds the `system/Subscription.cruds` scope.
   subscription at once. It answers `201` with the `Location` and the stored
   `Subscription`, now `active`.
 - **Read:** `GET {base}/fhir/Subscription/{id}` answers the subscription as
-  it stands, with `status` `error` and the error text once a delivery has
-  failed for good.
+  it stands, with `status` `error` and the latest error text while it does not
+  take its messages.
 - **Enable and disable:** `PUT {base}/fhir/Subscription/{id}` with `status`
   `off` disables it, and with `requested` enables it again. A disabled
-  subscription is sent nothing. Any other status is refused.
+  subscription is sent nothing: messages that already waited go out once it is
+  enabled, and changes made while it is disabled are not kept for it. Any other status is refused.
 - **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. The
   subscription is gone for every later request, and FerroPIX sends it
-  nothing.
+  nothing, what waited included.
 
 The four criteria are:
 

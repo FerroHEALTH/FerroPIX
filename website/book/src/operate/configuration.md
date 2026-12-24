@@ -539,7 +539,7 @@ namespace named twice, or one an identifier domain holds, is refused.
 | `pdqm.enabled` | `true` | Whether the PDQm Supplier serves ITI-78 and ITI-119. |
 | `pdqm.deprecated` | `"inactive"` | How a merged patient is answered by ITI-78: `"inactive"` (with `active = false` and its replaced-by link, the survivor included in a search) or `"omit"` (left out of a search, and `404` on a read). |
 | `pmir.enabled` | `false` | Whether the PMIR Registry serves ITI-93 and ITI-94. |
-| `pmir.feed.max_attempts` | `10` | The most delivery attempts of one outbound ITI-93 message. |
+| `pmir.feed.max_attempts` | `10` | The delivery attempts of one outbound ITI-93 message after which its subscription's `status` is `error`. The message is tried on, every `max_backoff`, until the subscriber takes it. |
 | `pmir.feed.initial_backoff` | `"1s"` | The wait before the first retry. |
 | `pmir.feed.max_backoff` | `"5min"` | The longest wait between two retries. |
 
@@ -592,7 +592,7 @@ credential. No consumer is configured by default.
 | `hl7v2.consumers[].domains` | `[]` | The systems of the identifier domains of interest to the consumer; empty for every domain. |
 | `hl7v2.consumers[].connect_timeout` | `"5s"` | How long opening the connection may take. |
 | `hl7v2.consumers[].reply_timeout` | `"30s"` | How long the acknowledgment may take once connected. |
-| `hl7v2.notification.max_attempts` | `10` | The most attempts one ITI-10 notification is given. |
+| `hl7v2.notification.max_attempts` | `10` | The attempts of one ITI-10 notification after which the log calls the consumer behind. The notification is tried on, every `max_backoff`, until the consumer takes it. |
 | `hl7v2.notification.initial_backoff` | `"1s"` | The wait before the first retry. |
 | `hl7v2.notification.max_backoff` | `"5min"` | The longest wait between two attempts. |
 

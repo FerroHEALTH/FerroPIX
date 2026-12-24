@@ -3,7 +3,13 @@
 
 //! The outbox's rows: a message written before its request is acknowledged,
 //! claimed by the sender when it falls due, and settled as delivered,
-//! retried later, or abandoned once its attempts are spent.
+//! retried later, or abandoned.
+//!
+//! A message that says who a person is, an ITI-93 message or an ITI-10
+//! notification, waits until its recipient takes it, however long that is, and
+//! the later ones of that recipient wait behind it. A merge concerns two persons
+//! and their later changes, so no message overtakes another. Only an operator
+//! passes over one ([`skip`]).
 //!
 //! The payload names a patient, so it is sealed under the store's key with
 //! the row's id as the associated data. A claim moves the row's `next_at`
@@ -16,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use secrecy::{ExposeSecret as _, SecretString};
-use sqlx::PgExecutor;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use crate::config::section::hl7v2::authority::Authorities;
@@ -55,6 +61,10 @@ pub struct Notifying {
     /// What wakes the outbox sender.
     pub wake: Wake,
 }
+
+/// How long a message whose payload does not open waits before it is read
+/// again.
+const UNREADABLE: Duration = Duration::from_secs(300);
 
 /// How long a claimed row stays out of reach of another claim.
 pub const LEASE: Duration = Duration::from_secs(300);
@@ -157,24 +167,39 @@ impl fmt::Debug for Claimed {
     }
 }
 
-/// The rows a sender may claim once due, over the alias `o`: unsettled; for
-/// an ITI-93 row, its subscription active and no earlier row of it waiting,
-/// so a subscriber receives its messages one at a time and in order; and
-/// for an ITI-10 row, no earlier row of its consumer waiting.
-const PENDING: &str = "o.delivered_at IS NULL AND o.abandoned_at IS NULL
-               AND (o.subscription_id IS NULL OR (
-                   EXISTS (SELECT 1 FROM pix.subscription s
-                           WHERE s.id = o.subscription_id AND s.status = 'active'
-                             AND s.deleted_at IS NULL)
-                   AND NOT EXISTS (SELECT 1 FROM pix.outbox e
-                           WHERE e.subscription_id = o.subscription_id
-                             AND e.delivered_at IS NULL AND e.abandoned_at IS NULL
-                             AND (e.created_at, e.id) < (o.created_at, o.id))))
-               AND (o.consumer IS NULL OR NOT EXISTS (
-                   SELECT 1 FROM pix.outbox c
-                   WHERE c.consumer = o.consumer
-                     AND c.delivered_at IS NULL AND c.abandoned_at IS NULL
-                     AND (c.created_at, c.id) < (o.created_at, o.id)))";
+/// The rows a sender may claim once due.
+///
+/// They are every waiting XCPD answer, and the first waiting row of each
+/// subscription that is sent to and of each consumer, so a recipient receives its messages one at a time and in order.
+///
+/// Each recipient costs one index probe, however many rows wait behind its
+/// first.
+const PENDING: &str = "(
+    SELECT a.id, a.next_at FROM pix.outbox a
+    WHERE a.channel = 'xcpd' AND a.delivered_at IS NULL AND a.abandoned_at IS NULL
+    UNION ALL
+    SELECT f.id, f.next_at FROM pix.subscription s
+    CROSS JOIN LATERAL (
+        SELECT w.id, w.next_at FROM pix.outbox w
+        WHERE w.subscription_id = s.id AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
+        ORDER BY w.id LIMIT 1) f
+    WHERE s.status IN ('active', 'error') AND s.deleted_at IS NULL
+    UNION ALL
+    SELECT f.id, f.next_at FROM (
+        WITH RECURSIVE waiting(consumer) AS (
+            SELECT min(w.consumer) FROM pix.outbox w
+            WHERE w.consumer IS NOT NULL AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
+            UNION ALL
+            SELECT (SELECT min(w.consumer) FROM pix.outbox w
+                    WHERE w.consumer > waiting.consumer
+                      AND w.delivered_at IS NULL AND w.abandoned_at IS NULL)
+            FROM waiting WHERE waiting.consumer IS NOT NULL)
+        SELECT consumer FROM waiting WHERE consumer IS NOT NULL) c
+    CROSS JOIN LATERAL (
+        SELECT w.id, w.next_at FROM pix.outbox w
+        WHERE w.consumer = c.consumer AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
+        ORDER BY w.id LIMIT 1) f
+)";
 
 /// A claimed row as it is read.
 type Row = (
@@ -231,15 +256,13 @@ where
 /// Claims up to `limit` due rows for `lease`, oldest first, and opens their
 /// payloads.
 ///
-/// An ITI-93 row is claimed only while its subscription is active and no
-/// earlier row of that subscription waits, so a subscriber receives its
-/// messages one at a time and in order, and a subscription in error keeps
-/// its later messages until it is enabled again. An ITI-10 row is claimed
-/// only while no earlier row of its consumer waits.
+/// An ITI-93 row is claimed only while no earlier row of its subscription
+/// waits and the subscriber did not disable it, and an ITI-10 row only while no
+/// earlier row of its consumer waits.
 ///
-/// A row whose payload does not open under the store's key, or whose channel
-/// no sender delivers, is abandoned with that reason and left out, so it
-/// cannot hold back the rows behind it.
+/// An XCPD answer whose payload does not open under the store's key is
+/// abandoned with that reason. Any other message then waits like one its
+/// recipient refuses, so an operator sees what it holds back.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
@@ -249,7 +272,8 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
         "UPDATE pix.outbox SET next_at = now() + make_interval(secs => $2::double precision / 1000)
          WHERE id IN (
              SELECT o.id FROM pix.outbox o
-             WHERE {PENDING} AND o.next_at <= now()
+             WHERE o.id IN (SELECT p.id FROM {PENDING} p) AND o.next_at <= now()
+               AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
              ORDER BY o.next_at, o.id LIMIT $1 FOR UPDATE OF o SKIP LOCKED)
          RETURNING id, channel, destination, media_type, payload_sealed, attempts, max_attempts,
                    subscription_id, consumer"
@@ -275,13 +299,14 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
             Channel::of(&channel).map(|channel| (channel, store.sealer().open(id, &sealed)));
         let (channel, payload) = match opened {
             Some((channel, Ok(payload))) => (channel, payload),
-            Some((_, Err(_))) => {
-                tracing::error!(row = %id, "an outbox message is abandoned: its payload does not open under the store's key");
+            Some((channel, Err(_))) => {
+                tracing::error!(row = %id, channel = channel.as_str(), "the payload of an outbox message does not open under the store's key");
+                let retry = (channel != Channel::Xcpd).then_some(UNREADABLE);
                 failed(
                     store,
                     id,
                     "the payload does not open under the store's key",
-                    None,
+                    retry,
                 )
                 .await?;
                 continue;
@@ -317,8 +342,7 @@ pub async fn next_due(store: &Store) -> Result<Option<Duration>, StoreError> {
     // NOTE: PostgreSQL 18 §9.18.4: GREATEST skips a NULL argument, so the overdue clamp
     // stays in Rust and `min` over no waiting row stays NULL, which is `None` (#490).
     let wait: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT extract(epoch FROM min(o.next_at) - now())::double precision
-         FROM pix.outbox o WHERE {PENDING}"
+        "SELECT extract(epoch FROM min(p.next_at) - now())::double precision FROM {PENDING} p"
     )))
     .fetch_one(store.pool())
     .await?;
@@ -332,8 +356,8 @@ pub async fn next_due(store: &Store) -> Result<Option<Duration>, StoreError> {
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn overdue(store: &Store) -> Result<Option<Duration>, StoreError> {
     let late: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT extract(epoch FROM now() - min(o.next_at))::double precision
-         FROM pix.outbox o WHERE {PENDING} AND o.next_at <= now()"
+        "SELECT extract(epoch FROM now() - min(p.next_at))::double precision
+         FROM {PENDING} p WHERE p.next_at <= now()"
     )))
     .fetch_one(store.pool())
     .await?;
@@ -359,13 +383,24 @@ pub async fn prune(store: &Store, keep: Duration, batch: u32) -> Result<u64, Sto
     Ok(u64::try_from(deleted).unwrap_or(0))
 }
 
-/// Records the row `id` as delivered.
+/// Records the row `id` as delivered, and its subscription as `active` when it
+/// was in `error`.
+///
+/// A row an operator passed over while it was under way was taken all the same,
+/// so it is recorded as delivered.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn delivered(store: &Store, id: Uuid) -> Result<(), StoreError> {
+    // NOTE: FHIR R4 Subscription, managing subscriptions and errors: "If the notification succeeds, the
+    // server should update the status to 'active' again."
     sqlx::query(
-        "UPDATE pix.outbox SET delivered_at = now(), attempts = attempts + 1 WHERE id = $1",
+        "WITH taken AS (
+             UPDATE pix.outbox
+             SET delivered_at = now(), abandoned_at = NULL, attempts = attempts + 1
+             WHERE id = $1 RETURNING subscription_id)
+         UPDATE pix.subscription s SET status = 'active', error = NULL
+         FROM taken WHERE s.id = taken.subscription_id AND s.status = 'error'",
     )
     .bind(id)
     .execute(store.pool())
@@ -413,6 +448,96 @@ pub async fn failed(
         }
     }
     Ok(())
+}
+
+/// One recipient that did not take the first message waiting for it.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct Behind {
+    /// The message it did not take.
+    pub message: Uuid,
+    /// Its channel, as the store spells it.
+    pub channel: String,
+    /// Where it goes: the subscription's endpoint, or the consumer's name.
+    pub destination: String,
+    /// The subscription, `None` for an HL7 v2 consumer.
+    pub subscription: Option<Uuid>,
+    /// How many messages wait, that one included.
+    pub waiting: i64,
+    /// When the change that message tells of was made, RFC 3339 UTC.
+    pub since: String,
+    /// How long ago that is, in seconds.
+    pub behind_seconds: i64,
+    /// The attempts made.
+    pub attempts: i32,
+    /// Why the last attempt failed.
+    pub failure: String,
+    /// When the next attempt falls due, RFC 3339 UTC.
+    pub next_attempt_at: String,
+}
+
+/// Returns the recipients of ITI-93 messages and ITI-10 notifications that are
+/// behind, the longest first: those whose first waiting message failed.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn behind<'c, E>(executor: E) -> Result<Vec<Behind>, StoreError>
+where
+    E: PgExecutor<'c>,
+{
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT o.id AS message, o.channel, o.destination, o.subscription_id AS subscription,
+                (SELECT count(*) FROM pix.outbox w
+                 WHERE (w.subscription_id = o.subscription_id OR w.consumer = o.consumer)
+                   AND w.delivered_at IS NULL AND w.abandoned_at IS NULL) AS waiting,
+                to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS since,
+                extract(epoch FROM now() - o.created_at)::bigint AS behind_seconds,
+                o.attempts, o.last_failure AS failure,
+                to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                    AS next_attempt_at
+         FROM {PENDING} p JOIN pix.outbox o ON o.id = p.id
+         WHERE o.channel <> 'xcpd' AND o.last_failure IS NOT NULL
+         ORDER BY o.created_at, o.id"
+    )))
+    .fetch_all(executor)
+    .await?)
+}
+
+/// Makes the message `id` that holds its recipient back fall due now, and
+/// returns whether it is one ([`behind`]).
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn retry_now(connection: &mut PgConnection, id: Uuid) -> Result<bool, StoreError> {
+    settle_first(connection, id, "next_at = now()").await
+}
+
+/// Passes over the message `id` that holds its recipient back, which never
+/// receives it, and returns whether it is one ([`behind`]). The next message of
+/// the recipient falls due.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn skip(connection: &mut PgConnection, id: Uuid) -> Result<bool, StoreError> {
+    settle_first(connection, id, "abandoned_at = now()").await
+}
+
+/// Sets `change` on the message `id` while it holds its recipient back.
+async fn settle_first(
+    connection: &mut PgConnection,
+    id: Uuid,
+    change: &'static str,
+) -> Result<bool, StoreError> {
+    let changed = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE pix.outbox SET {change}
+         WHERE id = $1 AND id IN (SELECT p.id FROM {PENDING} p)
+           AND channel <> 'xcpd' AND last_failure IS NOT NULL
+           AND delivered_at IS NULL AND abandoned_at IS NULL"
+    )))
+    .bind(id)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    Ok(changed > 0)
 }
 
 /// The latest attempted ITI-10 notification to one consumer, as the

@@ -5,7 +5,7 @@
 //! read, as the wiremock server answers them. Every actor, address and
 //! value is invented.
 
-use ferropix_operator_api::actions::{Action, Actions};
+use ferropix_operator_api::actions::{Action, Actions, By};
 use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};

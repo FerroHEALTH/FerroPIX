@@ -259,9 +259,11 @@ fn with_xcpd(
     Ok((guarded.merge(xcpd::routes(gateway)), channels))
 }
 
-/// Starts the store `settings` name for `serve`, seeds its pseudonymisation
-/// domains, has it announce changes when `[pmir]` is on, waking `wake`, and
-/// completes the undone merges that still hold their number.
+/// Starts the store `settings` name for `serve` and seeds it.
+///
+/// The pseudonymisation domains are seeded, the store announces changes when
+/// `[pmir]` is on, waking `wake`, and the undone merges that still hold their
+/// number are completed.
 ///
 /// # Errors
 /// Returns [`ServeError::Store`] when the store refuses to start or seed.

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The undo of a merge a Source sent, over PostgreSQL 19 (#1267), behind
-//! `FERROPIX_E2E`: after it each number answers its own person, with the
+//! The undo of a merge a Source sent, over PostgreSQL 19 (#1267).
+//!
+//! Behind `FERROPIX_E2E`: after the undo each number answers its own person, with the
 //! name, the identifiers and the pseudonym from before the merge, the Source
 //! revises the patient again, merges that follow one another unwind, what
 //! joined the survivor meanwhile is named as staying, and an undo made

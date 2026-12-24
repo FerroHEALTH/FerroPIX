@@ -35,6 +35,7 @@ export function ChangeSheet({
     const [name, setName] = useState(domain.name);
     const [recipients, setRecipients] = useState(domain.consumer_client_ids.join('\n'));
     const [readers, setReaders] = useState(domain.reader_client_ids.join('\n'));
+    const [subscribers, setSubscribers] = useState(domain.subscriber_client_ids.join('\n'));
     const [retire, setRetire] = useState(false);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
@@ -44,7 +45,7 @@ export function ChangeSheet({
         if (ready) {
             router.post(
                 `/pseudonym-domains/${domain.id}`,
-                { name, recipients, readers, retire: String(retire), reason },
+                { name, recipients, readers, subscribers, retire: String(retire), reason },
                 {
                     onStart: () => setProcessing(true),
                     onSuccess: () => onOpenChange(false),
@@ -96,6 +97,19 @@ export function ChangeSheet({
                             />
                             <p id="change-readers-hint" className="text-sm text-muted-foreground">
                                 {p.readersHint}
+                            </p>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label htmlFor="change-subscribers">{p.subscribers}</Label>
+                            <Textarea
+                                id="change-subscribers"
+                                value={subscribers}
+                                onChange={(event) => setSubscribers(event.target.value)}
+                                autoComplete="off"
+                                aria-describedby="change-subscribers-hint"
+                            />
+                            <p id="change-subscribers-hint" className="text-sm text-muted-foreground">
+                                {p.subscribersHint}
                             </p>
                         </div>
                         <SwitchField

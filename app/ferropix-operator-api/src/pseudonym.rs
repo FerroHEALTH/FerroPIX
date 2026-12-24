@@ -7,7 +7,9 @@
 //! counts and `GET {base}/operator/pseudonym-domains/{id}` is one with its
 //! month and its latest resolutions; behind the administrator scope, `POST` adds one and `PATCH
 //! {base}/operator/pseudonym-domains/{id}` renames it, names its
-//! consumers or retires it. `POST {base}/operator/pseudonyms` mints a
+//! consumers or retires it, and `POST
+//! {base}/operator/pseudonym-domains/{id}/send` has the pseudonyms that exist
+//! sent to its subscribers once more. `POST {base}/operator/pseudonyms` mints a
 //! person's pseudonym in a domain when it has none, and answers whether it
 //! minted, never the value, which the reveal shows. `POST
 //! {base}/operator/pseudonyms/resolve` answers the person a pseudonym
@@ -42,6 +44,9 @@ pub struct PseudonymDomain {
     /// The client ids that read a pseudonym already minted and never cause
     /// one.
     pub reader_client_ids: Vec<String>,
+    /// The client ids whose PMIR subscriptions carry the pseudonyms.
+    #[serde(default)]
+    pub subscriber_client_ids: Vec<String>,
     /// When the domain was made, RFC 3339 UTC.
     pub created_at: String,
     /// When the domain was retired, RFC 3339 UTC; a retired domain mints
@@ -110,6 +115,10 @@ pub struct NewPseudonymDomain {
     /// one.
     #[serde(default)]
     pub reader_client_ids: Vec<String>,
+    /// The client ids whose PMIR subscriptions carry the pseudonyms, each one
+    /// of those that read them and a subscriber in no other domain.
+    #[serde(default)]
+    pub subscriber_client_ids: Vec<String>,
     /// Why, in the administrator's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -129,9 +138,21 @@ pub struct PseudonymDomainChange {
     /// The clients that only read from now on, in place of those named before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reader_client_ids: Option<Vec<String>>,
+    /// The clients whose PMIR subscriptions carry the pseudonyms from now on,
+    /// in place of those named before. Given with the two lists only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subscriber_client_ids: Option<Vec<String>>,
     /// Whether the domain is retired, which cannot be undone.
     #[serde(default)]
     pub retire: bool,
+    /// Why, in the administrator's words: required.
+    pub reason: String,
+}
+
+/// The body of `POST {base}/operator/pseudonym-domains/{id}/send`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendPseudonyms {
     /// Why, in the administrator's words: required.
     pub reason: String,
 }

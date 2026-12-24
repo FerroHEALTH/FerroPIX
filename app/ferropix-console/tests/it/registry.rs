@@ -55,6 +55,7 @@ fn pseudonym_domain() -> PseudonymDomain {
         name: String::from("Synthetic cohort"),
         consumer_client_ids: vec![String::from("synthetic-research")],
         reader_client_ids: Vec::new(),
+        subscriber_client_ids: Vec::new(),
         created_at: String::from("2026-01-14T09:00:00Z"),
         retired_at: None,
         pseudonyms: 3,
@@ -448,6 +449,7 @@ async fn a_pseudonym_domain_is_changed_and_retired_with_a_reason() {
                     "name": "Research cohort B",
                     "consumer_client_ids": ["cohort-b", "cohort-c"],
                     "reader_client_ids": ["cohort-query"],
+                    "subscriber_client_ids": ["cohort-query"],
                     "retire": sent,
                     "reason": "the study ended",
                 }),
@@ -455,7 +457,7 @@ async fn a_pseudonym_domain_is_changed_and_retired_with_a_reason() {
             format!("/pseudonym-domains/{PSEUDONYM_DOMAIN}"),
             json!({
                 "name": " Research cohort B ", "recipients": " cohort-b\r\n\r\ncohort-c ",
-                "readers": "cohort-query",
+                "readers": "cohort-query", "subscribers": " cohort-query\r\n",
                 "retire": retire, "reason": " the study ended ",
             }),
         )
@@ -475,6 +477,7 @@ async fn a_new_pseudonym_domain_carries_its_reason() {
                 "name": "Research cohort A",
                 "consumer_client_ids": [],
                 "reader_client_ids": [],
+                "subscriber_client_ids": [],
                 "reason": "a new study",
             }),
         ),
@@ -497,6 +500,7 @@ async fn a_pseudonym_domain_is_left_with_no_recipient() {
             json!({
                 "name": "Quality registry", "consumer_client_ids": [],
                 "reader_client_ids": [],
+                "subscriber_client_ids": [],
                 "retire": false, "reason": "nobody reads it",
             }),
         ),

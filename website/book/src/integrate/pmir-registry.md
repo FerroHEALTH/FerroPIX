@@ -84,6 +84,10 @@ gets no credential. A `401` or `403` after the renewal is a failed attempt,
 and the subscription's `error` names the refusal. A failed post is tried again with a doubling
 wait.
 
+A subscriber that you name on a pseudonymisation domain gets the patients'
+pseudonyms in these messages, and nobody else learns of them
+([Pseudonyms](pseudonyms.md#in-the-feed)).
+
 No message is dropped because a subscriber is away. After
 `pmir.feed.max_attempts` attempts the subscription's `status` becomes `error`
 and its `error` says why, and FerroPIX goes on trying the same message, every

@@ -66,6 +66,7 @@ async fn subscribe(store: &Store, endpoint: &str) -> Uuid {
     let created = subscription::create(
         &mut store.pool().acquire().await.expect("a connection"),
         &requested,
+        None,
     )
     .await
     .expect("stored");

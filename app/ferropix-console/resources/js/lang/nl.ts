@@ -766,6 +766,9 @@ export const nl: ConsoleMessages = {
         readers: 'Alleen lezen',
         readersHint:
             'De client-id van elk systeem dat een bestaand pseudoniem leest en er nooit een maakt, zoals een vraag over veel patiënten. Eén per regel.',
+        subscribers: 'Hoort ze in de feed',
+        subscribersHint:
+            'De client-id van elk systeem hierboven waarvan de abonnementen de pseudoniemen meekrijgen, één per regel. Noem er een alleen als het ze kan aannemen.',
         namespaceHint: 'Een OID, cijfers gescheiden door punten, of een absolute URI.',
         cancel: 'Annuleren',
         createDomain: 'Domein aanmaken',
@@ -860,6 +863,7 @@ export const nl: ConsoleMessages = {
         'domain-update': 'Domein gewijzigd',
         'pseudonym-domain-create': 'Pseudoniemdomein toegevoegd',
         'pseudonym-domain-update': 'Pseudoniemdomein gewijzigd',
+        'pseudonym-domain-send': 'Pseudoniemen van een domein opnieuw verstuurd',
         'pseudonym-mint': 'Pseudoniem uitgegeven',
         'pseudonym-resolve': 'Pseudoniem herleid',
     } as Record<string, string>,

@@ -22,6 +22,7 @@ use ihe_atna::redact::REDACTED;
 pub struct SearchResult {
     total: u32,
     patients: Vec<MatchedPatient>,
+    included: Vec<MatchedPatient>,
     warnings: Vec<IssueType>,
     next: Option<Page>,
 }
@@ -29,13 +30,14 @@ pub struct SearchResult {
 impl SearchResult {
     pub(super) fn new(
         total: u32,
-        patients: Vec<MatchedPatient>,
+        (patients, included): (Vec<MatchedPatient>, Vec<MatchedPatient>),
         warnings: Vec<IssueType>,
         next: Option<Page>,
     ) -> Self {
         Self {
             total,
             patients,
+            included,
             warnings,
             next,
         }
@@ -53,6 +55,16 @@ impl SearchResult {
     #[must_use]
     pub fn patients(&self) -> &[MatchedPatient] {
         &self.patients
+    }
+
+    /// Returns the Patients this page includes beside the matches: they match
+    /// nothing themselves and [`SearchResult::total`] does not count them.
+    ///
+    /// A Supplier includes the survivor that a deprecated match's `replaced-by`
+    /// link points at (§2:3.78.4.1.3, Case 6).
+    #[must_use]
+    pub fn included(&self) -> &[MatchedPatient] {
+        &self.included
     }
 
     /// Returns the matching Patients of this page, by value.
@@ -144,6 +156,53 @@ impl fmt::Debug for MatchedPatient {
             .field("score", &self.score)
             .field("grade", &self.grade)
             .finish()
+    }
+}
+
+/// The Patient a retrieve answered with, as it stands at the Supplier
+/// (§2:3.78.4.4).
+///
+/// `Debug` shows whether it is active and redacts the rest.
+#[derive(Clone)]
+pub struct Retrieved {
+    patient: Box<Patient>,
+}
+
+impl Retrieved {
+    pub(super) fn new(patient: Box<Patient>) -> Self {
+        Self { patient }
+    }
+
+    /// Returns the Patient resource, decoded as FHIR R4.
+    #[must_use]
+    pub fn patient(&self) -> &Patient {
+        &self.patient
+    }
+
+    /// Returns the reference to the Patient this one was merged into, the
+    /// `replaced-by` link, or `None` when it states none.
+    ///
+    /// A deprecated Patient is `active` false, and its Supplier need not say
+    /// what replaced it (§2:3.78.4.3.3, Case 3), so read `active` too.
+    #[must_use]
+    pub fn replaced_by(&self) -> Option<SecretString> {
+        self.patient
+            .link
+            .iter()
+            .filter(|link| link.r#type.value.as_deref() == Some("replaced-by"))
+            .find_map(|link| link.other.reference.as_ref()?.value.as_deref())
+            .map(SecretString::from)
+    }
+}
+
+impl fmt::Debug for Retrieved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Retrieved")
+            .field(
+                "active",
+                &self.patient.active.as_ref().and_then(|active| active.value),
+            )
+            .finish_non_exhaustive()
     }
 }
 

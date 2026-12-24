@@ -14,8 +14,8 @@ use crate::outcome::{self, IssueType, Unreadable};
 
 use super::error::{Malformation, PixmError};
 use super::identifier::{
-    CrossReference, CrossReferences, PatientReference, SourceIdentifier, TargetIdentifier,
-    TargetSystem,
+    CrossReference, CrossReferences, IdentifierUse, PatientReference, SourceIdentifier,
+    TargetIdentifier, TargetSystem,
 };
 
 /// The longest answer the client reads. An ITI-83 answer is one Parameters
@@ -108,6 +108,12 @@ fn target_identifier(
         .and_then(|value| value.value.as_deref())
         .filter(|value| !value.is_empty())
         .ok_or(Malformation::NoIdentifierValue { index })?;
+    let identifier_use = identifier
+        .r#use
+        .as_ref()
+        .and_then(|stated| stated.value.as_deref())
+        .map(|code| IdentifierUse::of(code).ok_or(Malformation::UnknownUse { index }))
+        .transpose()?;
     if !targets.is_empty() && !targets.iter().any(|target| target.as_str() == system) {
         return Err(Malformation::UnaskedDomain { index });
     }
@@ -117,6 +123,7 @@ fn target_identifier(
     Ok(TargetIdentifier::read(
         system.to_owned(),
         SecretString::from(value),
+        identifier_use,
     ))
 }
 

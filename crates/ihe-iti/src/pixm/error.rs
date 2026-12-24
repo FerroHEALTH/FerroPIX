@@ -10,6 +10,24 @@
 
 use crate::outcome::Unreadable;
 
+/// Why no identifier of a domain is the patient's current one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Undecided {
+    /// The answer holds several that it does not state as old.
+    #[error("the answer holds {current} identifiers of the domain that are not old")]
+    Several {
+        /// How many.
+        current: usize,
+    },
+    /// The answer states every one as old.
+    #[error("the answer states each of the {old} identifiers of the domain as old")]
+    OnlyOld {
+        /// How many.
+        old: usize,
+    },
+}
+
 /// An argument the client refuses before anything is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -103,6 +121,12 @@ pub enum Malformation {
     /// A `targetIdentifier` has no value.
     #[error("parameter {index} is an identifier without a value")]
     NoIdentifierValue {
+        /// The parameter's position.
+        index: usize,
+    },
+    /// A `targetIdentifier` states a `use` FHIR R4 does not define.
+    #[error("parameter {index} is an identifier of a use FHIR R4 does not define")]
+    UnknownUse {
         /// The parameter's position.
         index: usize,
     },

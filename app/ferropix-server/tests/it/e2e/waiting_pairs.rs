@@ -214,7 +214,7 @@ async fn a_page_past_the_end_of_the_queue_answers_the_total() {
     let harness = Harness::start(synthetic_seeds()).await;
     pair(&harness, 6, "Zandvoorde").await;
     let past = queue(&harness, "?offset=50").await;
-    assert!(past.rows.is_empty());
+    assert_eq!(0, past.rows.len(), "no pair on the page");
     assert_eq!(1, past.total, "a pair waits on the first page");
     assert_eq!(None, past.next);
 }

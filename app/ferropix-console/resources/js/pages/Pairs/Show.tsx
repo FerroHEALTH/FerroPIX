@@ -101,7 +101,7 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
             {tab === 'identifiers' ? <PairIdentifiers pair={pair} /> : null}
             {tab === 'others' ? <OtherPairs pair={pair} /> : null}
             {isWaiting(pair) ? (
-                <div className="sticky bottom-0 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
+                <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
                     <DecisionBar pair={pair} onDecided={onDecided} />
                 </div>
             ) : (

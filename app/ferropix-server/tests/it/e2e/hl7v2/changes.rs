@@ -352,3 +352,53 @@ async fn an_iti_104_revision_replaces_the_record_and_a_message_follows_it() {
     assert_eq!("male", after["gender"], "what the revision said stays");
     assert_eq!(FAMILY_NAMES[2], after["contact"][0]["name"]["family"]);
 }
+
+/// The page of the HL7 v2 face, whose query lists the values lost before.
+const PAGE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../website/book/src/integrate/hl7v2-face.md"
+));
+
+#[tokio::test]
+async fn the_book_s_query_lists_what_an_earlier_release_took_away() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let whole = &[(7, "19610412"), (8, "F"), (29, DIED)];
+    accepted(&v2, &told("A01", "Q-1", "20261220100000", 0, whole)).await;
+    let query = PAGE
+        .split_once("```sql\n")
+        .and_then(|(_, rest)| rest.split_once("```"))
+        .map(|(query, _)| query)
+        .expect("the page has its query");
+    let listed = || async {
+        sqlx::query_as::<_, (uuid::Uuid, String, String)>(sqlx::AssertSqlSafe(query))
+            .fetch_all(v2.pix.store.pool())
+            .await
+            .expect("the query runs")
+            .into_iter()
+            .map(|(_, _, lost)| lost)
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(Vec::<String>::new(), listed().await, "nothing is lost yet");
+    // The version FerroPIX up to v0.0.71 made of an A08 that names the patient alone.
+    let mut transaction = v2.pix.store.pool().begin().await.expect("a transaction");
+    for statement in [
+        "INSERT INTO pix.source_record_version (record_id, version, demographics, channel)
+         SELECT v.record_id, v.version + 1,
+                v.demographics - 'birthDate' - 'gender' - 'deceasedDateTime', v.channel
+         FROM pix.source_record_version v
+         JOIN pix.source_record r ON r.id = v.record_id AND r.head_version = v.version",
+        "UPDATE pix.source_record SET head_version = head_version + 1",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut *transaction)
+            .await
+            .expect("the version is written");
+    }
+    transaction.commit().await.expect("committed");
+    assert_eq!(vec!["birth date", "death", "sex"], listed().await);
+    accepted(&v2, &told("A08", "Q-2", "20261221100000", 0, whole)).await;
+    assert_eq!(Vec::<String>::new(), listed().await, "sent again");
+}

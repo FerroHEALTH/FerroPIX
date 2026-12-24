@@ -115,6 +115,42 @@ is kept, never what another source said.
 HL7 has no rule for a late message, and none for how long a value stays: both are
 our own design.
 
+### Values lost before v0.0.72
+
+FerroPIX up to v0.0.71 stored each add or revise as the whole patient. An upgrade
+gives nothing back by itself. Two kinds of values may be missing:
+
+- **A value a later message left out,** since v0.0.4. The older versions still
+  hold it, so this query on the database lists the patients, each with the source
+  that said it. It names no patient by a number and writes nothing:
+
+  ```sql
+  SELECT l.person_id, d.name AS source, k.lost
+  FROM pix.source_record r
+  JOIN pix.identifier_domain d ON d.id = r.domain_id
+  JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+  JOIN pix.source_record_version h ON h.record_id = r.id AND h.version = r.head_version
+  CROSS JOIN (VALUES ('death', ARRAY['deceasedDateTime', 'deceasedBoolean']),
+                     ('birth date', ARRAY['birthDate']),
+                     ('sex', ARRAY['gender'])) AS k (lost, members)
+  WHERE r.active AND r.removed_at IS NULL AND h.channel = 'v2'
+    AND NOT h.demographics ?| k.members
+    AND EXISTS (SELECT 1 FROM pix.source_record_version p
+                WHERE p.record_id = r.id AND p.channel = 'v2'
+                  AND p.demographics ?| k.members
+                  AND NOT p.demographics @> '{"deceasedBoolean": false}')
+  ORDER BY k.lost, l.person_id
+  ```
+
+  A value the source deleted with `""` since the upgrade is listed too.
+- **A death at a time without a time zone.** From v0.0.22 to v0.0.71 such a PID-29
+  was left out, and PID-30 beside it. Before v0.0.22 no death was read from an
+  HL7 v2 message at all. FerroPIX kept no trace of either, so no query finds them.
+  Ask the source for its list of deceased patients.
+
+For both, let the source send an A08 with the value for each of these patients.
+Open a patient in the console by its `person_id`.
+
 The acknowledgment is in original mode:
 
 | Answer | When |

@@ -258,10 +258,20 @@ impl Demographics {
 
 impl fmt::Debug for Demographics {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Demographics")
-            .field("names", &self.names.len())
-            .field("birth_date", &self.birth_date.as_ref().map(|_| REDACTED))
-            .field("gender", &self.gender)
-            .finish()
+        write!(
+            f,
+            "Demographics({} names, birth date {}, gender {})",
+            self.names.len(),
+            if self.birth_date.is_some() {
+                "stated"
+            } else {
+                "absent"
+            },
+            if self.gender.is_some() {
+                "stated"
+            } else {
+                "absent"
+            },
+        )
     }
 }

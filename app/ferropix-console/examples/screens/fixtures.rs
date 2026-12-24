@@ -523,9 +523,10 @@ pub(super) fn undo_preview() -> serde_json::Value {
         "revert": MERGE,
         "reason": "Same patient, confirmed by the ward",
         "identifiers": [{ "domain": pharmacy, "last": "339" }],
+        "stays": [{ "domain": domain("d-lab", "urn:oid:2.999.10.2", "Laboratory", "local"), "last": "815" }],
         "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" }],
         "subscriptions": 2,
-        "candidates": ["0193f2b0-1a2b-7000-8000-000000010431"]
+        "candidates": []
     })
 }
 

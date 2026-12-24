@@ -427,7 +427,7 @@ export const en = {
         none: 'None',
         undoTitle: 'Undo',
         undoText:
-            'Undoing restores the retired person with its identifiers, re-points its pseudonyms, tells the same sources and puts the closed pairs back in the queue.',
+            'Undoing restores the retired person with its identifiers, re-points its pseudonyms and tells the same sources. The pairs the merge closed stay closed.',
     },
     shortcuts: {
         queue: 'Review queue',

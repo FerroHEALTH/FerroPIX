@@ -81,11 +81,19 @@ function Effect({ preview }: Readonly<{ preview: Preview }>) {
                             : preview.pseudonyms.map((row) => `${row.name} ${masked(row.last)}`).join(', '),
                 },
                 { id: 'told', label: m.told, value: m.subscriptions(format.number(preview.subscriptions)) },
-                {
-                    id: 'closed',
-                    label: m.closed,
-                    value: preview.candidates.length === 0 ? m.nothing : format.number(preview.candidates.length),
-                },
+                // An undo leaves the pairs the merge closed as they are.
+                ...(preview.revert
+                    ? []
+                    : [
+                          {
+                              id: 'closed',
+                              label: m.closed,
+                              value:
+                                  preview.candidates.length === 0
+                                      ? m.nothing
+                                      : format.number(preview.candidates.length),
+                          },
+                      ]),
             ]}
         />
     );

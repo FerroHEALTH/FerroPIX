@@ -434,7 +434,7 @@ export const nl: ConsoleMessages = {
         none: 'Geen',
         undoTitle: 'Ongedaan maken',
         undoText:
-            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug, licht dezelfde bronnen in en zet de gesloten paren terug in de rij.',
+            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug en licht dezelfde bronnen in. De paren die de samenvoeging sloot, blijven gesloten.',
     },
     shortcuts: {
         queue: 'Beoordelingsrij',

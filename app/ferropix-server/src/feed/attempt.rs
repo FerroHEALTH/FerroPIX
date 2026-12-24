@@ -7,6 +7,7 @@
 //! this split: our own design.
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::change::Stated;
 use crate::feed::link::{Current, Me};
 use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};

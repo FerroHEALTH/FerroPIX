@@ -93,9 +93,9 @@ impl Feeder {
             (_, *carried, _) = current(&mut *transaction, keys, locked.id, domains).await?;
             write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
         }
-        let held = demographics::patient(&head.demographics)?;
+        let before = demographics::patient(&head.demographics)?;
         Ok(Some(change::complete(
-            held,
+            before,
             head.stated.as_ref(),
             patient,
             stated,
@@ -113,7 +113,7 @@ impl Feeder {
         foreseen: Option<(Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
-        let held = foreseen.is_some();
+        let opened = foreseen.is_some();
         let (domains, mut identity) = match foreseen {
             Some(foreseen) => foreseen,
             None => {
@@ -126,7 +126,7 @@ impl Feeder {
                 .await?
             }
         };
-        let under = held.then_some(domains.fingerprint.as_str());
+        let under = opened.then_some(domains.fingerprint.as_str());
         let (locked, head) = self
             .locked(&mut *transaction, revising, &identity, under)
             .await?;

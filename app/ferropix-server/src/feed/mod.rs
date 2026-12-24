@@ -46,7 +46,6 @@ use ihe_iti::pixm::server::feed::{Merge, Removal, Revision};
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use sqlx::postgres::PgRow;
-use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::audit::records::Call;
@@ -62,10 +61,10 @@ use crate::feed::link::MergeKind;
 use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
-use crate::matching::subject::{IdentifierKey, Subject};
+use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
-use crate::store::record::{self, Blocks, Channel, Domains, PersonId, RecordId};
+use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
 /// The times a transaction is tried when a concurrent one moved what it

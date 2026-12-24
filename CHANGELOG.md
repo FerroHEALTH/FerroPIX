@@ -13,6 +13,78 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.69] - 2026-12-24
+
+**Do you run with `[matching] auto_link = true`? Check your automatic links after
+this upgrade.** It is off by default. With it on, v0.0.68 and earlier could merge
+two patients on their demographics alone: with two different national numbers,
+with two different genders, or with nothing more in common than a family name and
+a birth date. Twins at one address were merged.
+
+To look through them, open **Merges** in the console and set **Kind** to
+Probabilistic, or call `GET /operator/merges?kind=probabilistic`. Open each merge
+and undo the ones that joined two patients. When a patient was merged more than
+once, undo the newest merge first. The upgrade undoes none of them by itself.
+
+**Without `auto_link` there is less to check.** An identifier two records share,
+of a domain you marked `authoritative`, could still join two patients whose
+national numbers differ. Those merges stand under **Kind** Deterministic.
+
+From this release on, a pair links alone only when the family name, the first
+given name and the full birth date are equal, no different gender is stated and
+the two patients hold no two different national numbers. Every other pair goes to
+the review queue, so with `auto_link = true` expect more pairs there.
+
+### Changed
+
+- A write to the store allocates about 350 kB less: the compressor of the audit records is built once for each thread and no longer for each record. An ITI-104 update of a patient allocates 143 kB where it took 506 kB (#1078).
+- The console is on `@ferrohealth/ui` 0.35.5: a page loads only the components
+  it draws, so the first visit to the sign-in page takes 243 kB of script
+  instead of 393 kB (zstd). A birth date is that day in every time zone, where
+  it was written one day early west of Greenwich, and a dialog or a side sheet
+  stays inside a small screen, its title and its buttons in sight (#1242)
+
+### Fixed
+
+- **Check your automatic links**, as the opening of these notes describes. The scorer
+  no longer merges two patients that hold two different national numbers, that
+  state two different genders, or that agree on too little: the family name, the
+  first given name and the full birth date have to be equal. Every other pair goes
+  to a steward (#1229)
+- The review queue names two different national numbers first, on the pair's
+  page, in its side panel and in the link dialog, and the server refuses to
+  link such a pair (`409` `identifier-conflict`). The page said that nothing
+  blocked it when a number was carried by another source's record, and showed
+  two numbers that end alike as one (#1228)
+- Two patients that hold different identifiers in an `authoritative` domain
+  whose type gives a person one (`NI`, `SS`, `JHN`, `HI`) are never joined by
+  a feed, also not through another identifier they share, whichever of their
+  records holds the number; only a Source's own merge still joins them (#1229)
+- An identifier of an `authoritative` domain that its Source marks as retired
+  (`Identifier.use` `old`, an ended `Identifier.period`, or the expiration
+  date CX-8 in HL7 v2) no longer links two records and is no longer answered.
+  Until now a corrected BSN went on linking its record to the patient the
+  wrong number belongs to. A record already stored follows with its next feed (#1229)
+- The preview of a merge shows both persons' name, birth date, sex and
+  identifiers, from the record the person's page shows, and names two
+  different national numbers first; the merge over them is refused (`409`
+  `identifier-conflict`). **Breaking for a client of the operator API:** a
+  party of `GET /operator/merges/preview` holds `summary` and `identifiers`
+  in place of `name`, and the preview and a candidate's `link` hold
+  `conflicts` (#1230)
+- A deferred pair can be decided in the console again: its page and the panel
+  beside the queue show the decision bar, and the overview counts a deferred
+  pair whose day has come among those that wait (#1231)
+- A pair whose record changed after it was queued or deferred can be decided.
+  Every decision on it was refused with `409`, also after a reload. The queue
+  and the pair's page show what the records state now, scored again, and say
+  that the pair changed. A pair one of whose records was removed can be taken
+  out of the queue and no longer linked, and its page shows no effect of a
+  link (#1232, #1233)
+- The review queue no longer says "Nothing to review" while pairs wait: a page
+  past the last one answers the true total, and the console shows the last
+  page that holds pairs (#1234)
+
 ## [0.0.68] - 2026-12-23
 
 **You run the plain quickstart and want HTTPS?** This release attaches

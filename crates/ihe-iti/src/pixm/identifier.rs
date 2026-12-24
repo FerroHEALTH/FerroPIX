@@ -14,18 +14,19 @@ use std::fmt;
 use secrecy::{ExposeSecret, SecretString};
 use url::Url;
 
-use super::error::InvalidInput;
+use super::error::{InvalidInput, Undecided};
 use ihe_atna::redact::REDACTED;
 
 // NOTE: no specification governs this: our own design, a source and a target identifier
 // are the same shape kept apart by type, so one macro writes both.
 macro_rules! domain_identifier {
-    ($(#[$meta:meta])* $name:ident, $what:literal) => {
+    ($(#[$meta:meta])* $name:ident, $what:literal $(, $field:ident: $held:ty)*) => {
         $(#[$meta])*
         #[derive(Clone)]
         pub struct $name {
             system: String,
             value: SecretString,
+            $($field: $held,)*
         }
 
         impl $name {
@@ -42,7 +43,11 @@ macro_rules! domain_identifier {
                 if value.expose_secret().is_empty() {
                     return Err(InvalidInput::EmptyValue);
                 }
-                Ok(Self { system, value })
+                Ok(Self {
+                    system,
+                    value,
+                    $($field: <$held>::default(),)*
+                })
             }
 
             /// Returns the assigning authority of the identifier's domain.
@@ -63,6 +68,7 @@ macro_rules! domain_identifier {
                 f.debug_struct(stringify!($name))
                     .field("system", &self.system)
                     .field("value", &REDACTED)
+                    $(.field(stringify!($field), &self.$field))*
                     .finish()
             }
         }
@@ -76,6 +82,50 @@ domain_identifier!(
     SourceIdentifier,
     "the identifier a Consumer asks about"
 );
+
+/// What an identifier is for, `Identifier.use` (FHIR R4 `identifier-use`,
+/// <https://hl7.org/fhir/R4/codesystem-identifier-use.html>).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IdentifierUse {
+    /// `usual`: the one recommended for display and use.
+    Usual,
+    /// `official`: the one considered most trusted.
+    Official,
+    /// `temp`: a temporary one.
+    Temp,
+    /// `secondary`: one assigned in secondary use, no key to the patient.
+    Secondary,
+    /// `old`: no longer valid, and possibly of use in a search, such as the
+    /// one a merged account had.
+    Old,
+}
+
+impl IdentifierUse {
+    /// Returns the code FHIR R4 gives the use.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Usual => "usual",
+            Self::Official => "official",
+            Self::Temp => "temp",
+            Self::Secondary => "secondary",
+            Self::Old => "old",
+        }
+    }
+
+    /// Returns the use `code` names, `None` for one FHIR R4 does not define.
+    pub(super) fn of(code: &str) -> Option<Self> {
+        [
+            Self::Usual,
+            Self::Official,
+            Self::Temp,
+            Self::Secondary,
+            Self::Old,
+        ]
+        .into_iter()
+        .find(|named| named.code() == code)
+    }
+}
 
 /// A Patient Identifier Domain the answer's identifiers are selected from:
 /// one `targetSystem` parameter (§2:3.83.4.1.2.2).
@@ -102,16 +152,38 @@ impl TargetSystem {
 domain_identifier!(
     /// One `targetIdentifier` of the answer: an identifier another domain holds
     /// for the patient, with its assigning authority (§2:3.83.4.2.2.1, ITI TF-2
-    /// Appendix E.3).
+    /// Appendix E.3), and its use when the answer states one.
     TargetIdentifier,
-    "one identifier a PIX Manager answers with (ITI TF-2 Appendix E.3)"
+    "one identifier a PIX Manager answers with (ITI TF-2 Appendix E.3)",
+    identifier_use: Option<IdentifierUse>
 );
 
 impl TargetIdentifier {
     /// The identifier as a Manager's answer carries it, already held to the
     /// `$ihe-pix` out parameters.
-    pub(super) fn read(system: String, value: SecretString) -> Self {
-        Self { system, value }
+    pub(super) fn read(
+        system: String,
+        value: SecretString,
+        identifier_use: Option<IdentifierUse>,
+    ) -> Self {
+        Self {
+            system,
+            value,
+            identifier_use,
+        }
+    }
+
+    /// Returns this identifier stated as `identifier_use`.
+    #[must_use]
+    pub fn used_as(mut self, identifier_use: IdentifierUse) -> Self {
+        self.identifier_use = Some(identifier_use);
+        self
+    }
+
+    /// Returns the use the answer states, `None` when it states none.
+    #[must_use]
+    pub fn identifier_use(&self) -> Option<IdentifierUse> {
+        self.identifier_use
     }
 }
 
@@ -190,6 +262,38 @@ impl CrossReferences {
             .iter()
             .filter(move |identifier| identifier.system == system)
     }
+
+    /// Returns the patient's current identifier in the domain `system`, or
+    /// `None` when the domain holds none.
+    ///
+    /// After a merge a Manager may answer more than one identifier of a
+    /// domain. The current one is the one it does not state as
+    /// [`IdentifierUse::Old`]; [`Self::in_domain`] returns the others too.
+    /// PIXm does not say how the current one is told, so this reading of
+    /// `Identifier.use` is our own design.
+    ///
+    /// # Errors
+    /// [`Undecided`] when the domain holds several that are not old, or old
+    /// ones alone: no reader may pick one.
+    pub fn current_in(&self, system: &str) -> Result<Option<&TargetIdentifier>, Undecided> {
+        let mut old = 0_usize;
+        let mut current = Vec::new();
+        for identifier in self.in_domain(system) {
+            if identifier.identifier_use == Some(IdentifierUse::Old) {
+                old = old.saturating_add(1);
+            } else {
+                current.push(identifier);
+            }
+        }
+        match (current.as_slice(), old) {
+            ([only], _) => Ok(Some(only)),
+            ([], 0) => Ok(None),
+            ([], old) => Err(Undecided::OnlyOld { old }),
+            (several, _) => Err(Undecided::Several {
+                current: several.len(),
+            }),
+        }
+    }
 }
 
 /// What the PIX Manager answered about the patient.
@@ -216,11 +320,11 @@ fn absolute_uri(text: String) -> Result<String, InvalidInput> {
 
 #[cfg(test)]
 mod tests {
-    use secrecy::SecretString;
+    use secrecy::{ExposeSecret, SecretString};
 
     use super::{
-        CrossReferences, InvalidInput, PatientReference, SourceIdentifier, TargetIdentifier,
-        TargetSystem,
+        CrossReferences, IdentifierUse, InvalidInput, PatientReference, SourceIdentifier,
+        TargetIdentifier, TargetSystem, Undecided,
     };
     use ihe_atna::redact::REDACTED;
 
@@ -234,6 +338,7 @@ mod tests {
             vec![TargetIdentifier::read(
                 "urn:oid:2.999.2".into(),
                 SecretString::from(SENTINEL),
+                None,
             )],
             vec![PatientReference::read(SecretString::from(format!(
                 "Patient/{SENTINEL}"
@@ -253,6 +358,63 @@ mod tests {
         assert!(
             format!("{source:?}").contains("urn:oid:2.999.1"),
             "the assigning authority is no patient data and prints"
+        );
+    }
+
+    /// The answer that holds an identifier of the domain `urn:oid:2.999.2` for
+    /// each of `uses`.
+    fn answered(uses: &[Option<IdentifierUse>]) -> CrossReferences {
+        let identifiers = uses
+            .iter()
+            .enumerate()
+            .map(|(index, stated)| {
+                TargetIdentifier::read(
+                    "urn:oid:2.999.2".into(),
+                    SecretString::from(index.to_string()),
+                    *stated,
+                )
+            })
+            .collect();
+        CrossReferences::new(identifiers, Vec::new())
+    }
+
+    #[test]
+    fn the_current_identifier_is_the_one_not_stated_as_old() {
+        let old = Some(IdentifierUse::Old);
+        let found = answered(&[old, None, old]);
+        let current = found
+            .current_in("urn:oid:2.999.2")
+            .expect("one is current")
+            .expect("the domain holds it");
+        assert_eq!(current.value().expose_secret(), "1");
+        assert_eq!(
+            found.in_domain("urn:oid:2.999.2").count(),
+            3,
+            "all are there"
+        );
+        assert!(
+            matches!(found.current_in("urn:oid:2.999.3"), Ok(None)),
+            "a domain that holds none"
+        );
+        let official = answered(&[Some(IdentifierUse::Official)]);
+        assert!(matches!(
+            official.current_in("urn:oid:2.999.2"),
+            Ok(Some(_))
+        ));
+    }
+
+    #[test]
+    fn no_reader_picks_one_of_several_or_an_old_one() {
+        let old = Some(IdentifierUse::Old);
+        assert_eq!(
+            answered(&[None, Some(IdentifierUse::Official), old])
+                .current_in("urn:oid:2.999.2")
+                .err(),
+            Some(Undecided::Several { current: 2 })
+        );
+        assert_eq!(
+            answered(&[old, old]).current_in("urn:oid:2.999.2").err(),
+            Some(Undecided::OnlyOld { old: 2 })
         );
     }
 

@@ -44,6 +44,23 @@ the same parameters in a `Parameters` body to `[base]/Patient/$ihe-pix`
 instead (FHIR R4 Operations §3.2.0.1), so the source identifier is in no
 request URL.
 
+### Several identifiers in one domain
+
+After a merge a Manager may answer more than one identifier of the patient in a
+domain (PIXm 3.1.0 §2:3.83.4.2.2.1 asks for each one). Each
+`TargetIdentifier` says what it is for, `Identifier.use` of FHIR R4, when the
+answer states it, and `old` is the one a merged account had.
+
+- `CrossReferences::in_domain` returns every one. Read a patient's data under
+  all of them.
+- `CrossReferences::current_in` returns the one that is not `old`. Write under
+  it. It refuses with `Undecided` when the domain holds several that are not
+  `old`, or `old` ones alone, so no reader picks one.
+
+PIXm does not say how the current one is told: reading `use` for it is our own
+design. A Manager built on `pixm-server` states a use with
+`TargetIdentifier::used_as`.
+
 ### Lookups by a patient identifier use POST
 
 ITI-83 prescribes the `GET`, which puts the patient identifier, a BSN for a

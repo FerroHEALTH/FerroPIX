@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::actions::By;
 use crate::patient::{Channel, Demographics, DomainRef, Masked, PersonStatus};
 
 /// The most entries [`Person::history`] holds, the newest first.
@@ -201,9 +202,10 @@ pub enum HistoryEvent {
     },
     /// A steward action or a system action on the person, by its kind.
     Action {
-        /// The action's kind: `view`, `reveal`, `link`, `merge` and the
-        /// others the audit trail lists.
+        /// The action's kind, one of [`KINDS`](crate::actions::KINDS).
         kind: String,
+        /// Whose doing it is.
+        by: By,
     },
 }
 

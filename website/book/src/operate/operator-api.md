@@ -158,7 +158,11 @@ listed. A domain the index does not know, or has retired, answers `422`.
 
 `POST /operator/search/demographics` takes any of `family`, `given`,
 `birth_date`, `gender` and `postal_code`, at least one, and runs the scorer
-over the blocking keys as `$match` does ([Matching](matching.md)).
+over the blocking keys as `$match` does ([Matching](matching.md)). A search
+without a family name and a birth date, and without a postal code and a full
+birth date, finds nobody whoever is held, so it is refused with
+[`too-few-fields`](problems.md#too-few-fields). `few_fields` in the answer says
+that the search stated fewer than three fields, so the match rests on little.
 
 Both take `offset` and `limit` (20 by default, at most 50) and answer
 `total`, `offset`, `next` when more persons follow, and the persons of the
@@ -180,11 +184,14 @@ names its last action in its `x-ferropix-next` header: post that id as
 `from` and `to` (RFC 3339 instants) and `before` (only actions older than
 the action with this id), each in the query; the actor is a
 steward or a Source's client id, never a patient value. Each action names
-its kind, who acted, when, the person, record, candidate or merge it
-concerns, the reason given and the request id. The kinds the feed records
-are `feed`, `link`, `merge`, `candidate`, `remove` and `resolve-duplicate`;
-the operator API adds `view`, `reveal`, `export`, `domain-create` and
-`domain-update`. An action names the identifier domain it wrote or whose
+its kind, who acted, whether a `person` at the operator API did it or the
+`system` on a Source's feed (`by`), when, the person, record, candidate or merge it
+concerns, the reason given and the request id. The kinds a feed records
+are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
+`resolve-duplicate`. The operator API records `link` and `merge` too, with the
+steward's reason, and `not-a-match`, `defer`, `unmerge`, `view`, `reveal`,
+`export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
+`pseudonym-domain-update`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 

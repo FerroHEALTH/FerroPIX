@@ -90,9 +90,20 @@ test('a person, the merge sheet', async ({ page }) => {
     await capture(page, 'person-merge');
 });
 
+test('a search nobody can be found by says so', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/search');
+    await page.getByLabel('Family name').fill('Namealone');
+    await page.getByLabel('Family name').press('Enter');
+    await expect(page.getByRole('alert')).toContainText('Nobody was looked for');
+    await expect(page.getByText('persons match')).toHaveCount(0);
+    await capture(page, 'search-too-few');
+});
+
 test('find a person, with results', async ({ page }) => {
     await signIn(page);
     await page.goto('/search');
+    await page.getByLabel('Birth date').fill('1980-01-01');
     await page.getByLabel('Family name').fill('Sample');
     await page.getByLabel('Family name').press('Enter');
     await expect(page.getByText('27 persons match')).toBeVisible();

@@ -4,6 +4,7 @@
 //! The operator API documents the person, queue and merge pages read, as
 //! the wiremock server answers them.
 
+use ferropix_testkit::problem::{ProblemError, refusal};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -97,7 +98,7 @@ pub(super) fn person() -> serde_json::Value {
               "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" } }
         ],
         "history": [
-            { "at": "2026-12-18T12:58:00Z", "actor": "Sam Example", "event": { "action": { "kind": "view" } } },
+            { "at": "2026-12-18T12:58:00Z", "actor": "Sam Example", "event": { "action": { "kind": "view", "by": "person" } } },
             { "at": "2026-12-16T10:12:00Z", "actor": "Ava Steward", "reason": "Same patient, confirmed by the ward",
               "event": { "merged": { "merge": "0193f2a5-0000-7000-8000-00000000000b", "survivor": PERSON, "merged": "0193f2a3-d740-7000-8000-000000000009" } } },
             { "at": "2026-12-12T09:30:00Z", "actor": "hospital-ehr", "event": { "version": { "record": "r-ehr", "version": 4, "channel": "fhir" } } },
@@ -542,7 +543,18 @@ pub(super) fn merge() -> serde_json::Value {
 }
 
 /// Answers the person, queue and merge pages' reads on `pix`.
-pub(super) async fn mount(pix: &MockServer) {
+///
+/// # Errors
+///
+/// Returns [`ProblemError`] for a problem type the server does not have.
+pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .and(body_partial_json(json!({ "family": "Namealone" })))
+        .respond_with(refusal("too-few-fields")?)
+        .with_priority(1)
+        .mount(pix)
+        .await;
     Mock::given(method("POST"))
         .and(path("/operator/search/demographics"))
         .and(body_partial_json(json!({ "offset": 25 })))
@@ -582,4 +594,5 @@ pub(super) async fn mount(pix: &MockServer) {
             .mount(pix)
             .await;
     }
+    Ok(())
 }

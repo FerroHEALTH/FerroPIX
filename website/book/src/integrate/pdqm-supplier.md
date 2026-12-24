@@ -134,7 +134,12 @@ FerroPIX reads your `Patient` as if a Source had fed it, finds the records
 that share a blocking key with it, scores each with the scorer of the
 [Matching](../operate/matching.md) page, and grades each person by the best
 score of its records. Your `Patient`'s identifiers in `local` domains are
-compared by their HMAC. The answer is the PDQm Match Output Bundle:
+compared by their HMAC. Send the national number you know: a person that holds
+another one, in a domain that gives a person one
+([Hard conflicts](../operate/matching.md#hard-conflicts)), is graded at most
+`possible`, whatever else agrees, so `onlyCertainMatches` never answers it. A
+number you mark as retired (`use` is `old`) is not compared. The answer is the
+PDQm Match Output Bundle:
 
 - one entry per person, ordered from the most to the least likely, each with
   `search.score` in `[0, 1]` and the `match-grade` extension, `certain`,
@@ -155,6 +160,7 @@ compared by their HMAC. The answer is the PDQm Match Output Bundle:
 | no match | `200`, no `Patient` entry (Case 7) |
 | a merged person | never returned: it holds no records, so its survivor is matched (Case 8) |
 | a body that is no Match Input: no `Patient`, an unknown parameter, a bare `Patient` with `count` in the query | `400`, with the issue naming the fault (Case 9) |
+| a `Patient` nobody can be found by: no family name with a birth date, no postal code with a full birth date, no identifier of a `local` domain | `400`, `required`: nobody was looked for (Case 9) |
 | a body that is neither FHIR JSON nor FHIR XML | `415`, `not-supported` |
 | a `_format` or `Accept` that names neither JSON nor XML | `406`, `not-supported` |
 

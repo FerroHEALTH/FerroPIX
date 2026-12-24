@@ -11,6 +11,9 @@ export type PersonStatus = 'active' | 'merged';
 export type RecordState = 'active' | 'subsumed' | 'removed';
 export type LinkKind = 'feed' | 'deterministic' | 'probabilistic' | 'steward' | 'source' | 'merge';
 
+/** Whose doing an action is: someone at the operator API, or FerroPIX itself on a source's feed. */
+export type ActedBy = 'person' | 'system';
+
 export interface DomainRef {
     id: string;
     system: string;
@@ -64,7 +67,7 @@ export type HistoryEvent =
     | { unlinked: { record: string } }
     | { merged: { merge: string; survivor: string; merged: string } }
     | { unmerged: { merge: string; survivor: string; merged: string } }
-    | { action: { kind: string } };
+    | { action: { kind: string; by: ActedBy } };
 
 export interface HistoryEntry {
     at: string;
@@ -125,6 +128,8 @@ export interface Results {
     total: number;
     offset: number;
     next?: number;
+    /** Whether the search stated too few fields for a reliable match. */
+    few_fields: boolean;
     persons: Hit[];
 }
 

@@ -50,6 +50,7 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 |---|---|---|
 | [`invalid-request`](#invalid-request) | `400` | The request is not what this route reads |
 | [`reason-required`](#reason-required) | `400` | The request states no reason, or one longer than 500 characters |
+| [`too-few-fields`](#too-few-fields) | `400` | The search states nothing a person is found by, so nobody was looked for |
 | [`unauthenticated`](#unauthenticated) | `401` | The request carries no valid access token |
 | [`not-permitted`](#not-permitted) | `403` | The access token does not permit this request |
 | [`not-found`](#not-found) | `404` | What the request names does not exist |
@@ -83,6 +84,14 @@ value that broke it. Correct the request and send it again.
 A candidate decision, a merge or a revert, a domain change, a reveal or a
 pseudonym resolution states no reason, or one longer than 500 characters.
 State why, in at most 500 characters.
+
+### `too-few-fields`
+
+A demographics search finds persons by a family name with a birth date, or by a
+postal code with a full birth date ([Blocking](matching.md#blocking)). A search
+that states neither looked for nobody, so it is refused and does not answer that
+no person matches. State one of the two. To look for a name alone, filter the
+persons list (`POST /operator/persons/filter`).
 
 ### `unauthenticated`
 

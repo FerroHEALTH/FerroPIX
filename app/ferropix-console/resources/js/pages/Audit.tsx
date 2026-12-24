@@ -80,11 +80,16 @@ export default function Audit({
                 ? { id: 'pseudonym-domain', label: a.pseudonymDomain, value: <code>{action.pseudonym_domain}</code> }
                 : null,
         ].filter((detail) => detail !== null);
+    // A link and a merge are a steward's or FerroPIX's own, so the trail says when it was FerroPIX.
+    const actionWord = (action: Action) => {
+        const word = t.actionKinds[action.kind] ?? action.kind;
+        return action.by === 'system' ? a.bySystem(word) : word;
+    };
     const entries: AuditEntry[] = actions.actions.map((action) => ({
         id: action.id,
         at: format.moment(action.at),
         actor: action.actor,
-        action: t.actionKinds[action.kind] ?? action.kind,
+        action: actionWord(action),
         subject: action.person ? shortId(action.person) : undefined,
         subjectHref: action.person ? `/persons/${action.person}` : undefined,
         reason: action.reason,

@@ -167,7 +167,10 @@ are logged, and the pseudonym never returns to the page.
 - **Find a person** (`/search`) searches by demographics (family name,
   given name, birth date, sex, postcode) or by an identifier, in every
   domain at once or in the one you pick. **Found in** names the domains that
-  gave the person that identifier.
+  gave the person that identifier. A demographics search needs a family name
+  with a birth date, or a postcode with a full birth date; one without says that
+  it looked for nobody and leads to the persons list, where a name alone finds
+  its persons.
   The fields are posted, never put in the address, and the server records
   the search and every person it shows. It shows 25 persons, the likeliest
   first, and **Next page** asks for the ones after them.

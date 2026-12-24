@@ -75,6 +75,11 @@ fn actions() -> serde_json::Value {
             id: format!("0193f2b1-0000-7000-8000-0000000001{n:02}"),
             kind: (*kind).to_owned(),
             actor: (*actor).to_owned(),
+            by: if *actor == "system" {
+                By::System
+            } else {
+                By::Person
+            },
             at: format!("2026-12-18T{at}:04.000000Z"),
             person: person.map(str::to_owned),
             record: None,

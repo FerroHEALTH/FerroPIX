@@ -18,7 +18,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::response::{IntoResponse, Response};
 use ferropix_operator_api::actions::{
-    Action, ActionFilter, Actions, DEFAULT_LIMIT, EXPORT_LIMIT, EXPORT_NEXT, MAX_LIMIT,
+    Action, ActionFilter, Actions, By, DEFAULT_LIMIT, EXPORT_LIMIT, EXPORT_NEXT, MAX_LIMIT,
 };
 use http::{HeaderValue, StatusCode, header};
 use ihe_atna::balp::Outcome;
@@ -32,8 +32,7 @@ use crate::problem::{self, Kind};
 pub const CSV: &str = "text/csv; charset=utf-8";
 
 /// The header row of an export.
-const HEADER: &str =
-    "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id\r\n";
+const HEADER: &str = "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by\r\n";
 
 /// A filter whose values have been read.
 #[derive(Debug, Clone, Default)]
@@ -75,12 +74,31 @@ impl Filter {
     }
 }
 
+/// Whether the action of the row is FerroPIX's own, made on a Source's feed.
+///
+/// A steward's link and merge always hold the reason they gave, and one a feed
+/// made never does.
+macro_rules! by_system {
+    () => {
+        "(kind IN ('feed', 'candidate', 'remove', 'resolve-duplicate', 'auto-link')
+          OR (kind IN ('link', 'merge') AND reason IS NULL))"
+    };
+}
+
+pub(super) use by_system;
+
+/// Returns whose doing an action is, as [`by_system`] reads it.
+pub(super) const fn by(system: bool) -> By {
+    if system { By::System } else { By::Person }
+}
+
 /// One action as the store holds it.
 #[derive(sqlx::FromRow)]
 struct ActionRow {
     id: Uuid,
     kind: String,
     actor: String,
+    system: bool,
     at: String,
     person_id: Option<Uuid>,
     record_id: Option<Uuid>,
@@ -98,6 +116,7 @@ impl From<ActionRow> for Action {
             id: row.id.to_string(),
             kind: row.kind,
             actor: row.actor,
+            by: by(row.system),
             at: row.at,
             person: row.person_id.map(|id| id.to_string()),
             record: row.record_id.map(|id| id.to_string()),
@@ -206,7 +225,9 @@ async fn page(
 ) -> Result<(Vec<Action>, u64), OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let rows: Vec<ActionRow> = sqlx::query_as(concat!(
-        "SELECT id, kind, actor,
+        "SELECT id, kind, actor, ",
+        by_system!(),
+        " AS system,
                 to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS at,
                 person_id, record_id, candidate_id, merge_id, domain_id,
                 pseudonym_domain_id, reason, request_id
@@ -258,6 +279,10 @@ pub fn csv(actions: &[Action]) -> String {
             action.pseudonym_domain.as_deref(),
             action.reason.as_deref(),
             action.request_id.as_deref(),
+            Some(match action.by {
+                By::Person => "person",
+                By::System => "system",
+            }),
         ];
         let line: Vec<String> = cells
             .iter()
@@ -287,7 +312,7 @@ fn field(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ferropix_operator_api::actions::{Action, ActionFilter};
+    use ferropix_operator_api::actions::{Action, ActionFilter, By};
 
     use super::{Filter, csv};
 
@@ -297,6 +322,7 @@ mod tests {
             id: String::from("a-1"),
             kind: String::from("view"),
             actor: String::from("=steward"),
+            by: By::Person,
             at: String::from("2026-10-24T10:00:00.000000Z"),
             person: Some(String::from("p-1")),
             record: None,
@@ -311,12 +337,12 @@ mod tests {
         let mut lines = text.split("\r\n");
         assert_eq!(
             Some(
-                "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id"
+                "id,kind,actor,at,person,record,candidate,merge,domain,pseudonym_domain,reason,request_id,by"
             ),
             lines.next()
         );
         assert_eq!(
-            "a-1,view,'=steward,2026-10-24T10:00:00.000000Z,p-1,,,,,,\"asked, \"\"twice\"\"\nby phone\",",
+            "a-1,view,'=steward,2026-10-24T10:00:00.000000Z,p-1,,,,,,\"asked, \"\"twice\"\"\nby phone\",,person",
             text.split_once("\r\n")
                 .map_or_default(|(_, rest)| rest.trim_end())
         );

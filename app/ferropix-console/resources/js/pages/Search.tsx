@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+    AppLink,
     Button,
     Input,
     Label,
@@ -26,6 +30,7 @@ import {
     useFormat,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
+import { TriangleAlertIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -43,7 +48,8 @@ export default function Search({
     tab,
     results,
     size = 25,
-}: Readonly<{ domains: Domains; tab: Tab; results?: Results; size?: number }>) {
+    refusal,
+}: Readonly<{ domains: Domains; tab: Tab; results?: Results; size?: number; refusal?: 'too-few-fields' }>) {
     const t = useConsoleMessages();
     const s = t.search;
     const format = useFormat();
@@ -173,9 +179,22 @@ export default function Search({
                     </form>
                 </TabsContent>
             </Tabs>
+            {refusal ? (
+                <Alert variant="destructive">
+                    <TriangleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{s.tooFewTitle}</AlertTitle>
+                    <AlertDescription>
+                        <p>{s.tooFew}</p>
+                        <AppLink href="/persons" className="underline">
+                            {s.byName}
+                        </AppLink>
+                    </AlertDescription>
+                </Alert>
+            ) : null}
             {results ? (
                 <section className="flex flex-col gap-2">
                     <h2 className="text-base font-semibold">{s.found(format.number(results.total))}</h2>
+                    {results.few_fields ? <p className="text-sm">{s.fewFields}</p> : null}
                     {results.persons.length === 0 ? (
                         <p className="text-sm text-muted-foreground">{s.none}</p>
                     ) : (

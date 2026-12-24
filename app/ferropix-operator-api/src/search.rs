@@ -93,6 +93,10 @@ pub struct Results {
     /// The offset of the next page, when persons follow this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<u32>,
+    /// Whether a demographics search stated fewer of the scorer's fields than a
+    /// reliable match takes.
+    #[serde(default)]
+    pub few_fields: bool,
     /// The persons of this page: by id for an identifier, the most likely
     /// first for demographics.
     pub persons: Vec<Hit>,

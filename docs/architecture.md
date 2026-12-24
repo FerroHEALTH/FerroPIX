@@ -808,7 +808,17 @@ scorer of section 5.2 against the input as if it were a record: the
 records sharing one of the configured blocking keys with the input are
 scored, the input's `local` identifiers compared by their HMAC, and each
 person takes the best score of its records; a person graded
-`certainly-not` is no match and is left out (decision D23). With
+`certainly-not` is no match and is left out (decision D23). A person that holds
+another identifier than the input where a person has one (section 5.1), in any
+of its current records, scores and grades at most `possible`: FHIR R4
+`match-grade` has a consumer take a `certain` record as a full match with nobody
+looking, and asks for a review of a `possible` one, and leaving the person out
+would hide a number typed wrong. An input that forms no blocking key is refused
+with `400` and code `required`, since an empty set would say that no person
+matches where nobody was looked for (case 9; the FHIR R4 `$match` operation
+names insufficient properties as such a refusal). The operator's search is
+refused the same way with `too-few-fields`, and XCPD gives the match the
+identifiers of its query. With
 `onlyCertainMatches = true` only `certain` entries are returned, and when the
 certain entries are more than one and not one person, the Bundle is empty
 (case 5). `count` cuts the ordered list. A merged person holds no records,

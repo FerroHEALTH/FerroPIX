@@ -26,6 +26,7 @@ mod identifier_conflicts;
 mod indicator;
 mod leak;
 mod lists;
+mod match_identifiers;
 mod merges;
 mod notify;
 mod operator;

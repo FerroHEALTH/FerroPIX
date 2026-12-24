@@ -7,7 +7,6 @@
 //! (`docs/architecture.md` §4.3). No specification governs the writes: our
 //! own design.
 
-use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row as _};
@@ -20,7 +19,7 @@ use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
 use crate::store::StoreError;
 use crate::store::blocking;
-use crate::store::identifier::Rule;
+use crate::store::identifier::{Rule, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
 
@@ -86,35 +85,6 @@ pub(super) fn carried(
     carried.sort_by_key(|c| (c.domain, c.hmac));
     carried.dedup_by(|a, b| a.domain == b.domain && a.hmac == b.hmac);
     Ok(carried)
-}
-
-/// Returns whether its Source says `identifier` is no longer valid at `now`:
-/// its `use` is `old`, or its `period` ended.
-fn retired(identifier: &Identifier, now: jiff::Timestamp) -> bool {
-    // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
-    let old = identifier
-        .r#use
-        .as_ref()
-        .is_some_and(|code| code.value.as_deref() == Some("old"));
-    let end = identifier
-        .period
-        .as_ref()
-        .and_then(|period| period.end.as_ref())
-        .and_then(|end| end.value.as_deref());
-    old || end.is_some_and(|end| ended(end, now))
-}
-
-/// Returns whether a period whose end is the FHIR `dateTime` `end` is over
-/// at `now`. The end is inclusive to the precision it states (FHIR R4
-/// `Period.end`), and a date is read in UTC, since it states no zone.
-fn ended(end: &str, now: jiff::Timestamp) -> bool {
-    if let Ok(instant) = end.parse::<jiff::Timestamp>() {
-        return instant < now;
-    }
-    let today = jiff::ZonedDateTime::new(now, jiff::tz::TimeZone::UTC)
-        .date()
-        .to_string();
-    today.get(..end.len()).is_some_and(|today| today > end)
 }
 
 /// Returns the advisory lock key of `person`: the last eight bytes of its
@@ -479,61 +449,4 @@ pub(super) async fn recorded(
     .fetch_one(&mut *connection)
     .await?;
     Ok(id)
-}
-
-#[cfg(test)]
-mod tests {
-    use fhir_types::r4::identifier::Identifier;
-    use fhir_types::r4::period::Period;
-
-    use super::retired;
-
-    fn at(instant: &str) -> jiff::Timestamp {
-        instant.parse().expect("an instant")
-    }
-
-    fn ending(end: &str) -> Identifier {
-        Identifier {
-            period: Some(Period {
-                end: Some(end.to_owned().into()),
-                ..Period::default()
-            }),
-            ..Identifier::default()
-        }
-    }
-
-    #[test]
-    fn an_old_identifier_is_retired_and_another_use_is_not() {
-        let now = at("2026-12-24T12:00:00Z");
-        let used = |code: &str| Identifier {
-            r#use: Some(code.to_owned().into()),
-            ..Identifier::default()
-        };
-        assert!(retired(&used("old"), now));
-        assert!(!retired(&used("official"), now));
-        assert!(!retired(&Identifier::default(), now));
-    }
-
-    #[test]
-    fn a_period_ends_after_the_last_moment_its_end_states() {
-        let now = at("2026-12-24T12:00:00Z");
-        for over in [
-            "2025",
-            "2026-11",
-            "2026-12-23",
-            "2026-12-24T11:59:59Z",
-            "2026-12-24T12:30:00+01:00",
-        ] {
-            assert!(retired(&ending(over), now), "{over} is over");
-        }
-        for open in [
-            "2026",
-            "2026-12",
-            "2026-12-24",
-            "2027-01-01",
-            "2026-12-24T12:00:01Z",
-        ] {
-            assert!(!retired(&ending(open), now), "{open} is not over");
-        }
-    }
 }

@@ -27,6 +27,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
+use crate::operator::actions::{by, by_system};
 use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_kind, opened, record_action,
     snapshot, wire,
@@ -322,6 +323,7 @@ struct HistoryRow {
     detail: Option<String>,
     survivor: Option<Uuid>,
     merged: Option<Uuid>,
+    system: bool,
 }
 
 /// Reads the person's history, the newest first, at most [`HISTORY`]
@@ -334,37 +336,43 @@ async fn history(
         .map_err(|_overflow| OperatorError::Unadmitted("limit"))?
         .saturating_add(1);
     let rows: Vec<HistoryRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT to_char(h.at AT TIME ZONE 'UTC', '{UTC}') AS at, h.actor, h.reason, h.event,
-                h.subject, h.version, h.detail, h.survivor, h.merged
+        concat!(
+            "SELECT to_char(h.at AT TIME ZONE 'UTC', '{UTC}') AS at, h.actor, h.reason, h.event,
+                h.subject, h.version, h.detail, h.survivor, h.merged, h.system
          FROM (
              SELECT v.received_at AS at, NULL::text AS actor, NULL::text AS reason,
                     'version' AS event, v.record_id AS subject, v.version, v.channel AS detail,
-                    NULL::uuid AS survivor, NULL::uuid AS merged, v.id AS tie
+                    NULL::uuid AS survivor, NULL::uuid AS merged, false AS system,
+                    v.id AS tie
              FROM pix.source_record_version v
              WHERE v.record_id IN (SELECT record_id FROM pix.link WHERE person_id = $1)
              UNION ALL
              SELECT lower(l.valid), l.made_by, l.reason, 'linked', l.record_id, NULL, l.kind,
-                    NULL, NULL, l.id
+                    NULL, NULL, false, l.id
              FROM pix.link l WHERE l.person_id = $1
              UNION ALL
              SELECT upper(l.valid), NULL, NULL, 'unlinked', l.record_id, NULL, NULL,
-                    NULL, NULL, l.id
+                    NULL, NULL, false, l.id
              FROM pix.link l WHERE l.person_id = $1 AND NOT upper_inf(l.valid)
              UNION ALL
              SELECT m.made_at, m.made_by, m.reason, 'merged', m.id, NULL, m.kind,
-                    m.survivor_id, m.merged_id, m.id
+                    m.survivor_id, m.merged_id, false, m.id
              FROM pix.merge m WHERE $1 IN (m.survivor_id, m.merged_id)
              UNION ALL
              SELECT m.reverted_at, m.reverted_by, m.revert_reason, 'unmerged', m.id, NULL, NULL,
-                    m.survivor_id, m.merged_id, m.id
+                    m.survivor_id, m.merged_id, false, m.id
              FROM pix.merge m
              WHERE $1 IN (m.survivor_id, m.merged_id) AND m.reverted_at IS NOT NULL
              UNION ALL
-             SELECT a.at, a.actor, a.reason, 'action', a.id, NULL, a.kind, NULL, NULL, a.id
+             SELECT a.at, a.actor, a.reason, 'action', a.id, NULL, a.kind, NULL, NULL, ",
+            by_system!(),
+            ", a.id
              FROM pix.steward_action a WHERE a.person_id = $1
          ) h
          ORDER BY h.at DESC, h.tie DESC
          LIMIT $2"
+        ),
+        UTC = UTC,
     )))
     .bind(person)
     .bind(limit)
@@ -423,6 +431,7 @@ fn event(row: &HistoryRow) -> Result<HistoryEvent, OperatorError> {
         },
         "action" => HistoryEvent::Action {
             kind: detail()?.to_owned(),
+            by: by(row.system),
         },
         _ => return Err(OperatorError::Unadmitted("history entry")),
     })

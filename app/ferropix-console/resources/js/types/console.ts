@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
+import type { ActedBy } from '@/types/person';
+
 import type { Origin } from '@/types/source';
 
 /** One steward or system action (`ferropix_operator_api::actions::Action`). */
@@ -8,6 +10,7 @@ export type Action = {
     id: string;
     kind: string;
     actor: string;
+    by: ActedBy;
     at: string;
     person?: string;
     record?: string;

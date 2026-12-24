@@ -53,6 +53,9 @@ use crate::store::{record, xref};
 /// know.
 pub const UNKNOWN_DOMAIN: &str = "the identifier domain is unknown or retired";
 
+/// The detail of a demographics search nobody can be found by.
+pub const TOO_FEW_FIELDS: &str = "a search needs a family name with a birth date, or a postal code with a full birth date; nobody was looked for";
+
 /// The detail of a demographics search that states no field.
 pub const NO_FIELD: &str = "a demographics search states at least one field";
 
@@ -101,6 +104,14 @@ impl Window {
     }
 }
 
+/// The persons a search found.
+struct Hits {
+    /// The persons, in the order the answer lists them.
+    found: Vec<Found>,
+    /// Whether the search stated too few fields for a reliable match.
+    few_fields: bool,
+}
+
 /// Answers `POST {base}/operator/search/identifier`.
 pub async fn by_identifier(operator: &Operator, request: Request) -> Response {
     let (parts, body) = request.into_parts();
@@ -124,6 +135,10 @@ pub async fn by_identifier(operator: &Operator, request: Request) -> Response {
             scored: None,
         })
         .collect();
+    let hits = Hits {
+        found: hits,
+        few_fields: false,
+    };
     answer(operator, &parts, "search/identifier", &bytes, window, hits).await
 }
 
@@ -142,7 +157,12 @@ pub async fn by_demographics(operator: &Operator, request: Request) -> Response 
         Ok(matched) => matched,
         Err(error) => return wire::failed(&error),
     };
+    if !matched.looked {
+        return problem::refuse(Kind::TooFewFields, TOO_FEW_FIELDS);
+    }
+    let few_fields = matched.few_fields;
     let hits = matched
+        .found
         .into_iter()
         .map(|found| Found {
             person: found.person,
@@ -150,6 +170,10 @@ pub async fn by_demographics(operator: &Operator, request: Request) -> Response 
             scored: Some((found.score, found.grade)),
         })
         .collect();
+    let hits = Hits {
+        found: hits,
+        few_fields,
+    };
     answer(
         operator,
         &parts,
@@ -233,10 +257,7 @@ fn input(search: &DemographicsSearch) -> Option<Patient> {
 }
 
 /// Runs the scorer over `input` in one snapshot.
-async fn matched(
-    operator: &Operator,
-    input: &Patient,
-) -> Result<Vec<matching::Found>, OperatorError> {
+async fn matched(operator: &Operator, input: &Patient) -> Result<matching::Matched, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let matched = matching::run(
         &mut snapshot,
@@ -247,7 +268,7 @@ async fn matched(
     )
     .await?;
     snapshot.commit().await?;
-    Ok(matched.found)
+    Ok(matched)
 }
 
 /// Writes the search's audit records and answers its page of `hits`, each
@@ -258,9 +279,9 @@ async fn answer(
     rest: &str,
     bytes: &[u8],
     window: Window,
-    hits: Vec<Found>,
+    hits: Hits,
 ) -> Response {
-    let (total, page, next) = window.page(hits);
+    let (total, page, next) = window.page(hits.found);
     let persons = match read_hits(operator, &page).await {
         Ok(persons) => persons,
         Err(error) => return wire::failed(&error),
@@ -289,6 +310,7 @@ async fn answer(
             total,
             offset: window.offset,
             next,
+            few_fields: hits.few_fields,
             persons,
         },
         wire::JSON,

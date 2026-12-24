@@ -232,6 +232,15 @@ impl Scorer {
         (score, self.grade(score))
     }
 
+    /// Returns the score and the grade of a pair that scored `score` and that a
+    /// hard conflict stands in the way of: at most the least that grades
+    /// `possible`, which asks for a person's review.
+    #[must_use]
+    pub fn held_for_review(&self, score: f64) -> (f64, Grade) {
+        let score = score.min(self.possible_at);
+        (score, self.grade(score))
+    }
+
     /// Returns the grade of `score`.
     #[must_use]
     pub fn grade(&self, score: f64) -> Grade {

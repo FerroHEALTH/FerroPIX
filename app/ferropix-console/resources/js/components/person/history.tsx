@@ -27,7 +27,8 @@ export function kindOf(entry: HistoryEntry): string {
 
 /** One line that says what `entry` did. */
 export function useTitle() {
-    const h = useConsoleMessages().history;
+    const t = useConsoleMessages();
+    const h = t.history;
     return (entry: HistoryEntry, person: string): string => {
         const event = entry.event;
         if ('version' in event) {
@@ -47,7 +48,9 @@ export function useTitle() {
         if ('unmerged' in event) {
             return h.unmerged;
         }
-        return h.actions[event.action.kind] ?? event.action.kind;
+        const { kind, by } = event.action;
+        const words = by === 'system' ? h.bySystem : h.actions;
+        return words[kind] ?? t.actionKinds[kind] ?? kind;
     };
 }
 
@@ -63,7 +66,7 @@ export function History({ person, onUndo }: Readonly<{ person: Person; onUndo: (
     const count = (values: string[]) =>
         [...new Set(values)].sort().map((value) => ({
             value,
-            label: h.actions[value] ?? h.kinds[value] ?? value,
+            label: t.actionKinds[value] ?? h.kinds[value] ?? value,
             count: values.filter((each) => each === value).length,
         }));
     const shown = person.history.filter(

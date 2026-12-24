@@ -43,7 +43,7 @@ use crate::audit::records::{self, Call};
 use crate::audit::reserve::Pending;
 use crate::auth::Smart;
 use crate::config::section::matching::Matching;
-use crate::feed::{self, Action, Applied, Context, FeedError, Feeder, Recording};
+use crate::feed::{self, Action, Applied, Context, FeedError, Feeder, Recording, undone};
 use crate::fhir::status::Case;
 use crate::fhir::wire;
 use crate::store::Store;
@@ -414,7 +414,15 @@ impl Manager {
                 } else {
                     tracing::debug!(error = %ferrohealth_server::run::chain(&error), "an ITI-104 message is refused");
                 }
-                return wire::send(&case.answer(), format);
+                let answer = case.answer();
+                let FeedError::Subsumed(Some(merge)) = error else {
+                    return wire::send(&answer, format);
+                };
+                let mut outcome = answer.resource().clone();
+                for issue in &mut outcome.issue {
+                    issue.diagnostics = Some(undone::advice(merge).into());
+                }
+                return wire::send_resource(answer.status(), &outcome, format);
             }
         };
         let case = match applied.action {
@@ -506,7 +514,7 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
     match error {
         FeedError::UnknownDomain => Case::FeedDomainNotRecognized,
         FeedError::Identifier { .. } => Case::FeedIdentifierRefused,
-        FeedError::Subsumed => Case::FeedSubsumed,
+        FeedError::Subsumed(_) => Case::FeedSubsumed,
         // NOTE: FHIR R4 http.html §3.1.0.7, a delete of what does not exist answers 200.
         FeedError::NotFound if removal => Case::FeedNothingToRemove,
         FeedError::NotFound | FeedError::SurvivorNotFound => Case::FeedSurvivorNotFound,

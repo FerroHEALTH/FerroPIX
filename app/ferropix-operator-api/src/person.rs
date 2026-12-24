@@ -199,8 +199,9 @@ pub enum HistoryEvent {
         merge: String,
         /// The person that survives.
         survivor: String,
-        /// The person merged into it.
-        merged: String,
+        /// The person merged into it, if the merge joined two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merged: Option<String>,
     },
     /// A merge was reverted.
     Unmerged {
@@ -208,8 +209,9 @@ pub enum HistoryEvent {
         merge: String,
         /// The person that survived it.
         survivor: String,
-        /// The person restored.
-        merged: String,
+        /// The person restored, if the merge joined two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merged: Option<String>,
     },
     /// A steward action or a system action on the person, by its kind.
     Action {

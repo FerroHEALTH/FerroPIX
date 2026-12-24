@@ -28,7 +28,7 @@ use secrecy::SecretString;
 
 use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::hl7v2::Sender;
-use crate::feed::{Action, Applied, Context, FeedError, Recording};
+use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location};
 use crate::store::record::{Channel, PersonId};
@@ -367,10 +367,13 @@ fn refusal(error: &FeedError) -> Settled {
             ErrorCode::DataType,
             "an identifier is refused by its domain's rule",
         )),
-        FeedError::Subsumed => Settled::refused(fault_at(
+        FeedError::Subsumed(merge) => Settled::refused(fault_at(
             identifier(),
             ErrorCode::Application,
-            "the identifier was merged into another and takes no new version",
+            merge.map_or_else(
+                || String::from("the identifier was merged into another and takes no revision"),
+                undone::advice,
+            ),
         )),
         FeedError::SurvivorNotFound | FeedError::NotFound => Settled::refused(fault_at(
             identifier(),

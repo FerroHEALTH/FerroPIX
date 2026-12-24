@@ -20,7 +20,8 @@ export interface MergeParty {
 export interface MergeRow {
     id: string;
     survivor: MergeParty;
-    merged: MergeParty;
+    /** Absent when a source's merge joined no two persons. */
+    merged?: MergeParty;
     kind: MergeKind;
     made_by: string;
     made_at: string;

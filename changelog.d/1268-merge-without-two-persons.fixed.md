@@ -8,3 +8,6 @@
   identifiers it removed in `removed`, and its preview names them in
   `removes`. Merges of this kind made before this release are found when the
   store is migrated.
+- **A source that feeds a merged number is told who can help.** The feed is
+  refused as before, and the ITI-104 and ITI-8 refusals now name the merge,
+  which a data steward can undo.

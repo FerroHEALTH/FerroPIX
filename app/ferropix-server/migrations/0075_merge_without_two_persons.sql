@@ -27,15 +27,19 @@ ALTER TABLE pix.merge_effect
 CREATE INDEX merge_effect_record_idx ON pix.merge_effect (record_id);
 
 -- The merges of this kind made before this file: each replaced number that no
--- merge holds, with the action that first resolved it. The survivor is the
--- person the number answers now.
+-- standing merge holds, with the action that first resolved it since a merge
+-- of it was last undone. The survivor is the person the number answers now.
 WITH RECURSIVE resolved AS (
     SELECT DISTINCT ON (r.id) r.id AS record_id, r.replaced_by, a.id AS action, a.at, a.actor
     FROM pix.source_record r
     JOIN pix.steward_action a ON a.record_id = r.id AND a.kind = 'resolve-duplicate'
     WHERE NOT r.active AND r.replaced_by IS NOT NULL AND r.removed_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM pix.merge_effect e
-                      WHERE e.record_id = r.id AND e.replaced_by IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
+                      WHERE e.record_id = r.id AND e.replaced_by IS NOT NULL
+                        AND m.reverted_at IS NULL)
+      AND a.at > coalesce((SELECT max(m.reverted_at)
+                           FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
+                           WHERE e.record_id = r.id), '-infinity')
     ORDER BY r.id, a.at, a.id
 ), chain (record_id, at_record, replaced_by, hops) AS (
     SELECT s.record_id, k.id, k.replaced_by, 1

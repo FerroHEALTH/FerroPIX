@@ -13,7 +13,7 @@ use ihe_iti::outcome::IssueType;
 use ihe_iti::pmir::PmirSubscriber;
 use ihe_iti::pmir::error::{SubscribeError, SubscriptionMalformation};
 use ihe_iti::pmir::subscription::{
-    Criteria, Search, Subscribed, SubscriptionRequest, SubscriptionStatus,
+    Criteria, Search, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch,
 };
 use url::Url;
 use wiremock::matchers::{header, method, path};
@@ -267,11 +267,11 @@ async fn an_enable_and_a_disable_put_the_whole_subscription_with_its_id() {
     let client = subscriber(&server);
     let subscribed = Subscribed::at(client.endpoint(), "Subscription/s-7").expect("a location");
     client
-        .enable(&subscribed, &request(), PROMPT)
+        .switch(&subscribed, &request(), Switch::On, PROMPT)
         .await
         .expect("enabled");
     client
-        .disable(&subscribed, &request(), PROMPT)
+        .switch(&subscribed, &request(), Switch::Off, PROMPT)
         .await
         .expect("disabled");
     let sent = server.received_requests().await.expect("recorded");
@@ -306,7 +306,7 @@ async fn an_enable_of_a_gone_subscription_is_refused() {
         let client = subscriber(&server);
         let subscribed = Subscribed::at(client.endpoint(), "Subscription/s-7").expect("a location");
         let error = client
-            .enable(&subscribed, &request(), PROMPT)
+            .switch(&subscribed, &request(), Switch::On, PROMPT)
             .await
             .expect_err("refused");
         assert_eq!(Some(status), error.status().map(|status| status.as_u16()));

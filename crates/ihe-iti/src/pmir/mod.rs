@@ -8,8 +8,8 @@
 //!
 //! - **ITI-94, Subscribe to Patient Updates** (§2:3.94): [`PmirSubscriber`]
 //!   creates a `Subscription` at the Patient Identity Registry
-//!   ([`subscription::SubscriptionRequest`]), reads its status, enables and
-//!   disables it, and deletes it.
+//!   ([`subscription::SubscriptionRequest`]), reads its status, switches
+//!   it on or off, and deletes it.
 //! - **ITI-93, Mobile Patient Identity Feed** (§2:3.93): [`feed::Feed::read`]
 //!   reads a message the Registry sends to the subscription's channel into
 //!   typed creates, updates, deletes and merges, and refuses one that departs
@@ -85,7 +85,7 @@ use crate::outbound;
 use crate::outcome;
 use error::{InvalidInput, SubscribeError, SubscriptionMalformation};
 use ihe_atna::redact::RedactedUrl;
-use subscription::{FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus};
+use subscription::{FHIR_JSON, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch};
 
 /// The longest answer the subscriber reads: a `Subscription` or an
 /// `OperationOutcome`, a few kilobytes at most.
@@ -359,56 +359,29 @@ impl PmirSubscriber {
         Ok(subscription::status(answer.media.as_deref(), &answer.body)?)
     }
 
-    /// Enables `subscribed`, so the Registry sends the feed `request` describes
-    /// again: an HTTP `PUT` of the `Subscription` at its location with `status`
-    /// `requested` (§2:3.94.4.4).
+    /// Switches `subscribed` on or off: an HTTP `PUT` of the `Subscription` at
+    /// its location with `status` `requested` or `off` (§2:3.94.4.4).
     ///
-    /// The update replaces the whole resource, so `request` is the one the
-    /// subscription was created with, or the one it becomes. Read the status
-    /// afterwards: the Registry sets it to `active`. PMIR does not say whether a
-    /// Registry sends what it could not deliver before, so ask yours.
+    /// Switch it [`Switch::On`] again when its status is
+    /// [`SubscriptionStatus::Error`]. The update replaces the whole resource, so
+    /// `request` is the one the subscription was created with, or the one it
+    /// becomes. Read the status afterwards: the Registry sets it to `active`.
+    /// PMIR does not say whether a Registry sends what it could not deliver
+    /// before, so ask yours.
     ///
     /// # Errors
     /// [`SubscribeError::Rejected`] for any status but `200`, among them the
     /// `404` or `410` of a subscription the Registry no longer holds, and
     /// [`SubscribeError::Timeout`] or [`SubscribeError::Transport`] when no
     /// answer arrives.
-    pub async fn enable(
+    pub async fn switch(
         &self,
         subscribed: &Subscribed,
         request: &SubscriptionRequest,
+        to: Switch,
         timeout: Duration,
     ) -> Result<(), SubscribeError> {
-        self.update(subscribed, request, SubscriptionStatus::Requested, timeout)
-            .await
-    }
-
-    /// Disables `subscribed`, so the Registry sends nothing until it is enabled
-    /// again: an HTTP `PUT` of the `Subscription` at its location with `status`
-    /// `off` (§2:3.94.4.4).
-    ///
-    /// # Errors
-    /// As [`PmirSubscriber::enable`].
-    pub async fn disable(
-        &self,
-        subscribed: &Subscribed,
-        request: &SubscriptionRequest,
-        timeout: Duration,
-    ) -> Result<(), SubscribeError> {
-        self.update(subscribed, request, SubscriptionStatus::Off, timeout)
-            .await
-    }
-
-    /// Replaces `subscribed` with the resource of `request` in `status`, with
-    /// its audit record.
-    async fn update(
-        &self,
-        subscribed: &Subscribed,
-        request: &SubscriptionRequest,
-        status: SubscriptionStatus,
-        timeout: Duration,
-    ) -> Result<(), SubscribeError> {
-        let result = self.put(subscribed, request, status, timeout).await;
+        let result = self.put(subscribed, request, to, timeout).await;
         #[cfg(feature = "balp")]
         let result = self
             .audit(
@@ -431,14 +404,14 @@ impl PmirSubscriber {
         &self,
         subscribed: &Subscribed,
         request: &SubscriptionRequest,
-        status: SubscriptionStatus,
+        to: Switch,
         timeout: Duration,
     ) -> Result<(), SubscribeError> {
         // NOTE: FHIR R4 http.html, update: "The request body SHALL be a Resource with
         // an id element that has an identical value to the [id] in the URL".
         let mut resource = request.resource();
         resource.id = Some(subscribed.id().to_owned());
-        resource.status = status.as_str().into();
+        resource.status = to.status().as_str().into();
         let body = serde_json::to_vec(&resource).map_err(SubscribeError::Unwritable)?;
         let response = self
             .send(&Method::PUT, subscribed.location(), timeout, |request| {

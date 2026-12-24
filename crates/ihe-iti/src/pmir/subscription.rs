@@ -231,6 +231,25 @@ impl SubscriptionStatus {
     }
 }
 
+/// What a subscriber may ask of a subscription it has (§2:3.94.4.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// The feed is sent, again when it was not.
+    On,
+    /// The feed is not sent until it is switched on.
+    Off,
+}
+
+impl Switch {
+    /// The status an update asks for it with.
+    pub(super) const fn status(self) -> SubscriptionStatus {
+        match self {
+            Self::On => SubscriptionStatus::Requested,
+            Self::Off => SubscriptionStatus::Off,
+        }
+    }
+}
+
 /// The JSON of an answer with `media` and `body`, which is FHIR JSON
 /// (ITI TF-2 Appendix Z.6).
 fn json(media: Option<&str>, body: &[u8]) -> Result<Value, SubscriptionMalformation> {

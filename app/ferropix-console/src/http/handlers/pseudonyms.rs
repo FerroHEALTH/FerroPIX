@@ -37,6 +37,9 @@ pub struct DomainForm {
     pub recipients: Option<String>,
     /// The client ids that read and never mint, one to a line; empty for none.
     pub readers: Option<String>,
+    /// The client ids whose subscriptions carry the pseudonyms, one to a line;
+    /// empty for none.
+    pub subscribers: Option<String>,
     /// Why; empty for none.
     pub reason: Option<String>,
 }
@@ -52,6 +55,9 @@ pub struct ChangeForm {
     pub recipients: Option<String>,
     /// The client ids that read and never mint, one to a line; empty for none.
     pub readers: Option<String>,
+    /// The client ids whose subscriptions carry the pseudonyms, one to a line;
+    /// empty for none.
+    pub subscribers: Option<String>,
     /// Whether the domain is retired: `true` or `false`.
     pub retire: String,
     /// Why.
@@ -132,6 +138,7 @@ pub async fn store(
         name: form.name.trim().to_owned(),
         consumer_client_ids: lines(form.recipients.as_deref()),
         reader_client_ids: lines(form.readers.as_deref()),
+        subscriber_client_ids: lines(form.subscribers.as_deref()),
         reason: stated(form.reason),
     };
     let answer = pix
@@ -163,6 +170,7 @@ pub async fn update(
         name: Some(form.name.trim().to_owned()),
         consumer_client_ids: Some(lines(form.recipients.as_deref())),
         reader_client_ids: Some(lines(form.readers.as_deref())),
+        subscriber_client_ids: Some(lines(form.subscribers.as_deref())),
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };

@@ -514,6 +514,7 @@ namespace named twice, or one an identifier domain holds, is refused.
 | `pseudonym_domain[].name` | none, required | The name a steward reads. |
 | `pseudonym_domain[].consumer_client_ids` | `[]` | The client ids whose ITI-83 queries read the domain's pseudonyms and mint one on the first ask; without any, only a steward mints. |
 | `pseudonym_domain[].reader_client_ids` | `[]` | The client ids that read a pseudonym that exists and never cause one. A client is named in one of the two lists. |
+| `pseudonym_domain[].subscriber_client_ids` | `[]` | The client ids, each named in one of those two lists, whose PMIR subscriptions carry the domain's pseudonyms. A client is one in one domain only. |
 
 ### `[matching]`
 

@@ -48,14 +48,21 @@ Create record, which names the patient and the domain and never the value.
 ## Who reads a pseudonym
 
 Only the clients a domain names read its pseudonyms, so no other client can
-link two domains. There are two lists, and a client is in one of them:
+link two domains. A domain has three lists of client ids:
 
-- **`consumer_client_ids`** read a pseudonym and mint one when the person has
-  none. Name the system that registers a patient here.
-- **`reader_client_ids`** read a pseudonym that exists. Asked about a person
-  without one, FerroPIX answers `200` with no pseudonym and makes none. Name a
-  system here that only looks patients up, such as a query over many patients: a
-  question then leaves nothing behind about somebody nobody registered.
+| List | Makes one by asking | Reads one by asking | Is told in the feed | Name here |
+|---|---|---|---|---|
+| `consumer_client_ids` | yes | yes | no | the system that registers a patient |
+| `reader_client_ids` | no | yes | no | a system that only looks patients up |
+| `subscriber_client_ids` | no | no | yes | a record store that follows the patients |
+
+- A client is in `consumer_client_ids` or in `reader_client_ids`, never in both.
+- `subscriber_client_ids` comes on top: a client in it is in one of the other two
+  as well, or the server refuses the configuration. Being in one of those two
+  does not put a client in the feed.
+- A reader that asks about a person without a pseudonym gets `200` with none, and
+  FerroPIX makes none. A query over many patients then leaves nothing behind
+  about somebody nobody registered.
 
 Give each system that shares the domain a client of its own,
 such as the clinical record and the interface engine in front of it. Each then
@@ -73,6 +80,51 @@ one in two only when it may.
 Both hold by `GET` and by `POST`.
 
 A steward can also mint through `POST {base}/operator/pseudonyms`.
+
+## In the feed
+
+A record store that follows the patients through the PMIR feed
+([The PMIR Registry](pmir-registry.md)) can get their pseudonyms there. None is
+sent until you name the store's client in `subscriber_client_ids`, beside the
+list it reads the domain by ([Who reads a pseudonym](#who-reads-a-pseudonym)):
+
+```toml
+[[pseudonym_domain]]
+namespace = "urn:oid:2.999.7.1"
+name = "Clinical domain"
+consumer_client_ids = ["ferrobridge"]
+reader_client_ids = ["ferroehr"]
+subscriber_client_ids = ["ferroehr"]
+```
+
+An administrator changes the list of a domain the store holds through the
+operator API or the console. Name a client only when its software takes a
+pseudonym in the feed: one that refuses the message holds back every later
+message to it.
+
+The subscriptions that client makes then carry the pseudonyms of the domain:
+
+- **With every change of a patient,** as one more `Patient.identifier`: the
+  namespace is its `system`, and its `value` is what ITI-83 answers.
+- **When a pseudonym is made,** as an update of the patient.
+- **Those that exist already, once:** when the subscription is made or enabled,
+  and when you name the client. Changes go first, so a large store takes a
+  while. `POST {base}/operator/pseudonym-domains/{id}/send` sends them again,
+  for a record store that was restored.
+
+A patient without a pseudonym is not sent for this, and the feed never makes
+one. The pseudonym of a person merged into the patient carries `use` `old`.
+
+Every other subscriber gets the messages it always got and cannot tell that a
+patient has a pseudonym. FerroPIX asks who may read the domain again when a
+message leaves, so a client you take off the list gets no pseudonym any more,
+also not in a message that already waited. A client is a subscriber in one
+domain only, since one message with the pseudonyms of two would link them.
+
+FerroPIX knows whose a subscription is by the client that made it. A
+subscription made before you upgraded to the first release with this list has no
+client on record. Have the subscriber enable it again (`PUT` with `status`
+`requested`), or delete it and make a new one.
 
 ## Merges
 

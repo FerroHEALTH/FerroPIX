@@ -42,6 +42,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/pseudonym-domains/{id}` | steward or administrator | One domain with the pseudonyms minted and re-pointed by a merge since the first of the month, and its latest 10 resolutions: time, steward and reason, never a pseudonym or a person. |
 | `POST /operator/pseudonym-domains` | administrator | A new pseudonymisation domain whose namespace no identifier domain holds. |
 | `PATCH /operator/pseudonym-domains/{id}` | administrator | A domain renamed, given its consumers, or retired, with your reason. `consumer_client_ids` and `reader_client_ids` are given together and take the place of both lists; an empty one leaves none. |
+| `POST /operator/pseudonym-domains/{id}/send` | administrator | Sends the pseudonyms that exist to the domain's subscribers once more, with your reason. `202` with the domain: the sender writes them in the background, changes first. |
 | `POST /operator/pseudonyms` | steward | Mints the person's pseudonym in a domain when its survivor has none, and says whether it did; the value is shown by a reveal. |
 | `POST /operator/pseudonyms/resolve` | steward | The person a pseudonym resolves to, through the merge chain, with your reason: a privacy disclosure. |
 | `GET /operator/sources` | steward or administrator | Every system allowed to feed: each FHIR client an issuer lists in its `clients` and each `[[hl7v2.senders]]` entry, with its channel, how it is admitted, the domains that name it, its last activity, its messages today, an HL7 v2 sender's refusals today and its lag (the seconds from its last message's MSH-7 to its receipt), and its health: `no_messages` when the store holds none of it, `quiet` when it has been silent for more whole days (UTC) than at any time between two days it sent on in the 28 days up to its last message, `slow` past 60 seconds of lag, `too_little_history` when it sent on one day alone, else `healthy`. |
@@ -196,7 +197,7 @@ are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the
 steward's reason, and `not-a-match`, `defer`, `unmerge`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
-`pseudonym-domain-update`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
+`pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 

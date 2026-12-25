@@ -28,6 +28,7 @@
 pub mod announce;
 mod attempt;
 mod link;
+pub mod load;
 pub mod master;
 pub mod merging;
 pub mod notify;

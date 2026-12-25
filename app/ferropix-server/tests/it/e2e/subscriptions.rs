@@ -99,6 +99,13 @@ async fn created(harness: &Harness, criteria: &str) -> String {
         "{location}"
     );
     assert_eq!("active", body["status"], "activated at once");
+    let client: Option<String> =
+        sqlx::query_scalar("SELECT client_id FROM pix.subscription WHERE id = $1::uuid")
+            .bind(&id)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the subscription reads");
+    assert_eq!(Some("synthetic-subscriber"), client.as_deref());
     id
 }
 

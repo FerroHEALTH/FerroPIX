@@ -51,6 +51,7 @@ fn shown(listed: Listed) -> Subscription {
     Subscription {
         id: listed.id.to_string(),
         client_id: listed.client,
+        claimable: listed.claimable,
         endpoint: address(&listed.endpoint),
         status: listed.status,
         headers: listed.headers,

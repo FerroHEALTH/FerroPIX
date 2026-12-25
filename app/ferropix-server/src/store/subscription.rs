@@ -22,7 +22,8 @@
 //! not there. PMIR asks that a subscriber is authorized (§2:3.94.5) and does not
 //! say for which subscription, so this is our own design. One made before the
 //! client was on record is claimed by the first update that states its endpoint
-//! and its headers exactly, or given to a client by an administrator.
+//! and its headers exactly, or given to a client by an administrator. One with no
+//! header value has nothing that proves a claim, so only an administrator gives it.
 
 use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::subscription::Subscription;
@@ -160,7 +161,8 @@ pub async fn read(
 /// An enable starts at the first message the subscriber did not take, at once
 /// and with every attempt before it. The messages that wait go to the endpoint
 /// the update states. A subscription with no client on record becomes that of
-/// `client` when `requested` states its endpoint and its headers exactly. A
+/// `client` when `requested` states its endpoint and its headers exactly, one of
+/// them with a value ([`Headers::prove`]). A
 /// header stated by its name alone keeps its value while the endpoint stays
 /// the same, so no value goes to an endpoint it was not written for.
 ///
@@ -194,7 +196,7 @@ pub async fn update(
     let (resource, headers) = stored(requested, id, status);
     let theirs = match &owner {
         Some(owner) => owner == client,
-        None => same_endpoint && headers.same(&held),
+        None => same_endpoint && headers.prove(&held),
     };
     if !theirs {
         return Ok(Updated::NotFound);
@@ -326,6 +328,8 @@ pub struct Listed {
     pub id: Uuid,
     /// The client it belongs to, `None` for one made before that was on record.
     pub client: Option<String>,
+    /// Whether it belongs to nobody and its headers can prove a claim.
+    pub claimable: bool,
     /// Its channel endpoint.
     pub endpoint: String,
     /// `active`, `off` or `error`.
@@ -361,12 +365,14 @@ pub async fn list(store: &Store) -> Result<Vec<Listed>, StoreError> {
     .await?;
     rows.into_iter()
         .map(|(id, client, endpoint, status, sealed, made_at)| {
+            let headers = Headers::opened(store.sealer(), id, sealed.as_deref())?;
             Ok(Listed {
                 id,
+                claimable: client.is_none() && headers.prove(&headers),
                 client,
                 endpoint,
                 status,
-                headers: Headers::opened(store.sealer(), id, sealed.as_deref())?.names(),
+                headers: headers.names(),
                 made_at,
             })
         })

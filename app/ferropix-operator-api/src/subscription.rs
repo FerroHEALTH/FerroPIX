@@ -20,6 +20,11 @@ pub struct Subscription {
     /// record and not claimed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
+    /// Whether its subscriber can claim one that belongs to nobody, by stating its
+    /// endpoint and its headers as they are on record; `false` when no header has a
+    /// value, so an administrator gives it to a client, and for one that belongs to
+    /// a client.
+    pub claimable: bool,
     /// The address its messages go to, without a user, a password or a query.
     pub endpoint: String,
     /// `active`, `off`, or `error` when it does not take its messages.

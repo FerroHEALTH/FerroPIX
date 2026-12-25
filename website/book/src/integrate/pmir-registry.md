@@ -138,7 +138,8 @@ administrator gives a subscription to another client, for one that got a new id
 - **From before:** a subscription made before v0.0.72 has no client on record.
   Enable it (`PUT` with `status` `requested`) with the endpoint and the headers
   exactly as you stated them, values included, and it is yours. Anything else
-  answers `404`, and an administrator then gives it to your client.
+  answers `404`, and so does one that has no header with a value, since nothing in
+  it shows whose it is. An administrator then gives it to your client.
 - **Resuming:** each `Subscription` FerroPIX answers with carries the extension
   `https://ferropix.eu/fhir/StructureDefinition/subscription-resumes` with
   `valueBoolean` `true`. It states that the feed goes on with the first message

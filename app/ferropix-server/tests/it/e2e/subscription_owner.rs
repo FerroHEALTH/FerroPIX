@@ -321,6 +321,41 @@ async fn an_old_subscription_is_sealed_at_the_start_and_claimed_by_what_it_state
 }
 
 #[tokio::test]
+async fn an_old_subscription_without_a_header_is_nobodys_until_an_administrator_gives_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let plain = asking(ENDPOINT, "requested", &[]);
+    let route = (Method::POST, "/fhir/Subscription");
+    let made = send(&harness, OWNER, route, Some(&plain)).await;
+    let id = made.json()["id"].as_str().expect("an id").to_owned();
+    let id = Uuid::parse_str(&id).expect("a UUID");
+    sqlx::query("UPDATE pix.subscription SET client_id = NULL WHERE id = $1")
+        .bind(id)
+        .execute(harness.store.pool())
+        .await
+        .expect("the row is an old one");
+    let uri = format!("/fhir/Subscription/{id}");
+    for client in [OWNER, OTHER] {
+        let refused = send(&harness, client, (Method::PUT, &uri), Some(&plain)).await;
+        assert_eq!(StatusCode::NOT_FOUND, refused.status, "{client}");
+    }
+    let waits = &listed(&harness).await[0];
+    assert_eq!(None, waits.client_id);
+    assert!(
+        !waits.claimable,
+        "the list says that an administrator gives it"
+    );
+    let assign = format!("/operator/subscriptions/{id}/client");
+    let named = json!({"client_id": OWNER, "reason": "the laboratory named its client"});
+    let given = administer(&harness, Method::POST, &assign, Some(named)).await;
+    assert_eq!(StatusCode::NO_CONTENT, given.status, "{}", given.body);
+    let enabled = send(&harness, OWNER, (Method::PUT, &uri), Some(&plain)).await;
+    assert_eq!(StatusCode::OK, enabled.status, "{}", enabled.body);
+}
+
+#[tokio::test]
 async fn an_administrator_gives_an_old_subscription_to_a_client_and_ends_one() {
     if !e2e_enabled() {
         return;
@@ -335,6 +370,7 @@ async fn an_administrator_gives_an_old_subscription_to_a_client_and_ends_one() {
     assert_eq!(1, held.len());
     assert_eq!(None, held[0].client_id, "it belongs to nobody yet");
     assert_eq!(vec!["Authorization"], held[0].headers);
+    assert!(held[0].claimable, "its credential proves a claim");
     let assign = format!("/operator/subscriptions/{id}/client");
     let end = format!("/operator/subscriptions/{id}/end");
     let named = json!({"client_id": OWNER, "reason": "the laboratory named its client"});

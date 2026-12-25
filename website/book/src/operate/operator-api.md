@@ -194,8 +194,9 @@ A PMIR subscription belongs to the client that made it, and that client alone
 reads and changes it ([PMIR](../integrate/pmir-registry.md#subscriptions-iti-94)).
 `GET /operator/subscriptions` lists first the ones that belong to nobody: they were
 made before v0.0.72 and their subscriber has not enabled them since. Their messages
-go on. Ask the subscriber to enable the subscription as it was made, or give it to
-the `client_id` of the subscriber's access token yourself. Check first whose
+go on. Where `claimable` is `true`, ask the subscriber to enable the subscription as
+it was made. Where it is `false`, it waits for you: no header value shows whose it
+is, so give it to the `client_id` of the subscriber's access token. Check first whose
 address it is: the client you name reads and changes the subscription from then on.
 No answer shows the value of a header.
 

@@ -107,9 +107,20 @@ impl Headers {
         Ok(Self(settled))
     }
 
-    /// Whether `other` states exactly these headers, compared in constant time.
+    /// Whether who states these headers shows that it made the subscription that
+    /// holds `held`: they are exactly those, compared in constant time, and one of
+    /// them has a value. A subscription with no header value proves nothing.
     #[must_use]
-    pub fn same(&self, other: &Self) -> bool {
+    pub fn prove(&self, held: &Self) -> bool {
+        let valued = held
+            .0
+            .iter()
+            .any(|header| field(header).is_some_and(|(_, value)| !value.is_empty()));
+        valued && self.same(held)
+    }
+
+    /// Whether `other` states exactly these headers, compared in constant time.
+    fn same(&self, other: &Self) -> bool {
         self.0.len() == other.0.len()
             && self.0.iter().zip(&other.0).fold(true, |same, (a, b)| {
                 let (a, b) = (a.expose_secret().as_bytes(), b.expose_secret().as_bytes());
@@ -275,9 +286,9 @@ mod tests {
     }
 
     #[test]
-    fn the_same_headers_are_those_of_the_same_text_and_order() {
+    fn only_the_same_headers_with_a_value_prove_a_claim() {
         let held = headers(&["Authorization: Bearer s3cret", "X-Route: 7"]);
-        assert!(held.same(&held.clone()));
+        assert!(held.prove(&held.clone()));
         for other in [
             headers(&["Authorization: Bearer s3cres", "X-Route: 7"]),
             headers(&["X-Route: 7", "Authorization: Bearer s3cret"]),
@@ -285,7 +296,10 @@ mod tests {
             headers(&["Authorization", "X-Route"]),
             Headers::default(),
         ] {
-            assert!(!held.same(&other), "other headers are not the same");
+            assert!(!other.prove(&held), "other headers prove nothing");
+        }
+        for bare in [Headers::default(), headers(&["X-Route:"])] {
+            assert!(!bare.prove(&bare.clone()), "no value proves nothing");
         }
     }
 }

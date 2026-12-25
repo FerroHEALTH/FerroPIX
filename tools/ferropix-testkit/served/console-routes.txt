@@ -23,6 +23,7 @@ POST /operator/merges/{id}/revert
 GET /operator/overview
 GET /operator/persons
 POST /operator/persons/filter
+GET /operator/persons/shared-numbers
 GET /operator/persons/two-numbers
 GET /operator/persons/{id}
 POST /operator/persons/{id}/reveal

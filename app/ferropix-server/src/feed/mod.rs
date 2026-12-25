@@ -455,10 +455,10 @@ impl Feeder {
         context: &Context,
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
-        let domains = record::domains(&mut *transaction).await?;
-        let (domain, subsumed) = condition(&domains, resolving.system, resolving.subsumed)?;
-        let (_, survivor) = condition(&domains, resolving.system, resolving.survivor)?;
-        let carried = write::carried(patient, &domains, keys)?;
+        let domains = record::domains_seen(&mut *transaction).await?;
+        let (domain, subsumed) = condition(&domains.list, resolving.system, resolving.subsumed)?;
+        let (_, survivor) = condition(&domains.list, resolving.system, resolving.survivor)?;
+        let carried = write::carried(patient, &domains.list, keys)?;
         let subsumed_hmac = keys.hmac(domain.id.uuid(), &subsumed);
         let survivor_hmac = keys.hmac(domain.id.uuid(), &survivor);
         let mut identities = identity_keys(&subsumed_hmac, &carried);
@@ -497,7 +497,7 @@ impl Feeder {
         .map_err(store)?;
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let (subject, survivor_carried, version) =
-            current(&mut *transaction, keys, kept.id, &domains).await?;
+            current(&mut *transaction, keys, kept.id, &domains.list).await?;
         write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
         let held = link::open_person(&mut *transaction, kept.id).await?;
         let mut merged: Vec<PersonId> = undone::keep_announced(
@@ -509,14 +509,12 @@ impl Feeder {
         .await?
         .into_iter()
         .collect();
-        let local_domains = record::local_domains(&domains);
-        let single_domains = record::single_domains(&domains);
         let me = me(
             kept.id,
             version,
             &subject,
             &survivor_carried,
-            (&local_domains, &single_domains),
+            (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
         let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;

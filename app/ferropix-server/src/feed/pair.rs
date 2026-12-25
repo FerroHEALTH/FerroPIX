@@ -163,12 +163,9 @@ pub async fn rescored(
     scorer: &Scorer,
     pair: &Pair,
 ) -> Result<Scored, StoreError> {
-    let domains = record::domains(&mut *connection).await?;
-    let (local, single) = (
-        record::local_domains(&domains),
-        record::single_domains(&domains),
-    );
+    let domains = record::domains_seen(&mut *connection).await?;
     let authoritative: BTreeSet<Uuid> = domains
+        .list
         .iter()
         .filter(|domain| domain.kind == DomainKind::Authoritative)
         .map(|domain| domain.id.uuid())
@@ -192,11 +189,13 @@ pub async fn rescored(
             .find(|row| row.0 == record)
             .ok_or(sqlx::Error::RowNotFound)?;
         let mut carried = BTreeSet::new();
-        carried_keys(keys.as_deref(), &local, &mut carried).map_err(StoreError::Seal)?;
+        carried_keys(keys.as_deref(), &domains.local, &mut carried).map_err(StoreError::Seal)?;
         let subject = features::decode(features.as_deref(), *version, carried)?;
         let mut numbers = BTreeSet::new();
         carried_keys(keys.as_deref(), &authoritative, &mut numbers).map_err(StoreError::Seal)?;
-        Ok((subject, Held::read(keys.as_deref(), &single)?, numbers))
+        numbers.retain(|key| !domains.numbers.is_shared(key));
+        let held = Held::read(keys.as_deref(), &domains.numbers)?;
+        Ok((subject, held, numbers))
     };
     let (a, a_held, a_numbers) = head(pair.a.record)?;
     let (b, b_held, b_numbers) = head(pair.b.record)?;

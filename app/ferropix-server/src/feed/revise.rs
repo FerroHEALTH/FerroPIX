@@ -188,7 +188,7 @@ impl Feeder {
                 .ok_or(StoreError::VersionOverflow)?,
             &fed.subject,
             &carried,
-            (&domains.local, &domains.single),
+            (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
         me.own = Some(IdentifierKey::new(domain.id.uuid(), own));

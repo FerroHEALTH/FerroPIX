@@ -110,7 +110,12 @@ of its latest message ([Operations](../operate/operations.md)).
 
 ## Subscriptions (ITI-94)
 
-A subscriber holds the `system/Subscription.cruds` scope.
+A subscriber holds the `system/Subscription.cruds` scope. A subscription belongs
+to the client that made it, the `client_id` of its access token. For any other
+client it is not there: a read, an update and a delete answer `404`, as for an id
+that names none. A token that names no client cannot make one (`403`). An
+administrator gives a subscription to another client, for one that got a new id
+([The operator API](../operate/operator-api.md#subscriptions)).
 
 - **Create:** `POST {base}/fhir/Subscription` with a `Subscription` in FHIR
   JSON or XML. It must hold to the Subscription Profile for PMIR
@@ -123,6 +128,17 @@ A subscriber holds the `system/Subscription.cruds` scope.
 - **Read:** `GET {base}/fhir/Subscription/{id}` answers the subscription as
   it stands, with `status` `error` and the latest error text while it does not
   take its messages.
+- **Headers:** each entry of `channel.header` is written `name: value`. FerroPIX
+  seals the values at rest and answers with the names alone. An update that
+  states a name alone keeps its value while the endpoint stays the same, so you
+  can write back what you read; with another endpoint, or with no value on
+  record, it answers `400`. A header that you leave out is no longer sent. PMIR
+  has no credential travel in a subscription (§2:3.94.5): have the operator name
+  your endpoint in `[[pmir.feed.consumers]]` instead of stating one here.
+- **From before:** a subscription made before v0.0.72 has no client on record.
+  Enable it (`PUT` with `status` `requested`) with the endpoint and the headers
+  exactly as you stated them, values included, and it is yours. Anything else
+  answers `404`, and an administrator then gives it to your client.
 - **Resuming:** each `Subscription` FerroPIX answers with carries the extension
   `https://ferropix.eu/fhir/StructureDefinition/subscription-resumes` with
   `valueBoolean` `true`. It states that the feed goes on with the first message

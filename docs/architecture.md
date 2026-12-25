@@ -939,7 +939,13 @@ concerns two persons and what follows for both, so none may overtake another. A
 row's id gives that order, made while its transaction holds the person's lock.
 PMIR leaves open whether a Registry resumes there, so each `Subscription` it
 answers with states it in an extension whose definition the site serves
-(`subscription-resumes`). FHIR's Subscriptions R5 Backport numbers events and
+(`subscription-resumes`). A subscription belongs to the client that made
+it (`client_id`), and any other client's read, update or delete finds none: PMIR
+§2:3.94.5 asks that a subscriber is authorized and does not say for which
+subscription, so this is our own design. One with no client on record is claimed
+by an update that states its endpoint and headers exactly, or given to a client by
+an administrator (`POST /operator/subscriptions/{id}/client`). The headers are sealed
+under the store's key (section 4.2) and answered by name alone. FHIR's Subscriptions R5 Backport numbers events and
 leaves the recovery to the subscriber, and states nothing about resuming.
 An operator passes over a message a recipient refuses for good, with a reason in
 the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits

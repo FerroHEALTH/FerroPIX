@@ -89,7 +89,7 @@ pub enum Updated {
 /// [`StoreError::Seal`] when its headers cannot be sealed.
 pub async fn create(
     connection: &mut PgConnection,
-    sealer: &Sealer,
+    keys: &Sealer,
     requested: &RequestedSubscription,
     client: &str,
 ) -> Result<Result<Subscription, NoValue>, StoreError> {
@@ -99,7 +99,7 @@ pub async fn create(
         Ok(headers) => headers,
         Err(refused) => return Ok(Err(refused)),
     };
-    let (sealed, key) = headers.sealed(sealer, id)?.unzip();
+    let (sealed, key) = headers.sealed(keys, id)?.unzip();
     sqlx::query(
         "INSERT INTO pix.subscription
              (id, resource, status, criteria, endpoint, client_id, headers_sealed, key_id)
@@ -169,7 +169,7 @@ pub async fn read(
 /// [`StoreError::Seal`] when its headers do not open or cannot be sealed.
 pub async fn update(
     connection: &mut PgConnection,
-    sealer: &Sealer,
+    keys: &Sealer,
     id: Uuid,
     requested: &RequestedSubscription,
     client: &str,
@@ -190,7 +190,7 @@ pub async fn update(
         return Ok(Updated::NotFound);
     };
     let same_endpoint = endpoint == requested.endpoint().as_str();
-    let held = Headers::opened(sealer, id, sealed.as_deref())?;
+    let held = Headers::opened(keys, id, sealed.as_deref())?;
     let (resource, headers) = stored(requested, id, status);
     let theirs = match &owner {
         Some(owner) => owner == client,
@@ -207,7 +207,7 @@ pub async fn update(
     let Ok(headers) = headers.settled(&kept) else {
         return Ok(Updated::Header);
     };
-    let (sealed, key) = headers.sealed(sealer, id)?.unzip();
+    let (sealed, key) = headers.sealed(keys, id)?.unzip();
     sqlx::query(
         "UPDATE pix.subscription
          SET resource = $2, status = $3, criteria = $4, endpoint = $5, error = NULL,

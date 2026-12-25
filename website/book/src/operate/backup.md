@@ -22,6 +22,9 @@ and finds a patient by their number.
 A dump holds names and birth dates in plain text. Protect it as you protect
 the database.
 
+A dump made before v0.0.73 also holds the headers of each subscription in plain
+text, a credential in one included.
+
 In the commands, `DB_URL` is the database URL of the role that owns schema
 `pix`: the one `serve` connects as, or, with `db.migrate = false`, the one you
 run `ferropix db migrate` as. Use `pg_dump` and `pg_restore` of the server's

@@ -13,7 +13,7 @@
 use std::fmt;
 
 use fhir_types::r4::subscription::Subscription;
-use secrecy::{ExposeSecret as _, SecretString};
+use secrecy::{ExposeSecret, SecretString};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -117,32 +117,31 @@ impl Headers {
             })
     }
 
-    /// The headers sealed by `sealer` for the subscription `id`.
+    /// The headers sealed under `keys` for the subscription `id`.
     ///
     /// # Errors
     /// Returns [`StoreError::Seal`] when the seal fails.
-    pub fn sealed(&self, sealer: &Sealer, id: Uuid) -> Result<Stored, StoreError> {
+    pub fn sealed(&self, keys: &Sealer, id: Uuid) -> Result<Stored, StoreError> {
         if self.0.is_empty() {
             return Ok(None);
         }
-        let texts: Vec<&str> = self.0.iter().map(|header| header.expose_secret()).collect();
+        let texts: Vec<&str> = self.0.iter().map(ExposeSecret::expose_secret).collect();
         let plain = SecretString::from(
             serde_json::to_string(&texts).map_err(|_unwritable| SealError::Malformed)?,
         );
-        let sealed = sealer.seal(id, plain.expose_secret().as_bytes())?;
-        Ok(Some((sealed, sealer.key_id().as_bytes().to_vec())))
+        let sealed = keys.seal(id, plain.expose_secret().as_bytes())?;
+        Ok(Some((sealed, keys.key_id().as_bytes().to_vec())))
     }
 
     /// Opens the headers of the subscription `id` that `sealed` holds.
     ///
     /// # Errors
-    /// Returns [`StoreError::Seal`] when they do not open under the key of
-    /// `sealer`.
-    pub fn opened(sealer: &Sealer, id: Uuid, sealed: Option<&[u8]>) -> Result<Self, StoreError> {
+    /// Returns [`StoreError::Seal`] when they do not open under the key of    /// `keys`.
+    pub fn opened(keys: &Sealer, id: Uuid, sealed: Option<&[u8]>) -> Result<Self, StoreError> {
         let Some(sealed) = sealed else {
             return Ok(Self::default());
         };
-        let plain = sealer.open_bytes(id, sealed)?;
+        let plain = keys.open_bytes(id, sealed)?;
         let texts: Vec<String> = serde_json::from_slice(plain.expose_secret())
             .map_err(|_unreadable| SealError::Malformed)?;
         Ok(Self(texts.into_iter().map(SecretString::from).collect()))

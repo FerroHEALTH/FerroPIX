@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the person list and the merge list share: their routes, the page a
-//! request asks for, and the text filter read as an id prefix or as names. The
-//! routes of the deliveries are served here too.
+//! request asks for, and the text filter read as an id prefix or as names.
+//!
+//! The routes of the deliveries, of the subscriptions and of a separation are
+//! served here too.
 //!
 //! An id prefix is read through the primary key as the range of uuids that
 //! start with it, and each name word as the prefix of a family or a given
@@ -21,7 +23,9 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::auth::table::Route;
-use crate::operator::{Operator, deliveries, merged, persons, two_numbers};
+use crate::operator::{
+    Operator, deliveries, merged, persons, separate, shared_numbers, subscriptions, two_numbers,
+};
 
 /// The most name words a text filter reads; the rest are left out.
 const WORDS: usize = 4;
@@ -51,6 +55,14 @@ pub fn handler(
             let operator = Arc::clone(&operator);
             async move { two_numbers::count(&operator).await }
         }),
+        (Method::POST, "/operator/persons/{id}/separate") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { separate::answer(&operator, request).await }
+        }),
+        (Method::GET, "/operator/persons/shared-numbers") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { shared_numbers::list(&operator, request).await }
+        }),
         (Method::GET, "/operator/merges") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { merged::list(&operator, request).await }
@@ -75,6 +87,22 @@ pub fn handler(
             let operator = Arc::clone(&operator);
             async move { deliveries::skip(&operator, request).await }
         }),
+        (Method::GET, "/operator/subscriptions") => on(filter, move || {
+            let operator = Arc::clone(&operator);
+            async move { subscriptions::list(&operator).await }
+        }),
+        (Method::POST, "/operator/subscriptions/{id}/client") => {
+            on(filter, move |request: Request| {
+                let operator = Arc::clone(&operator);
+                async move { subscriptions::assign(&operator, request).await }
+            })
+        }
+        (Method::POST, "/operator/subscriptions/{id}/end") => {
+            on(filter, move |request: Request| {
+                let operator = Arc::clone(&operator);
+                async move { subscriptions::end(&operator, request).await }
+            })
+        }
         _ => return None,
     };
     Some(handler)

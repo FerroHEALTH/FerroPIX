@@ -351,11 +351,13 @@ async fn an_unreachable_consumer_is_behind_until_the_configuration_names_it_no_m
         return;
     }
     let started = start().await;
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
+    // A bound socket that never listens refuses every connection, and no case beside
+    // this one can be given its port.
+    let closed = tokio::net::TcpSocket::new_v4().expect("a socket");
+    closed
+        .bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
         .expect("a port");
     let address = closed.local_addr().expect("an address").to_string();
-    drop(closed);
     let consumers = [consumer("gone", &address, &[])];
     let wake = Wake::default();
     let store = notifying(&started.store, &consumers, 2, &wake);
@@ -405,6 +407,7 @@ async fn an_unreachable_consumer_is_behind_until_the_configuration_names_it_no_m
     drop(stop);
     let _without = sender(&store, &removed, &trail, &wake);
     until(&store, |rows| rows.iter().all(|row| row.3)).await;
+    drop(closed);
 }
 
 #[tokio::test]

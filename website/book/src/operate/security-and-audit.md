@@ -98,10 +98,15 @@ the user, and a machine signs in with a client credentials token (RFC 6749 §4.4
   front of a Manager, because a client that uses the `GET` of ITI-83 puts
   the identifier there
   ([Lookups use POST](../crates/ihe-iti.md#lookups-by-a-patient-identifier-use-post)).
-- The PMIR feed drops every demographic as it reads an ITI-93 message.
-- The server's store seals every identifier of a sensitive domain at rest
-  and finds it by a keyed HMAC, so a database dump shows no identifier
-  ([The store](configuration.md#the-store)). Its errors keep the SQLSTATE,
+- The PMIR feed reader of `ihe-iti` hands over the identifiers, the name, the
+  birth date and the gender of an ITI-93 message, in types that redact them,
+  and drops every other demographic.
+- The server's store seals every identifier of a domain with
+  `sensitive = true`, the default, and finds it by a keyed HMAC, so a database
+  dump shows none of them ([The store](configuration.md#the-store)). The
+  identifiers of any other domain, the names, the birth dates and the addresses
+  are plain in a dump: protect it as you protect the database
+  ([Back up and restore](backup.md)). The store's errors keep the SQLSTATE,
   the constraint and the message of a refusal and drop the detail
   PostgreSQL fills with the row, so no identifier or name reaches a log line
   through them.

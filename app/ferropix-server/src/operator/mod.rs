@@ -55,7 +55,10 @@ pub mod persons;
 pub mod pseudonyms;
 pub mod reveal;
 pub mod search;
+pub mod separate;
+pub mod shared_numbers;
 pub mod sources;
+pub mod subscriptions;
 pub mod two_numbers;
 pub mod wire;
 
@@ -63,7 +66,7 @@ use std::sync::Arc;
 
 use axum::extract::Request;
 use axum::routing::{MethodFilter, MethodRouter, on};
-use ferropix_operator_api::patient::{Channel, DomainKind, Grade};
+use ferropix_operator_api::patient::{Channel, DomainKind, DomainRef, Grade};
 use http::Method;
 use sqlx::{Postgres, Transaction};
 use url::Url;
@@ -340,6 +343,26 @@ pub fn domain_kind(stored: &str) -> Result<DomainKind, OperatorError> {
         "master" => Ok(DomainKind::Master),
         _ => Err(OperatorError::Unadmitted("domain kind")),
     }
+}
+
+/// Returns the domain `id` as the documents name it, of the kind the store
+/// spells `kind`.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Unadmitted`] for a kind the schema refuses.
+pub fn domain_ref(
+    id: uuid::Uuid,
+    system: String,
+    name: String,
+    kind: &str,
+) -> Result<DomainRef, OperatorError> {
+    Ok(DomainRef {
+        id: id.to_string(),
+        system,
+        name,
+        kind: domain_kind(kind)?,
+    })
 }
 
 /// Opens the identifier a row holds sealed in a sensitive domain or plain in

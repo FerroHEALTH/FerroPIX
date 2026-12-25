@@ -56,7 +56,8 @@ pub const NOT_LATEST: &str =
     "a later merge of the survivor has to be reverted first; the revert preview names it";
 
 /// The detail of a change without a reason, or one too long.
-pub const NO_REASON: &str = "a merge and a revert need a reason of at most 500 characters";
+pub const NO_REASON: &str =
+    "a merge, a revert and a separation need a reason of at most 500 characters";
 
 /// The longest reason a change takes, in characters.
 const REASON: usize = 500;
@@ -210,7 +211,7 @@ async fn finish(
 }
 
 /// The actor, channel and request of `parts`.
-fn context(parts: &Parts) -> Context {
+pub(super) fn context(parts: &Parts) -> Context {
     Context {
         actor: wire::actor(parts),
         channel: Channel::Fhir,
@@ -219,7 +220,7 @@ fn context(parts: &Parts) -> Context {
 }
 
 /// Returns the trimmed `posted` reason, refusing a blank or a long one.
-fn reason(posted: &str) -> Result<String, Box<Response>> {
+pub(super) fn reason(posted: &str) -> Result<String, Box<Response>> {
     let reason = posted.trim();
     if reason.is_empty() || reason.chars().count() > REASON {
         return Err(Box::new(problem::refuse(Kind::ReasonRequired, NO_REASON)));
@@ -228,7 +229,7 @@ fn reason(posted: &str) -> Result<String, Box<Response>> {
 }
 
 /// The answer of a change the store did not make.
-fn refused(error: &DecideError) -> Response {
+pub(super) fn refused(error: &DecideError) -> Response {
     match error {
         DecideError::NotFound => problem::refuse(Kind::NotFound, NOT_FOUND),
         DecideError::Stale => problem::refuse(Kind::Stale, STALE),

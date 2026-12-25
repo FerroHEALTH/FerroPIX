@@ -74,14 +74,15 @@ impl Filter {
     }
 }
 
-/// Whether the action of the row is FerroPIX's own, made on a Source's feed.
+/// Whether the action of the row is FerroPIX's own, made on a Source's feed or
+/// at the server's start.
 ///
-/// A steward's link and merge always hold the reason they gave, and one a feed
-/// made never does.
+/// A steward's link, merge and undo always hold the reason they gave, and one
+/// the system made never does.
 macro_rules! by_system {
     () => {
         "(kind IN ('feed', 'candidate', 'remove', 'resolve-duplicate', 'auto-link')
-          OR (kind IN ('link', 'merge') AND reason IS NULL))"
+          OR (kind IN ('link', 'merge', 'unmerge') AND reason IS NULL))"
     };
 }
 

@@ -6,8 +6,8 @@
 //! administrator's write of a domain.
 
 use ihe_atna::balp::{
-    CREATE, Coded, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind, Exchange,
-    Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
+    CREATE, Coded, DELETE, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind,
+    Exchange, Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
 };
 use secrecy::SecretString;
 
@@ -228,30 +228,12 @@ pub fn pseudonym_domain_write(
     namespace: &str,
     outcome: Outcome,
 ) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
-    };
-    call.exchange(
-        EventKind {
-            profile: "",
-            event_type: REST,
-            subtypes: vec![subtype],
-            action: code,
-            client: SOURCE_ROLE,
-            server: DESTINATION_ROLE,
-        },
+    let details = vec![Detail::new("namespace", namespace)];
+    system_object(
+        call,
+        Written::of(created),
+        ("pseudonym_domain", details),
         outcome,
-        vec![Entity::Described(Described {
-            what: None,
-            kind: SYSTEM_OBJECT,
-            role: None,
-            name: Some(String::from("pseudonym_domain")),
-            description: None,
-            details: vec![Detail::new("namespace", namespace)],
-            security_labels: Vec::new(),
-        })],
     )
 }
 
@@ -263,10 +245,79 @@ pub fn pseudonym_domain_write(
 /// specification governs this: our own design).
 #[must_use]
 pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
+    let details = vec![Detail::new("system", system)];
+    system_object(
+        call,
+        Written::of(created),
+        ("identifier_domain", details),
+        outcome,
+    )
+}
+
+/// Returns the record of an administrator's decision on the message `id` that
+/// holds a recipient back, ended in `outcome`.
+///
+/// The `decision` is the kind of its steward action, and `reason` the one given.
+/// A `RESTful` update of a system object that names no patient, since the
+/// message is sealed and the administrator does not see whom it is about. No
+/// BALP pattern describes it, so the record claims no profile (no specification
+/// governs this: our own design).
+#[must_use]
+pub fn delivery_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decision: &str,
+    reason: Option<&str>,
+    outcome: Outcome,
+) -> Exchange {
+    let mut details = vec![
+        Detail::new("message", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    system_object(
+        call,
+        Written::Updated,
+        ("waiting_message", details),
+        outcome,
+    )
+}
+
+/// What a write did to a system object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    /// It was created.
+    Created,
+    /// It was changed.
+    Updated,
+    /// It was ended.
+    Deleted,
+}
+
+impl Written {
+    /// The write of an administrator that creates the object when `created` and
+    /// changes it else.
+    const fn of(created: bool) -> Self {
+        if created {
+            Self::Created
+        } else {
+            Self::Updated
+        }
+    }
+}
+
+/// Returns the record of a `RESTful` write of the system object `name` that
+/// `details` describe.
+fn system_object(
+    call: &Call,
+    written: Written,
+    (name, details): (&str, Vec<Detail>),
+    outcome: Outcome,
+) -> Exchange {
+    let (subtype, code) = match written {
+        Written::Created => (CREATE, "C"),
+        Written::Updated => (UPDATE, "U"),
+        Written::Deleted => (DELETE, "D"),
     };
     call.exchange(
         EventKind {
@@ -282,10 +333,61 @@ pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) 
             what: None,
             kind: SYSTEM_OBJECT,
             role: None,
-            name: Some(String::from("identifier_domain")),
+            name: Some(name.to_owned()),
             description: None,
-            details: vec![Detail::new("system", system)],
+            details,
             security_labels: Vec::new(),
         })],
     )
+}
+
+/// What was decided on whose a PMIR subscription is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owning<'a> {
+    /// The client named claimed one with no client on record.
+    Claimed(&'a str),
+    /// An administrator gave it to a client.
+    Assigned {
+        /// The client.
+        client: &'a str,
+        /// The reason given.
+        reason: &'a str,
+    },
+    /// An administrator ended it.
+    Ended {
+        /// The reason given.
+        reason: &'a str,
+    },
+}
+
+/// Returns the record of a decision on whose the PMIR subscription `id` is,
+/// ended in `outcome`.
+///
+/// A `RESTful` update or delete of a system object that names no patient. PMIR
+/// 1.6.0 §2:3.94.5.1 audits what a subscriber does and has no such decision, so
+/// the record claims no profile (no specification governs this: our own design).
+#[must_use]
+pub fn subscription_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decided: Owning<'_>,
+    outcome: Outcome,
+) -> Exchange {
+    let (decision, client, reason) = match decided {
+        Owning::Claimed(client) => ("claim", Some(client), None),
+        Owning::Assigned { client, reason } => ("assign", Some(client), Some(reason)),
+        Owning::Ended { reason } => ("end", None, Some(reason)),
+    };
+    let written = if matches!(decided, Owning::Ended { .. }) {
+        Written::Deleted
+    } else {
+        Written::Updated
+    };
+    let mut details = vec![
+        Detail::new("subscription", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(client.map(|client| Detail::new("client", client)));
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    system_object(call, written, ("subscription_client", details), outcome)
 }

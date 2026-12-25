@@ -63,12 +63,11 @@ async fn every_refusal_of_iti_104_is_the_one_the_table_names() {
         ),
         unknown.issue()
     );
-    let broken_bsn = "999990001";
     let refused = harness
         .feed(
-            BSN_SYSTEM,
-            broken_bsn,
-            &carrying(&fixture(Fixture::FeedLaboratory), BSN_SYSTEM, broken_bsn),
+            LABORATORY_DOMAIN,
+            LAB,
+            &carrying(&fixture(Fixture::FeedLaboratory), BSN_SYSTEM, " - "),
         )
         .await;
     assert_eq!(

@@ -65,11 +65,19 @@ state the same full birth date, and they do not state different genders. Accents
 and capitals aside, the values have to be equal. This holds in every
 `authoritative` domain and has no setting.
 
-A number is not enough by itself, because the same one is typed for many
-patients when theirs is not known, such as `000000000`. FerroPIX keeps no list of
-such numbers. A pair that shares a number and states another name or birth date,
-or too little to tell, waits in the review queue with the `number_alone`
-conflict.
+A number is not enough by itself. FerroPIX takes any number a source sends, and
+the same one is typed for many patients when theirs is not known, such as
+`000000000`. FerroPIX keeps no list of such numbers. A pair that shares a number
+and states another name or birth date, or too little to tell, waits in the review
+queue with the `number_alone` conflict.
+
+Once more than five patients hold one number, it says nothing about any of them.
+FerroPIX then links nobody on it, puts no new pair in the queue for it, and does
+not count it as another number than a patient's real one. The overview shows the
+number once, with how many patients hold it
+([A number with too many holders](steward-guide.md#a-number-with-too-many-holders)).
+Within an hour after its sources corrected it and at most five hold it, it counts
+again.
 
 FerroPIX up to v0.0.70 joined such a pair unless the birth year or the stated
 gender differed. An upgrade leaves those patients as they are. This lists them,
@@ -87,8 +95,20 @@ one who took another name, so a steward looks at each:
   ([Undo a merge](steward-guide.md#undo-a-merge)). The source and every PMIR
   subscriber are told, as they are of any merge undone.
 - **The merge is `-`:** the record joined the person as it arrived, so there is no
-  merge to undo. Let its source remove the record and send it again. It then gets
-  a person of its own, and the pair waits for a steward.
+  merge to undo. Take that record out of the person
+  ([Take one record out](steward-guide.md#take-one-record-out)).
+
+## What a steward keeps apart
+
+FerroPIX joins no two patients again that a steward took apart: by undoing a
+merge, by calling a pair two patients, or by taking a record out of a person. The
+number, the name and the birth date may agree all the same. That is the case only
+a person can judge.
+
+Such a pair waits in the review queue with the `kept_apart` conflict, so a steward
+can still link it. A pair called two patients is asked again only once one of the
+two records changes. A source's own merge joins them too, since the source states
+that they are one.
 
 ## Hard conflicts
 

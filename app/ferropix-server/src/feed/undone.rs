@@ -15,7 +15,8 @@
 //! its record goes back to the person it was in all along, or, when the store
 //! knows it from the merge message alone, is removed, so the next feed adds
 //! it as a new patient. A record its Source removed since the merge is not
-//! given back. PMIR 1.6.0 §2:3.93.4.1.3 leaves the
+//! given back, nor is one a steward took out of the survivor since, which has a
+//! person of its own. PMIR 1.6.0 §2:3.93.4.1.3 leaves the
 //! undo to local policy: these rules are our own design.
 
 use sqlx::PgConnection;
@@ -38,6 +39,16 @@ const SERVER: &str = "ferropix";
 macro_rules! returns {
     () => {
         "(r.removed_at IS NULL AND r.active = (e.replaced_by IS NULL))"
+    };
+}
+
+/// Whether a steward took the record `r` of the effect `e` out of the survivor
+/// after the merge, so it is with neither person any more
+/// ([`crate::feed::apart`]).
+macro_rules! separated {
+    () => {
+        "EXISTS (SELECT 1 FROM pix.steward_action s JOIN pix.merge n ON n.id = e.merge_id
+                 WHERE s.kind = 'separate' AND s.record_id = r.id AND s.at > n.made_at)"
     };
 }
 
@@ -165,6 +176,8 @@ pub(super) async fn returning(
          FROM pix.merge_effect e JOIN pix.source_record r ON r.id = e.record_id
          WHERE e.merge_id = $1 AND ",
         returns!(),
+        " AND NOT ",
+        separated!(),
         " ORDER BY e.record_id"
     ))
     .bind(merge)
@@ -235,6 +248,8 @@ pub async fn records(connection: &mut PgConnection, merge: Uuid) -> Result<Recor
          FROM pix.merge_effect e JOIN pix.source_record r ON r.id = e.record_id
          WHERE e.merge_id = $1 AND r.removed_at IS NULL AND NOT ",
         returns!(),
+        " AND NOT ",
+        separated!(),
         " UNION
          SELECT l.record_id
          FROM pix.merge m
@@ -294,17 +309,7 @@ pub(super) async fn give_back(
                 continue;
             }
         };
-        sqlx::query(
-            "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
-             INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
-             VALUES ($1, $2, 'steward', tstzrange(clock_timestamp(), NULL), $3)",
-        )
-        .bind(effect.record.uuid())
-        .bind(from.uuid())
-        .bind(&context.actor)
-        .execute(&mut *connection)
-        .await
-        .map_err(StoreError::from)?;
+        reopen(connection, effect.record, from, context).await?;
         given.moved = given.moved.saturating_add(1);
     }
     Ok(given)
@@ -326,8 +331,30 @@ async fn remove(connection: &mut PgConnection, record: RecordId) -> Result<(), F
     one(&removed)
 }
 
+/// Opens a link of `record`, whose last one is closed, to `person` on a
+/// steward's word.
+pub(super) async fn reopen(
+    connection: &mut PgConnection,
+    record: RecordId,
+    person: PersonId,
+    context: &Context,
+) -> Result<(), FeedError> {
+    sqlx::query(
+        "WITH block AS (UPDATE pix.record_block SET person_id = $2 WHERE record_id = $1)
+         INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
+         VALUES ($1, $2, 'steward', tstzrange(clock_timestamp(), NULL), $3)",
+    )
+    .bind(record.uuid())
+    .bind(person.uuid())
+    .bind(&context.actor)
+    .execute(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
+    Ok(())
+}
+
 /// Closes the open link of `record` on `survivor`, ended by `action`.
-async fn close(
+pub(super) async fn close(
     connection: &mut PgConnection,
     record: RecordId,
     survivor: PersonId,
@@ -358,8 +385,8 @@ async fn reinstate(
     let reinstated = sqlx::query(
         "WITH written AS (
              INSERT INTO pix.source_record_version
-                 (record_id, version, demographics, channel, request_id)
-             SELECT r.id, r.head_version + 1, v.demographics, v.channel, $3
+                 (record_id, version, demographics, channel, request_id, stated)
+             SELECT r.id, r.head_version + 1, v.demographics, v.channel, $3, v.stated
              FROM pix.source_record r
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = $2
              WHERE r.id = $1 AND NOT r.active

@@ -21,6 +21,7 @@ use crate::matching::features;
 use crate::matching::scorer::Scored;
 use crate::matching::subject::Subject;
 use crate::store::record::{self, RecordId};
+use crate::store::shared_number::Numbers;
 use crate::testing::{Fed, Started, context, feed, identifiers, start};
 
 /// The records [`read`] finds sharing a blocking key with `me` in another
@@ -118,13 +119,13 @@ async fn a_pair_is_written_only_for_the_block_row_it_was_scored_on() {
             .expect("the domain is seeded"),
     ];
     let local_domains = record::local_domains(&domains);
-    let single_domains = record::single_domains(&domains);
+    let numbers = Numbers::new(record::single_domains(&domains), BTreeSet::new());
     let me = attempt::me(
         RecordId::from_uuid(mine),
         version,
         &subject,
         &[],
-        (&local_domains, &single_domains),
+        (&local_domains, &numbers),
         false,
     );
 

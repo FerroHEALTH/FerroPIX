@@ -14,7 +14,8 @@
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
 //! delivered and abandoned messages older than the `[outbox]` retention,
-//! never a pending one. On `SIGTERM` it finishes the message in
+//! never a pending one, and takes out each number that no longer has too many
+//! holders ([`shared_number::settle`]). On `SIGTERM` it finishes the message in
 //! flight and claims no other; the server waits for it within its drain
 //! timeout, and a message it never reached stays in the outbox for the next
 //! start. [`Backlog`] is its readiness indicator, and [`Behind`] names the
@@ -42,7 +43,7 @@ use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::{FeedConsumer, consumer_of};
 use crate::feed::load;
 use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, shared_number};
 use crate::v2::notification::{self, Acknowledged, Party};
 
 /// The longest the sender sleeps without looking at the outbox.
@@ -166,6 +167,7 @@ async fn run(
         }
         if pruned.is_none_or(|at| at.elapsed() >= PRUNE_EVERY) {
             prune(&store, retention).await;
+            settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
         }
         let mut progressed = false;
@@ -333,6 +335,21 @@ pub fn recipient(behind: &outbox::Behind) -> String {
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_else(|| String::from("a subscriber"))
+}
+
+/// Takes out each number few enough persons hold again to say who a record is
+/// about.
+async fn settle(store: &Store) {
+    match shared_number::settle(store).await {
+        Ok(0) => {}
+        Ok(settled) => tracing::info!(
+            settled,
+            "numbers too many persons held count again: few hold them now"
+        ),
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "the numbers many persons hold could not be counted");
+        }
+    }
 }
 
 /// Deletes every settled message past `retention`, a batch at a time.
@@ -570,26 +587,14 @@ fn sent_failure(error: &ferrobridge_hl7v2::mllp::sender::SendError) -> String {
 /// `Subscription.channel.header`, each `name: value`), marked sensitive, as
 /// one may carry the subscriber's credential; none for another channel.
 async fn headers(store: &Store, row: &Claimed) -> Result<http::HeaderMap, String> {
-    let mut map = http::HeaderMap::new();
     let Some(subscription) = row.subscription else {
-        return Ok(map);
+        return Ok(http::HeaderMap::new());
     };
-    let written = crate::store::subscription::headers(store, subscription)
+    crate::store::subscription::headers(store, subscription)
         .await
-        .map_err(|_error| String::from("the subscription's headers could not be read"))?;
-    for header in written {
-        let parsed = header.split_once(':').and_then(|(name, value)| {
-            let name = http::HeaderName::from_bytes(name.trim().as_bytes()).ok()?;
-            let mut value = http::HeaderValue::from_str(value.trim()).ok()?;
-            value.set_sensitive(true);
-            Some((name, value))
-        });
-        let Some((name, value)) = parsed else {
-            return Err(String::from("a channel header is no `name: value` field"));
-        };
-        map.append(name, value);
-    }
-    Ok(map)
+        .map_err(|_error| String::from("the subscription's headers could not be read"))?
+        .fields()
+        .map_err(|_no_value| String::from("a channel header is no `name: value` field"))
 }
 
 /// Delivers the row's ITI-93 message with its subscription's headers:

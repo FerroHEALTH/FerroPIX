@@ -27,7 +27,7 @@ import { useConsoleMessages } from '@/lang';
 import { postJson } from '@/lib/fetch';
 import { sexWord } from '@/lib/words';
 import type { Overview as OverviewDocument } from '@/types/overview';
-import type { TwoNumbers } from '@/types/person';
+import type { SharedNumbers, TwoNumbers } from '@/types/person';
 
 /** Whole days since `iso`, at least zero. */
 function daysSince(iso: string): number {
@@ -38,21 +38,21 @@ function daysSince(iso: string): number {
 const PERIODS = { '30d': 30, '7d': 7 } as const;
 
 /**
- * How many persons hold two different numbers, asked for once the page is drawn since the server reads every
- * record for it: nothing while it is asked for, and `null` when the server did not answer.
+ * What `path` answers, asked for once the page is drawn since the server reads many records for it: nothing
+ * while it is asked for, and `null` when the server did not answer.
  */
-function useTwoNumbers(): number | null | undefined {
-    const [persons, setPersons] = useState<number | null>();
+function useCounted<T>(path: string): T | null | undefined {
+    const [answer, setAnswer] = useState<T | null>();
     useEffect(() => {
         let shown = true;
-        postJson<TwoNumbers>('/persons/two-numbers', {})
-            .then((counted) => (shown ? setPersons(counted.persons) : undefined))
-            .catch(() => (shown ? setPersons(null) : undefined));
+        postJson<T>(path, {})
+            .then((counted) => (shown ? setAnswer(counted) : undefined))
+            .catch(() => (shown ? setAnswer(null) : undefined));
         return () => {
             shown = false;
         };
-    }, []);
-    return persons;
+    }, [path]);
+    return answer;
 }
 
 /** The overview: the queue, what needs attention, the feeds, the listeners and the oldest pairs. */
@@ -67,7 +67,9 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
         overview.records_created_24h === 0
             ? null
             : Math.round((overview.records_linked_24h / overview.records_created_24h) * 100);
-    const twoNumbers = useTwoNumbers();
+    const counted = useCounted<TwoNumbers>('/persons/two-numbers');
+    const twoNumbers = counted === null ? null : counted?.persons;
+    const shared = useCounted<SharedNumbers>('/persons/shared-numbers');
     const attention: AttentionItem[] = [];
     if (twoNumbers === null) {
         attention.push({
@@ -85,6 +87,35 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
             tone: 'bad',
             state: o.twoNumbersState,
             href: '/persons?two_numbers=true',
+        });
+    }
+    if (shared === null) {
+        attention.push({
+            id: 'shared-numbers',
+            title: o.sharedNumbersUnread,
+            tone: 'warn',
+            state: o.twoNumbersUnreadState,
+            href: '/persons',
+        });
+    }
+    for (const number of shared?.rows ?? []) {
+        attention.push({
+            id: `shared-${number.id}`,
+            title: o.sharedNumberItem(number.last, n(number.persons)),
+            meta: o.sharedNumberMeta(number.domain.name),
+            tone: 'warn',
+            state: o.twoNumbersState,
+            href: `/persons?shared_number=${number.id}`,
+        });
+    }
+    if (shared && shared.total > shared.rows.length) {
+        const more = shared.total - shared.rows.length;
+        attention.push({
+            id: 'shared-more',
+            title: o.sharedNumbersMore(more, n(more)),
+            tone: 'warn',
+            state: o.twoNumbersState,
+            href: '/help',
         });
     }
     if (overview.queue.waiting_over_week > 0) {

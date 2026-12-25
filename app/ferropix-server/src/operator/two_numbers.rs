@@ -17,14 +17,14 @@
 //! the finding: our own design.
 
 use axum::response::Response;
-use ferropix_operator_api::patient::{DomainRef, Masked};
+use ferropix_operator_api::patient::Masked;
 use ferropix_operator_api::person::{NumberConflict, StatedNumber};
 use ferropix_operator_api::persons::TwoNumbers;
 use http::StatusCode;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use crate::operator::{Operator, OperatorError, domain_kind, opened, snapshot, wire};
+use crate::operator::{Operator, OperatorError, domain_ref, opened, snapshot, wire};
 use crate::outcome;
 use crate::store::seal::Sealer;
 use crate::store::{held, record};
@@ -93,6 +93,8 @@ pub(super) async fn of_person(
         "
          JOIN pix.identifier_domain s ON s.id = r.domain_id
          WHERE l.person_id = $1 AND upper_inf(l.valid) AND d.id = ANY($2)
+           AND NOT EXISTS (SELECT 1 FROM pix.shared_number n
+                           WHERE n.domain_id = i.domain_id AND n.identifier_hmac = i.hmac)
          ORDER BY d.system, i.hmac, s.system",
     ))
     .bind(person)
@@ -111,12 +113,12 @@ pub(super) async fn of_person(
             continue;
         };
         found.push(NumberConflict {
-            domain: DomainRef {
-                id: domain.domain_id.to_string(),
-                system: domain.system.clone(),
-                name: domain.name.clone(),
-                kind: domain_kind(&domain.kind)?,
-            },
+            domain: domain_ref(
+                domain.domain_id,
+                domain.system.clone(),
+                domain.name.clone(),
+                &domain.kind,
+            )?,
             numbers: numbers
                 .into_iter()
                 .filter_map(|rows| rows.first().map(|first| number(sealer, first, rows)))
@@ -143,12 +145,12 @@ fn number(
         stated_by: rows
             .iter()
             .map(|row| {
-                Ok(DomainRef {
-                    id: row.by_id.to_string(),
-                    system: row.by_system.clone(),
-                    name: row.by_name.clone(),
-                    kind: domain_kind(&row.by_kind)?,
-                })
+                domain_ref(
+                    row.by_id,
+                    row.by_system.clone(),
+                    row.by_name.clone(),
+                    &row.by_kind,
+                )
             })
             .collect::<Result<_, OperatorError>>()?,
     })

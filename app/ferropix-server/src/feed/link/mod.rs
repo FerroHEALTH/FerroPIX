@@ -25,13 +25,14 @@ use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
 use crate::feed::write::{self, Subjects};
-use crate::feed::{CandidateId, Context, FeedError, Feeder};
+use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
+use crate::store::shared_number::{self, Numbers};
 
 pub(in crate::feed) mod candidates;
 mod deterministic;
@@ -92,7 +93,7 @@ impl MergeKind {
 }
 
 /// The version the cross-referencing runs over.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Me<'a> {
     /// The record.
     pub record: RecordId,
@@ -105,12 +106,13 @@ pub(super) struct Me<'a> {
     pub identity: Option<PersonId>,
     /// Its demographics as the scorer compares them.
     pub subject: &'a Subject,
-    /// The identifiers it carries in `authoritative` domains.
+    /// The identifiers it carries in `authoritative` domains, one many
+    /// persons hold aside.
     pub authoritative: Vec<IdentifierKey>,
     /// The record's own identifier, which its body need not repeat.
     pub own: Option<IdentifierKey>,
-    /// The domains of the store that give a person one identifier.
-    pub single_domains: &'a BTreeSet<Uuid>,
+    /// Which numbers of the store say who a record is about.
+    pub numbers: &'a Numbers,
     /// The `local` domains of the store, which an identifier another
     /// record's head carries is compared in.
     pub local_domains: &'a BTreeSet<Uuid>,
@@ -132,7 +134,7 @@ impl Me<'_> {
         self.authoritative
             .iter()
             .chain(self.own.as_ref())
-            .filter(|key| self.single_domains.contains(&key.domain()))
+            .filter(|key| self.numbers.names_one(key))
     }
 }
 
@@ -230,6 +232,54 @@ pub(super) async fn cross_reference(
         Some(read) => read,
         None => candidates::read(connection, feeder, me, current).await?,
     };
+    let noted = noted(connection, me, current, &read).await?;
+    if noted.is_empty() {
+        return weigh(connection, feeder, me, (current, &read), context).await;
+    }
+    let numbers = me.numbers.with(noted);
+    let mut me: Me<'_> = me.clone();
+    me.authoritative.retain(|key| !numbers.is_shared(key));
+    me.numbers = &numbers;
+    let read = candidates::read(connection, feeder, &me, current).await?;
+    weigh(connection, feeder, &me, (current, &read), context).await
+}
+
+/// Writes down the numbers of `me`, in the person `current`, that the records
+/// `read` show too many persons hold ([`shared_number::MOST_HOLDERS`]), and
+/// returns them. A record that joins one of the persons adds none.
+async fn noted(
+    connection: &mut PgConnection,
+    me: &Me<'_>,
+    current: Option<PersonId>,
+    read: &Read,
+) -> Result<BTreeSet<IdentifierKey>, FeedError> {
+    let mut holders: BTreeSet<PersonId> = read
+        .deterministic
+        .iter()
+        .map(|other| other.person)
+        .collect();
+    let joining = current.is_none()
+        && !read
+            .deterministic
+            .iter()
+            .any(|other| conflict::may_link_alone(me.subject, &other.subject));
+    holders.extend(current);
+    let count = holders.len().saturating_add(usize::from(joining));
+    if i64::try_from(count).is_ok_and(|count| count <= shared_number::MOST_HOLDERS) {
+        return Ok(BTreeSet::new());
+    }
+    Ok(shared_number::note(connection, &me.authoritative, joining).await?)
+}
+
+/// Runs both tiers over `me`, in the person `current`, and the other records
+/// `read`.
+async fn weigh(
+    connection: &mut PgConnection,
+    feeder: &Feeder,
+    me: &Me<'_>,
+    (current, read): (Option<PersonId>, &Read),
+    context: &Context,
+) -> Result<Linked, FeedError> {
     let mut linked = Linked::default();
     let joined = join(
         connection,
@@ -345,12 +395,14 @@ async fn probabilistic(
                 .candidates
                 .extend(candidates(connection, me, &pending, context).await?);
             pending.clear();
-            let Some((older, younger)) =
-                link_alone(connection, me, &pair, &scored, context).await?
-            else {
-                scored.evidence.conflicts = vec![Conflict::AuthoritativeIdentifier];
-                pending.push((other, scored));
-                continue;
+            let (older, younger) = match link_alone(connection, me, &pair, &scored, context).await?
+            {
+                Ok(joined) => joined,
+                Err(conflict) => {
+                    scored.evidence.conflicts = vec![conflict];
+                    pending.push((other, scored));
+                    continue;
+                }
             };
             linked.merged.push(younger);
             merged_away.insert(younger);
@@ -371,21 +423,24 @@ async fn probabilistic(
 
 /// Merges the younger person of `pair` into the older on the score `scored`
 /// with no steward, and returns the older and the younger, or merges nothing
-/// and returns `None` when the two hold different identifiers in a domain
-/// that gives a person one.
+/// and returns the conflict that forbids it: the two hold different identifiers
+/// in a domain that gives a person one, or a steward keeps them apart.
 async fn link_alone(
     connection: &mut PgConnection,
     me: &Me<'_>,
     pair: &[PersonId; 2],
     scored: &Scored,
     context: &Context,
-) -> Result<Option<(PersonId, PersonId)>, FeedError> {
-    let ranked = lock_ranked(connection, pair, Some(me.single_domains)).await?;
+) -> Result<Result<(PersonId, PersonId), Conflict>, FeedError> {
+    let ranked = lock_ranked(connection, pair, Some(me.numbers)).await?;
     let [older, younger] = ranked.as_slice() else {
         return Err(FeedError::Contention);
     };
     if older.held.contradicts(&younger.held) {
-        return Ok(None);
+        return Ok(Err(Conflict::AuthoritativeIdentifier));
+    }
+    if !apart::kept(connection, pair).await?.is_empty() {
+        return Ok(Err(Conflict::KeptApart));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {
@@ -402,7 +457,7 @@ async fn link_alone(
         Moved::Scored(scored),
     )
     .await?;
-    Ok(Some((older, younger)))
+    Ok(Ok((older, younger)))
 }
 
 /// Grades `me` against each record of `blocked` that `kept` keeps, and
@@ -476,12 +531,12 @@ pub(super) struct Ranked {
 /// Takes the advisory lock of each of `persons` in key order, refuses with
 /// [`FeedError::Contention`] when one is no longer active, and returns them
 /// in the order [`by_survival`] gives, read in the statement that checks
-/// them (#1016), each with the identifiers it holds in the domains `single`
-/// when they are given.
+/// them (#1016), each with the identifiers it holds that name one person by
+/// `numbers`, when they are given.
 pub(super) async fn lock_ranked(
     connection: &mut PgConnection,
     persons: &[PersonId],
-    single: Option<&BTreeSet<Uuid>>,
+    numbers: Option<&Numbers>,
 ) -> Result<Vec<Ranked>, FeedError> {
     write::advisory(
         connection,
@@ -502,7 +557,7 @@ pub(super) async fn lock_ranked(
          ORDER BY master DESC, p.created_at, p.id"
     ))
     .bind(&ids)
-    .bind(single.is_some())
+    .bind(numbers.is_some())
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
@@ -511,8 +566,8 @@ pub(super) async fn lock_ranked(
     }
     rows.into_iter()
         .map(|(id, master, _, keys)| {
-            let held = match single {
-                Some(single) => Held::read(keys.as_deref(), single)?,
+            let held = match numbers {
+                Some(numbers) => Held::read(keys.as_deref(), numbers)?,
                 None => Held::default(),
             };
             Ok(Ranked {

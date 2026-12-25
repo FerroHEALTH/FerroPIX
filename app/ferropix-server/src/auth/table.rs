@@ -148,7 +148,7 @@ const fn row(
 /// operator API (§12.4), with what it requires.
 // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: "u" admits an
 // update that creates, so ITI-104's conditional update needs `u` alone.
-pub static ROUTES: [Route; 53] = [
+pub static ROUTES: [Route; 58] = [
     row(
         Method::GET,
         "/fhir/metadata",
@@ -289,6 +289,27 @@ pub static ROUTES: [Route; 53] = [
     ),
     row(
         Method::GET,
+        "/operator/subscriptions",
+        "operator-subscriptions",
+        Mount::Operator,
+        Need::Admin,
+    ),
+    row(
+        Method::POST,
+        "/operator/subscriptions/{id}/client",
+        "operator-subscription-client",
+        Mount::Operator,
+        Need::Admin,
+    ),
+    row(
+        Method::POST,
+        "/operator/subscriptions/{id}/end",
+        "operator-subscription-end",
+        Mount::Operator,
+        Need::Admin,
+    ),
+    row(
+        Method::GET,
         "/operator/dependencies",
         "operator-dependencies",
         Mount::Operator,
@@ -331,8 +352,22 @@ pub static ROUTES: [Route; 53] = [
     ),
     row(
         Method::GET,
+        "/operator/persons/shared-numbers",
+        "operator-persons",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::GET,
         "/operator/persons/{id}",
         "operator-person",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::POST,
+        "/operator/persons/{id}/separate",
+        "operator-separate",
         Mount::Operator,
         Need::Steward,
     ),
@@ -530,7 +565,9 @@ pub static ROUTES: [Route; 53] = [
 /// The operator routes that read no person and change nothing a steward
 /// action records, so their requests take no place in the audit spool (our
 /// own design).
-const UNAUDITED_OPERATOR: [&str; 10] = [
+const UNAUDITED_OPERATOR: [&str; 12] = [
+    "operator-deliveries",
+    "operator-subscriptions",
     "operator-dependencies",
     "operator-domains",
     "operator-domain",
@@ -545,11 +582,16 @@ const UNAUDITED_OPERATOR: [&str; 10] = [
 
 /// The operator routes that write the store, and so keep their BALP record
 /// in the audit outbox with the change.
-const WRITING_OPERATOR: [&str; 11] = [
+const WRITING_OPERATOR: [&str; 16] = [
+    "operator-delivery-retry",
+    "operator-delivery-skip",
+    "operator-subscription-client",
+    "operator-subscription-end",
     "operator-reveal",
     "operator-decide",
     "operator-merge",
     "operator-unmerge",
+    "operator-separate",
     "operator-domain-create",
     "operator-domain-update",
     "operator-pseudonym-domain-create",

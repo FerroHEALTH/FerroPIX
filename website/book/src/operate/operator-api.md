@@ -27,12 +27,17 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/deliveries` | steward or administrator | The PMIR subscribers and HL7 v2 consumers that do not take their messages, the longest behind first: who, since when, how many messages wait, why the last attempt failed and when the next one is. |
 | `POST /operator/deliveries/{id}/retry` | administrator | Tries the message that holds a recipient back at once. `204`, or `404` when it holds nobody back. |
 | `POST /operator/deliveries/{id}/skip` | administrator | Passes over that message for good, with a `reason`: the recipient never learns of the change it tells of, such as a merge undone, and the next message goes out. The action trail keeps who did it and why. |
+| `GET /operator/subscriptions` | administrator | The PMIR subscriptions: the client each belongs to, its address, its `status` and the names of its headers. |
+| `POST /operator/subscriptions/{id}/client` | administrator | Gives the subscription to the client `client_id`, with a `reason`. `204`. |
+| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |
 | `GET /operator/persons/{id}` | steward | One person: `conflicts`, the domains that give a person one number in which it holds several, each number masked with the domains whose records state it; the identifiers per domain, masked; the source records with their demographics; the history; the pseudonyms, masked. |
-| `GET /operator/persons` | steward | A page of every person, the latest change first: its state (`active`, `inactive` when no live record is left, `merged`), the name, birth date and sex the PDQm Supplier serves, its live records and their domains, and when it last changed. `domain` (a system), `state` and `two_numbers=true` (below) filter it, `offset` and `limit` (at most 100) page it. Each person shown is recorded as viewed. |
+| `GET /operator/persons` | steward | A page of every person, the latest change first: its state (`active`, `inactive` when no live record is left, `merged`), the name, birth date and sex the PDQm Supplier serves, its live records and their domains, and when it last changed. `domain` (a system), `state`, `two_numbers=true` and `shared_number` (an id, both below) filter it, `offset` and `limit` (at most 100) page it. Each person shown is recorded as viewed. |
 | `POST /operator/persons/filter` | steward | The same page with `text` in the JSON body: a person id's first characters, or words that each start a family or a given name. A name never sits in a URL. |
 | `GET /operator/persons/two-numbers` | steward | How many persons hold two different numbers in a domain that gives a person one ([Persons with two numbers](steward-guide.md#persons-with-two-numbers)). It names no person, so it records no view, and it reads every record's current version. |
+| `POST /operator/persons/{id}/separate` | steward | Takes one record out of the person into one of its own, with the record's id, the `version` you read and a `reason`, and answers the person it got ([Take one record out](steward-guide.md#take-one-record-out)). `400` for the person's only record or a master identity's own, `409` when the record changed or left. |
+| `GET /operator/persons/shared-numbers` | steward | A page of the numbers more than five persons hold, the most held first: the number's id, masked value and domain, how many persons hold it, and when a feed found it ([A number with too many holders](steward-guide.md#a-number-with-too-many-holders)). `offset` and `limit` (at most 100) page it. It names no person, so it records no view. |
 | `POST /operator/persons/{id}/reveal` | steward | One identifier or pseudonym of the person unmasked, with your reason: a privacy disclosure. |
 | `GET /operator/domains` | steward or administrator | A page of identifier domains by system, with their record count, last feed, creator (none for a domain the file seeds) and whether a shared identifier links two records without a steward (`match_exactly`, true for an authoritative domain). |
 | `GET /operator/domains/{id}` | steward or administrator | One domain with its last 20 feeds (time, channel, whether the feed created or revised a record, and the person the record is in) and the versions fed on each of the last 30 days. |
@@ -183,6 +188,26 @@ matches. An export answers at most 10,000 actions and, when more follow,
 names its last action in its `x-ferropix-next` header: post that id as
 `before` for the rest, which an action made meanwhile does not move.
 
+## Subscriptions
+
+A PMIR subscription belongs to the client that made it, and that client alone
+reads and changes it ([PMIR](../integrate/pmir-registry.md#subscriptions-iti-94)).
+`GET /operator/subscriptions` lists first the ones that belong to nobody: they were
+made before v0.0.72 and their subscriber has not enabled them since. Their messages
+go on. Where `claimable` is `true`, ask the subscriber to enable the subscription as
+it was made. Where it is `false`, it waits for you: no header value shows whose it
+is, so give it to the `client_id` of the subscriber's access token. Check first whose
+address it is: the client you name reads and changes the subscription from then on.
+No answer shows the value of a header.
+
+A subscriber that is answered `404` for its old subscription may make a new one, as
+FerroBRIDGE and FerroEHR do. The old one then goes on beside it, and every change
+arrives twice, each subscription in its own order. The list shows both with the same
+`endpoint`. End the old one, but first read `GET /operator/deliveries`: while the old
+one is listed there, messages still wait for it, and ending it drops them. The new one
+holds only the changes made after it, so a merge among them would be lost. Wait until
+the old one is gone from that list.
+
 ## The audit trail
 
 `GET /operator/actions` filters by `actor`, `kind`, `person` (a person id),
@@ -195,9 +220,10 @@ other one of a pair kept apart, which the `person` filter finds too), record, ca
 concerns, the reason given and the request id. The kinds a feed records
 are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the
-steward's reason, and `not-a-match`, `defer`, `unmerge`, `view`, `reveal`,
+steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
-`pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
+`pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
+`pseudonym-resolve`, `retry-delivery` and `skip-delivery`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 
@@ -219,7 +245,12 @@ formula starts with `'`.
 | `GET /operator/merges/preview` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
+| `POST /operator/persons/{id}/separate` | `separate`, with your reason | a Patient Update of each of the two persons |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
+| `POST` and `PATCH /operator/pseudonym-domains`, `POST …/send` | `pseudonym-domain-create`, `pseudonym-domain-update`, `pseudonym-domain-send` | a create or update of the domain, naming no patient |
+| `POST /operator/pseudonyms` | `pseudonym-mint` | a create that names the patient and the domain, never the value |
+| `POST /operator/pseudonyms/resolve` | `pseudonym-resolve`, with your reason | Privacy Disclosure at the source |
+| `POST /operator/deliveries/{id}/retry` and `/skip` | `retry-delivery`, `skip-delivery` with your reason | an update of the waiting message, naming no patient |
 
 The server stores the BALP record before it sends the answer, and answers
 `503` with the problem [`audit-unavailable`](problems.md#audit-unavailable)

@@ -13,6 +13,184 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.73] - 2026-12-25
+
+**This release repairs one security fault and changes no other behaviour. Upgrade every
+FerroPIX on which more than one system holds the scope `system/Subscription.cruds`, or on which a
+subscription states a `channel.header`.** Advisory: GHSA-rpxp-vxmg-xgjw.
+
+**You have nothing to do beside the upgrade** when no system subscribes to your changes
+(ITI-94), or when each subscription was made or enabled under v0.0.72 and none states a
+`channel.header`.
+
+**At the upgrade:**
+
+1. Stop every server before you start the new release. A v0.0.72 server beside a new one
+   finds no headers and sends without them. Its messages then wait and are tried again.
+2. Read `GET /operator/subscriptions` as an administrator. One without a `client_id` was
+   made before v0.0.72 and not enabled since. Its messages go on, but nobody can change it.
+   - `claimable` is `true`: its subscriber enables it with the endpoint and the headers
+     exactly as they were, and it is theirs.
+   - `claimable` is `false`: nothing in it shows whose it is, so you give it to its client
+     with `POST /operator/subscriptions/{id}/client`.
+3. Then change each credential that stood in a `channel.header`, in this order: an old
+   subscription is claimed with the old value, and a new one before that is answered `404`.
+   A dump made before this release holds the old value in plain text, and another
+   subscriber could read it. The subscriber states the new one in an update, or you name
+   its endpoint in `[[pmir.feed.consumers]]`, so that no credential stands in a
+   subscription.
+4. Look in your audit repository for ITI-94 records of one subscription by more than one
+   client. Where another client changed one, its subscriber may have missed a merge.
+
+### Security
+
+- **A PMIR subscriber could read, change and delete another subscriber's subscription**
+  (GHSA-rpxp-vxmg-xgjw, medium, from v0.0.6 to v0.0.72). ITI-94 asked for the scope
+  `system/Subscription.cruds` and not whose the subscription was. A client with that scope
+  that knew the id of another one could switch it off, send its messages elsewhere, or read
+  the credential in its `channel.header`. No patient data and no pseudonym was open beyond
+  what the scope gives. A subscription now belongs to the client that made it, and for any
+  other client it is not there (`404`). A token that names no client cannot make one (`403`)
+- **The header values of a subscription stood in the database in plain text**
+  (GHSA-rpxp-vxmg-xgjw). They are sealed under the store's key now, those on record at the
+  first start, and `ferropix db reseal` rewrites them. An answer names the headers and never
+  shows a value. An update that states a name alone keeps its value while the endpoint stays
+  the same, so a subscriber can write back what it read
+- **An administrator says whose a subscription is** (GHSA-rpxp-vxmg-xgjw):
+  `GET /operator/subscriptions` lists them, `POST /operator/subscriptions/{id}/client` gives
+  one to a client and `POST /operator/subscriptions/{id}/end` ends one. Each decision, and
+  each claim by a subscriber, leaves its audit record
+
+## [0.0.72] - 2026-12-25
+
+**Upgrade every FerroPIX that takes HL7 v2 messages, or on which a steward has undone a
+merge.** This release ends three faults:
+
+- **A stated death disappeared again.** An ordinary A08 without PID-29 and PID-30 removed
+  a death the same source had sent, and one without PID-7 or PID-8 the birth date or the
+  sex.
+- **A death at a time without a time zone was never kept,** from v0.0.22 to v0.0.71.
+- **Two patients a steward had taken apart became one again** with the next message that
+  had the same number, name and birth date.
+
+**At the upgrade:**
+
+1. Make a new backup with the command in [Back up and
+   restore](https://ferropix.eu/docs/operate/backup.html). A dump made with
+   `pg_dump --schema=pix`, as the book said up to v0.0.71, does not restore by itself.
+   Nothing is lost in it: create schema `pix` and the extensions `btree_gist` and
+   `unaccent` in the new database first, then restore the dump. The page has the
+   commands.
+2. Ask each HL7 v2 source for its deceased patients, and let it send an A08 for those
+   whose death is missing. FerroPIX kept no trace of a death without a time zone. For
+   values a later message took away, the page of the [HL7 v2
+   face](https://ferropix.eu/docs/integrate/hl7v2-face.html) has a query that lists the
+   patients. The upgrade gives no value back by itself.
+3. Look in **Merges** for a pair with an undone merge and a later one by FerroPIX, and
+   undo the later one. From this release on the two then stay apart. Check the records
+   your other systems filed in between: FerroPIX does not move them.
+4. Look at each person the overview counts as holding two different numbers. They are
+   probably two patients.
+5. Let each HL7 v2 source write EVN-2 always with a time zone or never. It orders the
+   messages now, and a mix makes one look hours older than it is.
+6. Name a client in `subscriber_client_ids` only when its software takes a pseudonym in
+   the feed. A subscription made before this release carries none until its subscriber
+   enables it again.
+7. If you come from v0.0.70 or earlier, do what v0.0.71 asks at the upgrade as well. Its
+   renamed `consumer_client_id` is an ordinary unknown key now, so the server no longer
+   names the replacement, `consumer_client_ids`.
+
+### Added
+
+- An operator finds the persons who hold two different numbers in a domain that
+  gives a person one, such as a national or a social security number: the
+  overview counts them, the persons list filters on them, and a person's page
+  names the numbers first, with the sources that state each one and the two ways
+  to repair it. A store from before v0.0.69 can hold such persons, and a source
+  can still make one by its own merge or by changing the number of a linked
+  record. **For a client of the operator API:**
+  `GET /operator/persons/two-numbers`, `two_numbers` on the persons list and its
+  posted filter, and `conflicts` on a person (#1244)
+- A steward takes one record out of a person when no merge put it there: **Take
+  out** on the person's records, or `POST /operator/persons/{id}/separate`. The
+  record gets a person of its own, the subscribers are told, and no message joins
+  the two again (#1255)
+- **The PMIR feed can carry a patient's pseudonyms to the record store that uses
+  them.** Name the store's client in the new list `subscriber_client_ids` of a
+  `[[pseudonym_domain]]`, in the operator API or in the console. Its
+  subscriptions then get the pseudonym with every change of the patient, when one
+  is made, and once those that exist already. Nothing is sent until you name a
+  client, and every other subscriber gets the messages it always got. Name a
+  client only when its software takes a pseudonym in the feed. **A subscription
+  made before this release** carries none until its subscriber enables it again or
+  makes a new one, because FerroPIX now keeps which client made it (#1262).
+- A number more than five patients hold, such as one typed when the patient's own
+  is not known, says nothing about any of them any more: it links nobody, puts
+  no pair in the review queue and does not contradict a patient's real number.
+  The overview shows it once, with its holders. It counts again within an hour
+  after its sources corrected it. `GET /operator/persons/shared-numbers` lists
+  these numbers, and the persons list filters on one with `shared_number` (#1273)
+- `ihe-iti` 0.45.4: `Feed::from_resource` reads an ITI-104 message from a
+  `Patient` in the JSON object model, for a face of another standard that maps
+  its message to one. It is held to what `Feed::from_update` holds a body to (#1275)
+
+### Changed
+
+- FerroPIX takes any number a source sends. A BSN that is not nine digits or
+  fails its check digit was refused with `422` and is now stored as stated.
+  Spaces, dots, dashes and a dropped leading zero still make no difference (#1254)
+
+### Removed
+
+- `consumer_client_id` of a `[[pseudonym_domain]]`, which v0.0.71 replaced by
+  `consumer_client_ids` and refused by name, is an unknown key now (#1259)
+
+### Fixed
+
+- **A merge a source sent can always be undone.** When a source merged a number
+  FerroPIX never had, or two numbers that were one person already, there was no
+  merge to undo, and the number stayed with the other person for good. Such a
+  merge is now listed like any other. Its undo lets a number FerroPIX already
+  had stand on its own again, and removes a number it knows from the merge
+  alone, so the source's next message adds it as a new patient. In the operator
+  API `merged` is absent for such a merge, a revert answers how many
+  identifiers it removed in `removed`, and its preview names them in
+  `removes`. Merges of this kind made before this release are found when the
+  store is migrated (#1268).
+- **A source that feeds a merged number is told who can help.** The feed is
+  refused as before, and the ITI-104 and ITI-8 refusals now name the merge,
+  which a data steward can undo (#1268).
+- **An HL7 v2 feed message no longer takes away what it leaves out.** Since
+  v0.0.4 an A08 without PID-29 and PID-30 removed a death the same source had
+  sent, and one without PID-7 or PID-8 the birth date or the sex. A field left
+  empty now keeps its value and `""` deletes it, as HL7 v2 has it. PID-30 `N` ends
+  a death. An upgrade gives no lost value back: the page of the HL7 v2 face has a
+  query that lists these patients, for whom the source sends an A08 (#1275)
+- **A death whose PID-29 has a time and no time zone was lost,** and PID-30 with
+  it, from v0.0.22 to v0.0.71. It is now kept, by its day. Before v0.0.22 no death
+  was read from an HL7 v2 message. FerroPIX kept no trace of these, so ask each HL7
+  v2 source for its deceased patients and let it send an A08 for them (#1275)
+- An older HL7 v2 message that arrives after a newer one, by EVN-2, takes nothing
+  newer away and still gives what only it states (#1275)
+- A PID-29 that is no date is refused with `AE` (#1275)
+- The audit trail names an undo FerroPIX completed at its start as the system's and
+  no longer as a person's decision (#1277)
+- **FerroPIX no longer joins two patients again that a steward took apart.** After a
+  steward undid a merge or called a pair two patients, the next message with the
+  same number, name and birth date joined them once more, and results of one
+  patient went into the other's record again. Such a pair now waits in the review
+  queue with the `kept_apart` conflict, and only a steward's link or a source's own
+  merge joins it. To find the merges made again, look in **Merges** for a pair that
+  has an undone merge and a later one by FerroPIX (#1278)
+- **The backup command of the book made a dump that does not restore by
+  itself.** Up to 0.0.71 the book told you to back up with
+  `pg_dump --schema=pix`, which leaves out the two PostgreSQL extensions the
+  store needs, `btree_gist` and `unaccent`. Every dump made that way, under any
+  release, is affected. Nothing else is missing from it: create schema `pix`
+  and the two extensions first, then restore the dump, as
+  [Back up and restore](https://ferropix.eu/docs/operate/backup.html) shows.
+  Make a new backup with the command of that page (#1281).
+
 ## [0.0.71] - 2026-12-24
 
 **Upgrade every FerroPIX that serves more than a test.** Earlier versions could leave

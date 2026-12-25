@@ -21,6 +21,7 @@
 //! (`docs/architecture.md` §4).
 
 pub mod blocking;
+pub mod channel_header;
 pub mod demographics;
 pub mod estimate;
 pub mod evidence;
@@ -38,6 +39,7 @@ pub mod schema;
 pub mod seal;
 pub mod seed;
 pub mod server_version;
+pub mod shared_number;
 pub mod subscription;
 pub mod unconfirmed;
 pub mod xref;
@@ -105,7 +107,7 @@ impl Store {
     /// [`StoreError::Connect`] when no connection opens, every refusal of
     /// [`server_version::check`], [`gate::check`], [`schema::apply`],
     /// [`schema::check`], [`features::refill`], [`features::check`],
-    /// [`key::verify`] and
+    /// [`key::verify`], [`channel_header::seal_plain`] and
     /// [`seed::apply`], and [`StoreError::Seal`] when the keys cannot be
     /// derived.
     pub async fn start(
@@ -126,6 +128,7 @@ impl Store {
             features::check(store.pool()).await?;
         }
         key::verify(&store).await?;
+        channel_header::seal_plain(&store).await?;
         seed::apply(&store, domains).await?;
         Ok(store)
     }

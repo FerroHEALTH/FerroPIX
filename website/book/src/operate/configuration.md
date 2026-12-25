@@ -281,30 +281,31 @@ Before these steps, `serve` refuses to start when the role it connects as
 can read anything outside `pix`: a superuser, a member of
 `pg_read_all_data`, or a role with `SELECT` on any table, view or sequence
 in another schema. Connect `serve` as a role that has `CREATE` on the
-database (the migrations create the schema and the `btree_gist` extension,
-which PostgreSQL trusts any such role to create) and nothing else. To
+database (the migrations create the schema and the `btree_gist` and
+`unaccent` extensions, which PostgreSQL trusts any such role to create) and
+nothing else. To
 migrate with another role, run `ferropix db migrate` as that role first;
 the last migration grants a role named `ferropix` the rows it needs, so
 `serve` can connect as `ferropix` with `db.migrate = false`.
 
 **Sealing.** In a domain with `sensitive = true`, an identifier value is
-stored encrypted with AES-256-GCM under the sealing key, and every
-identifier is found by an HMAC-SHA256 under a key derived from it, so a
-database dump shows no identifier and a lookup is one index probe. This
-holds for the identifier a record is fed under and for every other
+stored encrypted with AES-256-GCM under the sealing key, so a database dump
+does not show it. In any other domain the value is stored as it is. Every
+identifier is found by an HMAC-SHA256 under a key derived from the sealing
+key, so a lookup is one index probe. This holds for the identifier a record is fed under and for every other
 identifier the fed `Patient` carries in a domain FerroPIX knows. Before it
-is sealed, a value takes its domain's form: a BSN keeps its nine digits
-(spaces, dots and dashes dropped, a dropped leading zero restored) and must
-pass the eleven-proof; any other value is trimmed and keeps its case. The
+is sealed, a value takes its domain's form: a BSN loses spaces, dots and
+dashes and takes back a leading zero dropped from its nine digits; any other
+value is trimmed and keeps its case. No digit is checked. The
 demographics are stored plain, because search and matching read them, and
 without any identifier: the `identifier`, `link`, `contained`, `text`, `id`
 and `meta` of the fed `Patient` are left out.
 
 **Rotating the key.** Stop every server, put the new key in the file
 `db.data_key_file` names, keep the old key in another file, and run
-`ferropix db reseal --old-key-file <old>`. It rewrites the identifier
-columns of the records and of the identifiers each version carries in
-batches of 500, one transaction each, and a run that stops
+`ferropix db reseal --old-key-file <old>`. It rewrites the headers
+of the subscriptions, and the identifier columns of the records and of the
+identifiers each version carries in batches of 500, one transaction each, and a run that stops
 part way resumes when you run it again. Until it finishes, `serve` refuses
 to start. Afterwards the old key opens nothing, and you can destroy it.
 

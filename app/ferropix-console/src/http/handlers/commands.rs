@@ -44,6 +44,7 @@ pub async fn persons(
         domain: None,
         state: None,
         two_numbers: false,
+        shared_number: None,
         offset: 0,
         limit: Some(SHOWN),
     };

@@ -131,6 +131,23 @@ alone is removed, and the source's next message adds it as a new patient.
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
 
+## Take one record out
+
+A record can belong to another patient than the person it is in, with no merge to
+undo: it joined as it arrived, because it stated the same number, name and birth
+date. Open the person, choose **Records**, and **Take out** under the record that
+does not belong. The dialog needs your reason.
+
+The record gets a person of its own, and the subscribers are told of both.
+Matching does not join the two again; a steward can, and so can a merge the
+source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). The
+pseudonyms stay with the person the record left. Tell the systems that filed
+results under the record's number, since FerroPIX does not move those.
+
+The person's only record cannot be taken out, and neither can the record of a
+master identity, which its own source moves. Both persons' histories and the audit
+trail name the decision.
+
 ## Persons with two numbers
 
 In some domains a person has one number: those whose `identifier_type` is `NI`,
@@ -151,6 +168,19 @@ To repair it:
 - **One source has the wrong number:** ask it to send the record again with the
   right one, or with the wrong one marked as retired (`use` is `old`). The
   person leaves the list with that message.
+
+## A number with too many holders
+
+A number that more than five persons hold is one a source types when it does not
+know the patient's own. It links nobody and queues no pair
+([A shared number](matching.md#a-shared-number)). The overview names each such
+number under **Needs attention**, masked, with how many persons hold it. Open it
+to see them.
+
+There is nothing to decide per person. Tell the sources to send those records
+without the number, or with the patient's own. The number leaves the overview
+within an hour after at most five persons hold it. Pairs that waited for a review
+before the sixth person came stay in the queue.
 
 ## The merges
 

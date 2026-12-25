@@ -4,7 +4,8 @@
 //! The Dutch identifiers over PostgreSQL 19 (#117), behind `FERROPIX_E2E`:
 //! a pseudonymised BSN held in an authoritative, sealed domain links two
 //! records deterministically, is found through ITI-83 and never reaches the
-//! log; and a BSN that fails the eleven-proof is refused at the feed.
+//! log; and any BSN is taken as its Source states it, one number however
+//! it is written.
 //!
 //! Every name and identifier is synthetic; the pseudonymised BSN is an
 //! opaque synthetic value, and no BSNk service is called.
@@ -118,16 +119,46 @@ async fn a_pseudonymised_bsn_links_two_records_and_never_reaches_the_log() {
 }
 
 #[tokio::test]
-async fn a_bsn_that_fails_the_eleven_proof_is_refused_at_the_feed() {
+async fn any_bsn_is_taken_and_one_written_two_ways_is_one() {
     if !e2e_enabled() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
+    for (value, number) in [
+        ("H-802", "111222334"),
+        ("H-803", "12345"),
+        ("H-804", "SYN-1"),
+        ("H-805", "012345678"),
+        ("H-806", "12.345.678"),
+    ] {
+        let taken = harness
+            .feed(
+                HOSPITAL_DOMAIN,
+                value,
+                &patient(HOSPITAL_DOMAIN, value, (BSN_SYSTEM, number)),
+            )
+            .await;
+        assert_eq!(StatusCode::CREATED, taken.status, "{}", taken.body);
+    }
+    let persons: Vec<(String, uuid::Uuid)> = sqlx::query_as(
+        "SELECT r.identifier_value, l.person_id FROM pix.link l
+         JOIN pix.source_record r ON r.id = l.record_id
+         WHERE upper_inf(l.valid) ORDER BY r.identifier_value",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the persons read");
+    let [first, second, third, zero, dotted] = persons.as_slice() else {
+        panic!("five records, each in a person");
+    };
+    assert_eq!(zero.1, dotted.1, "one number, written two ways");
+    let apart = std::collections::BTreeSet::from([first.1, second.1, third.1, zero.1]);
+    assert_eq!(4, apart.len(), "other numbers are other persons");
     let refused = harness
         .feed(
             HOSPITAL_DOMAIN,
-            "H-802",
-            &patient(HOSPITAL_DOMAIN, "H-802", (BSN_SYSTEM, "111222334")),
+            "H-807",
+            &patient(HOSPITAL_DOMAIN, "H-807", (BSN_SYSTEM, " - ")),
         )
         .await;
     assert_eq!(
@@ -143,9 +174,4 @@ async fn a_bsn_that_fails_the_eleven_proof_is_refused_at_the_feed() {
         ),
         refused.issue()
     );
-    let records: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.source_record")
-        .fetch_one(harness.store.pool())
-        .await
-        .expect("the records count");
-    assert_eq!(0, records, "nothing applied");
 }

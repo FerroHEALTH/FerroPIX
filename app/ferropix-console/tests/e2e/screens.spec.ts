@@ -86,10 +86,30 @@ test('the persons that hold two numbers', async ({ page }) => {
     await capture(page, 'persons-two-numbers');
 });
 
+test('the persons that hold one number many hold', async ({ page }) => {
+    await signIn(page);
+    await expect(page.getByText('37 persons hold the number ending in 000')).toBeVisible();
+    await capture(page, 'overview-shared-number');
+    await page.getByRole('link', { name: /37 persons hold the number/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Persons' })).toBeVisible();
+    await capture(page, 'persons-shared-number');
+});
+
 test('a person, its records', async ({ page }) => {
     await signIn(page);
     await page.goto(`/persons/${PERSON}?tab=records`);
     await capture(page, 'person-records');
+});
+
+test('one record is taken out of a person', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/persons/${PERSON}?tab=records`);
+    await page
+        .getByRole('button', { name: /^Take out/ })
+        .last()
+        .click();
+    await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText('out of this person');
+    await capture(page, 'person-separate');
 });
 
 test('a person, its history', async ({ page }) => {

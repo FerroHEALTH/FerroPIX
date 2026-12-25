@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use fhir_types::codec::{Json, Path, Value};
+use fhir_types::codec::{Json, Object, Path, Value};
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::patient::Patient;
 use http::StatusCode;
@@ -62,10 +62,28 @@ impl Feed {
     pub fn from_update(query: &str, format: Format, body: &[u8]) -> Result<Self, FeedError> {
         let condition = condition(query)?;
         let object = format.decode(body).map_err(FeedError::Body)?;
+        Self::read(condition, &object)
+    }
+
+    /// Reads the message a face of another standard brings, such as an HL7 v2
+    /// feed: the query of the conditional update it stands for, and its
+    /// `Patient` in the JSON object model. It is held to what
+    /// [`Feed::from_update`] holds a body to.
+    ///
+    /// # Errors
+    /// As [`Feed::from_update`].
+    pub fn from_resource(query: &str, resource: &Object) -> Result<Self, FeedError> {
+        let condition = condition(query)?;
+        Format::written(resource).map_err(FeedError::Body)?;
+        Self::read(condition, resource)
+    }
+
+    /// Reads the message of `condition` that carries the resource `object`.
+    fn read(condition: SourceIdentifier, object: &Object) -> Result<Self, FeedError> {
         if object.get("resourceType").and_then(Value::as_str) != Some("Patient") {
             return Err(FeedError::NotAPatient);
         }
-        let patient = Patient::from_json(&object, &mut Path::root("Patient"))
+        let patient = Patient::from_json(object, &mut Path::root("Patient"))
             .map_err(|error| FeedError::Body(BodyError::decode(error)))?;
         if !patient::holds_to_profile(&patient) {
             return Err(FeedError::Profile);

@@ -238,11 +238,12 @@ fn read_into(
 }
 
 /// Returns whether one of the packed keys `keys` a record's head carries is
-/// another identifier than `me` holds in a domain that gives a person one.
+/// another identifier than `me` holds in a domain that gives a person one, a
+/// number many persons hold aside.
 fn contradicts(keys: Option<&[u8]>, me: &Me<'_>) -> Result<bool, FeedError> {
     for theirs in unpacked_keys(keys) {
         let theirs = theirs.map_err(StoreError::Seal)?;
-        if me.single().any(|mine| mine.contradicts(&theirs)) {
+        if me.numbers.names_one(&theirs) && me.single().any(|mine| mine.contradicts(&theirs)) {
             return Ok(true);
         }
     }

@@ -325,6 +325,38 @@ fn a_body_whose_identifier_is_not_the_condition_is_refused() {
 }
 
 #[test]
+fn a_resource_reads_as_the_body_that_carries_it_and_is_held_to_the_same() {
+    let query = format!("identifier={RED}%7C{RED_VALUE}");
+    let read = |text: &str| -> Object {
+        match serde_json::from_str(text).expect("JSON") {
+            Value::Object(object) => object,
+            other => panic!("no object: {other:?}"),
+        }
+    };
+    let patient = format!(
+        r#"{{"resourceType":"Patient","identifier":[{{"system":"{RED}","value":"{RED_VALUE}"}}],"gender":"female"}}"#
+    );
+    let Ok(Feed::Revise(resource)) = Feed::from_resource(&query, &read(&patient)) else {
+        panic!("a revision");
+    };
+    let Ok(Feed::Revise(body)) = Feed::from_update(&query, Format::Json, patient.as_bytes()) else {
+        panic!("a revision");
+    };
+    assert_eq!(body.patient(), resource.patient());
+    for refused in [
+        r#"{"resourceType":"Observation"}"#,
+        r#"{"resourceType":"Patient"}"#,
+        r#"{"resourceType":"Patient","unknown":{"a":[1]}}"#,
+    ] {
+        assert_eq!(
+            Feed::from_update(&query, Format::Json, refused.as_bytes()).expect_err("refused"),
+            Feed::from_resource(&query, &read(refused)).expect_err("refused"),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
 fn the_vendored_remove_patient_condition_is_read() {
     let removal = Removal::from_delete(&format!("identifier={RED}%7C{RED_VALUE}"))
         .expect("the Remove Patient example of §2:3.104.4.3.5");

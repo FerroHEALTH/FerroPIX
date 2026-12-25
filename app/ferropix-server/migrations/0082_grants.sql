@@ -1,8 +1,8 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 
--- The grants again, last in the set (0029_grants.sql says why), after 0079
--- made the table of the numbers many persons hold, whose rows go again.
+-- The grants again, last in the set (0029_grants.sql says why), after 0081
+-- gave a version what its message stated.
 
 DO $$
 BEGIN
@@ -14,7 +14,7 @@ BEGIN
             pix.steward_action, pix._sqlx_migrations FROM ferropix;
         REVOKE INSERT ON pix._sqlx_migrations FROM ferropix;
         GRANT DELETE ON pix.v2_receipt, pix.person_served, pix.person_search_key,
-            pix.audit_outbox, pix.shared_number TO ferropix;
+            pix.audit_outbox TO ferropix;
         GRANT EXECUTE ON FUNCTION pix.prune_outbox(interval, integer) TO ferropix;
     END IF;
 END

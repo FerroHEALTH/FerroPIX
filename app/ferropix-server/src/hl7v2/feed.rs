@@ -12,28 +12,31 @@
 //! repetition with no assigning authority takes it (§3.8.4.1.3), and a
 //! message that carries none in that domain is refused. The message is then
 //! applied by the feed transaction ITI-104 goes through, so both faces
-//! write the same version and join the same person. Each message is a
+//! join the same person. An add or revise states what changed, where the
+//! ITI-104 message states the whole patient: a field left empty keeps what this
+//! sender said before, `""` deletes it (HL7 v2.4 §2.7), and EVN-2 orders the
+//! messages ([`crate::feed::change`]). Each message is a
 //! Manager audit record (§3.8.5.1.2, §3.8.5.2.2) and a receipt, so a
 //! message sent again is acknowledged again and not applied twice.
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::{Message, Parsed, Segment};
 use fhir_search::escape::escape;
-use fhir_types::codec::Value;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::pixm::server::feed::Feed;
-use ihe_iti::server::format::Format;
 use secrecy::SecretString;
 
 use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::hl7v2::Sender;
+use crate::feed::change::Stated;
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
-use crate::v2::stamped::{Stamped, sent_at};
+use crate::v2::stamped::{Stamped, event_at, sent_at};
+use crate::v2::stated::stated;
 use ferrobridge_hl7v2::parse::ErrorCode;
 
 /// What applying a message settled: the code, the faults, and whether the
@@ -166,9 +169,13 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
     };
     let audited = |outcome: Result<&Applied, &FeedError>| records(call, &read, outcome);
     let recording = Recording::new(&face.audit, &audited);
-    let applied = match &read.feed {
-        Feed::Revise(revision) => face.feeder.revise(revision, &context, recording).await,
-        Feed::ResolveDuplicate(resolved) => {
+    let applied = match (&read.feed, read.stated) {
+        (Feed::Revise(revision), Some(stated)) => {
+            face.feeder
+                .change(revision, stated, &context, recording)
+                .await
+        }
+        (Feed::ResolveDuplicate(resolved), _) => {
             face.feeder
                 .resolve_duplicate(resolved, &context, recording)
                 .await
@@ -198,6 +205,8 @@ struct Read {
     own: Identifier,
     /// MRG-1, the subsumed identifier of a merge.
     subsumed: Option<Identifier>,
+    /// What PID states of the patient of an add or revise, and when.
+    stated: Option<Stated>,
 }
 
 /// Reads `message` as the ITI-104 message of the same patient, fed into
@@ -280,10 +289,8 @@ async fn read(
         .await
         .map_err(|error| Box::new(unmapped(&error)))?;
     let condition = subsumed.as_ref().unwrap_or(&own);
-    let body = serde_json::to_vec(&Value::Object(patient))
-        .map_err(|_json| fault(ErrorCode::Application, "the patient could not be written"))?;
     let query = format!("identifier={}", query_part(domain, &condition.value));
-    let feed = Feed::from_update(&query, Format::Json, &body).map_err(|error| {
+    let feed = Feed::from_resource(&query, &patient).map_err(|error| {
         tracing::debug!(%error, "an ITI-8 message is no feed the Manager applies");
         fault_at(
             location("PID", 1, 3, None, None),
@@ -291,8 +298,13 @@ async fn read(
             error.to_string(),
         )
     })?;
+    let stated = match &feed {
+        Feed::Revise(revision) => Some(stated(pid, revision.patient(), event(message))),
+        _ => None,
+    };
     Ok(Read {
         feed,
+        stated,
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
     })
@@ -307,6 +319,11 @@ fn unmapped(error: &PidError) -> Settled {
             location("PID", 1, 7, None, None),
             ErrorCode::DataType,
             "PID-7 is no date",
+        )),
+        PidError::DeathTime => Settled::refused(fault_at(
+            location("PID", 1, 29, None, None),
+            ErrorCode::DataType,
+            "PID-29 is no date",
         )),
         PidError::Terminology(_) => {
             tracing::error!(error = %ferrohealth_server::run::chain(error), "an ITI-8 PID is not mapped: the terminology server did not translate");
@@ -401,6 +418,12 @@ fn refusal(error: &FeedError) -> Settled {
             Settled::rejected("the store could not apply the message; send it again")
         }
     }
+}
+
+/// Returns when the event of `message` was recorded, its EVN-2.
+fn event(message: &Message) -> Option<jiff::Timestamp> {
+    let recorded = segment(message, "EVN")?.text(2)?;
+    event_at(recorded, jiff::Timestamp::now())
 }
 
 /// The first segment `id` of `message`.

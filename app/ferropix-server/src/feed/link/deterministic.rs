@@ -255,10 +255,11 @@ async fn hold_apart(
     Ok(taken_out)
 }
 
-/// Takes out of `ranked` each person whose records' birth order makes it another
-/// child than `me` or a person that `stays`, and then every one left that is
-/// another child than a second one left, and returns those it took out.
+/// Takes out of `ranked` each person that is another child of one birth than
+/// `me` or a person that `stays`, and returns those it took out.
 ///
+/// Of the persons left it takes out every one that is another child than a
+/// second one left, by the birth order of all their records.
 /// A record that states no order fits both children of one birth. It would
 /// otherwise join the two, or one of them by chance.
 fn twins_apart(

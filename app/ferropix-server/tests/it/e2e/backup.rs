@@ -75,7 +75,7 @@ async fn serving(postgres: Postgres, url: &str, key: &SealingKey) -> Harness {
     let seeds = synthetic_seeds();
     Box::pin(Harness::serving(
         (postgres, None),
-        store,
+        (store, false),
         seeds,
         |_settings| {},
     ))
@@ -104,6 +104,7 @@ impl Kept {
             namespace: NAMESPACE.to_owned(),
             name: String::from("Clinical domain"),
             clients,
+            subscribers: Vec::new(),
         };
         pseudonym::seed(&harness.store, &[domain])
             .await

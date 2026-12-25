@@ -290,6 +290,7 @@ export const en = {
         master_identities: 'Two master identities',
         number_alone: 'One number, but not one name and birth date',
         kept_apart: 'A steward keeps these two apart',
+        birth_order: 'Two children of one birth',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',

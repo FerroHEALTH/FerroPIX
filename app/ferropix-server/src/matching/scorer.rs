@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::section::matching::{BlockingKey, Field, Matching, Weights};
 use crate::matching::compare::{self, Agreement, Comparator};
-use crate::matching::conflict::Conflict;
+use crate::matching::conflict::{self, Conflict};
 use crate::matching::subject::Subject;
 
 /// The total, in bits, that scores `0.5`.
@@ -196,8 +196,7 @@ impl Scorer {
                 weight,
             });
         }
-        let score = probability(total);
-        let grade = self.grade(score);
+        let (score, grade) = self.graded(total, a, b);
         Scored {
             score,
             grade,
@@ -228,8 +227,18 @@ impl Scorer {
         for (field, weights) in &self.weights {
             total += weights.of(compare::agreement(*field, a, b));
         }
+        self.graded(total, a, b)
+    }
+
+    /// Returns the score and the grade of the total `total` of `a` and `b`. Two
+    /// children of one birth are held for a person's review whatever they share.
+    fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
         let score = probability(total);
-        (score, self.grade(score))
+        if conflict::twins(a, b) {
+            self.held_for_review(score)
+        } else {
+            (score, self.grade(score))
+        }
     }
 
     /// Returns the score and the grade of a pair that scored `score` and that a

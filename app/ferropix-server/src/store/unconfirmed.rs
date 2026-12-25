@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The persons a shared number alone joined, which `ferropix matching
-//! unconfirmed` lists.
+//! The persons joined with no steward whose records speak against it, which
+//! `ferropix matching unconfirmed` lists.
 //!
 //! Up to v0.0.70 a number two records share in an `authoritative` domain
 //! joined their persons whatever else they stated, short of another birth
 //! year or gender. An upgrade leaves those persons as they are, so this reads
 //! each person such a number joined and names the ones whose records do not
-//! all agree on a name and a birth date ([`conflict::may_link_alone`]). It
+//! all agree on a name and a birth date ([`conflict::may_link_alone`]). Up to
+//! v0.0.73 nothing compared the birth order, so it names too each person a
+//! number or a score joined that holds the records of two children of one birth
+//! ([`conflict::twins`], #1297). It
 //! writes nothing and returns ids and counts alone: a steward looks at the
 //! person and decides. No specification governs the list: our own design
 //! (`docs/architecture.md` §5.1).
@@ -24,20 +27,20 @@ use crate::store::{Store, StoreError};
 /// The persons one page of the read holds.
 const PAGE: i64 = 1_000;
 
-/// A person a number joined whose records do not all agree.
+/// A person joined with no steward whose records do not all agree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unconfirmed {
     /// The person.
     pub person: Uuid,
     /// How many current records it holds.
     pub records: usize,
-    /// The latest merge a shared number made into it that stands, which a
-    /// steward undoes; none when each record joined as it arrived.
+    /// The latest merge a shared number or a score made into it that stands,
+    /// which a steward undoes; none when each record joined as it arrived.
     pub merge: Option<Uuid>,
 }
 
-/// Reads the persons a shared number joined whose records do not all agree,
-/// by id.
+/// Reads the persons a shared number or a score joined whose records do not all
+/// agree, by id.
 ///
 /// # Errors
 /// Returns [`StoreError`] when a statement fails or stored demographics are no
@@ -46,19 +49,27 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
     let mut found = Vec::new();
     let mut after = Uuid::nil();
     loop {
-        let joined: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        let joined: Vec<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(
             "SELECT p.id,
                     (SELECT m.id FROM pix.merge m
-                     WHERE m.survivor_id = p.id AND m.kind = 'deterministic'
+                     WHERE m.survivor_id = p.id
+                       AND m.kind IN ('deterministic', 'probabilistic')
                        AND m.reverted_at IS NULL
-                     ORDER BY m.made_at DESC, m.id DESC LIMIT 1)
-             FROM pix.person p
-             WHERE p.id > $1 AND p.status = 'active'
-               AND (EXISTS (SELECT 1 FROM pix.link l
+                     ORDER BY m.made_at DESC, m.id DESC LIMIT 1),
+                    EXISTS (SELECT 1 FROM pix.link l
                             WHERE l.person_id = p.id AND upper_inf(l.valid)
                               AND l.kind = 'deterministic')
                     OR EXISTS (SELECT 1 FROM pix.merge m
                                WHERE m.survivor_id = p.id AND m.kind = 'deterministic'
+                                 AND m.reverted_at IS NULL)
+             FROM pix.person p
+             WHERE p.id > $1 AND p.status = 'active'
+               AND (EXISTS (SELECT 1 FROM pix.link l
+                            WHERE l.person_id = p.id AND upper_inf(l.valid)
+                              AND l.kind IN ('deterministic', 'probabilistic'))
+                    OR EXISTS (SELECT 1 FROM pix.merge m
+                               WHERE m.survivor_id = p.id
+                                 AND m.kind IN ('deterministic', 'probabilistic')
                                  AND m.reverted_at IS NULL))
              ORDER BY p.id LIMIT $2",
         )
@@ -66,11 +77,11 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
         .bind(PAGE)
         .fetch_all(store.pool())
         .await?;
-        let Some((last, _)) = joined.last() else {
+        let Some((last, _, _)) = joined.last() else {
             return Ok(found);
         };
         after = *last;
-        let ids: Vec<Uuid> = joined.iter().map(|(person, _)| *person).collect();
+        let ids: Vec<Uuid> = joined.iter().map(|(person, _, _)| *person).collect();
         let heads: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT l.person_id, v.demographics::text
              FROM pix.link l
@@ -89,9 +100,9 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
                 .or_default()
                 .push(Subject::from_patient(&patient, BTreeSet::new()));
         }
-        for (person, merge) in joined {
+        for (person, merge, by_number) in joined {
             let subjects = held.remove(&person).unwrap_or_default();
-            if !agree(&subjects) {
+            if (by_number && !agree(&subjects)) || of_two_children(&subjects) {
                 found.push(Unconfirmed {
                     person,
                     records: subjects.len(),
@@ -100,6 +111,16 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
             }
         }
     }
+}
+
+/// Returns whether two of `subjects` are of two children of one birth.
+fn of_two_children(subjects: &[Subject]) -> bool {
+    subjects.iter().enumerate().any(|(index, one)| {
+        subjects
+            .iter()
+            .skip(index + 1)
+            .any(|other| conflict::twins(one, other))
+    })
 }
 
 /// Returns whether each of `subjects` agrees with another one on enough to be
@@ -122,8 +143,8 @@ fn agree(subjects: &[Subject]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::agree;
-    use crate::matching::subject::{Birth, Name, Subject};
+    use super::{agree, of_two_children};
+    use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     /// A subject of the family names `families`, known as Ada.
     fn ada(families: &[&str]) -> Subject {
@@ -162,6 +183,18 @@ mod tests {
             ada(&["voorbeeld"]),
             ada(&["voorbeeld", "proefsma"]),
         ]));
+    }
+
+    #[test]
+    fn a_record_without_an_order_does_not_hide_two_children() {
+        let born = |order| Subject {
+            multiple_birth: Some(MultipleBirth::Order(order)),
+            ..ada(&["proefsma"])
+        };
+        let three = [born(1), ada(&["proefsma"]), born(2)];
+        assert!(agree(&three), "each agrees with the one that states none");
+        assert!(of_two_children(&three));
+        assert!(!of_two_children(&[born(1), ada(&["proefsma"]), born(1)]));
     }
 
     #[test]

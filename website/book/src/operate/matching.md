@@ -88,7 +88,9 @@ ferropix matching unconfirmed
 ```
 
 Each line holds a person's id, how many records it has, and the merge to undo.
-It shows no name and no number. A listed person may well be one patient, such as
+FerroPIX up to v0.0.73 did not compare the birth order, so the list also holds
+each person a number or a score joined with the records of two children of one
+birth in it. It shows no name and no number. A listed person may well be one patient, such as
 one who took another name, so a steward looks at each:
 
 - **A merge is named:** undo it when the records are of two patients
@@ -124,6 +126,16 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   conflict, since one person may hold several.
 - **Another birth year or another gender**, when both records state one. No
   feed joins them, and a steward decides.
+- **Two children of one birth.** Until a child is named, a hospital writes a
+  placeholder such as "Baby girl", and two girls of one birth can then agree on
+  the name, the birth date, the gender, the address and a number typed for want of
+  their own. Their birth order tells them apart (`Patient.multipleBirth[x]`,
+  PID-24 and PID-25 in HL7 v2). Two orders that differ are a conflict, and so is
+  a single birth beside a multiple one. Such a pair is graded at most `possible`,
+  also in ITI-119, and waits in the review queue with the `birth_order` conflict.
+  A record that states no order and fits both children joins neither. A steward
+  can link any of them. A source that sends no birth order gives FerroPIX nothing
+  to compare, so have it send one.
 - **Two master identities**, which only their Source merges.
 
 When a Source corrects a number, it sends the new one, and the old one either

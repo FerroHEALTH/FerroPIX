@@ -294,6 +294,7 @@ export const nl: ConsoleMessages = {
         master_identities: 'Twee hoofdidentiteiten',
         number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
         kept_apart: 'Een beheerder houdt deze twee apart',
+        birth_order: 'Twee kinderen van één geboorte',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',

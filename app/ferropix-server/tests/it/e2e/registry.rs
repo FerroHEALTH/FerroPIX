@@ -339,7 +339,9 @@ async fn round_trip(media_type: &str) {
         vec![(
             entry(0),
             String::from("not-supported"),
-            String::from("405: an unmerge is not supported by this transaction"),
+            String::from(
+                "405: an unmerge is not supported by this transaction; a data steward can undo the merge"
+            ),
         )],
         refused(&feed(&harness, &unmerge, media_type).await),
         "an unmerge through the feed (§2:3.93.4.1.3)"

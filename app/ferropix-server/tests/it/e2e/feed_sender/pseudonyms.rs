@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The pseudonyms the ITI-93 feed carries (#1262).
+//!
+//! The subscription of a client named on a pseudonymisation domain gets them
+//! among the patient's identifiers: with a change, when one is made, and once
+//! those that exist already. Any other subscription sees neither the value nor
+//! that one exists, and a client taken off the list gets no more, a message
+//! that waited included. PMIR 1.6.0 says nothing of a pseudonym: our own
+//! design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the messages are read as JSON values"
+)]
+
+use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
+use ferropix_server::feed::load;
+use ferropix_server::feed::master::MasterChange;
+use ferropix_server::feed::merging;
+use ferropix_server::feed::{Context, Feeder};
+use ferropix_server::store::record::Channel;
+use ferropix_server::store::{Store, pseudonym, subscription};
+use ferropix_testkit::containers::e2e_enabled;
+use http::{Method, StatusCode, header};
+use ihe_iti::pmir::server::subscription::RequestedSubscription;
+use ihe_iti::server::format::Format;
+use serde_json::Value;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::super::feeds;
+use super::super::pixm::{Answer, Harness, pix_uri};
+use super::{
+    FIRST, MASTER, SECOND, context, patient, person, request, rows, sender, until, with_master,
+};
+use crate::auth::bearer;
+
+/// The clinical domain's namespace.
+const NAMESPACE: &str = "urn:oid:2.999.7.1";
+
+/// The client that mints in the clinical domain.
+const BRIDGE: &str = "synthetic-bridge";
+
+/// The client whose subscriptions carry its pseudonyms.
+const EHR: &str = "synthetic-ehr";
+
+/// A client the domain does not name.
+const OTHER: &str = "synthetic-other";
+
+/// Starts a server that feeds, with the clinical domain, and a stub that takes
+/// every message.
+async fn started() -> (Harness, MockServer) {
+    let harness = Harness::start_feeding(with_master()).await;
+    pseudonym::seed(
+        &harness.store,
+        &[PseudonymSeed {
+            namespace: NAMESPACE.to_owned(),
+            name: String::from("Clinical domain"),
+            clients: Clients {
+                consumers: vec![BRIDGE.to_owned()],
+                readers: vec![EHR.to_owned()],
+            },
+            subscribers: vec![EHR.to_owned()],
+        }],
+    )
+    .await
+    .expect("the domain is seeded");
+    let stub = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&stub)
+        .await;
+    (harness, stub)
+}
+
+/// Stores a subscription to every patient of `client` at `route` of `stub`.
+async fn subscribe(store: &Store, stub: &MockServer, route: &str, client: Option<&str>) {
+    let resource = request("Patient", &format!("{}{route}", stub.uri()), "requested");
+    let requested = RequestedSubscription::read(Format::Json, resource.to_string().as_bytes())
+        .expect("a PMIR Subscription");
+    let mut connection = store.pool().acquire().await.expect("a connection");
+    subscription::create(&mut connection, &requested, client)
+        .await
+        .expect("stored");
+}
+
+/// Lets the first load of each subscription find that nothing exists yet.
+async fn nothing_yet(harness: &Harness) {
+    while load::step(&harness.store).await.expect("the load reads") {}
+    assert!(rows(&harness.store).await.is_empty(), "nothing is sent");
+}
+
+/// Creates both master identities.
+async fn both(harness: &Harness) {
+    let feeder = feeds::Fed::with(
+        Feeder::new(harness.store.clone(), &harness.matching),
+        &harness.store,
+    );
+    for (id, given) in [(FIRST, "Anna"), (SECOND, "Bea")] {
+        let mut fed = patient(id, given);
+        fed.identifier.clear();
+        feeder
+            .master(MasterChange::Create, MASTER, person(id), &fed, &context())
+            .await
+            .expect("created");
+    }
+}
+
+/// Asks the pseudonym of the master identity `id`, which makes it.
+async fn minted(harness: &Harness, id: &str) -> String {
+    let answer = harness
+        .send(
+            Method::GET,
+            &pix_uri(MASTER, id, &[NAMESPACE]),
+            Some(&bearer(&harness.issuer.token(BRIDGE, "system/Patient.rs"))),
+            &[(header::ACCEPT, "application/fhir+json")],
+            None,
+        )
+        .await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    answer
+        .identifiers()
+        .iter()
+        .find_map(|identifier| identifier.strip_prefix(&format!("{NAMESPACE}|")))
+        .expect("a pseudonym")
+        .to_owned()
+}
+
+/// Sends what waits until `count` rows are settled.
+async fn settled(harness: &Harness, count: usize) {
+    let wake = &harness.store.feed().expect("the feed is on").wake;
+    let _stop = sender(&harness.store, wake);
+    until(&harness.store, |rows| {
+        rows.len() == count && rows.iter().all(|row| row.2 || row.3)
+    })
+    .await;
+}
+
+/// The bodies `stub` received on `route`, in order.
+async fn bodies(stub: &MockServer, route: &str) -> Vec<String> {
+    stub.received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|request| request.url.path() == route)
+        .map(|request| String::from_utf8(request.body.clone()).expect("UTF-8"))
+        .collect()
+}
+
+/// The pseudonyms each Patient of `body` carries, as `(patient, value, use)`.
+fn carried(body: &str) -> Vec<(String, String, Option<String>)> {
+    let message: Value = serde_json::from_str(body).expect("a JSON message");
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    message["entry"][1]["resource"]["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|entry| {
+            let patient = &entry["resource"];
+            let id = text(&patient["id"]).unwrap_or_default();
+            patient["identifier"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|identifier| identifier["system"] == NAMESPACE)
+                .map(move |identifier| {
+                    let value = text(&identifier["value"]).unwrap_or_default();
+                    (id.clone(), value, text(&identifier["use"]))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// `value` as the pseudonym of `id`, old or not.
+fn of(id: &str, value: &str, old: bool) -> (String, String, Option<String>) {
+    (
+        id.to_owned(),
+        value.to_owned(),
+        old.then(|| String::from("old")),
+    )
+}
+
+#[tokio::test]
+async fn a_new_pseudonym_is_told_to_its_subscriber_and_nobody_else_learns_of_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    for (route, client) in [
+        ("/ehr", Some(EHR)),
+        ("/other", Some(OTHER)),
+        ("/none", None),
+    ] {
+        subscribe(&harness.store, &stub, route, client).await;
+    }
+    nothing_yet(&harness).await;
+    both(&harness).await;
+    let value = minted(&harness, FIRST).await;
+    assert_eq!(value, minted(&harness, FIRST).await, "made once");
+    settled(&harness, 7).await;
+
+    let ehr = bodies(&stub, "/ehr").await;
+    assert_eq!(3, ehr.len(), "two patients, then the pseudonym");
+    assert!(carried(&ehr[0]).is_empty() && carried(&ehr[1]).is_empty());
+    assert_eq!(vec![of(FIRST, &value, false)], carried(&ehr[2]));
+    for route in ["/other", "/none"] {
+        let heard = bodies(&stub, route).await;
+        assert_eq!(2, heard.len(), "{route} hears of the two patients alone");
+        assert!(
+            heard
+                .iter()
+                .all(|body| !body.contains(NAMESPACE) && !body.contains(&value)),
+            "{route} sees neither the domain nor the value"
+        );
+    }
+}
+
+/// Undoes the one merge of the store.
+async fn undo(harness: &Harness) {
+    let (merge, version) = {
+        let mut connection = harness.store.pool().acquire().await.expect("a connection");
+        let version = merging::version(&mut connection, person(FIRST))
+            .await
+            .expect("reads")
+            .expect("a person");
+        let merge: uuid::Uuid = sqlx::query_scalar("SELECT id FROM pix.merge")
+            .fetch_one(&mut *connection)
+            .await
+            .expect("one merge");
+        (merge, version)
+    };
+    let steward = Context {
+        actor: String::from("synthetic-steward"),
+        channel: Channel::Fhir,
+        request_id: None,
+    };
+    let (transaction, _change) =
+        merging::revert(&harness.store, merge, &version, "two patients", &steward)
+            .await
+            .expect("reverted");
+    transaction.commit().await.expect("committed");
+}
+
+#[tokio::test]
+async fn a_merged_persons_pseudonym_goes_as_old_and_an_undo_gives_each_its_own() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    both(&harness).await;
+    let (first, second) = (
+        minted(&harness, FIRST).await,
+        minted(&harness, SECOND).await,
+    );
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    settled(&harness, 1).await;
+    let feeder = feeds::Fed::with(
+        Feeder::new(harness.store.clone(), &harness.matching),
+        &harness.store,
+    );
+    let duplicate = feeds::Patient::new(MASTER, SECOND, "Zandvoortje", "Bea");
+    feeder
+        .resolve_duplicate(&duplicate.subsumed_by(FIRST), &context())
+        .await
+        .expect("the Source's merge");
+    undo(&harness).await;
+    settled(&harness, 3).await;
+
+    let ehr = bodies(&stub, "/ehr").await;
+    let each = vec![of(FIRST, &first, false), of(SECOND, &second, false)];
+    assert_eq!(each, carried(&ehr[0]), "those that existed");
+    assert_eq!(
+        vec![
+            of(SECOND, &second, true),
+            of(FIRST, &first, false),
+            of(FIRST, &second, true),
+        ],
+        carried(&ehr[1]),
+        "the merge"
+    );
+    assert_eq!(each, carried(&ehr[2]), "the undo");
+}
+
+#[tokio::test]
+async fn a_client_taken_off_the_list_gets_no_pseudonym_that_waited() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    nothing_yet(&harness).await;
+    both(&harness).await;
+    let value = minted(&harness, FIRST).await;
+    let feeder = feeds::Fed::with(
+        Feeder::new(harness.store.clone(), &harness.matching),
+        &harness.store,
+    );
+    let mut again = patient(FIRST, "Annie");
+    again.identifier.clear();
+    feeder
+        .master(
+            MasterChange::Update,
+            MASTER,
+            person(FIRST),
+            &again,
+            &context(),
+        )
+        .await
+        .expect("updated");
+    let sealed: Vec<Vec<u8>> = sqlx::query_scalar("SELECT payload_sealed FROM pix.outbox")
+        .fetch_all(harness.store.pool())
+        .await
+        .expect("the outbox reads");
+    assert!(
+        sealed
+            .iter()
+            .all(|payload| !String::from_utf8_lossy(payload).contains(&value)),
+        "a pseudonym that waits is sealed"
+    );
+    sqlx::query("UPDATE pix.pseudonym_domain SET reader_client_ids = '{}'")
+        .execute(harness.store.pool())
+        .await
+        .expect("the client reads no more");
+    settled(&harness, 4).await;
+
+    let ehr = bodies(&stub, "/ehr").await;
+    assert_eq!(
+        3,
+        ehr.len(),
+        "the message about the pseudonym alone is not sent"
+    );
+    assert!(ehr[2].contains("Annie"), "the change it waited with is");
+    assert!(ehr.iter().all(|body| !body.contains(NAMESPACE)));
+    assert_eq!(
+        1,
+        rows(&harness.store)
+            .await
+            .iter()
+            .filter(|row| row.3)
+            .count(),
+        "it is settled unsent"
+    );
+}
+
+/// Sends `body` to `uri` as the administrator.
+async fn administered(harness: &Harness, method: Method, uri: &str, body: Value) -> Answer {
+    harness
+        .send(
+            method,
+            uri,
+            Some(&harness.admin()),
+            &[(header::CONTENT_TYPE, "application/json")],
+            Some(body.to_string()),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn the_pseudonyms_that_exist_are_sent_once_and_again_when_asked() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    both(&harness).await;
+    let value = minted(&harness, FIRST).await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    subscribe(&harness.store, &stub, "/other", Some(OTHER)).await;
+    settled(&harness, 1).await;
+    let ehr = bodies(&stub, "/ehr").await;
+    assert_eq!(vec![of(FIRST, &value, false)], carried(&ehr[0]));
+    assert!(
+        !ehr[0].contains(SECOND),
+        "a patient without one is not sent"
+    );
+    let made: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the pseudonyms count");
+    assert_eq!(1, made, "no message makes one");
+
+    let domain: String = sqlx::query_scalar("SELECT id::text FROM pix.pseudonym_domain")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("one domain");
+    let uri = format!("/operator/pseudonym-domains/{domain}/send");
+    let blank = administered(
+        &harness,
+        Method::POST,
+        &uri,
+        serde_json::json!({"reason": " "}),
+    );
+    assert!(blank.await.status.is_client_error(), "it states a reason");
+    let asked = administered(
+        &harness,
+        Method::POST,
+        &uri,
+        serde_json::json!({"reason": "the record store was restored"}),
+    )
+    .await;
+    assert_eq!(StatusCode::ACCEPTED, asked.status, "{}", asked.body);
+    settled(&harness, 2).await;
+    assert_eq!(2, bodies(&stub, "/ehr").await.len());
+    assert_eq!(0, bodies(&stub, "/other").await.len());
+}
+
+#[tokio::test]
+async fn a_subscriber_reads_the_domain_and_is_one_in_no_other() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, _stub) = started().await;
+    let domain = |namespace: &str, readers: &[&str], subscribers: &[&str]| {
+        serde_json::json!({
+            "namespace": namespace, "name": "Research domain",
+            "reader_client_ids": readers, "subscriber_client_ids": subscribers,
+        })
+    };
+    let uri = "/operator/pseudonym-domains";
+    for refused in [
+        domain("urn:oid:2.999.7.2", &[], &[OTHER]),
+        domain("urn:oid:2.999.7.2", &[EHR], &[EHR]),
+    ] {
+        let answer = administered(&harness, Method::POST, uri, refused).await;
+        assert_eq!(StatusCode::BAD_REQUEST, answer.status, "{}", answer.body);
+    }
+    let taken = domain("urn:oid:2.999.7.2", &[OTHER], &[OTHER]);
+    let answer = administered(&harness, Method::POST, uri, taken).await;
+    assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+    assert_eq!(OTHER, answer.json()["subscriber_client_ids"][0]);
+}

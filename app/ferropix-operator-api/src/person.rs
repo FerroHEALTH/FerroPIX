@@ -34,6 +34,10 @@ pub struct Person {
     /// authoritative domain's record first, then the most recently received.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leading: Option<Demographics>,
+    /// The domains that give a person one number in which this one holds
+    /// several, ordered by system.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<NumberConflict>,
     /// The identifiers, ordered by domain system.
     pub identifiers: Vec<IdentifierRow>,
     /// The source records, one per domain record, ordered by domain system.
@@ -48,6 +52,49 @@ pub struct Person {
     pub undo: Option<String>,
     /// Every pseudonymisation domain, with the person's pseudonym in it.
     pub pseudonyms: Vec<PseudonymRow>,
+}
+
+/// The body of `POST {base}/operator/persons/{id}/separate`: the record that
+/// is taken out of the person into one of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Separate {
+    /// The record's id.
+    pub record: String,
+    /// The record's version as the steward read it.
+    pub version: u32,
+    /// Why, required and at most 500 characters.
+    pub reason: String,
+}
+
+/// What a separation answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Separated {
+    /// The steward action that records it.
+    pub action: String,
+    /// The person the record got.
+    pub person: String,
+}
+
+/// The different numbers a person holds in one domain that gives a person one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumberConflict {
+    /// The domain.
+    pub domain: DomainRef,
+    /// The numbers, two or more.
+    pub numbers: Vec<StatedNumber>,
+}
+
+/// One number of a [`NumberConflict`], with who states it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatedNumber {
+    /// The number, masked.
+    pub last: Masked,
+    /// The domains whose records state it, by system, each once.
+    pub stated_by: Vec<DomainRef>,
 }
 
 /// What a reveal names to unmask one identifier.
@@ -199,8 +246,9 @@ pub enum HistoryEvent {
         merge: String,
         /// The person that survives.
         survivor: String,
-        /// The person merged into it.
-        merged: String,
+        /// The person merged into it, if the merge joined two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merged: Option<String>,
     },
     /// A merge was reverted.
     Unmerged {
@@ -208,8 +256,9 @@ pub enum HistoryEvent {
         merge: String,
         /// The person that survived it.
         survivor: String,
-        /// The person restored.
-        merged: String,
+        /// The person restored, if the merge joined two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merged: Option<String>,
     },
     /// A steward action or a system action on the person, by its kind.
     Action {

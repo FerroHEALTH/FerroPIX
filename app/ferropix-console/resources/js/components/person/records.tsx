@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useFormat } from '@ferrohealth/ui';
 
 import { RecordStatus } from '@/components/person/identifiers';
+import { useSeparate } from '@/components/person/separate';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Demographics, Person, SourceRecord } from '@/types/person';
@@ -50,7 +51,10 @@ export function Records({ person }: Readonly<{ person: Person }>) {
     const t = useConsoleMessages();
     const r = t.records;
     const format = useFormat();
+    const { separate, dialog } = useSeparate(person.id);
     const leading = leadingRecord(person);
+    const separable =
+        person.status === 'active' && person.records.filter((record) => record.state === 'active').length > 1;
     const records = leading ? [leading, ...person.records.filter((record) => record.id !== leading.id)] : [];
     const shown = (field: Field, value: string): string => {
         if (field === 'birth') {
@@ -121,9 +125,25 @@ export function Records({ person }: Readonly<{ person: Person }>) {
                             </TableCell>
                         ))}
                     </TableRow>
+                    {separable ? (
+                        <TableRow>
+                            <TableHead scope="row">{t.separate.row}</TableHead>
+                            {records.map((record) => (
+                                <TableCell key={record.id}>
+                                    {record.state === 'active' ? (
+                                        <Button variant="outline" size="sm" onClick={() => separate(record)}>
+                                            {t.separate.action}
+                                            <span className="sr-only">{record.domain.name}</span>
+                                        </Button>
+                                    ) : null}
+                                </TableCell>
+                            ))}
+                        </TableRow>
+                    ) : null}
                 </TableBody>
             </Table>
             {leading ? <p className="text-sm text-muted-foreground">{r.compared(leading.domain.name)}</p> : null}
+            {dialog}
         </div>
     );
 }

@@ -19,6 +19,7 @@
 //! No specification governs the rotation: our own design.
 
 use secrecy::ExposeSecret as _;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::outbox::AUDIT_RECORD;
@@ -61,9 +62,10 @@ type CarriedRow = (
 type CarriedKey = (Uuid, i32, Uuid, Vec<u8>);
 
 /// The statements that find a row left under another key than the store's.
-const LEFT: [&str; 5] = [
+const LEFT: [&str; 6] = [
     "SELECT key_id FROM pix.source_record WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.carried_identifier WHERE key_id <> $1 LIMIT 1",
+    "SELECT key_id FROM pix.shared_number WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.outbox WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_outbox WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_quarantine WHERE key_id <> $1 LIMIT 1",
@@ -127,6 +129,10 @@ pub async fn run(store: &Store, old: &Sealer, batch: i64) -> Result<ResealReport
         };
         after = Some(last);
         tracing::info!(rewritten, "carried identifiers resealed in a batch");
+    }
+    let rewritten = reseal_shared(store, old, new).await?;
+    if rewritten > 0 {
+        tracing::info!(rewritten, "the numbers many persons hold are resealed");
     }
     loop {
         let rewritten = reseal_outbox_batch(store, old, new, batch).await?;
@@ -242,29 +248,69 @@ async fn reseal_records(
     .fetch_all(&mut *transaction)
     .await?;
     let last = rows.last().map(|row| row.0);
+    let rewritten = rewrite(
+        &mut transaction,
+        (old, new),
+        rows,
+        "UPDATE pix.source_record
+         SET identifier_hmac = $2, identifier_sealed = COALESCE($3, identifier_sealed),
+             key_id = $4
+         WHERE id = $1",
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok((rewritten, last))
+}
+
+/// Rewrites each of `rows` under the key of `old` with `update`, and returns how
+/// many it rewrote.
+async fn rewrite(
+    connection: &mut PgConnection,
+    (old, new): (&Sealer, &Sealer),
+    rows: Vec<RecordRow>,
+    update: &'static str,
+) -> Result<u64, StoreError> {
     let mut rewritten: u64 = 0;
     for (id, key_id, domain, sealed, plain) in rows {
         if key_id.as_slice() != old.key_id().as_bytes().as_slice() {
             continue;
         }
         let (hmac, resealed) = resealed(old, new, domain, sealed.as_deref(), plain)?;
-        sqlx::query(
-            "UPDATE pix.source_record
-             SET identifier_hmac = $2, identifier_sealed = COALESCE($3, identifier_sealed),
-                 key_id = $4
-             WHERE id = $1",
-        )
-        .bind(id)
-        .bind(hmac.as_slice())
-        .bind(resealed)
-        .bind(new.key_id().as_bytes().as_slice())
-        .execute(&mut *transaction)
-        .await?;
-        tracing::debug!(row = %id, "a record is resealed");
+        sqlx::query(update)
+            .bind(id)
+            .bind(hmac.as_slice())
+            .bind(resealed)
+            .bind(new.key_id().as_bytes().as_slice())
+            .execute(&mut *connection)
+            .await?;
+        tracing::debug!(row = %id, "a row is resealed");
         rewritten = rewritten.saturating_add(1);
     }
+    Ok(rewritten)
+}
+
+/// Rewrites every number many persons hold under the old key, and returns how
+/// many it rewrote. They are few, so one transaction holds them all.
+async fn reseal_shared(store: &Store, old: &Sealer, new: &Sealer) -> Result<u64, StoreError> {
+    let mut transaction = store.pool().begin().await?;
+    let rows: Vec<RecordRow> = sqlx::query_as(
+        "SELECT id, key_id, domain_id, identifier_sealed, identifier_value
+         FROM pix.shared_number ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    let rewritten = rewrite(
+        &mut transaction,
+        (old, new),
+        rows,
+        "UPDATE pix.shared_number
+         SET identifier_hmac = $2, identifier_sealed = COALESCE($3, identifier_sealed),
+             key_id = $4
+         WHERE id = $1",
+    )
+    .await?;
     transaction.commit().await?;
-    Ok((rewritten, last))
+    Ok(rewritten)
 }
 
 /// Rewrites the next batch of carried identifiers after `after`, in key
@@ -358,22 +404,26 @@ async fn reseal_outbox_batch(
     batch: i64,
 ) -> Result<u64, StoreError> {
     let mut transaction = store.pool().begin().await?;
-    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, payload_sealed FROM pix.outbox WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
+    let rows: Vec<(Uuid, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT id, payload_sealed, without_sealed FROM pix.outbox WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
     )
     .bind(old.key_id().as_bytes().as_slice())
     .bind(batch)
     .fetch_all(&mut *transaction)
     .await?;
     let mut rewritten: u64 = 0;
-    for (id, sealed) in rows {
-        let payload = old.open(id, &sealed)?;
-        sqlx::query("UPDATE pix.outbox SET payload_sealed = $2, key_id = $3 WHERE id = $1")
-            .bind(id)
-            .bind(new.seal(id, &payload)?)
-            .bind(new.key_id().as_bytes().as_slice())
-            .execute(&mut *transaction)
-            .await?;
+    for (id, sealed, without) in rows {
+        let again = |sealed: &[u8]| new.seal(id, &old.open(id, sealed)?);
+        sqlx::query(
+            "UPDATE pix.outbox SET payload_sealed = $2, key_id = $3, without_sealed = $4
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(again(&sealed)?)
+        .bind(new.key_id().as_bytes().as_slice())
+        .bind(without.as_deref().map(again).transpose()?)
+        .execute(&mut *transaction)
+        .await?;
         rewritten = rewritten.saturating_add(1);
     }
     transaction.commit().await?;

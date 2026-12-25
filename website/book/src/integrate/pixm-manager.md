@@ -85,7 +85,7 @@ success, or one `error` issue:
 | the body is no `Patient`, breaks the PDQm Patient profile or lacks the condition's identifier | `400` |
 | the condition's domain is unknown or retired | `400`, `code-invalid`, "identifier Assigning Authority not found" |
 | an identifier with an empty value | `422`, `business-rule` |
-| a revision of an identifier the Source subsumed | `422`, `business-rule` |
+| a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
 
 ## Every route

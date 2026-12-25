@@ -295,7 +295,8 @@ async fn an_enable_starts_at_once_with_the_first_message_not_taken() {
         subscription::update(
             &mut store.pool().acquire().await.expect("a connection"),
             away.id,
-            &requested
+            &requested,
+            None,
         )
         .await,
         Ok(Updated::Done(_))
@@ -325,12 +326,13 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
     let disable = request("Patient", &away.endpoint, "off");
     let requested = RequestedSubscription::read(Format::Json, disable.to_string().as_bytes())
         .expect("a PMIR Subscription");
-    subscription::update(&mut connection, away.id, &requested)
+    subscription::update(&mut connection, away.id, &requested, None)
         .await
         .expect("disabled");
     let next = ferropix_server::store::outbox::next_due(&store)
         .await
-        .expect("reads");
+        .expect("reads")
+        .due;
     assert_eq!(None, next, "nothing is sent to it");
     assert!(!rows(&store).await[0].3, "its message waits");
     assert!(

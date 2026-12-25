@@ -18,6 +18,7 @@ use crate::store::demographics;
 use crate::store::identifier::Rule;
 use crate::store::record::{self, Domain, Domains, PersonId, RecordId};
 use crate::store::seal::Sealer;
+use crate::store::shared_number::Numbers;
 use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
@@ -198,14 +199,14 @@ pub(super) fn local_keys(carried: &[Carried]) -> BTreeSet<IdentifierKey> {
 
 /// Returns the version the cross-referencing runs over, of a record in the
 /// master domain when `master`, compared in the `local` domains
-/// `local_domains` and, over persons, in the domains `single_domains` that
-/// give a person one identifier.
+/// `local_domains` and, over persons, by `numbers`, of which one many persons
+/// hold is left out.
 pub(super) fn me<'s>(
     record: RecordId,
     version: i32,
     subject: &'s Subject,
     carried: &[Carried],
-    (local_domains, single_domains): (&'s BTreeSet<Uuid>, &'s BTreeSet<Uuid>),
+    (local_domains, numbers): (&'s BTreeSet<Uuid>, &'s Numbers),
     master: bool,
 ) -> Me<'s> {
     Me {
@@ -218,9 +219,10 @@ pub(super) fn me<'s>(
             .iter()
             .filter(|c| c.kind == DomainKind::Authoritative)
             .map(|c| IdentifierKey::new(c.domain.uuid(), c.hmac))
+            .filter(|key| !numbers.is_shared(key))
             .collect(),
         own: None,
-        single_domains,
+        numbers,
         local_domains,
         phonetic: blocking::phonetic_key(subject),
         postal: blocking::postal_key(subject),

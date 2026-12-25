@@ -456,7 +456,7 @@ async fn a_merge_over_two_national_numbers_is_refused_and_its_preview_names_them
         ),
         "the survivor's number first"
     );
-    for party in [&seen.survivor, &seen.merged] {
+    for party in [&seen.survivor, super::merges::merged_of(&seen)] {
         assert_eq!(Some("Ada Wolderink"), party.summary.name.as_deref());
         assert_eq!(Some("1960-08-17"), party.summary.birth_date.as_deref());
         assert_eq!(Some("female"), party.summary.gender.as_deref());
@@ -515,7 +515,7 @@ async fn a_preview_shows_the_record_the_person_s_page_shows() {
     let undo = super::merges::revert_preview(&harness, &made.merge).await;
     assert_eq!(
         Some("Bram Wolderink"),
-        undo.merged.summary.name.as_deref(),
+        super::merges::merged_of(&undo).summary.name.as_deref(),
         "the person an undo restores shows what its record states"
     );
 }

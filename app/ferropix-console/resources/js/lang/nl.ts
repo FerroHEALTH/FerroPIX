@@ -71,6 +71,20 @@ export const nl: ConsoleMessages = {
         merges: 'Samenvoegingen deze week',
         mergesLine: (count: number, stewards: string, undone: string) =>
             `Door ${stewards} ${count === 1 ? 'beheerder' : 'beheerders'}, ${undone} ongedaan`,
+        twoNumbersItem: (count: number, shown: string) =>
+            count === 1
+                ? '1 persoon heeft twee verschillende nummers'
+                : `${shown} personen hebben twee verschillende nummers`,
+        twoNumbersMeta: 'Waarschijnlijk twee patiënten in één persoon',
+        twoNumbersState: 'Nakijken',
+        twoNumbersUnread: 'Personen met twee verschillende nummers konden niet worden geteld',
+        twoNumbersUnreadState: 'Onbekend',
+        sharedNumberItem: (last: string, persons: string) =>
+            `${persons} personen hebben het nummer dat eindigt op ${last}`,
+        sharedNumberMeta: (domain: string) => `${domain}. Te veel om iets te zeggen, dus het koppelt niemand`,
+        sharedNumbersMore: (count: number, shown: string) =>
+            count === 1 ? 'Nog 1 nummer hoort bij te veel personen' : `Nog ${shown} nummers horen bij te veel personen`,
+        sharedNumbersUnread: 'Nummers die bij te veel personen horen konden niet worden gelezen',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',
@@ -140,8 +154,20 @@ export const nl: ConsoleMessages = {
         empty: 'FerroPIX kent nog geen persoon.',
         noneFound: 'Geen persoon voldoet aan het filter.',
         states: { active: 'Actief', inactive: 'Geen levend record', merged: 'Samengevoegd' },
+        numbers: 'Nummers',
+        twoNumbers: 'Twee verschillende nummers',
+        sharedNumber: 'Eén nummer, te veel personen',
     },
     person: {
+        twoNumbers: {
+            title: 'Twee verschillende nummers in één persoon',
+            stated: (last: string, sources: string) => `${last}, volgens ${sources}`,
+            why: 'Een persoon heeft hier één nummer, dus deze records horen waarschijnlijk bij twee patiënten.',
+            undo: 'Heeft de laatste samenvoeging ze samengebracht, maak die dan ongedaan.',
+            correct: 'Heeft een bron het verkeerde nummer, dan moet die bron het verbeteren.',
+            history: 'Bekijk hoe ze samenkwamen',
+            records: 'Vergelijk de records',
+        },
         born: (date: string) => `Geboren ${date}`,
         noBirthDate: 'Geboortedatum onbekend',
         merged: 'Samengevoegd',
@@ -169,6 +195,16 @@ export const nl: ConsoleMessages = {
         noneYet: 'Nog geen',
         latest: 'Laatste wijzigingen',
         fullHistory: 'Hele geschiedenis',
+    },
+    separate: {
+        row: 'Andere patiënt?',
+        action: 'Uitnemen',
+        title: (source: string) => `Neem het record van ${source} uit deze persoon`,
+        description:
+            'Het record krijgt een eigen persoon en de abonnees horen het. Het matchen voegt de twee niet opnieuw samen. Een beheerder kan dat wel, en een samenvoeging die de bron stuurt ook.',
+        reason: 'Reden',
+        confirm: 'Uitnemen',
+        refused: 'Het record is niet uitgenomen. Laad de pagina opnieuw.',
     },
     records: {
         field: 'Veld',
@@ -198,6 +234,7 @@ export const nl: ConsoleMessages = {
         version: (version: number) => `Er kwam een nieuwe versie binnen, versie ${version}`,
         linked: (how: string) => `Er is een record gekoppeld: ${how}`,
         unlinked: 'Er is een record ontkoppeld',
+        mergedNumber: 'Een bron verving een nummer van deze persoon',
         mergedHere: (merged: string) => `${merged} is met deze persoon samengevoegd`,
         mergedAway: (survivor: string) => `Samengevoegd met ${survivor}`,
         unmerged: 'Een samenvoeging is ongedaan gemaakt',
@@ -224,8 +261,10 @@ export const nl: ConsoleMessages = {
             defer: 'Uitgesteld',
             merge: 'Samengevoegd door een beheerder',
             unmerge: 'Een samenvoeging is ongedaan gemaakt',
+            separate: 'Een beheerder nam een record uit',
         } as Record<string, string>,
         bySystem: {
+            unmerge: 'FerroPIX maakte een samenvoeging af die ongedaan was gemaakt',
             link: 'Gekoppeld door FerroPIX bij een voeding',
             merge: 'Samengevoegd door FerroPIX bij een voeding',
             'auto-link': 'Samengevoegd door FerroPIX op alleen de score',
@@ -254,6 +293,7 @@ export const nl: ConsoleMessages = {
         authoritative_identifier: 'Twee verschillende nummers',
         master_identities: 'Twee hoofdidentiteiten',
         number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
+        kept_apart: 'Een beheerder houdt deze twee apart',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',
@@ -386,6 +426,7 @@ export const nl: ConsoleMessages = {
         merge: 'Samenvoeging',
         survivor: 'Blijvend',
         merged: 'Samengevoegd',
+        noSecond: 'Geen tweede persoon',
         when: 'Wanneer',
         kinds: {
             steward: 'Beheerder',
@@ -411,6 +452,9 @@ export const nl: ConsoleMessages = {
         undoneLine: (by: string, at: string) => `Ongedaan gemaakt door ${by}, ${at}.`,
         logged: 'Deze pagina toont namen en geboortedata. Uw inzage wordt vastgelegd in het auditspoor.',
         retired: 'Samengevoegd (opgeheven)',
+        noSecond: 'De bron verving een nummer; er is geen tweede persoon samengevoegd.',
+        undoNumberText:
+            'Ongedaan maken laat het vervangen nummer weer op zichzelf staan, en de bron kan het weer aanleveren.',
         survivor: 'Blijvend',
         moved: (count: number, shown: string) =>
             `${shown} ${count === 1 ? 'identificatie' : 'identificaties'} verhuisd`,
@@ -434,7 +478,7 @@ export const nl: ConsoleMessages = {
         none: 'Geen',
         undoTitle: 'Ongedaan maken',
         undoText:
-            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug, licht dezelfde bronnen in en zet de gesloten paren terug in de rij.',
+            'Ongedaan maken herstelt de opgeheven persoon met zijn identificaties, zet zijn pseudoniemen terug en licht dezelfde bronnen in. De paren die de samenvoeging sloot, blijven gesloten.',
     },
     shortcuts: {
         queue: 'Beoordelingsrij',
@@ -486,7 +530,9 @@ export const nl: ConsoleMessages = {
         noBirthDate: 'Geboortedatum onbekend',
         moves: 'Identificatoren die meegaan',
         pseudonyms: 'Pseudoniemen die meegaan',
+        noSecond: 'Geen tweede persoon',
         stays: 'Sindsdien binnengekomen, blijft bij wie overblijft',
+        removes: 'Alleen bekend van de samenvoeging, wordt verwijderd',
         told: 'Wie het hoort',
         subscriptions: (count: string) => `${count} abonnementen`,
         closed: 'Paren die sluiten',
@@ -495,7 +541,7 @@ export const nl: ConsoleMessages = {
         reason: 'Reden',
         confirm: 'Samenvoegen',
         undoTitle: 'De laatste samenvoeging ongedaan maken',
-        undoDescription: 'De samengevoegde persoon komt terug met zijn records, en de bronnen horen het.',
+        undoDescription: 'Wat de samenvoeging meenam gaat terug naar waar het was, en de abonnees horen het.',
         undo: 'Ongedaan maken',
     },
     channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
@@ -689,7 +735,7 @@ export const nl: ConsoleMessages = {
         localHint: 'Uitgegeven door één systeem voor de eigen records. Een gedeeld nummer gaat naar een databeheerder.',
         national: 'Nationale identificatie',
         nationalHint:
-            'Uitgegeven door een nationale instantie. Een gedeeld nummer koppelt twee records zonder beoordeling.',
+            'Uitgegeven door een nationale instantie. Een nummer dat twee records van dezelfde naam en geboortedatum delen koppelt ze zonder beoordeling.',
         type: 'Soort identificator',
         typeHint: 'De soort waarmee elk record van dit domein wordt beantwoord. Die kan later niet worden gewijzigd.',
         types: {
@@ -740,6 +786,9 @@ export const nl: ConsoleMessages = {
         readers: 'Alleen lezen',
         readersHint:
             'De client-id van elk systeem dat een bestaand pseudoniem leest en er nooit een maakt, zoals een vraag over veel patiënten. Eén per regel.',
+        subscribers: 'Hoort ze in de feed',
+        subscribersHint:
+            'De client-id van elk systeem hierboven waarvan de abonnementen de pseudoniemen meekrijgen, één per regel. Noem er een alleen als het ze kan aannemen.',
         namespaceHint: 'Een OID, cijfers gescheiden door punten, of een absolute URI.',
         cancel: 'Annuleren',
         createDomain: 'Domein aanmaken',
@@ -827,6 +876,7 @@ export const nl: ConsoleMessages = {
         'resolve-duplicate': 'Dubbel record opgelost',
         merge: 'Samengevoegd',
         unmerge: 'Samenvoeging ongedaan',
+        separate: 'Record uitgenomen',
         view: 'Bekeken',
         reveal: 'Getoond',
         export: 'Spoor geëxporteerd',
@@ -834,6 +884,7 @@ export const nl: ConsoleMessages = {
         'domain-update': 'Domein gewijzigd',
         'pseudonym-domain-create': 'Pseudoniemdomein toegevoegd',
         'pseudonym-domain-update': 'Pseudoniemdomein gewijzigd',
+        'pseudonym-domain-send': 'Pseudoniemen van een domein opnieuw verstuurd',
         'pseudonym-mint': 'Pseudoniem uitgegeven',
         'pseudonym-resolve': 'Pseudoniem herleid',
     } as Record<string, string>,

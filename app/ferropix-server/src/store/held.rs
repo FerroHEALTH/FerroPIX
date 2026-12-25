@@ -12,13 +12,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
-use crate::store::blocking::carried_keys;
+use crate::store::blocking::unpacked_keys;
 use crate::store::record::{self, PersonId};
+use crate::store::shared_number::Numbers;
 
 /// The packed identifier keys the open links of the person `p` hold: each
 /// record's own identifier and those its head's block row keeps.
@@ -33,21 +34,44 @@ macro_rules! held_keys {
     };
 }
 
-pub(crate) use held_keys;
+/// The identifiers `i` the head of the record `r` states, its own and those it
+/// carries, each with its domain `d`, over the links `l`.
+macro_rules! held_identifiers {
+    () => {
+        "pix.link l
+         JOIN pix.source_record r ON r.id = l.record_id
+         CROSS JOIN LATERAL (
+             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
+                    r.identifier_value AS plain
+             UNION ALL
+             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
+             FROM pix.carried_identifier c
+             WHERE c.record_id = r.id AND c.version = r.head_version
+         ) i
+         JOIN pix.identifier_domain d ON d.id = i.domain_id"
+    };
+}
+
+pub(crate) use {held_identifiers, held_keys};
 
 /// The identifiers a person holds in the domains that give a person one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Held(BTreeSet<IdentifierKey>);
 
 impl Held {
-    /// Reads the packed keys `packed`, keeping those of the domains
-    /// `single`.
+    /// Reads the packed keys `packed`, keeping those that name one person by
+    /// `numbers`.
     ///
     /// # Errors
     /// Returns [`StoreError::Seal`] when the bytes are not whole keys.
-    pub fn read(packed: Option<&[u8]>, single: &BTreeSet<Uuid>) -> Result<Self, StoreError> {
+    pub fn read(packed: Option<&[u8]>, numbers: &Numbers) -> Result<Self, StoreError> {
         let mut keys = BTreeSet::new();
-        carried_keys(packed, single, &mut keys).map_err(StoreError::Seal)?;
+        for key in unpacked_keys(packed) {
+            let key = key.map_err(StoreError::Seal)?;
+            if numbers.names_one(&key) {
+                keys.insert(key);
+            }
+        }
         Ok(Self(keys))
     }
 
@@ -88,14 +112,53 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
     }
 }
 
-/// Reads what each of `persons` holds in the domains `single`.
+/// Pushes the subquery of the persons that hold two different numbers in one of
+/// the domains `single`, a person once for each such domain. A number many
+/// persons hold is nobody's, so it counts for none.
+///
+/// A person holds the identifiers of the records whose
+/// open link names it, and those the records' heads carry.
+pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
+    query.push(
+        "SELECT h.person_id
+         FROM (SELECT b.person_id, b.domain_id, r.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               WHERE b.person_id IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM pix.shared_number s
+                   WHERE s.domain_id = b.domain_id AND s.identifier_hmac = r.identifier_hmac)
+                 AND b.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")
+               UNION ALL
+               SELECT b.person_id, c.domain_id, c.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               JOIN pix.carried_identifier c
+                   ON c.record_id = r.id AND c.version = r.head_version
+               WHERE b.person_id IS NOT NULL AND b.carried IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM pix.shared_number s
+                   WHERE s.domain_id = c.domain_id AND s.identifier_hmac = c.identifier_hmac)
+                 AND c.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")) h
+         GROUP BY h.person_id, h.domain_id
+         HAVING min(h.identifier_hmac) <> max(h.identifier_hmac)",
+    );
+}
+
+/// Reads what each of `persons` holds that names one person by `numbers`.
 ///
 /// # Errors
 /// Returns [`StoreError`] when the statement fails or stored keys do not read.
 pub async fn of_persons(
     connection: &mut PgConnection,
     persons: &[Uuid],
-    single: &BTreeSet<Uuid>,
+    numbers: &Numbers,
 ) -> Result<BTreeMap<Uuid, Held>, StoreError> {
     let rows: Vec<(Uuid, Option<Vec<u8>>)> = sqlx::query_as(concat!(
         "SELECT p.id, ",
@@ -106,12 +169,13 @@ pub async fn of_persons(
     .fetch_all(&mut *connection)
     .await?;
     rows.into_iter()
-        .map(|(person, keys)| Ok((person, Held::read(keys.as_deref(), single)?)))
+        .map(|(person, keys)| Ok((person, Held::read(keys.as_deref(), numbers)?)))
         .collect()
 }
 
 /// Reads the domains in which the persons `first` and `second` hold
-/// different identifiers, of those that give a person one.
+/// different identifiers, of those that give a person one and a number many
+/// persons hold aside.
 ///
 /// # Errors
 /// Returns [`StoreError`] when a statement fails or stored keys do not read.
@@ -120,8 +184,8 @@ pub async fn contradictions(
     first: PersonId,
     second: PersonId,
 ) -> Result<BTreeSet<Uuid>, StoreError> {
-    let single = record::single_domains(&record::domains(&mut *connection).await?);
-    let mut held = of_persons(connection, &[first.uuid(), second.uuid()], &single).await?;
+    let numbers = record::domains_seen(&mut *connection).await?.numbers;
+    let mut held = of_persons(connection, &[first.uuid(), second.uuid()], &numbers).await?;
     let first = held.remove(&first.uuid()).unwrap_or_default();
     let second = held.remove(&second.uuid()).unwrap_or_default();
     Ok(first.contradicted(&second))
@@ -136,6 +200,7 @@ mod tests {
     use super::Held;
     use crate::matching::subject::IdentifierKey;
     use crate::store::blocking::packed_keys;
+    use crate::store::shared_number::Numbers;
 
     const NATIONAL: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
@@ -143,7 +208,27 @@ mod tests {
     fn held(keys: &[(Uuid, u8)]) -> Held {
         let hmacs: Vec<(Uuid, [u8; 32])> = keys.iter().map(|(d, h)| (*d, [*h; 32])).collect();
         let packed = packed_keys(hmacs.iter().map(|(domain, hmac)| (*domain, hmac)));
-        Held::read(packed.as_deref(), &BTreeSet::from([NATIONAL])).expect("whole keys")
+        Held::read(packed.as_deref(), &numbers(&[])).expect("whole keys")
+    }
+
+    /// The numbers of a store in which many persons hold the national numbers
+    /// `shared`.
+    fn numbers(shared: &[u8]) -> Numbers {
+        let shared = shared
+            .iter()
+            .map(|h| IdentifierKey::new(NATIONAL, [*h; 32]))
+            .collect();
+        Numbers::new(BTreeSet::from([NATIONAL]), shared)
+    }
+
+    #[test]
+    fn a_number_many_persons_hold_is_nobody_s() {
+        let packed = packed_keys([(NATIONAL, &[1; 32]), (NATIONAL, &[2; 32])]);
+        let kept = Held::read(packed.as_deref(), &numbers(&[1])).expect("whole keys");
+        assert_eq!(held(&[(NATIONAL, 2)]), kept, "the other number stays");
+        assert!(!kept.contradicts(&held(&[(NATIONAL, 2)])));
+        let more = numbers(&[]).with(BTreeSet::from([IdentifierKey::new(NATIONAL, [1; 32])]));
+        assert_eq!(numbers(&[1]), more);
     }
 
     #[test]

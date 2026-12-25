@@ -14,7 +14,8 @@
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
 //! delivered and abandoned messages older than the `[outbox]` retention,
-//! never a pending one. On `SIGTERM` it finishes the message in
+//! never a pending one, and takes out each number that no longer has too many
+//! holders ([`shared_number::settle`]). On `SIGTERM` it finishes the message in
 //! flight and claims no other; the server waits for it within its drain
 //! timeout, and a message it never reached stays in the outbox for the next
 //! start. [`Backlog`] is its readiness indicator, and [`Behind`] names the
@@ -40,8 +41,9 @@ use crate::config::section::hl7v2::Consumer;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::{FeedConsumer, consumer_of};
-use crate::store::Store;
-use crate::store::outbox::{self, Channel, Claimed, LEASE, Wake};
+use crate::feed::load;
+use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
+use crate::store::{Store, StoreError, shared_number};
 use crate::v2::notification::{self, Acknowledged, Party};
 
 /// The longest the sender sleeps without looking at the outbox.
@@ -165,6 +167,7 @@ async fn run(
         }
         if pruned.is_none_or(|at| at.elapsed() >= PRUNE_EVERY) {
             prune(&store, retention).await;
+            settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
         }
         let mut progressed = false;
@@ -183,14 +186,23 @@ async fn run(
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
             }
         }
-        let due = match outbox::next_due(&store).await {
-            Ok(due) => due,
+        let next = match outbox::next_due(&store).await {
+            Ok(next) => next,
             Err(error) => {
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
-                None
+                Next::default()
             }
         };
-        let wait = wait_after(progressed, due);
+        if next.load {
+            match load::step(&store).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::error!(error = %ferrohealth_server::run::chain(&error), "the pseudonyms that exist could not be written for a subscriber");
+                }
+            }
+        }
+        let wait = wait_after(progressed, next.due);
         if wait.is_zero() {
             continue;
         }
@@ -325,6 +337,21 @@ pub fn recipient(behind: &outbox::Behind) -> String {
         .unwrap_or_else(|| String::from("a subscriber"))
 }
 
+/// Takes out each number few enough persons hold again to say who a record is
+/// about.
+async fn settle(store: &Store) {
+    match shared_number::settle(store).await {
+        Ok(0) => {}
+        Ok(settled) => tracing::info!(
+            settled,
+            "numbers too many persons held count again: few hold them now"
+        ),
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "the numbers many persons hold could not be counted");
+        }
+    }
+}
+
 /// Deletes every settled message past `retention`, a batch at a time.
 async fn prune(store: &Store, retention: Retention) {
     let mut total: u64 = 0;
@@ -352,6 +379,14 @@ async fn prune(store: &Store, retention: Retention) {
 
 /// Delivers one claimed row and records how it went.
 async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
+    let row = match readable(store, row).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a subscriber may read a pseudonym could not be asked; its message falls due again after its lease");
+            return;
+        }
+    };
     let (outcome, backoff) = match row.channel {
         Channel::Xcpd => match channels.xcpd.as_ref() {
             Some(channel) => (
@@ -409,6 +444,26 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     if let Err(error) = recorded {
         tracing::error!(row = %row.id, error = %ferrohealth_server::run::chain(&error), "the outcome of an outbox delivery could not be recorded; the row falls due again after its lease");
     }
+}
+
+/// Returns `row` as its recipient may read it now.
+///
+/// A message with pseudonyms goes out without them when its subscription
+/// carries them no more. When that leaves nothing to say, the row is settled and
+/// `None` returned.
+async fn readable(store: &Store, mut row: Claimed) -> Result<Option<Claimed>, StoreError> {
+    let Some((carrying, subscription)) = row.carrying.take().zip(row.subscription) else {
+        return Ok(Some(row));
+    };
+    if crate::store::subscription::carries(store, subscription, carrying.domain).await? {
+        return Ok(Some(row));
+    }
+    let Some(without) = carrying.without else {
+        outbox::withdrawn(store, row.id).await?;
+        return Ok(None);
+    };
+    row.payload = without;
+    Ok(Some(row))
 }
 
 /// Sets the subscription of an ITI-93 row whose attempts are spent to `error`.

@@ -51,10 +51,13 @@ pub struct Change {
     pub action: Uuid,
     /// The surviving person.
     pub survivor: PersonId,
-    /// The person merged, or reactivated.
-    pub merged: PersonId,
+    /// The person merged, or reactivated; `None` for the revert of a merge
+    /// that joined no two persons.
+    pub merged: Option<PersonId>,
     /// How many records moved.
     pub moved: u64,
+    /// How many records a revert removed, known from the merge message alone.
+    pub removed: u64,
 }
 
 /// Why a revert was not made, beyond a decision's reasons.
@@ -119,21 +122,22 @@ pub async fn version(
 /// the check of the persons and the commit of their merge. The records come
 /// first, the order a feed locks in (`docs/architecture.md` §4.3); a record
 /// linked after they were locked changes the person's [`version`].
-async fn hold(
+pub(super) async fn hold(
     connection: &mut PgConnection,
-    persons: [PersonId; 2],
+    persons: &[PersonId],
     taken: Vec<Uuid>,
 ) -> Result<(), StoreError> {
-    let ids = persons.map(PersonId::uuid);
+    let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
     let mut records: Vec<Uuid> = sqlx::query_scalar(
         "SELECT record_id FROM pix.link WHERE person_id = ANY($1) AND upper_inf(valid)",
     )
-    .bind(ids.as_slice())
+    .bind(&ids)
     .fetch_all(&mut *connection)
     .await?;
     records.extend(taken);
     write::hold_records(connection, &records).await?;
-    write::advisory(connection, persons.map(write::person_key).to_vec()).await
+    let keys = persons.iter().map(|person| write::person_key(*person));
+    write::advisory(connection, keys.collect()).await
 }
 
 /// Merges as `request` asks, as `context`'s actor, and returns the
@@ -154,7 +158,7 @@ pub async fn merge(
 ) -> Result<(Transaction<'static, Postgres>, Change), DecideError> {
     let mut transaction = store.pool().begin().await?;
     let persons = [request.survivor, request.merged];
-    hold(&mut transaction, persons, Vec::new()).await?;
+    hold(&mut transaction, &persons, Vec::new()).await?;
     for (person, read) in [
         (request.survivor, &request.survivor_version),
         (request.merged, &request.merged_version),
@@ -199,8 +203,9 @@ pub async fn merge(
             merge: made.merge,
             action: made.action,
             survivor: request.survivor,
-            merged: request.merged,
+            merged: Some(request.merged),
             moved,
+            removed: 0,
         },
     ))
 }
@@ -212,7 +217,8 @@ pub async fn merge(
 /// # Errors
 ///
 /// Returns [`RevertError::NotLatest`] when a later merge of the survivor,
-/// into it or into another person, is unreverted, [`DecideError::NotFound`] for an unknown merge,
+/// into it or into another person, is unreverted,
+/// [`DecideError::NotFound`] for an unknown merge,
 /// [`DecideError::Stale`] when the merge was reverted, a person moved or a
 /// moved record's link changed since, and [`DecideError::Feed`] when the
 /// store refuses a statement.
@@ -224,7 +230,7 @@ pub async fn revert(
     context: &Context,
 ) -> Result<(Transaction<'static, Postgres>, Change), RevertError> {
     let mut transaction = store.pool().begin().await?;
-    let row: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+    let row: Option<(Uuid, Option<Uuid>, bool)> = sqlx::query_as(
         "SELECT survivor_id, merged_id, reverted_at IS NOT NULL FROM pix.merge WHERE id = $1 FOR UPDATE",
     )
     .bind(merge)
@@ -236,9 +242,11 @@ pub async fn revert(
     if reverted {
         return Err(DecideError::Stale.into());
     }
-    let (survivor, merged) = (PersonId::from_uuid(survivor), PersonId::from_uuid(merged));
+    let survivor = PersonId::from_uuid(survivor);
+    let merged = merged.map(PersonId::from_uuid);
+    let persons: Vec<PersonId> = std::iter::once(survivor).chain(merged).collect();
     let taken = undone::taken(&mut transaction, merge).await?;
-    hold(&mut transaction, [survivor, merged], taken)
+    hold(&mut transaction, &persons, taken)
         .await
         .map_err(DecideError::from)?;
     if let Some(latest) = latest(&mut transaction, survivor).await?
@@ -246,10 +254,7 @@ pub async fn revert(
     {
         return Err(RevertError::NotLatest { latest });
     }
-    let survivor_state = status(&mut transaction, survivor).await?;
-    let merged_state = status(&mut transaction, merged).await?;
-    let in_place = matches!(survivor_state, Some((ref status, None)) if status == "active")
-        && matches!(merged_state, Some((ref status, Some(into))) if status == "merged" && into == survivor.uuid());
+    let in_place = in_place(&mut transaction, survivor, merged).await?;
     let current = version(&mut transaction, survivor)
         .await
         .map_err(DecideError::Feed)?;
@@ -261,7 +266,7 @@ pub async fn revert(
         "unmerge",
         context,
         Subjects {
-            person: Some(merged),
+            person: Some(merged.unwrap_or(survivor)),
             merge: Some(merge),
             ..Subjects::default()
         },
@@ -271,17 +276,15 @@ pub async fn revert(
     .map_err(|error| DecideError::Feed(error.into()))?;
     let effects = undone::returning(&mut transaction, merge).await?;
     let ended = (survivor, action);
-    let moved = undone::give_back(&mut transaction, store, &effects, ended, context)
+    let given = undone::give_back(&mut transaction, store, &effects, ended, context)
         .await
         .map_err(DecideError::Feed)?;
     sqlx::query("UPDATE pix.person SET status = 'active', merged_into = NULL WHERE id = $1")
-        .bind(merged.uuid())
+        .bind(merged.map(PersonId::uuid))
         .execute(&mut *transaction)
         .await?;
-    let changes = [
-        announce::Change::Updated(survivor),
-        announce::Change::Updated(merged),
-    ];
+    let changes: Vec<announce::Change> =
+        persons.into_iter().map(announce::Change::Updated).collect();
     announce::announce(&mut transaction, store, &changes)
         .await
         .map_err(DecideError::Feed)?;
@@ -300,7 +303,8 @@ pub async fn revert(
             action,
             survivor,
             merged,
-            moved,
+            moved: given.moved,
+            removed: given.removed,
         },
     ))
 }
@@ -323,6 +327,26 @@ pub async fn latest(
     .bind(survivor.uuid())
     .fetch_optional(&mut *connection)
     .await
+}
+
+/// Returns whether `survivor` is active and `merged`, when there is one,
+/// merged into it.
+async fn in_place(
+    connection: &mut PgConnection,
+    survivor: PersonId,
+    merged: Option<PersonId>,
+) -> Result<bool, sqlx::Error> {
+    let stands = status(connection, survivor).await?;
+    if !matches!(stands, Some((ref status, None)) if status == "active") {
+        return Ok(false);
+    }
+    let Some(merged) = merged else {
+        return Ok(true);
+    };
+    let into = status(connection, merged).await?;
+    Ok(
+        matches!(into, Some((ref status, Some(into))) if status == "merged" && into == survivor.uuid()),
+    )
 }
 
 /// Returns the status of `person` and the survivor it was merged into.

@@ -43,6 +43,8 @@ pub async fn persons(
         text,
         domain: None,
         state: None,
+        two_numbers: false,
+        shared_number: None,
         offset: 0,
         limit: Some(SHOWN),
     };

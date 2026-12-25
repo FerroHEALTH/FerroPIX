@@ -107,7 +107,7 @@ export default function MergesIndex({
             meta: { phone: 'under' },
             header: m.merged,
             enableSorting: false,
-            cell: ({ row }) => <Party party={row.original.merged} />,
+            cell: ({ row }) => (row.original.merged ? <Party party={row.original.merged} /> : m.noSecond),
         },
         {
             id: 'kind',

@@ -36,6 +36,9 @@ pub enum Conflict {
     /// The two share a number in an authoritative domain, and state another
     /// name or birth date, or too little to tell.
     NumberAlone,
+    /// A steward keeps the two apart: they undid a merge of the two persons,
+    /// called them two patients or took one record out of the other's person.
+    KeptApart,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in

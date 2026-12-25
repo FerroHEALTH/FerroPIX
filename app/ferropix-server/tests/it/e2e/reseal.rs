@@ -99,6 +99,17 @@ async fn db_reseal_rewrites_every_identifier_column_and_the_old_key_opens_nothin
             value,
         ));
     }
+    let (shared, _, _) = written.first().expect("a record is written");
+    sqlx::query(
+        "INSERT INTO pix.shared_number
+             (domain_id, identifier_hmac, identifier_sealed, identifier_value, key_id)
+         SELECT domain_id, identifier_hmac, identifier_sealed, identifier_value, key_id
+         FROM pix.source_record WHERE id = $1",
+    )
+    .bind(shared.uuid())
+    .execute(old.pool())
+    .await
+    .unwrap();
     let before = columns(&old).await;
     old.close().await;
 
@@ -137,6 +148,15 @@ async fn db_reseal_rewrites_every_identifier_column_and_the_old_key_opens_nothin
     for (id, domain, value) in &written {
         assert_found_by_the_new_key_alone(&new, &old_sealer, *id, domain, value).await;
     }
+    let followed: bool = sqlx::query_scalar(
+        "SELECT s.identifier_hmac = r.identifier_hmac AND s.key_id = r.key_id
+         FROM pix.shared_number s, pix.source_record r WHERE r.id = $1",
+    )
+    .bind(shared.uuid())
+    .fetch_one(new.pool())
+    .await
+    .unwrap();
+    assert!(followed, "a number many persons hold is resealed with them");
     let stored = key::stored(new.pool()).await.unwrap().unwrap();
     assert_eq!(new.sealer().key_id(), stored.key_id);
     assert_eq!(None, stored.pending);
@@ -221,6 +241,7 @@ async fn db_reseal_rewrites_the_payloads_waiting_in_the_outbox() {
         max_attempts: 3,
         subscription: None,
         consumer: None,
+        carrying: None,
     };
     outbox::enqueue(old.pool(), old.sealer(), &message)
         .await

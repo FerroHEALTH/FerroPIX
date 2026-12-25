@@ -11,7 +11,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::patient::{DomainRef, Summary};
+use crate::patient::{DomainRef, Masked, Summary};
 
 /// The rows a page of a list holds when the request names no limit.
 pub const DEFAULT_LIMIT: u32 = 50;
@@ -43,6 +43,14 @@ pub struct PersonQuery {
     /// Only persons in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<PersonState>,
+    /// Only persons that hold two different numbers in a domain that gives a
+    /// person one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_numbers: bool,
+    /// Only persons that hold the number of this id, one that many persons
+    /// hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_number: Option<String>,
     /// The persons skipped before this page.
     #[serde(default)]
     pub offset: u32,
@@ -65,6 +73,14 @@ pub struct PersonFilter {
     /// Only persons in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<PersonState>,
+    /// Only persons that hold two different numbers in a domain that gives a
+    /// person one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_numbers: bool,
+    /// Only persons that hold the number of this id, one that many persons
+    /// hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_number: Option<String>,
     /// The persons skipped before this page.
     #[serde(default)]
     pub offset: u32,
@@ -79,6 +95,8 @@ impl fmt::Debug for PersonFilter {
             .field("text", &"***")
             .field("domain", &self.domain)
             .field("state", &self.state)
+            .field("two_numbers", &self.two_numbers)
+            .field("shared_number", &self.shared_number)
             .field("offset", &self.offset)
             .field("limit", &self.limit)
             .finish()
@@ -117,6 +135,60 @@ pub struct Persons {
     pub next: Option<u32>,
     /// The persons of this page.
     pub rows: Vec<PersonRow>,
+}
+
+/// What `GET {base}/operator/persons/two-numbers` answers with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoNumbers {
+    /// How many persons hold two different numbers in a domain that gives a
+    /// person one.
+    pub persons: u64,
+}
+
+/// The page `GET {base}/operator/persons/shared-numbers` asks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedNumberQuery {
+    /// The numbers skipped before this page.
+    #[serde(default)]
+    pub offset: u32,
+    /// The numbers a page holds, at most [`MAX_LIMIT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One number of an authoritative domain that more persons hold than one
+/// number can belong to, so it joins nobody.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedNumber {
+    /// Its id, which the persons list filters on.
+    pub id: String,
+    /// The domain it is a number of.
+    pub domain: DomainRef,
+    /// The number, masked.
+    pub last: Masked,
+    /// How many persons hold it.
+    pub persons: u64,
+    /// When a feed found it, RFC 3339 UTC.
+    pub noted_at: String,
+}
+
+/// What `GET {base}/operator/persons/shared-numbers` answers with: one page,
+/// the number the most persons hold first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedNumbers {
+    /// How many such numbers there are.
+    pub total: u64,
+    /// The numbers skipped before this page.
+    pub offset: u32,
+    /// The offset of the next page, when numbers follow this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
+    /// The numbers of this page.
+    pub rows: Vec<SharedNumber>,
 }
 
 #[cfg(test)]

@@ -73,7 +73,7 @@ pub(super) async fn endpoint(pki: &Pki) -> (SocketAddr, Seen) {
         .add(CertificateDer::from_pem_slice(pki.authority.as_bytes()).expect("the authority"))
         .expect("a root");
     // The process may hold more than one rustls provider, so the case names its own.
-    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier =
         WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
             .build()

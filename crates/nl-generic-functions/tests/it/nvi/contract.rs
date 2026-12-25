@@ -4,8 +4,9 @@
 //! The search the client sends, held to the vendored Localization Service
 //! capability statement and localization record profile of the IG.
 
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{FHIR_JSON, PATIENT, PROMPT, SEARCH, client, patient, searchset};
 use crate::ig::{has_rule, source};

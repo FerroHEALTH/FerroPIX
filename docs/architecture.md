@@ -1775,6 +1775,7 @@ our own design.
 | `app/ferropix-server` | the server: configuration, store, matching, the three faces, audit, health, the operator API | `ihe-iti`, `nl-generic-functions`, `ferropix-operator-api` |
 | `app/ferropix-console` | the console (Laravel for Rust, Inertia and React) | `ferropix-operator-api` |
 | `tools/ferropix-testkit` | the PostgreSQL and stub-provider containers behind `FERROPIX_E2E`, the MLLP sender, the synthetic fixtures (no real identifier, ever) | path-only dev-dependency |
+| `tools/stub-server` | the `wiremock` server every suite stubs another system with | path-only dev-dependency |
 | `fuzz/` | the fuzz targets of section 11 | |
 
 `ferropix-*` members are `publish = false`; `ihe-iti` and

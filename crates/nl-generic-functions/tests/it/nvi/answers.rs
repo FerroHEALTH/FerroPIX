@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use nl_generic_functions::nvi::error::{Malformation, NviError};
 use serde_json::{Value, json};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     FHIR_JSON, PATIENT, PROMPT, SEARCH, client, patient, record, searchset, service,

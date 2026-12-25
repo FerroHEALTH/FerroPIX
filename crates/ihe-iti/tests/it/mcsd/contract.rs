@@ -10,8 +10,9 @@
 use ihe_iti::mcsd::client::{CareService, McsdClient};
 use ihe_iti::mcsd::directory::Directory;
 use serde::Deserialize;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{BASE, FHIR_JSON, budget, bundle, client, matched, vendored};
 

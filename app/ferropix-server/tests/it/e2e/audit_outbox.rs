@@ -31,9 +31,10 @@ use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
 use ihe_atna::balp::{Exchange, Outcome};
 use serde_json::Value;
 use sqlx::PgPool;
+use stub_server::MockServer;
 use uuid::Uuid;
 use wiremock::matchers;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::feeds::{self, Fed, Patient, SOURCE, context, feeder, start};
 use super::{admin, app_role, fresh_key, outbox_records, settings};

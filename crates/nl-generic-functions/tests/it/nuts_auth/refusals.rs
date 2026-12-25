@@ -10,8 +10,9 @@ use http::StatusCode;
 use nl_generic_functions::nuts_auth::error::{Malformation, MetadataError, NutsAuthError, Step};
 use nl_generic_functions::nuts_auth::presentation::Mismatch;
 use nl_generic_functions::nuts_auth::{Grant, RESPONSE_LIMIT};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{Fixture, PROMPT, SCOPE};
 

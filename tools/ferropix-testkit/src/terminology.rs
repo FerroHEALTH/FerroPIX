@@ -21,8 +21,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{Mock, Request, Respond, ResponseTemplate};
 
 /// The base of the HL7 v2-to-FHIR 1.0.0 `ConceptMap` canonical urls.
 const GUIDE: &str = "http://hl7.org/fhir/uv/v2mappings/ConceptMap/";

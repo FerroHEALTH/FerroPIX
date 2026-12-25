@@ -21,8 +21,9 @@ use std::time::Duration;
 use ihe_iti::pixm::identifier::{SourceIdentifier, TargetSystem};
 use ihe_iti::pixm::{Invocation, PixmClient};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::outbound::outbound;
 

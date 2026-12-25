@@ -15,9 +15,10 @@ use ihe_iti::pmir::error::{SubscribeError, SubscriptionMalformation};
 use ihe_iti::pmir::subscription::{
     Criteria, Search, Subscribed, SubscriptionRequest, SubscriptionStatus, Switch,
 };
+use stub_server::MockServer;
 use url::Url;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{DOMAIN, FHIR_JSON, PROMPT, subscriber};
 

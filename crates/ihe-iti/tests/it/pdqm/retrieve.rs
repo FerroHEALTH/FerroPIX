@@ -11,8 +11,9 @@ use ihe_iti::outcome::IssueType;
 use ihe_iti::pdqm::error::{Malformation, PdqmError};
 use ihe_iti::pdqm::matches::Retrieved;
 use secrecy::{ExposeSecret, SecretString};
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{FHIR_JSON, PROMPT, client, outcome};
 

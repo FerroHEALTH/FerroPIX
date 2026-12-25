@@ -11,8 +11,9 @@ use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, ResolutionEntry,
 };
 use ferropix_testkit::problem::{ProblemError, refusal};
+use stub_server::MockServer;
 use wiremock::matchers::{body_string_contains, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::PERSON;
 

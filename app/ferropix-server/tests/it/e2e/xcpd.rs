@@ -38,9 +38,10 @@ use ihe_iti::xcpd::error::{DetectedIssue, XcpdError};
 use ihe_iti::xcpd::identifier::{HomeCommunityId, Oid, PatientIdentifier};
 use ihe_iti::xcpd::request::{DiscoveryQuery, ProcessingCode, RespondingGateway};
 use secrecy::{ExposeSecret as _, SecretString};
+use stub_server::MockServer;
 use tower::ServiceExt as _;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::decisions::{fed, patient};
 use super::pixm::{Harness, synthetic_seeds};

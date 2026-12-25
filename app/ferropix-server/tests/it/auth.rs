@@ -34,9 +34,10 @@ use ferropix_server::problem::Kind;
 use http::{Method, Request, StatusCode, header};
 use jsonwebtoken::jwk::Jwk;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use stub_server::MockServer;
 use tower::ServiceExt as _;
 use wiremock::matchers;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::support::Secrets;
 

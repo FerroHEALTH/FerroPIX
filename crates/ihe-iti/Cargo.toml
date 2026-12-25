@@ -6,7 +6,7 @@ description = "The IHE IT Infrastructure (ITI) identity profiles: PIXm (ITI-83, 
 # The crate's own version line, continued from FerroFED's 0.0.38 and apart
 # from the product version (.claude/rules/crates-publishing.md; no
 # specification governs this: our own design).
-version = "0.45.4"
+version = "0.45.5"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -222,6 +222,8 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "net", "io-util"] }
 tracing-subscriber = { workspace = true }
+# The stub servers, each let go on a thread of its own.
+stub-server = { path = "../../tools/stub-server" }
 wiremock = { workspace = true }
 
 # docs.rs builds with the default features unless told otherwise, and this

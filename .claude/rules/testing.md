@@ -26,6 +26,8 @@ applies to every crate.
 - **Upstreams:** every system FerroPIX calls (a Patient Identity Source, a
   subscriber, an Audit Record Repository, a terminology server) is a
   `wiremock` stub or an in-process MLLP peer. No test reaches the network.
+  Start a stub with `stub_server::MockServer` (`tools/stub-server`): the drop
+  of `wiremock`'s own can hang a test for good, and clippy refuses it.
 - **The store:** tests run against the real store engine, never a mock of
   it; an end-to-end lane behind its own gate starts the pinned containers.
 - **The audit trail** is read back through the stub repository, so a case

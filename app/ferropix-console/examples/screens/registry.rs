@@ -9,8 +9,9 @@ use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{
     Admission, EventCount, Health, HourMessages, Message, Source, SourcePage, Sources, Today,
 };
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The HL7 v2 sender the source page shows.
 pub(super) const SENDER: &str = "GPNET.ADT";

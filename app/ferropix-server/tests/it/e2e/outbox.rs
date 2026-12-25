@@ -21,8 +21,9 @@ use ferropix_server::xcpd::routes;
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::method;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::pixm::{Harness, synthetic_seeds};
 use super::xcpd::{

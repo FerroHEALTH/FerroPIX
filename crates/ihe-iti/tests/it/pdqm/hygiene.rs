@@ -16,8 +16,9 @@ use ihe_iti::pdqm::PdqmClient;
 use ihe_iti::pdqm::error::PdqmError;
 use ihe_iti::pdqm::query::{PatientQuery, StringMatch};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     DOMAIN, FHIR_JSON, PROMPT, SEARCH, client, entry, outcome, searchset, supplier,

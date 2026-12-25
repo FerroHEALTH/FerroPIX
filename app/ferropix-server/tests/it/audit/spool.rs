@@ -39,8 +39,9 @@ use ihe_iti::pixm::audit::manager_query;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use secrecy::SecretString;
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::auth::{Captured, EVERY_SCOPE, Issuer, bearer, send, settings as auth_settings};
 use crate::support::Secrets;

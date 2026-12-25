@@ -19,8 +19,9 @@ use ferropix_server::config::Config;
 use ferropix_server::config::settings::Settings;
 use http::{Method, StatusCode};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
+use stub_server::MockServer;
 use wiremock::matchers;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::auth::{AUDIENCE, application, bearer, send, signing_key};
 use crate::support::Secrets;

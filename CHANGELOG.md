@@ -15,8 +15,8 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [0.0.73] - 2026-12-25
 
-**This release repairs one security fault and changes nothing else. Upgrade every FerroPIX
-on which more than one system holds the scope `system/Subscription.cruds`, or on which a
+**This release repairs one security fault and changes no other behaviour. Upgrade every
+FerroPIX on which more than one system holds the scope `system/Subscription.cruds`, or on which a
 subscription states a `channel.header`.** Advisory: GHSA-rpxp-vxmg-xgjw.
 
 **You have nothing to do beside the upgrade** when no system subscribes to your changes

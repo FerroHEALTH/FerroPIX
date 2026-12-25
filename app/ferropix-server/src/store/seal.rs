@@ -297,7 +297,7 @@ impl Sealer {
 mod tests {
     use uuid::Uuid;
 
-    use super::{IdentifierValue, SealError, Sealer};
+    use super::{Aad, IdentifierValue, NONCE_LEN, Nonce, SEALED_FORMAT, SealError, Sealer};
     use crate::config::section::db::{KeyFormatError, SealingKey};
 
     fn key(byte: u8) -> SealingKey {
@@ -379,11 +379,8 @@ mod tests {
         assert_eq!(value, sealer.open(domain, &earlier).unwrap());
         let sealed = sealer.seal(domain, &value).unwrap();
         assert_eq!(earlier.len(), sealed.len());
-        assert_eq!(
-            sealed.len(),
-            sealed.capacity(),
-            "it is written into one buffer of its size"
-        );
+        assert_eq!(Some(&SEALED_FORMAT), sealed.first());
+        assert_eq!(value, sealer.open(domain, &sealed).unwrap());
     }
 
     #[test]

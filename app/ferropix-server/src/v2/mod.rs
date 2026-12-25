@@ -15,3 +15,4 @@
 pub mod notification;
 pub mod pid;
 pub mod stamped;
+pub mod stated;

@@ -7,12 +7,15 @@
 //! (`docs/architecture.md` §4.3). No specification governs the writes: our
 //! own design.
 
+use std::sync::LazyLock;
+
 use fhir_types::r4::patient::Patient;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
@@ -222,26 +225,30 @@ pub(super) async fn lock(
     }))
 }
 
-/// Locks the record `hmac` names in `domain` as [`lock`] does.
-///
-/// The same statement returns the store's [`record::DOMAINS_FINGERPRINT`],
-/// whether or not the store holds the record.
-async fn lock_seeing_domains(
-    connection: &mut PgConnection,
-    domain: DomainId,
-    hmac: &[u8; 32],
-) -> Result<(Option<Locked>, String), StoreError> {
-    type Row = (
-        String,
-        Option<Uuid>,
-        Option<i32>,
-        Option<bool>,
-        Option<bool>,
-        Option<Uuid>,
-    );
-    let (fingerprint, id, head, active, removed, person): Row =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id
+/// What the current version of a record holds, read to complete a message that
+/// states only what changed.
+pub(super) struct Head {
+    /// Its demographics, as JSON text.
+    pub demographics: String,
+    /// What it keeps of its message, `None` when it states the whole record.
+    pub stated: Option<Stated>,
+}
+
+impl Head {
+    /// Reads the two columns.
+    fn read(demographics: String, stated: Option<&[u8]>) -> Self {
+        Self {
+            demographics,
+            stated: stated.and_then(Stated::unpack),
+        }
+    }
+}
+
+/// [`lock_seeing_domains`]'s statement, written once.
+static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id,
+                    v.demographics::text, v.stated
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
@@ -249,13 +256,43 @@ async fn lock_seeing_domains(
                          WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
                  FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
                  FOR UPDATE OF s
-             ) AS r ON true",
-            record::DOMAINS_FINGERPRINT
-        )))
-        .bind(domain.uuid())
-        .bind(hmac.as_slice())
-        .fetch_one(&mut *connection)
-        .await?;
+             ) AS r ON true
+             LEFT JOIN LATERAL (
+                 SELECT p.demographics, p.stated FROM pix.source_record_version p
+                 WHERE $3 AND p.record_id = r.id AND p.version = r.head_version
+             ) AS v ON true",
+        record::DOMAINS_FINGERPRINT
+    )
+});
+
+/// Locks the record `hmac` names in `domain` as [`lock`] does, and reads its
+/// [`Head`] when `completing`.
+///
+/// The same statement returns the store's [`record::DOMAINS_FINGERPRINT`],
+/// whether or not the store holds the record.
+async fn lock_seeing_domains(
+    connection: &mut PgConnection,
+    domain: DomainId,
+    hmac: &[u8; 32],
+    completing: bool,
+) -> Result<(Option<Locked>, Option<Head>, String), StoreError> {
+    type Row = (
+        String,
+        Option<Uuid>,
+        Option<i32>,
+        Option<bool>,
+        Option<bool>,
+        Option<Uuid>,
+        Option<String>,
+        Option<Vec<u8>>,
+    );
+    let (fingerprint, id, head, active, removed, person, demographics, stated): Row =
+        sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
+            .bind(domain.uuid())
+            .bind(hmac.as_slice())
+            .bind(completing)
+            .fetch_one(&mut *connection)
+            .await?;
     let locked = match (id, head, active, removed) {
         (Some(id), Some(head), Some(active), Some(removed)) => Some(Locked {
             id: RecordId::from_uuid(id),
@@ -267,28 +304,61 @@ async fn lock_seeing_domains(
         }),
         _ => None,
     };
-    Ok((locked, fingerprint))
+    let head = demographics.map(|text| Head::read(text, stated.as_deref()));
+    Ok((locked, head, fingerprint))
 }
 
-/// Locks the record of `value` in `domain` as [`lock_or_insert`] does.
+/// Locks the record `hmac` names in `domain`, with its [`Head`] when
+/// `completing`, both `None` for one the store does not hold.
 ///
-/// The revision's identity `hmac` was read under the domains of `fingerprint`;
-/// it returns `None` when the store's domains have moved since.
-pub(super) async fn lock_or_insert_under(
+/// The identity was read under the domains of `fingerprint`; it returns `None`
+/// when the store's domains have moved since.
+pub(super) async fn lock_under(
     connection: &mut PgConnection,
-    keys: &Sealer,
     (domain, fingerprint): (&Domain, &str),
-    (value, hmac): (&IdentifierValue, &[u8; 32]),
-    fed: &Fed<'_>,
-) -> Result<Option<Locked>, StoreError> {
-    let (locked, seen) = lock_seeing_domains(connection, domain.id, hmac).await?;
-    if seen != fingerprint {
-        return Ok(None);
-    }
-    match locked {
-        Some(locked) => Ok(Some(locked)),
-        None => insert(connection, keys, domain, value, fed).await.map(Some),
-    }
+    hmac: &[u8; 32],
+    completing: bool,
+) -> Result<Option<(Option<Locked>, Option<Head>)>, StoreError> {
+    let (locked, head, seen) = lock_seeing_domains(connection, domain.id, hmac, completing).await?;
+    Ok((seen == fingerprint).then_some((locked, head)))
+}
+
+/// Reads the [`Head`] of the locked record `locked`.
+pub(super) async fn head(
+    connection: &mut PgConnection,
+    locked: &Locked,
+) -> Result<Option<Head>, StoreError> {
+    let row: Option<(String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT demographics::text, stated FROM pix.source_record_version
+         WHERE record_id = $1 AND version = $2",
+    )
+    .bind(locked.id.uuid())
+    .bind(locked.head)
+    .fetch_optional(&mut *connection)
+    .await?;
+    Ok(row.map(|(text, stated)| Head::read(text, stated.as_deref())))
+}
+
+/// Reads what the versions of `record` keep of their messages, those after the
+/// last version that states the whole record.
+pub(super) async fn history(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Vec<Stated>, StoreError> {
+    let kept: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT v.stated FROM pix.source_record_version v
+         WHERE v.record_id = $1 AND v.stated IS NOT NULL
+           AND v.version > coalesce((SELECT max(w.version) FROM pix.source_record_version w
+                                     WHERE w.record_id = $1 AND w.stated IS NULL), 0)
+         ORDER BY v.version",
+    )
+    .bind(record.uuid())
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(kept
+        .iter()
+        .filter_map(|kept| Stated::unpack(kept))
+        .collect())
 }
 
 /// Locks the record of `value` in `domain`, or inserts it with the blocking
@@ -313,7 +383,7 @@ pub(super) async fn lock_or_insert(
 
 /// Inserts the record of `value` in `domain` with the blocking keys and the
 /// identifiers of `fed`.
-async fn insert(
+pub(super) async fn insert(
     connection: &mut PgConnection,
     keys: &Sealer,
     domain: &Domain,
@@ -347,10 +417,12 @@ macro_rules! version_written {
     () => {
         "WITH written AS (
              INSERT INTO pix.source_record_version
-                 (record_id, version, demographics, channel, request_id)
-             VALUES ($1, $2, $3::jsonb, $4, $5)
-             RETURNING (SELECT p.demographics = $3::jsonb FROM pix.source_record_version p
-                        WHERE p.record_id = $1 AND p.version = $6) AS unchanged
+                 (record_id, version, demographics, channel, request_id, stated)
+             VALUES ($1, $2, $3::jsonb, $4, $5, $22)
+             RETURNING coalesce($23::boolean,
+                                (SELECT p.demographics = $3::jsonb
+                                 FROM pix.source_record_version p
+                                 WHERE p.record_id = $1 AND p.version = $6)) AS unchanged
          ), block AS (
              UPDATE pix.record_block
              SET block_phonetic = $8, block_month = $20, block_initial = $21, block_postal = $9,
@@ -385,14 +457,14 @@ const ADD_VERSION: &str = version_written!();
 
 /// [`add_version`]'s statement that also reads the other records, in the
 /// rows after its first, as [`blocking::FEED_OTHERS`] reads them with its
-/// values bound from `$22`. The read sees the store as the statement
+/// values bound from `$24`. The read sees the store as the statement
 /// starts, so its rows are the ones a read after the version would give
 /// for every record but the version's own, which it leaves out (#1078).
 const ADD_VERSION_READING: &str = concat!(
     version_written!(),
     " UNION ALL SELECT o.*, NULL FROM (",
     blocking::feed_others!(
-        "$22", "$23", "$24", "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32"
+        "$24", "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32", "$33", "$34"
     ),
     ") o ORDER BY tier, id"
 );
@@ -423,6 +495,8 @@ pub(super) async fn add_version(
         blocks,
         carried,
         action,
+        stated,
+        unchanged,
     } = written;
     let version = record
         .head
@@ -472,7 +546,9 @@ pub(super) async fn add_version(
         .bind(&context.actor)
         .bind(packed(carried))
         .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
-        .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial));
+        .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
+        .bind(stated.map(|stated| stated.pack()))
+        .bind(unchanged);
     let mut rows = match reading {
         Some(binds) => binds.bind(query),
         None => query,
@@ -509,6 +585,11 @@ pub(super) struct Version<'a> {
     pub carried: &'a [Carried],
     /// The kind of the system action that records it, when one does.
     pub action: Option<&'static str>,
+    /// What it took from its message, `None` when that stated the whole record.
+    pub stated: Option<Stated>,
+    /// Whether it states the demographics of the head before it, `None` when
+    /// the statement is to compare them.
+    pub unchanged: Option<bool>,
 }
 
 /// What a steward action row names.

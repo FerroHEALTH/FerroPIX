@@ -40,6 +40,7 @@ use tokio::task::JoinHandle;
 use super::BSN_SYSTEM;
 use super::pixm::{Harness, synthetic_seeds};
 
+mod changes;
 mod queries;
 mod retention;
 

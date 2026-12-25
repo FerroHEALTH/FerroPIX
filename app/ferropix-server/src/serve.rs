@@ -100,17 +100,12 @@ pub async fn serve_settings(
         ..
     } = settings;
     let facts = usage_report::Facts::new(profile, services, domains.len());
-    let smart = Arc::new(
-        auth::Smart::discover(auth, &domains)
-            .await
-            .map_err(ServeError::Auth)?,
-    );
+    let (smart, reading) = resource_server(auth, &domains).await?;
     let mounts = fhir::Mounts::of(&pixm, &pdqm, &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
     let listening = hl7v2::Listening::default();
     let health = registry(&store, &audit, &smart, hl7v2.as_ref().map(|_| &listening));
-    let reading = smart.read_late();
     let lifecycle = Lifecycle::default();
     let at = fhir::Address {
         base: server.base_path.as_str(),
@@ -172,6 +167,22 @@ pub async fn serve_settings(
     .await;
     store.close().await;
     served
+}
+
+/// Starts the resource server `auth` names over `domains`, with the task that
+/// reads the authorization servers that did not answer.
+///
+/// # Errors
+/// Returns [`ServeError::Auth`] when an authorization server breaks a rule.
+async fn resource_server(
+    auth: config::section::auth::AuthSettings,
+    domains: &[config::section::domain::DomainSeed],
+) -> Result<(Arc<auth::Smart>, Option<tokio::task::JoinHandle<()>>), ServeError> {
+    let smart = auth::Smart::discover(auth, domains)
+        .await
+        .map_err(ServeError::Auth)?;
+    let reading = smart.read_late();
+    Ok((Arc::new(smart), reading))
 }
 
 /// Serves `app` on `listener` as `server` configures it, over TLS when
@@ -567,11 +578,9 @@ mod tests {
     async fn agreed_by_the_feed_client(peer: &KxPeer) -> Option<NamedGroup> {
         // NOTE: ferrohealth-server `run::Run`; the server's run path installs the family
         // provider as the process default before the feed client is built.
-        drop(
-            tokio_rustls::rustls::crypto::CryptoProvider::install_default(
-                std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
-            ),
-        );
+        drop(rustls::crypto::CryptoProvider::install_default(
+            std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+        ));
         let settings = PmirSettings {
             enabled: true,
             max_attempts: 1,

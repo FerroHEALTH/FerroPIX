@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.45.4"
+version = "0.45.5"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5602,7 +5602,7 @@ dependencies = [
 
 [[package]]
 name = "stub-server"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "tokio",
  "wiremock",

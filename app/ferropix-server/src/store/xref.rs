@@ -182,20 +182,29 @@ const QUERY: &str = concat!(
      pick (id) AS (
          SELECT id FROM found WHERE (SELECT count(*) FROM found) = 1
      ),
+     merged (id, hops) AS (
+         SELECT p.id, 1 FROM pix.person p JOIN pick ON p.merged_into = pick.id
+         UNION ALL
+         SELECT p.id, m.hops + 1
+         FROM pix.person p JOIN merged m ON p.merged_into = m.id
+         WHERE m.hops < $3
+     ),
      ",
     identified_cte!(),
     "
-     SELECT part, id, text, sealed, plain, consumers, readers, flag, value FROM (
+     SELECT part, id, text, sealed, plain, consumers, readers, flag, value, olds FROM (
          SELECT 0 AS part, d.id AS id, NULL::text AS text, NULL::bytea AS sealed,
                 NULL::text AS plain, NULL::text[] AS consumers,
                 NULL::text[] AS readers,
                 d.retired_at IS NOT NULL AS flag, NULL::uuid AS value,
+                NULL::uuid[] AS olds,
                 0 AS sub, NULL::uuid AS rid, NULL::bytea AS hmac, 0::bigint AS ord
          FROM pix.identifier_domain d WHERE d.id = $1
          UNION ALL
-         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, id, NULL, 0 FROM found
+         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, id, NULL, 0 FROM found
          UNION ALL
-         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, NULL, part, rid, hmac, 0
+         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, NULL, NULL, part, rid,
+                hmac, 0
          FROM identified
          UNION ALL
          SELECT 3, NULL, t.system, NULL, NULL, NULL, NULL,
@@ -203,19 +212,26 @@ const QUERY: &str = concat!(
                     SELECT 1 FROM pix.identifier_domain d
                     WHERE d.system = t.system AND d.retired_at IS NULL
                 ),
-                NULL, 0, NULL, NULL, t.ord
+                NULL, NULL, 0, NULL, NULL, t.ord
          FROM unnest($4::text[]) WITH ORDINALITY AS t (system, ord)
          UNION ALL
          SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_ids,
                 p.reader_client_ids,
-                p.retired_at IS NOT NULL, s.value, 0, NULL, NULL, 0
+                p.retired_at IS NOT NULL, s.value,
+                (SELECT array_agg(o.value ORDER BY o.minted_at, o.value)
+                 FROM merged m JOIN pix.pseudonym o
+                   ON o.person_id = m.id AND o.domain_id = p.id),
+                0, NULL, NULL, 0
          FROM pix.pseudonym_domain p
          LEFT JOIN pix.pseudonym s
            ON s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)
          WHERE $5 AND (
              p.namespace = ANY($4::text[])
              OR (cardinality($4::text[]) = 0
-                 AND s.value IS NOT NULL AND p.retired_at IS NULL)
+                 AND p.retired_at IS NULL
+                 AND (s.value IS NOT NULL
+                      OR EXISTS (SELECT 1 FROM merged m JOIN pix.pseudonym o
+                                 ON o.person_id = m.id AND o.domain_id = p.id)))
          )
      ) parts
      ORDER BY part, sub, rid, hmac, text, ord",
@@ -273,8 +289,19 @@ pub struct Answered {
     /// [`Lookup::UnknownDomain`].
     pub targets: Vec<(String, bool)>,
     /// The pseudonymisation domains [`Ask::pseudonyms`] reads, by
-    /// namespace, each with the pseudonym the person found holds in it.
-    pub pseudonymised: Vec<(PseudonymDomain, Option<Uuid>)>,
+    /// namespace, each with what the person found holds in it.
+    pub pseudonymised: Vec<Pseudonymised>,
+}
+
+/// What a person holds in one pseudonymisation domain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pseudonymised {
+    /// The domain.
+    pub domain: PseudonymDomain,
+    /// The person's own pseudonym, `None` when it has none.
+    pub current: Option<Uuid>,
+    /// The pseudonyms of the persons merged into it, the oldest first.
+    pub old: Vec<Uuid>,
 }
 
 impl Answered {
@@ -342,7 +369,7 @@ type TypedRow = (Uuid, String, Option<Vec<u8>>, Option<String>, String);
 type PersonRow = (Uuid, Uuid, String, Option<Vec<u8>>, Option<String>, String);
 
 /// One row of [`QUERY`]: part, id, text, sealed, plain, consumers, readers, flag,
-/// value.
+/// value, olds.
 type QueryRow = (
     i32,
     Option<Uuid>,
@@ -353,6 +380,7 @@ type QueryRow = (
     Option<Vec<String>>,
     Option<bool>,
     Option<Uuid>,
+    Option<Vec<Uuid>>,
 );
 
 /// Reads the cross-reference `ask` names, with its targets and the
@@ -431,14 +459,14 @@ fn assemble(
     let mut held = Vec::new();
     let mut targets = Vec::with_capacity(ask.targets.len());
     let mut pseudonymised = Vec::new();
-    for (part, id, text, sealed, plain, consumers, readers, flag, value) in rows {
+    for (part, id, text, sealed, plain, consumers, readers, flag, value, olds) in rows {
         match (part, id, text, flag) {
             (0, Some(_), None, Some(flag)) => retired = Some(flag),
             (1, Some(person), None, None) => persons.push(person),
             (2, Some(domain), Some(system), None) => held.push((domain, system, sealed, plain)),
             (3, None, Some(system), Some(flag)) => targets.push((system, flag)),
-            (4, Some(id), Some(namespace), Some(flag)) => pseudonymised.push((
-                PseudonymDomain {
+            (4, Some(id), Some(namespace), Some(flag)) => pseudonymised.push(Pseudonymised {
+                domain: PseudonymDomain {
                     id,
                     namespace,
                     clients: Clients {
@@ -447,8 +475,9 @@ fn assemble(
                     },
                     retired: flag,
                 },
-                value,
-            )),
+                current: value,
+                old: olds.unwrap_or_default(),
+            }),
             _ => {
                 return Err(StoreError::from(sqlx::Error::Protocol(String::from(
                     "a cross-reference row of an unknown shape",

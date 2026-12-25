@@ -129,9 +129,28 @@ client on record. Have the subscriber enable it again (`PUT` with `status`
 ## Merges
 
 A pseudonym never changes and stays attached to the person it was minted
-for. While a person is merged, its identifiers answer the survivor's
-pseudonym, and its own pseudonym resolves to the survivor. After the merge
-is reverted, each person answers its own pseudonym again.
+for. While a person is merged, an ITI-83 answer carries every pseudonym of the
+patient in the domain:
+
+- **the survivor's own,** without a `use`: write to the record it names;
+- **that of each merged person,** with `use` `old`: it names a record made
+  before the merge, so read that one too.
+
+```json
+{ "name": "targetIdentifier",
+  "valueIdentifier": { "system": "urn:oid:2.999.7.1", "value": "6f1c0a4e-..." } },
+{ "name": "targetIdentifier",
+  "valueIdentifier": { "use": "old", "system": "urn:oid:2.999.7.1", "value": "0b7d93c2-..." } }
+```
+
+A survivor without a pseudonym gets one on the first ask, as any patient does,
+and the merged person's stands beside it. The new one then names no record yet;
+your first write makes it. A client that only reads gets the `old` one alone.
+PIXm does not say how an older identifier is told apart, so `use` `old` is
+FerroPIX's own choice from FHIR R4.
+
+A merged person's pseudonym resolves to the survivor. After the merge
+is reverted, each person answers its own pseudonym alone.
 
 ## The reverse resolution
 

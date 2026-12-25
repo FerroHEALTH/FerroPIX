@@ -7,6 +7,8 @@
 //! (`docs/architecture.md` §4.3). No specification governs the writes: our
 //! own design.
 
+use std::sync::LazyLock;
+
 use fhir_types::r4::patient::Patient;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row as _};
@@ -242,6 +244,27 @@ impl Head {
     }
 }
 
+/// [`lock_seeing_domains`]'s statement, written once.
+static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id,
+                    v.demographics::text, v.stated
+             FROM (SELECT {} AS fingerprint) AS f
+             LEFT JOIN LATERAL (
+                 SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
+                        (SELECT l.person_id FROM pix.link l
+                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
+                 FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
+                 FOR UPDATE OF s
+             ) AS r ON true
+             LEFT JOIN LATERAL (
+                 SELECT p.demographics, p.stated FROM pix.source_record_version p
+                 WHERE $3 AND p.record_id = r.id AND p.version = r.head_version
+             ) AS v ON true",
+        record::DOMAINS_FINGERPRINT
+    )
+});
+
 /// Locks the record `hmac` names in `domain` as [`lock`] does, and reads its
 /// [`Head`] when `completing`.
 ///
@@ -264,28 +287,12 @@ async fn lock_seeing_domains(
         Option<Vec<u8>>,
     );
     let (fingerprint, id, head, active, removed, person, demographics, stated): Row =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id,
-                    v.demographics::text, v.stated
-             FROM (SELECT {} AS fingerprint) AS f
-             LEFT JOIN LATERAL (
-                 SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
-                        (SELECT l.person_id FROM pix.link l
-                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
-                 FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
-                 FOR UPDATE OF s
-             ) AS r ON true
-             LEFT JOIN LATERAL (
-                 SELECT p.demographics, p.stated FROM pix.source_record_version p
-                 WHERE $3 AND p.record_id = r.id AND p.version = r.head_version
-             ) AS v ON true",
-            record::DOMAINS_FINGERPRINT
-        )))
-        .bind(domain.uuid())
-        .bind(hmac.as_slice())
-        .bind(completing)
-        .fetch_one(&mut *connection)
-        .await?;
+        sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
+            .bind(domain.uuid())
+            .bind(hmac.as_slice())
+            .bind(completing)
+            .fetch_one(&mut *connection)
+            .await?;
     let locked = match (id, head, active, removed) {
         (Some(id), Some(head), Some(active), Some(removed)) => Some(Locked {
             id: RecordId::from_uuid(id),

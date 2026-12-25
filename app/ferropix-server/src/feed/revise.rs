@@ -14,7 +14,7 @@ use sqlx::PgConnection;
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
-use crate::feed::change::{self, Completed, Part};
+use crate::feed::change::{self, Completed, Part, Stated};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{self, Carried};
 use crate::feed::{
@@ -23,7 +23,7 @@ use crate::feed::{
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
 use crate::store::demographics;
-use crate::store::record::{self, Domains};
+use crate::store::record::{self, Domains, RecordId};
 
 impl Feeder {
     /// Locks the record `identity` names for `revising`, `None` when the store
@@ -84,17 +84,14 @@ impl Feeder {
         // reads other tables as of its start, so a version just committed is not seen.
         let head = head.ok_or(FeedError::Contention)?;
         let stated = match &head.stated {
+            // Boxed, so a message in order does not carry the size of the steps only a
+            // late one takes.
             Some(before) if stated.needs_history(before) => {
-                stated.take(&write::history(&mut *transaction, locked.id).await?)
+                Box::pin(self.late(&mut *transaction, locked.id, stated, domains, carried)).await?
             }
             Some(before) => stated.take(&[*before]),
             None => stated.take(&[]),
         };
-        if !stated.parts.has(Part::Identifiers) {
-            let keys = self.store.sealer();
-            (_, *carried, _) = current(&mut *transaction, keys, locked.id, domains).await?;
-            write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
-        }
         let before = demographics::patient(&head.demographics)?;
         Ok(Some(change::complete(
             before,
@@ -102,6 +99,25 @@ impl Feeder {
             patient,
             stated,
         )))
+    }
+
+    /// Returns what a message of `record` still gives after newer ones, and gives
+    /// `carried` the record's own identifiers when a newer message stated them.
+    async fn late(
+        &self,
+        transaction: &mut PgConnection,
+        record: RecordId,
+        stated: Stated,
+        domains: &[record::Domain],
+        carried: &mut Vec<Carried>,
+    ) -> Result<Stated, FeedError> {
+        let stated = stated.take(&write::history(&mut *transaction, record).await?);
+        if !stated.parts.has(Part::Identifiers) {
+            let keys = self.store.sealer();
+            (_, *carried, _) = current(&mut *transaction, keys, record, domains).await?;
+            write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
+        }
+        Ok(stated)
     }
 
     /// Writes the revision `revising` with `patient` in `transaction`, which
@@ -136,21 +152,15 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        // Boxed, so a message that states the whole record does not carry the size of
-        // a step it never takes.
-        let completed = match revising.stated {
-            Some(_) => {
-                Box::pin(self.completed(
-                    &mut *transaction,
-                    (locked, head),
-                    (revising, patient),
-                    &domains.list,
-                    &mut identity.carried,
-                ))
-                .await?
-            }
-            None => None,
-        };
+        let completed = self
+            .completed(
+                &mut *transaction,
+                (locked, head),
+                (revising, patient),
+                &domains.list,
+                &mut identity.carried,
+            )
+            .await?;
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,

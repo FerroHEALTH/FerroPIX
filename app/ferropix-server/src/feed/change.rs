@@ -331,19 +331,22 @@ pub fn complete(
         changed |= set(&mut next.marital_status, &message.marital_status);
     }
     let names = joined(
-        (&next.name, before.and_then(|before| before.names)),
+        (&mut next.name, before.and_then(|before| before.names)),
         (&message.name, stated.names),
         [taken.has(Part::Names), taken.has(Part::Aliases)],
     );
+    changed |= names.0;
     stated.names = names.1;
-    changed |= listed(&mut next.name, names.0);
     let numbers = joined(
-        (&next.telecom, before.and_then(|before| before.home_numbers)),
+        (
+            &mut next.telecom,
+            before.and_then(|before| before.home_numbers),
+        ),
         (&message.telecom, stated.home_numbers),
         [taken.has(Part::HomeNumbers), taken.has(Part::OtherNumbers)],
     );
+    changed |= numbers.0;
     stated.home_numbers = numbers.1;
-    changed |= listed(&mut next.telecom, numbers.0);
     for url in Part::ALL
         .into_iter()
         .filter(|part| taken.has(*part))
@@ -397,42 +400,32 @@ fn set<T: Clone + PartialEq>(held: &mut T, given: &T) -> bool {
     other
 }
 
-/// Makes `held` the list `next`, and returns whether it was another; `None`
-/// keeps it.
-fn listed<T: Clone + PartialEq>(held: &mut Vec<T>, next: Option<Vec<T>>) -> bool {
-    match next {
-        Some(next) if *held != next => {
-            *held = next;
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Returns the list that follows `held`, whose first items are one part and the
-/// others a second, with each part `taken` names from `given`, and how many
-/// items the first part then has; the list is `None` when nothing is taken.
+/// Gives `held`, whose first items are one part and the others a second, each
+/// part `taken` names from `given`, and returns whether it was another list and
+/// how many items the first part then has.
 ///
 /// Where a list does not tell its parts apart, it is replaced as a whole.
-fn joined<T: Clone>(
-    (held, held_first): (&[T], Option<u8>),
+fn joined<T: Clone + PartialEq>(
+    (held, held_first): (&mut Vec<T>, Option<u8>),
     (given, given_first): (&[T], Option<u8>),
     taken: [bool; 2],
-) -> (Option<Vec<T>>, Option<u8>) {
+) -> (bool, Option<u8>) {
     fn split<T>(items: &[T], first: Option<u8>) -> Option<(&[T], &[T])> {
         items.split_at_checked(usize::from(first?))
     }
     let parts = split(held, held_first).zip(split(given, given_first));
-    match (taken, parts) {
-        ([false, false], _) => (None, held_first),
-        ([true, false], Some(((_, rest), (first, _)))) => {
-            (Some([first, rest].concat()), given_first)
-        }
-        ([false, true], Some(((first, _), (_, rest)))) => {
-            (Some([first, rest].concat()), held_first)
-        }
-        _ => (Some(given.to_vec()), given_first),
+    let (first, rest, count) = match (taken, parts) {
+        ([false, false], _) => return (false, held_first),
+        ([true, false], Some(((_, rest), (first, _)))) => (first, rest, given_first),
+        ([false, true], Some(((first, _), (_, rest)))) => (first, rest, held_first),
+        _ => (given, &[][..], given_first),
+    };
+    // Compared before it is copied: most messages state the list they stated before.
+    if held.iter().eq(first.iter().chain(rest)) {
+        return (false, count);
     }
+    *held = [first, rest].concat();
+    (true, count)
 }
 
 /// Replaces in `held` the extensions `url` by those of `given`, and returns

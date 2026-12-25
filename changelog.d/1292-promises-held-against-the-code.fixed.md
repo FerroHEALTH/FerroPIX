@@ -11,3 +11,6 @@
   `ihe-iti` drops every demographic: since 0.45.3 it hands over the name, the
   birth date and the gender. It said that one consumer reads the pseudonyms of a
   domain: since v0.0.71 a domain names several clients
+- The deployment page named a session store of the console, `store = "sealed"`,
+  that the console refuses: its sessions are in its own memory, so a restart signs
+  everyone out

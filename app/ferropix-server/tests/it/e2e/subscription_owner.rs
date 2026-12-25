@@ -77,10 +77,13 @@ async fn administer(harness: &Harness, method: Method, uri: &str, body: Option<V
         .await
 }
 
-/// A request to `endpoint` in `status` that states `headers`.
+/// A request to `endpoint` in `status` that states `headers`, and no `header` for
+/// none: FHIR JSON has no empty array (FHIR R4 json.html).
 fn asking(endpoint: &str, status: &str, headers: &[&str]) -> Value {
     let mut value = request("Patient", endpoint, status);
-    value["channel"]["header"] = json!(headers);
+    if !headers.is_empty() {
+        value["channel"]["header"] = json!(headers);
+    }
     value
 }
 

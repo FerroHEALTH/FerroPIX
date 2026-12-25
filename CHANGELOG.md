@@ -27,16 +27,18 @@ subscription states a `channel.header`.** Advisory: GHSA-rpxp-vxmg-xgjw.
 
 1. Stop every server before you start the new release. A v0.0.72 server beside a new one
    finds no headers and sends without them. Its messages then wait and are tried again.
-2. Change each credential that stood in a `channel.header`. A dump made before this
-   release holds it in plain text, and another subscriber could read it. The subscriber
-   states the new one in an update, or you name its endpoint in
-   `[[pmir.feed.consumers]]`, so that no credential stands in a subscription.
-3. Read `GET /operator/subscriptions` as an administrator. One without a `client_id` was
+2. Read `GET /operator/subscriptions` as an administrator. One without a `client_id` was
    made before v0.0.72 and not enabled since. Its messages go on, but nobody can change it.
    - `claimable` is `true`: its subscriber enables it with the endpoint and the headers
      exactly as they were, and it is theirs.
    - `claimable` is `false`: nothing in it shows whose it is, so you give it to its client
      with `POST /operator/subscriptions/{id}/client`.
+3. Then change each credential that stood in a `channel.header`, in this order: an old
+   subscription is claimed with the old value, and a new one before that is answered `404`.
+   A dump made before this release holds the old value in plain text, and another
+   subscriber could read it. The subscriber states the new one in an update, or you name
+   its endpoint in `[[pmir.feed.consumers]]`, so that no credential stands in a
+   subscription.
 4. Look in your audit repository for ITI-94 records of one subscription by more than one
    client. Where another client changed one, its subscriber may have missed a merge.
 

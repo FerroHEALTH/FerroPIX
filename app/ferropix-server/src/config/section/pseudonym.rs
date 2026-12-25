@@ -12,11 +12,9 @@
 
 use std::collections::BTreeSet;
 
-use ferrohealth_config::removed::{Removals, Removed};
 use serde::{Deserialize, Serialize};
 
 use crate::config::error::Error;
-use crate::config::retired;
 use crate::config::section::domain::{DomainSeed, is_system};
 
 /// One `[[pseudonym_domain]]` entry as written.
@@ -36,9 +34,6 @@ pub struct PseudonymDomain {
     /// The client ids whose PMIR subscriptions carry the pseudonyms, each one
     /// of those that read them.
     pub subscriber_client_ids: Vec<String>,
-    /// `consumer_client_id`, replaced by the list and refused by name for
-    /// this release.
-    pub consumer_client_id: Removed,
 }
 
 /// One seeded pseudonymisation domain, resolved.
@@ -108,10 +103,9 @@ impl Clients {
 /// # Errors
 /// Returns [`Error::Missing`] for an entry without its namespace or name,
 /// [`Error::Value`] for a namespace that is no absolute URI or a consumer
-/// that is blank or named twice, [`Error::Removed`] for the retired
-/// `consumer_client_id`, a subscriber that reads none of the domain's
-/// pseudonyms or is one in two domains, and [`Error::DuplicateNamespace`] for a namespace seeded twice
-/// or held by an identifier domain.
+/// that is blank or named twice or a subscriber that reads none of the domain's
+/// pseudonyms or is one in two domains, and [`Error::DuplicateNamespace`] for a
+/// namespace seeded twice or held by an identifier domain.
 pub fn resolve(
     entries: &[PseudonymDomain],
     domains: &[DomainSeed],
@@ -120,11 +114,6 @@ pub fn resolve(
         .iter()
         .map(|domain| domain.system.as_str())
         .collect();
-    let mut removals = Removals::new();
-    for entry in entries {
-        removals.check(entry.consumer_client_id, &retired::PSEUDONYM_CONSUMER);
-    }
-    removals.finish().map_err(Error::Removed)?;
     let mut seen = BTreeSet::new();
     let mut seeds: Vec<PseudonymSeed> = Vec::with_capacity(entries.len());
     for (index, entry) in entries.iter().enumerate() {
@@ -262,14 +251,13 @@ mod tests {
     }
 
     #[test]
-    fn the_retired_consumer_client_id_is_refused_naming_its_replacement() {
-        let entry: PseudonymDomain = toml::from_str(
+    fn the_one_consumer_client_id_of_before_the_list_is_an_unknown_key() {
+        let refused = toml::from_str::<PseudonymDomain>(
             "namespace = \"urn:oid:2.999.9.1\"\nname = \"Clinical\"\nconsumer_client_id = \"ferroehr\"\n",
         )
-        .expect("the retired key reads");
-        let refused = resolve(&[entry], &[]).expect_err("the retired key is refused");
+        .expect_err("the key is refused");
         assert!(
-            refused.to_string().contains("consumer_client_ids"),
+            refused.to_string().contains("consumer_client_id"),
             "{refused}"
         );
     }

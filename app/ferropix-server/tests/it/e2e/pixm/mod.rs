@@ -197,14 +197,21 @@ impl Harness {
         if pool == Some(1) {
             fix_domain_ids(&postgres, &seeds).await;
         }
-        Box::pin(Self::serving((postgres, wire), store, seeds, tweak)).await
+        Box::pin(Self::serving(
+            (postgres, wire),
+            (store, feeds),
+            seeds,
+            tweak,
+        ))
+        .await
     }
 
     /// Starts the router over `store`, which runs on the PostgreSQL given and
-    /// holds `seeds`, with the settings `tweak` changes.
+    /// holds `seeds`, with the settings `tweak` changes, announcing its
+    /// changes when `feeds`.
     pub(crate) async fn serving(
         (postgres, wire): (Postgres, Option<Wire>),
-        store: Store,
+        (store, feeds): (Store, bool),
         seeds: Vec<DomainSeed>,
         tweak: impl FnOnce(&mut ferropix_server::config::settings::Settings),
     ) -> Self {

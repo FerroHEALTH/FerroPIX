@@ -22,11 +22,9 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::{Message, Parsed, Segment};
 use fhir_search::escape::escape;
-use fhir_types::codec::Value;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::pixm::server::feed::Feed;
-use ihe_iti::server::format::Format;
 use secrecy::SecretString;
 
 use crate::audit::records::{self, Call, Identifier};
@@ -211,9 +209,6 @@ struct Read {
     stated: Option<Stated>,
 }
 
-/// The room a `Patient` written from a PID starts with, which most fit in.
-const PATIENT_BYTES: usize = 1024;
-
 /// Reads `message` as the ITI-104 message of the same patient, fed into
 /// `domain`.
 async fn read(
@@ -294,11 +289,8 @@ async fn read(
         .await
         .map_err(|error| Box::new(unmapped(&error)))?;
     let condition = subsumed.as_ref().unwrap_or(&own);
-    let mut body = Vec::with_capacity(PATIENT_BYTES);
-    serde_json::to_writer(&mut body, &Value::Object(patient))
-        .map_err(|_json| fault(ErrorCode::Application, "the patient could not be written"))?;
     let query = format!("identifier={}", query_part(domain, &condition.value));
-    let feed = Feed::from_update(&query, Format::Json, &body).map_err(|error| {
+    let feed = Feed::from_resource(&query, &patient).map_err(|error| {
         tracing::debug!(%error, "an ITI-8 message is no feed the Manager applies");
         fault_at(
             location("PID", 1, 3, None, None),

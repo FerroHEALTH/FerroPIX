@@ -133,9 +133,13 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   PID-24 and PID-25 in HL7 v2). Two orders that differ are a conflict, and so is
   a single birth beside a multiple one. Such a pair is graded at most `possible`,
   also in ITI-119, and waits in the review queue with the `birth_order` conflict.
-  A record that states no order and fits both children joins neither. A steward
-  can link any of them. A source that sends no birth order gives FerroPIX nothing
-  to compare, so have it send one.
+- **One of a multiple birth, and not said which.** When one record says that the
+  patient is one of twins and the other does not say which child it is about, it may
+  be the record of either. FerroPIX links the two by itself only when both state the
+  same order. Until then the pair waits in the review queue with the
+  `birth_order_unsaid` conflict, for a grown twin too, so have every source send the
+  order. When no record says that there was a multiple birth, FerroPIX has nothing to
+  go by.
 - **Two master identities**, which only their Source merges.
 
 When a Source corrects a number, it sends the new one, and the old one either

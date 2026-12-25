@@ -224,7 +224,7 @@ fn held_for_review(
 
 /// Takes out of `ranked`, which holds `persons`, each one that may not join, and
 /// returns them with why: a steward keeps it apart, it holds another identifier,
-/// or its birth order makes it another child. A person that `stays` is never
+/// or it is another child of one birth or may be. A person that `stays` is never
 /// taken out.
 async fn hold_apart(
     connection: &mut PgConnection,
@@ -247,45 +247,35 @@ async fn hold_apart(
             .into_iter()
             .map(|person| (person, Conflict::AuthoritativeIdentifier)),
     );
-    taken_out.extend(
-        twins_apart(ranked, me, &stays)
-            .into_iter()
-            .map(|person| (person, Conflict::BirthOrder)),
-    );
+    taken_out.extend(births_apart(ranked, me, &stays));
     Ok(taken_out)
 }
 
 /// Takes out of `ranked` each person that is another child of one birth than
-/// `me` or a person that `stays`, and returns those it took out.
-///
-/// Of the persons left it takes out every one that is another child than a
-/// second one left, by the birth order of all their records.
-/// A record that states no order fits both children of one birth. It would
-/// otherwise join the two, or one of them by chance.
-fn twins_apart(
+/// `me`, a person that `stays` or one kept before it, or that may be, and returns
+/// those it took out with which of the two it is ([`conflict::births`]).
+fn births_apart(
     ranked: &mut Vec<Ranked>,
     me: &Me<'_>,
     stays: impl Fn(PersonId) -> bool,
-) -> BTreeSet<PersonId> {
-    let mut births: Vec<MultipleBirth> = me.subject.multiple_birth.into_iter().collect();
+) -> BTreeMap<PersonId, Conflict> {
+    let mut births: Vec<MultipleBirth> = me.subject.births().to_vec();
     for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
         births.extend(&person.births);
     }
-    let another = |person: &Ranked| !stays(person.person) && person.twin_of(&births);
-    let mut apart: BTreeSet<PersonId> = ranked
-        .iter()
-        .filter(|person| another(person))
-        .map(|person| person.person)
-        .collect();
-    ranked.retain(|person| !apart.contains(&person.person));
-    let either: BTreeSet<PersonId> = ranked
-        .iter()
-        .filter(|person| !stays(person.person))
-        .filter(|person| ranked.iter().any(|other| person.twin_of(&other.births)))
-        .map(|person| person.person)
-        .collect();
-    ranked.retain(|person| !either.contains(&person.person));
-    apart.extend(either);
+    let mut apart = BTreeMap::new();
+    ranked.retain(|person| {
+        if stays(person.person) {
+            return true;
+        }
+        let found = conflict::births(&births, &person.births);
+        if let Some(conflict) = found {
+            apart.insert(person.person, conflict);
+        } else {
+            births.extend(&person.births);
+        }
+        found.is_none()
+    });
     apart
 }
 

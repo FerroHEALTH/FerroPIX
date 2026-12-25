@@ -31,6 +31,7 @@ use crate::matching::conflict::{self, Conflict};
 use crate::matching::features;
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
+use crate::store::StoreError;
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
 use crate::store::shared_number::{self, Numbers};
@@ -265,10 +266,10 @@ async fn noted(
         .map(|other| other.person)
         .collect();
     let joining = current.is_none()
-        && !read
-            .deterministic
-            .iter()
-            .any(|other| conflict::may_link_alone(me.subject, &other.subject));
+        && !read.deterministic.iter().any(|other| {
+            conflict::may_link_alone(me.subject, &other.subject)
+                && conflict::births(me.subject.births(), other.subject.births()).is_none()
+        });
     holders.extend(current);
     let count = holders.len().saturating_add(usize::from(joining));
     if i64::try_from(count).is_ok_and(|count| count <= shared_number::MOST_HOLDERS) {
@@ -391,9 +392,6 @@ async fn probabilistic(
             continue;
         }
         scored.evidence.conflicts = other.named(me, scored.grade);
-        if scored.grade == Grade::Certain && fits_two_children(me, other, &pairs) {
-            scored.evidence.conflicts.push(Conflict::BirthOrder);
-        }
         if feeder.auto_link
             && scored.grade == Grade::Certain
             && scored.evidence.conflicts.is_empty()
@@ -422,25 +420,16 @@ async fn probabilistic(
             plain = false;
             continue;
         }
+        if scored.grade == Grade::Certain && scored.evidence.conflicts.is_empty() {
+            let births = conflict::births(me.subject.births(), other.subject.births());
+            scored.evidence.conflicts.extend(births);
+        }
         pending.push((other, scored));
     }
     linked
         .candidates
         .extend(candidates(connection, me, &pending, context).await?);
     Ok(survivor)
-}
-
-/// Returns whether `me` fits `other` and another child of the same birth among
-/// `pairs` alike, so nothing but a person can tell which of them it is about.
-fn fits_two_children(me: &Me<'_>, other: &Other, pairs: &[(PersonId, Option<Other>)]) -> bool {
-    pairs
-        .iter()
-        .filter_map(|(_, rival)| rival.as_ref())
-        .any(|rival| {
-            conflict::twins(&other.subject, &rival.subject)
-                && conflict::may_link_alone(me.subject, &other.subject)
-                && conflict::may_link_alone(me.subject, &rival.subject)
-        })
 }
 
 /// Merges the younger person of `pair` into the older on the score `scored`
@@ -464,8 +453,8 @@ async fn link_alone(
     if !apart::kept(connection, pair).await?.is_empty() {
         return Ok(Err(Conflict::KeptApart));
     }
-    if older.twin_of(&younger.births) {
-        return Ok(Err(Conflict::BirthOrder));
+    if let Some(conflict) = conflict::births(&older.births, &younger.births) {
+        return Ok(Err(conflict));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {
@@ -553,16 +542,6 @@ pub(super) struct Ranked {
     pub held: Held,
     /// What its records state of a multiple birth, read with the identifiers.
     pub births: Vec<MultipleBirth>,
-}
-
-impl Ranked {
-    /// Returns whether one of its records and one of `births` are of two
-    /// children.
-    fn twin_of(&self, births: &[MultipleBirth]) -> bool {
-        self.births
-            .iter()
-            .any(|mine| births.iter().any(|theirs| mine.contradicts(*theirs)))
-    }
 }
 
 /// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,

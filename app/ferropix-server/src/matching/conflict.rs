@@ -12,13 +12,14 @@
 //! that differs, an administrative gender that differs where both records
 //! state one, or a multiple birth that contradicts, makes any link the
 //! matching would make a candidate for review,
-//! with the conflict as the first line of its evidence
+//! with the conflict as the first line of its evidence. So does a child of a
+//! multiple birth while the two records do not both say which child it is
 //! (`docs/architecture.md` §5.1). No specification governs the conflicts or
 //! the floor: our own design.
 
 use serde::{Deserialize, Serialize};
 
-use crate::matching::subject::Subject;
+use crate::matching::subject::{MultipleBirth, Subject};
 
 /// A difference no shared identifier and no score outweighs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -43,6 +44,9 @@ pub enum Conflict {
     /// The two were not born in one place of one birth: their birth orders
     /// differ, or one is a single child and the other is not.
     BirthOrder,
+    /// One is a child of a multiple birth, and the two do not both say which:
+    /// the other may be the record of its twin.
+    BirthOrderUnsaid,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in
@@ -78,6 +82,28 @@ pub fn twins(a: &Subject, b: &Subject) -> bool {
         .is_some_and(|(a, b)| a.contradicts(b))
 }
 
+/// Returns what keeps two persons apart who state `a` and `b` of a multiple
+/// birth, over all their records.
+///
+/// A child of a multiple birth joins nobody alone until both say which child it
+/// is ([`MultipleBirth::settles`]). The records of two unnamed children can agree
+/// on all else, so one that states no order may be of either.
+#[must_use]
+pub fn births(a: &[MultipleBirth], b: &[MultipleBirth]) -> Option<Conflict> {
+    let either = |holds: fn(MultipleBirth, MultipleBirth) -> bool| {
+        a.iter()
+            .any(|one| b.iter().any(|other| holds(*one, *other)))
+    };
+    if either(MultipleBirth::contradicts) {
+        return Some(Conflict::BirthOrder);
+    }
+    let several = a
+        .iter()
+        .chain(b)
+        .any(|birth| *birth != MultipleBirth::Single);
+    (several && !either(MultipleBirth::settles)).then_some(Conflict::BirthOrderUnsaid)
+}
+
 /// Returns whether `a` and `b` agree on enough to be linked with no steward,
 /// once they share a number or grade `certain`.
 ///
@@ -86,7 +112,8 @@ pub fn twins(a: &Subject, b: &Subject) -> bool {
 /// both state is the same, and no birth order parts them. The names are
 /// compared as normalised and have to
 /// be equal: the scorer counts a similar given name and an equal second one
-/// as agreement, and twins may have either.
+/// as agreement, and twins may have either. What the two persons state of a
+/// multiple birth is asked beside it ([`births`]).
 #[must_use]
 pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
     let named = a.names.iter().any(|x| {
@@ -103,7 +130,7 @@ pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conflict, conflicts, may_link_alone};
+    use super::{Conflict, births, conflicts, may_link_alone};
     use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     fn subject(year: Option<u16>, gender: Option<&str>) -> Subject {
@@ -175,8 +202,36 @@ mod tests {
         assert_eq!(vec![Conflict::BirthOrder], conflicts(&born(1), &born(2)));
         assert!(may_link_alone(&born(2), &born(2)));
         let unsaid = named(&["baby girl"], Some("female"));
-        assert!(may_link_alone(&born(1), &unsaid));
         assert_eq!(Vec::<Conflict>::new(), conflicts(&born(1), &unsaid));
+        assert_eq!(
+            Some(Conflict::BirthOrderUnsaid),
+            births(born(1).births(), unsaid.births())
+        );
+    }
+
+    #[test]
+    fn a_child_of_a_multiple_birth_joins_only_when_both_say_which() {
+        use MultipleBirth::{Order, Several, Single};
+        let (two, unsaid) = (Some(Conflict::BirthOrder), Some(Conflict::BirthOrderUnsaid));
+        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 13] = [
+            (&[], &[], None),
+            (&[Single], &[], None),
+            (&[Single], &[Single], None),
+            (&[Single], &[Order(1)], None),
+            (&[Order(2)], &[Order(2)], None),
+            (&[Order(2), Several], &[Order(2)], None),
+            (&[Order(1)], &[Order(2)], two),
+            (&[Single], &[Several], two),
+            (&[Order(2), Order(1)], &[Order(2)], two),
+            (&[Order(1)], &[], unsaid),
+            (&[Several], &[], unsaid),
+            (&[Several], &[Several], unsaid),
+            (&[Several], &[Order(2)], unsaid),
+        ];
+        for (a, b, kept) in cases {
+            assert_eq!(kept, births(a, b), "{a:?} {b:?}");
+            assert_eq!(kept, births(b, a), "{b:?} {a:?}");
+        }
     }
 
     #[test]

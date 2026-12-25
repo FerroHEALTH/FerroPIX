@@ -295,6 +295,7 @@ export const nl: ConsoleMessages = {
         number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
         kept_apart: 'Een beheerder houdt deze twee apart',
         birth_order: 'Twee kinderen van één geboorte',
+        birth_order_unsaid: 'Een van een meerling: niet gezegd welk kind',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',

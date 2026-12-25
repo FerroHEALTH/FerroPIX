@@ -6,8 +6,9 @@
 //! Behind `FERROPIX_E2E`: two girls who are both called "Baby girl" agree on
 //! every field the matcher compares, and their birth order keeps them two, on a
 //! shared number, on a score with `auto_link` on and in ITI-119; a record that
-//! states no order joins neither; a steward may still link them; and two who
-//! were joined before are listed. Every name, date and identifier is synthetic.
+//! does not say which child it is about joins none of them; a steward may still
+//! link them; and two who were joined before are listed. Every name, date and
+//! identifier is synthetic.
 
 use ferropix_operator_api::patient::Grade;
 use ferropix_server::store::unconfirmed::unconfirmed;
@@ -122,6 +123,59 @@ async fn a_record_that_fits_both_children_joins_neither() {
             "each pair waits for a person"
         );
     }
+}
+
+#[tokio::test]
+async fn a_record_that_says_nothing_of_the_birth_waits_beside_a_twin() {
+    if !e2e_enabled() {
+        return;
+    }
+    let several = String::from(r#""multipleBirthBoolean":true"#);
+    for (auto_link, numbered) in [(false, true), (true, false), (false, false)] {
+        for (first, second) in [
+            (born(1), String::new()),
+            (String::new(), born(2)),
+            (born(2), several.clone()),
+            (several.clone(), several.clone()),
+        ] {
+            let harness = started(auto_link).await;
+            newborn(&harness, FIRST, &first, numbered).await;
+            newborn(&harness, SECOND, &second, numbered).await;
+            let case = format!("auto_link {auto_link}, a number {numbered}: {first} {second}");
+            assert_ne!(
+                person_of(&harness, "H-1").await,
+                person_of(&harness, "L-1").await,
+                "{case}"
+            );
+            let queued = queue(&harness, "").await;
+            assert_eq!(1, queued.total, "{case}");
+            let read = candidate(&harness, &queued.rows[0].id).await;
+            assert_eq!(
+                vec!["birth_order_unsaid"],
+                read.evidence.conflicts,
+                "{case}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_a_steward_linked_to_a_twin_brings_no_other_record_in() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started(false).await;
+    newborn(&harness, FIRST, &born(1), true).await;
+    newborn(&harness, SECOND, "", true).await;
+    let queued = queue(&harness, "").await;
+    let read = candidate(&harness, &queued.rows[0].id).await;
+    let answer = decide(&harness, &read.id, &body("link", &read, "")).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    // It agrees with the laboratory's record in all, and that person is a twin.
+    newborn(&harness, THIRD, "", true).await;
+    let twin = person_of(&harness, "H-1").await;
+    assert_eq!(twin, person_of(&harness, "L-1").await);
+    assert_ne!(twin, person_of(&harness, "P-1").await);
 }
 
 #[tokio::test]

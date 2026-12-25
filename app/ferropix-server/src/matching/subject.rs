@@ -215,6 +215,18 @@ impl MultipleBirth {
             | (Self::Order(_), Self::Several) => false,
         }
     }
+
+    /// Returns whether both say which child of its birth the patient is, and
+    /// say the same: one order, or a single child, who is also the first.
+    #[must_use]
+    pub const fn settles(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Order(one), Self::Order(two)) => one == two,
+            (Self::Single, Self::Order(order)) | (Self::Order(order), Self::Single) => order == 1,
+            (Self::Single, Self::Single) => true,
+            (Self::Several, _) | (_, Self::Several) => false,
+        }
+    }
 }
 
 /// One name: the family name and the given names, normalised.
@@ -283,6 +295,15 @@ pub struct Subject {
 }
 
 impl Subject {
+    /// Returns what the record states of a multiple birth, none when it says
+    /// nothing.
+    #[must_use]
+    pub fn births(&self) -> &[MultipleBirth] {
+        self.multiple_birth
+            .as_ref()
+            .map_or(&[], std::slice::from_ref)
+    }
+
     /// Reads the subject of `patient`, with `local_identifiers` the keys of
     /// the identifiers it carries in `local` domains.
     #[must_use]
@@ -485,6 +506,24 @@ mod tests {
         ] {
             assert_eq!(contradicts, one.contradicts(other), "{one:?} {other:?}");
             assert_eq!(contradicts, other.contradicts(one), "{other:?} {one:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_place_both_state_settles_which_child_it_is() {
+        use MultipleBirth::{Order, Several, Single};
+        for (one, other, settles) in [
+            (Order(2), Order(2), true),
+            (Order(1), Order(2), false),
+            (Single, Order(1), true),
+            (Single, Order(2), false),
+            (Single, Single, true),
+            (Several, Several, false),
+            (Several, Order(2), false),
+            (Several, Single, false),
+        ] {
+            assert_eq!(settles, one.settles(other), "{one:?} {other:?}");
+            assert_eq!(settles, other.settles(one), "{other:?} {one:?}");
         }
     }
 

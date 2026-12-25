@@ -210,10 +210,22 @@ pub async fn rescored(
     {
         conflicts.push(Conflict::NumberAlone);
     }
-    // Which decision kept them apart is not read again: it holds until a steward's link.
-    if found.conflicts.contains(&Conflict::KeptApart) {
-        conflicts.push(Conflict::KeptApart);
+    if conflicts.is_empty()
+        && (result.grade == Grade::Certain || !a_numbers.is_disjoint(&b_numbers))
+    {
+        conflicts.extend(conflict::births(a.births(), b.births()));
     }
+    let birth =
+        |conflict: &Conflict| matches!(conflict, Conflict::BirthOrder | Conflict::BirthOrderUnsaid);
+    // Which decision kept them apart is not read again: it holds until a steward's link. Nor is
+    // what the other records of the two persons state of a birth, which the pair does not hold.
+    let of_birth = conflicts.iter().any(birth);
+    conflicts.extend(
+        found
+            .conflicts
+            .iter()
+            .filter(|kept| **kept == Conflict::KeptApart || (birth(kept) && !of_birth)),
+    );
     result.evidence.conflicts = conflicts;
     result.grade = result.grade.max(Grade::Possible);
     result.evidence.grade = result.grade;

@@ -119,6 +119,7 @@ fn conflict_code(conflict: Conflict) -> u8 {
         Conflict::NumberAlone => 4,
         Conflict::KeptApart => 5,
         Conflict::BirthOrder => 6,
+        Conflict::BirthOrderUnsaid => 7,
     }
 }
 
@@ -132,6 +133,7 @@ fn conflict_of(code: u8) -> Result<Conflict, EvidenceError> {
         4 => Ok(Conflict::NumberAlone),
         5 => Ok(Conflict::KeptApart),
         6 => Ok(Conflict::BirthOrder),
+        7 => Ok(Conflict::BirthOrderUnsaid),
         _ => Err(EvidenceError::Code("conflict")),
     }
 }
@@ -601,6 +603,7 @@ mod tests {
             vec![Conflict::AuthoritativeIdentifier],
             vec![Conflict::NumberAlone],
             vec![Conflict::BirthOrder],
+            vec![Conflict::BirthOrderUnsaid],
         ];
         let mut shapes = 0;
         for grade in GRADES {

@@ -535,9 +535,21 @@ async fn an_identifier_is_normalised_before_it_is_sealed_and_kept_out_of_the_dem
     let mut broken = digits.clone();
     broken.pop();
     broken.push(if digits.ends_with('0') { '1' } else { '0' });
-    let refused = feeder
+    let taken = feeder
         .revise(
             &Patient::new(BSN_SYSTEM, &broken, FAMILY_NAMES[0], GIVEN_NAMES[1]).revision(),
+            &context(),
+        )
+        .await
+        .expect("any number is taken");
+    assert_eq!(
+        Action::Create,
+        taken.action,
+        "another number, another record"
+    );
+    let refused = feeder
+        .revise(
+            &Patient::new(BSN_SYSTEM, " . ", FAMILY_NAMES[0], GIVEN_NAMES[1]).revision(),
             &context(),
         )
         .await;

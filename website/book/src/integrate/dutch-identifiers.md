@@ -12,11 +12,15 @@ pseudonymised BSN. FerroPIX holds both as identifier domains.
 The BSN is an `authoritative` and `sensitive` identifier domain, under one of
 the naming systems the Generic Functions list
 (`http://fhir.nl/fhir/NamingSystem/bsn`, or the BSN's OID). Being
-authoritative, a BSN that two records carry links them to one patient.
-Being sensitive, it is sealed at rest. A value must be nine digits that pass
-the eleven-proof: the feed drops spaces, dots and dashes, and restores a
-leading zero dropped from the nine. A BSN that fails the proof is refused at
-the feed with `422` and a `business-rule` issue.
+authoritative, a BSN that two records carry links them to one patient when they
+also state the same name and birth date
+([A shared number](../operate/matching.md#a-shared-number)). Being sensitive, it
+is sealed at rest.
+
+FerroPIX takes any number a source sends and does not check its digits: whether
+it is the patient's own is for the source to know. The feed drops spaces, dots
+and dashes and restores a leading zero dropped from nine digits, so one BSN
+written in two ways is one number.
 
 ## The pseudonymised BSN
 

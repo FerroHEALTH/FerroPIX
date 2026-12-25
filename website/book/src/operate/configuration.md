@@ -294,9 +294,9 @@ identifier is found by an HMAC-SHA256 under a key derived from it, so a
 database dump shows no identifier and a lookup is one index probe. This
 holds for the identifier a record is fed under and for every other
 identifier the fed `Patient` carries in a domain FerroPIX knows. Before it
-is sealed, a value takes its domain's form: a BSN keeps its nine digits
-(spaces, dots and dashes dropped, a dropped leading zero restored) and must
-pass the eleven-proof; any other value is trimmed and keeps its case. The
+is sealed, a value takes its domain's form: a BSN loses spaces, dots and
+dashes and takes back a leading zero dropped from its nine digits; any other
+value is trimmed and keeps its case. No digit is checked. The
 demographics are stored plain, because search and matching read them, and
 without any identifier: the `identifier`, `link`, `contained`, `text`, `id`
 and `meta` of the fed `Patient` are left out.

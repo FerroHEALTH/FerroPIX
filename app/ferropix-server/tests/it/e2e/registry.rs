@@ -448,3 +448,28 @@ async fn a_feed_from_another_client_or_of_a_patient_the_registry_does_not_hold_i
         answer.body
     );
 }
+
+#[tokio::test]
+async fn a_master_identity_carries_any_national_number_however_it_is_written() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let mut created = bundle(
+        "Create",
+        &[
+            ("ex-patient-create1", FIRST),
+            ("ex-patient-create2", SECOND),
+        ],
+    );
+    for (index, number) in [(0, "12345"), (1, "12.345.678")] {
+        created["entry"][1]["resource"]["entry"][index]["resource"]["identifier"] =
+            json!([{"system": BSN_SYSTEM, "value": number}]);
+    }
+    applied(&feed(&harness, &created, FHIR_JSON).await);
+    for (number, person) in [("12345", FIRST), ("012345678", SECOND)] {
+        let answer = resolved(&harness, BSN_SYSTEM, number).await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        assert_eq!(vec![format!("Patient/{person}")], targets(&answer));
+    }
+}

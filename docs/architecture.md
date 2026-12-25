@@ -472,8 +472,9 @@ unconfirmed` lists the persons a number joined whose records do not all agree,
 which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
-compares an `Identifier.value`. No rule judges a number: any value that is not
-empty is taken as its Source's statement.
+compares an `Identifier.value`. No rule judges a number: any value that is
+not empty is taken as its Source's statement, and an empty one refuses the
+feed.
 A number more than five persons hold says nothing about who a record is about:
 it joins nobody, queues no pair and contradicts no other number, in the tiers,
 in ITI-119 and in a steward's link. The feed that finds the sixth holder writes
@@ -1821,7 +1822,7 @@ The milestones carry the order; every issue cites the section it builds.
 | D16 | The store's errors | the SQLSTATE, the constraint and the message of a refusal; never PostgreSQL's detail, which quotes the row | no specification governs it; PostgreSQL fills the detail of a refusal with the values of the offending row |
 | D17 | The score's midpoint | a fixed 10 bits (prior odds of one in 1,024), never derived from a deployment's thresholds or weights | no specification governs it; PDQm 3.2.0 §2:3.119.4.2.2.4 asks for a score in `[0, 1]`, and a fixed midpoint keeps a score comparable across deployments |
 | D18 | A duplicate resolution naming a survivor the store lacks | refused; a subsumed identifier the store lacks is inserted and subsumed | no specification governs it; PIXm 3.1.0 §2:3.104.4.2.3 replaces references to the subsumed identifier with the survivor's, which needs a survivor to point at |
-| D19 | An identifier value before it is sealed | normalised by its domain's rule: a BSN without separators and with its leading zero, any other trimmed with its case kept; a refused value refuses the feed | no specification governs it; section 5.1 links on the same normalised value, and FHIR R4 compares `Identifier.value` as written |
+| D19 | An identifier value before it is sealed | normalised by its domain's rule: a BSN without separators and with its leading zero, any other trimmed with its case kept; an empty value refuses the feed | no specification governs it; section 5.1 links on the same normalised value, and FHIR R4 compares `Identifier.value` as written |
 | D20 | The identifiers a version carries | rows of `carried_identifier`, found by HMAC and sealed as a record's own; never in the demographics | no specification governs it; a BSN in plain `jsonb` would defeat the sealing of section 4.2 |
 | D21 | The demographics a `Patient` shows | the current version of an `authoritative` domain's record first, then the most recently received; no ranking key | no specification governs it; the national number's Source is the best-vetted, and a rule without a key cannot be misconfigured |
 | D22 | ITI-78 paging | a cursor of the last person id in the `next` link, 20 a page by default, at most 100 | FHIR R4 leaves paging links to the server (http.html, paging); a cursor keeps every person on exactly one page while the set changes, an offset does not |

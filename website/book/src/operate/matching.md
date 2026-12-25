@@ -67,9 +67,9 @@ and capitals aside, the values have to be equal. This holds in every
 
 A number is not enough by itself. FerroPIX takes any number a source sends, and
 the same one is typed for many patients when theirs is not known, such as
-`000000000`. FerroPIX keeps no list of such numbers. A pair that shares a number and states another name or birth date,
-or too little to tell, waits in the review queue with the `number_alone`
-conflict.
+`000000000`. FerroPIX keeps no list of such numbers. A pair that shares a number
+and states another name or birth date, or too little to tell, waits in the review
+queue with the `number_alone` conflict.
 
 Once more than five patients hold one number, it says nothing about any of them.
 FerroPIX then links nobody on it, puts no new pair in the queue for it, and does

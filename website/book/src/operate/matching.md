@@ -127,7 +127,7 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 - **Another birth year or another gender**, when both records state one. No
   feed joins them, and a steward decides.
 - **Two children of one birth.** Until a child is named, a hospital writes a
-  placeholder such as "Baby girl", and two girls of one birth can then agree on
+  stand-in such as "Baby girl", and two girls of one birth can then agree on
   the name, the birth date, the gender, the address and a number typed for want of
   their own. Their birth order tells them apart (`Patient.multipleBirth[x]`,
   PID-24 and PID-25 in HL7 v2). Two orders that differ are a conflict, and so is

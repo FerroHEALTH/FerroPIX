@@ -1430,9 +1430,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-hl7v2"
-version = "0.59.0"
+version = "0.62.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6184b1b369ca23ee70a96a503629b5b5448ad4504ad1ead846e470ef2714520b"
+checksum = "b4d956e04d209c95b7bd4a215aa12d175bdb1dbbf424036a5030b5f6b44c204b"
 dependencies = [
  "bytes",
  "chumsky",
@@ -1456,9 +1456,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-term"
-version = "0.38.0"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6418e18f4770be1dec3ec550370d5514f378f782eddc29c34bd208149cbf1095"
+checksum = "2491c5096c32f527147c13d877e5aeaef009c9146bdfd43f6abd216ffeee3640"
 dependencies = [
  "async-trait",
  "backon",
@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-validator"
-version = "0.39.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ccbe9702902a36b2095d6ba8525ed4b97a3053dfe306e4e00fac9a88f374bee"
+checksum = "f5c826561ded6d1cece7c12ef14ea436ce9e5ae166816dccec7cba07d684f4aa"
 dependencies = [
  "ferrobridge-fhirpath",
  "ferrobridge-term",
@@ -1530,9 +1530,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43779384b69ca3c79c5d207f2324cb1078a53aedfef2e05723e8b0fcbb44d0fd"
+checksum = "b6907905fdad6b0e2a5272dfd41288f875f83136b5df054c209224a3040d8de4"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1848,9 +1848,9 @@ dependencies = [
 
 [[package]]
 name = "fhirconnect"
-version = "0.29.0"
+version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fce7a773dea25cc18a46b737c8eab7bbf1404fec90c8fc47e5183561ef5b2cd9"
+checksum = "71647f429fea6faebabe1f25dcd7328e6f750f5d0f6d830b06f67befea82a03d"
 dependencies = [
  "fhir-types",
  "thiserror",
@@ -2618,9 +2618,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-atna"
-version = "0.50.0"
+version = "0.50.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63f73821ea0ff05939373c63dbe832a36070c6914c2bed7a7336562995551f4e"
+checksum = "6ec3c003945dcfba2c03b3f49dd7c528286f9ca477c18c8d8bca16041e78cb98"
 dependencies = [
  "async-trait",
  "base64 0.23.1",

@@ -877,6 +877,8 @@ export const nl: ConsoleMessages = {
         merge: 'Samengevoegd',
         unmerge: 'Samenvoeging ongedaan',
         separate: 'Record uitgenomen',
+        'subscription-assign': 'Abonnement aan een client gegeven',
+        'subscription-end': 'Abonnement beëindigd',
         view: 'Bekeken',
         reveal: 'Getoond',
         export: 'Spoor geëxporteerd',

@@ -11,7 +11,7 @@
 //! walking each relation once by its key with a cursor: a run interrupted
 //! keeps every batch it committed, and a resumed run walks again from the
 //! first row, passing over each already under the new key.
-//! The payloads waiting in the outbox, and the BALP records in the audit
+//! The headers of the subscriptions, the payloads waiting in the outbox, and the BALP records in the audit
 //! outbox and its quarantine, are sealed the same way and are rewritten
 //! after the identifiers.
 //! When no row is left under the old key it records the new key as the
@@ -23,6 +23,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::outbox::AUDIT_RECORD;
+use crate::store::channel_header;
 use crate::store::key::{self, StoredKey};
 use crate::store::seal::{IdentifierValue, KeyId, SealError, Sealer};
 use crate::store::{Store, StoreError};
@@ -62,11 +63,12 @@ type CarriedRow = (
 type CarriedKey = (Uuid, i32, Uuid, Vec<u8>);
 
 /// The statements that find a row left under another key than the store's.
-const LEFT: [&str; 6] = [
+const LEFT: [&str; 7] = [
     "SELECT key_id FROM pix.source_record WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.carried_identifier WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.shared_number WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.outbox WHERE key_id <> $1 LIMIT 1",
+    "SELECT key_id FROM pix.subscription WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_outbox WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_quarantine WHERE key_id <> $1 LIMIT 1",
 ];
@@ -133,6 +135,15 @@ pub async fn run(store: &Store, old: &Sealer, batch: i64) -> Result<ResealReport
     let rewritten = reseal_shared(store, old, new).await?;
     if rewritten > 0 {
         tracing::info!(rewritten, "the numbers many persons hold are resealed");
+    }
+    let mut transaction = store.pool().begin().await?;
+    let subscriptions = channel_header::reseal(&mut transaction, old, new).await?;
+    transaction.commit().await?;
+    if subscriptions > 0 {
+        tracing::info!(
+            subscriptions,
+            "the headers of the subscriptions are resealed"
+        );
     }
     loop {
         let rewritten = reseal_outbox_batch(store, old, new, batch).await?;

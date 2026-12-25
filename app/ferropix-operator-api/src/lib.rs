@@ -37,3 +37,4 @@ pub mod pseudonym;
 pub mod reveal;
 pub mod search;
 pub mod source;
+pub mod subscription;

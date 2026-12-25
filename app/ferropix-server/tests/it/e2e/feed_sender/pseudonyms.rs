@@ -81,9 +81,18 @@ async fn subscribe(store: &Store, stub: &MockServer, route: &str, client: Option
     let requested = RequestedSubscription::read(Format::Json, resource.to_string().as_bytes())
         .expect("a PMIR Subscription");
     let mut connection = store.pool().acquire().await.expect("a connection");
-    subscription::create(&mut connection, &requested, client)
+    let named = client.unwrap_or(OTHER);
+    let made = subscription::create(&mut connection, store.sealer(), &requested, named)
         .await
-        .expect("stored");
+        .expect("stored")
+        .expect("each header has its value");
+    if client.is_none() {
+        sqlx::query("UPDATE pix.subscription SET client_id = NULL WHERE id = $1::uuid")
+            .bind(made.id)
+            .execute(&mut *connection)
+            .await
+            .expect("it is one from before the client was on record");
+    }
 }
 
 /// Lets the first load of each subscription find that nothing exists yet.

@@ -46,6 +46,7 @@ mod reseal;
 mod schema;
 mod sealing;
 mod shared_number;
+mod subscription_owner;
 mod subscriptions;
 pub(crate) mod supplier;
 mod survival;

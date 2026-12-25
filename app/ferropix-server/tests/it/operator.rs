@@ -22,7 +22,10 @@ use crate::auth::{Issuer, application, bearer, send, settings};
 use crate::support::Secrets;
 
 /// The operator routes this build serves, by interaction.
-pub(crate) const SERVED: [&str; 35] = [
+pub(crate) const SERVED: [&str; 38] = [
+    "operator-subscriptions",
+    "operator-subscription-client",
+    "operator-subscription-end",
     "operator-reveal",
     "operator-domain-create",
     "operator-domain-update",

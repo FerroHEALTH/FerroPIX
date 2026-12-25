@@ -17,6 +17,12 @@
 //! behind them, and the first that is taken makes the subscription `active`
 //! again. Only `off` and a delete stop them. No text of PMIR says what an error
 //! stops, so this is our own design.
+//!
+//! A subscription belongs to the client that made it, and to any other it is
+//! not there. PMIR asks that a subscriber is authorized (§2:3.94.5) and does not
+//! say for which subscription, so this is our own design. One made before the
+//! client was on record is claimed by the first update that states its endpoint
+//! and its headers exactly, or given to a client by an administrator.
 
 use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::subscription::Subscription;
@@ -25,6 +31,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::load;
+use crate::store::channel_header::{Headers, NoValue};
+use crate::store::seal::Sealer;
 use crate::store::{Store, StoreError};
 
 /// The extension by which a `Subscription` states that its feed goes on with the
@@ -58,86 +66,153 @@ pub(crate) use carried;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Updated {
     /// The subscription, as it now stands.
-    Done(Box<Subscription>),
-    /// No live subscription has the id.
+    Done {
+        /// The subscription.
+        subscription: Box<Subscription>,
+        /// Whether the update claimed one that had no client on record.
+        claimed: bool,
+    },
+    /// The client has no live subscription of the id.
     NotFound,
     /// The update asked for a status the subscriber may not set: only
     /// `off` and `requested` (§2:3.94.4.4).
     Status,
+    /// A header states no value, and the Registry holds none for it.
+    Header,
 }
 
 /// Stores `requested` as a new, active subscription of the client `client` and
-/// returns it with its id.
+/// returns it with its id, or [`NoValue`] for a header that states no value.
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
+/// Returns [`StoreError::Query`] when the statement fails and
+/// [`StoreError::Seal`] when its headers cannot be sealed.
 pub async fn create(
     connection: &mut PgConnection,
+    sealer: &Sealer,
     requested: &RequestedSubscription,
-    client: Option<&str>,
-) -> Result<Subscription, StoreError> {
+    client: &str,
+) -> Result<Result<Subscription, NoValue>, StoreError> {
     let id = Uuid::now_v7();
-    let resource = stored(requested, id, "active");
+    let (resource, headers) = stored(requested, id, "active");
+    let headers = match headers.settled(&Headers::default()) {
+        Ok(headers) => headers,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let (sealed, key) = headers.sealed(sealer, id)?.unzip();
     sqlx::query(
-        "INSERT INTO pix.subscription (id, resource, status, criteria, endpoint, client_id)
-         VALUES ($1, $2, 'active', $3, $4, $5)",
+        "INSERT INTO pix.subscription
+             (id, resource, status, criteria, endpoint, client_id, headers_sealed, key_id)
+         VALUES ($1, $2, 'active', $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(sqlx::types::Json(&resource))
     .bind(criteria(requested))
     .bind(requested.endpoint().as_str())
     .bind(client)
+    .bind(sealed)
+    .bind(key)
     .execute(&mut *connection)
     .await?;
     load::begin(&mut *connection, id).await?;
-    Ok(resuming(resource))
+    Ok(Ok(answered(resource, &headers)))
 }
 
-/// Reads the live subscription `id`, `None` when there is none.
+/// Reads the live subscription `id` of the client `client`, `None` when it has
+/// none of that id.
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
-pub async fn read(store: &Store, id: Uuid) -> Result<Option<Subscription>, StoreError> {
-    let found: Option<(sqlx::types::Json<Subscription>, String, Option<String>)> = sqlx::query_as(
-        "SELECT resource, status, error FROM pix.subscription WHERE id = $1 AND deleted_at IS NULL",
+/// Returns [`StoreError::Query`] when the statement fails and
+/// [`StoreError::Seal`] when its headers do not open.
+pub async fn read(
+    store: &Store,
+    id: Uuid,
+    client: &str,
+) -> Result<Option<Subscription>, StoreError> {
+    type Row = (
+        sqlx::types::Json<Subscription>,
+        String,
+        Option<String>,
+        Option<Vec<u8>>,
+    );
+    let found: Option<Row> = sqlx::query_as(
+        "SELECT resource, status, error, headers_sealed FROM pix.subscription
+         WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL",
     )
     .bind(id)
+    .bind(client)
     .fetch_optional(store.pool())
     .await?;
-    Ok(found.map(|(resource, status, error)| {
-        let mut resource = resource.0;
-        resource.status = status.as_str().into();
-        resource.error = error.map(|error| error.as_str().into());
-        resuming(resource)
-    }))
+    found
+        .map(|(resource, status, error, sealed)| {
+            let mut resource = resource.0;
+            resource.status = status.as_str().into();
+            resource.error = error.map(|error| error.as_str().into());
+            let headers = Headers::opened(store.sealer(), id, sealed.as_deref())?;
+            Ok(answered(resource, &headers))
+        })
+        .transpose()
 }
 
-/// Replaces the live subscription `id` with `requested`, enabling or
-/// disabling it by the status it states (§2:3.94.4.4).
+/// Replaces the live subscription `id` of the client `client` with `requested`,
+/// enabling or disabling it by the status it states (§2:3.94.4.4).
 ///
 /// An enable starts at the first message the subscriber did not take, at once
 /// and with every attempt before it. The messages that wait go to the endpoint
-/// the update states. The subscription is that of the client `client` from then
-/// on, and carries the pseudonyms that client reads.
+/// the update states. A subscription with no client on record becomes that of
+/// `client` when `requested` states its endpoint and its headers exactly. A
+/// header stated by its name alone keeps its value while the endpoint stays
+/// the same, so no value goes to an endpoint it was not written for.
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
+/// Returns [`StoreError::Query`] when a statement fails and
+/// [`StoreError::Seal`] when its headers do not open or cannot be sealed.
 pub async fn update(
     connection: &mut PgConnection,
+    sealer: &Sealer,
     id: Uuid,
     requested: &RequestedSubscription,
-    client: Option<&str>,
+    client: &str,
 ) -> Result<Updated, StoreError> {
     let status = match requested.status() {
         "off" => "off",
         "requested" => "active",
         _ => return Ok(Updated::Status),
     };
-    let resource = stored(requested, id, status);
-    let changed = sqlx::query(
+    let held: Option<(Option<String>, String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT client_id, endpoint, headers_sealed FROM pix.subscription
+         WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some((owner, endpoint, sealed)) = held else {
+        return Ok(Updated::NotFound);
+    };
+    let same_endpoint = endpoint == requested.endpoint().as_str();
+    let held = Headers::opened(sealer, id, sealed.as_deref())?;
+    let (resource, headers) = stored(requested, id, status);
+    let theirs = match &owner {
+        Some(owner) => owner == client,
+        None => same_endpoint && headers.same(&held),
+    };
+    if !theirs {
+        return Ok(Updated::NotFound);
+    }
+    let kept = if same_endpoint {
+        held
+    } else {
+        Headers::default()
+    };
+    let Ok(headers) = headers.settled(&kept) else {
+        return Ok(Updated::Header);
+    };
+    let (sealed, key) = headers.sealed(sealer, id)?.unzip();
+    sqlx::query(
         "UPDATE pix.subscription
-         SET resource = $2, status = $3, criteria = $4, endpoint = $5, error = NULL, client_id = $6
-         WHERE id = $1 AND deleted_at IS NULL",
+         SET resource = $2, status = $3, criteria = $4, endpoint = $5, error = NULL,
+             client_id = $6, headers_sealed = $7, key_id = $8
+         WHERE id = $1",
     )
     .bind(id)
     .bind(sqlx::types::Json(&resource))
@@ -145,12 +220,10 @@ pub async fn update(
     .bind(criteria(requested))
     .bind(requested.endpoint().as_str())
     .bind(client)
+    .bind(sealed)
+    .bind(key)
     .execute(&mut *connection)
-    .await?
-    .rows_affected();
-    if changed == 0 {
-        return Ok(Updated::NotFound);
-    }
+    .await?;
     sqlx::query(
         "UPDATE pix.outbox
          SET destination = $2,
@@ -166,23 +239,76 @@ pub async fn update(
     if status == "active" {
         load::begin(&mut *connection, id).await?;
     }
-    Ok(Updated::Done(Box::new(resuming(resource))))
+    Ok(Updated::Done {
+        subscription: Box::new(answered(resource, &headers)),
+        claimed: owner.is_none(),
+    })
 }
 
-/// Deletes the live subscription `id`, returning whether there was one. What
-/// waited for it is settled as abandoned, so its retention ends it.
+/// Gives the live subscription `id` to the client `client`, which an
+/// administrator names, and returns whether there is one. Its messages carry
+/// the pseudonyms that client reads from then on.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn delete(connection: &mut PgConnection, id: Uuid) -> Result<bool, StoreError> {
+pub async fn assign(
+    connection: &mut PgConnection,
+    id: Uuid,
+    client: &str,
+) -> Result<bool, StoreError> {
     let changed = sqlx::query(
-        "UPDATE pix.subscription SET deleted_at = now(), status = 'off'
-         WHERE id = $1 AND deleted_at IS NULL",
+        "UPDATE pix.subscription SET client_id = $2 WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)
+    .bind(client)
     .execute(&mut *connection)
     .await?
     .rows_affected();
+    if changed == 0 {
+        return Ok(false);
+    }
+    load::begin(&mut *connection, id).await?;
+    Ok(true)
+}
+
+/// Who ends a subscription.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ender<'a> {
+    /// The client it belongs to, by its id.
+    Client(&'a str),
+    /// An administrator, who ends any.
+    Administrator,
+}
+
+/// Deletes the live subscription `id` for `by`, returning whether there was
+/// one that is `by`'s to end. What waited for it is settled as abandoned, so its
+/// retention ends it, and its headers go at once.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when a statement fails.
+pub async fn delete(
+    connection: &mut PgConnection,
+    id: Uuid,
+    by: Ender<'_>,
+) -> Result<bool, StoreError> {
+    let (any, client) = match by {
+        Ender::Client(client) => (false, Some(client)),
+        Ender::Administrator => (true, None),
+    };
+    let changed = sqlx::query(
+        "UPDATE pix.subscription
+         SET deleted_at = now(), status = 'off', headers_sealed = NULL, key_id = NULL
+         WHERE id = $1 AND deleted_at IS NULL AND ($2 OR client_id = $3)",
+    )
+    .bind(id)
+    .bind(any)
+    .bind(client)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Ok(false);
+    }
     sqlx::query(
         "UPDATE pix.outbox SET abandoned_at = now()
          WHERE subscription_id = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
@@ -190,7 +316,61 @@ pub async fn delete(connection: &mut PgConnection, id: Uuid) -> Result<bool, Sto
     .bind(id)
     .execute(&mut *connection)
     .await?;
-    Ok(changed > 0)
+    Ok(true)
+}
+
+/// One live subscription as an administrator sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its id.
+    pub id: Uuid,
+    /// The client it belongs to, `None` for one made before that was on record.
+    pub client: Option<String>,
+    /// Its channel endpoint.
+    pub endpoint: String,
+    /// `active`, `off` or `error`.
+    pub status: String,
+    /// The names of the headers it asks for.
+    pub headers: Vec<String>,
+    /// When it was made, RFC 3339 UTC.
+    pub made_at: String,
+}
+
+/// Returns every live subscription, those with no client on record first and
+/// then the oldest first.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails and
+/// [`StoreError::Seal`] when headers do not open.
+pub async fn list(store: &Store) -> Result<Vec<Listed>, StoreError> {
+    type Row = (
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        Option<Vec<u8>>,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, client_id, endpoint, status, headers_sealed,
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+         FROM pix.subscription WHERE deleted_at IS NULL
+         ORDER BY client_id IS NOT NULL, created_at, id",
+    )
+    .fetch_all(store.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(id, client, endpoint, status, sealed, made_at)| {
+            Ok(Listed {
+                id,
+                client,
+                endpoint,
+                status,
+                headers: Headers::opened(store.sealer(), id, sealed.as_deref())?.names(),
+                made_at,
+            })
+        })
+        .collect()
 }
 
 /// One subscription the changes are written for, as the ITI-93 sender reads it.
@@ -311,16 +491,16 @@ pub async fn carries(store: &Store, id: Uuid, domain: Uuid) -> Result<bool, Stor
 /// gone.
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
-pub async fn headers(store: &Store, id: Uuid) -> Result<Vec<String>, StoreError> {
-    let headers: Option<sqlx::types::Json<Vec<String>>> = sqlx::query_scalar(
-        "SELECT coalesce(resource #> '{channel,header}', '[]'::jsonb) FROM pix.subscription
-         WHERE id = $1 AND deleted_at IS NULL",
+/// Returns [`StoreError::Query`] when the statement fails and
+/// [`StoreError::Seal`] when they do not open.
+pub async fn headers(store: &Store, id: Uuid) -> Result<Headers, StoreError> {
+    let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT headers_sealed FROM pix.subscription WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(id)
     .fetch_optional(store.pool())
     .await?;
-    Ok(headers.map_or_default(|headers| headers.0))
+    Headers::opened(store.sealer(), id, sealed.flatten().as_deref())
 }
 
 /// Sets the subscription `id` to `error` with `text`, its latest failure.
@@ -403,9 +583,10 @@ pub async fn deliveries(store: &Store) -> Result<Vec<LastDelivery>, StoreError> 
 }
 
 /// The resource as stored: the subscriber's, with the Registry's id and
-/// `status`.
-fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> Subscription {
+/// `status`, and beside it the headers it states.
+fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> (Subscription, Headers) {
     let mut resource = requested.resource().clone();
+    let headers = Headers::taken(&mut resource);
     resource.id = Some(id.to_string());
     resource.status = status.into();
     resource.error = None;
@@ -413,11 +594,17 @@ fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> Subscrip
     resource
         .extension
         .retain(|extension| extension.url != RESUMES);
-    resource
+    (resource, headers)
 }
 
-/// `resource` with the Registry's statement that its feed resumes ([`RESUMES`]).
-fn resuming(mut resource: Subscription) -> Subscription {
+/// `resource` as the Registry answers it: with the names of its `headers`, and
+/// the statement that its feed resumes ([`RESUMES`]).
+fn answered(mut resource: Subscription, headers: &Headers) -> Subscription {
+    resource.channel.header = headers
+        .names()
+        .into_iter()
+        .map(|name| name.as_str().into())
+        .collect();
     resource.extension.push(Extension {
         url: RESUMES.to_owned(),
         value: Some(ExtensionValue::Boolean(true.into())),

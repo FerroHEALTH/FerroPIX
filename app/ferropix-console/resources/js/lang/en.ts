@@ -865,6 +865,8 @@ export const en = {
         merge: 'Merged',
         unmerge: 'Merge undone',
         separate: 'Record taken out',
+        'subscription-assign': 'Subscription given to a client',
+        'subscription-end': 'Subscription ended',
         view: 'Viewed',
         reveal: 'Revealed',
         export: 'Exported the trail',

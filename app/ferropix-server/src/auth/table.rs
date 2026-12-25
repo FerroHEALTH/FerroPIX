@@ -565,7 +565,8 @@ pub static ROUTES: [Route; 58] = [
 /// The operator routes that read no person and change nothing a steward
 /// action records, so their requests take no place in the audit spool (our
 /// own design).
-const UNAUDITED_OPERATOR: [&str; 11] = [
+const UNAUDITED_OPERATOR: [&str; 12] = [
+    "operator-deliveries",
     "operator-subscriptions",
     "operator-dependencies",
     "operator-domains",
@@ -581,7 +582,9 @@ const UNAUDITED_OPERATOR: [&str; 11] = [
 
 /// The operator routes that write the store, and so keep their BALP record
 /// in the audit outbox with the change.
-const WRITING_OPERATOR: [&str; 14] = [
+const WRITING_OPERATOR: [&str; 16] = [
+    "operator-delivery-retry",
+    "operator-delivery-skip",
     "operator-subscription-client",
     "operator-subscription-end",
     "operator-reveal",

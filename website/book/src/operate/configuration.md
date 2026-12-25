@@ -289,10 +289,10 @@ the last migration grants a role named `ferropix` the rows it needs, so
 `serve` can connect as `ferropix` with `db.migrate = false`.
 
 **Sealing.** In a domain with `sensitive = true`, an identifier value is
-stored encrypted with AES-256-GCM under the sealing key, and every
-identifier is found by an HMAC-SHA256 under a key derived from it, so a
-database dump shows no identifier and a lookup is one index probe. This
-holds for the identifier a record is fed under and for every other
+stored encrypted with AES-256-GCM under the sealing key, so a database dump
+does not show it. In any other domain the value is stored as it is. Every
+identifier is found by an HMAC-SHA256 under a key derived from the sealing
+key, so a lookup is one index probe. This holds for the identifier a record is fed under and for every other
 identifier the fed `Patient` carries in a domain FerroPIX knows. Before it
 is sealed, a value takes its domain's form: a BSN loses spaces, dots and
 dashes and takes back a leading zero dropped from its nine digits; any other

@@ -19,7 +19,8 @@ and finds a patient by their number.
 - **The configuration** and the audit spool's volume
   ([What FerroPIX stores](deployment.md#what-ferropix-stores)).
 
-A dump holds names and birth dates in plain text. Protect it as you protect
+A dump holds names, birth dates, addresses, pseudonyms and the identifiers of
+each domain with `sensitive = false` in plain text. Protect it as you protect
 the database.
 
 A dump made before v0.0.73 also holds the headers of each subscription in plain

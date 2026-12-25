@@ -16,8 +16,11 @@ use axum::extract::Request;
 use axum::response::{IntoResponse as _, Response};
 use ferropix_operator_api::delivery::{Deliveries, Delivery, Skip};
 use http::StatusCode;
+use ihe_atna::balp::Outcome;
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::audit::records::{self, Call};
 use crate::operator::overview::notification_channel;
 use crate::operator::{Operator, OperatorError, Recorded, count, record_action, wire};
 use crate::outcome;
@@ -77,8 +80,8 @@ pub async fn skip(operator: &Operator, request: Request) -> Response {
     decided(operator, &parts, Decision::PassOver, Some(reason)).await
 }
 
-/// Writes `decision` on the message the path names, with its action and the
-/// `reason` given in one transaction, and wakes the sender.
+/// Writes `decision` on the message the path names, with its action, the
+/// `reason` given and its BALP record in one transaction, and wakes the sender.
 async fn decided(
     operator: &Operator,
     parts: &http::request::Parts,
@@ -98,30 +101,39 @@ async fn decided(
         request_id: wire::request_id(parts),
         ..Recorded::default()
     };
-    match write(operator, id, decision, &recorded).await {
-        Ok(true) => {
-            tracing::info!(row = %id, kind = recorded.kind, "an operator decided on a waiting message");
-            operator.store.announced();
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(false) => problem::refuse(Kind::NotFound, NOT_WAITING),
-        Err(error) => wire::failed(&error),
+    let transaction = match write(operator, id, decision, &recorded).await {
+        Ok(Some(transaction)) => transaction,
+        Ok(None) => return problem::refuse(Kind::NotFound, NOT_WAITING),
+        Err(error) => return wire::failed(&error),
+    };
+    let exchange = records::operator::delivery_decision(
+        &Call::of_request(parts, &operator.endpoint),
+        id,
+        recorded.kind,
+        reason,
+        Outcome::Success,
+    );
+    if let Err(refused) = wire::commit(operator, transaction, &[exchange]).await {
+        return *refused;
     }
+    tracing::info!(row = %id, kind = recorded.kind, "an operator decided on a waiting message");
+    operator.store.announced();
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// Writes `decision` on the message `id` with the action `recorded`, and
-/// returns whether it holds a recipient back.
+/// returns the open transaction, `None` when the message holds nobody back.
 async fn write(
     operator: &Operator,
     id: Uuid,
     decision: Decision,
     recorded: &Recorded,
-) -> Result<bool, OperatorError> {
+) -> Result<Option<Transaction<'static, Postgres>>, OperatorError> {
     let mut transaction = operator.store.pool().begin().await?;
     let held = outbox::decide(&mut transaction, id, decision).await?;
-    if held {
-        record_action(&mut *transaction, recorded).await?;
-        transaction.commit().await?;
+    if !held {
+        return Ok(None);
     }
-    Ok(held)
+    record_action(&mut *transaction, recorded).await?;
+    Ok(Some(transaction))
 }

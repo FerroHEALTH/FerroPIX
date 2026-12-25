@@ -363,12 +363,11 @@ mod tests {
 
     #[test]
     fn a_value_an_earlier_release_sealed_opens_and_the_layout_is_the_same() {
-        let sealer = Sealer::new(&key(7)).unwrap();
+        let keys = Sealer::new(&key(7)).unwrap();
         let (domain, value) = (Uuid::from_u128(1), value("SYNTHETIC-1"));
         let nonce = [3_u8; NONCE_LEN];
         let mut body = value.expose().as_bytes().to_vec();
-        sealer
-            .cipher
+        keys.cipher
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::from(domain.as_bytes()),
@@ -376,11 +375,11 @@ mod tests {
             )
             .unwrap();
         let earlier = [&[SEALED_FORMAT], nonce.as_slice(), &body].concat();
-        assert_eq!(value, sealer.open(domain, &earlier).unwrap());
-        let sealed = sealer.seal(domain, &value).unwrap();
-        assert_eq!(earlier.len(), sealed.len());
-        assert_eq!(Some(&SEALED_FORMAT), sealed.first());
-        assert_eq!(value, sealer.open(domain, &sealed).unwrap());
+        assert_eq!(value, keys.open(domain, &earlier).unwrap());
+        let now = keys.seal(domain, &value).unwrap();
+        assert_eq!(earlier.len(), now.len());
+        assert_eq!(Some(&SEALED_FORMAT), now.first());
+        assert_eq!(value, keys.open(domain, &now).unwrap());
     }
 
     #[test]

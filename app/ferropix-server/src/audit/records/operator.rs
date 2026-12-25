@@ -6,8 +6,8 @@
 //! administrator's write of a domain.
 
 use ihe_atna::balp::{
-    CREATE, Coded, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind, Exchange,
-    Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
+    CREATE, Coded, DELETE, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind,
+    Exchange, Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
 };
 use secrecy::SecretString;
 
@@ -285,6 +285,76 @@ pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) 
             name: Some(String::from("identifier_domain")),
             description: None,
             details: vec![Detail::new("system", system)],
+            security_labels: Vec::new(),
+        })],
+    )
+}
+
+/// What was decided on whose a PMIR subscription is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owning<'a> {
+    /// The client named claimed one with no client on record.
+    Claimed(&'a str),
+    /// An administrator gave it to a client.
+    Assigned {
+        /// The client.
+        client: &'a str,
+        /// The reason given.
+        reason: &'a str,
+    },
+    /// An administrator ended it.
+    Ended {
+        /// The reason given.
+        reason: &'a str,
+    },
+}
+
+/// Returns the record of a decision on whose the PMIR subscription `id` is,
+/// ended in `outcome`.
+///
+/// A `RESTful` update or delete of a system object that names no patient. PMIR
+/// 1.6.0 §2:3.94.5.1 audits what a subscriber does and has no such decision, so
+/// the record claims no profile (no specification governs this: our own design).
+#[must_use]
+pub fn subscription_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decided: Owning<'_>,
+    outcome: Outcome,
+) -> Exchange {
+    let (decision, client, reason) = match decided {
+        Owning::Claimed(client) => ("claim", Some(client), None),
+        Owning::Assigned { client, reason } => ("assign", Some(client), Some(reason)),
+        Owning::Ended { reason } => ("end", None, Some(reason)),
+    };
+    let (subtype, code) = if matches!(decided, Owning::Ended { .. }) {
+        (DELETE, "D")
+    } else {
+        (UPDATE, "U")
+    };
+    let mut details = vec![
+        Detail::new("subscription", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(client.map(|client| Detail::new("client", client)));
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    call.exchange(
+        EventKind {
+            profile: "",
+            event_type: REST,
+            subtypes: vec![subtype],
+            action: code,
+            client: SOURCE_ROLE,
+            server: DESTINATION_ROLE,
+        },
+        outcome,
+        vec![Entity::Described(Described {
+            what: None,
+            kind: SYSTEM_OBJECT,
+            role: None,
+            name: Some(String::from("subscription_client")),
+            description: None,
+            details,
             security_labels: Vec::new(),
         })],
     )

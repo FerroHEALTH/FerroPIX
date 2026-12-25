@@ -47,7 +47,8 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use super::feed_sender::{
-    FIRST, MASTER, context, feeding, in_error, patient, person, request, rows, until, with_master,
+    FIRST, MASTER, SUBSCRIBER, context, feeding, in_error, patient, person, request, rows, until,
+    with_master,
 };
 use super::pixm::Harness;
 use super::xcpd_mtls::{Pki, connections, endpoint, pki, written};
@@ -66,11 +67,13 @@ async fn subscribe(store: &Store, endpoint: &str) -> Uuid {
         .expect("a PMIR Subscription");
     let created = subscription::create(
         &mut store.pool().acquire().await.expect("a connection"),
+        store.sealer(),
         &requested,
-        None,
+        SUBSCRIBER,
     )
     .await
-    .expect("stored");
+    .expect("stored")
+    .expect("each header has its value");
     Uuid::parse_str(created.id.as_deref().expect("an id")).expect("a UUID")
 }
 
@@ -267,7 +270,7 @@ async fn a_consumer_refusing_the_credential_is_set_to_error_and_its_message_wait
     );
     let waiting = rows(&store).await;
     assert!(!waiting[0].2 && !waiting[0].3, "the message waits");
-    let read = subscription::read(&store, id)
+    let read = subscription::read(&store, id, SUBSCRIBER)
         .await
         .expect("reads")
         .expect("there");

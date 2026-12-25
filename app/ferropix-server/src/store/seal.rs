@@ -238,15 +238,19 @@ impl Sealer {
         let mut sealed = Vec::with_capacity(1 + NONCE_LEN + plaintext.len() + 16);
         sealed.push(SEALED_FORMAT);
         sealed.extend_from_slice(&nonce);
-        let mut body = plaintext.to_vec();
-        self.cipher
-            .seal_in_place_append_tag(
+        sealed.extend_from_slice(plaintext);
+        let body = sealed
+            .get_mut(1 + NONCE_LEN..)
+            .ok_or(SealError::Malformed)?;
+        let tag = self
+            .cipher
+            .seal_in_place_separate_tag(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::from(domain.as_bytes()),
-                &mut body,
+                body,
             )
             .map_err(SealError::Crypto)?;
-        sealed.extend_from_slice(&body);
+        sealed.extend_from_slice(tag.as_ref());
         Ok(sealed)
     }
 
@@ -293,7 +297,7 @@ impl Sealer {
 mod tests {
     use uuid::Uuid;
 
-    use super::{IdentifierValue, SealError, Sealer};
+    use super::{Aad, IdentifierValue, NONCE_LEN, Nonce, SEALED_FORMAT, SealError, Sealer};
     use crate::config::section::db::{KeyFormatError, SealingKey};
 
     fn key(byte: u8) -> SealingKey {
@@ -355,6 +359,27 @@ mod tests {
             matches!(sealer.open(domain, &[9; 40]), Err(SealError::Malformed)),
             "another layout"
         );
+    }
+
+    #[test]
+    fn a_value_an_earlier_release_sealed_opens_and_the_layout_is_the_same() {
+        let keys = Sealer::new(&key(7)).unwrap();
+        let (domain, value) = (Uuid::from_u128(1), value("SYNTHETIC-1"));
+        let nonce = [3_u8; NONCE_LEN];
+        let mut body = value.expose().as_bytes().to_vec();
+        keys.cipher
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(domain.as_bytes()),
+                &mut body,
+            )
+            .unwrap();
+        let earlier = [&[SEALED_FORMAT], nonce.as_slice(), &body].concat();
+        assert_eq!(value, keys.open(domain, &earlier).unwrap());
+        let now = keys.seal(domain, &value).unwrap();
+        assert_eq!(earlier.len(), now.len());
+        assert_eq!(Some(&SEALED_FORMAT), now.first());
+        assert_eq!(value, keys.open(domain, &now).unwrap());
     }
 
     #[test]

@@ -126,6 +126,9 @@ pub(super) fn person(id: &str) -> PersonId {
     PersonId::from_uuid(Uuid::parse_str(id).expect("a UUID"))
 }
 
+/// The client the subscriptions belong to.
+pub(super) const SUBSCRIBER: &str = "synthetic-subscriber";
+
 /// Stores an active subscription with `criteria` delivering to `endpoint`.
 async fn subscribe(store: &Store, criteria: &str, endpoint: &str) -> Uuid {
     let resource = request(criteria, endpoint, "requested");
@@ -133,11 +136,13 @@ async fn subscribe(store: &Store, criteria: &str, endpoint: &str) -> Uuid {
         .expect("a PMIR Subscription");
     let created = subscription::create(
         &mut store.pool().acquire().await.expect("a connection"),
+        store.sealer(),
         &requested,
-        None,
+        SUBSCRIBER,
     )
     .await
-    .expect("stored");
+    .expect("stored")
+    .expect("each header has its value");
     Uuid::parse_str(created.id.as_deref().expect("an id")).expect("a UUID")
 }
 

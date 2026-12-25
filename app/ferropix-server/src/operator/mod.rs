@@ -58,6 +58,7 @@ pub mod search;
 pub mod separate;
 pub mod shared_numbers;
 pub mod sources;
+pub mod subscriptions;
 pub mod two_numbers;
 pub mod wire;
 

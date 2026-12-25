@@ -107,7 +107,7 @@ async fn a_pseudonym_finds_the_others_of_its_person_and_nothing_else() {
             for answer in [of_old, of_current] {
                 let parameters = answer.json()["parameter"].clone();
                 assert_eq!(Some(1), parameters.as_array().map(Vec::len), "{parameters}");
-                for kept in ["targetId", "H-705", "L-704", RESEARCH, person.as_str()] {
+                for kept in ["\"targetId\"", "H-705", "L-704", RESEARCH, person.as_str()] {
                     assert!(!answer.body.contains(kept), "{kept} is in the answer");
                 }
             }

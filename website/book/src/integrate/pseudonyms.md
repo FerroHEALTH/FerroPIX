@@ -159,7 +159,7 @@ in the same domain, and so find the records made before a merge. The
 `sourceIdentifier` is the pseudonym, and `targetSystem` names its own domain and
 no other:
 
-```
+```text
 GET {base}/Patient/$ihe-pix?sourceIdentifier=urn:oid:2.999.7.1|0b7d93c2-...&targetSystem=urn:oid:2.999.7.1
 ```
 

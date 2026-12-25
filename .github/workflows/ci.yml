@@ -986,6 +986,14 @@ jobs:
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-nextest
+      # The first cases would pull the image inside their own time limit, so a
+      # slow registry would fail them by name (#1283).
+      - name: Pull the pinned PostgreSQL before the first case starts it
+        run: |
+          set -euo pipefail
+          image="$(grep -oE "ghcr\.io/ferrohealth/mirror/postgres:${FERROPIX_E2E_POSTGRES}\.[0-9]+@sha256:[0-9a-f]{64}" docs/VERSIONS.md | sort -u || true)"
+          [[ "$image" == *@sha256:* && "$image" != *$'\n'* ]] || { echo "::error::docs/VERSIONS.md pins no single PostgreSQL ${FERROPIX_E2E_POSTGRES}" >&2; exit 1; }
+          docker pull --quiet "$image"
       - run: cargo nextest run -p ferropix-testkit -p ferropix-server --locked --no-fail-fast -E 'test(/e2e::/)'
 
   # The performance gate (#506): ferrohealth-perf's A/B mode, the release

@@ -102,6 +102,17 @@ impl Format {
         }
     }
 
+    /// Refuses a `resource` the server could not answer with in each format.
+    pub(crate) fn written(resource: &Object) -> Result<(), BodyError> {
+        // NOTE: PIXm 3.1.0 §2:3.104.4.1.2, the server writes FHIR XML too, so a JSON
+        // body with no XML form, or one that does not read back as itself, is refused.
+        if super::xml_form::has_xml_form(resource) {
+            Ok(())
+        } else {
+            Err(BodyError::NoXmlForm)
+        }
+    }
+
     /// The resource `body` holds, in the JSON object model.
     pub(crate) fn decode(self, body: &[u8]) -> Result<Object, BodyError> {
         let object = match self {
@@ -114,11 +125,7 @@ impl Format {
                 let Value::Object(object) = value else {
                     return Err(BodyError::NotAResource);
                 };
-                // NOTE: PIXm 3.1.0 §2:3.104.4.1.2, the server writes FHIR XML too, so a JSON
-                // body with no XML form, or one that does not read back as itself, is refused.
-                if !super::xml_form::has_xml_form(&object) {
-                    return Err(BodyError::NoXmlForm);
-                }
+                Self::written(&object)?;
                 object
             }
             Self::Xml => {

@@ -104,9 +104,30 @@ pub fn sent_at(dtm: &str) -> Option<jiff::Timestamp> {
         .ok()
 }
 
+/// How far past its receipt a time may lie and still be one: a local time with no
+/// offset reads up to fourteen hours ahead, and a clock runs off by a little.
+const AHEAD: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+
+/// Returns when the event of a message received at `now` was, from its EVN-2.
+///
+/// It orders the messages of one sender, so a time with no offset, the sender's
+/// local one, is read as if it were UTC. `None` for a time that says less than a
+/// minute, which orders nothing within its hour, and for one more than a day
+/// ahead of its receipt, which would hold back every message after it. No
+/// specification governs the order of messages: our own design.
+#[must_use]
+pub fn event_at(dtm: &str, now: jiff::Timestamp) -> Option<jiff::Timestamp> {
+    let at = if dtm.contains(['+', '-']) {
+        sent_at(dtm)
+    } else {
+        sent_at(&format!("{dtm}+0000"))
+    }?;
+    (at.duration_since(now) <= AHEAD).then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sent_at;
+    use super::{event_at, sent_at};
 
     #[test]
     fn a_dtm_with_its_offset_names_an_instant() {
@@ -140,6 +161,24 @@ mod tests {
             "",
         ] {
             assert_eq!(sent_at(dtm), None, "{dtm} names no instant");
+        }
+    }
+
+    #[test]
+    fn an_event_is_ordered_by_its_time_and_not_by_one_that_says_nothing() {
+        let now = "2026-12-24T12:00:00Z".parse().expect("an instant");
+        let read = |dtm: &str| event_at(dtm, now).map(|at| at.to_string());
+        assert_eq!(
+            read("20261224110000+0100").as_deref(),
+            Some("2026-12-24T10:00:00Z")
+        );
+        assert_eq!(
+            read("202612241300").as_deref(),
+            Some("2026-12-24T13:00:00Z"),
+            "a local time orders one sender's messages"
+        );
+        for dtm in ["", "20261224", "2026122411", "20361224110000", "soon"] {
+            assert_eq!(None, read(dtm), "{dtm:?} orders nothing");
         }
     }
 }

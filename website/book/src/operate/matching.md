@@ -87,8 +87,20 @@ one who took another name, so a steward looks at each:
   ([Undo a merge](steward-guide.md#undo-a-merge)). The source and every PMIR
   subscriber are told, as they are of any merge undone.
 - **The merge is `-`:** the record joined the person as it arrived, so there is no
-  merge to undo. Let its source remove the record and send it again. It then gets
-  a person of its own, and the pair waits for a steward.
+  merge to undo. Take that record out of the person
+  ([Take one record out](steward-guide.md#take-one-record-out)).
+
+## What a steward keeps apart
+
+FerroPIX joins no two patients again that a steward took apart: by undoing a
+merge, by calling a pair two patients, or by taking a record out of a person. The
+number, the name and the birth date may agree all the same. That is the case only
+a person can judge.
+
+Such a pair waits in the review queue with the `kept_apart` conflict, so a steward
+can still link it. A pair called two patients is asked again only once one of the
+two records changes. A source's own merge joins them too, since the source states
+that they are one.
 
 ## Hard conflicts
 

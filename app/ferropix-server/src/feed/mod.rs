@@ -26,6 +26,7 @@
 //! (§2:3.104.4.1.3): the rules are our own design.
 
 pub mod announce;
+pub mod apart;
 mod attempt;
 mod link;
 pub mod load;

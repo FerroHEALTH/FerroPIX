@@ -26,6 +26,7 @@ POST /operator/persons/filter
 GET /operator/persons/two-numbers
 GET /operator/persons/{id}
 POST /operator/persons/{id}/reveal
+POST /operator/persons/{id}/separate
 GET /operator/pseudonym-domains
 POST /operator/pseudonym-domains
 GET /operator/pseudonym-domains/{id}

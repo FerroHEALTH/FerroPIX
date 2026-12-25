@@ -131,6 +131,23 @@ alone is removed, and the source's next message adds it as a new patient.
 The person's History tab shows the merge and its undo, and the audit
 trail lists both with their reasons ([Security](security-and-audit.md)).
 
+## Take one record out
+
+A record can belong to another patient than the person it is in, with no merge to
+undo: it joined as it arrived, because it stated the same number, name and birth
+date. Open the person, choose **Records**, and **Take out** under the record that
+does not belong. The dialog needs your reason.
+
+The record gets a person of its own, and the subscribers are told of both.
+Matching does not join the two again; a steward can, and so can a merge the
+source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). The
+pseudonyms stay with the person the record left. Tell the systems that filed
+results under the record's number, since FerroPIX does not move those.
+
+The person's only record cannot be taken out, and neither can the record of a
+master identity, which its own source moves. Both persons' histories and the audit
+trail name the decision.
+
 ## Persons with two numbers
 
 In some domains a person has one number: those whose `identifier_type` is `NI`,

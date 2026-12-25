@@ -186,6 +186,16 @@ export const en = {
         latest: 'Latest changes',
         fullHistory: 'Full history',
     },
+    separate: {
+        row: 'Another patient?',
+        action: 'Take out',
+        title: (source: string) => `Take the ${source} record out of this person`,
+        description:
+            'The record gets a person of its own, and the subscribers are told. Matching does not join the two again. A steward can, and so can a merge the source sends.',
+        reason: 'Reason',
+        confirm: 'Take out',
+        refused: 'The record was not taken out. Load the page again.',
+    },
     records: {
         field: 'Field',
         fields: {
@@ -241,8 +251,10 @@ export const en = {
             defer: 'Deferred',
             merge: 'Merged by a steward',
             unmerge: 'A merge was undone',
+            separate: 'A steward took a record out',
         } as Record<string, string>,
         bySystem: {
+            unmerge: 'FerroPIX completed the undo of a merge',
             link: 'Linked by FerroPIX on a feed',
             merge: 'Merged by FerroPIX on a feed',
             'auto-link': 'Merged by FerroPIX on the score alone',
@@ -271,6 +283,7 @@ export const en = {
         authoritative_identifier: 'Two different numbers',
         master_identities: 'Two master identities',
         number_alone: 'One number, but not one name and birth date',
+        kept_apart: 'A steward keeps these two apart',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',
@@ -844,6 +857,7 @@ export const en = {
         'resolve-duplicate': 'Resolved a duplicate',
         merge: 'Merged',
         unmerge: 'Merge undone',
+        separate: 'Record taken out',
         view: 'Viewed',
         reveal: 'Revealed',
         export: 'Exported the trail',

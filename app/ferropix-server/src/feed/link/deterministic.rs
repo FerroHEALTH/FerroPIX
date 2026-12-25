@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 
-use crate::feed::{Context, FeedError, Feeder};
+use crate::feed::{Context, FeedError, Feeder, apart};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
 use crate::store::held::Held;
@@ -52,6 +52,9 @@ pub(super) struct Joined {
 /// the person `me` is in, or than one of a person joined before it, since
 /// the merge would give one person both.
 ///
+/// A person a steward keeps apart from one that is joined ([`apart::kept`]) is
+/// held apart too, with the [`Conflict::KeptApart`] conflict.
+///
 /// A master identity is never merged into another by matching: a master
 /// record keeps its own person, a second master person the identifiers name
 /// is held apart as a candidate with the [`Conflict::MasterIdentities`]
@@ -91,10 +94,10 @@ pub(super) async fn join(
     let compared = joinable.iter().any(|person| !stays(*person));
     let mut ranked =
         lock_ranked(connection, &persons, compared.then_some(me.single_domains)).await?;
-    let contradicting = if compared {
-        set_apart(&mut ranked, me, stays)
+    let (contradicting, kept) = if compared {
+        hold_apart(connection, &mut ranked, me, &persons, stays).await?
     } else {
-        BTreeSet::new()
+        (BTreeSet::new(), BTreeSet::new())
     };
     let (survivor, survivor_master) =
         surviving(connection, me, (current, identity), &ranked).await?;
@@ -104,7 +107,10 @@ pub(super) async fn join(
         .map(|ranked| ranked.person)
         .collect();
     if current.is_none() {
-        let kind = if joinable.is_subset(&contradicting) {
+        let kind = if joinable
+            .iter()
+            .all(|person| contradicting.contains(person) || kept.contains(person))
+        {
             LinkKind::Feed
         } else {
             LinkKind::Deterministic
@@ -137,7 +143,9 @@ pub(super) async fn join(
         contradicting.clone(),
         Conflict::AuthoritativeIdentifier,
     ));
+    conflicting.extend(because(kept.clone(), Conflict::KeptApart));
     conflicted.extend(contradicting);
+    conflicted.extend(kept);
     let held_apart: Vec<(&Other, Scored)> = conflicting
         .into_iter()
         .map(|(other, found)| (other, held_for_review(feeder, me, other, found)))
@@ -218,6 +226,56 @@ fn held_for_review(
     scored.grade = scored.grade.max(Grade::Possible);
     scored.evidence.grade = scored.grade;
     scored
+}
+
+/// Takes out of `ranked`, which holds `persons`, each one that may not join: those
+/// that hold another identifier, then those a steward keeps apart, returned in
+/// that order. A person that `stays` is never taken out.
+async fn hold_apart(
+    connection: &mut PgConnection,
+    ranked: &mut Vec<Ranked>,
+    me: &Me<'_>,
+    persons: &[PersonId],
+    stays: impl Fn(PersonId) -> bool,
+) -> Result<(BTreeSet<PersonId>, BTreeSet<PersonId>), FeedError> {
+    let kept = if persons.len() > 1 {
+        keep_apart(ranked, &apart::kept(connection, persons).await?, &stays)
+    } else {
+        BTreeSet::new()
+    };
+    Ok((set_apart(ranked, me, &stays), kept))
+}
+
+/// Takes out of `ranked` each person a steward keeps apart, as the pairs `kept`
+/// say, from a person that `stays` or one kept before it, and returns those it
+/// took out.
+fn keep_apart(
+    ranked: &mut Vec<Ranked>,
+    kept: &[(PersonId, PersonId)],
+    stays: impl Fn(PersonId) -> bool,
+) -> BTreeSet<PersonId> {
+    let mut joined: Vec<PersonId> = ranked
+        .iter()
+        .map(|ranked| ranked.person)
+        .filter(|person| stays(*person))
+        .collect();
+    let mut apart = BTreeSet::new();
+    ranked.retain(|ranked| {
+        let person = ranked.person;
+        if stays(person) {
+            return true;
+        }
+        let refused = joined
+            .iter()
+            .any(|other| kept.contains(&(person, *other)) || kept.contains(&(*other, person)));
+        if refused {
+            apart.insert(person);
+        } else {
+            joined.push(person);
+        }
+        !refused
+    });
+    apart
 }
 
 /// Takes out of `ranked` each person that holds another identifier, in a

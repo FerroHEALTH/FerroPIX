@@ -189,6 +189,16 @@ export const nl: ConsoleMessages = {
         latest: 'Laatste wijzigingen',
         fullHistory: 'Hele geschiedenis',
     },
+    separate: {
+        row: 'Andere patiënt?',
+        action: 'Uitnemen',
+        title: (source: string) => `Neem het record van ${source} uit deze persoon`,
+        description:
+            'Het record krijgt een eigen persoon en de abonnees horen het. Het matchen voegt de twee niet opnieuw samen. Een beheerder kan dat wel, en een samenvoeging die de bron stuurt ook.',
+        reason: 'Reden',
+        confirm: 'Uitnemen',
+        refused: 'Het record is niet uitgenomen. Laad de pagina opnieuw.',
+    },
     records: {
         field: 'Veld',
         fields: {
@@ -244,8 +254,10 @@ export const nl: ConsoleMessages = {
             defer: 'Uitgesteld',
             merge: 'Samengevoegd door een beheerder',
             unmerge: 'Een samenvoeging is ongedaan gemaakt',
+            separate: 'Een beheerder nam een record uit',
         } as Record<string, string>,
         bySystem: {
+            unmerge: 'FerroPIX maakte een samenvoeging af die ongedaan was gemaakt',
             link: 'Gekoppeld door FerroPIX bij een voeding',
             merge: 'Samengevoegd door FerroPIX bij een voeding',
             'auto-link': 'Samengevoegd door FerroPIX op alleen de score',
@@ -274,6 +286,7 @@ export const nl: ConsoleMessages = {
         authoritative_identifier: 'Twee verschillende nummers',
         master_identities: 'Twee hoofdidentiteiten',
         number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
+        kept_apart: 'Een beheerder houdt deze twee apart',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',
@@ -856,6 +869,7 @@ export const nl: ConsoleMessages = {
         'resolve-duplicate': 'Dubbel record opgelost',
         merge: 'Samengevoegd',
         unmerge: 'Samenvoeging ongedaan',
+        separate: 'Record uitgenomen',
         view: 'Bekeken',
         reveal: 'Getoond',
         export: 'Spoor geëxporteerd',

@@ -7,11 +7,12 @@
 //! first, `POST /persons` lists those a typed name or id prefix finds, and
 //! `GET /persons/{person}` shows one person with its identifiers, records
 //! and history. `POST /persons/two-numbers` counts those that
-//! hold two different numbers, and `POST /persons/{person}/reveal` answers one unmasked value
+//! hold two different numbers, `POST /persons/{person}/separate`
+//! takes one record out of a person, and `POST /persons/{person}/reveal` answers one unmasked value
 //! as JSON, which the page holds in React state only. What a steward typed
 //! travels in a body, never in an address.
 
-use ferropix_operator_api::person::Person;
+use ferropix_operator_api::person::{Person, Separate, Separated};
 use ferropix_operator_api::persons::{PersonFilter, PersonState, Persons, TwoNumbers};
 use ferropix_operator_api::reveal::{Reveal, Revealed, Target};
 use http::Method;
@@ -19,7 +20,7 @@ use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::http::handlers::{Page, domains, filter_word, refused, route_id, yes};
+use crate::http::handlers::{Page, answered, domains, filter_word, minted, refused, route_id, yes};
 use crate::pix::{AccessToken, Pix};
 use crate::preferences::Preferences;
 use crate::views::operator::Steward;
@@ -218,6 +219,47 @@ pub async fn show(
         .await
         .map_err(|error| refused(&error))?;
     Ok(inertia::render("Persons/Show", props! { person => person, tab => tab }).into_response())
+}
+
+/// A record to take out of the person, as the dialog confirms it.
+#[laravel::input]
+#[derive(Debug)]
+pub struct SeparateForm {
+    /// The record's id.
+    pub record: String,
+    /// The record's version the page shows.
+    pub version: u32,
+    /// Why.
+    pub reason: String,
+}
+
+/// `POST /persons/{person}/separate`: takes the posted record out of the
+/// person, and answers the person it got as JSON.
+///
+/// # Errors
+/// Fails with `404` for a path that is no person id, `422` for a record that is
+/// no id, and with the status of a refused separation.
+pub async fn separate(
+    pix: Inject<Pix>,
+    Steward(token): Steward,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = route_id(&request, "person")?;
+    let form: SeparateForm = request.parse()?;
+    let body = Separate {
+        record: minted(&form.record)?,
+        version: form.version,
+        reason: form.reason,
+    };
+    let answer = pix
+        .send::<_, Separated>(
+            Method::POST,
+            &token,
+            &["operator", "persons", &id, "separate"],
+            &body,
+        )
+        .await;
+    answered(answer)
 }
 
 /// What a reveal posts: the handle the page holds and the steward's reason.

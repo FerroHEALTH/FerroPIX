@@ -17,7 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use ferrohealth_health::registry::{HealthIndicator as _, Outcome, State};
+use ferrohealth_health::document::State;
+use ferrohealth_health::registry::{HealthIndicator as _, Outcome};
 use ferropix_server::auth::late::AuthorizationServers;
 use ferropix_server::auth::{Smart, SmartError};
 use ferropix_server::config::settings::Settings;

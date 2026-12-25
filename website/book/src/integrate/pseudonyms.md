@@ -152,19 +152,53 @@ FerroPIX's own choice from FHIR R4.
 A merged person's pseudonym resolves to the survivor. After the merge
 is reverted, each person answers its own pseudonym alone.
 
+## From a pseudonym to the others of the same person
+
+A system that holds only a pseudonym can ask for the others of the same person
+in the same domain, and so find the records made before a merge. The
+`sourceIdentifier` is the pseudonym, and `targetSystem` names its own domain and
+no other:
+
+```
+GET {base}/Patient/$ihe-pix?sourceIdentifier=urn:oid:2.999.7.1|0b7d93c2-...&targetSystem=urn:oid:2.999.7.1
+```
+
+The answer is one `targetIdentifier` for each other pseudonym, with `use` `old`
+on those of merged persons. It never repeats the one you asked with (PIXm 3.1.0
+§2:3.83.4.2.2.1). So:
+
+| The answer holds | The pseudonym you asked with |
+|---|---|
+| one without a `use` | is an older one, and that one is current |
+| only `old` ones, or none | is current, or the patient has no current one yet |
+
+- **It never leads to the person.** The answer holds no patient number, no
+  pseudonym of another domain and no `targetId`. PIXm asks for a `targetId`; it
+  is left out because that id opens the demographics and is the same in every
+  domain.
+- **Only a client the domain names may ask,** as a consumer or as a reader. Any
+  other client, and a question that names another domain or none, gets `400`,
+  "sourceIdentifier Assigning Authority not found", whether the pseudonym exists
+  or not.
+- **A value nobody has in the domain** gets `404`. FerroPIX does not say whether it
+  is unknown, belongs to another domain or is no pseudonym at all.
+- **Nothing is minted,** so before you write for a patient without a current
+  pseudonym, ask with a patient number.
+
+The query is audited as any other ITI-83 query.
+
 ## The reverse resolution
 
 From a pseudonym back to a person is a steward's action:
 `POST {base}/operator/pseudonyms/resolve` with the namespace, the pseudonym
 and a reason. It answers the person the pseudonym resolves to and is
 recorded as a steward action and a BALP Privacy Disclosure. PIXm does not
-resolve a pseudonym: a `sourceIdentifier` in a pseudonymisation domain
-answers `400`, "sourceIdentifier Assigning Authority not found".
+resolve a pseudonym to a person ([what it does answer](#from-a-pseudonym-to-the-others-of-the-same-person)).
 
 ## Why the clinical domain never resolves back
 
 A clinical store translates a real identifier forward through ITI-83 and
-has no call that translates a pseudonym back; the steward's reverse
+has no call that translates a pseudonym back to a person; the steward's reverse
 resolution, with a reason and a disclosure record, is the one way back.
 [How FerroPIX manages patient identity](../explanation/patient-identity.md#pseudonyms-and-the-forward-only-translation)
 explains why, on the GDPR's terms.

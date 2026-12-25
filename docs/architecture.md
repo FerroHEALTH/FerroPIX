@@ -1164,7 +1164,14 @@ ground is the GDPR: a pseudonym can be attributed to a person only with
 additional information kept separately (Regulation (EU) 2016/679, Art.
 4(5)), so that information stays in FerroPIX, a consumer translates only
 forward through ITI-83, and the way back is the audited steward action, a
-measure of data protection by design (Art. 25(1)). A pseudonym read by
+measure of data protection by design (Art. 25(1)). A pseudonym as
+the `sourceIdentifier` stays inside its own domain (#1300): a client the domain
+names, asking for that domain alone, gets the other pseudonyms of the person
+there and nothing that leads to them, so no `targetId` either. PIXm 3.1.0
+§2:3.83.4.2.2.1 asks for one per matching Patient; its person id is the same in
+every domain, so leaving it out is our deviation, on the same ground. Every other
+such question is answered as one from an unknown domain, whether the pseudonym
+exists or not, and none mints. A pseudonym read by
 two Consumers would link the clinical domains it is meant to keep apart,
 and by default only the data necessary for each purpose is processed (Art.
 25(2)), so each domain answers its own consumer alone. PIXm 3.1.0

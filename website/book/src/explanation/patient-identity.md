@@ -229,8 +229,10 @@ FerroPIX uses that room for three rules of its own design:
   (`reader_client_ids`) never causes one;
 - no other client reads them or causes a mint, so two clinical domains
   cannot be linked through FerroPIX;
-- a pseudonym never translates back through PIXm: a `sourceIdentifier` in a
-  pseudonymisation domain answers `400`.
+- a pseudonym never translates back to a person through PIXm. As a
+  `sourceIdentifier` it finds only the other pseudonyms of the same person in its
+  own domain, for a client that domain names: no number, no other domain and no
+  `targetId`. Any other question with one answers `400`.
 
 ```mermaid
 sequenceDiagram
@@ -239,7 +241,7 @@ sequenceDiagram
     participant St as Data steward
     E->>P: ITI-83, sourceIdentifier hospital|H-100001, targetSystem the namespace
     P-->>E: targetIdentifier: the pseudonym, minted on the first ask
-    E-xP: ITI-83 with the pseudonym as sourceIdentifier
+    E-xP: ITI-83, sourceIdentifier the pseudonym, targetSystem hospital
     P-->>E: 400, sourceIdentifier Assigning Authority not found
     St->>P: POST /operator/pseudonyms/resolve, with a reason
     P-->>St: the person, recorded as a privacy disclosure

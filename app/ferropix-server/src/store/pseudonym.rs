@@ -198,6 +198,77 @@ pub async fn reverse(
     Ok(person.map(PersonId::from_uuid))
 }
 
+/// Returns the pseudonymisation domain `namespace`, `None` when the store has none.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn domain(
+    connection: &mut PgConnection,
+    namespace: &str,
+) -> Result<Option<PseudonymDomain>, StoreError> {
+    let row: Option<(Uuid, Vec<String>, Vec<String>, bool)> = sqlx::query_as(
+        "SELECT id, consumer_client_ids, reader_client_ids, retired_at IS NOT NULL
+         FROM pix.pseudonym_domain WHERE namespace = $1",
+    )
+    .bind(namespace)
+    .fetch_optional(&mut *connection)
+    .await?;
+    Ok(
+        row.map(|(id, consumers, readers, retired)| PseudonymDomain {
+            id,
+            namespace: namespace.to_owned(),
+            clients: Clients { consumers, readers },
+            retired,
+        }),
+    )
+}
+
+/// One pseudonym of an active person in a domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pseudonym {
+    /// The pseudonym.
+    pub value: Uuid,
+    /// Whether it was minted for a person merged into this one.
+    pub merged: bool,
+}
+
+/// Returns every pseudonym of the active person `person` in the domain
+/// `namespace`: its own first, when it has one, then those of the persons merged
+/// into it, the oldest first. It mints none.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn of_person(
+    connection: &mut PgConnection,
+    namespace: &str,
+    person: PersonId,
+) -> Result<Vec<Pseudonym>, StoreError> {
+    let held: Vec<(Uuid, bool)> = sqlx::query_as(
+        "WITH RECURSIVE merged (id, hops) AS (
+             SELECT $1::uuid, 0
+             UNION ALL
+             SELECT p.id, m.hops + 1
+             FROM pix.person p JOIN merged m ON p.merged_into = m.id
+             WHERE m.hops < $3
+         )
+         SELECT s.value, m.hops > 0
+         FROM merged m
+         JOIN pix.pseudonym s ON s.person_id = m.id
+         JOIN pix.pseudonym_domain d ON d.id = s.domain_id
+         WHERE d.namespace = $2 AND d.retired_at IS NULL
+         ORDER BY m.hops > 0, s.minted_at, s.value",
+    )
+    .bind(person.uuid())
+    .bind(namespace)
+    .bind(MAX_HOPS)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(held
+        .into_iter()
+        .map(|(value, merged)| Pseudonym { value, merged })
+        .collect())
+}
+
 /// Inserts every seeded pseudonymisation domain the store lacks, in one
 /// transaction, and leaves a present one as the store holds it.
 ///

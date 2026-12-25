@@ -39,6 +39,7 @@ use crate::store::held::{self, Held};
 use crate::store::identifier::{Rule, retired};
 use crate::store::record;
 use crate::store::seal::Sealer;
+use crate::store::shared_number::Numbers;
 
 /// The fewest of the scorer's fields an input states before the answer
 /// warns that the match rests on too little (PDQm 3.2.0 §2:3.119.4.1.3,
@@ -97,7 +98,7 @@ pub async fn run(
 ) -> Result<Matched, PdqError> {
     let Identified {
         local,
-        single,
+        numbers,
         held,
     } = identified(&mut *connection, sealer, input).await?;
     let subject = Subject::from_patient(input, local);
@@ -166,7 +167,7 @@ pub async fn run(
     let mut found = best.found();
     if !held.is_empty() && !found.is_empty() {
         let persons: Vec<Uuid> = found.iter().map(|found| found.person).collect();
-        let theirs = held::of_persons(connection, &persons, &single).await?;
+        let theirs = held::of_persons(connection, &persons, &numbers).await?;
         for one in &mut found {
             if theirs
                 .get(&one.person)
@@ -232,9 +233,9 @@ impl Best {
 struct Identified {
     /// Those in `local` domains, which the scorer compares.
     local: BTreeSet<IdentifierKey>,
-    /// The domains that give a person one identifier.
-    single: BTreeSet<Uuid>,
-    /// Those the input holds in them, a retired one left out.
+    /// Which numbers say who a record is about.
+    numbers: Numbers,
+    /// Those the input holds, a retired one left out.
     held: Held,
 }
 
@@ -250,8 +251,7 @@ async fn identified(
     if input.identifier.is_empty() {
         return Ok(Identified::default());
     }
-    let domains = record::domains(&mut *connection).await?;
-    let single = record::single_domains(&domains);
+    let domains = record::domains_seen(&mut *connection).await?;
     let now = jiff::Timestamp::now();
     let mut local = BTreeSet::new();
     let mut held: Vec<IdentifierKey> = Vec::new();
@@ -263,13 +263,14 @@ async fn identified(
             continue;
         };
         let Some(domain) = domains
+            .list
             .iter()
             .find(|domain| domain.system == system && !domain.retired)
         else {
             continue;
         };
-        let compared = domain.kind == DomainKind::Local
-            || (single.contains(&domain.id.uuid()) && !retired(identifier, now));
+        let compared =
+            domain.kind == DomainKind::Local || (domain.single && !retired(identifier, now));
         if !compared {
             continue;
         }
@@ -287,8 +288,11 @@ async fn identified(
     }
     Ok(Identified {
         local,
-        single,
-        held: held.iter().collect(),
+        held: held
+            .iter()
+            .filter(|key| domains.numbers.names_one(key))
+            .collect(),
+        numbers: domains.numbers,
     })
 }
 

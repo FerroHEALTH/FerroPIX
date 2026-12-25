@@ -7,28 +7,22 @@
 //! The deterministic match links on "the same normalised value in the same
 //! authoritative domain" (`docs/architecture.md` §5.1), so two feeds that
 //! write one BSN with and without its separators must seal and find one
-//! value. A BSN keeps its digits, takes back a leading zero dropped from
-//! the nine, and must pass the eleven-proof; every other domain's value is
-//! trimmed of surrounding whitespace and keeps its case, since FHIR R4
-//! compares an `Identifier.value` as written. No specification governs the
-//! rules: our own design.
+//! value. A BSN drops spaces, dots and dashes and takes back a leading zero
+//! dropped from its nine digits; every other domain's value is trimmed of
+//! surrounding whitespace and keeps its case, since FHIR R4 compares an
+//! `Identifier.value` as written. No rule judges a number: it is the
+//! Source's statement, and any value that is not empty is taken. No
+//! specification governs the rules: our own design.
 
 use fhir_types::r4::identifier::Identifier;
 use nl_generic_functions::identification::is_bsn_system;
 
 use crate::store::seal::IdentifierValue;
 
-/// The digits of a BSN.
-const BSN_DIGITS: usize = 9;
-
-/// The weight of each digit of a BSN in the eleven-proof, the last one
-/// subtracted.
-const ELEVEN_PROOF: [u32; BSN_DIGITS] = [9, 8, 7, 6, 5, 4, 3, 2, 1];
-
 /// The rule a domain's identifier values follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
-    /// The BSN: nine digits passing the eleven-proof.
+    /// The BSN: no separators, and nine digits when it was eight.
     Bsn,
     /// Any other domain: the value trimmed, its case kept.
     Trimmed,
@@ -48,50 +42,28 @@ impl Rule {
     /// Returns `raw` in this rule's form.
     ///
     /// # Errors
-    /// Returns [`Refused`] for a value the rule does not admit: an empty
-    /// one, or a BSN that is not nine digits passing the eleven-proof.
+    /// Returns [`Refused`] for an empty value.
     pub fn normalise(self, raw: &str) -> Result<IdentifierValue, Refused> {
         match self {
-            Self::Trimmed => IdentifierValue::new(raw.trim()).ok_or(Refused::Empty),
-            Self::Bsn => bsn(raw),
+            Self::Trimmed => IdentifierValue::new(raw.trim()),
+            Self::Bsn => IdentifierValue::new(bsn(raw)),
         }
+        .ok_or(Refused::Empty)
     }
 }
 
-/// Returns the BSN `raw` holds: its digits once spaces, dots and dashes are
-/// dropped, with a leading zero restored to an eight-digit number.
-fn bsn(raw: &str) -> Result<IdentifierValue, Refused> {
+/// Returns the BSN `raw` as every Source's writing of it reads: without spaces,
+/// dots and dashes, and with the leading zero an eight-digit number lost.
+fn bsn(raw: &str) -> String {
     let kept: String = raw
         .chars()
         .filter(|c| !(c.is_whitespace() || *c == '.' || *c == '-'))
         .collect();
-    if kept.is_empty() {
-        return Err(Refused::Empty);
+    if kept.len() == 8 && kept.chars().all(|c| c.is_ascii_digit()) {
+        format!("0{kept}")
+    } else {
+        kept
     }
-    if !kept.chars().all(|c| c.is_ascii_digit()) {
-        return Err(Refused::NotABsn);
-    }
-    let digits = match kept.len() {
-        8 => format!("0{kept}"),
-        BSN_DIGITS => kept,
-        _ => return Err(Refused::NotABsn),
-    };
-    let mut sum: u32 = 0;
-    let mut check: u32 = 0;
-    for (index, (digit, weight)) in digits.chars().zip(ELEVEN_PROOF).enumerate() {
-        let value = digit.to_digit(10).ok_or(Refused::NotABsn)?;
-        if index + 1 == BSN_DIGITS {
-            check = value;
-        } else {
-            sum = sum.saturating_add(value.saturating_mul(weight));
-        }
-    }
-    // NOTE: no specification FerroPIX vendors defines the proof; the BSN's
-    // own: the weighted sum of the first eight digits equals the ninth mod 11.
-    if sum % 11 != check {
-        return Err(Refused::NotABsn);
-    }
-    IdentifierValue::new(digits).ok_or(Refused::Empty)
 }
 
 /// Why a value is no identifier of its domain.
@@ -103,9 +75,6 @@ pub enum Refused {
     /// The value is empty once trimmed.
     #[error("the identifier value is empty")]
     Empty,
-    /// The value is no BSN: not nine digits, or failing the eleven-proof.
-    #[error("the identifier value is no BSN of nine digits passing the eleven-proof")]
-    NotABsn,
 }
 
 /// Returns whether its Source says `identifier` is no longer valid at `now`:
@@ -160,23 +129,19 @@ mod tests {
     }
 
     #[test]
-    fn a_bsn_failing_the_proof_or_of_the_wrong_length_is_refused() {
+    fn a_number_is_taken_as_its_source_states_it() {
         let digits = bsn(0).unwrap().digits();
         let last = digits.chars().last().unwrap().to_digit(10).unwrap();
         let head: String = digits.chars().take(8).collect();
-        let broken = format!("{head}{}", (last + 1) % 10);
-        assert_eq!(
-            Err(Refused::NotABsn),
-            Rule::of(BSN).normalise(&broken).map(|_| ())
-        );
-        assert_eq!(
-            Err(Refused::NotABsn),
-            Rule::of(BSN).normalise("12345").map(|_| ())
-        );
-        assert_eq!(
-            Err(Refused::NotABsn),
-            Rule::of(BSN).normalise("99999000x").map(|_| ())
-        );
+        let mistyped = format!("{head}{}", (last + 1) % 10);
+        for (raw, taken) in [
+            (mistyped.as_str(), mistyped.as_str()),
+            ("12345", "12345"),
+            ("99999000x", "99999000x"),
+            ("AB-1234567", "AB1234567"),
+        ] {
+            assert_eq!(taken, Rule::Bsn.normalise(raw).unwrap().expose());
+        }
         assert_eq!(
             Err(Refused::Empty),
             Rule::of(BSN).normalise(" . ").map(|_| ())
@@ -185,22 +150,13 @@ mod tests {
 
     #[test]
     fn an_eight_digit_bsn_takes_back_its_leading_zero() {
-        let eight = "11222333";
-        let value = Rule::Bsn.normalise(eight);
-        let proof_holds = {
-            let digits = format!("0{eight}");
-            let sum: u32 = digits
-                .chars()
-                .take(8)
-                .zip([9, 8, 7, 6, 5, 4, 3, 2])
-                .map(|(c, w)| c.to_digit(10).unwrap() * w)
-                .sum();
-            sum % 11 == digits.chars().last().unwrap().to_digit(10).unwrap()
-        };
-        assert_eq!(proof_holds, value.is_ok());
-        if let Ok(value) = value {
-            assert_eq!(9, value.expose().len());
+        for raw in ["11222333", "11 222.333"] {
+            assert_eq!("011222333", Rule::Bsn.normalise(raw).unwrap().expose());
         }
+        assert_eq!(
+            "1122233x",
+            Rule::Bsn.normalise("1122233x").unwrap().expose()
+        );
     }
 
     #[test]

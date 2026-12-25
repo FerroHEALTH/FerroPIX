@@ -11,7 +11,7 @@ In this tutorial you act as a hospital that registers the same patient
 twice by mistake. You feed both records, watch FerroPIX link them through
 the patient's BSN, resolve the duplicate as the hospital, and ask for the
 patient by identifier and by demographics. Along the way you see the answer
-to a BSN that fails its check.
+to a BSN typed for the wrong patient.
 
 A test runs every request on this page against the server and PostgreSQL in
 CI, so what you read here is what the server answers.
@@ -235,12 +235,12 @@ first. Her entry carries a `search.score` and the `match-grade` extension
 all agree. Each grade is explained on the [Matching](../operate/matching.md)
 page.
 
-## 8. Send a BSN that fails its check
+## 8. Send a BSN typed for the wrong patient
 
-A BSN passes the eleven-proof. The hospital mistypes one digit for a new
-patient:
+FerroPIX takes any number a source sends. Here the hospital types Mila's BSN for
+a new patient:
 
-<!-- book-request: bad-bsn expect=422 holds=/resourceType=OperationOutcome holds=/issue/0/code=business-rule lacks=999990018 -->
+<!-- book-request: wrong-bsn expect=201 lacks=999990019 -->
 
 ```http
 PUT /fhir/Patient?identifier=urn:oid:2.999.1.1|H-200003 HTTP/1.1
@@ -252,7 +252,7 @@ Content-Type: application/fhir+json
   "resourceType": "Patient",
   "identifier": [
     { "system": "urn:oid:2.999.1.1", "value": "H-200003" },
-    { "system": "http://fhir.nl/fhir/NamingSystem/bsn", "value": "999990018" }
+    { "system": "http://fhir.nl/fhir/NamingSystem/bsn", "value": "999990019" }
   ],
   "name": [{ "family": "Bakker", "given": ["Sem"] }],
   "gender": "male",
@@ -260,9 +260,10 @@ Content-Type: application/fhir+json
 }
 ```
 
-FerroPIX refuses the whole feed with `422` and a `business-rule` issue, and
-stores nothing: a wrong BSN would link the record to a stranger. The issue
-names the rule and never the value you sent.
+The answer is `201`: the record is stored, and Sem is a patient of his own. A
+shared number links two records only when they also state one name and one birth
+date. This pair waits in the review queue, where a steward sees that the number
+is all they share ([A shared number](../operate/matching.md#a-shared-number)).
 
 ## What you did
 

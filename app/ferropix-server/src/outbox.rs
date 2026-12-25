@@ -14,7 +14,8 @@
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
 //! delivered and abandoned messages older than the `[outbox]` retention,
-//! never a pending one. On `SIGTERM` it finishes the message in
+//! never a pending one, and takes out each number that no longer has too many
+//! holders ([`shared_number::settle`]). On `SIGTERM` it finishes the message in
 //! flight and claims no other; the server waits for it within its drain
 //! timeout, and a message it never reached stays in the outbox for the next
 //! start. [`Backlog`] is its readiness indicator, and [`Behind`] names the
@@ -42,7 +43,7 @@ use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::{FeedConsumer, consumer_of};
 use crate::feed::load;
 use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, shared_number};
 use crate::v2::notification::{self, Acknowledged, Party};
 
 /// The longest the sender sleeps without looking at the outbox.
@@ -166,6 +167,7 @@ async fn run(
         }
         if pruned.is_none_or(|at| at.elapsed() >= PRUNE_EVERY) {
             prune(&store, retention).await;
+            settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
         }
         let mut progressed = false;
@@ -333,6 +335,21 @@ pub fn recipient(behind: &outbox::Behind) -> String {
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_else(|| String::from("a subscriber"))
+}
+
+/// Takes out each number few enough persons hold again to say who a record is
+/// about.
+async fn settle(store: &Store) {
+    match shared_number::settle(store).await {
+        Ok(0) => {}
+        Ok(settled) => tracing::info!(
+            settled,
+            "numbers too many persons held count again: few hold them now"
+        ),
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "the numbers many persons hold could not be counted");
+        }
+    }
 }
 
 /// Deletes every settled message past `retention`, a batch at a time.

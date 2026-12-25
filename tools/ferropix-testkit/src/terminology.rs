@@ -44,7 +44,7 @@ type Table = (
 
 /// The guide's table maps a PID reaches, as the package writes them; a row
 /// the package marks `unmatched` is left out, so the stub answers no match.
-const GUIDE_TABLES: [Table; 6] = [
+const GUIDE_TABLES: [Table; 7] = [
     (
         "table-hl70001-to-administrative-gender",
         "http://hl7.org/fhir/administrative-gender",
@@ -99,6 +99,11 @@ const GUIDE_TABLES: [Table; 6] = [
         "table-hl70201-to-contact-point-use",
         "http://terminology.hl7.org/CodeSystem/v2-0201",
         &[("home", "PRN"), ("work", "WPN"), ("mobile", "PRS")],
+    ),
+    (
+        "table-hl70136-to-special-values",
+        "http://terminology.hl7.org/CodeSystem/special-values",
+        &[("Y", "true"), ("N", "false")],
     ),
 ];
 
@@ -189,7 +194,7 @@ pub struct Translations {
 
 impl Translations {
     /// The rows a PID reaches, both ways: the HL7 v2-to-FHIR 1.0.0 table maps
-    /// of tables 0001, 0190, 0200 and 0201, and FerroBRIDGE's value package
+    /// of tables 0001, 0136, 0190, 0200 and 0201, and FerroBRIDGE's value package
     /// (0202 and the FHIR-to-v2 maps the PID inverse names).
     #[must_use]
     pub fn v2_pid() -> Self {

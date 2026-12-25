@@ -439,6 +439,20 @@ pub(super) fn twins() -> serde_json::Value {
     with(candidate(), changes)
 }
 
+/// One national number that 37 persons hold.
+fn shared_numbers() -> serde_json::Value {
+    json!({ "total": 1, "offset": 0, "rows": [{
+        "id": "0193f2a4-7c1e-7000-8000-0000000000aa",
+        "domain": domain(
+            "0193f2c0-0000-7000-8000-000000000010",
+            "urn:oid:2.999.10.0",
+            "National ID (BSN)",
+            "authoritative",
+        ),
+        "last": "000", "persons": 37, "noted_at": "2026-12-24T09:00:00Z"
+    }] })
+}
+
 /// A person that holds two national numbers that end alike, one of them stated by
 /// two sources.
 fn person_of_two_numbers() -> serde_json::Value {
@@ -618,6 +632,11 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             "GET",
             String::from("/operator/persons/two-numbers"),
             json!({ "persons": 3 }),
+        ),
+        (
+            "GET",
+            String::from("/operator/persons/shared-numbers"),
+            shared_numbers(),
         ),
         (
             "POST",

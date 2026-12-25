@@ -98,7 +98,7 @@ Beside the five faces:
   pseudonym per patient and pseudonymisation domain, read only by that
   domain's consumer.
 - [The Dutch identifiers](https://ferropix.eu/docs/integrate/dutch-identifiers.html):
-  the BSN checked by the eleven-proof, and every identifier of a sensitive
+  the BSN and the pseudonymised BSN, and every identifier of a sensitive
   domain sealed at rest and found by a keyed hash.
 - [The operator console](https://ferropix.eu/docs/operate/console.html):
   search, the patient record, the review queue, link, merge and unmerge

@@ -7,6 +7,7 @@
 //! this split: our own design.
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::change::Stated;
 use crate::feed::link::{Current, Me};
 use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};
@@ -18,7 +19,10 @@ use crate::store::demographics;
 use crate::store::identifier::Rule;
 use crate::store::record::{self, Domain, Domains, PersonId, RecordId};
 use crate::store::seal::Sealer;
+use crate::store::shared_number::Numbers;
 use fhir_types::r4::patient::Patient;
+use ihe_iti::pixm::server::feed::Revision;
+use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -55,6 +59,22 @@ pub(super) struct Revising<'a> {
     pub(super) value: &'a str,
     /// The master identity an ITI-93 change writes, `None` for a feed.
     pub(super) master: Option<master::Identity>,
+    /// The parts of the record the message states, `None` when it states the
+    /// whole record.
+    pub(super) stated: Option<Stated>,
+}
+
+impl<'a> Revising<'a> {
+    /// Returns the record `revision` writes, stating the parts `stated` of it or
+    /// the whole.
+    pub(super) fn of(revision: &'a Revision, stated: Option<Stated>) -> Self {
+        Self {
+            system: revision.identifier().system(),
+            value: revision.identifier().value().expose_secret(),
+            master: None,
+            stated,
+        }
+    }
 }
 
 /// Which record a resolved duplicate subsumes, and into which.
@@ -177,13 +197,17 @@ pub(super) async fn identified(
 /// Returns the advisory keys of the record's own identifier and of every
 /// authoritative identifier it carries.
 pub(super) fn identity_keys(own: &[u8; 32], carried: &[Carried]) -> Vec<i64> {
-    std::iter::once(record::identity_key(own))
-        .chain(
-            carried
-                .iter()
-                .filter(|c| c.kind == DomainKind::Authoritative)
-                .map(|c| record::identity_key(&c.hmac)),
-        )
+    let mut keys = authoritative_keys(carried);
+    keys.push(record::identity_key(own));
+    keys
+}
+
+/// Returns the advisory key of every authoritative identifier `carried` holds.
+pub(super) fn authoritative_keys(carried: &[Carried]) -> Vec<i64> {
+    carried
+        .iter()
+        .filter(|c| c.kind == DomainKind::Authoritative)
+        .map(|c| record::identity_key(&c.hmac))
         .collect()
 }
 
@@ -198,14 +222,14 @@ pub(super) fn local_keys(carried: &[Carried]) -> BTreeSet<IdentifierKey> {
 
 /// Returns the version the cross-referencing runs over, of a record in the
 /// master domain when `master`, compared in the `local` domains
-/// `local_domains` and, over persons, in the domains `single_domains` that
-/// give a person one identifier.
+/// `local_domains` and, over persons, by `numbers`, of which one many persons
+/// hold is left out.
 pub(super) fn me<'s>(
     record: RecordId,
     version: i32,
     subject: &'s Subject,
     carried: &[Carried],
-    (local_domains, single_domains): (&'s BTreeSet<Uuid>, &'s BTreeSet<Uuid>),
+    (local_domains, numbers): (&'s BTreeSet<Uuid>, &'s Numbers),
     master: bool,
 ) -> Me<'s> {
     Me {
@@ -218,9 +242,10 @@ pub(super) fn me<'s>(
             .iter()
             .filter(|c| c.kind == DomainKind::Authoritative)
             .map(|c| IdentifierKey::new(c.domain.uuid(), c.hmac))
+            .filter(|key| !numbers.is_shared(key))
             .collect(),
         own: None,
-        single_domains,
+        numbers,
         local_domains,
         phonetic: blocking::phonetic_key(subject),
         postal: blocking::postal_key(subject),

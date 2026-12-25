@@ -198,6 +198,54 @@ async fn the_persons_with_two_numbers_are_listed_and_counted() {
 }
 
 #[tokio::test]
+async fn the_numbers_many_persons_hold_are_listed_with_their_holders() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    let id = "0193f2a4-7c1e-7000-8000-0000000000aa";
+    Mock::given(method("GET"))
+        .and(path("/operator/persons/shared-numbers"))
+        .and(query_param("limit", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1, "offset": 0, "rows": [{
+                "id": id,
+                "domain": {
+                    "id": "0193f2c0-0000-7000-8000-000000000010",
+                    "system": "urn:oid:2.999.10.0",
+                    "name": "National ID",
+                    "kind": "authoritative"
+                },
+                "last": "000", "persons": 37, "noted_at": "2026-12-24T09:00:00Z"
+            }]
+        })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons"))
+        .and(query_param("shared_number", id))
+        .respond_with(ResponseTemplate::new(200).set_body_json(persons()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let listed = console
+        .app
+        .post("/persons/shared-numbers")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    listed.assert_ok();
+    assert_eq!(Some("no-store"), listed.header("cache-control"));
+    assert_eq!(37, listed.json()["rows"][0]["persons"]);
+    let page = console
+        .app
+        .get(format!("/persons?shared_number={id}"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia().equals("filters.shared_number", id);
+}
+
+#[tokio::test]
 async fn a_typed_filter_posts_its_text_in_the_body() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");

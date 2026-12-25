@@ -76,6 +76,11 @@ export const en = {
         twoNumbersState: 'Check',
         twoNumbersUnread: 'Persons with two different numbers could not be counted',
         twoNumbersUnreadState: 'Unknown',
+        sharedNumberItem: (last: string, persons: string) => `${persons} persons hold the number ending in ${last}`,
+        sharedNumberMeta: (domain: string) => `${domain}. Too many to say who someone is, so it links nobody`,
+        sharedNumbersMore: (count: number, shown: string) =>
+            count === 1 ? '1 more number has too many holders' : `${shown} more numbers have too many holders`,
+        sharedNumbersUnread: 'Numbers with too many holders could not be read',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',
@@ -147,6 +152,7 @@ export const en = {
         states: { active: 'Active', inactive: 'No live record', merged: 'Merged' },
         numbers: 'Numbers',
         twoNumbers: 'Two different numbers',
+        sharedNumber: 'One number, too many holders',
     },
     person: {
         twoNumbers: {
@@ -716,7 +722,8 @@ export const en = {
         local: 'Local record number',
         localHint: 'Issued by one system for its own records. A shared one asks a steward.',
         national: 'National identifier',
-        nationalHint: 'Issued by a national authority. A shared one links two records without review.',
+        nationalHint:
+            'Issued by a national authority. One shared by two records of the same name and birth date links them without review.',
         type: 'Identifier type',
         typeHint: 'The type every record of this domain is answered with. It cannot be changed later.',
         types: {

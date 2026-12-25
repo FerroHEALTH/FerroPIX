@@ -260,7 +260,7 @@ row reads in order without a sequence.
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
-| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
+| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
@@ -469,11 +469,21 @@ in already stays whole, so a steward's link is asked once. A hard conflict in
 demographics (a birth date that differs in year, or an administrative gender
 that differs where both are stated) keeps the two apart too. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system keeps the nine digits
-(spaces, dots and dashes dropped, a leading zero dropped from an
-eight-digit number restored) and requires the eleven-proof; every other
-domain trims the value and keeps its case, as FHIR R4 compares an
-`Identifier.value`. A value its domain's rule refuses refuses the feed.
+which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
+spaces, dots and dashes and restores the leading zero of an eight-digit
+number; every other domain trims the value and keeps its case, as FHIR R4
+compares an `Identifier.value`. No rule judges a number: any value that is
+not empty is taken as its Source's statement, and an empty one refuses the
+feed.
+A number more than five persons hold says nothing about who a record is about:
+it joins nobody, queues no pair and contradicts no other number, in the tiers,
+in ITI-119 and in a steward's link. The feed that finds the sixth holder writes
+the number down (`pix.shared_number`), a server keeps those numbers with the
+domains it keeps, and the outbox's hourly pass takes one out once at most five
+hold it. Five is one constant with no setting: Sources that state one patient in
+several ways make a few persons of a number until a steward links them, and more
+than that no longer explains it. A steward sees the number once, with its
+holders.
 An identifier of an `authoritative` domain its Source says is retired, its
 `use` `old` (FHIR R4 `identifier-use`: "no longer considered valid") or its
 `period` ended (CX-8 of a v2 PID-3), is not among those a version carries: it
@@ -1016,6 +1026,18 @@ transaction reads its text in full.
   prune reads the table in heap order: the oldest receipts lie at its
   head, and only the last statement of each hourly run reads to the end.
   No specification governs the window: our own design.
+- **What an ITI-8 message states.** HL7 v2.4 §2.7 leaves the value of an omitted
+  field unchanged and deletes one sent as `""`, where an ITI-104 revision brings
+  the whole `Patient`. So the version of an add or revise is the record's
+  current version with the parts the message states taken from it
+  (`feed::change`), completed under the record's lock; a list a field holds is
+  one part. The version keeps, in `stated`, which parts its message stated and
+  its EVN-2, in at most fifteen bytes. A message older than one applied before
+  gives only the parts no newer one stated, read from the record's versions in
+  that case alone. A message without a usable EVN-2 counts as the newest, and
+  after a version that states the whole record (`stated` NULL) the order is that
+  of arrival. PID-29 and PID-30 are read together: `N` ends a time, `Y` keeps it.
+  No specification governs the order or the pairs: our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4
@@ -1144,8 +1166,8 @@ that legitimately shares a clinical domain.
 authentic source being the BRP (NL Generic Functions, the Identification
 page); the naming systems are `nl_generic_functions::identification::BSN_SYSTEMS`.
 A BSN domain is `authoritative` and `sensitive`: it links deterministically
-and is sealed at rest. The BSN's eleven-proof is the domain's normalisation
-rule.
+when the name and the birth date agree too, and is sealed at rest. Its digits
+are not checked (section 5.1).
 
 **The pseudonymised BSN and BSNk.** The Generic Functions name a patient
 toward the national index by a pseudonymised BSN
@@ -1654,8 +1676,9 @@ an RFC 9457 problem of a type the book documents (D40).
 | `POST /operator/deliveries/{id}/retry`, `POST /operator/deliveries/{id}/skip` | the message that holds one back tried at once, or passed over with a reason; the administrator's |
 | `GET /operator/dependencies` | the dependency report (section 9) |
 | `POST /operator/search/identifier`, `POST /operator/search/demographics` | the two searches |
-| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain, state and two different numbers held in the query and by posted text (a person id prefix or name words) |
+| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain, state, two different numbers held and a number many hold in the query and by posted text (a person id prefix or name words) |
 | `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
+| `GET /operator/persons/shared-numbers` | the numbers more than five persons hold, masked, each with how many (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
 | `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
@@ -1800,7 +1823,7 @@ The milestones carry the order; every issue cites the section it builds.
 | D16 | The store's errors | the SQLSTATE, the constraint and the message of a refusal; never PostgreSQL's detail, which quotes the row | no specification governs it; PostgreSQL fills the detail of a refusal with the values of the offending row |
 | D17 | The score's midpoint | a fixed 10 bits (prior odds of one in 1,024), never derived from a deployment's thresholds or weights | no specification governs it; PDQm 3.2.0 §2:3.119.4.2.2.4 asks for a score in `[0, 1]`, and a fixed midpoint keeps a score comparable across deployments |
 | D18 | A duplicate resolution naming a survivor the store lacks | refused; a subsumed identifier the store lacks is inserted and subsumed | no specification governs it; PIXm 3.1.0 §2:3.104.4.2.3 replaces references to the subsumed identifier with the survivor's, which needs a survivor to point at |
-| D19 | An identifier value before it is sealed | normalised by its domain's rule: a BSN to nine digits passing the eleven-proof, any other trimmed with its case kept; a refused value refuses the feed | no specification governs it; section 5.1 links on the same normalised value, and FHIR R4 compares `Identifier.value` as written |
+| D19 | An identifier value before it is sealed | normalised by its domain's rule: a BSN without separators and with its leading zero, any other trimmed with its case kept; an empty value refuses the feed | no specification governs it; section 5.1 links on the same normalised value, and FHIR R4 compares `Identifier.value` as written |
 | D20 | The identifiers a version carries | rows of `carried_identifier`, found by HMAC and sealed as a record's own; never in the demographics | no specification governs it; a BSN in plain `jsonb` would defeat the sealing of section 4.2 |
 | D21 | The demographics a `Patient` shows | the current version of an `authoritative` domain's record first, then the most recently received; no ranking key | no specification governs it; the national number's Source is the best-vetted, and a rule without a key cannot be misconfigured |
 | D22 | ITI-78 paging | a cursor of the last person id in the `next` link, 20 a page by default, at most 100 | FHIR R4 leaves paging links to the server (http.html, paging); a cursor keeps every person on exactly one page while the set changes, an offset does not |

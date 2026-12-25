@@ -25,7 +25,9 @@ use crate::matching::blocking::{self, Phonetic};
 use crate::matching::features::{self, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::StoreError;
+use crate::store::blocking::unpacked_keys;
 use crate::store::seal::{IdentifierValue, Sealer};
+use crate::store::shared_number::Numbers;
 
 /// The id of an identifier domain in the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -189,14 +191,17 @@ where
 /// A domain row: id, system, kind, sensitive, retired, identifier type.
 type DomainRow = (Uuid, String, String, bool, bool, String);
 
-/// The fingerprint of every domain row the store holds.
+/// The fingerprint of every domain row the store holds, and of the numbers
+/// many persons hold.
 ///
 /// It is an MD5 over each row's id, system, kind, sensitive flag,
-/// retirement and identifier type, in system order. A statement that reads
+/// retirement and identifier type, in system order, then the count and the
+/// latest of `pix.shared_number`. A statement that reads
 /// it beside its own work tells whether the domains a server keeps are still
 /// the store's.
-pub const DOMAINS_FINGERPRINT: &str = "(SELECT md5(coalesce(string_agg(concat_ws('|', id, system, kind, \
-     sensitive, retired_at IS NOT NULL, identifier_type), ',' ORDER BY system), '')) FROM pix.identifier_domain)";
+pub const DOMAINS_FINGERPRINT: &str = "((SELECT md5(coalesce(string_agg(concat_ws('|', id, system, kind, \
+     sensitive, retired_at IS NOT NULL, identifier_type), ',' ORDER BY system), '')) FROM pix.identifier_domain) \
+     || (SELECT concat('|', count(*), '|', max(seq)) FROM pix.shared_number))";
 
 /// Every domain the store holds, as [`domains`] reads them, with the
 /// [`DOMAINS_FINGERPRINT`] they were read under.
@@ -209,8 +214,8 @@ pub struct Domains {
     /// The ids of the `local` domains, which the scorer compares a record's
     /// identifiers in.
     pub local: BTreeSet<Uuid>,
-    /// The ids of the domains that give a person one identifier.
-    pub single: BTreeSet<Uuid>,
+    /// Which numbers say who a record is about.
+    pub numbers: Numbers,
 }
 
 /// The domains a server keeps between feeds (#1078).
@@ -266,38 +271,40 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
         Option<bool>,
         Option<bool>,
         Option<String>,
+        Option<Vec<u8>>,
     );
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL,
-                d.identifier_type
-         FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint) AS f
+                d.identifier_type, f.shared
+         FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint,
+                      (SELECT string_agg(uuid_send(domain_id) || identifier_hmac, ''::bytea)
+                       FROM pix.shared_number) AS shared) AS f
          LEFT JOIN pix.identifier_domain d ON true
          ORDER BY d.system"
     )))
     .fetch_all(&mut *connection)
     .await?;
-    let fingerprint = rows
-        .first()
-        .map(|row| row.0.clone())
-        .ok_or(sqlx::Error::RowNotFound)?;
+    let first = rows.first().ok_or(sqlx::Error::RowNotFound)?;
+    let fingerprint = first.0.clone();
+    let shared = unpacked_keys(first.7.as_deref()).collect::<Result<_, _>>()?;
     let list = rows
         .into_iter()
         // NOTE: no specification governs this: our own design; the one row of a store
         // with no domain holds the fingerprint alone, and names no domain.
         .filter_map(
-            |(_, id, system, kind, sensitive, retired, identifier_type)| {
+            |(_, id, system, kind, sensitive, retired, identifier_type, _)| {
                 Some((id?, system?, kind?, sensitive?, retired?, identifier_type?))
             },
         )
         .map(read_domain)
         .collect::<Result<Vec<Domain>, _>>()?;
     let local = local_domains(&list);
-    let single = single_domains(&list);
+    let numbers = Numbers::new(single_domains(&list), shared);
     Ok(Domains {
         fingerprint,
         list,
         local,
-        single,
+        numbers,
     })
 }
 

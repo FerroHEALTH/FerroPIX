@@ -169,6 +169,19 @@ To repair it:
   right one, or with the wrong one marked as retired (`use` is `old`). The
   person leaves the list with that message.
 
+## A number with too many holders
+
+A number that more than five persons hold is one a source types when it does not
+know the patient's own. It links nobody and queues no pair
+([A shared number](matching.md#a-shared-number)). The overview names each such
+number under **Needs attention**, masked, with how many persons hold it. Open it
+to see them.
+
+There is nothing to decide per person. Tell the sources to send those records
+without the number, or with the patient's own. The number leaves the overview
+within an hour after at most five persons hold it. Pairs that waited for a review
+before the sixth person came stay in the queue.
+
 ## The merges
 
 **Merges** (`/merges`) lists every merge, the newest first, with both

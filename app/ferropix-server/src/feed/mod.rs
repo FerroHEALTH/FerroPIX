@@ -28,12 +28,14 @@
 pub mod announce;
 pub mod apart;
 mod attempt;
+pub mod change;
 mod link;
 pub mod load;
 pub mod master;
 pub mod merging;
 pub mod notify;
 pub mod pair;
+mod revise;
 pub mod steward;
 pub mod undone;
 mod write;
@@ -46,7 +48,6 @@ use ihe_iti::pixm::server::feed::{Merge, Removal, Revision};
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use sqlx::postgres::PgRow;
-use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::audit::records::Call;
@@ -54,15 +55,17 @@ use crate::audit::{Audit, Unrecorded};
 use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{
-    Resolving, Revising, announced, condition, current, identity_keys, local_keys, me,
+    Resolving, Revising, announced, authoritative_keys, condition, current, identity_keys,
+    local_keys, me,
 };
-use crate::feed::link::candidates::{self, Binds};
+use crate::feed::change::{Completed, Stated};
+use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
-use crate::matching::subject::{IdentifierKey, Subject};
+use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
-use crate::store::record::{self, Blocks, Channel, Domains, PersonId, RecordId};
+use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
 /// The times a transaction is tried when a concurrent one moved what it
@@ -181,11 +184,33 @@ impl Feeder {
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
-        let revising = Revising {
-            system: revision.identifier().system(),
-            value: revision.identifier().value().expose_secret(),
-            master: None,
-        };
+        let revising = Revising::of(revision, None);
+        self.apply(
+            Step::Revise(revising, revision.patient()),
+            context,
+            recording,
+        )
+        .await
+    }
+
+    /// Applies a message that states only what changed of a patient: the
+    /// identifier and the `Patient` of `revision`, of which `stated` names the
+    /// parts the message states.
+    ///
+    /// The record's next version is the one before it with those parts taken
+    /// from the message ([`change`]). A record the store does not hold yet, or
+    /// removed, begins with what the message states.
+    ///
+    /// # Errors
+    /// As [`Feeder::revise`].
+    pub async fn change(
+        &self,
+        revision: &Revision,
+        stated: Stated,
+        context: &Context,
+        recording: Recording<'_>,
+    ) -> Result<Applied, FeedError> {
+        let revising = Revising::of(revision, Some(stated));
         self.apply(
             Step::Revise(revising, revision.patient()),
             context,
@@ -420,116 +445,6 @@ impl Feeder {
         })
     }
 
-    /// Writes the revision `revising` with `patient` in `transaction`, which
-    /// holds the locks of the identity `foreseen` when one is given.
-    async fn revise_in(
-        &self,
-        transaction: &mut PgConnection,
-        revising: &Revising<'_>,
-        patient: &Patient,
-        context: &Context,
-        foreseen: Option<(Arc<Domains>, attempt::Identity)>,
-    ) -> Result<Applied, FeedError> {
-        let keys = self.store.sealer();
-        let held = foreseen.is_some();
-        let (domains, identity) = match foreseen {
-            Some(foreseen) => foreseen,
-            None => {
-                attempt::identified(
-                    &mut *transaction,
-                    &self.store,
-                    (revising.system, revising.value),
-                    patient,
-                )
-                .await?
-            }
-        };
-        let attempt::Identity {
-            domain,
-            value,
-            carried,
-            own,
-        } = identity;
-        let domain = &domain;
-        let fed = Fed::new(patient, &carried)?;
-        let locked = match revising.master {
-            Some(master) if master.known => write::lock(&mut *transaction, domain.id, &own)
-                .await?
-                .filter(|locked| !locked.removed)
-                .ok_or(FeedError::NotFound)?,
-            _ if held => {
-                let locked = write::lock_or_insert_under(
-                    &mut *transaction,
-                    keys,
-                    (domain, domains.fingerprint.as_str()),
-                    (&value, &own),
-                    &fed,
-                )
-                .await?;
-                let Some(locked) = locked else {
-                    self.store.domains().read(&mut *transaction).await?;
-                    return Err(FeedError::Contention);
-                };
-                locked
-            }
-            _ => write::lock_or_insert(&mut *transaction, keys, domain, &value, &fed).await?,
-        };
-        if !locked.active {
-            let merge = undone::standing(&mut *transaction, locked.id).await?;
-            return Err(FeedError::Subsumed(merge));
-        }
-        if let Some(master) = revising.master
-            && master::merged(&mut *transaction, master.identity).await?
-        {
-            let merge = undone::standing(&mut *transaction, locked.id).await?;
-            return Err(FeedError::Subsumed(merge));
-        }
-        let mut me = me(
-            locked.id,
-            locked
-                .head
-                .checked_add(1)
-                .ok_or(StoreError::VersionOverflow)?,
-            &fed.subject,
-            &carried,
-            (&domains.local, &domains.single),
-            domain.kind == DomainKind::Master,
-        );
-        me.own = Some(IdentifierKey::new(domain.id.uuid(), own));
-        me.identity = revising.master.map(|master| master.identity);
-        me.current = link::Current::Read(locked.person);
-        let binds = Binds::of(self, &me, locked.person);
-        let (_version, unchanged, rows) = self
-            .write_version(
-                &mut *transaction,
-                (&locked, &fed),
-                Some("feed"),
-                binds.as_ref(),
-                context,
-            )
-            .await?;
-        let read = candidates::others(&rows, &me)?;
-        me.unchanged = unchanged;
-        let linked =
-            link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;
-        let created = revising.master.is_some_and(|master| !master.known) && locked.created;
-        let changes = announced(linked.person, &linked.merged, created);
-        announce::announce(&mut *transaction, &self.store, &changes).await?;
-        let action = if locked.created {
-            Action::Create
-        } else {
-            Action::Update
-        };
-        Ok(Applied {
-            action,
-            record: locked.id,
-            person: linked.person,
-            merged: linked.merged,
-            candidates: linked.candidates,
-            scored: linked.scored,
-        })
-    }
-
     /// Writes the resolved duplicate `resolving` with `patient` in
     /// `transaction`.
     async fn resolve_in(
@@ -540,10 +455,10 @@ impl Feeder {
         context: &Context,
     ) -> Result<Applied, FeedError> {
         let keys = self.store.sealer();
-        let domains = record::domains(&mut *transaction).await?;
-        let (domain, subsumed) = condition(&domains, resolving.system, resolving.subsumed)?;
-        let (_, survivor) = condition(&domains, resolving.system, resolving.survivor)?;
-        let carried = write::carried(patient, &domains, keys)?;
+        let domains = record::domains_seen(&mut *transaction).await?;
+        let (domain, subsumed) = condition(&domains.list, resolving.system, resolving.subsumed)?;
+        let (_, survivor) = condition(&domains.list, resolving.system, resolving.survivor)?;
+        let carried = write::carried(patient, &domains.list, keys)?;
         let subsumed_hmac = keys.hmac(domain.id.uuid(), &subsumed);
         let survivor_hmac = keys.hmac(domain.id.uuid(), &survivor);
         let mut identities = identity_keys(&subsumed_hmac, &carried);
@@ -582,16 +497,8 @@ impl Feeder {
         .map_err(store)?;
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let (subject, survivor_carried, version) =
-            current(&mut *transaction, keys, kept.id, &domains).await?;
-        write::advisory(
-            &mut *transaction,
-            survivor_carried
-                .iter()
-                .filter(|c| c.kind == DomainKind::Authoritative)
-                .map(|c| record::identity_key(&c.hmac))
-                .collect(),
-        )
-        .await?;
+            current(&mut *transaction, keys, kept.id, &domains.list).await?;
+        write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
         let held = link::open_person(&mut *transaction, kept.id).await?;
         let mut merged: Vec<PersonId> = undone::keep_announced(
             &mut *transaction,
@@ -602,14 +509,12 @@ impl Feeder {
         .await?
         .into_iter()
         .collect();
-        let local_domains = record::local_domains(&domains);
-        let single_domains = record::single_domains(&domains);
         let me = me(
             kept.id,
             version,
             &subject,
             &survivor_carried,
-            (&local_domains, &single_domains),
+            (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
         let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;
@@ -646,6 +551,8 @@ impl Feeder {
             blocks: &fed.blocks,
             carried: fed.carried,
             action,
+            stated: fed.stated,
+            unchanged: fed.unchanged,
         };
         Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
     }
@@ -659,6 +566,10 @@ struct Fed<'a> {
     carried: &'a [Carried],
     subject: Subject,
     blocks: Blocks,
+    /// What the version takes from a message that states only what changed.
+    stated: Option<Stated>,
+    /// Whether that left the demographics as they were.
+    unchanged: Option<bool>,
 }
 
 impl<'a> Fed<'a> {
@@ -671,7 +582,17 @@ impl<'a> Fed<'a> {
             carried,
             subject,
             blocks,
+            stated: None,
+            unchanged: None,
         })
+    }
+
+    /// Adds what the version keeps of its message: of `completed` when it was
+    /// made of the version before it, and else of `stated`.
+    fn stating(mut self, completed: Option<&Completed>, stated: Option<Stated>) -> Self {
+        self.stated = completed.map(|made| made.stated).or(stated);
+        self.unchanged = completed.map(|made| made.unchanged);
+        self
     }
 }
 

@@ -15,6 +15,7 @@
 //! ITI TF-2 §3.21.4.2.2.5 names. PID-1 and PID-3 are FerroPIX's own, from
 //! its identifier domains, and so are the PID-5 forms of ITI-9 and ITI-10.
 
+use ferrobridge_hl7v2::map::convert::ConvertError;
 use ferrobridge_hl7v2::map::inverse::{self, InverseError};
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::single::{self, SegmentError};
@@ -94,6 +95,9 @@ pub enum PidError {
     /// PID-7 is no date.
     #[error("PID-7 is no date")]
     BirthDate,
+    /// PID-29 is no date.
+    #[error("PID-29 is no date")]
+    DeathTime,
     /// No placed PID segment is at the index read.
     #[error("the message places no PID at the index read")]
     Unplaced,
@@ -131,6 +135,7 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 ///
 /// # Errors
 /// Returns [`PidError::BirthDate`] when PID-7 is valued and no date,
+/// [`PidError::DeathTime`] when PID-29 is,
 /// [`PidError::Terminology`] when the terminology server refuses a
 /// translation or cannot be reached, and the other variants when the maps
 /// refuse the PID.
@@ -153,9 +158,10 @@ pub async fn patient(
         SegmentError::Map(MapError::Terminology { source, .. }) => PidError::Terminology(source),
         other => PidError::Map(Box::new(other)),
     })?;
-    if mapped.outcomes().iter().any(birth_date_refused) {
+    if mapped.outcomes().iter().any(|outcome| no_date(outcome, 7)) {
         return Err(PidError::BirthDate);
     }
+    let died = local_death(parsed, index, mapped.outcomes())?;
     for outcome in mapped.outcomes() {
         tracing::debug!(kind = outcome.kind(), "a PID element is not mapped");
     }
@@ -163,6 +169,9 @@ pub async fn patient(
     else {
         return Err(PidError::Unplaced);
     };
+    if let Some(day) = died {
+        patient.insert(text("deceasedDateTime"), string(&day));
+    }
     patient.insert(
         text("identifier"),
         Value::Array(
@@ -189,11 +198,41 @@ pub async fn patient(
     Ok(patient)
 }
 
-/// Whether `outcome` is PID-7 left out as no date.
-fn birth_date_refused(outcome: &Outcome) -> bool {
+/// Returns the day of a PID-29 that states a time without an offset, `None` for
+/// one the maps read and for an empty one.
+///
+/// FHIR R4 `dateTime`: "If hours and minutes are specified, a time zone SHALL be
+/// populated", so the maps leave such a value out, and PID-30 beside it with it.
+/// The day is what it says without a zone, and the death is not lost: our own
+/// design.
+fn local_death(
+    parsed: &Parsed,
+    index: usize,
+    outcomes: &[Outcome],
+) -> Result<Option<String>, PidError> {
+    let Some(refused) = outcomes.iter().find(|outcome| no_date(outcome, 29)) else {
+        return Ok(None);
+    };
+    let Outcome::Unconvertible {
+        error: ConvertError::NoOffset,
+        ..
+    } = refused
+    else {
+        return Err(PidError::DeathTime);
+    };
+    let segments = parsed.message().segments();
+    let day = segments
+        .get(index)
+        .and_then(|pid| pid.text(29))
+        .and_then(birth_date);
+    day.map(Some).ok_or(PidError::DeathTime)
+}
+
+/// Whether `outcome` is PID-`field` left out as no date.
+fn no_date(outcome: &Outcome, field: usize) -> bool {
     match outcome {
         Outcome::InvalidValue { at, .. } | Outcome::Unconvertible { at, .. } => {
-            at.segment == "PID" && at.field == Some(7)
+            at.segment == "PID" && at.field == Some(field)
         }
         _ => false,
     }
@@ -388,10 +427,10 @@ mod tests {
     use ferrobridge_hl7v2::write::Writer;
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
     use fhir_types::codec::{Json as _, Path, Value};
-    use fhir_types::r4::patient::Patient;
+    use fhir_types::r4::patient::{Patient, PatientDeceased};
 
     use super::{
-        PidError, Shown, birth_date, demographics, identifiers, patient, segment,
+        Cx, PidError, Shown, birth_date, demographics, identifiers, patient, segment,
         stub_terminology as terminology,
     };
     use crate::config::section::hl7v2::authority::Authorities;
@@ -533,6 +572,43 @@ mod tests {
         let parsed = parsed(&message("PID|1||PAT-1^^^EAST||Proefsma||19801329|F"));
         let refused = patient(&parsed, 2, &[], Vec::new(), &client).await;
         assert!(matches!(refused, Err(PidError::BirthDate)), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_death_at_a_local_time_is_kept_by_its_day_and_one_that_is_no_date_refused() {
+        let (_server, _stub, client) = terminology().await;
+        let pid = |died: &str| {
+            format!("PID|1||PAT-1^^^EAST||Proefsma||19800229|F|||||||||||||||||||||{died}|Y")
+        };
+        for (died, held) in [
+            ("202612200410", Some("2026-12-20")),
+            ("20261220041000+0100", Some("2026-12-20T04:10:00+01:00")),
+            ("20261220", Some("2026-12-20")),
+            ("", None),
+        ] {
+            let parsed = parsed(&message(&pid(died)));
+            let known = [Cx {
+                system: Some(HOSPITAL_DOMAIN.to_owned()),
+                value: String::from("PAT-1"),
+                expires: None,
+            }];
+            let read = patient(&parsed, 2, &known, Vec::new(), &client)
+                .await
+                .expect("the PID reads");
+            let read = Patient::from_json(&read, &mut Path::root("Patient")).expect("a Patient");
+            let time = match read.deceased {
+                Some(PatientDeceased::DateTime(time)) => time.value,
+                Some(PatientDeceased::Boolean(flag)) => {
+                    assert_eq!(Some(true), flag.value, "PID-30 alone");
+                    None
+                }
+                None => panic!("the death of {died:?} is lost"),
+            };
+            assert_eq!(held, time.as_deref(), "{died:?}");
+        }
+        let parsed = parsed(&message(&pid("unknown")));
+        let refused = patient(&parsed, 2, &[], Vec::new(), &client).await;
+        assert!(matches!(refused, Err(PidError::DeathTime)), "{refused:?}");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@
 //! every person, the latest change first (`docs/architecture.md` §12.4).
 //!
 //! The query string carries only filters that identify no one (a domain, a
-//! state, whether two numbers are held, the page); the text that may name someone is posted. Each row
+//! state, whether two numbers are held, a number many hold, the page); the text that may name someone is posted. Each row
 //! shows the name, birth date and sex the PDQm Supplier serves, the live
 //! records and their domains, and the time the person last changed, which
 //! `pix.person.changed_at` keeps. A page records a `view` steward action
@@ -25,8 +25,11 @@ use uuid::Uuid;
 
 use crate::operator::listing::{Page, Text};
 use crate::operator::person::UTC;
-use crate::operator::{Operator, OperatorError, demographics, domain_kind, snapshot, wire};
+use crate::operator::{
+    Operator, OperatorError, demographics, domain_kind, shared_numbers, snapshot, wire,
+};
 use crate::outcome;
+use crate::problem::{self, Kind};
 use crate::store::{held, record};
 
 /// The filters a request names, read from its query or its body.
@@ -38,8 +41,18 @@ struct Filters {
     state: Option<PersonState>,
     /// Whether only persons that hold two different numbers are listed.
     two_numbers: bool,
+    /// The number many persons hold whose holders alone are listed.
+    shared_number: Option<Uuid>,
     /// The text.
     text: Option<Text>,
+}
+
+/// What a filter by a number's id is told when it is no id.
+const NOT_A_NUMBER_ID: &str = "shared_number is not the id of a number";
+
+/// Reads the id of a number a filter names, none when it names none.
+fn number(id: Option<&str>) -> Result<Option<Uuid>, ()> {
+    id.map(|id| wire::uuid(id).ok_or(())).transpose()
 }
 
 /// Answers `GET {base}/operator/persons`.
@@ -49,10 +62,14 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(query) => query,
         Err(refused) => return *refused,
     };
+    let Ok(shared_number) = number(query.shared_number.as_deref()) else {
+        return problem::refuse(Kind::InvalidRequest, NOT_A_NUMBER_ID);
+    };
     let filters = Filters {
         domain: query.domain,
         state: query.state,
         two_numbers: query.two_numbers,
+        shared_number,
         text: None,
     };
     let page = Page::of(query.offset, query.limit);
@@ -66,10 +83,14 @@ pub async fn filter(operator: &Operator, request: Request) -> Response {
         Ok(posted) => posted,
         Err(refused) => return *refused,
     };
+    let Ok(shared_number) = number(posted.shared_number.as_deref()) else {
+        return problem::refuse(Kind::InvalidRequest, NOT_A_NUMBER_ID);
+    };
     let filters = Filters {
         domain: posted.domain,
         state: posted.state,
         two_numbers: posted.two_numbers,
+        shared_number,
         text: Text::read(&posted.text),
     };
     let page = Page::of(posted.offset, posted.limit);
@@ -121,6 +142,11 @@ fn push_filters(query: &mut QueryBuilder<Postgres>, filters: &Filters, single: &
     if filters.two_numbers {
         query.push(" AND p.id IN (");
         held::push_holding_two(query, single);
+        query.push(")");
+    }
+    if let Some(number) = filters.shared_number {
+        query.push(" AND p.id IN (");
+        shared_numbers::push_holders(query, number);
         query.push(")");
     }
     if let Some(text) = &filters.text {

@@ -1689,14 +1689,14 @@ dependencies = [
 
 [[package]]
 name = "ferropix-conformance"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "ferropix-console"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "axum",
  "ferrohealth-config",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "ferropix-operator-api"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "ferrohealth-health",
  "serde",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "ferropix-server"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "allocation-counter",
  "async-trait",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "ferropix-testkit"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "forwarders"
-version = "0.0.71"
+version = "0.0.72"
 dependencies = [
  "anyhow",
  "proc-macro2",

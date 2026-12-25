@@ -12,8 +12,8 @@ use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN, LA
 use http::{Method, StatusCode};
 
 use super::{
-    V2, adt, bsn_cx, code, errors, linked, pdq_query, pid_identifiers, pix_query, pointer,
-    segments, status,
+    BSN_SYSTEM, V2, adt, bsn_cx, code, errors, linked, pdq_query, pid_identifiers, pix_query,
+    pointer, segments, status,
 };
 
 #[tokio::test]
@@ -342,5 +342,35 @@ async fn a_demographics_and_visit_query_is_refused_as_unsupported() {
         v2.records().await.len(),
         before,
         "a refused query is no query"
+    );
+}
+
+#[tokio::test]
+async fn a_message_carries_any_national_number_however_it_is_written() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    for (control, hospital, number) in [
+        ("N-1", "H-1", "12345678"),
+        ("N-2", "H-2", "012.345.678"),
+        ("N-3", "H-3", "12345"),
+    ] {
+        let pid3 = format!("{hospital}^^^HOSP~{number}^^^&{BSN_SYSTEM}&URI");
+        let answer = v2.send(&adt("A01", control, &pid3, 0, "19800229")).await;
+        assert_eq!(code(&answer), "AA", "{number}: {answer}");
+    }
+    let asked = pix_query("N-4", &format!("12-345-678^^^&{BSN_SYSTEM}&URI"), "^^^HOSP");
+    let found: BTreeSet<String> = pid_identifiers(&v2.send(&asked).await)
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(
+        BTreeSet::from([
+            format!("{HOSPITAL_DOMAIN}|H-1"),
+            format!("{HOSPITAL_DOMAIN}|H-2")
+        ]),
+        found,
+        "one number written in two ways, and never the third record"
     );
 }

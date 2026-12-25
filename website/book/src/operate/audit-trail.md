@@ -29,6 +29,7 @@ sends, on every face, and for every steward action:
 | A pseudonym minted, on an ITI-83 ask or by a steward | BALP Create, naming the patient and the domain, never the value |
 | A steward's reverse resolution of a pseudonym | BALP Privacy Disclosure at the source, with the reason |
 | An export of the steward trail | an Export event (DICOM `110106`) |
+| An administrator's change of a domain, or decision on a message that waits | an update that names the domain or the message, and no patient |
 | A subscription claimed by its client, given to one or ended by an administrator | an update or a delete that names the subscription and the client, and no patient |
 
 Each record names the patient as its subject and, for a search, carries the

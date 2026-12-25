@@ -228,30 +228,12 @@ pub fn pseudonym_domain_write(
     namespace: &str,
     outcome: Outcome,
 ) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
-    };
-    call.exchange(
-        EventKind {
-            profile: "",
-            event_type: REST,
-            subtypes: vec![subtype],
-            action: code,
-            client: SOURCE_ROLE,
-            server: DESTINATION_ROLE,
-        },
+    let details = vec![Detail::new("namespace", namespace)];
+    system_object(
+        call,
+        Written::of(created),
+        ("pseudonym_domain", details),
         outcome,
-        vec![Entity::Described(Described {
-            what: None,
-            kind: SYSTEM_OBJECT,
-            role: None,
-            name: Some(String::from("pseudonym_domain")),
-            description: None,
-            details: vec![Detail::new("namespace", namespace)],
-            security_labels: Vec::new(),
-        })],
     )
 }
 
@@ -263,10 +245,79 @@ pub fn pseudonym_domain_write(
 /// specification governs this: our own design).
 #[must_use]
 pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
+    let details = vec![Detail::new("system", system)];
+    system_object(
+        call,
+        Written::of(created),
+        ("identifier_domain", details),
+        outcome,
+    )
+}
+
+/// Returns the record of an administrator's decision on the message `id` that
+/// holds a recipient back, ended in `outcome`.
+///
+/// The `decision` is the kind of its steward action, and `reason` the one given.
+/// A `RESTful` update of a system object that names no patient, since the
+/// message is sealed and the administrator does not see whom it is about. No
+/// BALP pattern describes it, so the record claims no profile (no specification
+/// governs this: our own design).
+#[must_use]
+pub fn delivery_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decision: &str,
+    reason: Option<&str>,
+    outcome: Outcome,
+) -> Exchange {
+    let mut details = vec![
+        Detail::new("message", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    system_object(
+        call,
+        Written::Updated,
+        ("waiting_message", details),
+        outcome,
+    )
+}
+
+/// What a write did to a system object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    /// It was created.
+    Created,
+    /// It was changed.
+    Updated,
+    /// It was ended.
+    Deleted,
+}
+
+impl Written {
+    /// The write of an administrator that creates the object when `created` and
+    /// changes it else.
+    const fn of(created: bool) -> Self {
+        if created {
+            Self::Created
+        } else {
+            Self::Updated
+        }
+    }
+}
+
+/// Returns the record of a `RESTful` write of the system object `name` that
+/// `details` describe.
+fn system_object(
+    call: &Call,
+    written: Written,
+    (name, details): (&str, Vec<Detail>),
+    outcome: Outcome,
+) -> Exchange {
+    let (subtype, code) = match written {
+        Written::Created => (CREATE, "C"),
+        Written::Updated => (UPDATE, "U"),
+        Written::Deleted => (DELETE, "D"),
     };
     call.exchange(
         EventKind {
@@ -282,9 +333,9 @@ pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) 
             what: None,
             kind: SYSTEM_OBJECT,
             role: None,
-            name: Some(String::from("identifier_domain")),
+            name: Some(name.to_owned()),
             description: None,
-            details: vec![Detail::new("system", system)],
+            details,
             security_labels: Vec::new(),
         })],
     )
@@ -327,10 +378,10 @@ pub fn subscription_decision(
         Owning::Assigned { client, reason } => ("assign", Some(client), Some(reason)),
         Owning::Ended { reason } => ("end", None, Some(reason)),
     };
-    let (subtype, code) = if matches!(decided, Owning::Ended { .. }) {
-        (DELETE, "D")
+    let written = if matches!(decided, Owning::Ended { .. }) {
+        Written::Deleted
     } else {
-        (UPDATE, "U")
+        Written::Updated
     };
     let mut details = vec![
         Detail::new("subscription", id.to_string()),
@@ -338,24 +389,5 @@ pub fn subscription_decision(
     ];
     details.extend(client.map(|client| Detail::new("client", client)));
     details.extend(reason.map(|reason| Detail::new("reason", reason)));
-    call.exchange(
-        EventKind {
-            profile: "",
-            event_type: REST,
-            subtypes: vec![subtype],
-            action: code,
-            client: SOURCE_ROLE,
-            server: DESTINATION_ROLE,
-        },
-        outcome,
-        vec![Entity::Described(Described {
-            what: None,
-            kind: SYSTEM_OBJECT,
-            role: None,
-            name: Some(String::from("subscription_client")),
-            description: None,
-            details,
-            security_labels: Vec::new(),
-        })],
-    )
+    system_object(call, written, ("subscription_client", details), outcome)
 }

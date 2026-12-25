@@ -410,6 +410,19 @@ async fn an_operator_sees_who_is_behind_and_has_it_tried_or_passes_over_it() {
         ],
         trail
     );
+    let recorded: Vec<String> = harness
+        .audit_texts()
+        .await
+        .into_iter()
+        .filter(|text| text.contains("waiting_message"))
+        .collect();
+    assert_eq!(2, recorded.len(), "one record for each decision");
+    assert!(recorded[0].contains("retry-delivery") && recorded[1].contains("skip-delivery"));
+    assert!(recorded[1].contains("the subscriber refuses this message"));
+    assert!(
+        recorded.iter().all(|text| !text.contains("Annie")),
+        "no record names the patient"
+    );
     away.back().await;
     let _stop = sender(&store, &wake);
     until(&store, |rows| rows.get(1).is_some_and(|row| row.2)).await;

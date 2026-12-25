@@ -14,7 +14,10 @@
 //! specification governs the features: our own design
 //! (`docs/architecture.md` §5.2).
 //!
-//! The layout reads in one pass with no parser (#1078). Each field follows
+//! The layout reads in one pass with no parser (#1078). It opens with what the
+//! subject states of a multiple birth in three bytes, a tag (`0` for nothing, `1`
+//! for a single birth, `2` for a multiple one, `3` for a place in it) and that
+//! place as a little-endian `u16`, so a statement reads it off the front. Each field follows
 //! in the order of [`Subject`]'s fields: a list is a count byte and its
 //! items, an optional value a presence byte and the value, a text a
 //! little-endian `u16` length and its UTF-8 bytes. A name is a presence byte
@@ -25,12 +28,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::matching::subject::{Birth, IdentifierKey, Name, Subject};
+use crate::matching::subject::{Birth, IdentifierKey, MultipleBirth, Name, Subject};
 
 /// The version of the features' form and of the normalisation behind them,
 /// raised by every change that alters what [`encode`] writes for a
 /// `Patient`, the blocking keys included.
-pub const FEATURES_VERSION: i16 = 3;
+pub const FEATURES_VERSION: i16 = 4;
 
 /// The birth date tag of a subject with none.
 const NO_BIRTH: u8 = 0;
@@ -49,6 +52,7 @@ const BIRTH_DAY: u8 = 2;
 pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
     let mut out = Vec::with_capacity(128);
     let Subject {
+        multiple_birth,
         names,
         birth,
         gender,
@@ -59,6 +63,14 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         mothers_maiden_name,
         local_identifiers: _,
     } = subject;
+    let (tag, order) = match multiple_birth {
+        None => (0, 0),
+        Some(MultipleBirth::Single) => (1, 0),
+        Some(MultipleBirth::Several) => (2, 0),
+        Some(MultipleBirth::Order(order)) => (3, *order),
+    };
+    out.push(tag);
+    out.extend_from_slice(&order.to_le_bytes());
     count(&mut out, names.len())?;
     for Name { family, given } in names {
         optional(&mut out, family.as_deref())?;
@@ -89,6 +101,20 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
     texts(&mut out, emails)?;
     optional(&mut out, mothers_maiden_name.as_deref())?;
     Ok(out)
+}
+
+/// Reads the multiple births off the fronts `packed`, the first three bytes of
+/// each of several features, leaving out those that state none.
+///
+/// # Errors
+/// Returns [`FeaturesError::Malformed`] when they do not read whole.
+pub fn multiple_births(packed: &[u8]) -> Result<Vec<MultipleBirth>, FeaturesError> {
+    let mut reader = Reader(packed);
+    let mut found = Vec::new();
+    while !reader.0.is_empty() {
+        found.extend(reader.multiple_birth()?);
+    }
+    Ok(found)
 }
 
 /// Writes the count of a list.
@@ -166,6 +192,7 @@ pub fn decode_into(
         return Err(FeaturesError::Stale { found: version });
     };
     let mut reader = Reader(features);
+    subject.multiple_birth = reader.multiple_birth()?;
     let n = usize::from(reader.byte()?);
     subject.names.truncate(n);
     for at in 0..n {
@@ -240,6 +267,17 @@ impl<'a> Reader<'a> {
             .ok_or(FeaturesError::Malformed)?;
         self.0 = rest;
         Ok(u16::from_le_bytes(*bytes))
+    }
+
+    /// Takes what is stated of a multiple birth.
+    fn multiple_birth(&mut self) -> Result<Option<MultipleBirth>, FeaturesError> {
+        match (self.byte()?, self.short()?) {
+            (0, 0) => Ok(None),
+            (1, 0) => Ok(Some(MultipleBirth::Single)),
+            (2, 0) => Ok(Some(MultipleBirth::Several)),
+            (3, order) => Ok(Some(MultipleBirth::Order(order))),
+            _ => Err(FeaturesError::Malformed),
+        }
     }
 
     /// Takes one text.
@@ -318,8 +356,11 @@ mod tests {
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES};
     use uuid::Uuid;
 
-    use super::{FEATURES_VERSION, FeaturesError, decode, decode_into, encode};
-    use crate::matching::subject::{IdentifierKey, Subject};
+    use super::{FEATURES_VERSION, FeaturesError, decode, decode_into, encode, multiple_births};
+    use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
+
+    /// How many bytes at the front of the features hold the multiple birth.
+    const MULTIPLE_BIRTH: usize = 3;
     use crate::store::demographics;
 
     /// The corpus the golden encoding is pinned over: every field, several
@@ -338,7 +379,7 @@ mod tests {
                 "extension":[{{"url":"http://hl7.org/fhir/StructureDefinition/patient-mothersMaidenName","valueString":"{mother}"}}]}}"#
             ),
             String::from(
-                r#"{"resourceType":"Patient","name":[{"given":["Zoë","Éva"]}],"birthDate":"1971","gender":"unknown"}"#,
+                r#"{"resourceType":"Patient","name":[{"given":["Zoë","Éva"]}],"birthDate":"1971","gender":"unknown","multipleBirthInteger":2}"#,
             ),
             String::from(r#"{"resourceType":"Patient"}"#),
         ]
@@ -367,6 +408,7 @@ mod tests {
         let mother = FAMILY_NAMES[1].to_lowercase();
         let expected: [Vec<u8>; 3] = [
             [
+                vec![0, 0, 0],
                 vec![2],
                 some(&format!("van der {family}")),
                 vec![2],
@@ -395,6 +437,7 @@ mod tests {
             ]
             .concat(),
             [
+                vec![3, 2, 0],
                 vec![1, 0, 2],
                 text("zoe"),
                 text("eva"),
@@ -403,7 +446,7 @@ mod tests {
                 vec![0, 0, 0, 0, 0, 0],
             ]
             .concat(),
-            vec![0, 0, 0, 0, 0, 0, 0, 0],
+            vec![0; 11],
         ];
         for (text, expected) in corpus().iter().zip(expected) {
             assert_eq!(
@@ -412,7 +455,7 @@ mod tests {
                 "a change to the features' form or the normalisation behind them raises FEATURES_VERSION and updates this pin"
             );
         }
-        assert_eq!(3, FEATURES_VERSION);
+        assert_eq!(4, FEATURES_VERSION);
     }
 
     #[test]
@@ -488,10 +531,12 @@ mod tests {
         let malformed = [
             features.get(..features.len() - 1).unwrap().to_vec(),
             [features.clone(), vec![0]].concat(),
-            vec![0, 3, 0, 0, 0, 0, 0, 0, 0],
-            vec![0, 0, 2, 0, 0, 0, 0, 0, 0],
-            vec![0, 0, 1, 2, 0, 0xff, 0xfe, 0, 0, 0, 0, 0],
-            vec![0, 0, 1, 2, 0, b'o', b'k', 0, 0, 0, 0, 0, 0],
+            vec![4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 0, 1, 2, 0, 0xff, 0xfe, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 0, 1, 2, 0, b'o', b'k', 0, 0, 0, 0, 0, 0],
         ];
         for bytes in malformed {
             assert_eq!(
@@ -500,6 +545,16 @@ mod tests {
                 "{bytes:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_multiple_births_read_off_the_fronts_of_several_features() {
+        let mut packed = Vec::new();
+        for text in corpus() {
+            packed.extend_from_slice(&encode(&subject(&text)).unwrap()[..MULTIPLE_BIRTH]);
+        }
+        assert_eq!(Ok(vec![MultipleBirth::Order(2)]), multiple_births(&packed));
+        assert_eq!(Err(FeaturesError::Malformed), multiple_births(&packed[1..]));
     }
 
     #[test]

@@ -6,13 +6,14 @@
 //! §5.1). No specification governs the rules: our own design (PIXm 3.1.0
 //! §2:3.104.4.1.3 leaves the cross-referencing to the Manager).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgConnection;
 
 use crate::feed::{Context, FeedError, Feeder, apart};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
+use crate::matching::subject::MultipleBirth;
 use crate::store::held::Held;
 use crate::store::record::{PersonId, RecordId};
 
@@ -93,10 +94,10 @@ pub(super) async fn join(
     let stays = |person: PersonId| current == Some(person) || identity == Some(person);
     let compared = joinable.iter().any(|person| !stays(*person));
     let mut ranked = lock_ranked(connection, &persons, compared.then_some(me.numbers)).await?;
-    let (contradicting, kept) = if compared {
+    let taken_out = if compared {
         hold_apart(connection, &mut ranked, me, &persons, stays).await?
     } else {
-        (BTreeSet::new(), BTreeSet::new())
+        BTreeMap::new()
     };
     let (survivor, survivor_master) =
         surviving(connection, me, (current, identity), &ranked).await?;
@@ -106,10 +107,7 @@ pub(super) async fn join(
         .map(|ranked| ranked.person)
         .collect();
     if current.is_none() {
-        let kind = if joinable
-            .iter()
-            .all(|person| contradicting.contains(person) || kept.contains(person))
-        {
+        let kind = if joinable.iter().all(|person| taken_out.contains_key(person)) {
             LinkKind::Feed
         } else {
             LinkKind::Deterministic
@@ -131,20 +129,17 @@ pub(super) async fn join(
         .await?;
         linked.merged.push(person);
     }
-    let because = |persons: BTreeSet<PersonId>, conflict: Conflict| {
+    conflicting.extend(
         matches
             .iter()
-            .filter(move |other| persons.contains(&other.person))
-            .map(move |other| (other, vec![conflict]))
-    };
-    conflicting.extend(because(held, Conflict::MasterIdentities));
-    conflicting.extend(because(
-        contradicting.clone(),
-        Conflict::AuthoritativeIdentifier,
-    ));
-    conflicting.extend(because(kept.clone(), Conflict::KeptApart));
-    conflicted.extend(contradicting);
-    conflicted.extend(kept);
+            .filter(|other| held.contains(&other.person))
+            .map(|other| (other, vec![Conflict::MasterIdentities])),
+    );
+    conflicting.extend(matches.iter().filter_map(|other| {
+        let conflict = taken_out.get(&other.person)?;
+        Some((other, vec![*conflict]))
+    }));
+    conflicted.extend(taken_out.into_keys());
     let held_apart: Vec<(&Other, Scored)> = conflicting
         .into_iter()
         .map(|(other, found)| (other, held_for_review(feeder, me, other, found)))
@@ -227,22 +222,61 @@ fn held_for_review(
     scored
 }
 
-/// Takes out of `ranked`, which holds `persons`, each one that may not join: those
-/// that hold another identifier, then those a steward keeps apart, returned in
-/// that order. A person that `stays` is never taken out.
+/// Takes out of `ranked`, which holds `persons`, each one that may not join, and
+/// returns them with why: a steward keeps it apart, it holds another identifier,
+/// or it is another child of one birth or may be. A person that `stays` is never
+/// taken out.
 async fn hold_apart(
     connection: &mut PgConnection,
     ranked: &mut Vec<Ranked>,
     me: &Me<'_>,
     persons: &[PersonId],
     stays: impl Fn(PersonId) -> bool,
-) -> Result<(BTreeSet<PersonId>, BTreeSet<PersonId>), FeedError> {
+) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
     let kept = if persons.len() > 1 {
         keep_apart(ranked, &apart::kept(connection, persons).await?, &stays)
     } else {
         BTreeSet::new()
     };
-    Ok((set_apart(ranked, me, &stays), kept))
+    let mut taken_out: BTreeMap<PersonId, Conflict> = kept
+        .into_iter()
+        .map(|person| (person, Conflict::KeptApart))
+        .collect();
+    taken_out.extend(
+        set_apart(ranked, me, &stays)
+            .into_iter()
+            .map(|person| (person, Conflict::AuthoritativeIdentifier)),
+    );
+    taken_out.extend(births_apart(ranked, me, &stays));
+    Ok(taken_out)
+}
+
+/// Takes out of `ranked` each person that is another child of one birth than
+/// `me`, a person that `stays` or one kept before it, or that may be, and returns
+/// those it took out with which of the two it is ([`conflict::births`]).
+fn births_apart(
+    ranked: &mut Vec<Ranked>,
+    me: &Me<'_>,
+    stays: impl Fn(PersonId) -> bool,
+) -> BTreeMap<PersonId, Conflict> {
+    let mut births: Vec<MultipleBirth> = me.subject.births().to_vec();
+    for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
+        births.extend(&person.births);
+    }
+    let mut apart = BTreeMap::new();
+    ranked.retain(|person| {
+        if stays(person.person) {
+            return true;
+        }
+        let found = conflict::births(&births, &person.births);
+        if let Some(conflict) = found {
+            apart.insert(person.person, conflict);
+        } else {
+            births.extend(&person.births);
+        }
+        found.is_none()
+    });
+    apart
 }
 
 /// Takes out of `ranked` each person a steward keeps apart, as the pairs `kept`

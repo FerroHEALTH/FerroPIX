@@ -466,8 +466,16 @@ states too little to tell, is a candidate with the `number_alone` conflict. One
 record of a person that shares the number and reaches the floor is enough, so a
 record that states a maiden and a married name joins both. A person a record is
 in already stays whole, so a steward's link is asked once. A hard conflict in
-demographics (a birth date that differs in year, or an administrative gender
-that differs where both are stated) keeps the two apart too. `ferropix matching
+demographics (a birth date that differs in year, an administrative gender
+that differs where both are stated, or a multiple birth that contradicts) keeps
+the two apart too. Two children of one birth who are not named yet can agree on
+every field the scorer compares, so a birth order that differs, or a single birth
+beside a multiple one, also holds the grade at `possible` whatever the score
+(#1297, R4 `Patient.multipleBirth[x]`: "For disambiguation of multiple-birth
+children"). A record that states no order may be of either child, so a child of a
+multiple birth joins nobody without a steward until both sides state the same order;
+such a pair is a candidate with the `birth_order_unsaid` conflict and keeps its
+grade. The order is compared over every record of both persons. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
 which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit

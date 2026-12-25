@@ -17,7 +17,7 @@ use std::fmt;
 
 use fhir_types::r4::extension::ExtensionValue;
 use fhir_types::r4::human_name::HumanName;
-use fhir_types::r4::patient::Patient;
+use fhir_types::r4::patient::{Patient, PatientMultipleBirth};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -171,6 +171,64 @@ impl fmt::Debug for DayDigits {
     }
 }
 
+/// What a record says of a multiple birth (FHIR R4 `Patient.multipleBirth[x]`:
+/// "whether the patient is part of a multiple (boolean) or indicates the actual
+/// birth order (integer)").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum MultipleBirth {
+    /// The patient is part of no multiple birth.
+    Single,
+    /// The patient is part of one, its place in it not stated.
+    Several,
+    /// The place in the order of birth, from one.
+    Order(u16),
+}
+
+impl MultipleBirth {
+    /// Reads what `patient` states; an order R4 has no place for reads as
+    /// absent.
+    fn read(patient: &Patient) -> Option<Self> {
+        match patient.multiple_birth.as_ref()? {
+            PatientMultipleBirth::Boolean(several) => Some(if several.value? {
+                Self::Several
+            } else {
+                Self::Single
+            }),
+            PatientMultipleBirth::Integer(order) => u16::try_from(order.value?)
+                .ok()
+                .filter(|order| *order > 0)
+                .map(Self::Order),
+        }
+    }
+
+    /// Returns whether one patient cannot be born both ways: two places in the
+    /// order of birth, or a single birth beside a multiple one. A single child is
+    /// also the first, so an order of one says nothing against it.
+    #[must_use]
+    pub const fn contradicts(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Order(one), Self::Order(two)) => one != two,
+            (Self::Single, Self::Order(order)) | (Self::Order(order), Self::Single) => order > 1,
+            (Self::Single, Self::Several) | (Self::Several, Self::Single) => true,
+            (Self::Single, Self::Single)
+            | (Self::Several, Self::Several | Self::Order(_))
+            | (Self::Order(_), Self::Several) => false,
+        }
+    }
+
+    /// Returns whether both say which child of its birth the patient is, and
+    /// say the same: one order, or a single child, who is also the first.
+    #[must_use]
+    pub const fn settles(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Order(one), Self::Order(two)) => one == two,
+            (Self::Single, Self::Order(order)) | (Self::Order(order), Self::Single) => order == 1,
+            (Self::Single, Self::Single) => true,
+            (Self::Several, _) | (_, Self::Several) => false,
+        }
+    }
+}
+
 /// One name: the family name and the given names, normalised.
 ///
 /// `Debug` shows which parts are present, never a value.
@@ -203,6 +261,10 @@ impl fmt::Debug for Name {
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Subject {
+    /// What it states of a multiple birth. It is no field of the scorer: it only
+    /// keeps two children of one birth apart.
+    #[serde(rename = "o", skip_serializing_if = "Option::is_none")]
+    pub multiple_birth: Option<MultipleBirth>,
     /// The names, the official and usual ones first.
     #[serde(rename = "n", skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<Name>,
@@ -233,6 +295,17 @@ pub struct Subject {
 }
 
 impl Subject {
+    /// Returns what the record states of a multiple birth, none when it says
+    /// nothing.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the option holds one value and no Vec, so the slice is of the value"
+    )]
+    pub fn births(&self) -> &[MultipleBirth] {
+        self.multiple_birth.as_slice()
+    }
+
     /// Reads the subject of `patient`, with `local_identifiers` the keys of
     /// the identifiers it carries in `local` domains.
     #[must_use]
@@ -288,6 +361,7 @@ impl Subject {
                 _ => None,
             });
         Self {
+            multiple_birth: MultipleBirth::read(patient),
             names: names.into_iter().map(|(_, name)| name).collect(),
             birth: patient
                 .birth_date
@@ -337,6 +411,7 @@ impl Subject {
 impl fmt::Debug for Subject {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Subject")
+            .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
             .field("birth", &self.birth.is_some())
             .field("gender", &self.gender.is_some())
@@ -388,11 +463,70 @@ mod tests {
     use fhir_types::codec::{Json as _, Path, Value};
     use fhir_types::r4::patient::Patient;
 
-    use super::{Birth, Subject};
+    use super::{Birth, MultipleBirth, Subject};
 
     fn patient(json: &str) -> Patient {
         let value: Value = serde_json::from_str(json).unwrap();
         Patient::from_json(value.as_object().unwrap(), &mut Path::root("Patient")).unwrap()
+    }
+
+    #[test]
+    fn a_multiple_birth_reads_as_stated_and_an_order_below_one_does_not() {
+        for (stated, read) in [
+            (
+                r#""multipleBirthBoolean":false"#,
+                Some(MultipleBirth::Single),
+            ),
+            (
+                r#""multipleBirthBoolean":true"#,
+                Some(MultipleBirth::Several),
+            ),
+            (r#""multipleBirthInteger":2"#, Some(MultipleBirth::Order(2))),
+            (r#""multipleBirthInteger":0"#, None),
+            (r#""multipleBirthInteger":-1"#, None),
+            (r#""active":true"#, None),
+        ] {
+            let patient = patient(&format!(r#"{{"resourceType":"Patient",{stated}}}"#));
+            let subject = Subject::from_patient(&patient, BTreeSet::new());
+            assert_eq!(read, subject.multiple_birth, "{stated}");
+        }
+    }
+
+    #[test]
+    fn two_places_in_one_birth_contradict_and_an_unsaid_order_does_not() {
+        use MultipleBirth::{Order, Several, Single};
+        for (one, other, contradicts) in [
+            (Order(1), Order(2), true),
+            (Order(2), Order(2), false),
+            (Single, Several, true),
+            (Single, Order(2), true),
+            (Single, Order(1), false),
+            (Several, Order(1), false),
+            (Several, Order(2), false),
+            (Single, Single, false),
+            (Several, Several, false),
+        ] {
+            assert_eq!(contradicts, one.contradicts(other), "{one:?} {other:?}");
+            assert_eq!(contradicts, other.contradicts(one), "{other:?} {one:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_place_both_state_settles_which_child_it_is() {
+        use MultipleBirth::{Order, Several, Single};
+        for (one, other, settles) in [
+            (Order(2), Order(2), true),
+            (Order(1), Order(2), false),
+            (Single, Order(1), true),
+            (Single, Order(2), false),
+            (Single, Single, true),
+            (Several, Several, false),
+            (Several, Order(2), false),
+            (Several, Single, false),
+        ] {
+            assert_eq!(settles, one.settles(other), "{one:?} {other:?}");
+            assert_eq!(settles, other.settles(one), "{other:?} {one:?}");
+        }
     }
 
     #[test]

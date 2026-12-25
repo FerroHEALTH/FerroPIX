@@ -28,8 +28,10 @@ use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
+use crate::matching::features;
 use crate::matching::scorer::{Grade, Scored};
-use crate::matching::subject::{IdentifierKey, Subject};
+use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
+use crate::store::StoreError;
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
 use crate::store::shared_number::{self, Numbers};
@@ -189,15 +191,20 @@ impl Other {
 
     /// Returns the conflicts the evidence of the pair names when it grades
     /// `grade`: every one of a pair that could link alone, and of any other
-    /// the identifiers alone, since its fields show the rest.
+    /// the identifiers and the birth order alone, since its fields show the
+    /// rest.
     fn named(&self, me: &Me<'_>, grade: Grade) -> Vec<Conflict> {
         if grade == Grade::Certain {
             return self.conflicts(me);
         }
-        if self.contradicts {
-            return vec![Conflict::AuthoritativeIdentifier];
-        }
-        Vec::new()
+        let mut found = self.conflicts(me);
+        found.retain(|conflict| {
+            matches!(
+                conflict,
+                Conflict::AuthoritativeIdentifier | Conflict::BirthOrder
+            )
+        });
+        found
     }
 }
 
@@ -259,10 +266,10 @@ async fn noted(
         .map(|other| other.person)
         .collect();
     let joining = current.is_none()
-        && !read
-            .deterministic
-            .iter()
-            .any(|other| conflict::may_link_alone(me.subject, &other.subject));
+        && !read.deterministic.iter().any(|other| {
+            conflict::may_link_alone(me.subject, &other.subject)
+                && conflict::births(me.subject.births(), other.subject.births()).is_none()
+        });
     holders.extend(current);
     let count = holders.len().saturating_add(usize::from(joining));
     if i64::try_from(count).is_ok_and(|count| count <= shared_number::MOST_HOLDERS) {
@@ -413,6 +420,10 @@ async fn probabilistic(
             plain = false;
             continue;
         }
+        if scored.grade == Grade::Certain && scored.evidence.conflicts.is_empty() {
+            let births = conflict::births(me.subject.births(), other.subject.births());
+            scored.evidence.conflicts.extend(births);
+        }
         pending.push((other, scored));
     }
     linked
@@ -441,6 +452,9 @@ async fn link_alone(
     }
     if !apart::kept(connection, pair).await?.is_empty() {
         return Ok(Err(Conflict::KeptApart));
+    }
+    if let Some(conflict) = conflict::births(&older.births, &younger.births) {
+        return Ok(Err(conflict));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {
@@ -526,7 +540,14 @@ pub(super) struct Ranked {
     /// The identifiers it holds in the domains asked for, none when none
     /// were.
     pub held: Held,
+    /// What its records state of a multiple birth, read with the identifiers.
+    pub births: Vec<MultipleBirth>,
 }
+
+/// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,
+/// whether it is active, its packed identifiers and the fronts of its records'
+/// features.
+type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// Takes the advisory lock of each of `persons` in key order, refuses with
 /// [`FeedError::Contention`] when one is no longer active, and returns them
@@ -544,7 +565,7 @@ pub(super) async fn lock_ranked(
     )
     .await?;
     let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
-    let rows: Vec<(Uuid, bool, bool, Option<Vec<u8>>)> = sqlx::query_as(concat!(
+    let rows: Vec<RankedRow> = sqlx::query_as(concat!(
         "SELECT p.id, EXISTS (
              SELECT 1 FROM pix.link l
              JOIN pix.source_record r ON r.id = l.record_id
@@ -552,7 +573,11 @@ pub(super) async fn lock_ranked(
              WHERE l.person_id = p.id AND upper_inf(l.valid) AND d.kind = 'master'
          ) AS master, p.status = 'active', CASE WHEN $2 THEN ",
         held_keys!(),
-        " END
+        " END, CASE WHEN $2 THEN (
+             SELECT string_agg(substring(b.features FROM 1 FOR 3), ''::bytea)
+             FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
+             WHERE l.person_id = p.id AND upper_inf(l.valid)
+         ) END
          FROM pix.person p WHERE p.id = ANY($1)
          ORDER BY master DESC, p.created_at, p.id"
     ))
@@ -561,11 +586,11 @@ pub(super) async fn lock_ranked(
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    if rows.iter().any(|(_, _, active, _)| !active) {
+    if rows.iter().any(|(_, _, active, _, _)| !active) {
         return Err(FeedError::Contention);
     }
     rows.into_iter()
-        .map(|(id, master, _, keys)| {
+        .map(|(id, master, _, keys, births)| {
             let held = match numbers {
                 Some(numbers) => Held::read(keys.as_deref(), numbers)?,
                 None => Held::default(),
@@ -574,6 +599,8 @@ pub(super) async fn lock_ranked(
                 person: PersonId::from_uuid(id),
                 master,
                 held,
+                births: features::multiple_births(births.as_deref().unwrap_or_default())
+                    .map_err(StoreError::from)?,
             })
         })
         .collect()

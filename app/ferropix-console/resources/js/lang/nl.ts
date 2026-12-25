@@ -877,6 +877,8 @@ export const nl: ConsoleMessages = {
         merge: 'Samengevoegd',
         unmerge: 'Samenvoeging ongedaan',
         separate: 'Record uitgenomen',
+        'retry-delivery': 'Wachtend bericht opnieuw geprobeerd',
+        'skip-delivery': 'Wachtend bericht overgeslagen',
         view: 'Bekeken',
         reveal: 'Getoond',
         export: 'Spoor geëxporteerd',

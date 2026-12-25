@@ -1,0 +1,13 @@
+- **Two decisions of an administrator left no `AuditEvent`.** Trying a waiting
+  message at once and passing over it (`POST /operator/deliveries/{id}/retry` and
+  `/skip`, since v0.0.71) were in the steward trail alone. Each now writes its
+  record in the same transaction. For the time before, read
+  `GET /operator/actions`: the two kinds, `retry-delivery` and `skip-delivery`,
+  have their word in the console now
+- **Correct your own security papers if you copied one of these sentences.** The
+  book said that a database dump shows no identifier: that holds for a domain with
+  `sensitive = true`, the default, and any other identifier is plain in a dump, as
+  names, birth dates and addresses are. It said that the PMIR feed reader of
+  `ihe-iti` drops every demographic: since 0.45.3 it hands over the name, the
+  birth date and the gender. It said that one consumer reads the pseudonyms of a
+  domain: since v0.0.71 a domain names several clients

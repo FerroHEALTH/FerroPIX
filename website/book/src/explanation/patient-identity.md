@@ -272,4 +272,4 @@ identifier ([The Dutch identifiers](../integrate/dutch-identifiers.md)).
 | When two records are one person | FerroPIX's own design ([Matching](../operate/matching.md)) |
 | The `Patient` resource being the person | FerroPIX's own design |
 | What a merged identifier answers, and the unmerge order | FerroPIX's own design, within the forms the profiles list |
-| Pseudonyms, their one reader and the forward-only translation | FerroPIX's own design, on GDPR Art. 4(5) and Art. 25 |
+| Pseudonyms, who reads them and the forward-only translation | FerroPIX's own design, on GDPR Art. 4(5) and Art. 25 |

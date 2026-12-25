@@ -228,31 +228,8 @@ pub fn pseudonym_domain_write(
     namespace: &str,
     outcome: Outcome,
 ) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
-    };
-    call.exchange(
-        EventKind {
-            profile: "",
-            event_type: REST,
-            subtypes: vec![subtype],
-            action: code,
-            client: SOURCE_ROLE,
-            server: DESTINATION_ROLE,
-        },
-        outcome,
-        vec![Entity::Described(Described {
-            what: None,
-            kind: SYSTEM_OBJECT,
-            role: None,
-            name: Some(String::from("pseudonym_domain")),
-            description: None,
-            details: vec![Detail::new("namespace", namespace)],
-            security_labels: Vec::new(),
-        })],
-    )
+    let details = vec![Detail::new("namespace", namespace)];
+    system_object(call, created, ("pseudonym_domain", details), outcome)
 }
 
 /// Returns the record of an administrator's write of the identifier domain
@@ -263,6 +240,42 @@ pub fn pseudonym_domain_write(
 /// specification governs this: our own design).
 #[must_use]
 pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) -> Exchange {
+    let details = vec![Detail::new("system", system)];
+    system_object(call, created, ("identifier_domain", details), outcome)
+}
+
+/// Returns the record of an administrator's decision on the message `id` that
+/// holds a recipient back, ended in `outcome`.
+///
+/// The `decision` is the kind of its steward action, and `reason` the one given.
+/// A `RESTful` update of a system object that names no patient, since the
+/// message is sealed and the administrator does not see whom it is about. No
+/// BALP pattern describes it, so the record claims no profile (no specification
+/// governs this: our own design).
+#[must_use]
+pub fn delivery_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decision: &str,
+    reason: Option<&str>,
+    outcome: Outcome,
+) -> Exchange {
+    let mut details = vec![
+        Detail::new("message", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    system_object(call, false, ("waiting_message", details), outcome)
+}
+
+/// Returns the record of a `RESTful` write of the system object `name` that
+/// `details` describe, a creation when `created` and else an update.
+fn system_object(
+    call: &Call,
+    created: bool,
+    (name, details): (&str, Vec<Detail>),
+    outcome: Outcome,
+) -> Exchange {
     let (subtype, code) = if created {
         (CREATE, "C")
     } else {
@@ -282,9 +295,9 @@ pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) 
             what: None,
             kind: SYSTEM_OBJECT,
             role: None,
-            name: Some(String::from("identifier_domain")),
+            name: Some(name.to_owned()),
             description: None,
-            details: vec![Detail::new("system", system)],
+            details,
             security_labels: Vec::new(),
         })],
     )

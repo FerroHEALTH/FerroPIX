@@ -95,8 +95,8 @@ Beside the five faces:
   scorer grades the rest, and the pairs it is unsure of wait in a review
   queue.
 - [Pseudonyms](https://ferropix.eu/docs/integrate/pseudonyms.html): one
-  pseudonym per patient and pseudonymisation domain, read only by that
-  domain's consumer.
+  pseudonym per patient and pseudonymisation domain, read only by the clients
+  the domain names.
 - [The Dutch identifiers](https://ferropix.eu/docs/integrate/dutch-identifiers.html):
   the BSN and the pseudonymised BSN, and every identifier of a sensitive
   domain sealed at rest and found by a keyed hash.

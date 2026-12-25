@@ -865,6 +865,8 @@ export const en = {
         merge: 'Merged',
         unmerge: 'Merge undone',
         separate: 'Record taken out',
+        'retry-delivery': 'Tried a waiting message again',
+        'skip-delivery': 'Passed over a waiting message',
         view: 'Viewed',
         reveal: 'Revealed',
         export: 'Exported the trail',

@@ -199,7 +199,8 @@ are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the
 steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
-`pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint` and `pseudonym-resolve`. An action names the identifier domain it wrote or whose
+`pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
+`pseudonym-resolve`, `retry-delivery` and `skip-delivery`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 
@@ -221,7 +222,12 @@ formula starts with `'`.
 | `GET /operator/merges/preview` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
+| `POST /operator/persons/{id}/separate` | `separate`, with your reason | a Patient Update of each of the two persons |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
+| `POST` and `PATCH /operator/pseudonym-domains`, `POST …/send` | `pseudonym-domain-create`, `pseudonym-domain-update`, `pseudonym-domain-send` | a create or update of the domain, naming no patient |
+| `POST /operator/pseudonyms` | `pseudonym-mint` | a create that names the patient and the domain, never the value |
+| `POST /operator/pseudonyms/resolve` | `pseudonym-resolve`, with your reason | Privacy Disclosure at the source |
+| `POST /operator/deliveries/{id}/retry` and `/skip` | `retry-delivery`, `skip-delivery` with your reason | an update of the waiting message, naming no patient |
 
 The server stores the BALP record before it sends the answer, and answers
 `503` with the problem [`audit-unavailable`](problems.md#audit-unavailable)

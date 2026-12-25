@@ -122,11 +122,18 @@ export default function Show({ merge }: Readonly<{ merge: MergeRecord }>) {
             />
             <LoggedNote>{m.logged}</LoggedNote>
             <div className="grid gap-4 md:grid-cols-2">
-                <PartyCard
-                    title={m.retired}
-                    party={row.merged}
-                    line={m.moved(merge.moved.length, format.number(merge.moved.length))}
-                />
+                {row.merged ? (
+                    <PartyCard
+                        title={m.retired}
+                        party={row.merged}
+                        line={m.moved(merge.moved.length, format.number(merge.moved.length))}
+                    />
+                ) : (
+                    <section className="flex flex-col gap-2 rounded-lg border p-4" aria-label={m.retired}>
+                        <h2 className="text-sm font-medium text-muted-foreground">{m.retired}</h2>
+                        <p className="text-sm">{m.noSecond}</p>
+                    </section>
+                )}
                 <PartyCard
                     title={m.survivor}
                     party={row.survivor}
@@ -189,7 +196,7 @@ export default function Show({ merge }: Readonly<{ merge: MergeRecord }>) {
                     <h2 id="undo" className="text-base font-semibold">
                         {m.undoTitle}
                     </h2>
-                    <p className="text-sm">{m.undoText}</p>
+                    <p className="text-sm">{row.merged ? m.undoText : m.undoNumberText}</p>
                 </section>
             ) : null}
             {undoable ? (

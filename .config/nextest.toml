@@ -40,6 +40,13 @@ filter = 'package(ferropix-server) & test(=e2e::pdqm_search::the_first_page_of_a
 slow-timeout = { period = "30s", terminate-after = 6 }
 threads-required = 2
 
+# The count of the persons with two numbers reads the same 100000 records
+# (#1244).
+[[profile.default.overrides]]
+filter = 'package(ferropix-server) & test(=e2e::two_numbers::the_count_and_the_list_over_100000_records_answer_within_the_request_timeout)'
+slow-timeout = { period = "30s", terminate-after = 6 }
+threads-required = 2
+
 # The corpus of the PDQm search keys' oracle feeds about a thousand persons
 # before its matrix runs (#722).
 [[profile.default.overrides]]

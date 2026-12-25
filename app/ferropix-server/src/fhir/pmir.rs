@@ -20,6 +20,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::{MethodFilter, MethodRouter, on};
+use ferrohealth_smart::resource::Access;
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use fhir_types::r4::subscription::Subscription;
 use http::request::Parts;
@@ -127,17 +128,21 @@ async fn create(face: Arc<Face>, request: Request) -> Response {
         Ok(transaction) => transaction,
         Err(refusal) => return *refusal,
     };
-    match subscription::create(&mut transaction, &requested).await {
+    match subscription::create(&mut transaction, &requested, client(&parts)).await {
         Ok(created) => {
             let id = created.id.clone().unwrap_or_default();
             let location = face.location(&id);
             let committed = commit(&face, transaction, record(Some(&id), Outcome::Success)).await;
             match committed {
-                Ok(()) => written(
-                    &answer(StatusCode::CREATED, created),
-                    format,
-                    Some(&location),
-                ),
+                Ok(()) => {
+                    // The pseudonyms that exist may be due now.
+                    face.store.announced();
+                    written(
+                        &answer(StatusCode::CREATED, created),
+                        format,
+                        Some(&location),
+                    )
+                }
                 Err(refusal) => written(&refused(refusal), format, None),
             }
         }
@@ -238,7 +243,14 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
         Ok(transaction) => transaction,
         Err(refusal) => return *refusal,
     };
-    let (outcome, refusal) = match subscription::update(&mut transaction, id, &requested).await {
+    let (outcome, refusal) = match subscription::update(
+        &mut transaction,
+        id,
+        &requested,
+        client(&parts),
+    )
+    .await
+    {
         Ok(Updated::Done(updated)) => {
             let exchange = record(label.as_deref(), Outcome::Success);
             return match commit(&face, transaction, exchange).await {
@@ -420,6 +432,13 @@ async fn requested(
         )));
     }
     Ok(requested)
+}
+
+/// The client id of the token the request came with, whose subscription it
+/// is, as ITI-83 reads it; `None` without one.
+fn client(parts: &Parts) -> Option<&str> {
+    let caller = parts.extensions.get::<Access>()?.caller()?;
+    caller.client_id()
 }
 
 /// The id a `Subscription/{id}` path names, `None` when it is no UUID.

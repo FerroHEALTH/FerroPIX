@@ -163,7 +163,10 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
         Ok(None) => return problem::refuse(Kind::NotFound, NOT_FOUND),
         Err(error) => return wire::failed(&error),
     };
-    let shown = [&record.merge.survivor.id, &record.merge.merged.id];
+    let shown: Vec<&String> = std::iter::once(&record.merge.survivor)
+        .chain(&record.merge.merged)
+        .map(|party| &party.id)
+        .collect();
     if let Err(error) = wire::record_views(operator, &parts, &shown).await {
         return wire::failed(&error);
     }
@@ -200,7 +203,8 @@ async fn answer(
     let mut shown: Vec<&str> = merges
         .rows
         .iter()
-        .flat_map(|row| [row.survivor.id.as_str(), row.merged.id.as_str()])
+        .flat_map(|row| std::iter::once(&row.survivor).chain(&row.merged))
+        .map(|party| party.id.as_str())
         .collect();
     shown.sort_unstable();
     shown.dedup();
@@ -246,7 +250,7 @@ fn push_filters(query: &mut QueryBuilder<Postgres>, filters: &Filters) {
 struct Row {
     id: Uuid,
     survivor_id: Uuid,
-    merged_id: Uuid,
+    merged_id: Option<Uuid>,
     kind: String,
     made_by: String,
     made_at: String,
@@ -265,9 +269,12 @@ impl Row {
                 id: self.survivor_id.to_string(),
                 summary: demographics::summary(self.survivor_demographics.as_deref())?,
             },
-            merged: MergeParty {
-                id: self.merged_id.to_string(),
-                summary: demographics::summary(self.merged_demographics.as_deref())?,
+            merged: match self.merged_id {
+                Some(merged) => Some(MergeParty {
+                    id: merged.to_string(),
+                    summary: demographics::summary(self.merged_demographics.as_deref())?,
+                }),
+                None => None,
             },
             kind: kind(&self.kind)?,
             made_by: self.made_by,
@@ -357,7 +364,10 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<MergeRecord>, 
     .await?;
     let moved = records_of(&mut snapshot, sealer, &moved_records).await?;
     let survivor_identifiers = identifiers_of(&mut snapshot, sealer, row.survivor_id).await?;
-    let pseudonyms = pseudonyms_of(&mut snapshot, row.merged_id).await?;
+    let pseudonyms = match row.merged_id {
+        Some(merged) => pseudonyms_of(&mut snapshot, merged).await?,
+        None => Vec::new(),
+    };
     let notices = notices(&mut snapshot, id).await?;
     let closed: Vec<Uuid> = sqlx::query_scalar(
         "SELECT c.id FROM pix.merge m

@@ -65,13 +65,19 @@ function Effect({ preview }: Readonly<{ preview: Preview }>) {
         rows.map((row) => `${row.domain.name} ${masked(row.last)}`).join(', ');
     const moves = listed(preview.identifiers);
     const stays = listed(preview.stays ?? []);
+    const removes = listed(preview.removes ?? []);
     return (
         <DefinitionList
             items={[
                 { id: 'survivor', label: m.survivor, value: <PartyFacts party={preview.survivor} /> },
-                { id: 'merged', label: m.merged, value: <PartyFacts party={preview.merged} /> },
+                {
+                    id: 'merged',
+                    label: m.merged,
+                    value: preview.merged ? <PartyFacts party={preview.merged} /> : m.noSecond,
+                },
                 { id: 'moves', label: m.moves, value: moves === '' ? m.nothing : moves },
                 ...(stays === '' ? [] : [{ id: 'stays', label: m.stays, value: stays }]),
+                ...(removes === '' ? [] : [{ id: 'removes', label: m.removes, value: removes }]),
                 {
                     id: 'pseudonyms',
                     label: m.pseudonyms,
@@ -81,11 +87,19 @@ function Effect({ preview }: Readonly<{ preview: Preview }>) {
                             : preview.pseudonyms.map((row) => `${row.name} ${masked(row.last)}`).join(', '),
                 },
                 { id: 'told', label: m.told, value: m.subscriptions(format.number(preview.subscriptions)) },
-                {
-                    id: 'closed',
-                    label: m.closed,
-                    value: preview.candidates.length === 0 ? m.nothing : format.number(preview.candidates.length),
-                },
+                // An undo leaves the pairs the merge closed as they are.
+                ...(preview.revert
+                    ? []
+                    : [
+                          {
+                              id: 'closed',
+                              label: m.closed,
+                              value:
+                                  preview.candidates.length === 0
+                                      ? m.nothing
+                                      : format.number(preview.candidates.length),
+                          },
+                      ]),
             ]}
         />
     );
@@ -164,7 +178,7 @@ export function MergeSheet({
         }
     };
     const merge = async () => {
-        if (!preview || preview.conflicts.length > 0 || reason.trim() === '') {
+        if (!preview?.merged || preview.conflicts.length > 0 || reason.trim() === '') {
             return;
         }
         setProcessing(true);

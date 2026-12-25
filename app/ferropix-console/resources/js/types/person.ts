@@ -65,12 +65,18 @@ export interface SourceRecord {
     demographics: Demographics;
 }
 
+/** The different numbers a person holds in one domain that gives a person one, each with who states it. */
+export interface NumberConflict {
+    domain: DomainRef;
+    numbers: { last: string; stated_by: DomainRef[] }[];
+}
+
 export type HistoryEvent =
     | { version: { record: string; version: number; channel: Channel } }
     | { linked: { record: string; kind: LinkKind } }
     | { unlinked: { record: string } }
-    | { merged: { merge: string; survivor: string; merged: string } }
-    | { unmerged: { merge: string; survivor: string; merged: string } }
+    | { merged: { merge: string; survivor: string; merged?: string } }
+    | { unmerged: { merge: string; survivor: string; merged?: string } }
     | { action: { kind: string; by: ActedBy } };
 
 export interface HistoryEntry {
@@ -93,6 +99,8 @@ export interface Person {
     merged_into?: string;
     created_at: string;
     leading?: Demographics;
+    /** The domains that give a person one number in which this one holds several. */
+    conflicts?: NumberConflict[];
     identifiers: IdentifierRow[];
     records: SourceRecord[];
     history: HistoryEntry[];
@@ -118,6 +126,11 @@ export interface Persons {
     offset: number;
     next?: number;
     rows: PersonRow[];
+}
+
+/** `ferropix_operator_api::persons::TwoNumbers`. */
+export interface TwoNumbers {
+    persons: number;
 }
 
 export interface Hit {
@@ -159,13 +172,15 @@ export interface Outcome {
     merge: string;
     action: string;
     survivor: string;
-    merged: string;
+    merged?: string;
     moved: number;
+    removed: number;
 }
 
 export interface Preview {
     survivor: Party;
-    merged: Party;
+    /** Absent for the undo of a source's merge that joined no two persons. */
+    merged?: Party;
     revert?: string;
     reason?: string;
     first_revert?: string;
@@ -173,6 +188,8 @@ export interface Preview {
     identifiers: { domain: DomainRef; last: string }[];
     /** For an undo, what arrived during the merge and stays with the survivor. */
     stays?: { domain: DomainRef; last: string }[];
+    /** For an undo, what only the merge message named and the undo removes. */
+    removes?: { domain: DomainRef; last: string }[];
     pseudonyms: { namespace: string; name: string; last: string }[];
     subscriptions: number;
     candidates: string[];

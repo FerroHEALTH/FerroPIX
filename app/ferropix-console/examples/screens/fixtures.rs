@@ -10,7 +10,7 @@ use stub_server::MockServer;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
-use super::{CHANGED, MERGE, PAIR, PERSON, TWINS};
+use super::{CHANGED, MERGE, PAIR, PERSON, TWINS, TWO_NUMBERS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -439,6 +439,37 @@ pub(super) fn twins() -> serde_json::Value {
     with(candidate(), changes)
 }
 
+/// A person that holds two national numbers that end alike, one of them stated by
+/// two sources.
+fn person_of_two_numbers() -> serde_json::Value {
+    let source = |id: &str, name: &str| {
+        domain(
+            &format!("0193f2c0-0000-7000-8000-0000000000{id}"),
+            &format!("urn:oid:2.999.10.{id}"),
+            name,
+            "local",
+        )
+    };
+    let national = domain(
+        "0193f2c0-0000-7000-8000-000000000010",
+        "urn:oid:2.999.10.0",
+        "National ID (BSN)",
+        "authoritative",
+    );
+    let conflicts = json!([{ "domain": national, "numbers": [
+        { "last": "123", "stated_by": [
+            source("11", "Hospital EHR"),
+            source("14", "Regional exchange of the northern general practices")
+        ] },
+        { "last": "123", "stated_by": [source("13", "Laboratory")] }
+    ] }]);
+    let mut held = with(person(), [(String::from("/id"), json!(TWO_NUMBERS))]);
+    if let Some(fields) = held.as_object_mut() {
+        fields.insert(String::from("conflicts"), conflicts);
+    }
+    held
+}
+
 /// A deferred pair that is back, whose record changed meanwhile and whose other
 /// record its source removed.
 pub(super) fn changed() -> serde_json::Value {
@@ -498,7 +529,7 @@ pub(super) fn merges() -> serde_json::Value {
             json!({
                 "id": id,
                 "survivor": party(PERSON, "Jordan Sample", "1980-01-01"),
-                "merged": party("0193f2a3-d740-7000-8000-000000000009", "Jordan Sample", "1980-01-01"),
+                "merged": (*kind != "source").then(|| party("0193f2a3-d740-7000-8000-000000000009", "Jordan Sample", "1980-01-01")),
                 "kind": kind, "made_by": by, "made_at": at, "state": state, "latest": latest,
             })
         })
@@ -524,9 +555,10 @@ pub(super) fn undo_preview() -> serde_json::Value {
         "revert": MERGE,
         "reason": "Same patient, confirmed by the ward",
         "identifiers": [{ "domain": pharmacy, "last": "339" }],
+        "stays": [{ "domain": domain("d-lab", "urn:oid:2.999.10.2", "Laboratory", "local"), "last": "815" }],
         "pseudonyms": [{ "namespace": "urn:oid:2.999.40.1", "name": "Research cohort A", "last": "7f2" }],
         "subscriptions": 2,
-        "candidates": ["0193f2b0-1a2b-7000-8000-000000010431"]
+        "candidates": []
     })
 }
 
@@ -577,6 +609,16 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),
         ("GET", format!("/operator/persons/{PERSON}"), person()),
+        (
+            "GET",
+            format!("/operator/persons/{TWO_NUMBERS}"),
+            person_of_two_numbers(),
+        ),
+        (
+            "GET",
+            String::from("/operator/persons/two-numbers"),
+            json!({ "persons": 3 }),
+        ),
         (
             "POST",
             String::from("/operator/search/demographics"),

@@ -8,8 +8,10 @@
 //! when the gate is unset. Every identifier and name is synthetic, and every
 //! key is generated when the case runs.
 
+mod apart;
 mod audit_outbox;
 mod autolink;
+mod backup;
 mod blocking;
 mod book_tutorial;
 mod budget;
@@ -47,6 +49,7 @@ mod shared_number;
 mod subscriptions;
 pub(crate) mod supplier;
 mod survival;
+mod two_numbers;
 mod undone;
 mod waiting_pairs;
 mod wire;

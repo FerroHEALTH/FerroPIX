@@ -43,6 +43,10 @@ pub struct PersonQuery {
     /// Only persons in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<PersonState>,
+    /// Only persons that hold two different numbers in a domain that gives a
+    /// person one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_numbers: bool,
     /// The persons skipped before this page.
     #[serde(default)]
     pub offset: u32,
@@ -65,6 +69,10 @@ pub struct PersonFilter {
     /// Only persons in this state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<PersonState>,
+    /// Only persons that hold two different numbers in a domain that gives a
+    /// person one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub two_numbers: bool,
     /// The persons skipped before this page.
     #[serde(default)]
     pub offset: u32,
@@ -79,6 +87,7 @@ impl fmt::Debug for PersonFilter {
             .field("text", &"***")
             .field("domain", &self.domain)
             .field("state", &self.state)
+            .field("two_numbers", &self.two_numbers)
             .field("offset", &self.offset)
             .field("limit", &self.limit)
             .finish()
@@ -117,6 +126,15 @@ pub struct Persons {
     pub next: Option<u32>,
     /// The persons of this page.
     pub rows: Vec<PersonRow>,
+}
+
+/// What `GET {base}/operator/persons/two-numbers` answers with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoNumbers {
+    /// How many persons hold two different numbers in a domain that gives a
+    /// person one.
+    pub persons: u64,
 }
 
 #[cfg(test)]

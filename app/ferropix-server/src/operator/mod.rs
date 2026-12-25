@@ -55,7 +55,9 @@ pub mod persons;
 pub mod pseudonyms;
 pub mod reveal;
 pub mod search;
+pub mod separate;
 pub mod sources;
+pub mod two_numbers;
 pub mod wire;
 
 use std::sync::Arc;

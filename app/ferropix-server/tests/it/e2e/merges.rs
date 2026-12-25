@@ -8,7 +8,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
-use ferropix_operator_api::merge::{Outcome, Preview};
+use ferropix_operator_api::merge::{Outcome, Party, Preview};
 use ferropix_operator_api::search::Results;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
@@ -67,6 +67,11 @@ pub(super) async fn revert_preview(harness: &Harness, merge: &str) -> Preview {
     )
 }
 
+/// The person merged, or restored, in `seen`.
+pub(super) fn merged_of(seen: &Preview) -> &Party {
+    seen.merged.as_ref().expect("the merge joined two persons")
+}
+
 /// Merges as `seen` previewed it.
 pub(super) async fn merge(harness: &Harness, seen: &Preview) -> Answer {
     post(
@@ -74,7 +79,10 @@ pub(super) async fn merge(harness: &Harness, seen: &Preview) -> Answer {
         "/operator/merges",
         &format!(
             r#"{{"survivor":"{}","survivor_version":"{}","merged":"{}","merged_version":"{}","reason":"synthetic merge"}}"#,
-            seen.survivor.id, seen.survivor.version, seen.merged.id, seen.merged.version
+            seen.survivor.id,
+            seen.survivor.version,
+            merged_of(seen).id,
+            merged_of(seen).version
         ),
     )
     .await
@@ -167,7 +175,7 @@ async fn merges_and_reverts_unwind_in_order_and_iti_83_follows_each_step() {
     );
     let undone: Outcome = document(&revert(&harness, &second.merge, &seen).await, "a revert");
     super::assert_blocks_mirror(harness.store.pool(), "a revert").await;
-    assert_eq!(c, undone.merged, "the practice's person stands again");
+    assert_eq!(Some(c), undone.merged, "the practice's person stands again");
     assert_eq!(
         vec![format!("{LABORATORY_DOMAIN}|L-1")],
         cross_referenced(&harness).await
@@ -502,10 +510,13 @@ async fn a_merge_of_another_person_than_the_previewed_one_is_409() {
     .expect("two persons are made");
     let previewed = preview(&harness, &a, &made[0].to_string()).await;
     let other = preview(&harness, &a, &made[1].to_string()).await;
-    assert_eq!(previewed.merged.created_at, other.merged.created_at);
-    assert_ne!(previewed.merged.version, other.merged.version);
+    assert_eq!(
+        merged_of(&previewed).created_at,
+        merged_of(&other).created_at
+    );
+    assert_ne!(merged_of(&previewed).version, merged_of(&other).version);
     let mut swapped = previewed.clone();
-    swapped.merged.id = made[1].to_string();
+    swapped.merged.as_mut().expect("two persons").id = made[1].to_string();
     let refused = merge(&harness, &swapped).await;
     assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
     assert_eq!(0, merges(&harness).await, "no merge is made");

@@ -186,6 +186,9 @@ const PAIR: &str = "0193f2b0-1a2b-7000-8000-000000010491";
 /// The invented pair of twins that hold two national numbers.
 const TWINS: &str = "0193f2b0-1a2b-7000-8000-000000010493";
 
+/// The invented person that holds two different numbers.
+const TWO_NUMBERS: &str = "0193f2a4-7c1e-7000-8000-000000000002";
+
 /// The invented deferred pair whose record changed.
 const CHANGED: &str = "0193f2b0-1a2b-7000-8000-000000010494";
 

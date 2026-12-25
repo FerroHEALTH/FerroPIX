@@ -31,7 +31,7 @@ use crate::feed::merging;
 use crate::operator::actions::{by, by_system};
 use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_kind, opened, record_action,
-    snapshot, wire,
+    snapshot, two_numbers, wire,
 };
 use crate::pdqm::patient::SERVED;
 use crate::problem::{self, Kind};
@@ -103,6 +103,7 @@ pub async fn read(operator: &Operator, id: Uuid) -> Result<Option<Person>, Opera
     };
     let leading = leading(&mut snapshot, id).await?;
     let sealer = operator.store.sealer();
+    let conflicts = two_numbers::of_person(&mut snapshot, sealer, id).await?;
     let (mut identifiers, records) = records(&mut snapshot, sealer, id).await?;
     identifiers.extend(carried(&mut snapshot, sealer, &[id]).await?);
     identifiers.sort_by(|left, right| left.domain.system.cmp(&right.domain.system));
@@ -119,6 +120,7 @@ pub async fn read(operator: &Operator, id: Uuid) -> Result<Option<Person>, Opera
         merged_into: merged_into.map(|survivor| survivor.to_string()),
         created_at,
         leading,
+        conflicts,
         identifiers,
         records,
         history,
@@ -436,12 +438,12 @@ fn event(row: &HistoryRow) -> Result<HistoryEvent, OperatorError> {
         "merged" => HistoryEvent::Merged {
             merge: present(row.subject)?,
             survivor: present(row.survivor)?,
-            merged: present(row.merged)?,
+            merged: row.merged.map(|id| id.to_string()),
         },
         "unmerged" => HistoryEvent::Unmerged {
             merge: present(row.subject)?,
             survivor: present(row.survivor)?,
-            merged: present(row.merged)?,
+            merged: row.merged.map(|id| id.to_string()),
         },
         "action" => HistoryEvent::Action {
             kind: detail()?.to_owned(),

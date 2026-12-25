@@ -12,6 +12,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::actions::{Actions, By};
 use ferropix_operator_api::merge::Outcome;
 use ferropix_server::feed::undone;
 use ferropix_server::hl7v2::cursor::Cursors;
@@ -23,8 +24,8 @@ use http::{Method, StatusCode};
 
 use super::decisions::{fed, patient};
 use super::hl7v2::{V2, adt, bsn_cx, code};
-use super::merges::{person, revert, revert_preview};
-use super::operator::document;
+use super::merges::{merged_of, person, revert, revert_preview};
+use super::operator::{document, get};
 use super::pixm::{Harness, carrying, synthetic_seeds};
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
 use super::{BSN_SYSTEM, admin, assert_blocks_mirror, bsn};
@@ -125,8 +126,14 @@ async fn the_undo_of_an_iti_104_merge_gives_the_number_back_and_the_source_revis
     assert_owner(&harness, "H-2", &a).await;
 
     let merge = merge_of(&harness, &b).await;
+    let told = refused.issue().1;
+    assert!(told.contains(&merge), "the refusal names the merge: {told}");
+    assert!(told.contains("steward"), "and who can undo it: {told}");
     let seen = revert_preview(&harness, &merge).await;
-    assert_eq!(Some("Mira Quaadvliet"), seen.merged.summary.name.as_deref());
+    assert_eq!(
+        Some("Mira Quaadvliet"),
+        merged_of(&seen).summary.name.as_deref()
+    );
     assert_eq!(1, undo(&harness, &merge).await);
     assert_owner(&harness, "H-1", &a).await;
     assert_owner(&harness, "H-2", &b).await;
@@ -167,9 +174,15 @@ async fn the_undo_of_an_a40_restores_the_name_and_the_identifiers_from_before_it
         .replace("PV1|1|O\r", "MRG|H-2^^^HOSP\rPV1|1|O\r");
     assert_eq!(code(&v2.send(&merge).await), "AA");
     assert_eq!(a, owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await);
+    let refused = v2.send(&adt("A08", "U-4", &subsumed, 3, "19700101")).await;
+    assert_eq!(code(&refused), "AE", "{refused}");
 
     let id = b[0].trim_start_matches("Patient/");
     let merge = merge_of(&v2.pix, id).await;
+    assert!(
+        refused.contains(&merge),
+        "the ERR names the merge: {refused}"
+    );
     assert_eq!(1, undo(&v2.pix, &merge).await);
     assert_eq!(a, owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await);
     assert_eq!(b, owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await);
@@ -308,6 +321,135 @@ async fn undone_before(harness: &Harness, merge: &str) {
     }
 }
 
+/// The merges that joined no two persons, oldest first.
+async fn alone(harness: &Harness) -> Vec<String> {
+    sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE merged_id IS NULL ORDER BY made_at")
+        .fetch_all(harness.store.pool())
+        .await
+        .expect("the merges read")
+}
+
+/// Undoes `merge` of the number `H-9`, which only the merge message named,
+/// and holds that the number is new to the store afterwards.
+async fn assert_removed(harness: &Harness, merge: &str, survivor: &str) {
+    let seen = revert_preview(harness, merge).await;
+    assert_eq!(None, seen.merged, "no second person");
+    assert!(seen.identifiers.is_empty(), "nothing goes back");
+    assert_eq!(1, seen.removes.len(), "the number is removed");
+    let outcome: Outcome = document(&revert(harness, merge, &seen).await, "the undo");
+    assert_eq!((0, 1), (outcome.moved, outcome.removed));
+    assert_blocks_mirror(harness.store.pool(), "a removal by an undo").await;
+    let gone = harness.pix_get(HOSPITAL_DOMAIN, "H-9", &[]).await;
+    assert_eq!(StatusCode::NOT_FOUND, gone.status, "{}", gone.body);
+    let new = patient(HOSPITAL_DOMAIN, "H-9", "Quaadvliet", "Mira", "1962-05-06");
+    fed(harness, HOSPITAL_DOMAIN, "H-9", &new).await;
+    let owner = owner(harness, HOSPITAL_DOMAIN, "H-9").await;
+    assert_ne!(vec![format!("Patient/{survivor}")], owner, "its own person");
+}
+
+#[tokio::test]
+async fn the_undo_of_a_merge_of_a_number_never_fed_removes_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let a = person(&harness, HOSPITAL_DOMAIN, "H-1", "Ostendorp", "1950-01-02").await;
+    for _sent in 0..2 {
+        resolved(&harness, "H-9", "H-1", "Ostendorp", "1950-01-02").await;
+    }
+    assert_owner(&harness, "H-9", &a).await;
+    let merges = alone(&harness).await;
+    assert_eq!(1, merges.len(), "a message sent again is one merge");
+    let new = patient(HOSPITAL_DOMAIN, "H-9", "Quaadvliet", "Mira", "1962-05-06");
+    let refused = harness.feed(HOSPITAL_DOMAIN, "H-9", &new).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, refused.status);
+    assert!(refused.issue().1.contains(&merges[0]), "{}", refused.body);
+    assert_removed(&harness, &merges[0], &a).await;
+    assert_owner(&harness, "H-1", &a).await;
+    let seen = revert_preview(&harness, &merges[0]).await;
+    let twice = revert(&harness, &merges[0], &seen).await;
+    assert_eq!(StatusCode::CONFLICT, twice.status, "{}", twice.body);
+}
+
+/// Feeds `H-1` and `H-2` as one person, has the Source replace `H-2` by
+/// `H-1`, and returns the person.
+async fn one_person(harness: &Harness, number: usize) -> String {
+    let number = bsn(number).expose().to_owned();
+    for value in ["H-1", "H-2"] {
+        let body = patient(HOSPITAL_DOMAIN, value, "Ostendorp", "Mira", "1950-01-02");
+        let body = carrying(&body, BSN_SYSTEM, &number);
+        fed(harness, HOSPITAL_DOMAIN, value, &body).await;
+    }
+    let person = owner(harness, HOSPITAL_DOMAIN, "H-1").await;
+    assert_eq!(person, owner(harness, HOSPITAL_DOMAIN, "H-2").await);
+    resolved(harness, "H-2", "H-1", "Ostendorp", "1950-01-02").await;
+    person[0].trim_start_matches("Patient/").to_owned()
+}
+
+/// Holds that `H-2` stands on its own again in `person`, and its Source
+/// revises it.
+async fn assert_stands(harness: &Harness, person: &str) {
+    assert_owner(harness, "H-1", person).await;
+    assert_owner(harness, "H-2", person).await;
+    let answer = harness.pix_get(HOSPITAL_DOMAIN, "H-1", &[]).await;
+    let number = format!("{HOSPITAL_DOMAIN}|H-2");
+    assert!(answer.identifiers().contains(&number), "{}", answer.body);
+    let again = patient(HOSPITAL_DOMAIN, "H-2", "Ostendorp", "Mira", "1950-01-02");
+    fed(harness, HOSPITAL_DOMAIN, "H-2", &again).await;
+}
+
+#[tokio::test]
+async fn the_undo_of_a_merge_within_one_person_lets_the_number_stand_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let person = one_person(&harness, 54).await;
+    let merges = alone(&harness).await;
+    assert_eq!(1, merges.len());
+    assert_eq!(1, undo(&harness, &merges[0]).await);
+    assert_stands(&harness, &person).await;
+}
+
+#[tokio::test]
+async fn a_merge_without_two_persons_made_before_0075_can_be_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let person = one_person(&harness, 55).await;
+    resolved(&harness, "H-9", "H-1", "Ostendorp", "1950-01-02").await;
+    let owner = admin(harness.postgres()).await;
+    for statement in [
+        "ALTER TABLE pix.merge_effect DISABLE TRIGGER merge_effect_write_once",
+        "ALTER TABLE pix.merge DISABLE TRIGGER merge_kept",
+        "ALTER TABLE pix.steward_action DISABLE TRIGGER steward_action_write_once",
+        "DELETE FROM pix.steward_action WHERE merge_id IN
+             (SELECT id FROM pix.merge WHERE merged_id IS NULL)",
+        "DELETE FROM pix.merge_effect WHERE merge_id IN
+             (SELECT id FROM pix.merge WHERE merged_id IS NULL)",
+        "DELETE FROM pix.merge WHERE merged_id IS NULL",
+        "ALTER TABLE pix.steward_action ENABLE TRIGGER steward_action_write_once",
+        "ALTER TABLE pix.merge ENABLE TRIGGER merge_kept",
+        "ALTER TABLE pix.merge_effect ENABLE TRIGGER merge_effect_write_once",
+        "DROP INDEX pix.merge_effect_record_idx",
+        "DELETE FROM pix._sqlx_migrations WHERE version IN (75, 76)",
+    ] {
+        sqlx::query(statement)
+            .execute(&owner)
+            .await
+            .expect("the store is set back to where 0074 left it");
+    }
+    schema::apply(&harness.store)
+        .await
+        .expect("the rest of the set applies");
+    let merges = alone(&harness).await;
+    assert_eq!(2, merges.len(), "both are found");
+    assert_removed(&harness, &merges[1], &person).await;
+    assert_eq!(1, undo(&harness, &merges[0]).await);
+    assert_stands(&harness, &person).await;
+}
+
 #[tokio::test]
 async fn an_undo_made_before_the_repair_is_completed_once() {
     if !e2e_enabled() {
@@ -329,6 +471,12 @@ async fn an_undo_made_before_the_repair_is_completed_once() {
     let completed = undone::complete(&harness.store).await;
     assert_eq!(1, completed.expect("the undone merges read"));
     assert_blocks_mirror(harness.store.pool(), "a completed undo").await;
+    let trail: Actions = document(
+        &get(&harness, "/operator/actions?kind=unmerge").await,
+        "the trail",
+    );
+    assert_eq!(1, trail.total);
+    assert_eq!(By::System, trail.actions[0].by, "no person made it (#1277)");
     assert_owner(&harness, "H-3", &c).await;
     assert_owner(&harness, "H-2", &a).await;
     let completed = undone::complete(&harness.store).await;

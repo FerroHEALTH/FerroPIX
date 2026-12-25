@@ -124,6 +124,21 @@ fn upstream(url: &str) -> std::net::SocketAddr {
         .expect("the database host has an address")
 }
 
+/// Returns `store` announcing its changes as the server does with PMIR on.
+fn feeding(store: Store, settings: &ferropix_server::config::settings::Settings) -> Store {
+    let master = settings
+        .public_base_url
+        .as_str()
+        .trim_end_matches('/')
+        .to_owned();
+    store.with_feed(ferropix_server::store::subscription::FeedSettings {
+        registry: url::Url::parse(&format!("{master}/fhir")).expect("a URL"),
+        master,
+        max_attempts: settings.pmir.max_attempts,
+        wake: ferropix_server::store::outbox::Wake::default(),
+    })
+}
+
 impl Harness {
     /// Starts PostgreSQL, the store with `seeds`, and the router.
     pub(crate) async fn start(seeds: Vec<DomainSeed>) -> Self {
@@ -136,21 +151,28 @@ impl Harness {
         seeds: Vec<DomainSeed>,
         tweak: impl FnOnce(&mut ferropix_server::config::settings::Settings),
     ) -> Self {
-        Self::start_on(seeds, None, tweak).await
+        Self::start_on(seeds, None, false, tweak).await
+    }
+
+    /// Starts as [`Harness::start`] does, announcing each change to the
+    /// subscribers of the PMIR feed.
+    pub(crate) async fn start_feeding(seeds: Vec<DomainSeed>) -> Self {
+        Self::start_on(seeds, None, true, |settings| settings.pmir.enabled = true).await
     }
 
     /// Starts as [`Harness::start`] does over a store pool of one
     /// connection, so every statement runs in one backend and fills the
     /// same pages in every run: the budget's measurements (#749).
     pub(crate) async fn start_on_one_connection(seeds: Vec<DomainSeed>) -> Self {
-        Self::start_on(seeds, Some(1), |_settings| {}).await
+        Self::start_on(seeds, Some(1), false, |_settings| {}).await
     }
 
     /// Starts with the settings `tweak` changes, over a store pool of
-    /// `pool` connections or the default.
+    /// `pool` connections or the default, announcing its changes when `feeds`.
     async fn start_on(
         seeds: Vec<DomainSeed>,
         pool: Option<u32>,
+        feeds: bool,
         tweak: impl FnOnce(&mut ferropix_server::config::settings::Settings),
     ) -> Self {
         let postgres = postgres().await.expect("PostgreSQL starts");
@@ -175,11 +197,34 @@ impl Harness {
         if pool == Some(1) {
             fix_domain_ids(&postgres, &seeds).await;
         }
+        Box::pin(Self::serving(
+            (postgres, wire),
+            (store, feeds),
+            seeds,
+            tweak,
+        ))
+        .await
+    }
+
+    /// Starts the router over `store`, which runs on the PostgreSQL given and
+    /// holds `seeds`, with the settings `tweak` changes, announcing its
+    /// changes when `feeds`.
+    pub(crate) async fn serving(
+        (postgres, wire): (Postgres, Option<Wire>),
+        (store, feeds): (Store, bool),
+        seeds: Vec<DomainSeed>,
+        tweak: impl FnOnce(&mut ferropix_server::config::settings::Settings),
+    ) -> Self {
         let issuer = Issuer::start().await;
         let secrets = Secrets::new();
         let mut settings = crate::auth::settings(&issuer, &secrets);
         settings.domains = seeds;
         tweak(&mut settings);
+        let store = if feeds {
+            feeding(store, &settings)
+        } else {
+            store
+        };
         let smart = Arc::new(
             Smart::discover(settings.auth, &settings.domains)
                 .await
@@ -249,6 +294,12 @@ impl Harness {
     /// The PostgreSQL the store runs on.
     pub(crate) fn postgres(&self) -> &Postgres {
         &self.postgres
+    }
+
+    /// Stops the server and hands its PostgreSQL back.
+    pub(crate) async fn stopped(self) -> Postgres {
+        self.store.pool().close().await;
+        self.postgres
     }
 
     /// A Consumer's token.

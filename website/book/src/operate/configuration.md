@@ -281,8 +281,9 @@ Before these steps, `serve` refuses to start when the role it connects as
 can read anything outside `pix`: a superuser, a member of
 `pg_read_all_data`, or a role with `SELECT` on any table, view or sequence
 in another schema. Connect `serve` as a role that has `CREATE` on the
-database (the migrations create the schema and the `btree_gist` extension,
-which PostgreSQL trusts any such role to create) and nothing else. To
+database (the migrations create the schema and the `btree_gist` and
+`unaccent` extensions, which PostgreSQL trusts any such role to create) and
+nothing else. To
 migrate with another role, run `ferropix db migrate` as that role first;
 the last migration grants a role named `ferropix` the rows it needs, so
 `serve` can connect as `ferropix` with `db.migrate = false`.
@@ -513,6 +514,7 @@ namespace named twice, or one an identifier domain holds, is refused.
 | `pseudonym_domain[].name` | none, required | The name a steward reads. |
 | `pseudonym_domain[].consumer_client_ids` | `[]` | The client ids whose ITI-83 queries read the domain's pseudonyms and mint one on the first ask; without any, only a steward mints. |
 | `pseudonym_domain[].reader_client_ids` | `[]` | The client ids that read a pseudonym that exists and never cause one. A client is named in one of the two lists. |
+| `pseudonym_domain[].subscriber_client_ids` | `[]` | The client ids, each named in one of those two lists, whose PMIR subscriptions carry the domain's pseudonyms. A client is one in one domain only. |
 
 ### `[matching]`
 

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the person list and the merge list share: their routes, the page a
-//! request asks for, and the text filter read as an id prefix or as names. The
-//! routes of the deliveries are served here too.
+//! request asks for, and the text filter read as an id prefix or as names.
+//!
+//! The routes of the deliveries and of a separation are served here too.
 //!
 //! An id prefix is read through the primary key as the range of uuids that
 //! start with it, and each name word as the prefix of a family or a given
@@ -21,7 +22,7 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::auth::table::Route;
-use crate::operator::{Operator, deliveries, merged, persons};
+use crate::operator::{Operator, deliveries, merged, persons, separate, two_numbers};
 
 /// The most name words a text filter reads; the rest are left out.
 const WORDS: usize = 4;
@@ -46,6 +47,14 @@ pub fn handler(
         (Method::POST, "/operator/persons/filter") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { persons::filter(&operator, request).await }
+        }),
+        (Method::GET, "/operator/persons/two-numbers") => on(filter, move || {
+            let operator = Arc::clone(&operator);
+            async move { two_numbers::count(&operator).await }
+        }),
+        (Method::POST, "/operator/persons/{id}/separate") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { separate::answer(&operator, request).await }
         }),
         (Method::GET, "/operator/merges") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);

@@ -26,8 +26,8 @@ use super::super::supplier::{Fed, feed, request, search_both, serve};
 
 /// Feeds `count` persons named `family` straight into the store, each
 /// with one record of `domain`, rotating the synthetic family names when
-/// `family` is `None`.
-pub(crate) async fn bulk(store: &Store, count: i32, salt: &str, family: Option<&str>) {
+/// `family` is `None`, their ids made from `prefix`.
+pub(crate) async fn bulk(store: &Store, count: i32, prefix: &str, family: Option<&str>) {
     let domain = super::super::domain(store, HOSPITAL_DOMAIN).await;
     let mut transaction = store.pool().begin().await.expect("a transaction");
     let names: Vec<String> = FAMILY_NAMES.iter().map(|n| (*n).to_owned()).collect();
@@ -37,7 +37,7 @@ pub(crate) async fn bulk(store: &Store, count: i32, salt: &str, family: Option<&
          SELECT md5('person-' || $2 || i)::uuid FROM generate_series(1, $1) i",
     )
     .bind(count)
-    .bind(salt)
+    .bind(prefix)
     .execute(&mut *transaction)
     .await
     .expect("the persons");
@@ -48,7 +48,7 @@ pub(crate) async fn bulk(store: &Store, count: i32, salt: &str, family: Option<&
          FROM generate_series(1, $1) i",
     )
     .bind(count)
-    .bind(salt)
+    .bind(prefix)
     .bind(domain.id.uuid())
     .bind(store.sealer().key_id().as_bytes().as_slice())
     .execute(&mut *transaction)
@@ -67,7 +67,7 @@ pub(crate) async fn bulk(store: &Store, count: i32, salt: &str, family: Option<&
          FROM generate_series(1, $1) i",
     )
     .bind(count)
-    .bind(salt)
+    .bind(prefix)
     .bind(family)
     .bind(&names)
     .bind(&given)
@@ -81,7 +81,7 @@ pub(crate) async fn bulk(store: &Store, count: i32, salt: &str, family: Option<&
          FROM generate_series(1, $1) i",
     )
     .bind(count)
-    .bind(salt)
+    .bind(prefix)
     .execute(&mut *transaction)
     .await
     .expect("the links");

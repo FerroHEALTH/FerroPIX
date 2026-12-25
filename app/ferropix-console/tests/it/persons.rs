@@ -58,6 +58,7 @@ fn person() -> Person {
         merged_into: None,
         created_at: String::from("2026-12-01T08:00:00Z"),
         leading: None,
+        conflicts: Vec::new(),
         identifiers: Vec::new(),
         records: Vec::new(),
         history: Vec::new(),
@@ -159,6 +160,41 @@ async fn the_list_reads_a_page_of_persons_by_filters_that_identify_no_one() {
         .component("Persons/Index")
         .has("persons")
         .has("domains");
+}
+
+#[tokio::test]
+async fn the_persons_with_two_numbers_are_listed_and_counted() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    no_domains(&console).await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons"))
+        .and(query_param("two_numbers", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(persons()))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/persons/two-numbers"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "persons": 3 })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .get("/persons?two_numbers=true")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia().equals("filters.two_numbers", true);
+    let counted = console
+        .app
+        .post("/persons/two-numbers")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    counted.assert_ok();
+    assert_eq!(Some("no-store"), counted.header("cache-control"));
+    assert_eq!(3, counted.json()["persons"]);
 }
 
 #[tokio::test]
@@ -386,8 +422,9 @@ async fn a_merge_posts_the_persons_and_versions_it_previewed_and_answers_the_sur
             merge: String::from("0193f2a5-0000-7000-8000-00000000000b"),
             action: String::from("0193f2a5-0000-7000-8000-00000000000c"),
             survivor: SURVIVOR.to_owned(),
-            merged: PERSON.to_owned(),
+            merged: Some(PERSON.to_owned()),
             moved: 1,
+            removed: 0,
         }))
         .expect(1)
         .mount(&console.pix)
@@ -500,8 +537,9 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
             merge: merge.to_owned(),
             action: String::from("0193f2a5-0000-7000-8000-00000000000c"),
             survivor: PERSON.to_owned(),
-            merged: SURVIVOR.to_owned(),
+            merged: Some(SURVIVOR.to_owned()),
             moved: 1,
+            removed: 0,
         }))
         .expect(1)
         .mount(&console.pix)
@@ -515,6 +553,34 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
     undone.assert_ok();
     assert_eq!(Some("no-store"), undone.header("cache-control"));
     assert_eq!(merge, undone.json()["merge"]);
+}
+
+#[tokio::test]
+async fn a_separation_posts_the_record_and_its_version_and_answers_its_person() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    let record = "0193f2a5-0000-7000-8000-00000000000d";
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/persons/{PERSON}/separate")))
+        .and(body_partial_json(
+            json!({ "record": record, "version": 2, "reason": "two patients" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "action": "0193f2a5-0000-7000-8000-00000000000c",
+            "person": SURVIVOR
+        })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let answered = console
+        .app
+        .post(format!("/persons/{PERSON}/separate"))
+        .form(json!({ "record": record, "version": "2", "reason": "two patients" }))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    answered.assert_ok();
+    assert_eq!(Some("no-store"), answered.header("cache-control"));
+    assert_eq!(SURVIVOR, answered.json()["person"]);
 }
 
 #[tokio::test]

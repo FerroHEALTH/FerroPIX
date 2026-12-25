@@ -29,7 +29,9 @@ export function useTitle() {
         }
         if ('merged' in event) {
             return event.merged.survivor === person
-                ? h.mergedHere(event.merged.merged)
+                ? event.merged.merged
+                    ? h.mergedHere(event.merged.merged)
+                    : h.mergedNumber
                 : h.mergedAway(event.merged.survivor);
         }
         if ('unmerged' in event) {

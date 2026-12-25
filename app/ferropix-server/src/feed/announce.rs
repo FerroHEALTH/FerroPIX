@@ -10,9 +10,14 @@
 //! message naming every change of the transaction it matches, in the
 //! subscription's payload format (§2:3.94.4.1.2.1.1). A person is matched
 //! as the PDQm Supplier serves it. The sender delivers each subscription's
-//! messages in order. The same call writes the ITI-10 notifications of the
+//! messages in order. A subscription that carries the pseudonyms of a domain
+//! gets them among the identifiers, and no other learns that there are any. The
+//! same call writes the ITI-10 notifications of the
 //! change. No specification governs the outbox: our own design.
 
+use std::collections::BTreeMap;
+
+use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use ihe_iti::pmir::server::notification::{self, Addressing, Notice};
 use ihe_iti::pmir::server::subscription::Criteria;
@@ -22,13 +27,13 @@ use sqlx::PgConnection;
 use url::Url;
 use uuid::Uuid;
 
-use crate::feed::FeedError;
+use crate::feed::{FeedError, merging};
 use crate::pdqm::PdqError;
 use crate::pdqm::patient;
-use crate::store::outbox::{self, Channel, Message};
+use crate::store::outbox::{self, Carrying, Channel, Message};
 use crate::store::record::PersonId;
-use crate::store::xref;
-use crate::store::{Store, subscription};
+use crate::store::subscription::{self, Carries, Fed, FeedSettings};
+use crate::store::{Store, pseudonym, xref};
 
 /// One change a transaction made to a person, as the feed reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,10 +81,6 @@ pub async fn announce(
 
 /// Writes the ITI-93 message of `changes` for each subscription of `store` that
 /// is sent to and matches them, and returns how many it wrote.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a message id and a history id are non-key randomness, random version 4 UUIDs"
-)]
 async fn feed(
     connection: &mut PgConnection,
     store: &Store,
@@ -95,20 +96,7 @@ async fn feed(
     if subscriptions.is_empty() {
         return Ok(0);
     }
-    let mut ids: Vec<Uuid> = changes
-        .iter()
-        .map(|change| change.person().uuid())
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let persons = patient::persons(&mut *connection, &ids)
-        .await
-        .map_err(feed_error)?;
-    let persons: Vec<patient::Person> = persons.into_values().collect();
-    let mut patients =
-        patient::patients(&mut *connection, store.sealer(), &settings.master, &persons)
-            .await
-            .map_err(feed_error)?;
+    let mut patients = served(connection, store, settings, changes).await?;
     for change in changes {
         if let Change::Merged(person) | Change::Deleted(person) = change
             && let Some(served) = patients.get_mut(&person.uuid())
@@ -119,58 +107,243 @@ async fn feed(
         }
     }
     let mut written = 0;
-    for active in &subscriptions {
-        // NOTE: the criteria were read against PMIR 1.6.0 §2:3.94.4.1.2.1.1 when the subscription was stored, so one that no longer reads names no change.
-        let Ok(criteria) = Criteria::parse(&active.criteria) else {
-            continue;
-        };
-        let notices: Vec<Notice> = changes
-            .iter()
-            .filter_map(|change| {
-                let served = patients.get(&change.person().uuid())?;
-                criteria.matches(served).then(|| notice(*change, served))
-            })
-            .collect();
-        if notices.is_empty() {
+    for fed in &subscriptions {
+        let plain = notices(fed, changes, &patients);
+        if plain.is_empty() {
             continue;
         }
-        let Ok(destination) = Url::parse(&active.endpoint) else {
-            continue;
+        let mut message = Written {
+            notices: plain,
+            carrying: None,
         };
-        let format = Format::of_content_type(Some(&active.payload)).unwrap_or(Format::Json);
-        let message_id = Uuid::new_v4().to_string();
-        let history_id = Uuid::new_v4().to_string();
-        let bundle = notification::message(
-            &notices,
-            &Addressing {
-                message_id: &message_id,
-                history_id: &history_id,
-                registry: &settings.registry,
-                destination: &destination,
-            },
-        );
-        let bytes = crate::outcome::encoded(&bundle, format).ok_or(FeedError::Notice)?;
-        let payload = String::from_utf8(bytes).map_err(|_not_utf8| FeedError::Notice)?;
-        outbox::enqueue(
-            &mut *connection,
-            store.sealer(),
-            &Message {
-                channel: Channel::Pmir,
-                destination: active.endpoint.clone(),
-                media_type: format.media_type(),
-                payload: SecretString::from(payload),
-                max_attempts: settings.max_attempts,
-                subscription: Some(active.id),
-                consumer: None,
-            },
-        )
-        .await?;
-        written += 1;
+        if let Some(carries) = &fed.carries {
+            let holding = with_pseudonyms(connection, &patients, carries).await?;
+            if !holding.is_empty() {
+                let mut all = patients.clone();
+                all.extend(holding);
+                let without = std::mem::replace(&mut message.notices, notices(fed, changes, &all));
+                message.carrying = Some((carries.domain, Some(without)));
+            }
+        }
+        written += usize::from(write(connection, store, settings, fed, &message).await?);
     }
     if written > 0 {
         tracing::info!(messages = written, "ITI-93 messages are queued");
     }
     Ok(written)
+}
+
+/// Writes for each subscription of `store` that carries the pseudonyms of
+/// `domain` that `person` has one more, just made, and returns how many
+/// messages it wrote; no other subscription hears of it.
+///
+/// A pseudonym is a business identifier of the patient, and a new one a change
+/// to announce (PMIR 1.6.0 §2:3.93.4.1.1). The caller's transaction made it.
+///
+/// # Errors
+/// As [`announce`].
+pub async fn minted(
+    connection: &mut PgConnection,
+    store: &Store,
+    person: PersonId,
+    domain: Uuid,
+) -> Result<usize, FeedError> {
+    if store.feed().is_none() {
+        return Ok(0);
+    }
+    let mut subscriptions = subscription::fed_in(&mut *connection).await?;
+    subscriptions.retain(|fed| {
+        fed.carries
+            .as_ref()
+            .is_some_and(|carries| carries.domain == domain)
+    });
+    if subscriptions.is_empty() {
+        return Ok(0);
+    }
+    // A change of the person written meanwhile would otherwise be overtaken.
+    merging::hold(connection, &[person], Vec::new()).await?;
+    tell_pseudonyms(connection, store, (&[person], domain), &subscriptions).await
+}
+
+/// Writes for each of `subscriptions` that carries the pseudonyms of `domain`
+/// the message that states those of `persons` in it, each person with one as an
+/// update, and returns how many it wrote.
+///
+/// The caller holds the persons. The message has no form without pseudonyms:
+/// it says nothing else.
+///
+/// # Errors
+/// As [`announce`].
+pub(super) async fn tell_pseudonyms(
+    connection: &mut PgConnection,
+    store: &Store,
+    (persons, domain): (&[PersonId], Uuid),
+    subscriptions: &[Fed],
+) -> Result<usize, FeedError> {
+    let Some(settings) = store.feed() else {
+        return Ok(0);
+    };
+    let changes: Vec<Change> = persons.iter().copied().map(Change::Updated).collect();
+    let patients = served(connection, store, settings, &changes).await?;
+    let mut written = 0;
+    for fed in subscriptions {
+        let Some(carries) = fed.carries.as_ref().filter(|has| has.domain == domain) else {
+            continue;
+        };
+        let holding = with_pseudonyms(connection, &patients, carries).await?;
+        let message = Written {
+            notices: notices(fed, &changes, &holding),
+            carrying: Some((domain, None)),
+        };
+        if !message.notices.is_empty() {
+            written += usize::from(write(connection, store, settings, fed, &message).await?);
+        }
+    }
+    Ok(written)
+}
+
+/// One message to write for a subscription.
+struct Written {
+    /// What it tells.
+    notices: Vec<Notice>,
+    /// The domain of the pseudonyms in it, with what the same message tells
+    /// without them, if anything.
+    carrying: Option<(Uuid, Option<Vec<Notice>>)>,
+}
+
+/// Returns the `Patient` of each person `changes` concern, by id, as the PDQm
+/// Supplier serves it.
+async fn served(
+    connection: &mut PgConnection,
+    store: &Store,
+    settings: &FeedSettings,
+    changes: &[Change],
+) -> Result<BTreeMap<Uuid, Patient>, FeedError> {
+    let mut ids: Vec<Uuid> = changes
+        .iter()
+        .map(|change| change.person().uuid())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let persons: Vec<patient::Person> = patient::persons(&mut *connection, &ids)
+        .await
+        .map_err(feed_error)?
+        .into_values()
+        .collect();
+    patient::patients(&mut *connection, store.sealer(), &settings.master, &persons)
+        .await
+        .map_err(feed_error)
+}
+
+/// Returns the notice of each of `changes` to one of `patients` that the
+/// criteria of `fed` match.
+fn notices(fed: &Fed, changes: &[Change], patients: &BTreeMap<Uuid, Patient>) -> Vec<Notice> {
+    // NOTE: the criteria were read against PMIR 1.6.0 §2:3.94.4.1.2.1.1 when the subscription was stored, so one that no longer reads names no change.
+    let Ok(criteria) = Criteria::parse(&fed.criteria) else {
+        return Vec::new();
+    };
+    changes
+        .iter()
+        .filter_map(|change| {
+            let served = patients.get(&change.person().uuid())?;
+            criteria.matches(served).then(|| notice(*change, served))
+        })
+        .collect()
+}
+
+/// Returns each of `patients` that has a pseudonym in the domain `carries`
+/// names, or whose merged persons have one, with those pseudonyms among its
+/// identifiers.
+///
+/// The one of a merged person has `use` `old` (FHIR R4 `Identifier.use`). PMIR
+/// says nothing of a pseudonym: our own design.
+async fn with_pseudonyms(
+    connection: &mut PgConnection,
+    patients: &BTreeMap<Uuid, Patient>,
+    carries: &Carries,
+) -> Result<BTreeMap<Uuid, Patient>, FeedError> {
+    let ids: Vec<Uuid> = patients.keys().copied().collect();
+    let mut holding: BTreeMap<Uuid, Patient> = BTreeMap::new();
+    for told in pseudonym::told(connection, &ids, carries.domain).await? {
+        let Some(served) = patients.get(&told.person) else {
+            continue;
+        };
+        let holder = holding.entry(told.person).or_insert_with(|| served.clone());
+        holder.identifier.push(Identifier {
+            r#use: (!told.current).then(|| "old".into()),
+            system: Some(carries.namespace.as_str().into()),
+            value: Some(told.value.to_string().as_str().into()),
+            ..Identifier::default()
+        });
+    }
+    Ok(holding)
+}
+
+/// Writes `message` to the outbox for `fed`, and returns whether it could be
+/// addressed.
+async fn write(
+    connection: &mut PgConnection,
+    store: &Store,
+    settings: &FeedSettings,
+    fed: &Fed,
+    message: &Written,
+) -> Result<bool, FeedError> {
+    let Ok(destination) = Url::parse(&fed.endpoint) else {
+        return Ok(false);
+    };
+    let format = Format::of_content_type(Some(&fed.payload)).unwrap_or(Format::Json);
+    let compose = |notices: &[Notice]| payload(notices, settings, &destination, format);
+    let carrying = match &message.carrying {
+        Some((domain, without)) => Some(Carrying {
+            domain: *domain,
+            without: without.as_deref().map(compose).transpose()?,
+        }),
+        None => None,
+    };
+    outbox::enqueue(
+        &mut *connection,
+        store.sealer(),
+        &Message {
+            channel: Channel::Pmir,
+            destination: fed.endpoint.clone(),
+            media_type: format.media_type(),
+            payload: compose(&message.notices)?,
+            max_attempts: settings.max_attempts,
+            subscription: Some(fed.id),
+            consumer: None,
+            carrying,
+        },
+    )
+    .await?;
+    Ok(true)
+}
+
+/// The ITI-93 message of `notices` to `destination`, encoded in `format`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a message id and a history id are non-key randomness, random version 4 UUIDs"
+)]
+fn payload(
+    notices: &[Notice],
+    settings: &FeedSettings,
+    destination: &Url,
+    format: Format,
+) -> Result<SecretString, FeedError> {
+    let message_id = Uuid::new_v4().to_string();
+    let history_id = Uuid::new_v4().to_string();
+    let bundle = notification::message(
+        notices,
+        &Addressing {
+            message_id: &message_id,
+            history_id: &history_id,
+            registry: &settings.registry,
+            destination,
+        },
+    );
+    let bytes = crate::outcome::encoded(&bundle, format).ok_or(FeedError::Notice)?;
+    String::from_utf8(bytes)
+        .map(SecretString::from)
+        .map_err(|_not_utf8| FeedError::Notice)
 }
 
 /// The notice of `change` to the person served as `served`.
@@ -215,7 +388,7 @@ fn add_held(served: &mut Patient, held: &[xref::Held]) {
 }
 
 /// The feed's error for a read of the served persons.
-fn feed_error(error: PdqError) -> FeedError {
+pub(super) fn feed_error(error: PdqError) -> FeedError {
     match error {
         PdqError::Store(error) => FeedError::Store(error),
         PdqError::Demographics(error) => FeedError::Demographics(error),

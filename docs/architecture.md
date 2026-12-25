@@ -1,4 +1,5 @@
-<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+| `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `created_at` | ITI-94; `client_id` is the client that wrote it last |
+| `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
 <!-- SPDX-License-Identifier: BUSL-1.1 -->
 
 # Architecture
@@ -264,9 +265,9 @@ row reads in order without a sequence.
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
-| `merge` | `id`, `survivor_id`, `merged_id`, `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
-| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message |
-| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
+| `merge` | `id`, `survivor_id`, `merged_id` (empty for a Source's merge that joined no two persons), `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
+| `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message; `from_person`, `link_closed` and `version_before` are empty for a number the store knows from the merge message alone |
+| `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `subscriber_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `created_at` | ITI-94 |
@@ -412,9 +413,11 @@ boundaries: our own design.
   `merge_effect` a link to it again, marks the merge `reverted_at`, and
   records the action. The record a Source's merge subsumed becomes active,
   replaced by none, and takes its version from before the merge message as
-  its next, because an ADT^A40 states the survivor in that message. What the
-  Source stated since stands: a record it removed or merged once more is not
-  given back. A record that joined the survivor since stays, and the preview
+  its next, because an ADT^A40 states the survivor in that message. A Source's
+  merge is kept also when it joined no two persons: its number then goes back
+  to the person it was in all along, or, known from the merge message alone,
+  is removed, so the next feed adds it as a new patient. A record its Source
+  removed since is not given back. A record that joined the survivor since stays, and the preview
   names it. At its start the server completes an undo that left the number
   replaced. PMIR
   says unmerge "is not supported by this transaction" and a feed that
@@ -489,6 +492,18 @@ least `possible`. A `local` domain never links
 deterministically across domains: two hospitals that both number a patient
 `12345` say nothing. The feed's own `replaced-by` is deterministic by
 definition (section 4.3).
+
+**What a steward keeps apart.** A steward takes persons apart by undoing a merge,
+by calling a pair two patients and by taking one record out of a person
+(`POST /operator/persons/{id}/separate`), which gives it a person of its own when
+no merge put it there. Neither tier joins such a pair again, whatever it shares
+and scores, also after either person was merged into a third; it is a candidate
+with the `kept_apart` conflict, unless a not-a-match stands on it. A steward's link
+and a Source's own merge still join them. The decisions are read only when a
+message would join two persons, so a feed that joins nobody spends no statement
+on it. A master identity's own record and a person's only one stay. No
+specification governs this: our own design (PIXm 3.1.0 §2:3.104.4.1.3, PMIR 1.6.0
+§2:3.93.4.1.3).
 
 **Two identifiers where a person has one.** Two persons that hold different
 current values in one `authoritative` domain whose identifier type gives a
@@ -1086,6 +1101,24 @@ in ITI-83 (PIXm 3.1.0 §2:3.83.4.1.2.2):
 - a mint is an insert that returns the row already there, so concurrent first
   asks yield one pseudonym, and each mint writes its own BALP Create record.
 
+**In the feed** (#1262). A record store ties its pseudonym to a patient from
+the PMIR feed, so a domain also names the clients whose subscriptions carry
+its pseudonyms (`subscriber_client_ids`, none by default), each of which reads
+the domain. PMIR 1.6.0 leaves `Patient.identifier` open and makes a new
+business identifier a change to announce (§2:3.93.4.1.1), so a pseudonym is
+one more identifier and a mint an update; the rest is our own design:
+
+- a subscription keeps the client whose token wrote it last, and one without a
+  client carries nothing. A client is a subscriber in one domain, since one
+  message with the pseudonyms of two would link them (GDPR Art. 4(5));
+- the pseudonym of a merged person goes on the survivor with `use` `old`;
+- the outbox row names the domain and holds the message twice, with the
+  pseudonyms and without, both sealed. The sender asks the right again as it
+  sends, and a message that tells of a pseudonym alone then goes to nobody;
+- a mint is announced in its own transaction, to those subscriptions alone;
+- the pseudonyms that exist are sent once (`pseudonym_load`): the sender writes
+  the next 50 only while nothing else waits for the subscription.
+
 `POST {base}/operator/pseudonyms` (and the console) resolves a person,
 through the merge chain to the active survivor, to its pseudonym in a domain,
 minting one when the survivor has none. A pseudonym row is immutable and attached to the person it was minted
@@ -1621,8 +1654,10 @@ an RFC 9457 problem of a type the book documents (D40).
 | `POST /operator/deliveries/{id}/retry`, `POST /operator/deliveries/{id}/skip` | the message that holds one back tried at once, or passed over with a reason; the administrator's |
 | `GET /operator/dependencies` | the dependency report (section 9) |
 | `POST /operator/search/identifier`, `POST /operator/search/demographics` | the two searches |
-| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain and state in the query and by posted text (a person id prefix or name words) |
+| `GET /operator/persons`, `POST /operator/persons/filter` | every person, the latest change first, filtered by domain, state and two different numbers held in the query and by posted text (a person id prefix or name words) |
+| `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
+| `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |
 | `POST /operator/candidates/{id}/decide` | link, not-a-match or defer, with the versions and the reason |

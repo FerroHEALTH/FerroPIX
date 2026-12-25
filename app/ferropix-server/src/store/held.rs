@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::matching::subject::IdentifierKey;
@@ -33,7 +33,25 @@ macro_rules! held_keys {
     };
 }
 
-pub(crate) use held_keys;
+/// The identifiers `i` the head of the record `r` states, its own and those it
+/// carries, each with its domain `d`, over the links `l`.
+macro_rules! held_identifiers {
+    () => {
+        "pix.link l
+         JOIN pix.source_record r ON r.id = l.record_id
+         CROSS JOIN LATERAL (
+             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
+                    r.identifier_value AS plain
+             UNION ALL
+             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
+             FROM pix.carried_identifier c
+             WHERE c.record_id = r.id AND c.version = r.head_version
+         ) i
+         JOIN pix.identifier_domain d ON d.id = i.domain_id"
+    };
+}
+
+pub(crate) use {held_identifiers, held_keys};
 
 /// The identifiers a person holds in the domains that give a person one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -86,6 +104,38 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
     fn from_iter<I: IntoIterator<Item = &'k IdentifierKey>>(keys: I) -> Self {
         Self(keys.into_iter().copied().collect())
     }
+}
+
+/// Pushes the subquery of the persons that hold two different numbers in one of
+/// the domains `single`, a person once for each such domain.
+///
+/// A person holds the identifiers of the records whose
+/// open link names it, and those the records' heads carry.
+pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
+    query.push(
+        "SELECT h.person_id
+         FROM (SELECT b.person_id, b.domain_id, r.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               WHERE b.person_id IS NOT NULL AND b.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")
+               UNION ALL
+               SELECT b.person_id, c.domain_id, c.identifier_hmac
+               FROM pix.record_block b
+               JOIN pix.source_record r ON r.id = b.record_id
+               JOIN pix.carried_identifier c
+                   ON c.record_id = r.id AND c.version = r.head_version
+               WHERE b.person_id IS NOT NULL AND b.carried IS NOT NULL AND c.domain_id = ANY(",
+    );
+    query.push_bind(single.to_vec());
+    query.push(
+        ")) h
+         GROUP BY h.person_id, h.domain_id
+         HAVING min(h.identifier_hmac) <> max(h.identifier_hmac)",
+    );
 }
 
 /// Reads what each of `persons` holds in the domains `single`.

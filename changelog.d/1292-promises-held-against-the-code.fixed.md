@@ -14,3 +14,9 @@
 - The deployment page named a session store of the console, `store = "sealed"`,
   that the console refuses: its sessions are in its own memory, so a restart signs
   everyone out
+- **After an upgrade to v0.0.73, look for a subscription that belongs to nobody.** The
+  notes of v0.0.73 did not say what follows when its subscriber makes a new one instead,
+  as FerroBRIDGE and FerroEHR do: both go on, and every change arrives twice. End the old
+  one with `POST /operator/subscriptions/{id}/end`, and first wait until
+  `GET /operator/deliveries` no longer lists it, since ending it drops the messages that
+  still wait. The book has the steps

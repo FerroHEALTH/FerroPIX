@@ -13,6 +13,54 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.73] - 2026-12-25
+
+**This release repairs one security fault and changes no other behaviour. Upgrade every
+FerroPIX on which more than one system holds the scope `system/Subscription.cruds`, or on which a
+subscription states a `channel.header`.** Advisory: GHSA-rpxp-vxmg-xgjw.
+
+**You have nothing to do beside the upgrade** when no system subscribes to your changes
+(ITI-94), or when each subscription was made or enabled under v0.0.72 and none states a
+`channel.header`.
+
+**At the upgrade:**
+
+1. Stop every server before you start the new release. A v0.0.72 server beside a new one
+   finds no headers and sends without them. Its messages then wait and are tried again.
+2. Read `GET /operator/subscriptions` as an administrator. One without a `client_id` was
+   made before v0.0.72 and not enabled since. Its messages go on, but nobody can change it.
+   - `claimable` is `true`: its subscriber enables it with the endpoint and the headers
+     exactly as they were, and it is theirs.
+   - `claimable` is `false`: nothing in it shows whose it is, so you give it to its client
+     with `POST /operator/subscriptions/{id}/client`.
+3. Then change each credential that stood in a `channel.header`, in this order: an old
+   subscription is claimed with the old value, and a new one before that is answered `404`.
+   A dump made before this release holds the old value in plain text, and another
+   subscriber could read it. The subscriber states the new one in an update, or you name
+   its endpoint in `[[pmir.feed.consumers]]`, so that no credential stands in a
+   subscription.
+4. Look in your audit repository for ITI-94 records of one subscription by more than one
+   client. Where another client changed one, its subscriber may have missed a merge.
+
+### Security
+
+- **A PMIR subscriber could read, change and delete another subscriber's subscription**
+  (GHSA-rpxp-vxmg-xgjw, medium, from v0.0.6 to v0.0.72). ITI-94 asked for the scope
+  `system/Subscription.cruds` and not whose the subscription was. A client with that scope
+  that knew the id of another one could switch it off, send its messages elsewhere, or read
+  the credential in its `channel.header`. No patient data and no pseudonym was open beyond
+  what the scope gives. A subscription now belongs to the client that made it, and for any
+  other client it is not there (`404`). A token that names no client cannot make one (`403`)
+- **The header values of a subscription stood in the database in plain text**
+  (GHSA-rpxp-vxmg-xgjw). They are sealed under the store's key now, those on record at the
+  first start, and `ferropix db reseal` rewrites them. An answer names the headers and never
+  shows a value. An update that states a name alone keeps its value while the endpoint stays
+  the same, so a subscriber can write back what it read
+- **An administrator says whose a subscription is** (GHSA-rpxp-vxmg-xgjw):
+  `GET /operator/subscriptions` lists them, `POST /operator/subscriptions/{id}/client` gives
+  one to a client and `POST /operator/subscriptions/{id}/end` ends one. Each decision, and
+  each claim by a subscriber, leaves its audit record
+
 ## [0.0.72] - 2026-12-25
 
 **Upgrade every FerroPIX that takes HL7 v2 messages, or on which a steward has undone a

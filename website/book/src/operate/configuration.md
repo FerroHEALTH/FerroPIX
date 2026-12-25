@@ -303,9 +303,9 @@ and `meta` of the fed `Patient` are left out.
 
 **Rotating the key.** Stop every server, put the new key in the file
 `db.data_key_file` names, keep the old key in another file, and run
-`ferropix db reseal --old-key-file <old>`. It rewrites the identifier
-columns of the records and of the identifiers each version carries in
-batches of 500, one transaction each, and a run that stops
+`ferropix db reseal --old-key-file <old>`. It rewrites the headers
+of the subscriptions, and the identifier columns of the records and of the
+identifiers each version carries in batches of 500, one transaction each, and a run that stops
 part way resumes when you run it again. Until it finishes, `serve` refuses
 to start. Afterwards the old key opens nothing, and you can destroy it.
 

@@ -6,8 +6,8 @@
 //! administrator's write of a domain.
 
 use ihe_atna::balp::{
-    CREATE, Coded, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind, Exchange,
-    Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
+    CREATE, Coded, DELETE, DESTINATION_ROLE, Described, Detail, EXPORT, Entity, EventKind,
+    Exchange, Outcome, READ, REST, SEARCH, SOURCE_ROLE, SYSTEM_OBJECT, UPDATE,
 };
 use secrecy::SecretString;
 
@@ -229,7 +229,12 @@ pub fn pseudonym_domain_write(
     outcome: Outcome,
 ) -> Exchange {
     let details = vec![Detail::new("namespace", namespace)];
-    system_object(call, created, ("pseudonym_domain", details), outcome)
+    system_object(
+        call,
+        Written::of(created),
+        ("pseudonym_domain", details),
+        outcome,
+    )
 }
 
 /// Returns the record of an administrator's write of the identifier domain
@@ -241,7 +246,12 @@ pub fn pseudonym_domain_write(
 #[must_use]
 pub fn domain_write(call: &Call, created: bool, system: &str, outcome: Outcome) -> Exchange {
     let details = vec![Detail::new("system", system)];
-    system_object(call, created, ("identifier_domain", details), outcome)
+    system_object(
+        call,
+        Written::of(created),
+        ("identifier_domain", details),
+        outcome,
+    )
 }
 
 /// Returns the record of an administrator's decision on the message `id` that
@@ -265,21 +275,49 @@ pub fn delivery_decision(
         Detail::new("decision", decision),
     ];
     details.extend(reason.map(|reason| Detail::new("reason", reason)));
-    system_object(call, false, ("waiting_message", details), outcome)
+    system_object(
+        call,
+        Written::Updated,
+        ("waiting_message", details),
+        outcome,
+    )
+}
+
+/// What a write did to a system object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    /// It was created.
+    Created,
+    /// It was changed.
+    Updated,
+    /// It was ended.
+    Deleted,
+}
+
+impl Written {
+    /// The write of an administrator that creates the object when `created` and
+    /// changes it else.
+    const fn of(created: bool) -> Self {
+        if created {
+            Self::Created
+        } else {
+            Self::Updated
+        }
+    }
 }
 
 /// Returns the record of a `RESTful` write of the system object `name` that
-/// `details` describe, a creation when `created` and else an update.
+/// `details` describe.
 fn system_object(
     call: &Call,
-    created: bool,
+    written: Written,
     (name, details): (&str, Vec<Detail>),
     outcome: Outcome,
 ) -> Exchange {
-    let (subtype, code) = if created {
-        (CREATE, "C")
-    } else {
-        (UPDATE, "U")
+    let (subtype, code) = match written {
+        Written::Created => (CREATE, "C"),
+        Written::Updated => (UPDATE, "U"),
+        Written::Deleted => (DELETE, "D"),
     };
     call.exchange(
         EventKind {
@@ -301,4 +339,55 @@ fn system_object(
             security_labels: Vec::new(),
         })],
     )
+}
+
+/// What was decided on whose a PMIR subscription is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owning<'a> {
+    /// The client named claimed one with no client on record.
+    Claimed(&'a str),
+    /// An administrator gave it to a client.
+    Assigned {
+        /// The client.
+        client: &'a str,
+        /// The reason given.
+        reason: &'a str,
+    },
+    /// An administrator ended it.
+    Ended {
+        /// The reason given.
+        reason: &'a str,
+    },
+}
+
+/// Returns the record of a decision on whose the PMIR subscription `id` is,
+/// ended in `outcome`.
+///
+/// A `RESTful` update or delete of a system object that names no patient. PMIR
+/// 1.6.0 §2:3.94.5.1 audits what a subscriber does and has no such decision, so
+/// the record claims no profile (no specification governs this: our own design).
+#[must_use]
+pub fn subscription_decision(
+    call: &Call,
+    id: uuid::Uuid,
+    decided: Owning<'_>,
+    outcome: Outcome,
+) -> Exchange {
+    let (decision, client, reason) = match decided {
+        Owning::Claimed(client) => ("claim", Some(client), None),
+        Owning::Assigned { client, reason } => ("assign", Some(client), Some(reason)),
+        Owning::Ended { reason } => ("end", None, Some(reason)),
+    };
+    let written = if matches!(decided, Owning::Ended { .. }) {
+        Written::Deleted
+    } else {
+        Written::Updated
+    };
+    let mut details = vec![
+        Detail::new("subscription", id.to_string()),
+        Detail::new("decision", decision),
+    ];
+    details.extend(client.map(|client| Detail::new("client", client)));
+    details.extend(reason.map(|reason| Detail::new("reason", reason)));
+    system_object(call, written, ("subscription_client", details), outcome)
 }

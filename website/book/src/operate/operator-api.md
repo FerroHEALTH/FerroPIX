@@ -27,6 +27,9 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/deliveries` | steward or administrator | The PMIR subscribers and HL7 v2 consumers that do not take their messages, the longest behind first: who, since when, how many messages wait, why the last attempt failed and when the next one is. |
 | `POST /operator/deliveries/{id}/retry` | administrator | Tries the message that holds a recipient back at once. `204`, or `404` when it holds nobody back. |
 | `POST /operator/deliveries/{id}/skip` | administrator | Passes over that message for good, with a `reason`: the recipient never learns of the change it tells of, such as a merge undone, and the next message goes out. The action trail keeps who did it and why. |
+| `GET /operator/subscriptions` | administrator | The PMIR subscriptions: the client each belongs to, its address, its `status` and the names of its headers. |
+| `POST /operator/subscriptions/{id}/client` | administrator | Gives the subscription to the client `client_id`, with a `reason`. `204`. |
+| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |
 | `GET /operator/persons/{id}` | steward | One person: `conflicts`, the domains that give a person one number in which it holds several, each number masked with the domains whose records state it; the identifiers per domain, masked; the source records with their demographics; the history; the pseudonyms, masked. |
@@ -184,6 +187,26 @@ newest first, and every page carries `total`, the actions the filter
 matches. An export answers at most 10,000 actions and, when more follow,
 names its last action in its `x-ferropix-next` header: post that id as
 `before` for the rest, which an action made meanwhile does not move.
+
+## Subscriptions
+
+A PMIR subscription belongs to the client that made it, and that client alone
+reads and changes it ([PMIR](../integrate/pmir-registry.md#subscriptions-iti-94)).
+`GET /operator/subscriptions` lists first the ones that belong to nobody: they were
+made before v0.0.72 and their subscriber has not enabled them since. Their messages
+go on. Where `claimable` is `true`, ask the subscriber to enable the subscription as
+it was made. Where it is `false`, it waits for you: no header value shows whose it
+is, so give it to the `client_id` of the subscriber's access token. Check first whose
+address it is: the client you name reads and changes the subscription from then on.
+No answer shows the value of a header.
+
+A subscriber that is answered `404` for its old subscription may make a new one, as
+FerroBRIDGE and FerroEHR do. The old one then goes on beside it, and every change
+arrives twice, each subscription in its own order. The list shows both with the same
+`endpoint`. End the old one, but first read `GET /operator/deliveries`: while the old
+one is listed there, messages still wait for it, and ending it drops them. The new one
+holds only the changes made after it, so a merge among them would be lost. Wait until
+the old one is gone from that list.
 
 ## The audit trail
 

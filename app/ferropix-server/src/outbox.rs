@@ -587,26 +587,14 @@ fn sent_failure(error: &ferrobridge_hl7v2::mllp::sender::SendError) -> String {
 /// `Subscription.channel.header`, each `name: value`), marked sensitive, as
 /// one may carry the subscriber's credential; none for another channel.
 async fn headers(store: &Store, row: &Claimed) -> Result<http::HeaderMap, String> {
-    let mut map = http::HeaderMap::new();
     let Some(subscription) = row.subscription else {
-        return Ok(map);
+        return Ok(http::HeaderMap::new());
     };
-    let written = crate::store::subscription::headers(store, subscription)
+    crate::store::subscription::headers(store, subscription)
         .await
-        .map_err(|_error| String::from("the subscription's headers could not be read"))?;
-    for header in written {
-        let parsed = header.split_once(':').and_then(|(name, value)| {
-            let name = http::HeaderName::from_bytes(name.trim().as_bytes()).ok()?;
-            let mut value = http::HeaderValue::from_str(value.trim()).ok()?;
-            value.set_sensitive(true);
-            Some((name, value))
-        });
-        let Some((name, value)) = parsed else {
-            return Err(String::from("a channel header is no `name: value` field"));
-        };
-        map.append(name, value);
-    }
-    Ok(map)
+        .map_err(|_error| String::from("the subscription's headers could not be read"))?
+        .fields()
+        .map_err(|_no_value| String::from("a channel header is no `name: value` field"))
 }
 
 /// Delivers the row's ITI-93 message with its subscription's headers:

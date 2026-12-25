@@ -867,6 +867,8 @@ export const en = {
         separate: 'Record taken out',
         'retry-delivery': 'Tried a waiting message again',
         'skip-delivery': 'Passed over a waiting message',
+        'subscription-assign': 'Subscription given to a client',
+        'subscription-end': 'Subscription ended',
         view: 'Viewed',
         reveal: 'Revealed',
         export: 'Exported the trail',

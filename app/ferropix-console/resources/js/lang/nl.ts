@@ -879,6 +879,8 @@ export const nl: ConsoleMessages = {
         separate: 'Record uitgenomen',
         'retry-delivery': 'Wachtend bericht opnieuw geprobeerd',
         'skip-delivery': 'Wachtend bericht overgeslagen',
+        'subscription-assign': 'Abonnement aan een client gegeven',
+        'subscription-end': 'Abonnement beëindigd',
         view: 'Bekeken',
         reveal: 'Getoond',
         export: 'Spoor geëxporteerd',

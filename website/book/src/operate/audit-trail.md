@@ -30,6 +30,7 @@ sends, on every face, and for every steward action:
 | A steward's reverse resolution of a pseudonym | BALP Privacy Disclosure at the source, with the reason |
 | An export of the steward trail | an Export event (DICOM `110106`) |
 | An administrator's change of a domain, or decision on a message that waits | an update that names the domain or the message, and no patient |
+| A subscription claimed by its client, given to one or ended by an administrator | an update or a delete that names the subscription and the client, and no patient |
 
 Each record names the patient as its subject and, for a search, carries the
 raw request base64-encoded in `entity.query` (BALP 1.1.4 §1:52.4.1.4,

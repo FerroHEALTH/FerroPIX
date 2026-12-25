@@ -19,7 +19,7 @@ use ferropix_server::feed::master::MasterChange;
 use ferropix_server::outbox::Behind;
 use ferropix_server::store::Store;
 use ferropix_server::store::outbox::Wake;
-use ferropix_server::store::subscription::{self, Updated};
+use ferropix_server::store::subscription::{self, Ender, Updated};
 use ferropix_testkit::containers::e2e_enabled;
 use http::{Method, StatusCode, header};
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
@@ -33,8 +33,8 @@ use super::super::leak::Capture;
 use super::super::operator::{document, get};
 use super::super::pixm::Harness;
 use super::{
-    BSN, FAMILY, FIRST, MASTER, SECOND, context, feeding, in_error, patient, person, request, rows,
-    sender, subscribe, until, with_master,
+    BSN, FAMILY, FIRST, MASTER, SECOND, SUBSCRIBER, context, feeding, in_error, patient, person,
+    request, rows, sender, subscribe, until, with_master,
 };
 
 #[tokio::test]
@@ -135,7 +135,7 @@ impl Away {
 
     /// The subscription's status and error.
     async fn status(&self, store: &Store) -> (String, Option<String>) {
-        let read = subscription::read(store, self.id)
+        let read = subscription::read(store, self.id, SUBSCRIBER)
             .await
             .expect("reads")
             .expect("there");
@@ -294,12 +294,13 @@ async fn an_enable_starts_at_once_with_the_first_message_not_taken() {
     assert!(matches!(
         subscription::update(
             &mut store.pool().acquire().await.expect("a connection"),
+            store.sealer(),
             away.id,
             &requested,
-            None,
+            SUBSCRIBER,
         )
         .await,
-        Ok(Updated::Done(_))
+        Ok(Updated::Done { claimed: false, .. })
     ));
     let _stop = sender(&store, &wake);
     until(&store, |rows| rows.iter().all(|row| row.2)).await;
@@ -326,9 +327,16 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
     let disable = request("Patient", &away.endpoint, "off");
     let requested = RequestedSubscription::read(Format::Json, disable.to_string().as_bytes())
         .expect("a PMIR Subscription");
-    subscription::update(&mut connection, away.id, &requested, None)
-        .await
-        .expect("disabled");
+    let disabled = subscription::update(
+        &mut connection,
+        store.sealer(),
+        away.id,
+        &requested,
+        SUBSCRIBER,
+    )
+    .await
+    .expect("the update runs");
+    assert!(matches!(disabled, Updated::Done { .. }), "{disabled:?}");
     let next = ferropix_server::store::outbox::next_due(&store)
         .await
         .expect("reads")
@@ -336,7 +344,7 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
     assert_eq!(None, next, "nothing is sent to it");
     assert!(!rows(&store).await[0].3, "its message waits");
     assert!(
-        subscription::delete(&mut connection, away.id)
+        subscription::delete(&mut connection, away.id, Ender::Client(SUBSCRIBER))
             .await
             .expect("deleted")
     );

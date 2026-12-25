@@ -13,6 +13,10 @@
 //! `[dev]` alone. Every request writes its BALP record (§2:3.94.5.1) before
 //! the answer leaves, and a record that cannot be stored withholds the
 //! answer with `503`.
+//!
+//! A subscription is there for the client that made it alone: another client's
+//! read, update or delete is answered `404`, as for an id that names none (our
+//! own design, [`crate::store::subscription`]).
 
 use std::sync::Arc;
 
@@ -34,13 +38,15 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::audit::Audit;
+use crate::audit::records::operator::Owning;
 use crate::audit::records::{self, Call, SubscriptionAction};
 use crate::audit::reserve::{Pending, UNAUDITED};
 use crate::auth::table::Route;
 use crate::config::section::is_loopback_url;
 use crate::fhir::wire;
 use crate::store::Store;
-use crate::store::subscription::{self, Updated};
+use crate::store::channel_header::NoValue;
+use crate::store::subscription::{self, Ender, Updated};
 
 /// What every ITI-94 route reads.
 #[derive(Debug, Clone)]
@@ -124,15 +130,36 @@ async fn create(face: Arc<Face>, request: Request) -> Response {
             .await;
         }
     };
+    let Some(client) = client(&parts) else {
+        return kept(
+            &face.audit,
+            record(None, Outcome::MinorFailure),
+            &refused(Refusal::NoClient),
+            format,
+        )
+        .await;
+    };
     let mut transaction = match begin(&face, record(None, Outcome::SeriousFailure), format).await {
         Ok(transaction) => transaction,
         Err(refusal) => return *refusal,
     };
-    match subscription::create(&mut transaction, &requested, client(&parts)).await {
-        Ok(created) => {
+    let sealer = face.store.sealer();
+    match subscription::create(&mut transaction, sealer, &requested, client).await {
+        Ok(Err(NoValue)) => {
+            drop(transaction);
+            kept(
+                &face.audit,
+                record(None, Outcome::MinorFailure),
+                &refused(Refusal::Header),
+                format,
+            )
+            .await
+        }
+        Ok(Ok(created)) => {
             let id = created.id.clone().unwrap_or_default();
             let location = face.location(&id);
-            let committed = commit(&face, transaction, record(Some(&id), Outcome::Success)).await;
+            let committed =
+                commit(&face, transaction, &[record(Some(&id), Outcome::Success)]).await;
             match committed {
                 Ok(()) => {
                     // The pseudonyms that exist may be due now.
@@ -156,8 +183,8 @@ async fn read(face: Arc<Face>, request: Request) -> Response {
     let call = Call::of_request(&parts, &face.fhir_base);
     let format = answer_format(&parts);
     let id = id_of(&parts);
-    let found = match id {
-        Some(id) => subscription::read(&face.store, id).await,
+    let found = match id.zip(client(&parts)) {
+        Some((id, client)) => subscription::read(&face.store, id, client).await,
         None => Ok(None),
     };
     let label = id.map(|id| id.to_string());
@@ -234,8 +261,8 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
             return kept(&face.audit, exchange, answer.as_ref(), format).await;
         }
     };
-    let Some(id) = id else {
-        let exchange = record(None, Outcome::MinorFailure);
+    let Some((id, client)) = id.zip(client(&parts)) else {
+        let exchange = record(label.as_deref(), Outcome::MinorFailure);
         return kept(&face.audit, exchange, &refused(Refusal::NotFound), format).await;
     };
     let failed = record(label.as_deref(), Outcome::SeriousFailure);
@@ -245,15 +272,28 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
     };
     let (outcome, refusal) = match subscription::update(
         &mut transaction,
+        face.store.sealer(),
         id,
         &requested,
-        client(&parts),
+        client,
     )
     .await
     {
-        Ok(Updated::Done(updated)) => {
-            let exchange = record(label.as_deref(), Outcome::Success);
-            return match commit(&face, transaction, exchange).await {
+        Ok(Updated::Done {
+            subscription: updated,
+            claimed,
+        }) => {
+            let mut exchanges = vec![record(label.as_deref(), Outcome::Success)];
+            if claimed {
+                tracing::info!(subscription = %id, "a subscription with no client on record is claimed");
+                exchanges.push(records::operator::subscription_decision(
+                    &call,
+                    id,
+                    Owning::Claimed(client),
+                    Outcome::Success,
+                ));
+            }
+            return match commit(&face, transaction, &exchanges).await {
                 Ok(()) => {
                     // The first message it did not take is due now.
                     if let Some(feed) = face.store.feed() {
@@ -265,6 +305,7 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
             };
         }
         Ok(Updated::NotFound) => (Outcome::MinorFailure, refused(Refusal::NotFound)),
+        Ok(Updated::Header) => (Outcome::MinorFailure, refused(Refusal::Header)),
         Ok(Updated::Status) => (
             Outcome::MinorFailure,
             Answer::outcome(
@@ -299,7 +340,7 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
     let record = |outcome| {
         records::subscription(&call, SubscriptionAction::Delete, label.as_deref(), outcome)
     };
-    let Some(id) = id else {
+    let Some((id, client)) = id.zip(client(&parts)) else {
         return kept(
             &face.audit,
             record(Outcome::MinorFailure),
@@ -312,8 +353,8 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
         Ok(transaction) => transaction,
         Err(refusal) => return *refusal,
     };
-    match subscription::delete(&mut transaction, id).await {
-        Ok(true) => match commit(&face, transaction, record(Outcome::Success)).await {
+    match subscription::delete(&mut transaction, id, Ender::Client(client)).await {
+        Ok(true) => match commit(&face, transaction, &[record(Outcome::Success)]).await {
             Ok(()) => StatusCode::NO_CONTENT.into_response(),
             Err(refusal) => written(&refused(refusal), format, None),
         },
@@ -331,15 +372,15 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
     }
 }
 
-/// Inserts the record `exchange` of a subscription write in its
+/// Inserts the records `exchanges` of a subscription write in its
 /// `transaction` and commits both (#742), or returns the refusal: the
 /// record that could not be kept, or the store that could not commit.
 async fn commit(
     face: &Face,
     mut transaction: sqlx::Transaction<'static, sqlx::Postgres>,
-    exchange: ihe_atna::balp::Exchange,
+    exchanges: &[ihe_atna::balp::Exchange],
 ) -> Result<(), Refusal> {
-    if let Err(error) = face.audit.enlist(&mut transaction, &[exchange]).await {
+    if let Err(error) = face.audit.enlist(&mut transaction, exchanges).await {
         tracing::error!(error = %ferrohealth_server::run::chain(&error), "an ITI-94 write is refused: its audit record could not be kept");
         return Err(Refusal::Unaudited);
     }
@@ -435,7 +476,7 @@ async fn requested(
 }
 
 /// The client id of the token the request came with, whose subscription it
-/// is, as ITI-83 reads it; `None` without one.
+/// is, as ITI-83 reads it; `None` when it names none.
 fn client(parts: &Parts) -> Option<&str> {
     let caller = parts.extensions.get::<Access>()?.caller()?;
     caller.client_id()
@@ -477,8 +518,12 @@ fn answer(status: StatusCode, subscription: Subscription) -> Answer<Subscription
 /// A refusal the PMIR face answers with an `OperationOutcome`.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Refusal {
-    /// A subscription that is not there (FHIR R4 http.html#read).
+    /// A subscription the client has none of (FHIR R4 http.html#read).
     NotFound,
+    /// A token that names no client, which a subscription would belong to.
+    NoClient,
+    /// A channel header the Registry has no value for.
+    Header,
     /// A store that could not serve the request.
     Unavailable,
     /// An answer withheld because its record was not stored.
@@ -492,6 +537,16 @@ pub(super) fn refused(refusal: Refusal) -> Answer<OperationOutcome> {
             StatusCode::NOT_FOUND,
             IssueType::NotFound,
             "no subscription has this id",
+        ),
+        Refusal::NoClient => (
+            StatusCode::FORBIDDEN,
+            IssueType::Forbidden,
+            "a subscription belongs to a client, and the access token names none",
+        ),
+        Refusal::Header => (
+            StatusCode::BAD_REQUEST,
+            IssueType::Invalid,
+            "a channel header is written `name: value`; one that states its name alone keeps its value only in an update that leaves the endpoint as it is",
         ),
         Refusal::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,

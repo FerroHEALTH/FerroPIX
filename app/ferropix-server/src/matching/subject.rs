@@ -298,10 +298,12 @@ impl Subject {
     /// Returns what the record states of a multiple birth, none when it says
     /// nothing.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the option holds one value and no Vec, so the slice is of the value"
+    )]
     pub fn births(&self) -> &[MultipleBirth] {
-        self.multiple_birth
-            .as_ref()
-            .map_or(&[], std::slice::from_ref)
+        self.multiple_birth.as_slice()
     }
 
     /// Reads the subject of `patient`, with `local_identifiers` the keys of

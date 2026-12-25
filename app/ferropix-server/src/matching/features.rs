@@ -35,9 +35,6 @@ use crate::matching::subject::{Birth, IdentifierKey, MultipleBirth, Name, Subjec
 /// `Patient`, the blocking keys included.
 pub const FEATURES_VERSION: i16 = 4;
 
-/// How many bytes at the front of the features hold the multiple birth.
-const MULTIPLE_BIRTH: usize = 3;
-
 /// The birth date tag of a subject with none.
 const NO_BIRTH: u8 = 0;
 
@@ -359,11 +356,11 @@ mod tests {
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES};
     use uuid::Uuid;
 
-    use super::{
-        FEATURES_VERSION, FeaturesError, MULTIPLE_BIRTH, decode, decode_into, encode,
-        multiple_births,
-    };
+    use super::{FEATURES_VERSION, FeaturesError, decode, decode_into, encode, multiple_births};
     use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
+
+    /// How many bytes at the front of the features hold the multiple birth.
+    const MULTIPLE_BIRTH: usize = 3;
     use crate::store::demographics;
 
     /// The corpus the golden encoding is pinned over: every field, several

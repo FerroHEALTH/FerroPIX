@@ -13,10 +13,6 @@
 //! - nothing is minted, and the query is audited as any other.
 //!
 //! Every name, date and identifier is synthetic.
-#![expect(
-    clippy::disallowed_types,
-    reason = "the test seam: the answers are read as JSON values"
-)]
 
 use ferropix_operator_api::merge::Outcome;
 use ferropix_testkit::containers::e2e_enabled;
@@ -141,7 +137,7 @@ async fn every_other_question_about_a_pseudonym_is_refused_alike() {
     let harness = started().await;
     research(&harness).await;
     let ([current, _], _) = merged(&harness).await;
-    let unknown = Uuid::new_v4().to_string();
+    let unknown = Uuid::now_v7().to_string();
     let elsewhere = ask(&harness, REGISTRY, "H-705", &[RESEARCH]).await;
     let elsewhere = super::pseudonyms::pseudonyms_in(&elsewhere, RESEARCH).remove(0);
 

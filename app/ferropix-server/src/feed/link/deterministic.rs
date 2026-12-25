@@ -92,8 +92,7 @@ pub(super) async fn join(
     persons.dedup();
     let stays = |person: PersonId| current == Some(person) || identity == Some(person);
     let compared = joinable.iter().any(|person| !stays(*person));
-    let mut ranked =
-        lock_ranked(connection, &persons, compared.then_some(me.single_domains)).await?;
+    let mut ranked = lock_ranked(connection, &persons, compared.then_some(me.numbers)).await?;
     let (contradicting, kept) = if compared {
         hold_apart(connection, &mut ranked, me, &persons, stays).await?
     } else {

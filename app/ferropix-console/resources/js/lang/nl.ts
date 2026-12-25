@@ -79,6 +79,12 @@ export const nl: ConsoleMessages = {
         twoNumbersState: 'Nakijken',
         twoNumbersUnread: 'Personen met twee verschillende nummers konden niet worden geteld',
         twoNumbersUnreadState: 'Onbekend',
+        sharedNumberItem: (last: string, persons: string) =>
+            `${persons} personen hebben het nummer dat eindigt op ${last}`,
+        sharedNumberMeta: (domain: string) => `${domain}. Te veel om iets te zeggen, dus het koppelt niemand`,
+        sharedNumbersMore: (count: number, shown: string) =>
+            count === 1 ? 'Nog 1 nummer hoort bij te veel personen' : `Nog ${shown} nummers horen bij te veel personen`,
+        sharedNumbersUnread: 'Nummers die bij te veel personen horen konden niet worden gelezen',
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',
@@ -150,6 +156,7 @@ export const nl: ConsoleMessages = {
         states: { active: 'Actief', inactive: 'Geen levend record', merged: 'Samengevoegd' },
         numbers: 'Nummers',
         twoNumbers: 'Twee verschillende nummers',
+        sharedNumber: 'Eén nummer, te veel personen',
     },
     person: {
         twoNumbers: {
@@ -728,7 +735,7 @@ export const nl: ConsoleMessages = {
         localHint: 'Uitgegeven door één systeem voor de eigen records. Een gedeeld nummer gaat naar een databeheerder.',
         national: 'Nationale identificatie',
         nationalHint:
-            'Uitgegeven door een nationale instantie. Een gedeeld nummer koppelt twee records zonder beoordeling.',
+            'Uitgegeven door een nationale instantie. Een nummer dat twee records van dezelfde naam en geboortedatum delen koppelt ze zonder beoordeling.',
         type: 'Soort identificator',
         typeHint: 'De soort waarmee elk record van dit domein wordt beantwoord. Die kan later niet worden gewijzigd.',
         types: {

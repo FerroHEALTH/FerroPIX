@@ -25,7 +25,14 @@ import { sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
 import type { PersonRow, PersonState, Persons } from '@/types/person';
 
-type Filters = { state?: PersonState; domain?: string; two_numbers: boolean; page: number; size: PageSize };
+type Filters = {
+    state?: PersonState;
+    domain?: string;
+    two_numbers: boolean;
+    shared_number?: string;
+    page: number;
+    size: PageSize;
+};
 
 const tones = { active: 'ok', inactive: 'neutral', merged: 'info' } as const;
 
@@ -42,13 +49,15 @@ export default function PersonsIndex({
     const [text, setText] = useState('');
     setLayoutProps({ crumbs: [{ title: p.title }] });
 
-    const narrowed = filtered || filters.two_numbers || Boolean(filters.state ?? filters.domain);
+    const narrowed =
+        filtered || filters.two_numbers || Boolean(filters.state ?? filters.domain ?? filters.shared_number);
     const visit = (next: Partial<Filters>) => {
         const wanted = { ...filters, ...next };
         const data = {
             state: wanted.state ?? '',
             domain: wanted.domain ?? '',
             two_numbers: String(wanted.two_numbers),
+            shared_number: wanted.shared_number ?? '',
             page: String(wanted.page),
             size: String(wanted.size),
         };
@@ -70,6 +79,7 @@ export default function PersonsIndex({
                     state: filters.state ?? '',
                     domain: filters.domain ?? '',
                     two_numbers: String(filters.two_numbers),
+                    shared_number: filters.shared_number ?? '',
                     page: '1',
                     size: String(filters.size),
                 },
@@ -198,9 +208,21 @@ export default function PersonsIndex({
                         />
                         <DataTableFacet
                             title={p.numbers}
-                            options={[{ value: 'two', label: p.twoNumbers }]}
-                            selected={filters.two_numbers ? ['two'] : []}
-                            onChange={(selected) => visit({ two_numbers: selected.length > 0, page: 1 })}
+                            options={[
+                                { value: 'two', label: p.twoNumbers },
+                                ...(filters.shared_number ? [{ value: 'shared', label: p.sharedNumber }] : []),
+                            ]}
+                            selected={[
+                                ...(filters.two_numbers ? ['two'] : []),
+                                ...(filters.shared_number ? ['shared'] : []),
+                            ]}
+                            onChange={(selected) =>
+                                visit({
+                                    two_numbers: selected.includes('two'),
+                                    shared_number: selected.includes('shared') ? filters.shared_number : undefined,
+                                    page: 1,
+                                })
+                            }
                             clearLabel={p.clear}
                         />
                     </div>

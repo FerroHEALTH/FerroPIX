@@ -211,3 +211,11 @@ export function leadingName(demographics?: Demographics): string | undefined {
     const text = [...(name.given ?? []), name.family ?? ''].join(' ').trim();
     return text === '' ? undefined : text;
 }
+
+/** `ferropix_operator_api::persons::SharedNumbers`. */
+export interface SharedNumbers {
+    total: number;
+    offset: number;
+    next?: number;
+    rows: { id: string; domain: DomainRef; last: string; persons: number; noted_at: string }[];
+}

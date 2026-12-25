@@ -16,7 +16,7 @@
 use crate::outcome;
 use axum::extract::Request;
 use axum::response::Response;
-use ferropix_operator_api::patient::{DomainRef, Masked, PersonStatus};
+use ferropix_operator_api::patient::{Masked, PersonStatus};
 use ferropix_operator_api::person::{
     HISTORY, HistoryEntry, HistoryEvent, IdentifierHandle, IdentifierRow, Link, LinkKind, Person,
     PseudonymRow, RecordState, SourceRecord,
@@ -30,7 +30,7 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::merging;
 use crate::operator::actions::{by, by_system};
 use crate::operator::{
-    Operator, OperatorError, Recorded, channel, demographics, domain_kind, opened, record_action,
+    Operator, OperatorError, Recorded, channel, demographics, domain_ref, opened, record_action,
     snapshot, two_numbers, wire,
 };
 use crate::pdqm::patient::SERVED;
@@ -207,12 +207,7 @@ pub(super) async fn records(
     let mut identifiers = Vec::with_capacity(rows.len());
     let mut records = Vec::with_capacity(rows.len());
     for row in rows {
-        let domain = DomainRef {
-            id: row.domain_id.to_string(),
-            system: row.system,
-            name: row.name,
-            kind: domain_kind(&row.kind)?,
-        };
+        let domain = domain_ref(row.domain_id, row.system, row.name, &row.kind)?;
         let value = opened(
             sealer,
             row.domain_id,
@@ -311,12 +306,7 @@ pub(super) async fn carried(
             )?;
             Ok(IdentifierRow {
                 handle: IdentifierHandle::Carried(row.id.to_string()),
-                domain: DomainRef {
-                    id: row.domain_id.to_string(),
-                    system: row.system,
-                    name: row.name,
-                    kind: domain_kind(&row.kind)?,
-                },
+                domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
                 last: Masked::of(value.expose()),
                 state: RecordState::Active,
                 retired: row.retired,

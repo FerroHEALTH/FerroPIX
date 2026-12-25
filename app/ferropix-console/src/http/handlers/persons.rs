@@ -7,13 +7,16 @@
 //! first, `POST /persons` lists those a typed name or id prefix finds, and
 //! `GET /persons/{person}` shows one person with its identifiers, records
 //! and history. `POST /persons/two-numbers` counts those that
-//! hold two different numbers, `POST /persons/{person}/separate`
-//! takes one record out of a person, and `POST /persons/{person}/reveal` answers one unmasked value
+//! hold two different numbers, `POST /persons/shared-numbers` lists the numbers
+//! too many persons hold, `POST /persons/{person}/separate` takes one record out
+//! of a person, and `POST /persons/{person}/reveal` answers one unmasked value
 //! as JSON, which the page holds in React state only. What a steward typed
 //! travels in a body, never in an address.
 
 use ferropix_operator_api::person::{Person, Separate, Separated};
-use ferropix_operator_api::persons::{PersonFilter, PersonState, Persons, TwoNumbers};
+use ferropix_operator_api::persons::{
+    PersonFilter, PersonState, Persons, SharedNumbers, TwoNumbers,
+};
 use ferropix_operator_api::reveal::{Reveal, Revealed, Target};
 use http::Method;
 use laravel::inertia::{self, props};
@@ -35,6 +38,8 @@ pub struct ListQuery {
     pub domain: Option<String>,
     /// `true` for the persons that hold two different numbers alone.
     pub two_numbers: Option<String>,
+    /// The id of a number many persons hold, for its holders alone.
+    pub shared_number: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The persons a page holds: 25, 50 or 100.
@@ -53,6 +58,8 @@ pub struct ListForm {
     pub domain: Option<String>,
     /// `true` for the persons that hold two different numbers alone.
     pub two_numbers: Option<String>,
+    /// The id of a number many persons hold, for its holders alone.
+    pub shared_number: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The persons a page holds.
@@ -66,6 +73,7 @@ struct Filters {
     state: Option<PersonState>,
     domain: Option<String>,
     two_numbers: bool,
+    shared_number: Option<String>,
     page: u32,
     size: u32,
 }
@@ -95,6 +103,10 @@ pub async fn index(
     if two_numbers {
         asked.push(("two_numbers", String::from("true")));
     }
+    let shared_number = query.shared_number.filter(|number| !number.is_empty());
+    if let Some(number) = &shared_number {
+        asked.push(("shared_number", number.clone()));
+    }
     let persons = pix
         .read::<Persons>(&token, &["operator", "persons"], &asked)
         .await
@@ -103,6 +115,7 @@ pub async fn index(
         state,
         domain,
         two_numbers,
+        shared_number,
         page: page.number,
         size: page.size,
     };
@@ -128,11 +141,13 @@ pub async fn filter(
     let page = Page::of(form.page, form.size)?;
     let domain = form.domain.filter(|domain| !domain.is_empty());
     let two_numbers = form.two_numbers.as_deref().map_or(Ok(false), yes)?;
+    let shared_number = form.shared_number.filter(|number| !number.is_empty());
     let body = PersonFilter {
         text,
         domain: domain.clone(),
         state,
         two_numbers,
+        shared_number: shared_number.clone(),
         offset: page.offset(),
         limit: Some(page.size),
     };
@@ -149,6 +164,7 @@ pub async fn filter(
         state,
         domain,
         two_numbers,
+        shared_number,
         page: page.number,
         size: page.size,
     };
@@ -185,6 +201,31 @@ pub async fn two_numbers(pix: Inject<Pix>, Steward(token): Steward) -> laravel::
         .await
         .map_err(|error| refused(&error))?;
     Ok(Json(count)
+        .with_header("cache-control", "no-store")
+        .into_response())
+}
+
+/// The numbers the overview names, the most held first.
+const NAMED: &str = "10";
+
+/// `POST /persons/shared-numbers`: the numbers too many persons hold to say who
+/// a record is about, each masked.
+///
+/// # Errors
+/// Fails with the status of a refused read.
+pub async fn shared_numbers(
+    pix: Inject<Pix>,
+    Steward(token): Steward,
+) -> laravel::Result<Response> {
+    let numbers = pix
+        .read::<SharedNumbers>(
+            &token,
+            &["operator", "persons", "shared-numbers"],
+            &[("limit", String::from(NAMED))],
+        )
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(Json(numbers)
         .with_header("cache-control", "no-store")
         .into_response())
 }

@@ -10,6 +10,7 @@
 
 mod audit_outbox;
 mod autolink;
+mod backup;
 mod blocking;
 mod book_tutorial;
 mod budget;

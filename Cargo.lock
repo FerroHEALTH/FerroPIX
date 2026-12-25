@@ -5602,7 +5602,7 @@ dependencies = [
 
 [[package]]
 name = "stub-server"
-version = "0.0.72"
+version = "0.0.73"
 dependencies = [
  "tokio",
  "wiremock",

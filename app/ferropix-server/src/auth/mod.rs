@@ -20,6 +20,7 @@
 //! the PMIR subscribers are called with FerroPIX's own credential.
 
 pub mod guard;
+pub mod late;
 pub mod source;
 pub mod table;
 
@@ -31,12 +32,13 @@ use ferrohealth_smart::guard::Gate;
 use ferrohealth_smart::resource::configuration::{
     OpenIdConnect, PermissionCapability, Purpose, SmartOptions,
 };
-use ferrohealth_smart::resource::described::{Candidate, DescribeError, describe};
+use ferrohealth_smart::resource::described::{Candidate, DescribeError, Metadata, describe};
 use ferrohealth_smart::resource::introspection::{
     IntrospectionError, IntrospectionSettings, Introspector,
 };
-use ferrohealth_smart::resource::{IssuerSet, ResourceError, ResourceServer};
+use ferrohealth_smart::resource::{IssuerSet, LazyResourceServer, ResourceError, ResourceServer};
 
+use crate::auth::late::Late;
 use crate::auth::source::Sources;
 use crate::config::section::auth::AuthSettings;
 use crate::config::section::domain::DomainSeed;
@@ -45,7 +47,8 @@ use crate::config::section::domain::DomainSeed;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SmartError {
-    /// An issuer's metadata or key set could not be read, or breaks a rule.
+    /// An issuer's settings break a rule, or it answered with metadata or a
+    /// key set that does.
     #[error("the authorization server {issuer} could not be read")]
     Issuer {
         /// The issuer identifier.
@@ -87,8 +90,6 @@ pub enum SmartError {
 struct Primary {
     /// How that issuer's tokens are checked.
     checker: Checker,
-    /// The token endpoint its metadata names.
-    token_endpoint: String,
     /// What the two documents describe that issuer for.
     purpose: Purpose,
 }
@@ -98,16 +99,28 @@ struct Primary {
 enum Checker {
     /// Against its key set.
     Jwt(Arc<ResourceServer>),
+    /// Against the key set of an issuer that did not answer at the start.
+    Late(Arc<LazyResourceServer>),
     /// By its introspection endpoint.
     Introspection(Arc<Introspector>),
 }
 
 impl Checker {
-    /// The token endpoint the issuer's metadata names.
-    fn token_endpoint(&self) -> Option<&String> {
+    /// The token endpoint the issuer's metadata names, none while the issuer
+    /// is not read.
+    fn token_endpoint(&self) -> Option<&str> {
         match self {
-            Self::Jwt(server) => server.metadata().token_endpoint.as_ref(),
-            Self::Introspection(checker) => checker.metadata().token_endpoint.as_ref(),
+            Self::Jwt(server) => server.metadata().token_endpoint.as_deref(),
+            Self::Late(server) => server.get()?.metadata().token_endpoint.as_deref(),
+            Self::Introspection(checker) => checker.metadata().token_endpoint.as_deref(),
+        }
+    }
+
+    /// Whether the issuer's metadata is read.
+    fn is_read(&self) -> bool {
+        match self {
+            Self::Late(server) => server.is_read(),
+            Self::Jwt(_) | Self::Introspection(_) => true,
         }
     }
 
@@ -115,16 +128,19 @@ impl Checker {
     fn issuer(&self) -> &str {
         match self {
             Self::Jwt(server) => &server.settings().issuer,
+            Self::Late(server) => &server.settings().issuer,
             Self::Introspection(checker) => &checker.settings().issuer,
         }
     }
 
-    /// The SMART discovery document over the issuer's metadata.
-    fn smart_configuration(&self, options: &SmartOptions) -> Discovery {
-        Discovery(match self {
+    /// The SMART discovery document over the issuer's metadata, none while
+    /// the issuer is not read.
+    fn smart_configuration(&self, options: &SmartOptions) -> Option<Discovery> {
+        Some(Discovery(match self {
             Self::Jwt(server) => server.smart_configuration(options),
+            Self::Late(server) => server.get()?.smart_configuration(options),
             Self::Introspection(checker) => checker.smart_configuration(options),
-        })
+        }))
     }
 }
 
@@ -138,6 +154,8 @@ pub struct Smart {
     /// The issuer the discovery documents name; `None` on a development
     /// surface of Basic users alone.
     primary: Option<Primary>,
+    /// The issuers that did not answer at the start.
+    late: Vec<Arc<Late>>,
     /// The scope of a data steward.
     steward_scope: String,
     /// The scope of an administrator.
@@ -154,13 +172,15 @@ impl Smart {
     /// Reads the metadata and the key set of every issuer `auth` names, sets
     /// up every introspected one, and takes its Basic users.
     ///
-    /// Each issuer is read once here, so an authorization server that cannot
-    /// be reached refuses the start rather than the first request.
+    /// Each issuer is asked once here. One that does not answer is left to
+    /// [`Smart::read_late`], and one that answers and breaks a rule refuses the
+    /// start. An introspected issuer has to answer
+    /// (FerroHEALTH/FerroSMART#1494).
     ///
     /// # Errors
     ///
-    /// Returns [`SmartError::Issuer`] for an issuer whose metadata or key set
-    /// could not be read or that breaks a rule, [`SmartError::Introspector`]
+    /// Returns [`SmartError::Issuer`] for an issuer whose settings, metadata
+    /// or key set break a rule, [`SmartError::Introspector`]
     /// for an introspecting issuer that cannot be set up,
     /// [`SmartError::Described`] when issuers are configured and none can be
     /// described, and [`SmartError::NoTokenEndpoint`] when the described
@@ -173,7 +193,7 @@ impl Smart {
             clients,
         } = auth;
         let mut gate = Gate::open();
-        let (issuers, primary) = discover_issuers(
+        let (issuers, primary, late) = discover_issuers(
             resolved.issuers,
             resolved.introspection,
             resolved.described_issuer.as_ref(),
@@ -191,6 +211,7 @@ impl Smart {
         Ok(Self {
             gate,
             primary,
+            late,
             steward_scope,
             admin_scope,
             scopes_listed: resolved.scopes_supported,
@@ -223,13 +244,36 @@ impl Smart {
         &self.sources
     }
 
+    /// Reads the issuers that did not answer at the start until each one is
+    /// read, in a task of its own; none when every issuer answered.
+    #[must_use]
+    pub fn read_late(&self) -> Option<tokio::task::JoinHandle<()>> {
+        late::read_all(&self.late)
+    }
+
     /// Returns the token endpoint the discovery documents name, or `None`
-    /// on a surface of Basic users alone.
+    /// on a surface of Basic users alone and while the issuer is not read
+    /// ([`Smart::is_pending`]).
     #[must_use]
     pub fn token_endpoint(&self) -> Option<&str> {
-        self.primary
-            .as_ref()
-            .map(|primary| primary.token_endpoint.as_str())
+        self.primary.as_ref()?.checker.token_endpoint()
+    }
+
+    /// Returns whether an authorization server stands behind the documents and
+    /// its token endpoint is not known, so they cannot be complete yet.
+    #[must_use]
+    pub fn is_pending(&self) -> bool {
+        self.primary.is_some() && self.token_endpoint().is_none()
+    }
+
+    /// Returns whether the described issuer is read and names no token
+    /// endpoint.
+    fn is_undescribed(&self) -> bool {
+        self.is_pending()
+            && self
+                .primary
+                .as_ref()
+                .is_some_and(|primary| primary.checker.is_read())
     }
 
     /// Returns the scopes `scopes_supported` lists, which "the server SHALL
@@ -246,7 +290,8 @@ impl Smart {
     }
 
     /// Returns the SMART discovery document, or `None` on a surface of Basic
-    /// users alone, which no authorization server stands behind.
+    /// users alone, which no authorization server stands behind, and while the
+    /// document would lack its token endpoint ([`Smart::is_pending`]).
     ///
     /// FerroPIX admits `system/` scopes and the product scopes alone, so the
     /// document claims no `permission-patient` or `permission-user`; it
@@ -254,27 +299,32 @@ impl Smart {
     /// (Conformance, §Capabilities).
     #[must_use]
     pub fn configuration(&self) -> Option<Discovery> {
-        let primary = self.primary.as_ref()?;
-        Some(primary.checker.smart_configuration(&SmartOptions {
+        let primary = self.primary.as_ref().filter(|_| !self.is_pending())?;
+        primary.checker.smart_configuration(&SmartOptions {
             scopes_supported: self.scopes_supported(),
             capabilities: self.capabilities.clone(),
             permissions: BTreeSet::from([PermissionCapability::V1]),
             openid_connect: OpenIdConnect::Withheld,
             purpose: primary.purpose,
             ..SmartOptions::default()
-        }))
+        })
     }
 }
+
+/// The set that checks every issuer's tokens, the issuer the documents name,
+/// and the issuers that did not answer.
+type Issuers = (Option<IssuerSet>, Option<Primary>, Vec<Arc<Late>>);
 
 /// Reads the metadata and the key set of every JWT issuer of `settings`
 /// and sets up every introspected issuer of `introspection`, and returns
 /// the one set that checks all their tokens, `None` for no issuer, with the
 /// issuer the discovery documents name: `named`, else the one issuer
-/// `describe` allows, never by the order the issuers are written in.
+/// `describe` allows, never by the order the issuers are written in. The JWT
+/// issuers that did not answer come with them.
 ///
 /// # Errors
 ///
-/// Returns [`SmartError::Issuer`] for an issuer that cannot be read,
+/// Returns [`SmartError::Issuer`] for an issuer that breaks a rule,
 /// [`SmartError::Introspector`] for an introspected issuer that cannot be
 /// set up, [`SmartError::Described`] when no issuer can be described, and
 /// [`SmartError::NoTokenEndpoint`] when the described issuer names no token
@@ -283,26 +333,35 @@ async fn discover_issuers(
     settings: Vec<ferrohealth_smart::resource::Settings>,
     introspection: Vec<IntrospectionSettings>,
     named: Option<&SecretUrl>,
-) -> Result<(Option<IssuerSet>, Option<Primary>), SmartError> {
+) -> Result<Issuers, SmartError> {
     if settings.is_empty() && introspection.is_empty() {
-        return Ok((None, None));
+        return Ok((None, None, Vec::new()));
     }
+    let mut late = Vec::new();
     let mut issuers = IssuerSet::new();
     let mut candidates = Vec::new();
     for one in settings {
-        let name = one.issuer.clone();
-        let server = ResourceServer::discover(one)
-            .await
-            .map_err(|source| SmartError::Issuer {
-                issuer: name,
-                source: Box::new(source),
-            })?;
-        let server = Arc::new(server);
-        candidates.push(Candidate::of_server(
-            &server,
-            Checker::Jwt(Arc::clone(&server)),
-        ));
-        issuers = issuers.with(server);
+        let (issuer, kind) = (one.issuer.clone(), one.kind);
+        let refused = |source| SmartError::Issuer {
+            issuer: issuer.clone(),
+            source: Box::new(source),
+        };
+        match ResourceServer::discover(one.clone()).await {
+            Ok(server) => {
+                let server = Arc::new(server);
+                let check = Checker::Jwt(Arc::clone(&server));
+                candidates.push(Candidate::of_server(&server, check));
+                issuers = issuers.with(server);
+            }
+            Err(failure) if late::unanswered(&failure) => {
+                let server = Arc::new(ResourceServer::lazy(one).map_err(refused)?);
+                let check = Checker::Late(Arc::clone(&server));
+                candidates.push(Candidate::new(issuer, kind, Metadata::Available, check));
+                issuers = issuers.with_lazy(Arc::clone(&server));
+                late.push(Arc::new(Late::new(server, failure)));
+            }
+            Err(failure) => return Err(refused(failure)),
+        }
     }
     for one in introspection {
         let name = one.issuer.clone();
@@ -324,19 +383,12 @@ async fn discover_issuers(
         describe(candidates, named).map_err(|source| SmartError::Described { source })?;
     let purpose = described.purpose();
     let checker = described.into_check();
-    let token_endpoint =
-        checker
-            .token_endpoint()
-            .cloned()
-            .ok_or_else(|| SmartError::NoTokenEndpoint {
-                issuer: checker.issuer().to_owned(),
-            })?;
-    let primary = Primary {
-        checker,
-        token_endpoint,
-        purpose,
-    };
-    Ok((Some(issuers), Some(primary)))
+    if checker.is_read() && checker.token_endpoint().is_none() {
+        return Err(SmartError::NoTokenEndpoint {
+            issuer: checker.issuer().to_owned(),
+        });
+    }
+    Ok((Some(issuers), Some(Primary { checker, purpose }), late))
 }
 
 /// The SMART discovery document as `ferrohealth-smart` writes it, a JSON

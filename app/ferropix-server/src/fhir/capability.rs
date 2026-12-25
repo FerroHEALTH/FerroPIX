@@ -21,6 +21,8 @@ use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::coding::Coding;
 use fhir_types::r4::extension::{Extension, ExtensionValue};
 
+use std::sync::{Arc, OnceLock};
+
 use crate::auth::Smart;
 use crate::fhir::Mounts;
 
@@ -108,6 +110,44 @@ pub const OAUTH_URIS: &str =
 /// (<https://hl7.org/fhir/R4/codesystem-restful-security-service.html>).
 pub const SECURITY_SERVICE_SYSTEM: &str =
     "http://terminology.hl7.org/CodeSystem/restful-security-service";
+
+/// The statement `GET {base}/fhir/metadata` answers, kept once the
+/// authorization server it names is read.
+#[derive(Debug)]
+pub struct Statement {
+    /// The URL a client reaches the server at.
+    public_base_url: url::Url,
+    /// The credentials it names.
+    smart: Arc<Smart>,
+    /// The mounted groups.
+    mounts: Mounts,
+    /// The complete statement.
+    complete: OnceLock<Arc<CapabilityStatement>>,
+}
+
+impl Statement {
+    /// Returns the statement of the server [`statement`] describes.
+    #[must_use]
+    pub fn new(public_base_url: &url::Url, smart: &Arc<Smart>, mounts: Mounts) -> Self {
+        Self {
+            public_base_url: public_base_url.clone(),
+            smart: Arc::clone(smart),
+            mounts,
+            complete: OnceLock::new(),
+        }
+    }
+
+    /// Returns the statement as it is now.
+    #[must_use]
+    pub fn now(&self) -> Arc<CapabilityStatement> {
+        let build = || Arc::new(statement(&self.public_base_url, &self.smart, self.mounts));
+        if self.smart.is_pending() {
+            build()
+        } else {
+            Arc::clone(self.complete.get_or_init(build))
+        }
+    }
+}
 
 /// Returns the statement of a server reached at `public_base_url`, guarded
 /// by `smart`, serving what `mounts` switches on.
@@ -333,10 +373,23 @@ fn interaction(code: &str, documentation: &str) -> CapabilityStatementRestResour
     }
 }
 
-/// Returns `rest.security`: the SMART service with the token endpoint, or
-/// the Basic service on a development surface of Basic users alone.
+/// Returns `rest.security`: the SMART service with the token endpoint once the
+/// authorization server is read, or the Basic service on a development surface
+/// of Basic users alone.
 fn security(smart: &Smart) -> CapabilityStatementRestSecurity {
     let scopes = smart.scopes_supported().join(" ");
+    if smart.is_pending() {
+        return CapabilityStatementRestSecurity {
+            service: vec![service("SMART-on-FHIR")],
+            description: Some(
+                format!(
+                    "SMART App Launch 2.x backend services: each request carries a bearer access token. The authorization server has not answered yet, so its token endpoint is not known. The scopes FerroPIX enforces: {scopes}"
+                )
+                .into(),
+            ),
+            ..CapabilityStatementRestSecurity::default()
+        };
+    }
     let Some(token) = smart.token_endpoint() else {
         return CapabilityStatementRestSecurity {
             service: vec![service("Basic")],

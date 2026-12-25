@@ -39,12 +39,36 @@ server stays ready for it. `GET /operator/deliveries` lists each one
 ([The operator API](operator-api.md)). The dependency report names every
 PMIR subscriber and every HL7 v2 consumer, the consumer as `mllp://` and its
 `host:port`, with the outcome of its latest message. With the HL7 v2 face on, the `hl7v2_listener` indicator is down
-while the MLLP listener is not accepting. Each check
+while the MLLP listener is not accepting. The `authorization_server` indicator is
+down while an issuer that did not answer at the start is not read. Each check
 gets two seconds; one that takes longer counts as down. The dependency
 report sits behind the steward scope so an anonymous reader learns no
 endpoint. `ferropix healthcheck` asks the readiness route of the server on
 the same host and exits 1 on anything but `200`: use it as the container
 health check.
+
+## The authorization server
+
+FerroPIX and its authorization server may start in any order. An issuer that does
+not answer when FerroPIX starts, or answers `429` or a `5xx`, is asked again after
+one second, and then after a wait that doubles to at most a minute. Until every
+issuer is read:
+
+- `GET {base}/health/readiness` answers `503` with `authorization_server` down, and
+  `GET {base}/health/liveness` answers `200`. The log names the issuer and the
+  reason, and so does `GET {base}/operator/dependencies`.
+- a token of that issuer is refused with `503`. Tokens of the other issuers are
+  checked as always, and no route is open.
+- `GET {base}/fhir/.well-known/smart-configuration` answers `503`, and the
+  capability statement says that the token endpoint is not known yet, when it is
+  the issuer the two describe.
+
+An issuer that answers and cannot be used is a fault to repair, and it stops the
+start: its settings break a rule, its certificate is not trusted, or its metadata
+names another issuer. When an issuer that was late turns out so, the log says it as
+an error, and FerroPIX stays not ready and asks again.
+
+An issuer with `mode = "introspection"` still has to answer when FerroPIX starts.
 
 ## The request log
 

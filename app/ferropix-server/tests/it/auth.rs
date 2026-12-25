@@ -215,7 +215,18 @@ impl Issuer {
     /// Starts an issuer serving its RFC 8414 metadata and a key set of its
     /// ES256 key and the keys of `more`.
     async fn start_publishing(more: Vec<serde_json::Value>) -> Self {
-        let server = MockServer::start().await;
+        Self::publishing(MockServer::start().await, more).await
+    }
+
+    /// Starts the issuer of [`Issuer::start`] on `listener`.
+    pub(crate) async fn start_on(listener: std::net::TcpListener) -> Self {
+        let server = MockServer::builder().listener(listener).start().await;
+        Self::publishing(server, Vec::new()).await
+    }
+
+    /// Returns the issuer `server` serves with a key set of its ES256 key and
+    /// the keys of `more`.
+    async fn publishing(server: MockServer, more: Vec<serde_json::Value>) -> Self {
         let key = signing_key();
         let uri = server.uri();
         Mock::given(matchers::method("GET"))

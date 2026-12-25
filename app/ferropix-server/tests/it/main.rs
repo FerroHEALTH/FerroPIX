@@ -33,6 +33,8 @@ mod ferrosmart;
 #[cfg(test)]
 mod health;
 #[cfg(test)]
+mod late_issuer;
+#[cfg(test)]
 mod matching;
 #[cfg(test)]
 mod operator;

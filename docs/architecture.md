@@ -1239,11 +1239,13 @@ grouping (PIXm 3.1.0 §2:3.83.5.2, §2:3.104.5.2; PDQm 3.2.0 §2:3.78.5.2,
   domain, with a fixed diagnostics text; on the operator API it is the
   RFC 9457 problem `unauthenticated` or `not-permitted` with the same text
   (D40).
-- The discovery document and the `CapabilityStatement` name the first JWT
-  issuer whose metadata names a `token_endpoint`, else the first
-  introspected one; issuers none of which
-  names one refuse the start, and a development surface of Basic users
-  alone serves no discovery document.
+- The discovery document and the `CapabilityStatement` name the issuer
+  `described_issuer` names, else the one SMART issuer trusted. One whose
+  metadata names no `token_endpoint` refuses the start, and a development
+  surface of Basic users alone serves no discovery document.
+- An issuer that does not answer at the start is read later, with readiness
+  down, its tokens at `503` and no discovery document until then. One that
+  answers and breaks a rule refuses the start (`auth/late.rs`, #1299).
 - Basic users need the `[dev]` table beside `profile = "development"`, and
   a Basic user granted a `system/` scope refuses the start, naming the
   user: a machine uses the client credentials grant (RFC 6749 §4.4).

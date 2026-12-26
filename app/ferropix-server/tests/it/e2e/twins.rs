@@ -126,36 +126,50 @@ async fn a_record_that_fits_both_children_joins_neither() {
 }
 
 #[tokio::test]
-async fn a_record_that_says_nothing_of_the_birth_waits_beside_a_twin() {
+async fn a_record_that_says_nothing_of_the_birth_waits_beside_a_twin_on_a_number() {
+    waits_beside_a_twin(false, true).await;
+}
+
+#[tokio::test]
+async fn a_record_that_says_nothing_of_the_birth_waits_beside_a_twin_on_a_score() {
+    waits_beside_a_twin(true, false).await;
+}
+
+#[tokio::test]
+async fn a_record_that_says_nothing_of_the_birth_waits_beside_a_twin_for_a_steward() {
+    waits_beside_a_twin(false, false).await;
+}
+
+/// Two records of one birth of which one or both state no order, linked by
+/// themselves or not and with a shared number or not, stay two and wait.
+async fn waits_beside_a_twin(auto_link: bool, numbered: bool) {
     if !e2e_enabled() {
         return;
     }
     let several = String::from(r#""multipleBirthBoolean":true"#);
-    for (auto_link, numbered) in [(false, true), (true, false), (false, false)] {
-        for (first, second) in [
-            (born(1), String::new()),
-            (String::new(), born(2)),
-            (born(2), several.clone()),
-            (several.clone(), several.clone()),
-        ] {
-            let harness = started(auto_link).await;
-            newborn(&harness, FIRST, &first, numbered).await;
-            newborn(&harness, SECOND, &second, numbered).await;
-            let case = format!("auto_link {auto_link}, a number {numbered}: {first} {second}");
-            assert_ne!(
-                person_of(&harness, "H-1").await,
-                person_of(&harness, "L-1").await,
-                "{case}"
-            );
-            let queued = queue(&harness, "").await;
-            assert_eq!(1, queued.total, "{case}");
-            let read = candidate(&harness, &queued.rows[0].id).await;
-            assert_eq!(
-                vec!["birth_order_unsaid"],
-                read.evidence.conflicts,
-                "{case}"
-            );
-        }
+    for (first, second) in [
+        (born(1), String::new()),
+        (String::new(), born(2)),
+        (born(2), several.clone()),
+        (several.clone(), several.clone()),
+    ] {
+        let harness = started(auto_link).await;
+        newborn(&harness, FIRST, &first, numbered).await;
+        newborn(&harness, SECOND, &second, numbered).await;
+        let case = format!("auto_link {auto_link}, a number {numbered}: {first} {second}");
+        assert_ne!(
+            person_of(&harness, "H-1").await,
+            person_of(&harness, "L-1").await,
+            "{case}"
+        );
+        let queued = queue(&harness, "").await;
+        assert_eq!(1, queued.total, "{case}");
+        let read = candidate(&harness, &queued.rows[0].id).await;
+        assert_eq!(
+            vec!["birth_order_unsaid"],
+            read.evidence.conflicts,
+            "{case}"
+        );
     }
 }
 

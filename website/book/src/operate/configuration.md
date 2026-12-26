@@ -31,7 +31,7 @@ server reads.
 | `ferropix db migrate` | Applies the pending migrations, rewrites the stored scoring fields of every record written under an older normalisation, applies the `[[domain]]` and `[[pseudonym_domain]]` seeds, checks the sealing key, and exits 0. It does not apply the boot gate, so it can run as a role with more rights than the one `serve` connects as. |
 | `ferropix db reseal --old-key-file <PATH>` | Rewrites every identifier column under the key `db.data_key_file` names, reading the key the store is written under now from `<PATH>`, and exits 0 when no row is left under the old key. |
 | `ferropix matching estimate` | Counts how often each value of each field occurs over the current version of every record and prints, for each field at least 100 records state, the `[matching.fields.<field>]` table that would set its `u`, beside the `m` the configuration holds ([Estimating `u`](matching.md#estimating-u)). The output holds counts and probabilities, never a value. |
-| `ferropix matching unconfirmed` | Lists the persons whose records a shared number joined while their names or birth dates do not agree, by id, with the merge to undo ([A shared number](matching.md#a-shared-number)). It writes nothing. |
+| `ferropix matching unconfirmed` | Lists the persons whose records a shared number joined while their names or birth dates do not agree, and those that hold the records of two children of one birth, by id, with the merge to undo ([A shared number](matching.md#a-shared-number)). It writes nothing. |
 
 Every command takes `--config <PATH>` and any number of `--set key=value`
 arguments; the [command-line reference](../reference/cli.md) prints each

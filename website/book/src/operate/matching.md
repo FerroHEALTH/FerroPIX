@@ -136,10 +136,10 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 - **One of a multiple birth, and not said which.** When one record says that the
   patient is one of twins and the other does not say which child it is about, it may
   be the record of either. FerroPIX links the two by itself only when both state the
-  same order. Until then the pair waits in the review queue with the
-  `birth_order_unsaid` conflict, for a grown twin too, so have every source send the
-  order. When no record says that there was a multiple birth, FerroPIX has nothing to
-  go by.
+  same order. Until then the pair is graded at most `probable`, also in ITI-119, and
+  waits in the review queue with the `birth_order_unsaid` conflict. This holds for a
+  grown twin too, so have every source send the order. When no record says
+  that there was a multiple birth, FerroPIX has nothing to go by.
 - **Two master identities**, which only their Source merges.
 
 When a Source corrects a number, it sends the new one, and the old one either
@@ -195,7 +195,7 @@ field under `[matching.fields.<field>]` in the
 
 | Grade | When | What happens |
 |---|---|---|
-| `certain` | the score is at or above `link_at` (0.95) | a candidate at the top of the queue; linked without a steward only as [Automatic linking](#automatic-linking) says |
+| `certain` | the score is at or above `link_at` (0.95), and no birth order stands in the way ([Hard conflicts](#hard-conflicts)) | a candidate at the top of the queue; linked without a steward only as [Automatic linking](#automatic-linking) says |
 | `probable` | at or above `review_at` (0.80) | a candidate in the review queue |
 | `possible` | at or above `possible_at` (0.60) | a candidate, below the probable ones |
 | `certainly-not` | below `possible_at` | not queued |

@@ -7,8 +7,9 @@
 //! every field the matcher compares, and their birth order keeps them two, on a
 //! shared number, on a score with `auto_link` on and in ITI-119; a record that
 //! does not say which child it is about joins none of them; a steward may still
-//! link them; and two who were joined before are listed. Every name, date and
-//! identifier is synthetic.
+//! link them; and two who were joined before are listed. Two records that do not
+//! both say which child they are about never grade `certain` (#1305). Every name,
+//! date and identifier is synthetic.
 
 use ferropix_operator_api::patient::Grade;
 use ferropix_server::store::unconfirmed::unconfirmed;
@@ -19,12 +20,13 @@ use http::StatusCode;
 use uuid::Uuid;
 
 use super::decisions::{body, candidate, decide, fed, queue};
+use super::match_identifiers::{graded, grades, matched};
 use super::pixm::{Harness, synthetic_seeds};
 use super::{BSN_SYSTEM, bsn};
 
-/// Feeds a girl called "Baby girl" as `value` of `system`, stating `birth` of a
-/// multiple birth and carrying the synthetic number when `numbered`.
-async fn newborn(harness: &Harness, (system, value): (&str, &str), birth: &str, numbered: bool) {
+/// A girl called "Baby girl", `value` of `system`, stating `birth` of a multiple
+/// birth and carrying the synthetic number when `numbered`.
+fn girl((system, value): (&str, &str), birth: &str, numbered: bool) -> String {
     let number = if numbered {
         format!(
             r#",{{"system":"{BSN_SYSTEM}","value":"{}"}}"#,
@@ -38,10 +40,15 @@ async fn newborn(harness: &Harness, (system, value): (&str, &str), birth: &str, 
     } else {
         format!(",{birth}")
     };
-    let patient: Document = serde_json::from_str(&format!(
+    format!(
         r#"{{"resourceType":"Patient","identifier":[{{"system":"{system}","value":"{value}"}}{number}],"name":[{{"use":"temp","family":"Wolderink","given":["Baby girl"]}}],"gender":"female","birthDate":"2026-10-25","address":[{{"line":["Kade 1"],"city":"Voorbeeld","postalCode":"1234 AB"}}],"telecom":[{{"system":"phone","value":"0201234567"}}]{birth}}}"#
-    ))
-    .expect("a patient");
+    )
+}
+
+/// Feeds the [`girl`] of the same `value`, `birth` and `numbered`.
+async fn newborn(harness: &Harness, (system, value): (&str, &str), birth: &str, numbered: bool) {
+    let patient: Document =
+        serde_json::from_str(&girl((system, value), birth, numbered)).expect("a patient");
     fed(harness, system, value, &patient).await;
 }
 
@@ -264,4 +271,102 @@ async fn two_children_joined_before_their_order_was_known_are_listed() {
             "auto_link {auto_link}"
         );
     }
+}
+
+/// Feeds a record that states `first` and one that states `second`, and asserts
+/// that the pair waits, graded `grade` with `conflicts`.
+async fn waits_graded(
+    (auto_link, numbered): (bool, bool),
+    (first, second): (&str, &str),
+    grade: Grade,
+    conflicts: &[&str],
+) {
+    let harness = started(auto_link).await;
+    newborn(&harness, FIRST, first, numbered).await;
+    newborn(&harness, SECOND, second, numbered).await;
+    let case = format!("auto_link {auto_link}, a number {numbered}: {first} {second}");
+    let queued = queue(&harness, "").await;
+    assert_eq!(1, queued.total, "{case}");
+    let read = candidate(&harness, &queued.rows[0].id).await;
+    assert_eq!(grade, read.grade, "{case}");
+    assert_eq!(grade, read.evidence.grade, "{case}");
+    assert_eq!(conflicts, read.evidence.conflicts, "{case}");
+}
+
+#[tokio::test]
+async fn one_order_unsaid_waits_as_probable_on_a_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let unsaid = &["birth_order_unsaid"];
+    waits_graded((false, true), (&born(1), ""), Grade::Probable, unsaid).await;
+    waits_graded((false, true), ("", &born(1)), Grade::Probable, unsaid).await;
+}
+
+#[tokio::test]
+async fn one_order_unsaid_waits_as_probable_on_a_score() {
+    if !e2e_enabled() {
+        return;
+    }
+    let unsaid = &["birth_order_unsaid"];
+    waits_graded((true, false), (&born(1), ""), Grade::Probable, unsaid).await;
+    waits_graded((true, false), ("", &born(1)), Grade::Probable, unsaid).await;
+}
+
+#[tokio::test]
+async fn one_order_on_both_records_or_none_on_either_still_grades_certain() {
+    if !e2e_enabled() {
+        return;
+    }
+    waits_graded((false, false), (&born(2), &born(2)), Grade::Certain, &[]).await;
+    waits_graded((false, false), ("", ""), Grade::Certain, &[]).await;
+}
+
+/// The grades ITI-119 answers a girl who states `birth`, of the certain matches
+/// alone when `certain`.
+async fn answered(harness: &Harness, birth: &str, certain: bool) -> Vec<String> {
+    let asked = serde_json::from_str(&girl(SECOND, birth, false)).expect("a patient");
+    let found = graded(&matched(harness, &asked, certain).await);
+    grades(&found).into_iter().map(str::to_owned).collect()
+}
+
+#[tokio::test]
+async fn a_match_on_a_record_with_an_order_is_certain_only_for_that_order() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started(false).await;
+    newborn(&harness, FIRST, &born(1), false).await;
+    let several = r#""multipleBirthBoolean":true"#;
+    for (birth, grade) in [
+        (born(1), "certain"),
+        (String::new(), "probable"),
+        (several.to_owned(), "probable"),
+        (born(2), "possible"),
+    ] {
+        assert_eq!(
+            vec![grade],
+            answered(&harness, &birth, false).await,
+            "{birth}"
+        );
+    }
+    assert!(
+        answered(&harness, "", true).await.is_empty(),
+        "a consumer that acts on a certain match alone gets none"
+    );
+}
+
+#[tokio::test]
+async fn a_match_on_a_record_with_no_order_is_certain_only_without_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started(false).await;
+    newborn(&harness, FIRST, "", false).await;
+    assert_eq!(vec!["certain"], answered(&harness, "", true).await);
+    assert_eq!(vec!["probable"], answered(&harness, &born(1), false).await);
+    assert_eq!(
+        Vec::<String>::new(),
+        answered(&harness, &born(1), true).await
+    );
 }

@@ -60,7 +60,7 @@ async fn feed(harness: &Harness, system: &str, value: &str, national: Option<&st
 }
 
 /// Matches `patient`, asking for certain matches alone when `certain`.
-async fn matched(harness: &Harness, patient: &Value, certain: bool) -> Answer {
+pub(super) async fn matched(harness: &Harness, patient: &Value, certain: bool) -> Answer {
     let body = json!({"resourceType": "Parameters", "parameter": [
         {"name": "resource", "resource": patient},
         {"name": "onlyCertainMatches", "valueBoolean": certain}
@@ -77,7 +77,7 @@ async fn matched(harness: &Harness, patient: &Value, certain: bool) -> Answer {
 }
 
 /// The grade and the score of each person `answer` holds.
-fn graded(answer: &Answer) -> Vec<(String, f64)> {
+pub(super) fn graded(answer: &Answer) -> Vec<(String, f64)> {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     answer.json()["entry"]
         .as_array()
@@ -139,7 +139,7 @@ async fn a_number_another_record_of_the_person_holds_counts_too() {
 }
 
 /// The grades of `found`.
-fn grades(found: &[(String, f64)]) -> Vec<&str> {
+pub(super) fn grades(found: &[(String, f64)]) -> Vec<&str> {
     found.iter().map(|(grade, _)| grade.as_str()).collect()
 }
 

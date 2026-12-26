@@ -117,7 +117,7 @@ jobs:
           docker pull -q "$image"
           sudo tee /usr/local/bin/kubeconform > /dev/null <<WRAPPER
           #!/usr/bin/env bash
-          exec docker run --rm -i "$image" "\$@"
+          exec docker run --rm -i -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" "$image" "\$@"
           WRAPPER
           sudo chmod 0755 /usr/local/bin/kubeconform
           helm version --short

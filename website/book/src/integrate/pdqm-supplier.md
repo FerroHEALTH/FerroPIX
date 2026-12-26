@@ -138,8 +138,11 @@ compared by their HMAC. Send the national number you know: a person that holds
 another one, in a domain that gives a person one
 ([Hard conflicts](../operate/matching.md#hard-conflicts)), is graded at most
 `possible`, whatever else agrees, so `onlyCertainMatches` never answers it. A
-number you mark as retired (`use` is `old`) is not compared. The answer is the
-PDQm Match Output Bundle:
+number you mark as retired (`use` is `old`) is not compared. Send
+`multipleBirthInteger` for a twin: when your `Patient` or the record it is
+compared with is of a multiple birth and the two do not both state the birth
+order, that record grades at most `probable`. The answer is the PDQm Match Output
+Bundle:
 
 - one entry per person, ordered from the most to the least likely, each with
   `search.score` in `[0, 1]` and the `match-grade` extension, `certain`,

@@ -230,14 +230,20 @@ impl Scorer {
         self.graded(total, a, b)
     }
 
-    /// Returns the score and the grade of the total `total` of `a` and `b`. Two
-    /// children of one birth are held for a person's review whatever they share.
+    /// Returns the score and the grade of the total `total` of `a` and `b`.
+    ///
+    /// Two children of one birth are held for a person's review whatever they
+    /// share. Two records that may be of two ([`conflict::births`]) score just
+    /// below `certain` at most.
     fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
         let score = probability(total);
-        if conflict::twins(a, b) {
-            self.held_for_review(score)
-        } else {
-            (score, self.grade(score))
+        match conflict::births(a.births(), b.births()) {
+            Some(Conflict::BirthOrder) => self.held_for_review(score),
+            Some(_) => {
+                let score = score.min(self.link_at.next_down());
+                (score, self.grade(score))
+            }
+            None => (score, self.grade(score)),
         }
     }
 
@@ -364,7 +370,7 @@ mod tests {
 
     use super::{FIELDS, Grade, Scorer, default_weights, mask};
     use crate::config::section::matching::{Field, Matching, Weights};
-    use crate::matching::subject::{Birth, Name, Subject};
+    use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     #[test]
     fn the_weights_are_log2_of_m_over_u_and_of_their_complements() {
@@ -429,6 +435,76 @@ mod tests {
         ] {
             assert_eq!(grade, scorer.grade(score), "{score}");
         }
+    }
+
+    /// A girl not named yet, who states `birth` of a multiple birth.
+    fn newborn(birth: Option<MultipleBirth>) -> Subject {
+        Subject {
+            names: vec![Name {
+                family: Some(String::from("proefsma")),
+                given: vec![String::from("baby girl")],
+            }],
+            birth: Some(Birth {
+                year: 1961,
+                day: Some((4, 12)),
+            }),
+            gender: Some(String::from("female")),
+            multiple_birth: birth,
+            ..Subject::default()
+        }
+    }
+
+    #[test]
+    fn a_pair_that_does_not_say_which_child_it_is_is_never_certain() {
+        use MultipleBirth::{Order, Several, Single};
+        let scorer = Scorer::new(&Matching::default());
+        let today = scorer.rate(&newborn(None), &newborn(None));
+        assert_eq!(Grade::Certain, today.1);
+        for (one, other) in [
+            (Some(Order(1)), None),
+            (Some(Several), None),
+            (Some(Several), Some(Order(2))),
+            (Some(Several), Some(Several)),
+        ] {
+            let (a, b) = (newborn(one), newborn(other));
+            let rated = scorer.rate(&a, &b);
+            assert_eq!(Grade::Probable, rated.1, "{one:?} {other:?}");
+            assert_eq!(rated.1, scorer.grade(rated.0), "{one:?} {other:?}");
+            assert_eq!(rated, scorer.rate(&b, &a), "{one:?} {other:?}");
+        }
+        for (one, other) in [
+            (Some(Order(2)), Some(Order(2))),
+            (Some(Single), None),
+            (Some(Single), Some(Single)),
+        ] {
+            assert_eq!(today, scorer.rate(&newborn(one), &newborn(other)));
+        }
+    }
+
+    #[test]
+    fn an_order_unsaid_changes_no_score_below_certain() {
+        let scorer = Scorer::new(&Matching::default());
+        let twin = newborn(Some(MultipleBirth::Order(1)));
+        let named = Subject {
+            names: vec![Name {
+                family: Some(String::from("proefsma")),
+                given: vec![String::from("xaviera")],
+            }],
+            ..newborn(None)
+        };
+        let unsaid = scorer.rate(&newborn(None), &named);
+        assert_ne!(Grade::Certain, unsaid.1);
+        assert_eq!(unsaid, scorer.rate(&twin, &named));
+    }
+
+    #[test]
+    fn one_threshold_for_two_grades_lets_no_unsaid_order_through() {
+        let scorer = Scorer::new(&Matching {
+            review_at: 0.95,
+            ..Matching::default()
+        });
+        let (_, grade) = scorer.rate(&newborn(Some(MultipleBirth::Order(1))), &newborn(None));
+        assert_eq!(Grade::Possible, grade);
     }
 
     #[test]

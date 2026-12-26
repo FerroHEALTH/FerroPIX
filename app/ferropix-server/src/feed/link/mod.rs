@@ -192,16 +192,21 @@ impl Other {
     /// Returns the conflicts the evidence of the pair names when it grades
     /// `grade`: every one of a pair that could link alone, and of any other
     /// the identifiers and the birth order alone, since its fields show the
-    /// rest.
+    /// rest. A pair with none names a birth order one of the two leaves out.
     fn named(&self, me: &Me<'_>, grade: Grade) -> Vec<Conflict> {
-        if grade == Grade::Certain {
-            return self.conflicts(me);
-        }
         let mut found = self.conflicts(me);
+        if found.is_empty() {
+            found.extend(conflict::births(me.subject.births(), self.subject.births()));
+        }
+        if grade == Grade::Certain {
+            return found;
+        }
         found.retain(|conflict| {
             matches!(
                 conflict,
-                Conflict::AuthoritativeIdentifier | Conflict::BirthOrder
+                Conflict::AuthoritativeIdentifier
+                    | Conflict::BirthOrder
+                    | Conflict::BirthOrderUnsaid
             )
         });
         found
@@ -419,10 +424,6 @@ async fn probabilistic(
             masters = None;
             plain = false;
             continue;
-        }
-        if scored.grade == Grade::Certain && scored.evidence.conflicts.is_empty() {
-            let births = conflict::births(me.subject.births(), other.subject.births());
-            scored.evidence.conflicts.extend(births);
         }
         pending.push((other, scored));
     }

@@ -210,9 +210,7 @@ pub async fn rescored(
     {
         conflicts.push(Conflict::NumberAlone);
     }
-    if conflicts.is_empty()
-        && (result.grade == Grade::Certain || !a_numbers.is_disjoint(&b_numbers))
-    {
+    if conflicts.is_empty() {
         conflicts.extend(conflict::births(a.births(), b.births()));
     }
     let birth =

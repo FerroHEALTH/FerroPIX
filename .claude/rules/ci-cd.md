@@ -63,6 +63,15 @@ from `cargo metadata --no-deps`, never a hand list:
   toolchain, any other script and any path the script does not know reach
   everything, and so do a push to `main` and a dispatch.
 
+The performance gate is decided apart, in the same script (#1311): the
+members of the server's release build without their tests, the root manifest,
+the lockfile and the toolchain, every file the server's sources or the gate's
+own files name, the rows of the pin matrix the gate reads, and the `detect`
+and `perf` jobs of `ci.yml`. It passes over a path only where that path's
+reader is known, and counts any other as changed. A push to `main` always
+measures. `conclusion` accepts a skipped gate only on that decision, and its
+summary gives the reason.
+
 | Lane | Runs when |
 |---|---|
 | rustfmt, clippy, rustdoc | a member's code is reached; clippy runs over the reached members |
@@ -72,6 +81,7 @@ from `cargo metadata --no-deps`, never a hand list:
 | conformance | the server's code is reached, or the conformance script names a changed file |
 | quickstart | the server's or the console's code is reached, or a quickstart script names a changed file |
 | the feature matrix, the publish dry run | a member under `crates/` is reached |
+| the performance gate | something the server is built or measured from changed |
 | cargo-deny, fuzz-lockfile | a Cargo manifest or the lockfile changed |
 | dependency-review | a Cargo or npm manifest or lockfile changed |
 

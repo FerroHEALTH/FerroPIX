@@ -664,13 +664,14 @@ jobs:
       dependencies: ${{ steps.affected.outputs.dependencies }}
       packages: ${{ steps.affected.outputs.packages }}
       quickstart: ${{ steps.affected.outputs.quickstart }}
-      perf: ${{ steps.perf.outputs.perf }}
+      perf: ${{ steps.affected.outputs.perf }}
+      perf-reason: ${{ steps.affected.outputs.perf_reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The first parent of a pull request's merge commit is its base,
-          # which the perf probe diffs against.
+          # which affected.sh diffs against.
           fetch-depth: 2
       - id: find
         run: |
@@ -714,22 +715,6 @@ jobs:
               bash scripts/checks/affected.sh --all | tee -a "$GITHUB_OUTPUT"
               ;;
           esac
-      # The performance gate runs on a push to main, on a dispatch, and on a
-      # pull request that changes what the server is built from or what the
-      # gate reads (#506).
-      - id: perf
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          perf=true
-          if [ "$EVENT" = "pull_request" ]; then
-            changed="$(git diff --name-only HEAD^1 HEAD)"
-            if ! grep -qE '^(app/ferropix-server/|app/ferropix-operator-api/|crates/|tools/ferropix-testkit/fixtures/|perf/|scripts/perf/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|docs/VERSIONS\.md$|\.github/workflows/(ci|perf)\.yml$|\.github/actions/setup-rust/)' <<< "$changed"; then
-              perf=false
-            fi
-          fi
-          echo "perf=$perf" >> "$GITHUB_OUTPUT"
 
   # ---- Tier 2 ---------------------------------------------------------------
   # The root manifest parses under the pinned toolchain, members or none.
@@ -1001,7 +986,9 @@ jobs:
   # build judged against the build of its base on the same runner, in
   # perf.yml, which the release lane calls on the release commit too. The
   # base is the pull request's base or the commit before a push; a dispatch
-  # takes the previous release.
+  # takes the previous release. A pull request that changes nothing the
+  # server is built or measured from skips it (scripts/checks/affected.sh,
+  # #1311); a push to main always runs it, so a slow drift is seen.
   perf:
     name: perf
     needs: detect
@@ -1355,6 +1342,8 @@ jobs:
   # ---- The single required check --------------------------------------------
   # It needs every other job and runs on always(), so it reports even when a
   # gated tier is skipped; it fails when a needed job failed or was cancelled.
+  # A skipped lane is a decision of the detect job, so detect itself has to
+  # have succeeded, and a skipped performance gate has to be its answer.
   conclusion:
     name: conclusion
     needs:
@@ -1388,6 +1377,11 @@ jobs:
       - name: Every required job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
+          DETECT: ${{ needs.detect.result }}
+          PERF_RESULT: ${{ needs.perf.result }}
+          PERF: ${{ needs.detect.outputs.perf }}
+          PERF_REASON: ${{ needs.detect.outputs.perf-reason }}
         run: |
           set -euo pipefail
           echo "needed job results: ${RESULTS}"
@@ -1397,4 +1391,19 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$DETECT" != "success" ]; then
+            echo "the detect job did not succeed, so no skipped job was decided"
+            exit 1
+          fi
+          if [ "$PERF_RESULT" = "skipped" ]; then
+            if [ "$EVENT" = "merge_group" ]; then
+              why="a merge group measures nothing; its pull requests decided, and the push to main measures"
+            elif [ "$PERF" = "false" ]; then
+              why="$PERF_REASON"
+            else
+              echo "the performance gate was skipped without a decision"
+              exit 1
+            fi
+            echo "The performance gate was skipped: ${why}." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "all required jobs passed or were skipped"

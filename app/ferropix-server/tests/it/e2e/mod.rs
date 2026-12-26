@@ -39,6 +39,7 @@ mod pdqm_search;
 mod person_page;
 mod pixm;
 mod pseudo_bsn;
+mod pseudonym_source;
 mod pseudonyms;
 mod quickstart;
 mod registry;

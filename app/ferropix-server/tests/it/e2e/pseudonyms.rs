@@ -53,16 +53,16 @@ pub(super) const EHR: &str = "synthetic-ehr";
 const BRIDGE: &str = "synthetic-bridge";
 
 /// The client a query over many patients asks with, which only reads.
-const COHORT: &str = "synthetic-cohort";
+pub(super) const COHORT: &str = "synthetic-cohort";
 
 /// The research domain's namespace.
-const RESEARCH: &str = "urn:oid:2.999.7.2";
+pub(super) const RESEARCH: &str = "urn:oid:2.999.7.2";
 
 /// The client the research domain's pseudonyms are minted for.
-const REGISTRY: &str = "synthetic-registry";
+pub(super) const REGISTRY: &str = "synthetic-registry";
 
 /// A Consumer that is no pseudonymisation domain's consumer.
-const OTHER: &str = "synthetic-consumer";
+pub(super) const OTHER: &str = "synthetic-consumer";
 
 /// Starts the harness with the clinical pseudonymisation domain.
 pub(super) async fn started() -> Harness {
@@ -85,7 +85,7 @@ pub(super) async fn started() -> Harness {
 }
 
 /// A Consumer token of `client`.
-fn token(harness: &Harness, client: &str) -> String {
+pub(super) fn token(harness: &Harness, client: &str) -> String {
     bearer(&harness.issuer.token(client, "system/Patient.rs"))
 }
 
@@ -124,7 +124,7 @@ pub(super) fn pseudonyms(answer: &Answer) -> Vec<String> {
 }
 
 /// The pseudonyms of the domain `namespace` an ITI-83 answer carries.
-fn pseudonyms_in(answer: &Answer, namespace: &str) -> Vec<String> {
+pub(super) fn pseudonyms_in(answer: &Answer, namespace: &str) -> Vec<String> {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     answer
         .identifiers()
@@ -139,7 +139,7 @@ fn pseudonyms_in(answer: &Answer, namespace: &str) -> Vec<String> {
 
 /// The pseudonyms of the clinical domain an ITI-83 answer carries, the
 /// current ones and the ones it states as `old`.
-fn current_and_old(answer: &Answer) -> (Vec<String>, Vec<String>) {
+pub(super) fn current_and_old(answer: &Answer) -> (Vec<String>, Vec<String>) {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     let body = answer.json();
     let stated: Vec<(String, bool)> = body["parameter"]
@@ -164,7 +164,7 @@ fn current_and_old(answer: &Answer) -> (Vec<String>, Vec<String>) {
 }
 
 /// Seeds the research domain beside the clinical one.
-async fn research(harness: &Harness) {
+pub(super) async fn research(harness: &Harness) {
     pseudonym::seed(
         &harness.store,
         &[PseudonymSeed {
@@ -183,7 +183,7 @@ async fn research(harness: &Harness) {
 
 /// ITI-83 by GET from the laboratory's `L-704`, as the clinical domain's
 /// consumer, asking its pseudonym.
-async fn lab_ask(harness: &Harness) -> Answer {
+pub(super) async fn lab_ask(harness: &Harness) -> Answer {
     harness
         .send(
             Method::GET,
@@ -196,7 +196,7 @@ async fn lab_ask(harness: &Harness) -> Answer {
 }
 
 /// The rows of the pseudonym table.
-async fn minted(harness: &Harness) -> i64 {
+pub(super) async fn minted(harness: &Harness) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym")
         .fetch_one(harness.store.pool())
         .await
@@ -204,7 +204,7 @@ async fn minted(harness: &Harness) -> i64 {
 }
 
 /// Feeds the hospital's `value` for a patient of `family`.
-async fn hospital(harness: &Harness, value: &str, family: &str) {
+pub(super) async fn hospital(harness: &Harness, value: &str, family: &str) {
     fed(
         harness,
         HOSPITAL_DOMAIN,
@@ -215,7 +215,7 @@ async fn hospital(harness: &Harness, value: &str, family: &str) {
 }
 
 /// The person the record of `value` is in.
-async fn person_of(harness: &Harness, value: &str) -> Uuid {
+pub(super) async fn person_of(harness: &Harness, value: &str) -> Uuid {
     sqlx::query_scalar(
         "SELECT l.person_id FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
          WHERE upper_inf(l.valid) AND r.identifier_value = $1",

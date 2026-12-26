@@ -205,7 +205,7 @@ impl Manager {
         .await
         .map_err(|error| store_failure(&error))?;
         if answered.lookup == Lookup::UnknownDomain {
-            return Err(Case::SourceDomainNotRecognized);
+            return own_domain(&mut connection, pix, client).await;
         }
         let asked: Vec<&xref::Pseudonymised> = answered
             .pseudonymised
@@ -530,6 +530,57 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
         | FeedError::Notice
         | FeedError::Notification(_) => Case::Internal,
     }
+}
+
+/// Answers a pseudonym given as the source identifier of `pix`: the other
+/// pseudonyms of the same person in the same domain, for a caller of client id
+/// `client` the domain names.
+///
+/// Such an answer never leads to the person. It holds no patient number, no
+/// pseudonym of another domain and no `targetId`, whose person id is the same in
+/// every domain and opens the demographics. It mints nothing. Every other question
+/// about a pseudonym is one about a domain the Manager does not recognise, whether
+/// the pseudonym exists or not.
+///
+/// # Errors
+/// Returns [`Case::SourceDomainNotRecognized`] unless the domain is the one
+/// `targetSystem` and serves the caller, and [`Case::SourceIdentifierNotFound`]
+/// for a value nobody has in it.
+// NOTE: PIXm 3.1.0 §2:3.83.4.2.2.1 asks for a `targetId` per matching Patient; leaving it out is
+// our deviation, on GDPR Art. 4(5) and Art. 25(1). Who may ask is our own design (#1300).
+async fn own_domain(
+    connection: &mut sqlx::PgConnection,
+    pix: &PixQuery,
+    client: Option<&str>,
+) -> Result<Answer<fhir_types::r4::parameters::Parameters>, Case> {
+    let source = pix.source();
+    let namespace = source.system();
+    let alone = matches!(pix.targets(), [target] if target.as_str() == namespace);
+    let failed = |error: crate::store::StoreError| store_failure(&error);
+    let domain = pseudonym::domain(connection, namespace)
+        .await
+        .map_err(failed)?;
+    if !alone || !domain.is_some_and(|domain| domain.serves(client)) {
+        return Err(Case::SourceDomainNotRecognized);
+    }
+    // NOTE: a value that is no UUID legitimately names nobody, since every pseudonym is one.
+    let Ok(value) = source.value().expose_secret().parse::<uuid::Uuid>() else {
+        return Err(Case::SourceIdentifierNotFound);
+    };
+    let person = pseudonym::reverse(connection, namespace, value)
+        .await
+        .map_err(failed)?
+        .ok_or(Case::SourceIdentifierNotFound)?;
+    let every = pseudonym::of_person(connection, namespace, person)
+        .await
+        .map_err(failed)?;
+    let (old, held): (Vec<_>, Vec<_>) = every.iter().partition(|one| one.merged);
+    let named = |one: &pseudonym::Pseudonym| (namespace.to_owned(), one.value.to_string());
+    let identifiers = stated(
+        held.into_iter().map(named).collect(),
+        old.into_iter().map(named).collect(),
+    )?;
+    Ok(answer::cross_references(pix, &identifiers, &[]))
 }
 
 /// Returns the identifiers an answer states: `held`, then `old`, those of the

@@ -293,6 +293,7 @@ jobs:
       # self-test; helm at the version docs/VERSIONS.md pins, its tarball checked
       # against its published SHA-256, and kubeconform from its official image,
       # pinned by tag and digest, so no GitHub release is fetched per run (#545).
+      # It reads the vendored schemas from the mounted tree, with no network.
       - name: helm-chart / Install helm and kubeconform
         if: ${{ !cancelled() }}
         env:
@@ -311,7 +312,7 @@ jobs:
           docker pull -q "$image"
           sudo tee /usr/local/bin/kubeconform > /dev/null <<WRAPPER
           #!/usr/bin/env bash
-          exec docker run --rm -i "$image" "\$@"
+          exec docker run --rm -i --network none -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" "$image" "\$@"
           WRAPPER
           sudo chmod 0755 /usr/local/bin/kubeconform
           helm version --short

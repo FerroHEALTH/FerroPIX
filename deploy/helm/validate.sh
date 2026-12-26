@@ -5,7 +5,9 @@
 # Validates the ferropix chart with no cluster:
 #   1. helm lint over every value set under ci/;
 #   2. helm template of each, every manifest held by kubeconform to the
-#      Kubernetes schemas of the chart's floor and of the newest release;
+#      vendored Kubernetes schemas (schemas/PROVENANCE.md) of the chart's
+#      floor and of a newer release, with no download; a kind without a
+#      vendored schema fails, and so do schemas that differ from their pin;
 #   3. every FerroPIX container of every workload holds the Pod Security Standards
 #      "Restricted" fields (runAsNonRoot, allowPrivilegeEscalation false,
 #      drop ALL, seccomp RuntimeDefault) and a read-only root filesystem
@@ -38,6 +40,35 @@ for tool in helm kubeconform; do
   command -v "$tool" > /dev/null || { echo "validate: $tool is not on PATH" >&2; exit 2; }
 done
 
+# shellcheck source=scripts/vendor/lib/corpus.sh
+# shellcheck disable=SC1091 # shellcheck is not run with -x; the library is checked on its own
+. "$here/../../scripts/vendor/lib/corpus.sh"
+# shellcheck disable=SC2034 # corpus_pin_cell reads it
+corpus_matrix="$here/../../docs/VERSIONS.md"
+schemas="$here/schemas"
+
+# Holds the schemas at `$1` to the digest docs/VERSIONS.md pins.
+schemas_pinned() {
+  local pin want got
+  pin="$(corpus_pin_cell "Kubernetes JSON schemas")" || return 1
+  want="$(corpus_pin_sha256 "$pin")" || return 1
+  got="$(corpus_tree_digest "$1")" || return 1
+  [[ "$got" == "$want" ]] ||
+    { echo "validate: $1 has tree digest $got, docs/VERSIONS.md pins $want; run scripts/vendor/kubernetes-schemas.sh"; return 1; }
+}
+
+# Holds the manifests on standard input to the schemas of Kubernetes `$1`.
+conforms() {
+  local report
+  report="$(kubeconform -strict -summary=false -kubernetes-version "$1" \
+    -schema-location "$schemas/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" 2>&1)" && return 0
+  echo "$report"
+  if [[ "$report" == *"could not find schema"* ]]; then
+    echo "validate: a kind has no vendored schema: name it in scripts/vendor/kubernetes-schemas.sh and run that"
+  fi
+  return 1
+}
+
 # Renders `chart` with the values file `values`.
 render() {
   local chart="$1" values="$2"
@@ -69,7 +100,7 @@ check() {
     helm lint --quiet "$target" -f "$values" > /dev/null || { echo "validate: helm lint refuses $(basename "$values")"; faults=1; continue; }
     rendered="$(render "$target" "$values")"
     for version in "${versions[@]}"; do
-      kubeconform -strict -summary=false -kubernetes-version "$version" <<< "$rendered" \
+      conforms "$version" <<< "$rendered" \
         || { echo "validate: kubeconform $version refuses $(basename "$values")"; faults=1; }
     done
     local containers restricted
@@ -153,6 +184,32 @@ check() {
 if [[ "${1:-}" = "--self-test" ]]; then
   work="$(mktemp -d)"
   trap 'rm -rf -- "$work"' EXIT
+  # The schemas: a valid manifest passes; an unknown field, a wrong type and a
+  # kind without a vendored schema are refused, on each version by name.
+  service="$(printf '%s\n' 'apiVersion: v1' 'kind: Service' 'metadata:' '  name: probe' 'spec:' '  ports:' '    - port: 80')"
+  for version in "${versions[@]}"; do
+    conforms "$version" <<< "$service" > "$work/out" ||
+      { echo "validate: self-test failed: $version refuses a valid Service" >&2; cat "$work/out" >&2; exit 1; }
+    for case in 's/^spec:/specification: {}\nspec:/|additional properties' 's/80/eighty/|got string, want integer' \
+      's/Service/Endpoints/|name it in scripts/vendor/kubernetes-schemas.sh'; do
+      if perl -pe "${case%|*}" <<< "$service" | conforms "$version" > "$work/out"; then
+        echo "validate: self-test failed: $version passed a manifest to refuse for '${case##*|}'" >&2
+        exit 1
+      fi
+      grep -q -- "${case##*|}" "$work/out" || { echo "validate: self-test failed: the refusal did not say why" >&2; cat "$work/out" >&2; exit 1; }
+    done
+  done
+  # A changed and a missing schema file each break the pin.
+  schemas_pinned "$schemas" || exit 1
+  for file in "v${versions[0]}" "v${versions[1]}"; do
+    rm -rf "$work/schemas"
+    cp -R "$schemas" "$work/schemas"
+    file="$work/schemas/$file-standalone-strict/service-v1.json"
+    echo >> "$file"
+    if schemas_pinned "$work/schemas" > /dev/null; then echo "validate: self-test failed: an edited schema passed" >&2; exit 1; fi
+    rm "$file"
+    if schemas_pinned "$work/schemas" > /dev/null; then echo "validate: self-test failed: a missing schema passed" >&2; exit 1; fi
+  done
   cp -R "$chart" "$work/ferropix"
   perl -0pi -e 's/readOnlyRootFilesystem: true/readOnlyRootFilesystem: false/g' "$work/ferropix/templates/_helpers.tpl"
   if check "$work/ferropix" > "$work/out" 2>&1; then
@@ -191,5 +248,6 @@ if [[ "${1:-}" = "--self-test" ]]; then
   exit 0
 fi
 
+schemas_pinned "$schemas"
 check "$chart"
 echo "validate: the chart lints, renders valid manifests on Kubernetes ${versions[*]}, holds the Restricted fields, bounds every container and renders no credential."

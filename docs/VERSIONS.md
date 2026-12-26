@@ -316,6 +316,15 @@ server's tests validate every report it builds against them.
 |---|---|---|
 | FerroPULSE report envelope v2 | `FerroHEALTH/FerroPULSE` commit `208262ad71f6addbb97c4b8025fcb9c95b3751d0` path `schemas/report-envelope.v2.json` sha256 `e609f17a5bfa78c6c08bdd3a28025889e20e0fde5c72fa881e7ed47b6abc8bc7`, with the examples under `schemas/examples/report-envelope.v2/` | `scripts/vendor/ferropulse-schemas.sh`, `app/ferropix-server/tests/fixtures/ferropulse/PROVENANCE.md` (the contract is `docs/report-v2.md` at the same commit) |
 
+## The chart's Kubernetes schemas
+
+`deploy/helm/validate.sh` holds the manifests the Helm chart renders to these
+JSON schemas, from the tree, and checks the tree digest on every run.
+
+| Item | Pin | Repeated in |
+|---|---|---|
+| Kubernetes JSON schemas | `yannh/kubernetes-json-schema` commit `d1c4696e4196b30341bd6831f1eaead0585ce936`, tree digest `a191fb1c691b3eda7b0a5764b554acb0b81673265833b9a0b26d2a583e9ac809` | `scripts/vendor/kubernetes-schemas.sh`, `deploy/helm/schemas/PROVENANCE.md` |
+
 ## Family scripts
 
 Scripts another FerroHEALTH repository owns, vendored here verbatim

@@ -212,6 +212,7 @@ ihe-iti-tf.sh	the IHE ITI-20 Record Audit Event row reads the same ITI Technical
 ch.sh	the Swiss pins are the IHE revisions EPDV-EDI Annex 5 names, so a newer IHE release is no refresh of them; the script fails when an upstream byte moves
 ihe-xcpd-examples.sh	IHE publishes its implementation material on a Drive folder with no release feed, and the script fails when an upstream byte of an example moves
 ferropulse-schemas.sh	FerroPULSE is a private repository of the same Licensor that the workflow token cannot read, and a change to its report contract is made together with the products that send it
+kubernetes-schemas.sh	the schemas of a published Kubernetes version are final, and a newer version is a change of deploy/helm/validate.sh; upstream commits with every Kubernetes release
 myhealtheu-ncp-api.sh	the NCP API package is a continuous-integration build with no release feed, its version is the one #785 names, and the script fails when an upstream byte moves"
 
 # corpus_rows [MATRIX]: one "label<TAB>script" record per row of MATRIX whose

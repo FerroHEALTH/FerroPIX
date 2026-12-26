@@ -151,6 +151,10 @@ jobs:
               ;;
           esac
           last="$(awk '{ print $NF }' <<< "${CODES}")"
+          if [ "$last" = "2" ]; then
+            echo "::error title=Performance gate::no attempt could be judged. Re-run the job 'perf (attempt 1)' to measure again: 're-run failed jobs' repeats only this verdict, over the same numbers"
+            exit 1
+          fi
           if [ "$last" != "0" ]; then
             echo "::error title=Performance gate::the last attempt ended with exit ${last}"
             exit 1

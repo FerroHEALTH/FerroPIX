@@ -44,6 +44,9 @@
 #   dependencies a Cargo manifest or the lockfile changed (cargo-deny, the
 #                fuzz lockfile, the dependency review)
 #   packages     an npm manifest or lockfile changed (the dependency review)
+#   perf         something the server is built or measured from changed (the
+#                performance gate, #1311)
+#   perf_reason  why, in one line: the first such path, or that there is none
 #
 # A path under a member's directory reaches that member's code. A path
 # outside every member reaches everything, unless it is documentation (the
@@ -66,6 +69,16 @@
 # CI configuration, the manifests' root, the lockfile, the toolchain and any
 # other script reach everything, so an unknown input is never unguarded.
 #
+# The performance gate compares the release build of the server with that of
+# its base, so it is decided apart from the lanes above, from what that build
+# and scripts/perf/gate.sh read: the server and the members it depends on
+# with a normal or build dependency, without their tests/, benches/ and
+# examples/; every file their sources or the gate's own files name; the rows
+# of the pin matrix the gate reads; and the detect and perf jobs of ci.yml. A
+# path that is none of these is passed over only where its reader is known:
+# another member, documentation, or a directory `elsewhere` lists. Any other
+# path counts as changed.
+#
 # Needs git, jq, yq and cargo (cargo metadata --no-deps reads no registry).
 # Exit 0 on success, 1 on a failed self-test or a graph it cannot read, 2 on a
 # usage error.
@@ -86,6 +99,9 @@ usage() {
 readonly CI=.github/workflows/ci.yml
 # A path literal: an optional run of leading / and ../, then path segments.
 readonly LITERAL='"(/|\.\./)*[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?"'
+# The files the performance gate runs from, read for the paths they name.
+readonly GATE_FILES=(scripts/perf/gate.sh .github/workflows/perf.yml .github/actions/perf-attempt/action.yml
+  perf/plan.toml perf/busy-loop.toml perf/ferropix.toml)
 
 # graph: one line per member, "name<TAB>dir<TAB>deps<TAB>lib", deps the
 # workspace members it depends on as name:kind, kind normal, build or dev,
@@ -296,6 +312,165 @@ has() {
   [[ " $1 " == *" $2 "* ]]
 }
 
+# server_members: ferropix-server and the members it depends on with a normal
+# or build dependency, transitively: the members of its release build.
+server_members() {
+  awk -F'\t' '
+    { deps[$1] = $3 }
+    END {
+      queue[n = 1] = "ferropix-server"
+      seen["ferropix-server"] = 1
+      for (i = 1; i <= n; i++) {
+        print queue[i]
+        count = split(deps[queue[i]], list, " ")
+        for (j = 1; j <= count; j++) {
+          split(list[j], dep, ":")
+          if (dep[2] != "dev" && !(dep[1] in seen)) { seen[dep[1]] = 1; queue[++n] = dep[1] }
+        }
+      }
+    }' <<< "$GRAPH"
+}
+
+# dir_of: the directory of member $1.
+dir_of() {
+  awk -F'\t' -v member="$1" '$1 == member { print $2 }' <<< "$GRAPH"
+}
+
+# elsewhere: whether path $1 lies in a directory whose readers are known and
+# are neither the server's build nor the performance gate. A file of one that
+# a source of the server or the gate names is still an input.
+elsewhere() {
+  documentation "$1" && return 0
+  case "$1" in
+  docs/specs/* | conformance/* | deploy/* | assets/* | .github/workflows/*) return 0 ;;
+  scripts/checks/* | scripts/gh/* | scripts/quickstart/* | scripts/release/*) return 0 ;;
+  scripts/security/* | scripts/site/* | scripts/vendor/*) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
+# gate_reads: every path the performance gate's files name; a name that ends
+# in a shell variable stands for the directory it lies in.
+gate_reads() {
+  sed -E 's#/[A-Za-z0-9_.-]*\$#/ #g' "${GATE_FILES[@]}" |
+    grep -o -E '[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?' | normal | sort -u
+}
+
+# source_reads: every path literal of the Rust sources and build scripts the
+# server is built from, given their members' directories.
+source_reads() {
+  local dir specs=()
+  for dir in "$@"; do
+    specs+=("$dir/src/*.rs" "$dir/build.rs")
+  done
+  { git grep -h -o -E -- "$LITERAL" -- ${specs[@]+"${specs[@]}"} || true; } | normal | sort -u
+}
+
+# gate_pin: the first item of the changed pin matrix lines on stdin whose row
+# scripts/perf/gate.sh reads.
+gate_pin() {
+  local items
+  items="$(grep -o -E '\(pin "[^"]+"' scripts/perf/gate.sh | cut -d'"' -f2 | sort -u)"
+  [[ -n "$items" ]] || die "scripts/perf/gate.sh reads no pin"
+  awk -F'|' '
+    NR == FNR { read_by_gate[$0] = 1; next }
+    /^[-+]\|/ {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2)
+      if (!found && $2 in read_by_gate) { print $2; found = 1 }
+    }' <(printf '%s\n' "$items") -
+}
+
+# gate_jobs: what the ci.yml on stdin says to the performance gate: all of it
+# but the other jobs, without comments.
+gate_jobs() {
+  yq -o=json '.jobs |= pick(["detect", "perf"])' -
+}
+
+# named: whether the table $1 names one of the paths $2...
+named() {
+  local table="$1" path
+  shift
+  for path in "$@"; do
+    [[ -n "$(awk '{ print "x\t" $0 }' <<< "$table" | matching "$path")" ]] && return 0
+  done
+  return 1
+}
+
+# perf_input: why the changed path $1 is an input of the performance gate, or
+# nothing when it is none.
+perf_input() {
+  local path="$1" member dir item
+  case "$path" in
+  "$CI")
+    [[ "$GATE_JOBS_CHANGED" == false ]] || echo "$path, whose detect or perf job changed"
+    return
+    ;;
+  docs/VERSIONS.md)
+    item="$(gate_pin <<< "$PIN_LINES")"
+    if [[ -n "$item" ]]; then
+      echo "$path, whose row \"$item\" the gate reads"
+    elif [[ -z "$PIN_LINES" ]]; then
+      echo "$path, with no changed line to judge"
+    fi
+    return
+    ;;
+  scripts/checks/affected.sh)
+    echo "$path, which makes this decision"
+    return
+    ;;
+  scripts/perf/* | .github/workflows/perf.yml | .github/actions/*)
+    echo "$path, which the gate runs"
+    return
+    ;;
+  esac
+  if named "$GATE_READS" "$path"; then
+    echo "$path, which the gate names"
+    return
+  fi
+  member="$(owner "$path")"
+  dir=""
+  [[ -n "$member" ]] && dir="$(dir_of "$member")"
+  if named "$SOURCE_READS" "$path" "${path#*/}" "${path#"$dir"/}"; then
+    echo "$path, which a source of the server names"
+    return
+  fi
+  if [[ -n "$member" ]]; then
+    grep -Fxq -- "$member" <<< "$SERVER_MEMBERS" || return 0
+    case "${path#"$dir"/}" in
+    tests/* | benches/* | examples/*) ;;
+    *) echo "$path, which the server is built from" ;;
+    esac
+    return
+  fi
+  elsewhere "$path" || echo "$path, which may reach the server"
+}
+
+# perf_decision: the perf and perf_reason outputs for the changed paths on
+# stdin.
+perf_decision() {
+  local path why="" count=0
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    count=$((count + 1))
+    [[ -n "$why" ]] || why="$(perf_input "$path")"
+  done
+  if [[ -n "$why" ]]; then
+    echo "perf=true"
+    echo "perf_reason=the change touches $why"
+  else
+    echo "perf=false"
+    echo "perf_reason=the server is neither built nor measured from any changed file ($count in all)"
+  fi
+}
+
+# decide: every output for the changed paths on stdin.
+decide() {
+  local paths
+  paths="$(cat)"
+  classify <<< "$paths"
+  perf_decision <<< "$paths"
+}
+
 emit_all() {
   local everyone
   everyone="$(members)"
@@ -432,7 +607,7 @@ self_test() {
       shift
     done
     shift
-    got="$(printf '%s\n' "$@" | classify)"
+    got="$(printf '%s\n' "$@" | decide)"
     for pair in ${want[@]+"${want[@]}"}; do
       if ! grep -Fxq -- "$pair" <<< "$got"; then
         echo "affected: self-test failed: $name: wanted $pair, got:" >&2
@@ -503,7 +678,57 @@ self_test() {
   expect "a guard only the guards job runs" \
     all=false build= test= rust=false tests=false server=false console=false \
     -- scripts/checks/conflict-markers.sh
-  expect "no change" all=false rust=false tests=false --
+  expect "no change" all=false rust=false tests=false perf=false --
+
+  # The performance gate: what the server is built or measured from.
+  PIN_LINES=""
+  local path
+  for path in app/ferropix-server/src/matching/scorer.rs app/ferropix-server/build.rs \
+    app/ferropix-server/Cargo.toml app/ferropix-server/migrations/new.sql \
+    app/ferropix-operator-api/src/candidate.rs crates/ihe-iti/src/lib.rs \
+    crates/nl-generic-functions/src/lib.rs Cargo.toml Cargo.lock rust-toolchain.toml \
+    .cargo/config.toml docker/Dockerfile compose.yaml perf/ferropix.toml perf/plan.toml \
+    tools/ferropix-testkit/fixtures/fhir/iti-104/patient-new.json \
+    scripts/perf/gate.sh scripts/lib/new.sh .github/workflows/perf.yml \
+    .github/actions/perf-attempt/action.yml .github/actions/setup-rust/action.yml \
+    scripts/checks/affected.sh .gitattributes docs/VERSIONS.md an-unknown-file unknown/file; do
+    expect "the gate runs for $path" perf=true -- "$path"
+  done
+  for path in app/ferropix-server/tests/it/e2e/twins.rs crates/ihe-iti/tests/it/main.rs \
+    app/ferropix-console/src/main.rs app/ferropix-console/resources/js/pages/Overview.tsx \
+    tools/ferropix-testkit/src/containers.rs deploy/helm/validate.sh \
+    deploy/helm/ferropix/values.yaml website/book/src/operate/matching.md docs/architecture.md \
+    changelog.d/1.fixed.md README.md .claude/rules/testing.md scripts/checks/pin-freshness.sh \
+    scripts/checks/conformance.sh scripts/vendor/ch.sh .github/workflows/build-chart.yml \
+    docs/specs/ihe-pixm/PROVENANCE.md; do
+    expect "the gate is skipped for $path" perf=false -- "$path"
+  done
+  expect "tests with the source they test" perf=true \
+    "perf_reason=the change touches app/ferropix-server/src/feed/pair.rs, which the server is built from" \
+    -- app/ferropix-server/tests/it/e2e/twins.rs app/ferropix-server/src/feed/pair.rs
+  PIN_LINES='+| PostgreSQL test image | `postgres:19` | `compose.yaml` |'
+  expect "a pin the gate reads" perf=true -- docs/VERSIONS.md
+  PIN_LINES="$(printf '%s\n' '+## The chart' '+| Kubernetes JSON schemas | `1` | `scripts/vendor/x.sh` |')"
+  expect "a pin and prose the gate does not read" perf=false -- docs/VERSIONS.md
+  PIN_LINES=""
+  expect "the workflow, its detect or perf job changed" perf=true -- .github/workflows/ci.yml
+  GATE_JOBS_CHANGED=false
+  expect "the workflow, only its other jobs changed" all=true perf=false -- .github/workflows/ci.yml
+  GATE_JOBS_CHANGED=true
+  # jobs NAME same|different EXPRESSION: what the gate reads of ci.yml after
+  # the yq edit.
+  jobs() {
+    local got=different
+    [[ "$(gate_jobs < "$CI")" == "$(yq "$3" "$CI" | gate_jobs)" ]] && got=same
+    if [[ "$got" != "$2" ]]; then
+      echo "affected: self-test failed: $1: wanted $2, got $got" >&2
+      failed=1
+    fi
+  }
+  jobs "a guard step" same '.jobs.guards.steps[0].name = "changed"'
+  jobs "the perf job" different '.jobs.perf.uses = "./other.yml"'
+  jobs "the detect job" different '.jobs.detect.timeout-minutes = 1'
+  jobs "the triggers" different '.on.push.branches = ["other"]'
   if ((failed)); then
     exit 1
   fi
@@ -544,22 +769,53 @@ pin_lines() {
   { git diff -U0 "$1" ${2:+"$2"} -- docs/VERSIONS.md || true; } |
     grep -E '^[-+]' | grep -v -E '^(\+\+\+|---) ' || true
 }
+# gate_jobs_changed: whether ci.yml changed for the performance gate from $1
+# to $2, or to the working tree when $2 is empty.
+gate_jobs_changed() {
+  local old new
+  if ! old="$(git show "$1:$CI" | gate_jobs)"; then
+    echo true
+  elif ! new="$(if [[ -n "$2" ]]; then git show "$2:$CI"; else cat "$CI"; fi | gate_jobs)"; then
+    echo true
+  elif [[ "$old" == "$new" ]]; then
+    echo false
+  else
+    echo true
+  fi
+}
 PIN_LINES=""
+GATE_JOBS_CHANGED=true
 GRAPH="$(graph)"
 [[ -n "$GRAPH" ]] || die "the workspace has no member"
 readonly GRAPH
+SERVER_MEMBERS="$(server_members)"
+server_dirs=()
+while IFS= read -r member; do
+  dir="$(dir_of "$member")"
+  [[ -n "$dir" ]] || die "$member is no workspace member"
+  server_dirs+=("$dir")
+done <<< "$SERVER_MEMBERS"
+SOURCE_READS="$(source_reads ${server_dirs[@]+"${server_dirs[@]}"})"
+GATE_READS="$(gate_reads)"
+readonly SERVER_MEMBERS SOURCE_READS GATE_READS
 case "$mode" in
-all) emit_all ;;
+all)
+  emit_all
+  echo "perf=true"
+  echo "perf_reason=a push to main and a dispatch measure every time"
+  ;;
 diff)
   if [[ "$worktree" == true ]]; then
     PIN_LINES="$(pin_lines "$base" "")"
+    GATE_JOBS_CHANGED="$(gate_jobs_changed "$base" "")"
     {
-      git diff --name-only "$base" --
+      git diff --no-renames --name-only "$base" --
       git ls-files --others --exclude-standard
-    } | sort -u | classify
+    } | sort -u | decide
   else
     PIN_LINES="$(pin_lines "$base" "$head")"
-    git diff --name-only "$base" "$head" | classify
+    GATE_JOBS_CHANGED="$(gate_jobs_changed "$base" "$head")"
+    git diff --no-renames --name-only "$base" "$head" | decide
   fi
   ;;
 self-test) self_test ;;

@@ -966,9 +966,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The `test` job builds the same two packages, so its entry serves here
+      # and this job saves none: the repository's caches hold 10 GB.
       - uses: ./.github/actions/setup-rust
         with:
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-shared-key: test
+          cache-save-if: "false"
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: cargo-nextest

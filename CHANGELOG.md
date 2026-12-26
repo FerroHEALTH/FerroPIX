@@ -13,6 +13,111 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.74] - 2026-12-26
+
+**First upgrade FerroEHR to 6.0.0-rc17 and FerroBRIDGE to v0.0.44, and only then
+FerroPIX.** An answer to ITI-83 can hold two pseudonyms of one patient from this release
+on. FerroEHR up to 6.0.0-rc16 and FerroBRIDGE up to v0.0.43 refuse such an answer, and
+then do not find a patient who was merged.
+
+- **You run FerroBRIDGE:** wait. On 26 December 2026 its v0.0.44 is not out yet. Stay on
+  FerroPIX v0.0.73 until it is.
+- **Another system reads your pseudonyms:** ask its maker whether it takes two identifiers
+  of one domain in an answer, before you upgrade.
+- **You run FerroFED:** it asks for the EHR ids of its members, and those answers do not
+  change.
+
+**What this release repairs and adds:**
+
+- **Twins are no longer joined when their birth order differs.** Two newborns who are both
+  called "Baby girl" became one patient on a shared number, or on a score with `auto_link`
+  on. FerroPIX compares the birth order now. The pair waits for a steward when the order
+  differs, and when one record tells of a multiple birth and the two do not both say which
+  child it is. **When no record tells of a multiple birth, FerroPIX cannot see it, and a
+  shared number still joins the two.**
+- **`$match` (ITI-119) no longer calls a twin `certain`** when only one side states the
+  birth order.
+- **After a merge, a system finds the records of both patients.** ITI-83 answers the
+  current pseudonym and, marked `old`, those of the merged persons. A system that holds
+  only a pseudonym can ask for the others of the same person in the same domain.
+- **FerroPIX starts while its authorization server is not up yet.** Until it has read it,
+  FerroPIX is not ready and refuses the tokens of that server. With
+  `mode = "introspection"` the authorization server still has to be up first.
+
+**At the upgrade:**
+
+1. Stop every server before you start the new release. The first start writes the matching
+   fields of every record again, and a v0.0.73 server cannot read them. A large store
+   takes longer to start this once.
+2. Run `ferropix matching unconfirmed`. It now also lists the persons that hold the
+   records of two children of one birth. FerroPIX does not separate them by itself: a
+   steward looks at each one ([A shared
+   number](https://ferropix.eu/docs/operate/matching.html#a-shared-number)).
+3. Have every source send the birth order of a twin: `Patient.multipleBirthInteger`, or
+   PID-24 and PID-25 in HL7 v2. FerroBRIDGE up to v0.0.43 does not pass it on.
+
+**Known faults in this release:**
+
+- **A new patient can lose their pseudonym when you restore an older backup.** A patient
+  who was registered after the backup gets another pseudonym, and the record under the
+  first one is not found. No command gives the first one back yet (#1280).
+- **`$match` can still call the wrong twin `certain`.** This happens when a steward linked
+  a record with a birth order to one without, and the question states no birth order
+  (#1308).
+- **`$match` calls a patient `certain` on little.** With the default weights a family name
+  and a birth date are enough when nothing else is stated. No feed joins two patients on
+  that alone. Have a person look before a system acts on `certain` (#1239).
+
+### Added
+
+- **A system that holds only a pseudonym finds the others of the same person.** ITI-83
+  takes a pseudonym as `sourceIdentifier` when `targetSystem` names its own domain and
+  no other, and the client is one the domain names. It answers the current pseudonym and,
+  with `use` `old`, those of merged persons, so a reader finds the records made before a
+  merge. It never answers a patient number, another domain or a `targetId`, and never
+  makes a pseudonym. Every other question with a pseudonym is refused as before (#1300).
+
+### Changed
+
+- **An ITI-83 answer carries the pseudonyms of merged patients too.** Beside the
+  survivor's pseudonym it states that of each patient merged into it, with
+  `Identifier.use` `old`, so a system finds the record made before the merge. A
+  survivor without a pseudonym still gets one on the first ask. **Before you
+  upgrade,** upgrade the systems that read pseudonyms: FerroBRIDGE before v0.0.44 and
+  FerroEHR before 6.0.0-rc17 take one pseudonym for a patient, and find no merged
+  patient any more. Make sure any other reader takes two identifiers of one domain in
+  an answer (#1261).
+- **`$match` no longer answers `certain` for a twin when only one side states the birth order.** The other record may be of the other child, so such a pair is graded `probable` at most and scores just below `link_at`. This holds in ITI-119, in the operator's search and in the review queue, for a twin of any age, and also when a record says only that there was a multiple birth. **To check:** a client that sends `onlyCertainMatches` finds a twin whose record states the order only when it sends that order (`multipleBirthInteger`). Records that say nothing of a multiple birth on either side are graded as before (#1305).
+
+### Fixed
+
+- **Two decisions of an administrator left no `AuditEvent`.** Trying a waiting
+  message at once and passing over it (`POST /operator/deliveries/{id}/retry` and
+  `/skip`, since v0.0.71) were in the steward trail alone. Each now writes its
+  record in the same transaction. For the time before, read
+  `GET /operator/actions`: the two kinds, `retry-delivery` and `skip-delivery`,
+  have their word in the console now (#1292)
+- **Correct your own security papers if you copied one of these sentences.** The
+  book said that a database dump shows no identifier: that holds for a domain with
+  `sensitive = true`, the default, and any other identifier is plain in a dump, as
+  names, birth dates and addresses are. It said that the PMIR feed reader of
+  `ihe-iti` drops every demographic: since 0.45.3 it hands over the name, the
+  birth date and the gender. It said that one consumer reads the pseudonyms of a
+  domain: since v0.0.71 a domain names several clients (#1292)
+- The deployment page named a session store of the console, `store = "sealed"`,
+  that the console refuses: its sessions are in its own memory, so a restart signs
+  everyone out (#1292)
+- **After an upgrade to v0.0.73, look for a subscription that belongs to nobody.** The
+  notes of v0.0.73 did not say what follows when its subscriber makes a new one instead,
+  as FerroBRIDGE and FerroEHR do: both go on, and every change arrives twice. End the old
+  one with `POST /operator/subscriptions/{id}/end`, and first wait until
+  `GET /operator/deliveries` no longer lists it, since ending it drops the messages that
+  still wait. The book has the steps (#1292)
+- **Two children of one birth who are not named yet stay two patients.** Until a child is named, a hospital writes a placeholder such as "Baby girl". Two girls of one birth then agree on the name, the birth date, the gender and the address, and a shared number joined them, or a score where `auto_link` is on. FerroPIX compares their birth order now (`Patient.multipleBirth[x]`, `PID-24` and `PID-25`): two orders that differ are never linked without a steward and never graded `certain`. When one record is of a twin and the other does not say which child it is about, the pair waits for a steward too, and the review queue says why. **To check:** run `ferropix matching unconfirmed` once after the upgrade. It also lists the persons that hold the records of two children of one birth (#1297).
+- **A twin of any age waits for a steward until both sources state the birth order.** A source that sends none, or only that there was a multiple birth, no longer links such a patient by itself. Patients that are linked already stay linked (#1297).
+- The first start after this upgrade writes the scoring features of every record once, as `ferropix db migrate` does when you run it first (#1297).
+- **FerroPIX starts when its authorization server is not up yet.** It ended when an issuer did not answer, so two services that came up together, after a power cut or a restore, could leave FerroPIX down. It now starts, answers `503` on readiness with the new indicator `authorization_server`, and asks the issuer again until it is read. Tokens of that issuer are refused with `503` meanwhile. An issuer that answers and breaks a rule still stops the start, and so does one with `mode = "introspection"` that does not answer (#1299).
+
 ## [0.0.73] - 2026-12-25
 
 **This release repairs one security fault and changes no other behaviour. Upgrade every

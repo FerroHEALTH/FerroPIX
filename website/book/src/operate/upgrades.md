@@ -39,7 +39,8 @@ lists the state an upgrade carries across.
 - **Scoring fields.** When a release changes how the matcher normalises a
   field, the same step rewrites the stored scoring fields and blocking keys
   of every record, a thousand at a time, before the server takes traffic.
-  A large store takes longer to start on such a release.
+  A large store takes longer to start on such a release. Stop every server of the
+  older release first: it cannot read the rewritten fields. v0.0.74 is such a release.
 - **The images.** With the chart, `helm upgrade` to the chart version of the
   release ([The Helm chart](helm-chart.md)); with compose, download the
   release's `compose.yaml` or set `FERROPIX_VERSION`. Upgrade the console to

@@ -94,6 +94,8 @@ jiff.workspace = true
 jsonwebtoken.workspace = true
 # The `healthcheck` job asks the server beside it for its readiness.
 reqwest = { workspace = true, features = ["rustls"] }
+# What an untrusted certificate looks like in a failed read of an issuer.
+rustls.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 # The bodies of the FHIR face, written from the generated model, and the

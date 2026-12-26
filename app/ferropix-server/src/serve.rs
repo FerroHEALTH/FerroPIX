@@ -63,7 +63,7 @@ pub enum ServeError {
 ///
 /// # Errors
 /// Returns [`ServeError::Store`] when the store refuses to start,
-/// [`ServeError::Auth`] when an authorization server cannot be read,
+/// [`ServeError::Auth`] when an authorization server breaks a rule,
 /// [`ServeError::Audit`] when the audit spool or its repository cannot
 /// start, [`ServeError::Xcpd`] when the XCPD gateway's client cannot be
 /// built, [`ServeError::Pmir`] when the ITI-93 sender's cannot,
@@ -100,16 +100,12 @@ pub async fn serve_settings(
         ..
     } = settings;
     let facts = usage_report::Facts::new(profile, services, domains.len());
-    let smart = Arc::new(
-        auth::Smart::discover(auth, &domains)
-            .await
-            .map_err(ServeError::Auth)?,
-    );
+    let (smart, reading) = resource_server(auth, &domains).await?;
     let mounts = fhir::Mounts::of(&pixm, &pdqm, &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
     let listening = hl7v2::Listening::default();
-    let health = registry(&store, &audit, hl7v2.as_ref().map(|_| &listening));
+    let health = registry(&store, &audit, &smart, hl7v2.as_ref().map(|_| &listening));
     let lifecycle = Lifecycle::default();
     let at = fhir::Address {
         base: server.base_path.as_str(),
@@ -166,11 +162,27 @@ pub async fn serve_settings(
         mllp,
         sender,
         server.shutdown_timeout.get(),
-        [draining, reporting],
+        [draining, reporting, reading],
     )
     .await;
     store.close().await;
     served
+}
+
+/// Starts the resource server `auth` names over `domains`, with the task that
+/// reads the authorization servers that did not answer.
+///
+/// # Errors
+/// Returns [`ServeError::Auth`] when an authorization server breaks a rule.
+async fn resource_server(
+    auth: config::section::auth::AuthSettings,
+    domains: &[config::section::domain::DomainSeed],
+) -> Result<(Arc<auth::Smart>, Option<tokio::task::JoinHandle<()>>), ServeError> {
+    let smart = auth::Smart::discover(auth, domains)
+        .await
+        .map_err(ServeError::Auth)?;
+    let reading = smart.read_late();
+    Ok((Arc::new(smart), reading))
 }
 
 /// Serves `app` on `listener` as `server` configures it, over TLS when
@@ -217,7 +229,7 @@ async fn wound_down(
     mllp: Option<tokio::task::JoinHandle<()>>,
     sender: tokio::task::JoinHandle<()>,
     drain: std::time::Duration,
-    tasks: [Option<tokio::task::JoinHandle<()>>; 2],
+    tasks: [Option<tokio::task::JoinHandle<()>>; 3],
 ) {
     if let Some(mllp) = mllp {
         drained(mllp).await;
@@ -422,11 +434,12 @@ fn audit_trail(
 
 /// Returns the readiness registry: the database, the audit spool's
 /// headroom, the audit outbox's quarantine, the outbox sender's backlog, the
-/// recipients that are behind and, when the HL7 v2 face runs, its
-/// listener.
+/// recipients that are behind, the authorization servers and, when the HL7 v2
+/// face runs, its listener.
 fn registry(
     store: &store::Store,
     audit: &audit::Audit,
+    smart: &Arc<auth::Smart>,
     listening: Option<&hl7v2::Listening>,
 ) -> Registry {
     let health = Registry::default()
@@ -434,7 +447,10 @@ fn registry(
         .and(Arc::new(audit::Headroom(audit.clone())))
         .and(Arc::new(audit::Quarantine(audit.clone())))
         .and(Arc::new(outbox::Backlog::new(store.clone())))
-        .and(Arc::new(outbox::Behind::new(store.clone())));
+        .and(Arc::new(outbox::Behind::new(store.clone())))
+        .and(Arc::new(auth::late::AuthorizationServers(Arc::clone(
+            smart,
+        ))));
     match listening {
         Some(listening) => health.and(Arc::new(listening.clone())),
         None => health,
@@ -562,11 +578,9 @@ mod tests {
     async fn agreed_by_the_feed_client(peer: &KxPeer) -> Option<NamedGroup> {
         // NOTE: ferrohealth-server `run::Run`; the server's run path installs the family
         // provider as the process default before the feed client is built.
-        drop(
-            tokio_rustls::rustls::crypto::CryptoProvider::install_default(
-                std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
-            ),
-        );
+        drop(rustls::crypto::CryptoProvider::install_default(
+            std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
+        ));
         let settings = PmirSettings {
             enabled: true,
             max_attempts: 1,

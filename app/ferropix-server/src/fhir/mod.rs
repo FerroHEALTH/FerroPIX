@@ -32,12 +32,13 @@ use ferrohealth_health::lifecycle::Lifecycle;
 use ferrohealth_health::registry::Registry;
 use ferropix_operator_api::health::{Dependencies, Outcome, Server, Upstream, UpstreamKind};
 use http::StatusCode;
+use http::header::RETRY_AFTER;
 
 use crate::audit::Audit;
 use crate::audit::reserve::{self, Reserving};
+use crate::auth::Smart;
 use crate::auth::guard::{self, Confine};
 use crate::auth::table::{self, Mount};
-use crate::auth::{Discovery, Smart};
 use crate::config::section::matching::Matching;
 use crate::config::section::operator::Operator;
 use crate::config::section::profiles::{Deprecated, Pdqm, Pixm, PmirSettings};
@@ -153,8 +154,7 @@ pub fn routes(
     backend: &Backend,
 ) -> Result<Router, Unserved> {
     let (base, public_base_url) = (address.base, address.public_base_url);
-    let statement = Arc::new(capability::statement(public_base_url, smart, mounts));
-    let configuration = smart.configuration().map(Arc::new);
+    let statement = Arc::new(capability::Statement::new(public_base_url, smart, mounts));
     let manager = Arc::new(pixm::Manager::new(
         &backend.store,
         &backend.matching,
@@ -216,15 +216,15 @@ pub fn routes(
                 let statement = Arc::clone(&statement);
                 on(filter, move |request: Request| {
                     let statement = Arc::clone(&statement);
-                    async move { metadata(&statement, &request) }
+                    async move { metadata(&statement.now(), &request) }
                 })
             }
             "ITI-83" | "ITI-104" => pixm_route(&route.method, filter, &manager),
             "smart-configuration" => {
-                let configuration = configuration.clone();
+                let smart = Arc::clone(smart);
                 on(filter, move || {
-                    let configuration = configuration.clone();
-                    async move { discovery(configuration.as_deref()) }
+                    let smart = Arc::clone(&smart);
+                    async move { discovery(&smart) }
                 })
             }
             "operator-dependencies" => {
@@ -340,10 +340,14 @@ fn pixm_route(
 /// `GET {base}/fhir/.well-known/smart-configuration`: the SMART discovery
 /// document, which "SHALL be JSON, regardless of `Accept` headers" (SMART
 /// App Launch 2.2.0, Conformance, §Using Well-Known), or `404` on a surface
-/// of Basic users alone.
-fn discovery(configuration: Option<&Discovery>) -> Response {
-    match configuration {
-        Some(document) => body(StatusCode::OK, document, "application/json"),
+/// of Basic users alone. While the authorization server is not read it answers
+/// `503`, since the document requires its `token_endpoint` (§Metadata).
+fn discovery(smart: &Smart) -> Response {
+    match smart.configuration() {
+        Some(document) => body(StatusCode::OK, &document, "application/json"),
+        None if smart.is_pending() => {
+            (StatusCode::SERVICE_UNAVAILABLE, [(RETRY_AFTER, "5")]).into_response()
+        }
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

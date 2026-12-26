@@ -185,7 +185,7 @@ async fn get_over_tls(pki: &Pki, port: u16, present: bool) -> (Option<ProtocolVe
         .expect("a root");
     // The process may hold more than one rustls provider, so the case names its own.
     let builder = ClientConfig::builder_with_provider(Arc::new(
-        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("the versions")

@@ -1774,6 +1774,7 @@ dependencies = [
  "proptest",
  "rcgen",
  "reqwest",
+ "rustls",
  "secrecy",
  "serde",
  "serde_json",

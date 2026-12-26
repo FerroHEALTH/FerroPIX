@@ -1012,6 +1012,7 @@ export const en = {
             hl7v2_listener: 'HL7 v2 listener',
             outbox: 'Notifications',
             feed_recipients: 'Subscribers and consumers',
+            authorization_server: 'Authorization server',
         } as Record<string, string>,
         upstreams: { audit_repository: 'Audit repository', subscriber: 'Subscriber', consumer: 'Consumer' },
         notYet: 'nothing sent yet',

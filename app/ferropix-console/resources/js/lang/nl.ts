@@ -1025,6 +1025,7 @@ export const nl: ConsoleMessages = {
             hl7v2_listener: 'HL7 v2-ontvanger',
             outbox: 'Meldingen',
             feed_recipients: 'Abonnees en afnemers',
+            authorization_server: 'Autorisatieserver',
         } as Record<string, string>,
         upstreams: { audit_repository: 'Auditrepository', subscriber: 'Abonnee', consumer: 'Afnemer' },
         notYet: 'nog niets verzonden',

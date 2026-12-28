@@ -324,7 +324,10 @@ async fn a_pseudonym_given_back_is_told_as_a_new_one_is_and_its_undo_too() {
         carried(&ehr[2]),
         "it is the patient's current one"
     );
-    assert!(carried(&ehr[3]).is_empty(), "the undo takes it away");
+    assert!(
+        ehr[3].contains(FIRST) && !ehr[3].contains(&value.to_string()),
+        "the undo tells of the patient without it, and of nobody else"
+    );
 }
 
 #[tokio::test]

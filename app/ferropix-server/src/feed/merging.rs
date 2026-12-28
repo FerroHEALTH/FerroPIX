@@ -283,8 +283,12 @@ pub async fn revert(
         .bind(merged.map(PersonId::uuid))
         .execute(&mut *transaction)
         .await?;
-    let changes: Vec<announce::Change> =
-        persons.into_iter().map(announce::Change::Updated).collect();
+    let mut changes = Vec::with_capacity(persons.len());
+    for person in persons {
+        if had_record(&mut transaction, person).await? {
+            changes.push(announce::Change::Updated(person));
+        }
+    }
     announce::announce(&mut transaction, store, &changes)
         .await
         .map_err(DecideError::Feed)?;
@@ -307,6 +311,16 @@ pub async fn revert(
             removed: given.removed,
         },
     ))
+}
+
+/// Returns whether `person` ever had a record. The person that held a pseudonym
+/// given back ([`crate::feed::returned`]) had none, and is no patient to tell
+/// anyone of.
+async fn had_record(connection: &mut PgConnection, person: PersonId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pix.link WHERE person_id = $1)")
+        .bind(person.uuid())
+        .fetch_one(&mut *connection)
+        .await
 }
 
 /// Returns the latest unreverted merge that `survivor` is in, the one a

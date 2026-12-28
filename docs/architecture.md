@@ -358,7 +358,11 @@ boundaries: our own design.
   §2:3.104.4.2.3, or an ITI-93 merge, PMIR 1.6.0 §2:3.93.4.1.2.4): both
   records of the domain locked, the subsumed one inserted when the store
   lacks it and the survivor refused when the store lacks it or holds it
-  removed or subsumed; the subsumed record takes the message's version; the subsumed record gets `active = false`
+  removed or subsumed; the subsumed record takes the message's version; the
+  identifiers an ADT^A40 states beside the pair are the survivor's (ITI TF-2
+  §3.8.4.2.2.4), so its record takes the ones it lacks in a version of its own,
+  except a second one where a person has one and any when a newer message stated
+  the list (`feed::gained`, our own design); the subsumed record gets `active = false`
   and `replaced_by`; when the two records sit in different persons, the
   persons are merged with `kind = source` (the Source's statement is the
   ground), recorded in `merge` and `merge_effect` as a steward merge would
@@ -413,7 +417,9 @@ boundaries: our own design.
   `merge_effect` a link to it again, marks the merge `reverted_at`, and
   records the action. The record a Source's merge subsumed becomes active,
   replaced by none, and takes its version from before the merge message as
-  its next, because an ADT^A40 states the survivor in that message. A Source's
+  its next, because an ADT^A40 states the survivor in that message, and the
+  survivor's record gives back the identifiers that message added, unless its
+  Source has stated its list since. A Source's
   merge is kept also when it joined no two persons: its number then goes back
   to the person it was in all along, or, known from the merge message alone,
   is removed, so the next feed adds it as a new patient. A record its Source

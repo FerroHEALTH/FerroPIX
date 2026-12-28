@@ -355,7 +355,7 @@ impl Manager {
             Feed::Revise(revision) => self.feeder.revise(revision, &context, recording).await,
             Feed::ResolveDuplicate(merge) => {
                 self.feeder
-                    .resolve_duplicate(merge, &context, recording)
+                    .resolve_duplicate(merge, None, &context, recording)
                     .await
             }
             _ => return wire::send(&Case::Internal.answer(), format),

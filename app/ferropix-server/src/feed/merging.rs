@@ -23,7 +23,7 @@ use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::{DecideError, refuse_contradicting};
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, FeedError, announce, undone};
+use crate::feed::{Context, FeedError, announce, gained, undone};
 use crate::store::record::PersonId;
 use crate::store::{Store, StoreError};
 
@@ -277,6 +277,9 @@ pub async fn revert(
     let effects = undone::returning(&mut transaction, merge).await?;
     let ended = (survivor, action);
     let given = undone::give_back(&mut transaction, store, &effects, ended, context)
+        .await
+        .map_err(DecideError::Feed)?;
+    gained::take_back(&mut transaction, store, merge, context)
         .await
         .map_err(DecideError::Feed)?;
     sqlx::query("UPDATE pix.person SET status = 'active', merged_into = NULL WHERE id = $1")

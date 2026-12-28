@@ -181,6 +181,7 @@ impl Feeder {
                             system,
                             subsumed: &deprecated,
                             survivor: &kept,
+                            states: None,
                         },
                         patient,
                     )

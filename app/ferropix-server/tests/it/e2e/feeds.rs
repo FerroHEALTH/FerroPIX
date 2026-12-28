@@ -171,7 +171,7 @@ impl Fed {
     ) -> Result<Applied, FeedError> {
         let recording = Recording::new(&self.audit, &no_records);
         self.feeder
-            .resolve_duplicate(merge, context, recording)
+            .resolve_duplicate(merge, None, context, recording)
             .await
     }
 

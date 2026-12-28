@@ -29,6 +29,7 @@ pub mod announce;
 pub mod apart;
 mod attempt;
 pub mod change;
+pub mod gained;
 mod link;
 pub mod load;
 pub mod master;
@@ -61,6 +62,7 @@ use crate::feed::attempt::{
     local_keys, me,
 };
 use crate::feed::change::{Completed, Stated};
+use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
@@ -144,6 +146,9 @@ pub struct Applied {
     /// The domains the message's identifiers were read under, `None` after a
     /// removal, which carries none beside its own.
     pub domains: Option<Arc<Domains>>,
+    /// The identifiers the message states of the survivor of a resolved
+    /// duplicate that its record did not take.
+    pub declined: Vec<Declined>,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -227,12 +232,16 @@ impl Feeder {
     /// Applies a Resolve Duplicate Patient message (PIXm 3.1.0
     /// §2:3.104.4.2), its records inserted in its transaction.
     ///
+    /// An ADT^A40 also names identifiers of the patient who survives, `states`,
+    /// which the surviving record takes ([`gained`]).
+    ///
     /// # Errors
     /// As [`Feeder::revise`], and [`FeedError::SurvivorNotFound`] when the
     /// surviving identifier names no active record of the domain.
     pub async fn resolve_duplicate(
         &self,
         merge: &Merge,
+        states: Option<&Survivor>,
         context: &Context,
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
@@ -240,6 +249,7 @@ impl Feeder {
             system: merge.subsumed().system(),
             subsumed: merge.subsumed().value().expose_secret(),
             survivor: merge.survivor().value().expose_secret(),
+            states,
         };
         self.apply(
             Step::Resolve(resolving, merge.patient()),
@@ -448,6 +458,7 @@ impl Feeder {
             candidates: Vec::new(),
             scored: 0,
             domains: None,
+            declined: Vec::new(),
         })
     }
 
@@ -465,10 +476,15 @@ impl Feeder {
         let (domain, subsumed) = condition(&domains.list, resolving.system, resolving.subsumed)?;
         let (_, survivor) = condition(&domains.list, resolving.system, resolving.survivor)?;
         let carried = write::carried(patient, &domains.list, keys)?;
+        let stated = match resolving.states {
+            Some(states) => write::carried(&states.identifiers, &domains.list, keys)?,
+            None => Vec::new(),
+        };
         let subsumed_hmac = keys.hmac(domain.id.uuid(), &subsumed);
         let survivor_hmac = keys.hmac(domain.id.uuid(), &survivor);
         let mut identities = identity_keys(&subsumed_hmac, &carried);
         identities.push(record::identity_key(&survivor_hmac));
+        identities.extend(authoritative_keys(&stated));
         write::advisory(&mut *transaction, identities).await?;
         let Some(kept) = write::lock(&mut *transaction, domain.id, &survivor_hmac).await? else {
             return Err(FeedError::SurvivorNotFound);
@@ -502,6 +518,16 @@ impl Feeder {
         .await
         .map_err(store)?;
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
+        let at = resolving.states.and_then(|states| states.at);
+        let declined = gained::give(
+            &mut *transaction,
+            keys,
+            &kept,
+            (&stated, at),
+            &domains.list,
+            context,
+        )
+        .await?;
         let (subject, survivor_carried, version) =
             current(&mut *transaction, keys, kept.id, &domains.list).await?;
         write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
@@ -535,6 +561,7 @@ impl Feeder {
             candidates: linked.candidates,
             scored: linked.scored,
             domains: Some(Arc::new(domains)),
+            declined,
         })
     }
 

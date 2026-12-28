@@ -19,8 +19,10 @@
 //! Manager audit record (§3.8.5.1.2, §3.8.5.2.2) and a receipt, so a
 //! message sent again is acknowledged again and not applied twice.
 //!
-//! An identifier that is not stored is named in the `AA` by an ERR of severity
-//! `W` (HL7 v2.5.1 §2.15.5.4). ITI-8 has no rule for one: our own design.
+//! An identifier the patient is not found by is named in the `AA` by an ERR of
+//! severity `W` (HL7 v2.5.1 §2.15.5.4). ITI-8 has no rule for one: our own
+//! design. The numbers of PID-3 in an A40 are the surviving patient's
+//! ([`crate::feed::gained`]).
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity};
 use ferrobridge_hl7v2::parse::{Message, Parsed, Segment};
@@ -28,17 +30,18 @@ use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::pixm::server::feed::Feed;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::domain::DomainKind;
 use crate::config::section::hl7v2::Sender;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
+use crate::feed::gained::Survivor;
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
-use crate::store::identifier::ended;
+use crate::store::identifier::{Rule, ended};
 use crate::store::record::{Channel, Domain, PersonId, in_use};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
@@ -148,7 +151,7 @@ pub(super) async fn receive(
             .and_then(sent_at),
         event: message.message_type(2),
         person: settled.person,
-        error: settled.faults.first().map(|fault| fault.code.code()),
+        error: noted(&settled.faults),
     };
     if settled.final_outcome
         && let Err(error) = receipt::record(face.store.pool(), &written).await
@@ -156,6 +159,16 @@ pub(super) async fn receive(
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the receipt of a message could not be written");
     }
     acknowledge(header, settled.code, &settled.faults, stamped)
+}
+
+/// The code a receipt keeps of `faults`: an unknown identifier or domain, which
+/// a source's page counts, before any other.
+fn noted(faults: &[Error]) -> Option<&'static str> {
+    faults
+        .iter()
+        .find(|fault| fault.code == ErrorCode::UnknownKeyIdentifier)
+        .or(faults.first())
+        .map(|fault| fault.code.code())
 }
 
 /// Reads, applies and audits one ITI-8 message.
@@ -167,7 +180,7 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
         ));
     };
     let message = parsed.message();
-    let read = match read(face, parsed, domain, merge).await {
+    let mut read = match read(face, parsed, domain, merge).await {
         Ok(read) => read,
         Err(settled) => return *settled,
     };
@@ -186,21 +199,15 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
         }
         (Feed::ResolveDuplicate(resolved), _) => {
             face.feeder
-                .resolve_duplicate(resolved, &context, recording)
+                .resolve_duplicate(resolved, read.states.as_ref(), &context, recording)
                 .await
         }
         _ => Err(FeedError::Evidence),
     };
     match applied {
         Ok(applied) => {
-            let mut warnings = read.aside;
-            if let Some(domains) = &applied.domains {
-                let others = read
-                    .carried
-                    .iter()
-                    .filter(|cx| cx.system.as_deref() != Some(domain));
-                warnings.extend(others.filter_map(|cx| not_held(cx, &domains.list)));
-            }
+            let mut warnings = left_out(face, &read, &applied, domain);
+            warnings.append(&mut read.aside);
             tracing::info!(action = ?applied.action, left_out = warnings.len(), "an ITI-8 message is applied");
             Settled {
                 code: Code::Accept,
@@ -226,8 +233,9 @@ struct Read {
     stated: Option<Stated>,
     /// The identifiers of PID-3.
     carried: Vec<Cx>,
-    /// A warning for each identifier a merge does not take, whatever its
-    /// domain.
+    /// What a merge states of the patient who survives.
+    states: Option<Survivor>,
+    /// A warning for each identifier of MRG-1 beside the one merged.
     aside: Vec<Error>,
 }
 
@@ -271,21 +279,24 @@ async fn read(
                 "PID-3 carries no identifier in the domain the sender feeds",
             )
         })?;
+    if merge {
+        one_pair(message)?;
+    }
     let pair = if merge {
-        Some(pair(message, &face.authorities, domain, (&own, &carried))?)
+        Some(pair(message, &face.authorities, domain, &carried)?)
     } else {
         None
     };
-    let (identifiers, links, subsumed, aside) = match pair {
+    let (links, survivor, subsumed, aside) = match pair {
         Some(pair) => (
-            Some(pair.identifiers),
             vec![pid::replaced_by(domain, &own.value)],
+            Some(pair.states),
             Some(pair.subsumed),
             pair.aside,
         ),
-        None => (None, Vec::new(), None, Vec::new()),
+        None => (Vec::new(), None, None, Vec::new()),
     };
-    let identifiers = identifiers.as_ref().unwrap_or(&carried);
+    let identifiers = subsumed.as_ref().map_or(&*carried, std::slice::from_ref);
     let patient = pid::patient(parsed, index, identifiers, links, &face.terminology)
         .await
         .map_err(|error| Box::new(unmapped(&error)))?;
@@ -309,28 +320,45 @@ async fn read(
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
         carried,
+        states: survivor,
         aside,
     })
+}
+
+/// Refuses an A40 of more than one pair whole, before any of it is applied.
+// NOTE: ITI TF-2 §3.8.4.2.2: "A separate merge message shall be sent for each pair of patient
+// records to be merged."
+fn one_pair(message: &Message) -> Result<(), Box<Settled>> {
+    for (id, field) in [("PID", 3), ("MRG", 1)] {
+        let segments = message.segments().iter();
+        if segments.filter(|segment| segment.id() == id).count() > 1 {
+            return Err(Box::new(Settled::refused(fault_at(
+                location(id, 2, field, None, None),
+                ErrorCode::SegmentSequence,
+                "nothing is merged: the message holds more than one pair of patients, so send an A40 for each pair",
+            ))));
+        }
+    }
+    Ok(())
 }
 
 /// The pair an A40 merges, and what it names beside it.
 struct Pair {
     /// MRG-1, the subsumed identifier.
     subsumed: Cx,
-    /// The identifiers of the subsumed record: its own, and those of PID-3 in
-    /// other domains.
-    identifiers: Vec<Cx>,
-    /// A warning for each identifier the merge does not take.
+    /// The identifiers of PID-3 in other domains, the surviving patient's.
+    states: Survivor,
+    /// A warning for each further identifier of MRG-1.
     aside: Vec<Error>,
 }
 
-/// Reads the pair the A40 `message` merges in `domain`: the first identifier
-/// of MRG-1 into `own`, of the identifiers `carried` in PID-3.
+/// Reads the pair the A40 `message` merges in `domain`, `carried` the
+/// identifiers of its PID-3.
 fn pair(
     message: &Message,
     authorities: &Authorities,
     domain: &str,
-    (own, carried): (&Cx, &[Cx]),
+    carried: &[Cx],
 ) -> Result<Pair, Box<Settled>> {
     let mrg = segment(message, "MRG").ok_or_else(|| {
         fault_at(
@@ -354,66 +382,87 @@ fn pair(
             "MRG-1 is not in the domain the sender feeds",
         ))));
     }
-    let mut identifiers = vec![subsumed.clone()];
-    let mut aside = Vec::new();
-    for cx in carried {
-        if cx.system.as_deref() != Some(domain) {
-            identifiers.push(cx.clone());
-        } else if cx.value != own.value {
-            aside.push(beside_the_pair("PID", 3, cx));
-        }
-    }
-    aside.extend(
-        listed
-            .filter(|cx| (&cx.system, &cx.value) != (&subsumed.system, &subsumed.value))
-            .map(|cx| beside_the_pair("MRG", 1, &cx)),
-    );
+    let aside = listed
+        .filter(|cx| (&cx.system, &cx.value) != (&subsumed.system, &subsumed.value))
+        .map(|cx| {
+            warning_at(
+                location("MRG", 1, 1, Some(cx.repetition), None),
+                ErrorCode::Accepted,
+                "the identifier is not merged: a merge takes the first one of MRG-1, so send an A40 for each other one",
+            )
+        })
+        .collect();
+    let others = carried
+        .iter()
+        .filter(|cx| cx.system.as_deref() != Some(domain));
     Ok(Pair {
         subsumed,
-        identifiers,
+        states: Survivor {
+            identifiers: pid::holding(others),
+            at: event(message),
+        },
         aside,
     })
 }
 
-/// The warning for the PID-3 identifier `cx` when the feed does not hold it
-/// under `domains`, the store's, `None` for one it holds.
-fn not_held(cx: &Cx, domains: &[Domain]) -> Option<Error> {
-    let at = |component| location("PID", 1, 3, Some(cx.repetition), Some(component));
-    let Some(domain) = cx
-        .system
-        .as_deref()
-        .and_then(|system| in_use(domains, system))
-    else {
-        return Some(warning_at(
-            at(4),
-            ErrorCode::UnknownKeyIdentifier,
-            "the identifier is not stored: its assigning authority names no domain in use here",
-        ));
+/// The warnings for the identifiers of PID-3 the patient is not found by after
+/// `applied`, the message `read` of a sender that feeds `domain`.
+fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Error> {
+    let Some(domains) = &applied.domains else {
+        return Vec::new();
     };
-    let over = domain.kind == DomainKind::Authoritative
-        && cx
-            .expires
-            .as_deref()
-            .is_some_and(|end| ended(end, jiff::Timestamp::now()));
-    over.then(|| {
-        warning_at(
-            at(8),
-            ErrorCode::Accepted,
-            "the identifier is not stored: its last valid day is over",
-        )
-    })
+    let own = read.own.value.expose_secret();
+    read.carried
+        .iter()
+        .filter_map(|cx| {
+            let at = |component| location("PID", 1, 3, Some(cx.repetition), component);
+            let taken = |at, text: &str| Some(warning_at(at, ErrorCode::Accepted, text));
+            let system = cx.system.as_deref();
+            let Some(held) = system.and_then(|system| in_use(&domains.list, system)) else {
+                return Some(warning_at(
+                    at(Some(4)),
+                    ErrorCode::UnknownKeyIdentifier,
+                    "the identifier is not stored: its assigning authority names no domain in use here, or its name and its OID name two",
+                ));
+            };
+            let found = held.kind == DomainKind::Authoritative;
+            if held.system == domain {
+                let fed = cx.value == *own || (found && read.states.is_none());
+                return if fed {
+                    None
+                } else {
+                    taken(at(None), "the patient is not found by this identifier unless it was fed or merged on its own: a message feeds one identifier of the sender's domain")
+                };
+            }
+            let over = |end: &str| ended(end, jiff::Timestamp::now());
+            if found && cx.expires.as_deref().is_some_and(over) {
+                return taken(at(Some(8)), "the identifier is not stored: its last valid day is over");
+            }
+            declined(face, applied, held, cx).then(|| {
+                warning_at(
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the identifier is not stored: the surviving patient has another one of its domain, or a newer message stated the list; send the list in an A08 of that patient",
+                )
+            })
+        })
+        .collect()
 }
 
-/// The warning for `cx`, a repetition of field `field` of the segment `id`
-/// of an A40 beside the pair it merges.
-// NOTE: ITI TF-2 §3.8.4.2.2: "A separate merge message shall be sent for each pair of patient
-// records to be merged."
-fn beside_the_pair(id: &str, field: usize, cx: &Cx) -> Error {
-    warning_at(
-        location(id, 1, field, Some(cx.repetition), None),
-        ErrorCode::Accepted,
-        "the identifier is not taken: a merge joins one pair, so send a message for each pair",
-    )
+/// Whether the surviving record of the merge `applied` did not take `cx`, an
+/// identifier of `domain`.
+fn declined(face: &Face, applied: &Applied, domain: &Domain, cx: &Cx) -> bool {
+    if applied.declined.is_empty() {
+        return false;
+    }
+    // NOTE: no specification governs this: our own design; a value the rule refuses was refused
+    // with its message, so one that does not read here was declined by nobody.
+    Rule::of(&domain.system)
+        .normalise(&cx.value)
+        .is_ok_and(|value| {
+            let hmac = face.store.sealer().hmac(domain.id.uuid(), &value);
+            applied.declined.contains(&(domain.id, hmac))
+        })
 }
 
 /// The warning for a message sent again that left an identifier out when it
@@ -423,7 +472,7 @@ fn again() -> Error {
         severity: Severity::Warning,
         ..fault(
             ErrorCode::Accepted,
-            "the message was applied before without every identifier it holds and is not applied again; send it with a new MSH-10 to have it read again",
+            "the message was applied before without every identifier it holds and is not applied again; once the identifier can be stored, send it with a new MSH-10",
         )
     }
 }

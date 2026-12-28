@@ -79,7 +79,9 @@ ADT^A01, A04, A05 and A08 add or revise a patient, and ADT^A40 merges the
 MRG-1 identifier into the PID-3 identifier. The identifier fed is the PID-3
 repetition in the sender's domain; a repetition with no assigning authority
 takes the sender's domain. The other repetitions in domains FerroPIX holds,
-a BSN among them, are carried as a FHIR feed carries them.
+a BSN among them, are carried as a FHIR feed carries them. A number of another
+hospital or laboratory (a local domain) is kept, and finds the patient once the
+source of that domain has fed it.
 
 An identifier that is not stored is named in the answer: the `AA` carries one ERR
 of severity `W` for each, with its place and never its value. The patient cannot be
@@ -94,7 +96,13 @@ name, through the HL7 v2-to-FHIR structure maps that FerroBRIDGE's
 transaction as ITI-104, so the deterministic match and the merge are the same.
 An A40 is the Resolve Duplicate message: the
 subsumed record is replaced by the survivor, its person merged into the
-survivor's.
+survivor's. PID-3 lists the numbers of the patient who survives (ITI TF-2
+§3.8.4.2.2.4), so a number the surviving record does not hold yet is added to it,
+and the patient is found by it. Nothing else of the survivor changes; send an A08
+for that. A number that would give the patient a second one where a person has
+one, such as a second BSN, is not added, nor is any when a newer message stated
+the list. The undo of the merge takes the added numbers back, unless the source has
+stated its list since.
 
 ### What a message changes
 
@@ -166,9 +174,12 @@ also when MSH-15 or MSH-16 asks for another:
 | Answer | When |
 |---|---|
 | `AA` | The message is applied. |
-| `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here. Add the domain, then send the message with a new MSH-10. |
+| `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
+| `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
-| `AA`, ERR `PID^1^3^n` or `MRG^1^1^n` code `0`, `W` | An A40 names repetition `n` beside the pair it merges. Send one A40 for each pair (ITI TF-2 §3.8.4.2.2). |
+| `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, or a newer message stated the list. Send the list in an A08 of that patient. |
+| `AA` to an A40, ERR `MRG^1^1^n` code `0`, `W` | Repetition `n` of MRG-1 is not merged: a merge takes the first. Send an A40 for each other one. |
+| `AE`, ERR `PID^2^3` or `MRG^2^1` code `100` | An A40 holds more than one pair of patients, and nothing of it is applied. Send one A40 for each pair (ITI TF-2 §3.8.4.2.2). |
 | `AE`, ERR `PID^1^3^1^4` code `204` | PID-3 carries no identifier in the sender's domain. |
 | `AE`, ERR code `101` | PID-3 or MRG-1 is missing. |
 | `AE`, ERR `MRG^1^1^1^4` code `204` | MRG-1 is not in the sender's domain. |
@@ -178,6 +189,11 @@ also when MSH-15 or MSH-16 asks for another:
 | `AR`, ERR code `200` | Any other message type or trigger event. |
 | `AR`, ERR `MSH^1^12` code `203` | MSH-12 names a version FerroPIX has no tables of. It reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2 and later. |
 | `AR`, ERR code `207` | The store, the audit spool or the terminology server cannot take the message; send it again. |
+
+**An ERR beside an `AA` is no refusal.** The message is applied. An interface engine
+that takes any ERR for a refusal may stop its queue or send the message again, for
+example for each patient with an insurer's number FerroPIX has no domain for. Let it
+read MSA-1, or ERR-4: `W` is a warning and `E` an error. Or add the domain.
 
 A message sent again with the same MSH-10 from the same sender is
 acknowledged with the code it got the first time and is not applied again.

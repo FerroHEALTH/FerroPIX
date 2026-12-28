@@ -8,6 +8,7 @@
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
+use crate::feed::gained::Survivor;
 use crate::feed::link::{Current, Me};
 use crate::feed::write::Carried;
 use crate::feed::{FeedError, announce, master, store};
@@ -86,6 +87,9 @@ pub(super) struct Resolving<'a> {
     pub(super) subsumed: &'a str,
     /// The surviving identifier's value.
     pub(super) survivor: &'a str,
+    /// What the message states of the patient who survives, `None` when it
+    /// states the subsumed one alone.
+    pub(super) states: Option<&'a Survivor>,
 }
 
 /// Returns the domain `system` names and the normalised `value`.

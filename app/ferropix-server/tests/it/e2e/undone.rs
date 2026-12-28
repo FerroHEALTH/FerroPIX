@@ -42,7 +42,7 @@ async fn resolved(harness: &Harness, subsumed: &str, survivor: &str, family: &st
 }
 
 /// The person ITI-83 answers for `value` in `system`.
-async fn owner(harness: &Harness, system: &str, value: &str) -> Vec<String> {
+pub(super) async fn owner(harness: &Harness, system: &str, value: &str) -> Vec<String> {
     let answer = harness.pix_get(system, value, &[]).await;
     assert_eq!(StatusCode::OK, answer.status, "{value}: {}", answer.body);
     answer.target_ids()
@@ -58,7 +58,7 @@ async fn assert_owner(harness: &Harness, value: &str, person: &str) {
 }
 
 /// The latest merge that took `person`.
-async fn merge_of(harness: &Harness, person: &str) -> String {
+pub(super) async fn merge_of(harness: &Harness, person: &str) -> String {
     sqlx::query_scalar(
         "SELECT id::text FROM pix.merge WHERE merged_id = $1::uuid ORDER BY made_at DESC LIMIT 1",
     )
@@ -69,7 +69,7 @@ async fn merge_of(harness: &Harness, person: &str) -> String {
 }
 
 /// Undoes `merge` and returns how many numbers moved back.
-async fn undo(harness: &Harness, merge: &str) -> u64 {
+pub(super) async fn undo(harness: &Harness, merge: &str) -> u64 {
     let seen = revert_preview(harness, merge).await;
     assert_eq!(None, seen.first_revert, "no later merge stands in the way");
     let outcome: Outcome = document(&revert(harness, merge, &seen).await, "the undo");

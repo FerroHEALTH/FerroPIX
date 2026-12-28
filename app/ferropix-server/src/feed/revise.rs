@@ -230,5 +230,6 @@ fn applied(locked: &write::Locked, linked: link::Linked, domains: Arc<Domains>) 
         candidates: linked.candidates,
         scored: linked.scored,
         domains: Some(domains),
+        declined: Vec::new(),
     }
 }

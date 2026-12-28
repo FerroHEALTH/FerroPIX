@@ -25,6 +25,9 @@ use ferrobridge_hl7v2::parse::structure::segment_of;
 use ferrobridge_hl7v2::parse::{self, Parsed};
 use ferrobridge_hl7v2::write::value::{Component, Field, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
+use fhir_types::r4::identifier::Identifier;
+use fhir_types::r4::patient::Patient;
+use fhir_types::r4::period::Period;
 
 use crate::config::section::hl7v2::authority::Authorities;
 
@@ -91,6 +94,28 @@ pub fn identifiers(
             })
         })
         .collect()
+}
+
+/// Returns a `Patient` that holds `numbers` as its identifiers, those with a
+/// system, each with its CX-8 as the end of its `period`, and nothing else.
+#[must_use]
+pub fn holding<'a>(numbers: impl Iterator<Item = &'a Cx>) -> Patient {
+    Patient {
+        identifier: numbers
+            .filter_map(|cx| {
+                Some(Identifier {
+                    system: Some(cx.system.as_deref()?.into()),
+                    value: Some(cx.value.as_str().into()),
+                    period: cx.expires.as_deref().map(|end| Period {
+                        end: Some(end.into()),
+                        ..Period::default()
+                    }),
+                    ..Identifier::default()
+                })
+            })
+            .collect(),
+        ..Patient::default()
+    }
 }
 
 /// Why a PID cannot be read as a `Patient`, or a `Patient` written as a PID.

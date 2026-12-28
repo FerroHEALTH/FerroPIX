@@ -1,25 +1,27 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The identifiers an ADT^A40 states of the patient who survives, and how an
-//! undo of the merge takes them back (`docs/architecture.md` §4.3).
+//! The identifiers a merge gives the record that survives it, and how an undo
+//! takes them back (`docs/architecture.md` §4.3).
 //!
-//! ITI TF-2 §3.8.4.2.2.4: "The PID and PV1 segments contain the dominant
-//! patient information, including patient identifier". So a number of PID-3
-//! the surviving record does not hold becomes one of its numbers, in a version
-//! of its own with the demographics it had. The list is added to and never
-//! replaced, since an A40 changes no other information (§3.8.4.2.2). A number
-//! that would give the patient a second one where a person has one is declined,
-//! and so is every number when a newer message stated the list. How the
-//! numbers are added, declined and taken back is our own design.
+//! The Manager replaces its references to the subsumed identifier by the
+//! surviving one (ITI TF-2 §3.8.4.2.3, PIXm 3.1.0 §2:3.104.4.2.3), so what the
+//! subsumed record was found by finds the survivor. An ADT^A40 states the
+//! survivor's identifiers itself, in PID-3 (ITI TF-2 §3.8.4.2.2.4).
+//!
+//! Such an identifier names the merges that gave it ([`Given`]), and the
+//! survivor's demographics stay as they are, so its version states no part of
+//! the record. A list its Source states later replaces what merges gave. An
+//! undo takes its merge off, and an identifier no merge is left for goes. How
+//! the identifiers are given and taken back is our own design.
 
 use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::attempt::{current, local_keys};
-use crate::feed::change::{Part, Stated, complete};
-use crate::feed::write::{self, Carried, Locked, Version};
+use crate::feed::change::{Part, Parts, Stated, complete};
+use crate::feed::write::{self, Carried, Given, Locked, Version};
 use crate::feed::{Context, FeedError};
 use crate::matching::subject::Subject;
 use crate::store::record::{Blocks, Domain, DomainId, RecordId};
@@ -36,36 +38,96 @@ pub struct Survivor {
     pub at: Option<jiff::Timestamp>,
 }
 
-/// An identifier the surviving record did not take: its domain, and the HMAC
-/// of the domain and the value.
+/// An identifier a merge named and the record did not take or keep: its domain,
+/// and the HMAC of the domain and the value.
 pub type Declined = (DomainId, [u8; 32]);
 
-/// Gives the locked record `kept` those of `stated`, the identifiers a message
-/// of an event at `at` states of it, that it does not hold, and returns the
-/// ones it declines.
+/// What a merge gives the record that survives it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Gift<'a> {
+    /// The merge, `None` when the store kept none, so none can be undone.
+    pub merge: Option<Uuid>,
+    /// When the event was, as the message says.
+    pub at: Option<jiff::Timestamp>,
+    /// The identifiers, in lists of which an earlier one is believed before a
+    /// later one.
+    pub lists: &'a [&'a [Carried]],
+}
+
+/// What becomes of each identifier a merge offers a record.
+#[derive(Debug, Default)]
+struct Chosen {
+    /// Those the record takes.
+    taken: Vec<Carried>,
+    /// Those other merges gave it already.
+    held: Vec<Declined>,
+    /// Those it does not take.
+    declined: Vec<Declined>,
+}
+
+/// Returns what becomes of each identifier of `lists` at a record that holds
+/// `held`.
+///
+/// In a domain that gives a person one identifier the record takes the one the
+/// first list with any names, when it holds none and the list names no two:
+/// nothing tells which of two is the patient's.
+fn choose(held: &[Carried], lists: &[&[Carried]], domains: &[Domain]) -> Chosen {
+    let mut chosen = Chosen::default();
+    let mut seen: Vec<Declined> = Vec::new();
+    for number in lists.iter().copied().flatten() {
+        let key = (number.domain, number.hmac);
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        if let Some(has) = held.iter().find(|has| has.is(number)) {
+            if has.given.is_some() {
+                chosen.held.push(key);
+            }
+            continue;
+        }
+        let beside = |other: &&Carried| other.domain == number.domain;
+        let one = !single(domains, number.domain)
+            || (!held.iter().any(|other| beside(&other))
+                && lists
+                    .iter()
+                    .find(|list| list.iter().any(|other| beside(&other)))
+                    .is_some_and(|list| list.iter().filter(beside).all(|other| other.is(number))));
+        if one {
+            chosen.taken.push(number.clone());
+        } else {
+            chosen.declined.push(key);
+        }
+    }
+    chosen
+}
+
+/// Whether `domain` gives a person one identifier.
+fn single(domains: &[Domain], domain: DomainId) -> bool {
+    domains.iter().any(|d| d.id == domain && d.single)
+}
+
+/// Gives the locked record `kept`, which holds `numbers`, those of `gift` it
+/// does not hold, and returns whether that made a version of it, and the ones it
+/// declines: all of them when a newer message stated its list.
 pub(super) async fn give(
     connection: &mut PgConnection,
     keys: &Sealer,
-    kept: &Locked,
-    (stated, at): (&[Carried], Option<jiff::Timestamp>),
+    (kept, mut numbers): (&Locked, Vec<Carried>),
+    gift: Gift<'_>,
     domains: &[Domain],
     context: &Context,
-) -> Result<Vec<Declined>, FeedError> {
-    let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, domains).await?;
-    let same = |a: &Carried, b: &Carried| a.domain == b.domain && a.hmac == b.hmac;
-    let missing: Vec<&Carried> = stated
-        .iter()
-        .filter(|number| !numbers.iter().any(|has| same(has, number)))
-        .collect();
-    if missing.is_empty() {
-        return Ok(Vec::new());
+) -> Result<(bool, Vec<Declined>), FeedError> {
+    let mut chosen = choose(&numbers, gift.lists, domains);
+    if chosen.taken.is_empty() && chosen.held.is_empty() {
+        return Ok((false, chosen.declined));
     }
     let head = write::head(&mut *connection, kept)
         .await?
         .ok_or(FeedError::Contention)?;
     let claim = Stated {
         parts: [Part::Identifiers].into_iter().collect(),
-        at,
+        at: gift.at,
         late: false,
         names: None,
         home_numbers: None,
@@ -79,46 +141,92 @@ pub(super) async fn give(
         before => before.iter().copied().collect(),
     };
     let claim = claim.take(&applied);
-    let newest = claim.parts.has(Part::Identifiers);
-    let single = |domain: DomainId| domains.iter().any(|d| d.id == domain && d.single);
-    let mut declined = Vec::new();
-    let before = numbers.len();
-    for number in missing {
-        let second =
-            single(number.domain) && numbers.iter().any(|other| other.domain == number.domain);
-        if newest && !second {
-            numbers.push(number.clone());
-        } else {
-            declined.push((number.domain, number.hmac));
+    if !claim.parts.has(Part::Identifiers) {
+        let late = chosen.taken.iter().map(|n| (n.domain, n.hmac));
+        chosen.declined.extend(late);
+        return Ok((false, chosen.declined));
+    }
+    if let Some(merge) = gift.merge {
+        let again = numbers
+            .iter_mut()
+            .filter(|number| chosen.held.contains(&(number.domain, number.hmac)))
+            .filter_map(|number| number.given.as_mut());
+        for given in again {
+            if !given.merges.contains(&merge) {
+                given.merges.push(merge);
+            }
+            given.at = given.at.max(claim.at);
         }
     }
-    if numbers.len() == before {
-        return Ok(declined);
+    if chosen.taken.is_empty() {
+        write::mark(connection, kept.id, kept.head, &numbers).await?;
+        return Ok((false, chosen.declined));
     }
-    numbers.sort_by_key(|number| (number.domain, number.hmac));
+    numbers.extend(chosen.taken.into_iter().map(|number| Carried {
+        given: gift.merge.map(|merge| Given {
+            merges: vec![merge],
+            at: claim.at,
+        }),
+        ..number
+    }));
     let patient = demographics::patient(&head.demographics)?;
-    let next = complete(patient, head.stated.as_ref(), &Patient::default(), claim);
+    let nothing = Stated {
+        parts: Parts::default(),
+        ..claim
+    };
+    let next = complete(patient, head.stated.as_ref(), &Patient::default(), nothing);
     let version = (next.patient.as_ref(), Some(next.stated));
-    relist(connection, keys, kept, version, &numbers, context).await?;
-    Ok(declined)
+    relist(connection, keys, kept, version, numbers, context).await?;
+    Ok((true, chosen.declined))
+}
+
+/// Adds to `carried`, the list an older message states of a record that holds
+/// `held`, the identifiers merges newer than `at` gave the record, and returns
+/// the given ones the record does not keep.
+pub(super) fn keep(
+    carried: &mut Vec<Carried>,
+    held: Vec<Carried>,
+    at: Option<jiff::Timestamp>,
+    domains: &[Domain],
+) -> Vec<Declined> {
+    let mut lost = Vec::new();
+    for number in held {
+        let Some(given) = &number.given else {
+            continue;
+        };
+        if carried.iter().any(|listed| listed.is(&number)) {
+            continue;
+        }
+        let newer = at.zip(given.at).is_some_and(|(at, given)| at < given);
+        let second = single(domains, number.domain)
+            && carried.iter().any(|listed| listed.domain == number.domain);
+        if newer && !second {
+            carried.push(number);
+        } else {
+            lost.push((number.domain, number.hmac));
+        }
+    }
+    carried.sort_by_key(|number| (number.domain, number.hmac));
+    lost
 }
 
 /// Writes the next version of `kept` with the demographics it has, `patient`,
-/// and the identifiers `carried`.
+/// and the identifiers `numbers`.
 async fn relist(
     connection: &mut PgConnection,
     keys: &Sealer,
     kept: &Locked,
     (patient, stated): (&Patient, Option<Stated>),
-    carried: &[Carried],
+    mut numbers: Vec<Carried>,
     context: &Context,
 ) -> Result<(), FeedError> {
-    let subject = Subject::from_patient(patient, local_keys(carried));
+    numbers.sort_by_key(|number| (number.domain, number.hmac));
+    let subject = Subject::from_patient(patient, local_keys(&numbers));
     let version = Version {
         record: kept,
         demographics: &demographics::stored(patient)?,
         blocks: &Blocks::of(&subject)?,
-        carried,
+        carried: &numbers,
         action: None,
         stated,
         unchanged: Some(true),
@@ -127,92 +235,69 @@ async fn relist(
     Ok(())
 }
 
-/// The version a merge message wrote of the record that survived it, with that
-/// record's head, `$1` naming the merge.
-///
-/// The merge and the version are of one transaction, and so of one time. An
-/// ITI-93 message can revise and merge in one transaction, which an ADT^A40
-/// cannot, so the version is one of the v2 channel that states a part.
-const GIVEN: &str = "SELECT DISTINCT r.id, v.version, r.head_version
-     FROM pix.merge m
-     JOIN pix.merge_effect e ON e.merge_id = m.id AND e.replaced_by IS NOT NULL
-     JOIN pix.source_record r ON r.id = e.replaced_by AND r.active AND r.removed_at IS NULL
-     JOIN pix.source_record_version v ON v.record_id = r.id AND v.received_at = m.made_at
-     WHERE m.id = $1 AND v.version > 1 AND v.channel = 'v2' AND v.stated IS NOT NULL";
+/// Returns the records whose current version holds an identifier `merge` gave,
+/// with the number of that version, in id order. A removed record is left as it
+/// is.
+pub(super) async fn holders(
+    connection: &mut PgConnection,
+    merge: Uuid,
+) -> Result<Vec<(Uuid, i32)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT DISTINCT r.id, r.head_version
+         FROM pix.carried_identifier c
+         JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+         WHERE c.given_by @> ARRAY[$1::uuid] AND r.removed_at IS NULL
+         ORDER BY r.id",
+    )
+    .bind(merge)
+    .fetch_all(&mut *connection)
+    .await
+}
 
-/// What each version of the record `$1` after `$2` keeps of its message,
-/// leaving out the versions a merge of the record or its undo wrote.
-const SINCE: &str = "SELECT v.stated FROM pix.source_record_version v
-     WHERE v.record_id = $1 AND v.version > $2
-       AND NOT EXISTS (
-           SELECT 1 FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
-           WHERE e.record_id = v.record_id AND v.received_at IN (m.made_at, m.reverted_at))";
-
-/// Takes back from the record that survived `merge` the identifiers the message
-/// of the merge gave it, unless its Source has stated its list since.
+/// Takes `merge` off the identifiers it gave, and an identifier no other merge
+/// gave off its record.
 ///
-/// The caller holds the record.
+/// The caller holds the records of [`holders`].
 pub(super) async fn take_back(
     connection: &mut PgConnection,
     store: &Store,
     merge: Uuid,
     context: &Context,
 ) -> Result<(), FeedError> {
-    let given: Option<(Uuid, i32, i32)> = sqlx::query_as(GIVEN)
-        .bind(merge)
-        .fetch_optional(&mut *connection)
+    let holders = holders(&mut *connection, merge)
         .await
         .map_err(StoreError::from)?;
-    let Some((record, version, head)) = given else {
-        return Ok(());
-    };
-    let since: Vec<Option<Vec<u8>>> = sqlx::query_scalar(SINCE)
-        .bind(record)
-        .bind(version)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(StoreError::from)?;
-    let listed = |stated: &Option<Vec<u8>>| {
-        stated
-            .as_deref()
-            .and_then(Stated::unpack)
-            .is_none_or(|stated| stated.parts.has(Part::Identifiers))
-    };
-    if since.iter().any(listed) {
+    if holders.is_empty() {
         return Ok(());
     }
-    let added: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT domain_id, identifier_hmac FROM pix.carried_identifier
-         WHERE record_id = $1 AND version = $2
-         EXCEPT
-         SELECT domain_id, identifier_hmac FROM pix.carried_identifier
-         WHERE record_id = $1 AND version = $2 - 1",
-    )
-    .bind(record)
-    .bind(version)
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(StoreError::from)?;
-    let kept = Locked {
-        id: RecordId::from_uuid(record),
-        created: false,
-        head,
-        active: true,
-        removed: false,
-        person: None,
-    };
     let keys = store.sealer();
     let domains = crate::store::record::domains(&mut *connection).await?;
-    let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
-    numbers.retain(|number| {
-        !added
-            .iter()
-            .any(|(domain, hmac)| *domain == number.domain.uuid() && *hmac == number.hmac)
-    });
-    let latest = write::head(&mut *connection, &kept)
-        .await?
-        .ok_or(FeedError::Contention)?;
-    let patient = demographics::patient(&latest.demographics)?;
-    let version = (&patient, latest.stated);
-    relist(connection, keys, &kept, version, &numbers, context).await
+    for (record, head) in holders {
+        let kept = Locked {
+            id: RecordId::from_uuid(record),
+            created: false,
+            head,
+            active: true,
+            removed: false,
+            person: None,
+        };
+        let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
+        numbers.retain_mut(|number| {
+            number.given.as_mut().is_none_or(|given| {
+                given.merges.retain(|other| *other != merge);
+                !given.merges.is_empty()
+            })
+        });
+        let latest = write::head(&mut *connection, &kept)
+            .await?
+            .ok_or(FeedError::Contention)?;
+        let patient = demographics::patient(&latest.demographics)?;
+        let stated = latest.stated.map(|stated| Stated {
+            parts: Parts::default(),
+            ..stated
+        });
+        let version = (&patient, stated);
+        relist(&mut *connection, keys, &kept, version, numbers, context).await?;
+    }
+    Ok(())
 }

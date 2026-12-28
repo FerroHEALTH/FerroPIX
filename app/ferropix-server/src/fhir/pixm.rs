@@ -20,21 +20,23 @@
 //! value or name reaches a log line, a span or an error: the handlers log
 //! the outcome's case alone (#52).
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
 use ferrohealth_smart::resource::Access;
+use fhir_types::r4::operation_outcome::OperationOutcome;
 use http::request::Parts;
-use http::{HeaderValue, Method, header};
+use http::{HeaderValue, Method, StatusCode, header};
 use ihe_atna::balp::Outcome;
+use ihe_iti::outcome::IssueType;
 use ihe_iti::pixm::audit::manager_query;
 use ihe_iti::pixm::identifier::{IdentifierUse, PatientReference, TargetIdentifier, TargetSystem};
 use ihe_iti::pixm::server::answer;
 use ihe_iti::pixm::server::feed::{Feed, Removal};
 use ihe_iti::pixm::server::query::PixQuery;
-use ihe_iti::server::answer::Answer;
+use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::Format;
 use secrecy::{ExposeSecret as _, SecretString};
 
@@ -51,6 +53,18 @@ use crate::store::pseudonym;
 use crate::store::record::Channel;
 use crate::store::xref::{self, Lookup};
 use ferrohealth_telemetry::request_log::RequestId;
+
+/// The warning beside the success of a merge whose survivor did not take each
+/// identifier of the subsumed patient.
+// NOTE: PIXm 3.1.0 §2:3.104.4.2.4 leaves the answer to FHIR R4; the warning is our own design.
+static NOT_GIVEN: LazyLock<Answer<OperationOutcome>> = LazyLock::new(|| {
+    Answer::outcome(
+        StatusCode::OK,
+        Severity::Warning,
+        IssueType::BusinessRule,
+        "the surviving patient is not found by an identifier the subsumed patient had: a person has one of its domain, and the surviving patient has another or the message names two",
+    )
+});
 
 /// The PIXm Manager: the store it reads, the feed transaction it writes
 /// through, and the audit trail it records to.
@@ -434,7 +448,12 @@ impl Manager {
             Action::Update | Action::ResolveDuplicate => Case::FeedUpdated,
             Action::Remove => Case::FeedRemoved,
         };
-        let mut response = wire::send(&case.answer(), format);
+        let answer = case.answer();
+        let mut outcome = answer.resource().clone();
+        if !applied.declined.is_empty() {
+            outcome.issue.extend(NOT_GIVEN.resource().issue.clone());
+        }
+        let mut response = wire::send_resource(answer.status(), &outcome, format);
         // NOTE: FHIR R4 http.html §3.1.0.4, an update "SHOULD return a Location
         // header"; it names the person, the Patient FerroPIX serves (§6, our own design).
         if let Some(person) = applied.person

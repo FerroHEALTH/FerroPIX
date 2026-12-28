@@ -16,7 +16,7 @@ use super::super::undone::{merge_of, owner, undo};
 use super::{Capture, V2, adt, bsn, bsn_cx, code, segments};
 
 /// ERR-2, ERR-3.1 and ERR-4 of every ERR of `answer`.
-fn told(answer: &str) -> Vec<[String; 3]> {
+pub(super) fn told(answer: &str) -> Vec<[String; 3]> {
     segments(answer)
         .iter()
         .filter(|segment| segment.starts_with("ERR|"))
@@ -35,7 +35,7 @@ fn told(answer: &str) -> Vec<[String; 3]> {
 }
 
 /// A warning at `place` with `code`.
-fn warning(place: &str, code: &str) -> [String; 3] {
+pub(super) fn warning(place: &str, code: &str) -> [String; 3] {
     [place, code, "W"].map(str::to_owned)
 }
 
@@ -191,14 +191,14 @@ async fn an_identifier_left_out_reaches_no_log_line() {
 }
 
 /// The A40 `control` that merges `subsumed` into the first of `pid3`.
-fn a40(control: &str, pid3: &str, subsumed: &str) -> String {
+pub(super) fn a40(control: &str, pid3: &str, subsumed: &str) -> String {
     adt("A40", control, pid3, 0, "19800229")
         .replace("PV1|1|O\r", &format!("MRG|{subsumed}\rPV1|1|O\r"))
 }
 
 /// Feeds H-1, born in 1980, and H-2, born in 1970, H-2 with the numbers
 /// `beside`.
-async fn two(v2: &V2, beside: &str) {
+pub(super) async fn two(v2: &V2, beside: &str) {
     let second = format!("H-2^^^HOSP{beside}");
     for message in [
         adt("A01", "T-1", "H-1^^^HOSP", 0, "19800229"),
@@ -209,7 +209,7 @@ async fn two(v2: &V2, beside: &str) {
 }
 
 /// Whether the person of the hospital's `value` answers the BSN at `index`.
-async fn has_bsn(v2: &V2, value: &str, index: usize) -> bool {
+pub(super) async fn has_bsn(v2: &V2, value: &str, index: usize) -> bool {
     let answer = v2.pix.pix_get(HOSPITAL_DOMAIN, value, &[]).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     answer

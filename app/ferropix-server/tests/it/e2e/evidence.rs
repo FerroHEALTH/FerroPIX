@@ -138,6 +138,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DROP TABLE pix.shared_number",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
+        "ALTER TABLE pix.carried_identifier DROP COLUMN given_by, DROP COLUMN given_at",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {
         sqlx::query(statement)

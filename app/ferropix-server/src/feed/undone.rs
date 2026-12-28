@@ -73,8 +73,9 @@ enum Back {
     Removed,
 }
 
-/// Keeps the merge a Source announced, and returns the person it merged, if
-/// it joined two.
+/// Keeps the merge a Source announced, and returns the merge that holds the
+/// record `subsumed`, if one does, and the person this one merged, if it joined
+/// two.
 ///
 /// The record `subsumed`, whose link to `former` the action `action` closed,
 /// was replaced by the record `kept` of the person `held`.
@@ -85,9 +86,12 @@ pub(super) async fn keep_announced(
     (subsumed, action, former): (&Locked, Uuid, Option<PersonId>),
     (kept, held): (RecordId, Option<PersonId>),
     context: &Context,
-) -> Result<Option<PersonId>, FeedError> {
-    let Some(held) = held.filter(|_held| subsumed.active) else {
-        return Ok(None);
+) -> Result<(Option<Uuid>, Option<PersonId>), FeedError> {
+    if !subsumed.active {
+        return Ok((standing(connection, subsumed.id).await?, None));
+    }
+    let Some(held) = held else {
+        return Ok((None, None));
     };
     let merged = former.filter(|former| *former != held);
     let mut persons = vec![held];
@@ -117,7 +121,7 @@ pub(super) async fn keep_announced(
     .await
     .map_err(StoreError::from)?;
     one(&written)?;
-    Ok(merged)
+    Ok((Some(merge), merged))
 }
 
 /// Inserts the merge of a Source into `survivor` that joined no two
@@ -394,9 +398,9 @@ async fn reinstate(
          ), carried AS (
              INSERT INTO pix.carried_identifier
                  (record_id, version, domain_id, identifier_hmac, identifier_sealed,
-                  identifier_value, key_id)
+                  identifier_value, key_id, given_by, given_at)
              SELECT c.record_id, w.version, c.domain_id, c.identifier_hmac, c.identifier_sealed,
-                    c.identifier_value, c.key_id
+                    c.identifier_value, c.key_id, c.given_by, c.given_at
              FROM pix.carried_identifier c JOIN written w ON w.record_id = c.record_id
              WHERE c.version = $2
          )

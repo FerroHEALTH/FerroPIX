@@ -10,7 +10,7 @@ use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::gained::Survivor;
 use crate::feed::link::{Current, Me};
-use crate::feed::write::Carried;
+use crate::feed::write::{Carried, Given};
 use crate::feed::{FeedError, announce, master, store};
 use crate::matching::blocking;
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -255,8 +255,16 @@ pub(super) fn me<'s>(
     }
 }
 
-/// A carried identifier as stored: domain, HMAC, sealed value, plain value.
-type CarriedRow = (Uuid, Vec<u8>, Option<Vec<u8>>, Option<String>);
+/// A carried identifier as stored: domain, HMAC, sealed value, plain value, the
+/// merges that gave it, and when.
+type CarriedRow = (
+    Uuid,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    Option<String>,
+    Option<Vec<Uuid>>,
+    Option<i64>,
+);
 
 /// Reads the current version of `record`: its subject, the identifiers it
 /// carries, opened, and its number.
@@ -277,7 +285,7 @@ pub(super) async fn current(
     .await
     .map_err(store)?;
     let rows: Vec<CarriedRow> = sqlx::query_as(
-        "SELECT domain_id, identifier_hmac, identifier_sealed, identifier_value
+        "SELECT domain_id, identifier_hmac, identifier_sealed, identifier_value, given_by, given_at
          FROM pix.carried_identifier WHERE record_id = $1 AND version = $2
          ORDER BY domain_id, identifier_hmac",
     )
@@ -288,7 +296,7 @@ pub(super) async fn current(
     .map_err(store)?;
     let malformed = || FeedError::Store(StoreError::Seal(crate::store::seal::SealError::Malformed));
     let mut carried = Vec::with_capacity(rows.len());
-    for (domain_id, hmac, sealed, plain) in rows {
+    for (domain_id, hmac, sealed, plain, given_by, given_at) in rows {
         let Some(domain) = domains.iter().find(|d| d.id.uuid() == domain_id) else {
             return Err(malformed());
         };
@@ -299,12 +307,17 @@ pub(super) async fn current(
             }
             (None, None) => return Err(malformed()),
         };
+        let at = given_at
+            .map(jiff::Timestamp::from_microsecond)
+            .transpose()
+            .map_err(|_range| malformed())?;
         carried.push(Carried {
             domain: domain.id,
             kind: domain.kind,
             sensitive: domain.sensitive,
             value,
             hmac: hmac.try_into().map_err(|_short| malformed())?,
+            given: given_by.map(|merges| Given { merges, at }),
         });
     }
     let patient = demographics::patient(&text)?;

@@ -260,7 +260,7 @@ row reads in order without a sequence.
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
-| `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
+| `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id`, `given_by`, `given_at` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; `given_by` names the merges that gave it and `given_at` the time of the last, both empty for one the Source stated; kept, never deleted, rewritten only by `db reseal` |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
@@ -359,10 +359,13 @@ boundaries: our own design.
   records of the domain locked, the subsumed one inserted when the store
   lacks it and the survivor refused when the store lacks it or holds it
   removed or subsumed; the subsumed record takes the message's version; the
-  identifiers an ADT^A40 states beside the pair are the survivor's (ITI TF-2
-  §3.8.4.2.2.4), so its record takes the ones it lacks in a version of its own,
-  except a second one where a person has one and any when a newer message stated
-  the list (`feed::gained`, our own design); the subsumed record gets `active = false`
+  survivor's record takes the identifiers it lacks, in a version of its own:
+  those an ADT^A40 states beside the pair (ITI TF-2 §3.8.4.2.2.4), and then
+  those of the subsumed record, whose references become the survivor's
+  (§3.8.4.2.3), except a second one where a person has one, both of two such in
+  one message, and any when a newer message stated the list; each names in
+  `given_by` the merges that gave it (`feed::gained`, our own design); the
+  subsumed record gets `active = false`
   and `replaced_by`; when the two records sit in different persons, the
   persons are merged with `kind = source` (the Source's statement is the
   ground), recorded in `merge` and `merge_effect` as a steward merge would
@@ -417,9 +420,9 @@ boundaries: our own design.
   `merge_effect` a link to it again, marks the merge `reverted_at`, and
   records the action. The record a Source's merge subsumed becomes active,
   replaced by none, and takes its version from before the merge message as
-  its next, because an ADT^A40 states the survivor in that message, and the
-  survivor's record gives back the identifiers that message added, unless its
-  Source has stated its list since. A Source's
+  its next, because an ADT^A40 states the survivor in that message; the merge
+  is taken off the identifiers it gave, and one that no other merge gave leaves
+  the survivor's record, while one its Source has listed since stays. A Source's
   merge is kept also when it joined no two persons: its number then goes back
   to the person it was in all along, or, known from the merge message alone,
   is removed, so the next feed adds it as a new patient. A record its Source

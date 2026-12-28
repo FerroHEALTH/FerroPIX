@@ -122,6 +122,11 @@ not decide whose they are, so check each of them. Results that other systems
 filed under the merged number during the merge are in the survivor's record
 there, and FerroPIX does not move them.
 
+A number that the merge itself gave the survivor, such as the BSN of the merged
+patient, goes back with the undo, unless the source has listed it for the survivor
+since. A patient of another source who joined the survivor by such a number
+stays, so look at the numbers the dialog names and take apart what does not belong.
+
 A source can also merge two numbers without a second person in FerroPIX: both
 were one person already, or FerroPIX never had the merged number. Merges lists
 such a merge with "No second person", and you undo it the same way. A number

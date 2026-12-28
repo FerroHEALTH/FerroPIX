@@ -98,11 +98,19 @@ An A40 is the Resolve Duplicate message: the
 subsumed record is replaced by the survivor, its person merged into the
 survivor's. PID-3 lists the numbers of the patient who survives (ITI TF-2
 §3.8.4.2.2.4), so a number the surviving record does not hold yet is added to it,
-and the patient is found by it. Nothing else of the survivor changes; send an A08
-for that. A number that would give the patient a second one where a person has
-one, such as a second BSN, is not added, nor is any when a newer message stated
-the list. The undo of the merge takes the added numbers back, unless the source has
-stated its list since.
+and the patient is found by it. The numbers of the merged patient, such as a BSN,
+are added too, also when the message does not repeat them (§3.8.4.2.3). Nothing
+else of the survivor changes; send an A08 for that.
+
+- A second number where a person has one, such as a second BSN, is not added, and
+  the `AA` says so. Of two such numbers in one PID-3 neither is added, since
+  nothing tells which is the patient's.
+- A list of numbers in a newer message replaces the added ones. When an A08 of the
+  survivor leaves one out, the `AA` says that it no longer finds the patient.
+- The undo of a merge takes back the numbers that merge added. A number another
+  merge added too stays, and so does one the source has listed itself since.
+- FerroPIX before this rule added no number of a merged patient. For such a merge,
+  send an A08 of the survivor with all numbers.
 
 ### What a message changes
 
@@ -177,7 +185,9 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
-| `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, or a newer message stated the list. Send the list in an A08 of that patient. |
+| `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, PID-3 has two of it, or a newer message stated the list. Send the list in an A08 of that patient. |
+| `AA` to an A40, ERR `MRG^1^1` code `0`, `W` | A number the merged patient had does not find the surviving patient, for one of the same reasons. |
+| `AA` to an A08, ERR `PID^1^3` code `0`, `W` | PID-3 leaves out a number a merge gave the patient, so it finds the patient no longer. If it is the patient's, send an A08 with it. |
 | `AA` to an A40, ERR `MRG^1^1^n` code `0`, `W` | Repetition `n` of MRG-1 is not merged: a merge takes the first. Send an A40 for each other one. |
 | `AE`, ERR `PID^2^3` or `MRG^2^1` code `100` | An A40 holds more than one pair of patients, and nothing of it is applied. Send one A40 for each pair (ITI TF-2 §3.8.4.2.2). |
 | `AE`, ERR `PID^1^3^1^4` code `204` | PID-3 carries no identifier in the sender's domain. |

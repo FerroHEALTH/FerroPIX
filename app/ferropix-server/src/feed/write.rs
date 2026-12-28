@@ -26,6 +26,16 @@ use crate::store::identifier::{Rule, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
 
+/// The merges that gave a record an identifier its Source did not list
+/// ([`crate::feed::gained`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Given {
+    /// The merges, none of them undone.
+    pub merges: Vec<Uuid>,
+    /// When the last of them was, as far as the messages say.
+    pub at: Option<jiff::Timestamp>,
+}
+
 /// One identifier a version carries, in a domain the store knows.
 #[derive(Debug, Clone)]
 pub(super) struct Carried {
@@ -39,6 +49,15 @@ pub(super) struct Carried {
     pub value: IdentifierValue,
     /// The HMAC of the domain id and the value.
     pub hmac: [u8; 32],
+    /// The merges that gave it, `None` for one the Source stated.
+    pub given: Option<Given>,
+}
+
+impl Carried {
+    /// Whether `other` is the same identifier.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        self.domain == other.domain && self.hmac == other.hmac
+    }
 }
 
 /// Returns the identifiers `patient` carries in the domains of `domains`
@@ -83,10 +102,11 @@ pub(super) fn carried(
             sensitive: domain.sensitive,
             value,
             hmac,
+            given: None,
         });
     }
     carried.sort_by_key(|c| (c.domain, c.hmac));
-    carried.dedup_by(|a, b| a.domain == b.domain && a.hmac == b.hmac);
+    carried.dedup_by(|a, b| a.is(b));
     Ok(carried)
 }
 
@@ -558,8 +578,38 @@ pub(super) async fn add_version(
     .into_iter();
     let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
     let unchanged: Option<bool> = first.try_get("unchanged")?;
+    mark(connection, record.id, version, carried).await?;
     // A created record has no head before it, so its demographics are new.
     Ok((version, unchanged.unwrap_or(false), rows.collect()))
+}
+
+/// Writes on the version `version` of `record` which merges gave it each of
+/// `carried`: a statement for each given one, and none for a version that holds
+/// none, as nearly every version does.
+pub(super) async fn mark(
+    connection: &mut PgConnection,
+    record: RecordId,
+    version: i32,
+    carried: &[Carried],
+) -> Result<(), StoreError> {
+    for number in carried {
+        let Some(given) = &number.given else {
+            continue;
+        };
+        sqlx::query(
+            "UPDATE pix.carried_identifier SET given_by = $5, given_at = $6
+             WHERE record_id = $1 AND version = $2 AND domain_id = $3 AND identifier_hmac = $4",
+        )
+        .bind(record.uuid())
+        .bind(version)
+        .bind(number.domain.uuid())
+        .bind(number.hmac.as_slice())
+        .bind(&given.merges)
+        .bind(given.at.map(jiff::Timestamp::as_microsecond))
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The keys of `carried`, ordered by domain and HMAC, as a head's block row

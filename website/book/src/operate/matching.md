@@ -48,7 +48,8 @@ Each ITI-104 message is one database transaction:
 - **Resolve duplicate.** When the Source says that one of its identifiers
   is replaced by another, the subsumed record stops answering for itself: a
   PIX query of it answers the survivor's identifiers, its patient is merged
-  into the survivor's, and the cross-referencing runs again over the
+  into the survivor's, the survivor takes the numbers the subsumed record
+  carried, such as a BSN, and the cross-referencing runs again over the
   survivor. A survivor FerroPIX does not hold is refused.
 - **Remove.** The identifier is answered as not found from then on, and the
   versions it had stay for the audit trail.

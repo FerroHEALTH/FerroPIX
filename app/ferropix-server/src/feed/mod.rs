@@ -36,6 +36,7 @@ pub mod master;
 pub mod merging;
 pub mod notify;
 pub mod pair;
+mod resolve;
 mod revise;
 pub mod steward;
 pub mod undone;
@@ -55,12 +56,8 @@ use uuid::Uuid;
 
 use crate::audit::records::Call;
 use crate::audit::{Audit, Unrecorded};
-use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::{BlockingKey, Matching};
-use crate::feed::attempt::{
-    Resolving, Revising, announced, authoritative_keys, condition, current, identity_keys,
-    local_keys, me,
-};
+use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_keys};
 use crate::feed::change::{Completed, Stated};
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
@@ -146,8 +143,8 @@ pub struct Applied {
     /// The domains the message's identifiers were read under, `None` after a
     /// removal, which carries none beside its own.
     pub domains: Option<Arc<Domains>>,
-    /// The identifiers the message states of the survivor of a resolved
-    /// duplicate that its record did not take.
+    /// The identifiers a merge names that its survivor did not take, and those
+    /// merges gave the record that this message leaves out.
     pub declined: Vec<Declined>,
 }
 
@@ -232,8 +229,8 @@ impl Feeder {
     /// Applies a Resolve Duplicate Patient message (PIXm 3.1.0
     /// §2:3.104.4.2), its records inserted in its transaction.
     ///
-    /// An ADT^A40 also names identifiers of the patient who survives, `states`,
-    /// which the surviving record takes ([`gained`]).
+    /// The surviving record takes the identifiers of the subsumed one, and those
+    /// an ADT^A40 names of the patient who survives, `states` ([`gained`]).
     ///
     /// # Errors
     /// As [`Feeder::revise`], and [`FeedError::SurvivorNotFound`] when the
@@ -459,109 +456,6 @@ impl Feeder {
             scored: 0,
             domains: None,
             declined: Vec::new(),
-        })
-    }
-
-    /// Writes the resolved duplicate `resolving` with `patient` in
-    /// `transaction`.
-    async fn resolve_in(
-        &self,
-        transaction: &mut PgConnection,
-        resolving: &Resolving<'_>,
-        patient: &Patient,
-        context: &Context,
-    ) -> Result<Applied, FeedError> {
-        let keys = self.store.sealer();
-        let domains = record::domains_seen(&mut *transaction).await?;
-        let (domain, subsumed) = condition(&domains.list, resolving.system, resolving.subsumed)?;
-        let (_, survivor) = condition(&domains.list, resolving.system, resolving.survivor)?;
-        let carried = write::carried(patient, &domains.list, keys)?;
-        let stated = match resolving.states {
-            Some(states) => write::carried(&states.identifiers, &domains.list, keys)?,
-            None => Vec::new(),
-        };
-        let subsumed_hmac = keys.hmac(domain.id.uuid(), &subsumed);
-        let survivor_hmac = keys.hmac(domain.id.uuid(), &survivor);
-        let mut identities = identity_keys(&subsumed_hmac, &carried);
-        identities.push(record::identity_key(&survivor_hmac));
-        identities.extend(authoritative_keys(&stated));
-        write::advisory(&mut *transaction, identities).await?;
-        let Some(kept) = write::lock(&mut *transaction, domain.id, &survivor_hmac).await? else {
-            return Err(FeedError::SurvivorNotFound);
-        };
-        if !kept.active || kept.removed {
-            return Err(FeedError::SurvivorNotFound);
-        }
-        let fed = Fed::new(patient, &carried)?;
-        let locked =
-            write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
-        self.write_version(&mut *transaction, (&locked, &fed), None, None, context)
-            .await?;
-        let action = write::recorded(
-            &mut *transaction,
-            "resolve-duplicate",
-            context,
-            Subjects {
-                record: Some(locked.id),
-                ..Subjects::default()
-            },
-            None,
-        )
-        .await?;
-        sqlx::query(
-            "WITH block AS (UPDATE pix.record_block SET active = false WHERE record_id = $1)
-             UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1",
-        )
-        .bind(locked.id.uuid())
-        .bind(kept.id.uuid())
-        .execute(&mut *transaction)
-        .await
-        .map_err(store)?;
-        let former = link::close_link(&mut *transaction, locked.id, action).await?;
-        let at = resolving.states.and_then(|states| states.at);
-        let declined = gained::give(
-            &mut *transaction,
-            keys,
-            &kept,
-            (&stated, at),
-            &domains.list,
-            context,
-        )
-        .await?;
-        let (subject, survivor_carried, version) =
-            current(&mut *transaction, keys, kept.id, &domains.list).await?;
-        write::advisory(&mut *transaction, authoritative_keys(&survivor_carried)).await?;
-        let held = link::open_person(&mut *transaction, kept.id).await?;
-        let mut merged: Vec<PersonId> = undone::keep_announced(
-            &mut *transaction,
-            (&locked, action, former),
-            (kept.id, held),
-            context,
-        )
-        .await?
-        .into_iter()
-        .collect();
-        let me = me(
-            kept.id,
-            version,
-            &subject,
-            &survivor_carried,
-            (&domains.local, &domains.numbers),
-            domain.kind == DomainKind::Master,
-        );
-        let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;
-        merged.extend(linked.merged);
-        let changes = announced(linked.person, &merged, false);
-        announce::announce(&mut *transaction, &self.store, &changes).await?;
-        Ok(Applied {
-            action: Action::ResolveDuplicate,
-            record: locked.id,
-            person: linked.person,
-            merged,
-            candidates: linked.candidates,
-            scored: linked.scored,
-            domains: Some(Arc::new(domains)),
-            declined,
         })
     }
 

@@ -106,6 +106,10 @@ logs a warning when others can read it. Do not send it by mail or put it in a
 ticket or a backup. Delete every copy when you are done: yours, the one you
 mounted or copied into the container, and the one at the system that made it.
 
+List only numbers of systems that feed FerroPIX. A list may hold one patient under
+two numbers, and when FerroPIX does not know one of them it refuses both lines,
+since it cannot tell that they are one patient.
+
 The restore also brought back patients you removed or erased after the dump.
 Remove them again first, and take their lines off the list.
 
@@ -127,7 +131,7 @@ pseudonym:
 | `refused: no patient has this identifier` | The patient is missing too. Have the source send them again first. |
 | `refused: more than one person carries this identifier` | The number does not say whose the pseudonym is. Use another one of the patient. |
 | `refused: the pseudonym belongs to another patient or another domain` | It stays there. |
-| `refused: lines 1, 3 do not agree whose this pseudonym is` | The list gives one pseudonym to two patients. |
+| `refused: lines 1, 3 do not agree whose this pseudonym is` | The list gives one pseudonym to two patients, or to one patient under two numbers of which FerroPIX does not know one. |
 | `refused: lines 1, 3 give this patient more than one pseudonym` | The list knows two patients and FerroPIX has them as one, or a line is wrong. |
 
 A line is also refused for a pseudonym that is no version 4 UUID and for a

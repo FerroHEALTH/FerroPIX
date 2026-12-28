@@ -53,8 +53,9 @@ pub(crate) use returned;
 /// Whether the undo of its merge took the pseudonym of the row `$row` away
 /// again, so it is nobody's until it is given back anew.
 ///
-/// It then stands on an active person that nobody was merged into, which holds
-/// no record and is no patient.
+/// It then stands on an active person that nobody was merged into and that holds
+/// no record, which is no patient. A record that joined while a patient was
+/// merged into that person stays there after the undo, and makes it one.
 macro_rules! withdrawn {
     ($row:literal) => {
         concat!(
@@ -66,6 +67,10 @@ macro_rules! withdrawn {
             $row,
             ".person_id AND w.merged_into IS NULL)
               AND NOT EXISTS (SELECT 1 FROM pix.person w WHERE w.merged_into = ",
+            $row,
+            ".person_id)
+              AND NOT EXISTS (SELECT 1 FROM pix.link w
+                              WHERE upper_inf(w.valid) AND w.person_id = ",
             $row,
             ".person_id))"
         )

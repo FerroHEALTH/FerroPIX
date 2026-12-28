@@ -94,10 +94,7 @@ pub(super) fn condition<'d>(
     system: &str,
     value: &str,
 ) -> Result<(&'d Domain, crate::store::seal::IdentifierValue), FeedError> {
-    let domain = domains
-        .iter()
-        .find(|d| d.system == system && !d.retired)
-        .ok_or(FeedError::UnknownDomain)?;
+    let domain = record::in_use(domains, system).ok_or(FeedError::UnknownDomain)?;
     let value = Rule::of(system)
         .normalise(value)
         .map_err(|source| FeedError::Identifier {

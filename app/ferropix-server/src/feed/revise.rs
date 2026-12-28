@@ -211,12 +211,13 @@ impl Feeder {
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
-        Ok(applied(&locked, linked))
+        Ok(applied(&locked, linked, domains))
     }
 }
 
-/// Returns what the revision of `locked` did, which `linked` it.
-fn applied(locked: &write::Locked, linked: link::Linked) -> Applied {
+/// Returns what the revision of `locked` did, which `linked` it, its
+/// identifiers read under `domains`.
+fn applied(locked: &write::Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
     Applied {
         action: if locked.created {
             Action::Create
@@ -228,5 +229,6 @@ fn applied(locked: &write::Locked, linked: link::Linked) -> Applied {
         merged: linked.merged,
         candidates: linked.candidates,
         scored: linked.scored,
+        domains: Some(domains),
     }
 }

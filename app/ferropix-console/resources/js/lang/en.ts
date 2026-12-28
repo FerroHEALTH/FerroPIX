@@ -621,6 +621,7 @@ export const en = {
             CR: 'Rejected, CR',
         } as Record<string, string>,
         errors: {
+            '0': 'An identifier was left out',
             '100': 'Segment sequence error',
             '101': 'Required field missing',
             '102': 'Data type error',

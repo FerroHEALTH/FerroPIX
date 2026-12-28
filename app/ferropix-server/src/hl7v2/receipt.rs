@@ -11,8 +11,8 @@
 //! message settled, after its transaction committed; a message refused
 //! because the store or the audit spool could not take it leaves none, so
 //! the sender's retry is applied. A receipt also keeps the instant MSH-7
-//! names, the trigger event, the person and the first error code, which a
-//! source's page shows (#1134). No specification governs the receipts:
+//! names, the trigger event, the person and the first error or warning code,
+//! which a source's page shows (#1134). No specification governs the receipts:
 //! our own design.
 
 use std::time::Duration;
@@ -22,8 +22,18 @@ use sqlx::PgPool;
 use crate::store::StoreError;
 use crate::store::record::PersonId;
 
-/// Returns the code the message `control_id` of `sender` was acknowledged
-/// with, `None` when it was not received before.
+/// How a message received before was acknowledged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    /// The acknowledgment code, MSA-1.
+    pub code: String,
+    /// The HL7 table 0357 code of its first error or warning, `None` for a
+    /// message taken whole.
+    pub error: Option<String>,
+}
+
+/// Returns how the message `control_id` of `sender` was acknowledged, `None`
+/// when it was not received before.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -31,14 +41,15 @@ pub async fn answered(
     pool: &PgPool,
     sender: &str,
     control_id: &str,
-) -> Result<Option<String>, StoreError> {
-    Ok(sqlx::query_scalar(
-        "SELECT ack_code FROM pix.v2_receipt WHERE sending_facility = $1 AND control_id = $2",
+) -> Result<Option<Answered>, StoreError> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT ack_code, error_code FROM pix.v2_receipt WHERE sending_facility = $1 AND control_id = $2",
     )
     .bind(sender)
     .bind(control_id)
     .fetch_optional(pool)
-    .await?)
+    .await?;
+    Ok(row.map(|(code, error)| Answered { code, error }))
 }
 
 /// One message's receipt: what the source's page shows of it.
@@ -56,7 +67,8 @@ pub struct Receipt<'a> {
     pub event: Option<&'a str>,
     /// The person the message's record is in afterwards.
     pub person: Option<PersonId>,
-    /// The HL7 table 0357 code of the first error.
+    /// The HL7 table 0357 code of the first error, or of the first warning
+    /// beside an `AA`.
     pub error: Option<&'static str>,
 }
 

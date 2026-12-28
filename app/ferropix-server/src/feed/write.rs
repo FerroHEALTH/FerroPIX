@@ -64,7 +64,7 @@ pub(super) fn carried(
         };
         // NOTE: no specification governs this: our own design; an unknown or
         // retired domain is no assigning authority the cross-reference keeps.
-        let Some(domain) = domains.iter().find(|d| d.system == system && !d.retired) else {
+        let Some(domain) = record::in_use(domains, system) else {
             continue;
         };
         if domain.kind == DomainKind::Authoritative && retired(identifier, now) {

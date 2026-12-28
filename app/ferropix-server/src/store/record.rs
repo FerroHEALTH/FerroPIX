@@ -95,6 +95,15 @@ pub struct Domain {
     pub single: bool,
 }
 
+/// Returns the domain of `domains` whose system is `system`, `None` for one the
+/// store does not hold and for a retired one, which answers as unknown.
+#[must_use]
+pub fn in_use<'d>(domains: &'d [Domain], system: &str) -> Option<&'d Domain> {
+    domains
+        .iter()
+        .find(|domain| domain.system == system && !domain.retired)
+}
+
 /// The channel a version arrived on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {

@@ -54,7 +54,8 @@ async fn the_receipts_past_the_retention_are_pruned_and_the_fresh_ones_kept() {
         Some(String::from("AA")),
         receipt::answered(pool, "EAST|ADT", "FRESH")
             .await
-            .expect("read"),
+            .expect("read")
+            .map(|answered| answered.code),
         "a message resent within the retention is still known"
     );
 }

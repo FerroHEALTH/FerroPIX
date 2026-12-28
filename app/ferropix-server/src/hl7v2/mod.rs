@@ -530,6 +530,17 @@ pub fn fault(code: ErrorCode, text: impl Into<String>) -> Error {
     }
 }
 
+/// The `ERR` of severity `W` beside an `AA`: the part of the message at
+/// `location` was left out, with a text that quotes nothing from it.
+// NOTE: HL7 v2.5.1 §2.15.5.4: a warning says that the message was taken and something in it was not.
+#[must_use]
+pub fn warning_at(location: Location, code: ErrorCode, text: impl Into<String>) -> Error {
+    Error {
+        severity: Severity::Warning,
+        ..fault_at(location, code, text)
+    }
+}
+
 /// Returns the location of field `field` of the `sequence`th segment `id`,
 /// narrowed to `repetition` and `component` when they are given.
 #[must_use]

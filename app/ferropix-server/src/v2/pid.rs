@@ -39,12 +39,15 @@ pub struct Cx {
     pub value: String,
     /// CX-8, the last date the identifier is valid, as a FHIR `date`.
     pub expires: Option<String>,
+    /// Which repetition of its field it is, the first `1`.
+    pub repetition: usize,
 }
 
 impl std::fmt::Debug for Cx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cx")
             .field("system", &self.system)
+            .field("repetition", &self.repetition)
             .finish_non_exhaustive()
     }
 }
@@ -67,7 +70,8 @@ pub fn identifiers(
     field
         .repetitions()
         .iter()
-        .filter_map(|repetition| {
+        .zip(1..)
+        .filter_map(|(repetition, position)| {
             let value = repetition.component(1)?.subcomponent(1)?.to_owned();
             let hd = crate::config::section::hl7v2::authority::Hd::of(repetition.component(4));
             let system = if hd.is_empty() {
@@ -83,6 +87,7 @@ pub fn identifiers(
                 system,
                 value,
                 expires,
+                repetition: position,
             })
         })
         .collect()
@@ -591,6 +596,7 @@ mod tests {
                 system: Some(HOSPITAL_DOMAIN.to_owned()),
                 value: String::from("PAT-1"),
                 expires: None,
+                repetition: 1,
             }];
             let read = patient(&parsed, 2, &known, Vec::new(), &client)
                 .await

@@ -95,9 +95,12 @@ pub fn retired(identifier: &Identifier, now: jiff::Timestamp) -> bool {
 }
 
 /// Returns whether a period whose end is the FHIR `dateTime` `end` is over
-/// at `now`. The end is inclusive to the precision it states (FHIR R4
+/// at `now`.
+///
+/// The end is inclusive to the precision it states (FHIR R4
 /// `Period.end`), and a date is read in UTC, since it states no zone.
-fn ended(end: &str, now: jiff::Timestamp) -> bool {
+#[must_use]
+pub fn ended(end: &str, now: jiff::Timestamp) -> bool {
     if let Ok(instant) = end.parse::<jiff::Timestamp>() {
         return instant < now;
     }

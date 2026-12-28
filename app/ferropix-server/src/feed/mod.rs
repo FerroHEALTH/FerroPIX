@@ -40,6 +40,8 @@ pub mod steward;
 pub mod undone;
 mod write;
 
+use std::sync::Arc;
+
 use fhir_types::r4::patient::Patient;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::{FeedAction, manager_feed};
@@ -65,7 +67,7 @@ use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
-use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
+use crate::store::record::{self, Blocks, Channel, Domains, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
 /// The times a transaction is tried when a concurrent one moved what it
@@ -139,6 +141,9 @@ pub struct Applied {
     pub candidates: Vec<CandidateId>,
     /// The pairs the probabilistic tier scored.
     pub scored: usize,
+    /// The domains the message's identifiers were read under, `None` after a
+    /// removal, which carries none beside its own.
+    pub domains: Option<Arc<Domains>>,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -442,6 +447,7 @@ impl Feeder {
             merged: Vec::new(),
             candidates: Vec::new(),
             scored: 0,
+            domains: None,
         })
     }
 
@@ -528,6 +534,7 @@ impl Feeder {
             merged,
             candidates: linked.candidates,
             scored: linked.scored,
+            domains: Some(Arc::new(domains)),
         })
     }
 

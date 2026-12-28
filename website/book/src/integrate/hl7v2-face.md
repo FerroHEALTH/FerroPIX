@@ -81,6 +81,11 @@ repetition in the sender's domain; a repetition with no assigning authority
 takes the sender's domain. The other repetitions in domains FerroPIX holds,
 a BSN among them, are carried as a FHIR feed carries them.
 
+An identifier that is not stored is named in the answer: the `AA` carries one ERR
+of severity `W` for each, with its place and never its value. The patient cannot be
+found by it. HL7 v2.5.1 §2.15.5.4 has the severity; ITI-8 has no rule for such an
+identifier, so telling the sender is our own design.
+
 The face reads PID as the `Patient` a FHIR Source would send for the same
 patient (name, birth date, gender, address, telecom and the mother's maiden
 name, through the HL7 v2-to-FHIR structure maps that FerroBRIDGE's
@@ -161,6 +166,9 @@ also when MSH-15 or MSH-16 asks for another:
 | Answer | When |
 |---|---|
 | `AA` | The message is applied. |
+| `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here. Add the domain, then send the message with a new MSH-10. |
+| `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
+| `AA`, ERR `PID^1^3^n` or `MRG^1^1^n` code `0`, `W` | An A40 names repetition `n` beside the pair it merges. Send one A40 for each pair (ITI TF-2 §3.8.4.2.2). |
 | `AE`, ERR `PID^1^3^1^4` code `204` | PID-3 carries no identifier in the sender's domain. |
 | `AE`, ERR code `101` | PID-3 or MRG-1 is missing. |
 | `AE`, ERR `MRG^1^1^1^4` code `204` | MRG-1 is not in the sender's domain. |
@@ -173,6 +181,8 @@ also when MSH-15 or MSH-16 asks for another:
 
 A message sent again with the same MSH-10 from the same sender is
 acknowledged with the code it got the first time and is not applied again.
+When an identifier was left out the first time, the answer says so again, by one ERR
+of severity `W`.
 The server keeps the receipt of each message for 30 days, so a resend
 within 30 days is recognised; an older MSH-10 sent again is a new message.
 

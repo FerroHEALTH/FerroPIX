@@ -18,8 +18,11 @@
 //! messages ([`crate::feed::change`]). Each message is a
 //! Manager audit record (§3.8.5.1.2, §3.8.5.2.2) and a receipt, so a
 //! message sent again is acknowledged again and not applied twice.
+//!
+//! An identifier that is not stored is named in the `AA` by an ERR of severity
+//! `W` (HL7 v2.5.1 §2.15.5.4). ITI-8 has no rule for one: our own design.
 
-use ferrobridge_hl7v2::ack::{Code, Error, Header};
+use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity};
 use ferrobridge_hl7v2::parse::{Message, Parsed, Segment};
 use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
@@ -28,12 +31,14 @@ use ihe_iti::pixm::server::feed::Feed;
 use secrecy::SecretString;
 
 use crate::audit::records::{self, Call, Identifier};
+use crate::config::section::domain::DomainKind;
 use crate::config::section::hl7v2::Sender;
 use crate::feed::change::Stated;
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
-use crate::hl7v2::{fault, fault_at, location};
-use crate::store::record::{Channel, PersonId};
+use crate::hl7v2::{fault, fault_at, location, warning_at};
+use crate::store::identifier::ended;
+use crate::store::record::{Channel, Domain, PersonId, in_use};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
 use crate::v2::stated::stated;
@@ -100,13 +105,16 @@ pub(super) async fn receive(
         );
     };
     match receipt::answered(face.store.pool(), &key, control_id).await {
-        Ok(Some(code)) => {
+        Ok(Some(answered)) => {
             tracing::info!(
-                ack = code.as_str(),
+                ack = answered.code.as_str(),
                 "a message sent again is not applied again"
             );
-            let (code, faults) = match code.as_str() {
-                "AA" => (Code::Accept, Vec::new()),
+            let (code, faults) = match answered.code.as_str() {
+                "AA" => (
+                    Code::Accept,
+                    answered.error.map(|_| again()).into_iter().collect(),
+                ),
                 answered => (
                     if answered == "AR" {
                         Code::Reject
@@ -184,10 +192,18 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
     };
     match applied {
         Ok(applied) => {
-            tracing::info!(action = ?applied.action, "an ITI-8 message is applied");
+            let mut warnings = read.aside;
+            if let Some(domains) = &applied.domains {
+                let others = read
+                    .carried
+                    .iter()
+                    .filter(|cx| cx.system.as_deref() != Some(domain));
+                warnings.extend(others.filter_map(|cx| not_held(cx, &domains.list)));
+            }
+            tracing::info!(action = ?applied.action, left_out = warnings.len(), "an ITI-8 message is applied");
             Settled {
                 code: Code::Accept,
-                faults: Vec::new(),
+                faults: warnings,
                 final_outcome: true,
                 person: applied.person,
             }
@@ -207,6 +223,11 @@ struct Read {
     subsumed: Option<Identifier>,
     /// What PID states of the patient of an add or revise, and when.
     stated: Option<Stated>,
+    /// The identifiers of PID-3.
+    carried: Vec<Cx>,
+    /// A warning for each identifier a merge does not take, whatever its
+    /// domain.
+    aside: Vec<Error>,
 }
 
 /// Reads `message` as the ITI-104 message of the same patient, fed into
@@ -249,7 +270,8 @@ async fn read(
                 "PID-3 carries no identifier in the domain the sender feeds",
             )
         })?;
-    let (identifiers, links, subsumed) = if merge {
+    let mut aside = Vec::new();
+    let (merging, links, subsumed) = if merge {
         let mrg = segment(message, "MRG").ok_or_else(|| {
             fault_at(
                 location("MRG", 1, 1, None, None),
@@ -257,16 +279,14 @@ async fn read(
                 "an A40 carries the subsumed identifier in MRG-1",
             )
         })?;
-        let subsumed = pid::identifiers(mrg.field(1), &face.authorities, domain)
-            .into_iter()
-            .next()
-            .ok_or_else(|| {
-                fault_at(
-                    location("MRG", 1, 1, None, None),
-                    ErrorCode::RequiredFieldMissing,
-                    "MRG-1 carries no identifier",
-                )
-            })?;
+        let mut listed = pid::identifiers(mrg.field(1), &face.authorities, domain).into_iter();
+        let subsumed = listed.next().ok_or_else(|| {
+            fault_at(
+                location("MRG", 1, 1, None, None),
+                ErrorCode::RequiredFieldMissing,
+                "MRG-1 carries no identifier",
+            )
+        })?;
         if subsumed.system.as_deref() != Some(domain) {
             return Err(Box::new(Settled::refused(fault_at(
                 location("MRG", 1, 1, Some(1), Some(4)),
@@ -275,17 +295,25 @@ async fn read(
             ))));
         }
         let mut identifiers = vec![subsumed.clone()];
-        identifiers.extend(
-            carried
-                .into_iter()
-                .filter(|cx| cx.system.as_deref() != Some(domain)),
+        for cx in &carried {
+            if cx.system.as_deref() != Some(domain) {
+                identifiers.push(cx.clone());
+            } else if cx.value != own.value {
+                aside.push(beside_the_pair("PID", 3, cx));
+            }
+        }
+        aside.extend(
+            listed
+                .filter(|cx| (&cx.system, &cx.value) != (&subsumed.system, &subsumed.value))
+                .map(|cx| beside_the_pair("MRG", 1, &cx)),
         );
         let links = vec![pid::replaced_by(domain, &own.value)];
-        (identifiers, links, Some(subsumed))
+        (Some(identifiers), links, Some(subsumed))
     } else {
-        (carried, Vec::new(), None)
+        (None, Vec::new(), None)
     };
-    let patient = pid::patient(parsed, index, &identifiers, links, &face.terminology)
+    let identifiers = merging.as_ref().unwrap_or(&carried);
+    let patient = pid::patient(parsed, index, identifiers, links, &face.terminology)
         .await
         .map_err(|error| Box::new(unmapped(&error)))?;
     let condition = subsumed.as_ref().unwrap_or(&own);
@@ -307,7 +335,62 @@ async fn read(
         stated,
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
+        carried,
+        aside,
     })
+}
+
+/// The warning for the PID-3 identifier `cx` when the feed does not hold it
+/// under `domains`, the store's, `None` for one it holds.
+fn not_held(cx: &Cx, domains: &[Domain]) -> Option<Error> {
+    let at = |component| location("PID", 1, 3, Some(cx.repetition), Some(component));
+    let Some(domain) = cx
+        .system
+        .as_deref()
+        .and_then(|system| in_use(domains, system))
+    else {
+        return Some(warning_at(
+            at(4),
+            ErrorCode::UnknownKeyIdentifier,
+            "the identifier is not stored: its assigning authority names no domain in use here",
+        ));
+    };
+    let over = domain.kind == DomainKind::Authoritative
+        && cx
+            .expires
+            .as_deref()
+            .is_some_and(|end| ended(end, jiff::Timestamp::now()));
+    over.then(|| {
+        warning_at(
+            at(8),
+            ErrorCode::Accepted,
+            "the identifier is not stored: its last valid day is over",
+        )
+    })
+}
+
+/// The warning for `cx`, a repetition of field `field` of the segment `id`
+/// of an A40 beside the pair it merges.
+// NOTE: ITI TF-2 §3.8.4.2.2: "A separate merge message shall be sent for each pair of patient
+// records to be merged."
+fn beside_the_pair(id: &str, field: usize, cx: &Cx) -> Error {
+    warning_at(
+        location(id, 1, field, Some(cx.repetition), None),
+        ErrorCode::Accepted,
+        "the identifier is not taken: a merge joins one pair, so send a message for each pair",
+    )
+}
+
+/// The warning for a message sent again that left an identifier out when it
+/// was applied.
+fn again() -> Error {
+    Error {
+        severity: Severity::Warning,
+        ..fault(
+            ErrorCode::Accepted,
+            "the message was applied before without every identifier it holds and is not applied again; send it with a new MSH-10 to have it read again",
+        )
+    }
 }
 
 /// The answer to a PID that could not be read as a `Patient`: a refusal,

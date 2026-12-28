@@ -1039,7 +1039,9 @@ transaction reads its text in full.
   MSH-15 and MSH-16 ask for, through the message writer of
   `ferrobridge-hl7v2`, MSA-2 echoing MSH-10. A message whose MSH-10 was
   already acknowledged by this sender is acknowledged again with the same
-  code and not applied (`v2_receipt`). A receipt is kept 30 days, which
+  code and not applied (`v2_receipt`). An identifier the feed does not store is
+  named beside the `AA` by an ERR of severity `W`, and a resend is told again
+  that one was left out (our own design over HL7 v2.5.1 §2.15.5.4). A receipt is kept 30 days, which
   covers a sender's resend and the day and last messages a source's page
   reads, and the server deletes the older ones hourly, a thousand to a
   statement. The receipts carry no index on their arrival, since one would

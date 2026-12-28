@@ -633,6 +633,7 @@ export const nl: ConsoleMessages = {
             CR: 'Geweigerd, CR',
         } as Record<string, string>,
         errors: {
+            '0': 'Een identificator is weggelaten',
             '100': 'Fout in segmentvolgorde',
             '101': 'Verplicht veld ontbreekt',
             '102': 'Fout in gegevenstype',

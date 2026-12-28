@@ -58,7 +58,8 @@ readonly UNVENDORED='2:3.55	ITI TF-2 §3.55 Cross Gateway Patient Discovery [ITI
 2:3.9	ITI TF-2 §3.9 PIX Query [ITI-9] is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it
 2:3.10	ITI TF-2 §3.10 PIX Update Notification [ITI-10] is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it
 2:3.21	ITI TF-2 §3.21 Patient Demographics Query [ITI-21] is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it
-2:3.22	ITI TF-2 §3.22 Patient Demographics and Visit Query [ITI-22] is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it'
+2:3.22	ITI TF-2 §3.22 Patient Demographics and Visit Query [ITI-22] is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it
+2:C	ITI TF-2 Appendix C HL7 Profiling Conventions is cache only (HL7 tables, all rights reserved); run scripts/vendor/ihe-iti-tf.sh to check it'
 
 # corpus_files ROOT: the IHE narrative texts under ROOT, the vendored ones
 # and the cached ones, one path per line, the FHIR packages and the
@@ -415,6 +416,15 @@ self_test() {
   expect 1 '/// ITI TF-2 §Z.9.7, which the appendix does not hold.'
   expect 1 '/// ITI TF-1 §Z.9.1 names the wrong volume.'
   expect 1 '/// ITI-8 §Z.9.1 names a transaction the appendix is not in.'
+  # Appendix C is cache only: it is counted until the cache holds its page,
+  # and is then held to it; no other appendix, and no Volume 1 one, is excused.
+  expect 0 '/// the original mode of ITI TF-2 §C.2.3 (not fetched).'
+  expect 1 '/// ITI TF-1 §C.2.3 names the wrong volume.'
+  expect 1 '/// ITI TF-2 §D.2.3, an appendix no text carries.'
+  printf '<h1 id="c">Appendix C: HL7 Profiling Conventions</h1>\n<h3 id="c23">C.2.3 Acknowledgment Modes</h3>\n' \
+    > "$work/.vendor-cache/ihe-iti-tf-hl7v2/ch-C.html"
+  expect 0 '/// the original mode of ITI TF-2 §C.2.3, from the cache.'
+  expect 1 '/// ITI TF-2 §C.2.9, which the cached appendix does not hold.'
   # A cache that is a symbolic link, as a git worktree's often is, is read
   # through the link: its sections are checked, not counted as unread.
   mv "$work/.vendor-cache" "$work/elsewhere"

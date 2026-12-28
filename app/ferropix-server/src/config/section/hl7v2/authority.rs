@@ -9,7 +9,8 @@
 //! §3.8.4.1.2.3, §3.9.4.1.2.2). A domain is the `system` of a FHIR
 //! identifier. A universal id of type `ISO` is the OID of the system
 //! `urn:oid:<oid>` and one of type `URI` is the system itself; a namespace
-//! id is found in `[hl7v2.namespaces]`. An answer writes every subcomponent
+//! id is found in `[hl7v2.namespaces]`. The universal id decides over a name
+//! beside it, and one sent without its type can contradict it. An answer writes every subcomponent
 //! (ITI TF-2 §3.9.4.2.2.5: "the Assigning Authority component returned shall
 //! include ALL subcomponents"), the namespace id empty for a domain the
 //! configuration names none for. The mapping from an `HD` to a FHIR system
@@ -23,6 +24,7 @@
 use std::collections::BTreeMap;
 
 use ferrobridge_hl7v2::parse::Component;
+use ferrobridge_hl7v2::parse::authority::Authority;
 
 /// The prefix of a system that names an OID.
 const OID: &str = "urn:oid:";
@@ -85,6 +87,12 @@ impl Authorities {
     }
 
     /// Returns the system `hd` names, `None` for one it names no domain by.
+    ///
+    /// A universal id with its type decides, whatever name stands beside it. A
+    /// name decides beside any other universal id, unless that is the OID of
+    /// another domain: then the two contradict each other and name none.
+    // NOTE: ITI TF-2 §3.8.4.1.2.3: with all three valued, "the first subcomponent shall reference
+    // the same entity as is referenced by the second and third components".
     #[must_use]
     pub fn system(&self, hd: &Hd) -> Option<String> {
         if let (Some(universal), Some(kind)) = (&hd.universal, &hd.kind) {
@@ -95,10 +103,27 @@ impl Authorities {
                 return Some(universal.clone());
             }
         }
-        hd.namespace
-            .as_ref()
-            .and_then(|namespace| self.by_namespace.get(namespace))
-            .cloned()
+        let named = self.by_namespace.get(hd.namespace.as_ref()?)?;
+        (!self.contradicts(hd, named)).then(|| named.clone())
+    }
+
+    /// Whether the universal id of `hd` is an OID sent without the type `ISO`
+    /// and names another domain than `named`, the system of its name.
+    ///
+    /// A `named` that is no OID is contradicted only by the OID of a domain
+    /// `[hl7v2.namespaces]` holds, since one authority can have both. No
+    /// specification governs this: our own design.
+    fn contradicts(&self, hd: &Hd, named: &str) -> bool {
+        let Some(id) = hd.universal.as_deref() else {
+            return false;
+        };
+        let kind = hd.kind.as_deref().unwrap_or_default();
+        if !(Authority::Universal { id, kind }).is_untyped_oid() {
+            return false;
+        }
+        let id = id.trim_matches(' ');
+        let system = format!("{OID}{}", id.strip_prefix(OID).unwrap_or(id));
+        system != named && (named.starts_with(OID) || self.by_system.contains_key(&system))
     }
 
     /// Returns the assigning authority of `system`: its namespace id, its
@@ -156,6 +181,61 @@ mod tests {
             authorities.system(&hd(None, Some("example.org"), Some("DNS"))),
             None
         );
+    }
+
+    #[test]
+    fn a_universal_id_with_its_type_decides_over_the_name() {
+        let authorities = authorities();
+        assert_eq!(
+            authorities.system(&hd(Some("EAST"), Some("2.999.9.9"), Some("ISO"))),
+            Some(String::from("urn:oid:2.999.9.9"))
+        );
+        assert_eq!(
+            authorities.system(&hd(Some("WEST"), Some("2.999.1.1"), Some("ISO"))),
+            Some(String::from("urn:oid:2.999.1.1"))
+        );
+    }
+
+    #[test]
+    fn an_oid_without_its_type_that_contradicts_the_name_names_no_domain() {
+        let authorities = authorities();
+        for (id, kind) in [
+            ("2.999.9.9", None),
+            (" 2.999.9.9 ", None),
+            ("urn:oid:2.999.9.9", None),
+            ("2.999.9.9", Some("L")),
+        ] {
+            let read = authorities.system(&hd(Some("EAST"), Some(id), kind));
+            assert_eq!(read, None, "{id:?} of the type {kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_universal_id_that_does_not_contradict_the_name_leaves_it_to_decide() {
+        let authorities = authorities();
+        let east = Some(String::from("urn:oid:2.999.1.1"));
+        for (id, kind) in [
+            ("2.999.1.1", None),
+            (" 2.999.1.1", None),
+            ("urn:oid:2.999.1.1", None),
+            ("east.example.org", Some("DNS")),
+            ("east.example.org", None),
+        ] {
+            let read = authorities.system(&hd(Some("EAST"), Some(id), kind));
+            assert_eq!(read, east, "{id:?} of the type {kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_of_a_uri_is_contradicted_by_the_oid_of_another_known_domain_alone() {
+        let lab = String::from("https://lab.example/mrn");
+        let authorities = Authorities::new(&BTreeMap::from([
+            (lab.clone(), String::from("LAB")),
+            (String::from("urn:oid:2.999.1.1"), String::from("EAST")),
+        ]));
+        let named = |id| authorities.system(&hd(Some("LAB"), Some(id), None));
+        assert_eq!(named("2.999.1.1"), None);
+        assert_eq!(named("2.999.9.9"), Some(lab));
     }
 
     #[test]

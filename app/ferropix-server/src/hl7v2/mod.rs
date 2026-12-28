@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use ferrobridge_hl7v2::ack::{self, Code, Error, Header};
+use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity};
 use ferrobridge_hl7v2::decode::{self, Charset};
 use ferrobridge_hl7v2::inbound::{self, Inbound, Received};
 use ferrobridge_hl7v2::mllp::listener::{self, Connection, Handler, Timeouts};
@@ -68,7 +68,7 @@ use crate::pdqm::Supplier;
 use crate::store::Store;
 use crate::v2::stamped::Stamped;
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
-use ferrobridge_hl7v2::write::value::{Field, Repetition, Segment};
+use ferrobridge_hl7v2::write::value::{Component, Field, Repetition, Segment};
 
 /// The answer to one message: its acknowledgment code and its text, before
 /// it is encoded in the message's character set.
@@ -173,9 +173,10 @@ impl Face {
                     tracing::warn!("the message names no readable header and is not answered");
                     None
                 }
-                Received::Answered { code, reply } => {
+                Received::Answered { code, errors, .. } => {
                     tracing::info!(ack = code.as_str(), "answered before it was read");
-                    Some((code, reply))
+                    self.unread(message, code, &errors, &stamped)
+                        .map(|reply| (code, reply))
                 }
                 Received::Parsed(inbound) => {
                     let answer = self.settle(&inbound, message, connection, &stamped).await;
@@ -194,6 +195,22 @@ impl Face {
             );
         }
         answered.map(|(_, reply)| reply)
+    }
+
+    /// Returns the bytes of the acknowledgment of a message answered before it
+    /// was read, or `None` when no header can be read to address one.
+    fn unread(
+        &self,
+        message: &[u8],
+        code: Code,
+        errors: &[Error],
+        stamped: &Stamped,
+    ) -> Option<Vec<u8>> {
+        let (header, charset) = match decode::decode(message, self.charset) {
+            Ok(decoded) => (Header::from_text(&decoded.text)?, decoded.charset),
+            Err(_) => (Header::from_bytes(message)?, Charset::Ascii),
+        };
+        decode::encode(&acknowledge(&header, code, errors, stamped).text, charset).ok()
     }
 
     /// Answers one parsed message by its sender and type.
@@ -307,7 +324,12 @@ impl Handler for Face {
 
     fn malformed(&self, kind: Malformed, partial: &[u8]) -> Option<Vec<u8>> {
         let stamped = Stamped::now();
-        let reply = ack::reject_frame(partial, &kind.to_string(), stamped.stamp());
+        let reply = Header::from_bytes(partial).map(|header| {
+            let faults = [fault(ErrorCode::Application, kind.to_string())];
+            acknowledge(&header, Code::Reject, &faults, &stamped)
+                .text
+                .into_bytes()
+        });
         if let Some(usage) = &self.usage
             && reply.is_some()
         {
@@ -374,13 +396,32 @@ pub fn names(sender: &Sender, message: &Message) -> bool {
 }
 
 /// Returns the acknowledgment of the message `header` opens: `ACK` with its
-/// trigger event, MSA with `code`, and one `ERR` per fault, as
-/// `ferrobridge-hl7v2` renders it.
+/// trigger event, MSA with `code`, and one `ERR` per fault.
+///
+/// It is in original mode whatever MSH-15 and MSH-16 ask for, where
+/// `ferrobridge_hl7v2::ack::render` answers those in enhanced mode.
 #[must_use]
 pub fn acknowledge(header: &Header, code: Code, faults: &[Error], stamped: &Stamped) -> Answer {
+    // NOTE: ITI TF-2 §C.2.3: a transaction that does not require the enhanced mode "shall use
+    // only original mode", and ITI-8, ITI-9 and ITI-21 do not.
+    let type_code = header.type_code();
+    let event = type_code
+        .as_deref()
+        .and_then(|joined| joined.split_once('^'))
+        .map_or("", |(_, event)| event);
+    let message_type = Repetition::from_iter([
+        Component::from("ACK"),
+        Component::from(event),
+        Component::from("ACK"),
+    ]);
+    let mut segments = vec![
+        header.reply(Field::from(message_type), stamped.stamp()),
+        header.msa(code),
+    ];
+    segments.extend(faults.iter().map(Segment::from));
     Answer {
         code,
-        text: ack::render(header, code, faults, stamped.stamp()),
+        text: header.writer().message(&segments),
     }
 }
 
@@ -470,7 +511,8 @@ fn unwritten(header: &Header, stamped: &Stamped) -> Answer {
 #[must_use]
 pub fn fault_at(location: Location, code: ErrorCode, text: impl Into<String>) -> Error {
     Error {
-        location: Some(location),
+        severity: Severity::Error,
+        locations: vec![location],
         code,
         text: text.into(),
     }
@@ -481,7 +523,8 @@ pub fn fault_at(location: Location, code: ErrorCode, text: impl Into<String>) ->
 #[must_use]
 pub fn fault(code: ErrorCode, text: impl Into<String>) -> Error {
     Error {
-        location: None,
+        severity: Severity::Error,
+        locations: Vec::new(),
         code,
         text: text.into(),
     }
@@ -698,8 +741,27 @@ mod tests {
         assert_eq!(answer.code, Code::Reject);
         assert_eq!(
             answer.text,
-            "MSH|^~\\&|PIX|NORTH|ADT|EAST|20261025120000+0000||ACK^A01^ACK|ACK-3|P|2.5\rMSA|AR|M-3\rERR|||207^Application error^HL70357|E||||refused\r"
+            "MSH|^~\\&|PIX|NORTH|ADT|EAST|20261025120000+0000||ACK^A01^ACK|ACK-3|P|2.5\rMSA|AR|M-3\rERR|||207^Application internal error^HL70357|E||||refused\r"
         );
+    }
+
+    #[test]
+    fn an_acknowledgment_stays_in_original_mode_when_msh_15_and_msh_16_ask_for_another() {
+        let stamped = stamp();
+        for (accept, application) in [("AL", "NE"), ("AL", "AL"), ("NE", "NE"), ("ER", "")] {
+            let header = Header::from_text(&format!(
+                "MSH|^~\\&|ADT|EAST|PIX|NORTH|20261025||ADT^A01^ADT_A01|M-3|P|2.5|||{accept}|{application}\r"
+            ))
+            .expect("the header reads");
+            for (code, expected) in [
+                (Code::Accept, "\rMSA|AA|M-3\r"),
+                (Code::Error, "\rMSA|AE|M-3\r"),
+                (Code::Reject, "\rMSA|AR|M-3\r"),
+            ] {
+                let answer = acknowledge(&header, code, &[], &stamped);
+                assert!(answer.text.contains(expected), "{}", answer.text);
+            }
+        }
     }
 
     const PIX_QUERY: &str = "MSH|^~\\&|PORTAL|NORTH|PIX|NORTH|20261025100000||QBP^Q23^QBP_Q21|Q-1|P|2.5\rQPD|IHE PIX Query|T-1|A\\S\\1^^^EAST&2.999.1.1&ISO|^^^&2.999.1.2&ISO\rRCP|I\r";

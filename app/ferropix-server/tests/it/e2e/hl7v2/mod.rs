@@ -596,6 +596,18 @@ async fn a_feed_outside_the_sender_s_domain_without_pid_3_or_of_another_event_is
         vec![(String::from("PID^1^3^1^4"), String::from("204"))]
     );
 
+    for (control, pid3) in [
+        ("E-4", "H-1^^^HOSP&2.999.9.9"),
+        ("E-5", "H-1^^^HOSP&2.999.9.9&ISO"),
+    ] {
+        let contradicted = v2.send(&adt("A01", control, pid3, 0, "19800229")).await;
+        assert_eq!(code(&contradicted), "AE", "{contradicted}");
+        assert_eq!(
+            errors(&contradicted),
+            vec![(String::from("PID^1^3^1^4"), String::from("204"))]
+        );
+    }
+
     let missing = v2.send(&adt("A01", "E-2", "", 0, "19800229")).await;
     assert_eq!(code(&missing), "AE", "{missing}");
     assert!(

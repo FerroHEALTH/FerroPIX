@@ -50,8 +50,8 @@
 # terminology server, beside the server, and the face translates every v2
 # table value on it (https://ferropix.eu/docs/integrate/hl7v2-face.html).
 # Load it with HL7 Terminology, the v2-to-FHIR guide's package and
-# FerroBRIDGE's value package of the ferrobridge-hl7v2 FerroPIX runs, each
-# in its own directory under ./terminology:
+# FerroBRIDGE's value package, at a commit that holds every map a PID needs,
+# each in its own directory under ./terminology:
 #
 #   mkdir -p terminology/hl7.terminology terminology/hl7.fhir.uv.v2mappings \
 #     terminology/ferrobridge-hl7v2-values

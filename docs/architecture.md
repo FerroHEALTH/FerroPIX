@@ -993,7 +993,8 @@ removed identifier").
 ITI TF-1 defines PIX and PDQ with the HL7 v2 transactions ITI-8 Patient
 Identity Feed, ITI-9 PIX Query, ITI-10 PIX Update Notification, ITI-21
 Patient Demographics Query and ITI-22 Patient Demographics and Visit Query.
-Their ITI TF-2 texts are vendored cache only, as the ITI-55 text is: each
+Their ITI TF-2 texts, and Appendix C with the acknowledgment modes, are
+vendored cache only, as the ITI-55 text is: each
 reproduces HL7 v2 segment tables whose rights HL7 reserves, so
 `scripts/vendor/ihe-iti-tf.sh` fetches them by checksum into the ignored
 `.vendor-cache/ihe-iti-tf-hl7v2/` (`docs/VERSIONS.md`). This section names
@@ -1015,7 +1016,10 @@ transaction reads its text in full.
   not feed.
 - **Assigning authorities.** A universal id of type `ISO` names the domain
   `urn:oid:<oid>`, one of type `URI` the domain of that system, and a
-  namespace id the domain `[hl7v2.namespaces]` maps it to; an answer writes
+  namespace id the domain `[hl7v2.namespaces]` maps it to. With both, the
+  universal id with its type decides, and an OID without its type that is of
+  another domain than the name leaves the authority naming none (our own
+  design over ITI TF-2 §3.8.4.1.2.3, which wants both to mean one entity); an answer writes
   all three subcomponents (ITI TF-2 §3.9.4.2.2.5). The mapping to a FHIR
   system follows ITI TF-2 §Z.9.1, which names the assigning
   authority by a URI, writes an OID as `urn:oid:` and leaves the map
@@ -1031,8 +1035,9 @@ transaction reads its text in full.
 - **ITI-8** (ADT A01, A04, A05, A08 add and revise, ITI TF-2 §3.8.4.1.1; A40
   merge, ITI TF-2 §3.8.4.2.1) writes a source record version from PID, with
   the domain from PID-3.4 checked against the sender's domain, and is
-  acknowledged in original mode (`AA`, `AE`, `AR`) by
-  `ferrobridge_hl7v2::ack`, MSA-2 echoing MSH-10. A message whose MSH-10 was
+  acknowledged in original mode (`AA`, `AE`, `AR`, ITI TF-2 §C.2.3), whatever
+  MSH-15 and MSH-16 ask for, through the message writer of
+  `ferrobridge-hl7v2`, MSA-2 echoing MSH-10. A message whose MSH-10 was
   already acknowledged by this sender is acknowledged again with the same
   code and not applied (`v2_receipt`). A receipt is kept 30 days, which
   covers a sender's resend and the day and last messages a source's page

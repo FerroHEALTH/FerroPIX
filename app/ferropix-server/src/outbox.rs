@@ -571,6 +571,13 @@ fn sent_failure(error: &ferrobridge_hl7v2::mllp::sender::SendError) -> String {
     use ferrobridge_hl7v2::mllp::sender::SendError;
     match error {
         SendError::Refused(_) => String::from("the consumer refused the connection"),
+        SendError::PeerCertificate(_) => {
+            String::from("the certificate of the consumer is not accepted")
+        }
+        SendError::CertificateRefused(_) => {
+            String::from("the consumer does not accept our certificate")
+        }
+        SendError::Handshake(_) => String::from("the TLS handshake with the consumer failed"),
         SendError::ConnectTimedOut { .. } => String::from("the connection timed out"),
         SendError::ReplyTimedOut { .. } => String::from("the acknowledgment timed out"),
         SendError::Closed | SendError::Truncated => {
@@ -688,7 +695,40 @@ async fn post(
 mod tests {
     use std::time::Duration;
 
-    use super::{Backoff, IDLE, NOTHING_CLAIMED, wait_after};
+    use ferrobridge_hl7v2::mllp::sender::SendError;
+
+    use super::{Backoff, IDLE, NOTHING_CLAIMED, sent_failure, wait_after};
+
+    #[test]
+    fn a_certificate_the_consumer_shows_and_we_refuse_is_named_without_its_cause() {
+        let error = SendError::PeerCertificate(rustls::Error::InvalidCertificate(
+            rustls::CertificateError::Expired,
+        ));
+        assert_eq!(
+            "the certificate of the consumer is not accepted",
+            sent_failure(&error)
+        );
+    }
+
+    #[test]
+    fn a_certificate_of_ours_the_consumer_refuses_is_named_without_its_cause() {
+        let error = SendError::CertificateRefused(rustls::Error::AlertReceived(
+            rustls::AlertDescription::UnknownCA,
+        ));
+        assert_eq!(
+            "the consumer does not accept our certificate",
+            sent_failure(&error)
+        );
+    }
+
+    #[test]
+    fn a_failed_tls_handshake_is_named_without_its_cause() {
+        let error = SendError::Handshake(std::io::Error::other("consumer.example.org:2575"));
+        assert_eq!(
+            "the TLS handshake with the consumer failed",
+            sent_failure(&error)
+        );
+    }
 
     #[test]
     fn the_wait_doubles_from_the_first_retry_up_to_its_bound() {

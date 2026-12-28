@@ -29,24 +29,21 @@ const MAX_HOPS: i32 = 64;
 /// last, each an SQL expression, or `NULL` when none was.
 ///
 /// It stands on a person merged into this one ([`crate::feed::returned`]) and
-/// is the current one while the person has none of their own. The merge says
-/// when it was given back, since a value given back again keeps its row. A
-/// value given back to a person that was merged itself is that person's, so it
-/// is not found.
+/// is the current one while the person has none of their own. The holder
+/// last changed when it was merged, which says when the value was given back: one
+/// given back again keeps its row. A value given back to a person that was merged
+/// itself is that person's, so it is not found.
 macro_rules! returned {
     ($person:literal, $domain:literal) => {
         concat!(
             "(SELECT given.value FROM pix.person holder
                JOIN pix.pseudonym given ON given.person_id = holder.id
-               JOIN pix.merge made ON made.survivor_id = ",
-            $person,
-            " AND made.merged_id = holder.id AND made.reverted_at IS NULL
                WHERE holder.merged_into = ",
             $person,
             " AND given.domain_id = ",
             $domain,
             " AND given.returned
-               ORDER BY made.made_at DESC, made.id DESC LIMIT 1)"
+               ORDER BY holder.changed_at DESC, holder.id DESC LIMIT 1)"
         )
     };
 }

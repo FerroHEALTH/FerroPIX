@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::config::section::pseudonym::Clients;
 use crate::store::identifier::Rule;
-use crate::store::pseudonym::{PseudonymDomain, returned};
+use crate::store::pseudonym::PseudonymDomain;
 use crate::store::record::{self, DomainId, PersonId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
@@ -176,6 +176,9 @@ macro_rules! identified_cte {
 /// rows come in part order, each part in the order [`assemble`] keeps:
 /// persons by id, identifiers by part, record id and HMAC, targets as asked
 /// and pseudonymisation domains by namespace.
+///
+/// `given` is what [`crate::store::pseudonym`] reads as the pseudonym given back
+/// last, in one read of the person instead of one for each domain.
 const QUERY: &str = concat!(
     persons_ctes!(),
     ",
@@ -188,6 +191,12 @@ const QUERY: &str = concat!(
          SELECT p.id, m.hops + 1
          FROM pix.person p JOIN merged m ON p.merged_into = m.id
          WHERE m.hops < $3
+     ),
+     given (domain_id, value) AS MATERIALIZED (
+         SELECT DISTINCT ON (s.domain_id) s.domain_id, s.value
+         FROM pix.person holder JOIN pix.pseudonym s ON s.person_id = holder.id
+         WHERE holder.merged_into = (SELECT id FROM pick) AND s.returned
+         ORDER BY s.domain_id, holder.changed_at DESC, holder.id DESC
      ),
      ",
     identified_cte!(),
@@ -217,25 +226,21 @@ const QUERY: &str = concat!(
          UNION ALL
          SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_ids,
                 p.reader_client_ids,
-                p.retired_at IS NOT NULL, c.value,
+                p.retired_at IS NOT NULL, coalesce(s.value, g.value),
                 (SELECT array_agg(o.value ORDER BY o.minted_at, o.value)
                  FROM merged m JOIN pix.pseudonym o
                    ON o.person_id = m.id AND o.domain_id = p.id
-                      AND o.value IS DISTINCT FROM c.value),
+                      AND o.value IS DISTINCT FROM coalesce(s.value, g.value)),
                 0, NULL, NULL, 0
          FROM pix.pseudonym_domain p
-         CROSS JOIN LATERAL (
-             SELECT coalesce(
-                 (SELECT s.value FROM pix.pseudonym s
-                  WHERE s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)), ",
-    returned!("(SELECT id FROM pick)", "p.id"),
-    ") AS value
-         ) c
+         LEFT JOIN pix.pseudonym s
+           ON s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)
+         LEFT JOIN given g ON g.domain_id = p.id
          WHERE $5 AND (
              p.namespace = ANY($4::text[])
              OR (cardinality($4::text[]) = 0
                  AND p.retired_at IS NULL
-                 AND (c.value IS NOT NULL
+                 AND (coalesce(s.value, g.value) IS NOT NULL
                       OR EXISTS (SELECT 1 FROM merged m JOIN pix.pseudonym o
                                  ON o.person_id = m.id AND o.domain_id = p.id)))
          )

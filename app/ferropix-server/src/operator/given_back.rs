@@ -9,7 +9,7 @@
 //! answer names the person and the merge to undo. Two answers write no
 //! pseudonym and still say whether it is this patient's: that they have it
 //! already, and that another person does. Each is recorded as the reverse
-//! resolution is ([`disclose`]), before it leaves. No specification governs
+//! resolution is, before it leaves. No specification governs
 //! the route: our own design.
 
 use axum::extract::Request;

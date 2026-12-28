@@ -461,7 +461,7 @@ async fn link_alone(
     let recording = Recording {
         context,
         kind: "auto-link",
-        candidate: None,
+        names: Subjects::default(),
         reason: None,
     };
     merge_moving(

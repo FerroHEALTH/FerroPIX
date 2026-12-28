@@ -44,6 +44,7 @@ mod pseudonyms;
 mod quickstart;
 mod registry;
 mod reseal;
+mod returned;
 mod schema;
 mod sealing;
 mod shared_number;

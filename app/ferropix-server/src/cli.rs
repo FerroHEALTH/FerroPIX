@@ -8,8 +8,9 @@
 //! server beside it for its readiness, `db migrate` applies the pending
 //! migrations and the domain seed, `db reseal` rotates the sealing key, and
 //! `matching estimate` estimates each field's `u` from the store, and
-//! `matching unconfirmed` lists the persons a number alone joined. No
-//! specification governs the command line: our own design.
+//! `matching unconfirmed` lists the persons a number alone joined, and
+//! `pseudonym return` gives pseudonyms back after a restore. No specification
+//! governs the command line: our own design.
 
 use std::path::PathBuf;
 
@@ -51,6 +52,34 @@ pub enum Command {
         /// The job to run.
         #[command(subcommand)]
         command: MatchingCommand,
+    },
+    /// Works on the pseudonyms.
+    Pseudonym {
+        /// The job to run.
+        #[command(subcommand)]
+        command: PseudonymCommand,
+    },
+}
+
+/// The `pseudonym` jobs.
+#[derive(Debug, Subcommand, PartialEq, Eq)]
+pub enum PseudonymCommand {
+    /// Gives patients the pseudonyms back that a restored store no longer
+    /// holds, and only says what it would do unless `--apply` is given.
+    Return {
+        /// The list: one JSON object to a line, with `namespace` and
+        /// `pseudonym`, and `system` and `value` of the patient's identifier.
+        #[arg(long, value_name = "PATH")]
+        file: PathBuf,
+        /// The steward who gives them back, for the audit trail.
+        #[arg(long, value_name = "NAME")]
+        steward: String,
+        /// Why, for the audit trail.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+        /// Writes the changes; without it nothing is written.
+        #[arg(long)]
+        apply: bool,
     },
 }
 
@@ -101,6 +130,9 @@ impl Command {
             Self::Matching {
                 command: MatchingCommand::Unconfirmed,
             } => "matching unconfirmed",
+            Self::Pseudonym {
+                command: PseudonymCommand::Return { .. },
+            } => "pseudonym return",
         }
     }
 }
@@ -113,7 +145,7 @@ mod tests {
 
     use ferrohealth_server::cli::{Common, ConfigCommand};
 
-    use super::{Cli, Command, DbCommand, MatchingCommand};
+    use super::{Cli, Command, DbCommand, MatchingCommand, PseudonymCommand};
 
     #[test]
     fn the_command_line_is_well_formed() {
@@ -173,6 +205,8 @@ mod tests {
             vec!["ferropix", "db"],
             vec!["ferropix", "config"],
             vec!["ferropix", "matching"],
+            vec!["ferropix", "pseudonym"],
+            vec!["ferropix", "pseudonym", "return", "--file", "list"],
         ] {
             assert!(Cli::try_parse_from(&args).is_err(), "{args:?}");
         }
@@ -196,6 +230,36 @@ mod tests {
             Cli::try_parse_from(["ferropix", "db", "reseal"]).is_err(),
             "the old key file is required"
         );
+    }
+
+    #[test]
+    fn pseudonym_return_writes_only_when_it_is_told_to() {
+        let args = [
+            "ferropix",
+            "pseudonym",
+            "return",
+            "--file",
+            "list.jsonl",
+            "--steward",
+            "synthetic-steward",
+            "--reason",
+            "restored",
+        ];
+        for (extra, applied) in [(None, false), (Some("--apply"), true)] {
+            let parsed = Cli::try_parse_from(args.into_iter().chain(extra)).expect("it parses");
+            assert_eq!("pseudonym return", parsed.command.spelling());
+            assert_eq!(
+                Command::Pseudonym {
+                    command: PseudonymCommand::Return {
+                        file: PathBuf::from("list.jsonl"),
+                        steward: String::from("synthetic-steward"),
+                        reason: String::from("restored"),
+                        apply: applied,
+                    }
+                },
+                parsed.command
+            );
+        }
     }
 
     #[test]

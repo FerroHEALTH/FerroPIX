@@ -192,6 +192,22 @@ impl Call {
         }
     }
 
+    /// Returns the call of a command `steward` ran beside the server of the
+    /// FHIR base `endpoint`: the client is the `ferropix` binary, and the user
+    /// is who the command says ran it, which nothing checked.
+    #[must_use]
+    pub fn of_command(steward: &str, endpoint: &url::Url) -> Self {
+        Self {
+            client: Peer {
+                who: String::from("ferropix"),
+                network: NetworkAddress::host(endpoint.host_str().unwrap_or("unknown")),
+            },
+            on_behalf: OnBehalfOf::User(User::local(steward.to_owned())),
+            endpoint: NetworkAddress::uri(endpoint),
+            request_id: None,
+        }
+    }
+
     /// Returns the call of the request `parts` holds at `endpoint`: the
     /// caller's access, an unauthenticated one when the request carries
     /// none, the peer the listener saw and the request id.

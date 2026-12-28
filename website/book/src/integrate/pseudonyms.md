@@ -187,6 +187,17 @@ on those of merged persons. It never repeats the one you asked with (PIXm 3.1.0
 
 The query is audited as any other ITI-83 query.
 
+## A pseudonym given back
+
+After FerroPIX was restored from an older backup, a steward can give a patient
+the pseudonym back that they had
+([Bring pseudonyms back](../operate/backup.md#bring-pseudonyms-back)). ITI-83
+answers it as the patient's current one, without a `use`, while they have no
+other in the domain; of several given back, the last is the current one. If a new
+one was made meanwhile, that one stays the current one and the one given back has
+`use` `old`: it names the record from before the restore. The feed tells a
+subscriber as it does for a new pseudonym.
+
 ## The reverse resolution
 
 From a pseudonym back to a person is a steward's action:

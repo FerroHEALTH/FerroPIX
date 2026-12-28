@@ -41,6 +41,7 @@ use sqlx::PgConnection;
 use crate::audit::outbox::{AuditOutbox, KeepError};
 use crate::config::section::audit::AuditSettings;
 use crate::store::Store;
+use crate::store::seal::Sealer;
 
 /// The place one record reserves before its transaction runs: room for the
 /// largest record a transaction writes, the raw request of a search
@@ -220,13 +221,7 @@ impl Audit {
         let Some(outbox) = &self.outbox else {
             return Err(Unrecorded::Outbox(KeepError::Unattached));
         };
-        let mut records = Vec::with_capacity(exchanges.len());
-        for exchange in exchanges {
-            records.push(written(exchange, &self.observer)?);
-        }
-        outbox::insert(connection, outbox.sealer(), &records)
-            .await
-            .map_err(Unrecorded::Outbox)
+        insert(connection, outbox.sealer(), exchanges, &self.observer).await
     }
 
     /// Keeps the records of `exchanges`, of a write refused before it
@@ -461,6 +456,47 @@ fn observer(public_base_url: &url::Url) -> Observer {
         host: NetworkAddress::host(host),
         source_types: vec![SOURCE_APPLICATION_SERVER],
     }
+}
+
+/// Inserts the records of `exchanges` into the audit outbox of `store`, for a
+/// command that runs beside the server reached at `public_base_url`.
+///
+/// It does what [`Audit::enlist`] does without opening the spool, which is the
+/// server's. The server forwards what the command left.
+///
+/// # Errors
+///
+/// As [`Audit::enlist`].
+pub async fn enlist_for(
+    connection: &mut PgConnection,
+    store: &Store,
+    public_base_url: &url::Url,
+    exchanges: &[Exchange],
+) -> Result<(), Unrecorded> {
+    insert(
+        connection,
+        store.sealer(),
+        exchanges,
+        &observer(public_base_url),
+    )
+    .await
+}
+
+/// Inserts the records of `exchanges`, as `observer` records them, into the
+/// audit outbox, sealed under `sealer`.
+async fn insert(
+    connection: &mut PgConnection,
+    sealer: &Sealer,
+    exchanges: &[Exchange],
+    observer: &Observer,
+) -> Result<(), Unrecorded> {
+    let mut records = Vec::with_capacity(exchanges.len());
+    for exchange in exchanges {
+        records.push(written(exchange, observer)?);
+    }
+    outbox::insert(connection, sealer, &records)
+        .await
+        .map_err(Unrecorded::Outbox)
 }
 
 /// Returns the `AuditEvent` of `exchange` as `observer` records it.

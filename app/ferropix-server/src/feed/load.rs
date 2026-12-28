@@ -6,7 +6,8 @@
 //!
 //! PMIR 1.6.0 has no first load, so this is our own design: each person with
 //! a pseudonym in the domain is sent as an update (§2:3.93.4.1.1), [`STEP`]
-//! persons to a message. The sender writes the next message only while
+//! persons to a message. A pseudonym given back and taken away again is no
+//! patient's and is left out. The sender writes the next message only while
 //! nothing else waits for the subscription, so a change waits behind one of
 //! them at most. A load begins when a subscription is made or enabled, when a
 //! client is named on the domain, and when an administrator asks for it.
@@ -18,6 +19,7 @@ use crate::feed::announce::tell_pseudonyms;
 use crate::feed::{FeedError, merging};
 use crate::pdqm::patient;
 use crate::store::outbox::OPEN_LOADS;
+use crate::store::pseudonym::withdrawn;
 use crate::store::record::PersonId;
 use crate::store::subscription::{self, carried};
 use crate::store::{Store, StoreError};
@@ -91,11 +93,12 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
     let Some((id, domain, after)) = open else {
         return Ok(false);
     };
-    let holders: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT person_id FROM pix.pseudonym
-         WHERE domain_id = $1 AND ($2::uuid IS NULL OR person_id > $2)
-         ORDER BY person_id LIMIT $3",
-    )
+    let holders: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT s.person_id FROM pix.pseudonym s
+         WHERE s.domain_id = $1 AND ($2::uuid IS NULL OR s.person_id > $2) AND NOT ",
+        withdrawn!("s"),
+        " ORDER BY s.person_id LIMIT $3",
+    ))
     .bind(domain)
     .bind(after)
     .bind(STEP)

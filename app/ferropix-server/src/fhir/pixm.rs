@@ -559,10 +559,9 @@ async fn own_domain(
     let failed = |error: crate::store::StoreError| store_failure(&error);
     let domain = pseudonym::domain(connection, namespace)
         .await
-        .map_err(failed)?;
-    if !alone || !domain.is_some_and(|domain| domain.serves(client)) {
-        return Err(Case::SourceDomainNotRecognized);
-    }
+        .map_err(failed)?
+        .filter(|domain| alone && domain.serves(client))
+        .ok_or(Case::SourceDomainNotRecognized)?;
     // NOTE: a value that is no UUID legitimately names nobody, since every pseudonym is one.
     let Ok(value) = source.value().expose_secret().parse::<uuid::Uuid>() else {
         return Err(Case::SourceIdentifierNotFound);
@@ -571,11 +570,11 @@ async fn own_domain(
         .await
         .map_err(failed)?
         .ok_or(Case::SourceIdentifierNotFound)?;
-    let every = pseudonym::of_person(connection, namespace, person)
+    let every = pseudonym::told(connection, &[person.uuid()], domain.id)
         .await
         .map_err(failed)?;
-    let (old, held): (Vec<_>, Vec<_>) = every.iter().partition(|one| one.merged);
-    let named = |one: &pseudonym::Pseudonym| (namespace.to_owned(), one.value.to_string());
+    let (held, old): (Vec<_>, Vec<_>) = every.iter().partition(|one| one.current);
+    let named = |one: &pseudonym::Told| (namespace.to_owned(), one.value.to_string());
     let identifiers = stated(
         held.into_iter().map(named).collect(),
         old.into_iter().map(named).collect(),

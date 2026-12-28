@@ -30,6 +30,7 @@ Commands:
                when it is
   db           Works on the database
   matching     Works on the matching
+  pseudonym    Works on the pseudonyms
   help         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -246,6 +247,61 @@ Options:
 
       --set <KEY=VALUE>
           One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
+```
+
+### `ferropix pseudonym`
+
+```text
+Works on the pseudonyms
+
+Usage: ferropix pseudonym [OPTIONS] <COMMAND>
+
+Commands:
+  return  Gives patients the pseudonyms back that a restored store no longer holds, and only says
+          what it would do unless `--apply` is given
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
+```
+
+### `ferropix pseudonym return`
+
+```text
+Gives patients the pseudonyms back that a restored store no longer holds, and only says what it
+would do unless `--apply` is given
+
+Usage: ferropix pseudonym return [OPTIONS] --file <PATH> --steward <NAME> --reason <TEXT>
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --file <PATH>
+          The list: one JSON object to a line, with `namespace` and `pseudonym`, and `system` and
+          `value` of the patient's identifier
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --steward <NAME>
+          The steward who gives them back, for the audit trail
+
+      --reason <TEXT>
+          Why, for the audit trail
+
+      --apply
+          Writes the changes; without it nothing is written
 
   -h, --help
           Print help

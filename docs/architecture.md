@@ -267,7 +267,7 @@ row reads in order without a sequence.
 | `merge` | `id`, `survivor_id`, `merged_id` (empty for a Source's merge that joined no two persons), `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
 | `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message; `from_person`, `link_closed` and `version_before` are empty for a number the store knows from the merge message alone |
 | `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `subscriber_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
-| `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at` | immutable; resolved through the merge chain (section 8) |
+| `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at`, `returned` | immutable; resolved through the merge chain; `returned` when it was given back after a restore (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
@@ -1166,7 +1166,21 @@ through `merged_into`, and ITI-83 answers both, the merged person's with
 business identifier of the patient; the `use` is our own design. A survivor
 without one gets its own, since a pseudonym never passes to another person.
 After an unmerge, each resolves to its own person
-again. The reverse resolution, from a pseudonym to a person, is a steward
+again.
+
+**Given back** (#1280). A store restored from an older dump lacks the
+pseudonyms made since. `POST {base}/operator/pseudonyms/return` and `ferropix
+pseudonym return` give one back to the patient an identifier names. A new
+person without records takes the value (`returned`) and is merged into the
+patient as a steward's merge, always, so there is one way in and the revert of
+that merge is the one way back. While the patient has none of their own, the
+value given back to them last is their current one and none is minted; beside
+their own it is `old`. It is not passed on by a later merge of the patient. The
+store cannot tell whose a value was, so it takes a steward's reason, refuses a
+value another person holds, and records each as a mint. The command checks
+unless `--apply` is given, and names persons by id alone.
+
+The reverse resolution, from a pseudonym to a person, is a steward
 action with a reason, audited as a disclosure (section 9). No specification
 governs the pseudonym: our own design, after FerroEHR's linkage domain. Its
 ground is the GDPR: a pseudonym can be attributed to a person only with

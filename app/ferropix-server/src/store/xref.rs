@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::config::section::pseudonym::Clients;
 use crate::store::identifier::Rule;
-use crate::store::pseudonym::PseudonymDomain;
+use crate::store::pseudonym::{PseudonymDomain, returned};
 use crate::store::record::{self, DomainId, PersonId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
@@ -217,19 +217,25 @@ const QUERY: &str = concat!(
          UNION ALL
          SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_ids,
                 p.reader_client_ids,
-                p.retired_at IS NOT NULL, s.value,
+                p.retired_at IS NOT NULL, c.value,
                 (SELECT array_agg(o.value ORDER BY o.minted_at, o.value)
                  FROM merged m JOIN pix.pseudonym o
-                   ON o.person_id = m.id AND o.domain_id = p.id),
+                   ON o.person_id = m.id AND o.domain_id = p.id
+                      AND o.value IS DISTINCT FROM c.value),
                 0, NULL, NULL, 0
          FROM pix.pseudonym_domain p
-         LEFT JOIN pix.pseudonym s
-           ON s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)
+         CROSS JOIN LATERAL (
+             SELECT coalesce(
+                 (SELECT s.value FROM pix.pseudonym s
+                  WHERE s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)), ",
+    returned!("(SELECT id FROM pick)", "p.id"),
+    ") AS value
+         ) c
          WHERE $5 AND (
              p.namespace = ANY($4::text[])
              OR (cardinality($4::text[]) = 0
                  AND p.retired_at IS NULL
-                 AND (s.value IS NOT NULL
+                 AND (c.value IS NOT NULL
                       OR EXISTS (SELECT 1 FROM merged m JOIN pix.pseudonym o
                                  ON o.person_id = m.id AND o.domain_id = p.id)))
          )
@@ -298,9 +304,10 @@ pub struct Answered {
 pub struct Pseudonymised {
     /// The domain.
     pub domain: PseudonymDomain,
-    /// The person's own pseudonym, `None` when it has none.
+    /// The person's own pseudonym, or the one given back to it while it has
+    /// none; `None` when it has neither.
     pub current: Option<Uuid>,
-    /// The pseudonyms of the persons merged into it, the oldest first.
+    /// The other pseudonyms of the persons merged into it, the oldest first.
     pub old: Vec<Uuid>,
 }
 

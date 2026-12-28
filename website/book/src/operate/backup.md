@@ -77,7 +77,67 @@ sealing key. It applies the migrations the dump lacks. Then ask for a patient
 you know by their number, and check `GET {base}/health/readiness`.
 
 What was registered after the dump is not in the restored store. Have your
-sources send those patients again.
+sources send those patients again, and then bring their pseudonyms back.
+
+## Bring pseudonyms back
+
+A patient registered after the dump comes back as a new person, and gets a new
+pseudonym when a consumer asks for one. The consumer's record stands under the
+old one, so it finds nothing for this patient and starts a second record. No
+error says so.
+
+Do this only when a consumer names its records by a pseudonym
+([Pseudonyms](../integrate/pseudonyms.md)).
+
+**1. Get the list from the system that kept both** the pseudonym and the
+patient's number. Never type it: FerroPIX cannot check that a pseudonym was this
+patient's, and a wrong pair shows one patient's record under another's name. The
+list is a file with one JSON object to a line:
+
+```json
+{"namespace":"urn:oid:2.999.7.1","pseudonym":"0b7d93c2-5f0e-4a57-9c1d-3a1f6f0f2b11","system":"urn:oid:2.999.1.1","value":"H-1001"}
+```
+
+`namespace` is the pseudonymisation domain's, and `system` and `value` are an
+identifier of the patient. The file says who each pseudonym is, so keep it
+readable for you alone and delete it when you are done.
+
+**2. See what is missing.** Without `--apply` the command writes nothing:
+
+```sh
+ferropix pseudonym return --file list.jsonl \
+  --steward 'a.steward' --reason 'restored from the backup of 1 December'
+```
+
+It answers each line by its place in the list, and never prints a number or a
+pseudonym:
+
+| Outcome | What it means |
+|---|---|
+| `already there` | The store has this pseudonym for this patient. |
+| `would be given back` | The patient is known and the pseudonym is missing. |
+| `refused: no patient has this identifier` | The patient is missing too. Have the source send them again first. |
+| `refused: more than one person carries this identifier` | The number does not say whose the pseudonym is. Use another one of the patient. |
+| `refused: the pseudonym belongs to another patient` | It stays theirs. |
+
+A line is also refused for a pseudonym that is no version 4 UUID and for a
+domain that is unknown or retired. The command exits 1 when it refused a line.
+
+**3. Give them back** with the same command and `--apply`. Each line is written
+by itself, so you can run the list again. The steward and the reason go into the
+audit trail. The command takes the name you give it: who may run it is who can
+read the server's configuration and its keys. A steward can give back one
+pseudonym over the [operator API](operator-api.md) instead.
+
+A patient who has no other pseudonym in the domain then has this one. A patient
+who got a new one meanwhile keeps it, and is answered both. The consumer then
+has two records of that patient, and has to bring them together itself.
+
+**To take one back,** undo the merge the command printed for that line
+(`POST {base}/operator/merges/{id}/revert`, or the merge's page in the console).
+FerroPIX gives a pseudonym back by merging a person without records into the
+patient, so the undo of that merge leaves everything else as it was. The
+pseudonym can then go to the right patient.
 
 ## A dump made with `--schema=pix` alone
 

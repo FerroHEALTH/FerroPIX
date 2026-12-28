@@ -21,6 +21,10 @@
 //! - `POST {base}/operator/pseudonyms` mints a person's pseudonym in a
 //!   domain when its survivor has none: a `pseudonym-mint` action and a BALP
 //!   Create record, and the answer says whether it minted, never the value.
+//! - `POST {base}/operator/pseudonyms/return` gives a patient a pseudonym
+//!   back that a restored store no longer holds, with the steward's reason
+//!   ([`crate::feed::returned`]): a `pseudonym-return` action and a BALP
+//!   Create record, and the answer names the person and the merge to undo.
 //! - `POST {base}/operator/pseudonyms/resolve` answers the person a
 //!   pseudonym resolves to, through the merge chain, with the steward's
 //!   reason: a `pseudonym-resolve` action and a BALP disclosure record
@@ -36,8 +40,9 @@ use axum::extract::Request;
 use axum::response::Response;
 use axum::routing::{MethodFilter, MethodRouter, on};
 use ferropix_operator_api::pseudonym::{
-    LATEST, MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange,
-    PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry, Resolve, SendPseudonyms,
+    GivenBack, LATEST, MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain,
+    PseudonymDomainChange, PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry,
+    Resolve, Return, SendPseudonyms,
 };
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
@@ -48,7 +53,9 @@ use crate::audit::records::{self, operator::Disclosed};
 use crate::auth::table::Route;
 use crate::config::section::domain::is_system;
 use crate::config::section::pseudonym::Clients;
+use crate::feed::returned::{self, Asked, ReturnError};
 use crate::feed::{announce, load};
+use crate::operator::merges::context;
 use crate::operator::{
     Operator, OperatorError, Recorded, change, count, record_action, snapshot, wire,
 };
@@ -84,6 +91,25 @@ pub const NO_SUCH_PERSON: &str = "no person has this id";
 
 /// The detail of a pseudonym that resolves to no person.
 pub const NOT_RESOLVED: &str = "no unretired pseudonymisation domain holds this pseudonym";
+
+/// The detail of a pseudonym given back that is none.
+pub const NOT_A_PSEUDONYM: &str = "a pseudonym is a version 4 UUID, as FerroPIX makes them";
+
+/// The detail of a namespace that names no pseudonymisation domain.
+pub const NO_SUCH_NAMESPACE: &str = "no pseudonymisation domain has this namespace";
+
+/// The detail of an identifier no patient has.
+pub const NO_PATIENT: &str = "no patient has this identifier";
+
+/// The detail of an identifier several persons carry.
+pub const SEVERAL_PERSONS: &str =
+    "more than one person carries this identifier, so it does not say whose the pseudonym is";
+
+/// The detail of a pseudonym another person has.
+pub const HELD: &str = "the pseudonym belongs to another person, and it stays theirs";
+
+/// The detail of a patient that changed while the pseudonym was given back.
+pub const MOVED: &str = "the patient changed meanwhile, so nothing was given back";
 
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
 const COLUMNS: &str = "d.id, d.namespace, d.name, d.consumer_client_ids, d.reader_client_ids,
@@ -170,6 +196,10 @@ pub fn handler(
             let operator = Arc::clone(&operator);
             async move { mint(&operator, request).await }
         }),
+        (Method::POST, "/operator/pseudonyms/return") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { give_back(&operator, request).await }
+        }),
         (Method::POST, "/operator/pseudonyms/resolve") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { resolve(&operator, request).await }
@@ -234,7 +264,7 @@ async fn read_page(
               WHERE domain_id = $1
                 AND minted_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
              (SELECT count(*) FROM pix.pseudonym p JOIN pix.merge m ON m.merged_id = p.person_id
-              WHERE p.domain_id = $1 AND m.reverted_at IS NULL
+              WHERE p.domain_id = $1 AND NOT p.returned AND m.reverted_at IS NULL
                 AND m.made_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
     )
     .bind(id)
@@ -636,6 +666,74 @@ async fn survivor(
     Ok(found
         .get(&person)
         .map(|person| PersonId::from_uuid(person.survivor.unwrap_or(person.id))))
+}
+
+/// Answers `POST {base}/operator/pseudonyms/return`: a pseudonym the store no
+/// longer holds, given back to its patient.
+pub async fn give_back(operator: &Operator, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let (posted, _bytes) = match wire::posted::<Return>(&parts, body).await {
+        Ok(read) => read,
+        Err(refused) => return *refused,
+    };
+    if !reasoned(&posted.reason) {
+        return problem::refuse(Kind::ReasonRequired, NO_REASON);
+    }
+    let Some(value) = wire::uuid(&posted.pseudonym) else {
+        return problem::refuse(Kind::InvalidRequest, NOT_A_PSEUDONYM);
+    };
+    let asked = Asked {
+        namespace: posted.namespace,
+        value,
+        system: posted.system,
+        number: posted.value,
+        reason: posted.reason.trim().to_owned(),
+    };
+    let given = returned::give(&operator.store, &asked, &context(&parts)).await;
+    let (transaction, given) = match given {
+        Ok(given) => given,
+        Err(error) => return not_given(&error),
+    };
+    let mut exchanges = Vec::new();
+    if given.merge.is_some() {
+        exchanges.push(records::pseudonym_minted(
+            &records::Call::of_request(&parts, &operator.endpoint),
+            &format!("Patient/{}", given.person.uuid()),
+            &asked.namespace,
+            Outcome::Success,
+        ));
+    }
+    if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
+        return *refused;
+    }
+    operator.store.announced();
+    outcome::body(
+        StatusCode::OK,
+        &GivenBack {
+            person: given.person.uuid().to_string(),
+            merge: given.merge.map(|merge| merge.to_string()),
+        },
+        wire::JSON,
+    )
+}
+
+/// Answers a pseudonym that was not given back.
+fn not_given(error: &ReturnError) -> Response {
+    let (kind, detail) = match error {
+        ReturnError::NotAPseudonym => (Kind::InvalidRequest, NOT_A_PSEUDONYM),
+        ReturnError::NoDomain => (Kind::NotFound, NO_SUCH_NAMESPACE),
+        ReturnError::Retired => (Kind::Retired, RETIRED),
+        ReturnError::NoPatient => (Kind::NotFound, NO_PATIENT),
+        ReturnError::SeveralPatients => (Kind::SeveralPersons, SEVERAL_PERSONS),
+        ReturnError::Another => (Kind::PseudonymHeld, HELD),
+        ReturnError::Changed => (Kind::Stale, MOVED),
+        ReturnError::Feed(error) if error.retryable() => (Kind::Stale, MOVED),
+        ReturnError::Feed(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(error), "a pseudonym could not be given back");
+            return wire::failed(&OperatorError::Unadmitted("pseudonym return"));
+        }
+    };
+    problem::refuse(kind, detail)
 }
 
 /// Answers `POST {base}/operator/pseudonyms/resolve`: the person a pseudonym

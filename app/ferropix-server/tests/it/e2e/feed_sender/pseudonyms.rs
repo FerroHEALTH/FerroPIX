@@ -19,6 +19,7 @@ use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::feed::load;
 use ferropix_server::feed::master::MasterChange;
 use ferropix_server::feed::merging;
+use ferropix_server::feed::returned::{self, Asked};
 use ferropix_server::feed::{Context, Feeder};
 use ferropix_server::store::record::Channel;
 use ferropix_server::store::{Store, pseudonym, subscription};
@@ -291,6 +292,39 @@ async fn a_merged_persons_pseudonym_goes_as_old_and_an_undo_gives_each_its_own()
         "the merge"
     );
     assert_eq!(each, carried(&ehr[2]), "the undo");
+}
+
+#[tokio::test]
+async fn a_pseudonym_given_back_is_told_as_a_new_one_is_and_its_undo_too() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    nothing_yet(&harness).await;
+    both(&harness).await;
+    let value = uuid::Uuid::from_u128(0x5f0c_2a9e_0000_4000_8000_0000_0000_1280);
+    let asked = Asked {
+        namespace: NAMESPACE.to_owned(),
+        value,
+        system: MASTER.to_owned(),
+        number: FIRST.to_owned(),
+        reason: String::from("the index was restored"),
+    };
+    let (transaction, _given) = returned::give(&harness.store, &asked, &context())
+        .await
+        .expect("it is given back");
+    transaction.commit().await.expect("committed");
+    undo(&harness).await;
+    settled(&harness, 4).await;
+
+    let ehr = bodies(&stub, "/ehr").await;
+    assert_eq!(
+        vec![of(FIRST, &value.to_string(), false)],
+        carried(&ehr[2]),
+        "it is the patient's current one"
+    );
+    assert!(carried(&ehr[3]).is_empty(), "the undo takes it away");
 }
 
 #[tokio::test]

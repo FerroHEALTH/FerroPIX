@@ -35,6 +35,7 @@ pub mod master;
 pub mod merging;
 pub mod notify;
 pub mod pair;
+pub mod returned;
 mod revise;
 pub mod steward;
 pub mod undone;

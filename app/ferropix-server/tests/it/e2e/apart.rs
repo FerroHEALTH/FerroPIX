@@ -24,7 +24,7 @@ use super::{BSN_SYSTEM, bsn};
 
 /// Feeds `given` Wolderink, born in 1966, as `value` of `system`, carrying the
 /// synthetic BSN at `number` when one is given.
-async fn feed(
+pub(super) async fn feed(
     harness: &Harness,
     (system, value): (&str, &str),
     given: &str,
@@ -44,10 +44,10 @@ async fn feed(
 }
 
 /// The hospital's record.
-const HOSPITAL: (&str, &str) = (HOSPITAL_DOMAIN, "H-1");
+pub(super) const HOSPITAL: (&str, &str) = (HOSPITAL_DOMAIN, "H-1");
 
 /// The laboratory's record.
-const LABORATORY: (&str, &str) = (LABORATORY_DOMAIN, "L-1");
+pub(super) const LABORATORY: (&str, &str) = (LABORATORY_DOMAIN, "L-1");
 
 /// The person the open link of the record of `value` names.
 async fn person_of(harness: &Harness, value: &str) -> Uuid {
@@ -95,7 +95,7 @@ async fn waits_as_kept_apart(harness: &Harness) -> String {
 }
 
 /// The person document of the record of `value`.
-async fn page(harness: &Harness, value: &str) -> Person {
+pub(super) async fn page(harness: &Harness, value: &str) -> Person {
     let person = person_of(harness, value).await;
     document(
         &get(harness, &format!("/operator/persons/{person}")).await,
@@ -105,7 +105,12 @@ async fn page(harness: &Harness, value: &str) -> Person {
 
 /// Takes the laboratory's record out of the person of `page`, read at `version`,
 /// for `reason`.
-async fn separate(harness: &Harness, page: &Person, version: u32, reason: &str) -> Answer {
+pub(super) async fn separate(
+    harness: &Harness,
+    page: &Person,
+    version: u32,
+    reason: &str,
+) -> Answer {
     let record = page
         .records
         .iter()

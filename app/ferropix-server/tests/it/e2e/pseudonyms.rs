@@ -296,7 +296,7 @@ async fn disclosure_records(harness: &Harness) -> usize {
 }
 
 /// The records of the audit trail that name a minted pseudonym.
-async fn mint_records(harness: &Harness) -> usize {
+pub(super) async fn mint_records(harness: &Harness) -> usize {
     harness
         .audit_texts()
         .await

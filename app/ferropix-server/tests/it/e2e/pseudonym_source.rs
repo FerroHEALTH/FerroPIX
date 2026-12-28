@@ -30,7 +30,7 @@ use super::pseudonyms::{
 
 /// ITI-83 by `method` from the pseudonym `value` of the domain `namespace`, as
 /// `client`, asking `targets`.
-async fn from_pseudonym(
+pub(super) async fn from_pseudonym(
     harness: &Harness,
     (method, client): (Method, &str),
     (namespace, value): (&str, &str),

@@ -25,6 +25,29 @@ use crate::store::{Store, StoreError};
 /// The hops a chain of merged persons is followed.
 const MAX_HOPS: i32 = 64;
 
+/// The pseudonym given back to the person `$person` in the domain `$domain`
+/// last, each an SQL expression, or `NULL` when none was.
+///
+/// It stands on a person merged into this one ([`crate::feed::returned`]) and
+/// is the current one while the person has none of their own. A value given back
+/// to a person that was merged itself is that person's, so it is not found.
+macro_rules! returned {
+    ($person:literal, $domain:literal) => {
+        concat!(
+            "(SELECT given.value FROM pix.person holder
+               JOIN pix.pseudonym given ON given.person_id = holder.id
+               WHERE holder.merged_into = ",
+            $person,
+            " AND given.domain_id = ",
+            $domain,
+            " AND given.returned
+               ORDER BY given.minted_at DESC, given.value DESC LIMIT 1)"
+        )
+    };
+}
+
+pub(crate) use returned;
+
 /// One pseudonymisation domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PseudonymDomain {
@@ -71,8 +94,10 @@ pub struct Resolved {
 }
 
 /// Returns the pseudonym of the active person `person` in the domain
-/// `domain`, minting one when it has none and `mint` holds; `None` when it
-/// has none and `mint` does not hold.
+/// `domain`, minting one when it has none and `mint` holds.
+///
+/// It is `None` when the person has none and `mint` does not hold. One given
+/// back to it counts as its own, so none is minted beside that.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
@@ -87,11 +112,14 @@ pub async fn resolve(
     mint: bool,
 ) -> Result<Option<Resolved>, StoreError> {
     if mint {
-        let minted: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO pix.pseudonym (person_id, domain_id, value) VALUES ($1, $2, $3)
+        let minted: Option<Uuid> = sqlx::query_scalar(concat!(
+            "INSERT INTO pix.pseudonym (person_id, domain_id, value)
+             SELECT $1, $2, $3 WHERE ",
+            returned!("$1", "$2"),
+            " IS NULL
              ON CONFLICT (person_id, domain_id) DO NOTHING
              RETURNING value",
-        )
+        ))
         .bind(person.uuid())
         .bind(domain)
         .bind(Uuid::new_v4())
@@ -104,12 +132,15 @@ pub async fn resolve(
             }));
         }
     }
-    let held: Option<Uuid> = sqlx::query_scalar(
-        "SELECT value FROM pix.pseudonym WHERE person_id = $1 AND domain_id = $2",
-    )
+    let held: Option<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT coalesce(
+             (SELECT value FROM pix.pseudonym WHERE person_id = $1 AND domain_id = $2), ",
+        returned!("$1", "$2"),
+        ")",
+    ))
     .bind(person.uuid())
     .bind(domain)
-    .fetch_optional(&mut *connection)
+    .fetch_one(&mut *connection)
     .await?;
     Ok(held.map(|value| Resolved {
         value,
@@ -124,8 +155,9 @@ pub struct Told {
     pub person: Uuid,
     /// The pseudonym.
     pub value: Uuid,
-    /// Whether it is the person's own while the person is active; one of a
-    /// person that was merged is an old one.
+    /// Whether it is the current one of an active person: its own, or while it
+    /// has none the one given back to it. Any other of a person that was merged
+    /// is an old one.
     pub current: bool,
 }
 
@@ -139,18 +171,26 @@ pub async fn told(
     persons: &[Uuid],
     domain: Uuid,
 ) -> Result<Vec<Told>, StoreError> {
-    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "WITH RECURSIVE line (person, id, current, hops) AS (
+    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(concat!(
+        "WITH RECURSIVE line (person, id, active, hops) AS (
              SELECT p.id, p.id, p.merged_into IS NULL, 0 FROM pix.person p WHERE p.id = ANY($1)
              UNION ALL
-             SELECT l.person, p.id, false, l.hops + 1
+             SELECT l.person, p.id, l.active, l.hops + 1
              FROM pix.person p JOIN line l ON p.merged_into = l.id
              WHERE l.hops < $3
+         ), head (person, value) AS (
+             SELECT l.person, coalesce(s.value, ",
+        returned!("l.person", "$2"),
+        ")
+             FROM line l
+             LEFT JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
+             WHERE l.hops = 0 AND l.active
          )
-         SELECT l.person, s.value, l.current
+         SELECT l.person, s.value, h.value IS NOT NULL AS current
          FROM line l JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
-         ORDER BY l.person, l.current DESC, s.minted_at, s.value",
-    )
+         LEFT JOIN head h ON h.person = l.person AND h.value = s.value
+         ORDER BY l.person, current DESC, s.minted_at, s.value",
+    ))
     .bind(persons)
     .bind(domain)
     .bind(MAX_HOPS)
@@ -221,52 +261,6 @@ pub async fn domain(
             retired,
         }),
     )
-}
-
-/// One pseudonym of an active person in a domain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Pseudonym {
-    /// The pseudonym.
-    pub value: Uuid,
-    /// Whether it was minted for a person merged into this one.
-    pub merged: bool,
-}
-
-/// Returns every pseudonym of the active person `person` in the domain
-/// `namespace`: its own first, when it has one, then those of the persons merged
-/// into it, the oldest first. It mints none.
-///
-/// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
-pub async fn of_person(
-    connection: &mut PgConnection,
-    namespace: &str,
-    person: PersonId,
-) -> Result<Vec<Pseudonym>, StoreError> {
-    let held: Vec<(Uuid, bool)> = sqlx::query_as(
-        "WITH RECURSIVE merged (id, hops) AS (
-             SELECT $1::uuid, 0
-             UNION ALL
-             SELECT p.id, m.hops + 1
-             FROM pix.person p JOIN merged m ON p.merged_into = m.id
-             WHERE m.hops < $3
-         )
-         SELECT s.value, m.hops > 0
-         FROM merged m
-         JOIN pix.pseudonym s ON s.person_id = m.id
-         JOIN pix.pseudonym_domain d ON d.id = s.domain_id
-         WHERE d.namespace = $2 AND d.retired_at IS NULL
-         ORDER BY m.hops > 0, s.minted_at, s.value",
-    )
-    .bind(person.uuid())
-    .bind(namespace)
-    .bind(MAX_HOPS)
-    .fetch_all(&mut *connection)
-    .await?;
-    Ok(held
-        .into_iter()
-        .map(|(value, merged)| Pseudonym { value, merged })
-        .collect())
 }
 
 /// Inserts every seeded pseudonymisation domain the store lacks, in one

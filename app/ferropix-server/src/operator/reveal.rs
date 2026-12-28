@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::Disclosed};
 use crate::operator::{Operator, OperatorError, Recorded, opened, record_action, wire};
 use crate::problem::{self, Kind};
+use crate::store::pseudonym::returned;
 
 /// The detail of a target the person does not hold.
 pub const NOT_HELD: &str = "the person holds no identifier or pseudonym under this handle";
@@ -217,23 +218,27 @@ async fn find(
             let Some(domain) = wire::uuid(domain) else {
                 return Ok(None);
             };
-            let row: Option<(String, Uuid)> = sqlx::query_as(
-                "SELECT d.namespace, p.value
-                 FROM pix.pseudonym p
-                 JOIN pix.pseudonym_domain d ON d.id = p.domain_id
-                 WHERE p.person_id = $1 AND p.domain_id = $2 AND d.retired_at IS NULL",
-            )
+            let row: Option<(String, Option<Uuid>)> = sqlx::query_as(concat!(
+                "SELECT d.namespace, coalesce(p.value, ",
+                returned!("$1", "d.id"),
+                ")
+                 FROM pix.pseudonym_domain d
+                 LEFT JOIN pix.pseudonym p ON p.domain_id = d.id AND p.person_id = $1
+                 WHERE d.id = $2 AND d.retired_at IS NULL",
+            ))
             .bind(person)
             .bind(domain)
             .fetch_optional(pool)
             .await?;
-            Ok(row.map(|(namespace, value)| Found {
-                value: value.to_string(),
-                system: namespace,
-                kind: "pseudonym",
-                record: None,
-                domain: None,
-                pseudonym_domain: Some(domain),
+            Ok(row.and_then(|(namespace, value)| {
+                Some(Found {
+                    value: value?.to_string(),
+                    system: namespace,
+                    kind: "pseudonym",
+                    record: None,
+                    domain: None,
+                    pseudonym_domain: Some(domain),
+                })
             }))
         }
     }

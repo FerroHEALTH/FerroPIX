@@ -59,6 +59,8 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`identifier-conflict`](#identifier-conflict) | `409` | The two persons hold different identifiers in a domain that gives a person one |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
+| [`several-persons`](#several-persons) | `409` | More than one person carries this identifier |
+| [`pseudonym-held`](#pseudonym-held) | `409` | Another person has this pseudonym |
 | [`unknown-domain`](#unknown-domain) | `422` | The identifier domain is unknown or retired |
 | [`source-not-admitted`](#source-not-admitted) | `422` | No issuer lists this Source among its clients |
 | [`store-unavailable`](#store-unavailable) | `503` | The cross-reference store could not be read |
@@ -148,6 +150,19 @@ pseudonym.
 Another identifier domain holds the system, or another pseudonymisation
 domain or an identifier domain holds the namespace. Choose another, or
 change the domain that holds it.
+
+### `several-persons`
+
+A pseudonym was to be given back to the patient with this identifier, and
+the records that carry it are in more than one person. Nothing was changed.
+Name the patient by an identifier of their own, such as a hospital's number.
+
+### `pseudonym-held`
+
+A pseudonym was to be given back to one patient and belongs to another.
+Nothing was changed, and it stays theirs. If it was given to the wrong patient
+before, undo that merge first
+([Bring pseudonyms back](backup.md#bring-pseudonyms-back)).
 
 ### `unknown-domain`
 

@@ -179,6 +179,44 @@ pub struct Minted {
     pub created: bool,
 }
 
+/// The body of `POST {base}/operator/pseudonyms/return`, which no `Debug`
+/// rendering shows the pseudonym or the identifier of.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Return {
+    /// The pseudonymisation domain's namespace.
+    pub namespace: String,
+    /// The pseudonym the patient had, which the store no longer holds.
+    pub pseudonym: String,
+    /// The system of an identifier the patient is known by.
+    pub system: String,
+    /// That identifier's value.
+    pub value: String,
+    /// Why, in the steward's words: required, at most [`MAX_REASON`]
+    /// characters.
+    pub reason: String,
+}
+
+impl fmt::Debug for Return {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Return")
+            .field("namespace", &self.namespace)
+            .field("system", &self.system)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What `POST {base}/operator/pseudonyms/return` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GivenBack {
+    /// The patient the pseudonym leads to.
+    pub person: String,
+    /// The merge a revert undoes to take it back, `None` when the patient had
+    /// the pseudonym already and nothing was written.
+    pub merge: Option<String>,
+}
+
 /// The body of `POST {base}/operator/pseudonyms/resolve`, which no `Debug`
 /// rendering shows the pseudonym of.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,7 +252,20 @@ pub struct Resolution {
 
 #[cfg(test)]
 mod tests {
-    use super::Resolve;
+    use super::{Resolve, Return};
+
+    #[test]
+    fn a_return_shows_no_pseudonym_and_no_number_in_its_debug() {
+        let given = Return {
+            namespace: String::from("urn:oid:2.999.9.1"),
+            pseudonym: String::from("synthetic-pseudonym"),
+            system: String::from("urn:oid:2.999.1.1"),
+            value: String::from("synthetic-number"),
+            reason: String::from("restored"),
+        };
+        let shown = format!("{given:?}");
+        assert!(!shown.contains("synthetic"), "{shown}");
+    }
 
     #[test]
     fn a_resolve_shows_no_pseudonym_in_its_debug() {

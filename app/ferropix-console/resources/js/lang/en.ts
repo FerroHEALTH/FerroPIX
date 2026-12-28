@@ -881,6 +881,7 @@ export const en = {
         'pseudonym-domain-send': 'Sent the pseudonyms of a domain again',
         'pseudonym-mint': 'Minted a pseudonym',
         'pseudonym-resolve': 'Resolved a pseudonym',
+        'pseudonym-return': 'Gave a pseudonym back',
     } as Record<string, string>,
     audit: {
         title: 'Audit trail',

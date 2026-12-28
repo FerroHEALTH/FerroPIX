@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(answer.code, Code::Reject);
         assert_eq!(
             answer.text,
-            "MSH|^~\\&|PIX|NORTH|ADT|EAST|20261025120000+0000||ACK^A01^ACK|ACK-3|P|2.5\rMSA|AR|M-3\rERR|||207^Application error^HL70357|E||||refused\r"
+            "MSH|^~\\&|PIX|NORTH|ADT|EAST|20261025120000+0000||ACK^A01^ACK|ACK-3|P|2.5\rMSA|AR|M-3\rERR|||207^Application internal error^HL70357|E||||refused\r"
         );
     }
 

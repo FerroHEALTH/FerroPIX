@@ -5,6 +5,8 @@
   - Up to version 2.5.1, a time that says how precise it is (`199904011200^L`) is
     kept at that precision, here April 1999.
   - A name of the type `NOUSE` is kept as an old one.
+  - Error 207 in `ERR-3` is called "Application internal error", its name in HL7 v2.5.1
+    table 0357.
   - An answer stays in original mode (`AA`, `AE`, `AR`), whatever MSH-15 and MSH-16 say.
 - With FerroTERM 0.8.6 the HL7 v2 face needs two directories in place of three
   packages: `/usr/share/ferroterm/hl7v2`, which is in FerroTERM's image, and

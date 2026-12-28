@@ -33,6 +33,7 @@ use secrecy::SecretString;
 use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::domain::DomainKind;
 use crate::config::section::hl7v2::Sender;
+use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
@@ -270,49 +271,21 @@ async fn read(
                 "PID-3 carries no identifier in the domain the sender feeds",
             )
         })?;
-    let mut aside = Vec::new();
-    let (merging, links, subsumed) = if merge {
-        let mrg = segment(message, "MRG").ok_or_else(|| {
-            fault_at(
-                location("MRG", 1, 1, None, None),
-                ErrorCode::RequiredFieldMissing,
-                "an A40 carries the subsumed identifier in MRG-1",
-            )
-        })?;
-        let mut listed = pid::identifiers(mrg.field(1), &face.authorities, domain).into_iter();
-        let subsumed = listed.next().ok_or_else(|| {
-            fault_at(
-                location("MRG", 1, 1, None, None),
-                ErrorCode::RequiredFieldMissing,
-                "MRG-1 carries no identifier",
-            )
-        })?;
-        if subsumed.system.as_deref() != Some(domain) {
-            return Err(Box::new(Settled::refused(fault_at(
-                location("MRG", 1, 1, Some(1), Some(4)),
-                ErrorCode::UnknownKeyIdentifier,
-                "MRG-1 is not in the domain the sender feeds",
-            ))));
-        }
-        let mut identifiers = vec![subsumed.clone()];
-        for cx in &carried {
-            if cx.system.as_deref() != Some(domain) {
-                identifiers.push(cx.clone());
-            } else if cx.value != own.value {
-                aside.push(beside_the_pair("PID", 3, cx));
-            }
-        }
-        aside.extend(
-            listed
-                .filter(|cx| (&cx.system, &cx.value) != (&subsumed.system, &subsumed.value))
-                .map(|cx| beside_the_pair("MRG", 1, &cx)),
-        );
-        let links = vec![pid::replaced_by(domain, &own.value)];
-        (Some(identifiers), links, Some(subsumed))
+    let pair = if merge {
+        Some(pair(message, &face.authorities, domain, (&own, &carried))?)
     } else {
-        (None, Vec::new(), None)
+        None
     };
-    let identifiers = merging.as_ref().unwrap_or(&carried);
+    let (identifiers, links, subsumed, aside) = match pair {
+        Some(pair) => (
+            Some(pair.identifiers),
+            vec![pid::replaced_by(domain, &own.value)],
+            Some(pair.subsumed),
+            pair.aside,
+        ),
+        None => (None, Vec::new(), None, Vec::new()),
+    };
+    let identifiers = identifiers.as_ref().unwrap_or(&carried);
     let patient = pid::patient(parsed, index, identifiers, links, &face.terminology)
         .await
         .map_err(|error| Box::new(unmapped(&error)))?;
@@ -336,6 +309,68 @@ async fn read(
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
         carried,
+        aside,
+    })
+}
+
+/// The pair an A40 merges, and what it names beside it.
+struct Pair {
+    /// MRG-1, the subsumed identifier.
+    subsumed: Cx,
+    /// The identifiers of the subsumed record: its own, and those of PID-3 in
+    /// other domains.
+    identifiers: Vec<Cx>,
+    /// A warning for each identifier the merge does not take.
+    aside: Vec<Error>,
+}
+
+/// Reads the pair the A40 `message` merges in `domain`: the first identifier
+/// of MRG-1 into `own`, of the identifiers `carried` in PID-3.
+fn pair(
+    message: &Message,
+    authorities: &Authorities,
+    domain: &str,
+    (own, carried): (&Cx, &[Cx]),
+) -> Result<Pair, Box<Settled>> {
+    let mrg = segment(message, "MRG").ok_or_else(|| {
+        fault_at(
+            location("MRG", 1, 1, None, None),
+            ErrorCode::RequiredFieldMissing,
+            "an A40 carries the subsumed identifier in MRG-1",
+        )
+    })?;
+    let mut listed = pid::identifiers(mrg.field(1), authorities, domain).into_iter();
+    let subsumed = listed.next().ok_or_else(|| {
+        fault_at(
+            location("MRG", 1, 1, None, None),
+            ErrorCode::RequiredFieldMissing,
+            "MRG-1 carries no identifier",
+        )
+    })?;
+    if subsumed.system.as_deref() != Some(domain) {
+        return Err(Box::new(Settled::refused(fault_at(
+            location("MRG", 1, 1, Some(1), Some(4)),
+            ErrorCode::UnknownKeyIdentifier,
+            "MRG-1 is not in the domain the sender feeds",
+        ))));
+    }
+    let mut identifiers = vec![subsumed.clone()];
+    let mut aside = Vec::new();
+    for cx in carried {
+        if cx.system.as_deref() != Some(domain) {
+            identifiers.push(cx.clone());
+        } else if cx.value != own.value {
+            aside.push(beside_the_pair("PID", 3, cx));
+        }
+    }
+    aside.extend(
+        listed
+            .filter(|cx| (&cx.system, &cx.value) != (&subsumed.system, &subsumed.value))
+            .map(|cx| beside_the_pair("MRG", 1, &cx)),
+    );
+    Ok(Pair {
+        subsumed,
+        identifiers,
         aside,
     })
 }

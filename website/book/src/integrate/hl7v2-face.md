@@ -151,7 +151,8 @@ gives nothing back by itself. Two kinds of values may be missing:
 For both, let the source send an A08 with the value for each of these patients.
 Open a patient in the console by its `person_id`.
 
-The acknowledgment is in original mode:
+The acknowledgment is in original mode, the one IHE prescribes here (ITI TF-2 §C.2.3),
+also when MSH-15 or MSH-16 asks for another:
 
 | Answer | When |
 |---|---|
@@ -163,6 +164,7 @@ The acknowledgment is in original mode:
 | `AE`, ERR `PID^1^29` code `102` | PID-29 is no date. |
 | `AE`, ERR code `204` | An A40 names a survivor FerroPIX does not hold. |
 | `AR`, ERR code `200` | Any other message type or trigger event. |
+| `AR`, ERR `MSH^1^12` code `203` | MSH-12 names a version FerroPIX has no tables of. It reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2 and later. |
 | `AR`, ERR code `207` | The store, the audit spool or the terminology server cannot take the message; send it again. |
 
 A message sent again with the same MSH-10 from the same sender is
@@ -183,23 +185,29 @@ server `[terminology]` names, and holds no copy of a table. A message's
 translations go in one FHIR `batch` request, so the server must accept a
 `batch` Bundle at its base. FerroTERM is the family's terminology server.
 
-Load three FHIR packages into it, as FerroBRIDGE's book says for its own
-HL7 v2 face: HL7 Terminology (`hl7.terminology`, which holds the v2 tables'
-code systems and the value sets the table maps name), the guide's package
-`hl7.fhir.uv.v2mappings` 1.0.0 (both from the FHIR package registry), and
-FerroBRIDGE's value package, `terminology/hl7v2-values/` of the FerroBRIDGE
-release whose `ferrobridge-hl7v2` FerroPIX runs (FerroPIX {{version:ferropix}}
-requires `ferrobridge-hl7v2` {{dep:ferrobridge-hl7v2}}). For FerroTERM, name the
-three directories in its `terminology.code_systems`:
+With FerroTERM 0.8.6 or later, name two directories in its
+`terminology.code_systems`:
 
 ```toml,ferroterm
 [terminology]
 code_systems = [
-  "/srv/hl7.terminology/package",
-  "/srv/hl7.fhir.uv.v2mappings/package",
+  "/usr/share/ferroterm/hl7v2",
   "/srv/ferrobridge-hl7v2-values",
 ]
 ```
+
+- **`/usr/share/ferroterm/hl7v2`** is in FerroTERM's image. It holds HL7's version 2
+  tables, the guide's maps of them and FerroBRIDGE's two corrections for table 0202.
+- **The second** is FerroBRIDGE's value package, `terminology/hl7v2-values/` of its
+  release v0.0.44 or later. It holds the five maps from FHIR to version 2, which only the
+  answers to a demographics query (ITI-21) need.
+
+Load three FHIR packages into any other terminology server, or an older FerroTERM: HL7
+Terminology (`hl7.terminology`, which holds the v2 tables' code systems and the value sets
+the table maps name), the guide's package `hl7.fhir.uv.v2mappings` 1.0.0 (both from the
+FHIR package registry), and the value package of FerroBRIDGE v0.0.43, the last release
+that holds all seven maps. FerroPIX {{version:ferropix}} asks for them through
+`ferrobridge-hl7v2` {{dep:ferrobridge-hl7v2}}.
 
 Then point FerroPIX's [`[terminology.endpoint]`](../operate/configuration.md#terminology)
 `url` at the server's R4 base. The server refuses to start with the HL7

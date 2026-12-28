@@ -571,6 +571,13 @@ fn sent_failure(error: &ferrobridge_hl7v2::mllp::sender::SendError) -> String {
     use ferrobridge_hl7v2::mllp::sender::SendError;
     match error {
         SendError::Refused(_) => String::from("the consumer refused the connection"),
+        SendError::PeerCertificate(_) => {
+            String::from("the certificate of the consumer is not accepted")
+        }
+        SendError::CertificateRefused(_) => {
+            String::from("the consumer does not accept our certificate")
+        }
+        SendError::Handshake(_) => String::from("the TLS handshake with the consumer failed"),
         SendError::ConnectTimedOut { .. } => String::from("the connection timed out"),
         SendError::ReplyTimedOut { .. } => String::from("the acknowledgment timed out"),
         SendError::Closed | SendError::Truncated => {

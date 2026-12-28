@@ -12,6 +12,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::merge::Outcome;
 use ferropix_operator_api::pseudonym::GivenBack;
 use ferropix_server::feed::Context;
 use ferropix_server::feed::returned::{self, Asked, ReturnError};
@@ -259,6 +260,62 @@ async fn a_patient_merged_into_the_empty_person_has_its_pseudonym() {
     assert_eq!(
         (vec![HAD.to_string()], Vec::new()),
         answered(&harness, "H-2").await
+    );
+}
+
+/// Returns the person that holds [`HAD`], which an undo left without a record,
+/// after a patient was merged into it, a record of the laboratory's joined them,
+/// and that merge was undone: the laboratory's record stays.
+pub(super) async fn holder_with_a_record(harness: &Harness) -> String {
+    let empty: String =
+        sqlx::query_scalar("SELECT person_id::text FROM pix.pseudonym WHERE value = $1")
+            .bind(HAD)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the person that holds it");
+    apart::feed(harness, apart::HOSPITAL, "Ada", Some(0)).await;
+    let ada = apart::page(harness, "H-1").await.id;
+    let made = merge(harness, &preview(harness, &empty, &ada).await).await;
+    let made: Outcome = document(&made, "the merge");
+    apart::feed(harness, apart::LABORATORY, "Ada", Some(0)).await;
+    undone(harness, made.merge.parse().expect("a UUID")).await;
+    assert_eq!(ada, apart::page(harness, "H-1").await.id);
+    assert_eq!(
+        empty,
+        apart::page(harness, "L-1").await.id,
+        "what joined after the merge stays"
+    );
+    empty
+}
+
+#[tokio::test]
+async fn a_person_a_record_joined_is_never_merged_away_by_a_return() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    person(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-2",
+        "Kroonenberg",
+        "1971-03-05",
+    )
+    .await;
+    let returned = give(&harness, "H-2", HAD)
+        .await
+        .expect("it is given back")
+        .expect("by a merge");
+    undone(&harness, returned).await;
+    let holder = holder_with_a_record(&harness).await;
+    assert!(matches!(
+        give(&harness, "H-2", HAD).await,
+        Err(ReturnError::Another { .. })
+    ));
+    assert_eq!(
+        holder,
+        apart::page(&harness, "L-1").await.id,
+        "the record stays with its own patient"
     );
 }
 

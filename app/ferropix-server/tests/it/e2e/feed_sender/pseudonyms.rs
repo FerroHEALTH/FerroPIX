@@ -33,6 +33,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::feeds;
 use super::super::pixm::{Answer, Harness, pix_uri};
+use super::super::returned::holder_with_a_record;
 use super::{
     FIRST, MASTER, SECOND, context, patient, person, request, rows, sender, until, with_master,
 };
@@ -351,6 +352,36 @@ async fn a_pseudonym_taken_away_again_is_left_out_of_a_full_send() {
     undo(&harness).await;
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
     nothing_yet(&harness).await;
+}
+
+#[tokio::test]
+async fn a_full_send_tells_of_a_person_a_record_joined_after_the_undo() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    both(&harness).await;
+    let value = uuid::Uuid::from_u128(0x5f0c_2a9e_0000_4000_8000_0000_0000_1280);
+    let asked = Asked {
+        namespace: NAMESPACE.to_owned(),
+        value,
+        system: MASTER.to_owned(),
+        number: FIRST.to_owned(),
+        reason: String::from("the index was restored"),
+    };
+    let (transaction, _given) = returned::give(&harness.store, &asked, &context())
+        .await
+        .expect("it is given back");
+    transaction.commit().await.expect("committed");
+    undo(&harness).await;
+    let holder = holder_with_a_record(&harness).await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    settled(&harness, 1).await;
+    let ehr = bodies(&stub, "/ehr").await;
+    assert_eq!(
+        vec![of(&holder, &value.to_string(), false)],
+        carried(&ehr[0])
+    );
 }
 
 #[tokio::test]

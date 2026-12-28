@@ -55,7 +55,11 @@ facility = "NORTH"
 - **Assigning authorities:** a domain is the `system` of a FHIR identifier.
   An assigning authority with a universal id of type `ISO` names the domain
   `urn:oid:<oid>`, one of type `URI` names the domain by that URI, and a
-  namespace id names the domain `[hl7v2.namespaces]` gives it. Every
+  namespace id names the domain `[hl7v2.namespaces]` gives it. When a message
+  sends both, the universal id with its type decides. An OID sent without the
+  type `ISO` leaves it to the name, unless it is the OID of another domain:
+  then the authority names no domain, and the number is not filed under
+  either. Every
   identifier in an answer carries all three subcomponents; the namespace id
   is empty for a domain the configuration names none for. The map follows
   IHE ITI TF-2 Appendix Z.9.1, where an actor maps an HL7 v2 assigning
@@ -218,7 +222,9 @@ is left out of the `Patient`.
 
 The guide writes the system of a PID-3 identifier from its assigning
 authority (CX-4). An authority whose universal id is an ISO OID or a UUID
-names the system itself. Any other authority is searched on the same server
+names the system itself. With a name beside it, the server is asked for both,
+and the registered system is taken when it holds both for one. Any other
+authority is searched on the same server
 as an identifier `NamingSystem`, `NamingSystem?kind=identifier&value=<authority>`,
 and the `uri` unique id of the one `NamingSystem` that holds the authority as
 a unique id becomes the system. Register one such `NamingSystem` for each

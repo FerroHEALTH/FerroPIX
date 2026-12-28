@@ -1016,7 +1016,10 @@ transaction reads its text in full.
   not feed.
 - **Assigning authorities.** A universal id of type `ISO` names the domain
   `urn:oid:<oid>`, one of type `URI` the domain of that system, and a
-  namespace id the domain `[hl7v2.namespaces]` maps it to; an answer writes
+  namespace id the domain `[hl7v2.namespaces]` maps it to. With both, the
+  universal id with its type decides, and an OID without its type that is of
+  another domain than the name leaves the authority naming none (our own
+  design over ITI TF-2 §3.8.4.1.2.3, which wants both to mean one entity); an answer writes
   all three subcomponents (ITI TF-2 §3.9.4.2.2.5). The mapping to a FHIR
   system follows ITI TF-2 §Z.9.1, which names the assigning
   authority by a URI, writes an OID as `urn:oid:` and leaves the map

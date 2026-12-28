@@ -13,8 +13,9 @@ use http::header::{ACCEPT, AUTHORIZATION};
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::capabilities::{CapabilitiesError, NotACapabilityStatement};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{BASE, FHIR_JSON, PROMPT, client, unreachable_client};
 use crate::outbound::{build, endpoint};

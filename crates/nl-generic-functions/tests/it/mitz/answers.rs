@@ -16,8 +16,9 @@ use nl_generic_functions::mitz::MitzClient;
 use nl_generic_functions::mitz::error::{Malformation, MitzError};
 use nl_generic_functions::mitz::question::{DataCategory, Decision};
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     CATEGORIES, HOLDER, PATIENT, PROMPT, SOAP_XML, answer, client, decided, fault, mitz, question,

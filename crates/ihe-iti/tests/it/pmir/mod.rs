@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ihe_iti::pmir::PmirSubscriber;
-use wiremock::MockServer;
+use stub_server::MockServer;
 
 /// The FHIR base the stub Registry serves under.
 pub(crate) const BASE: &str = "/fhir/";

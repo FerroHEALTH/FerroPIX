@@ -14,8 +14,8 @@ use ferrohealth_session::clock::Clock;
 use ferropix_testkit::oidc::{CODE_GRANT, IdTokenClaims, Provider, TokenAnswer};
 use laravel::Application;
 use laravel::testing::{MakesHttpRequests as _, TestResponse};
+use stub_server::MockServer;
 use url::Url;
-use wiremock::MockServer;
 
 /// The console's client id at the test provider.
 pub(crate) const CLIENT_ID: &str = "ferropix-console";

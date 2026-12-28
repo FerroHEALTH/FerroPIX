@@ -13,8 +13,9 @@ use ihe_iti::pdqm::error::{Malformation, PdqmError};
 use ihe_iti::pdqm::matches::{MatchGrade, SearchResult};
 use ihe_iti::pdqm::query::PatientQuery;
 use secrecy::ExposeSecret;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     DOMAIN, EXAMPLE_BUNDLE, EXAMPLE_MAIDEN_NAME, EXAMPLE_PATIENT, FHIR_JSON, PROMPT, SEARCH,

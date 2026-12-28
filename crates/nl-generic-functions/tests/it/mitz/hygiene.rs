@@ -10,7 +10,7 @@ use std::fmt::Write;
 
 use nl_generic_functions::mitz::error::MitzError;
 use secrecy::SecretString;
-use wiremock::MockServer;
+use stub_server::MockServer;
 
 use super::{
     CATEGORIES, HOLDER, PROMPT, SOAP_XML, answer, client, fault, mitz, question_about, result,

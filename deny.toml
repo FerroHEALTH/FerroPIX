@@ -93,6 +93,9 @@ exceptions = [
   { allow = ["BUSL-1.1"], crate = "ferropix-operator-api" },
   # The test support, a path-only dev-dependency, never published.
   { allow = ["BUSL-1.1"], crate = "ferropix-testkit" },
+  # The stub HTTP server the suites start, a path-only dev-dependency, never
+  # published.
+  { allow = ["BUSL-1.1"], crate = "stub-server" },
   # The conformance corpora's recorder, a path-only dev-dependency, never
   # published.
   { allow = ["BUSL-1.1"], crate = "ferropix-conformance" },

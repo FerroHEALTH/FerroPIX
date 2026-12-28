@@ -21,8 +21,9 @@ use ihe_iti::pixm::source::error::{InvalidFeed, SourceError};
 use ihe_iti::pixm::source::{Fed, PixmSourceClient, Removed};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{BASE, BLUE, FHIR_JSON, PROMPT, RED, RED_VALUE, outcome, vendored};
 use crate::outbound::outbound;
@@ -431,8 +432,9 @@ mod against_the_manager {
     use ihe_iti::pixm::source::{Fed, Removed};
     use ihe_iti::server::format::Format;
     use secrecy::ExposeSecret as _;
+    use stub_server::MockServer;
     use wiremock::matchers::path;
-    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+    use wiremock::{Mock, Request, Respond, ResponseTemplate};
 
     use super::{MAIDEN_VALUE, PATIENTS, alissa, maiden, red, source};
     use crate::pixm::{FHIR_JSON, PROMPT, RED_VALUE};

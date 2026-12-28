@@ -71,7 +71,7 @@ pub(crate) struct V2 {
     /// The face's audit spool's parent directory.
     pub(crate) spool: tempfile::TempDir,
     /// The terminology stub the face translates on.
-    pub(crate) terminology: (wiremock::MockServer, Translations),
+    pub(crate) terminology: (stub_server::MockServer, Translations),
 }
 
 impl V2 {

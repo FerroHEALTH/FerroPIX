@@ -27,9 +27,10 @@ use ihe_iti::server::answer::Answer;
 use ihe_iti::server::format::Format;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::Value;
+use stub_server::MockServer;
 use url::Url;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use ferropix_conformance::{record, verdict_noted};
 

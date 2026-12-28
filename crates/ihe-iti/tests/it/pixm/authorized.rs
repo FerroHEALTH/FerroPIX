@@ -27,8 +27,9 @@ use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::error::PixmError;
 use ihe_iti::pixm::identifier::CrossReference;
 use secrecy::SecretString;
+use stub_server::MockServer;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{Mock, Request, ResponseTemplate};
 
 use super::{BASE, FHIR_JSON, OPERATION, PROMPT, RED_VALUE, red_source, vendored};
 use crate::outbound::{build, endpoint};

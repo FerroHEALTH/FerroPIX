@@ -44,10 +44,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::jwk::Jwk;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde::Serialize;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, Request, Respond, ResponseTemplate};
 
-use crate::testkit::mock::Server;
 use crate::testkit::nuts::token::Tokens;
 
 mod token;
@@ -206,7 +206,7 @@ impl Shared {
 /// The test Nuts node.
 #[derive(Debug)]
 pub(crate) struct NutsNode {
-    server: Server,
+    server: MockServer,
     shared: Arc<Shared>,
 }
 
@@ -216,7 +216,7 @@ impl NutsNode {
     ///
     /// Its issuer is `{base}/oauth2/{tenant}`.
     pub(crate) async fn start(tenant: &str, scope: &str, expires_in: Option<u64>) -> Self {
-        let server = Server::start().await;
+        let server = MockServer::start().await;
         let tenant_path = format!("/oauth2/{tenant}");
         let issuer = format!("{}{tenant_path}", server.uri());
         let token_path = format!("{tenant_path}/token");

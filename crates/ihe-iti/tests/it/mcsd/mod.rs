@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use ihe_iti::mcsd::budget::{Budget, Limits};
 use ihe_iti::mcsd::client::McsdClient;
-use wiremock::MockServer;
+use stub_server::MockServer;
 
 /// The FHIR base the stub directory serves under.
 pub(crate) const BASE: &str = "/fhir/";

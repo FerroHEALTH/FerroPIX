@@ -20,8 +20,9 @@ use std::path::{Path, PathBuf};
 
 use fhir_types::codec::Object;
 use ihe_iti::server::format::Format;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The workspace root, relative to this crate's manifest.
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");

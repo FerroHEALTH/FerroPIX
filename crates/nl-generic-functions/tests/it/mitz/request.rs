@@ -13,7 +13,7 @@ use nl_generic_functions::mitz::question::{
 };
 use nl_generic_functions::mitz::{ACTION, REQUEST_ID};
 use secrecy::SecretString;
-use wiremock::MockServer;
+use stub_server::MockServer;
 
 use super::{
     CATEGORIES, ENDPOINT, HOLDER, PATIENT, PROMPT, SOAP_XML, USER, answer, client, decided, mitz,

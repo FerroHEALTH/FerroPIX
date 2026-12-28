@@ -19,8 +19,9 @@ use ihe_iti::pdqm::input::MatchInput;
 use ihe_iti::pdqm::matches::MatchGrade;
 use secrecy::SecretString;
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{DOMAIN, FHIR_JSON, PROMPT, client, outcome, unreachable_client, vendored};
 

@@ -14,9 +14,10 @@ use ihe_iti::xcpd::XcpdClient;
 use ihe_iti::xcpd::discovery::{Discovery, RequestedAttribute};
 use ihe_iti::xcpd::error::{DetectedIssue, Malformation, XcpdError};
 use secrecy::{ExposeSecret, SecretString};
+use stub_server::MockServer;
+use wiremock::Mock;
 use wiremock::ResponseTemplate;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer};
 
 use super::{
     PATH, PROMPT, SOAP_XML, Templated, answering, client, fixture, gateway, query, responding,

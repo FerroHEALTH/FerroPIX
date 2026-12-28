@@ -16,8 +16,9 @@ use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::record::Channel;
 use ferropix_testkit::containers::e2e_enabled;
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers::method;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::super::pixm::Harness;
 use super::{

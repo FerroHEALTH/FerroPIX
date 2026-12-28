@@ -16,8 +16,9 @@ use ihe_iti::pdqm::error::InvalidInput;
 use ihe_iti::pdqm::input::{BirthPlace, Gender, MatchInput};
 use secrecy::SecretString;
 use serde_json::Value;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{FHIR_JSON, PROMPT, client, vendored};
 

@@ -10,9 +10,10 @@
 use ihe_iti::pmir::PmirSubscriber;
 use ihe_iti::pmir::error::FeedError;
 use ihe_iti::pmir::feed::{Feed, refusal};
+use stub_server::MockServer;
 use url::Url;
 use wiremock::matchers::method;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{ACTIVE, FHIR_JSON, PROMPT, entry, merged, message, patient, subscriber};
 use ihe_iti::pmir::subscription::{Criteria, SubscriptionRequest};

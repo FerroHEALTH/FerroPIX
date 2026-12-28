@@ -10,7 +10,8 @@
 //! address FerroPIX does not serve and hide a page that never works. No
 //! specification governs this: our own test design.
 
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use stub_server::MockServer;
+use wiremock::{Mock, Request, ResponseTemplate};
 
 /// The routes, one to a line: the method and the path template.
 const LIST: &str = include_str!("../served/console-routes.txt");

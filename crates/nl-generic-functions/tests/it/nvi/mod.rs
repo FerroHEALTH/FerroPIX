@@ -21,8 +21,9 @@ use nl_generic_functions::identification::PseudoBsn;
 use nl_generic_functions::nvi::NviClient;
 use secrecy::SecretString;
 use serde_json::{Value, json};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 /// The pseudonym every search asks about.
 pub(crate) const PATIENT: &str = "pbsn-synthetic-0001";

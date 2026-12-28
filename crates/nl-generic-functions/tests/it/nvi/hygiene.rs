@@ -15,7 +15,7 @@ use nl_generic_functions::nvi::NviClient;
 use nl_generic_functions::nvi::error::NviError;
 use secrecy::SecretString;
 use serde_json::json;
-use wiremock::MockServer;
+use stub_server::MockServer;
 
 use super::{FHIR_JSON, PROMPT, client, record, searchset, service, unreachable_client};
 

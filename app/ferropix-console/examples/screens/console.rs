@@ -7,8 +7,9 @@
 
 use ferropix_operator_api::actions::{Action, Actions, By};
 use serde_json::json;
+use stub_server::MockServer;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{MERGE, PAIR, PERSON};
 

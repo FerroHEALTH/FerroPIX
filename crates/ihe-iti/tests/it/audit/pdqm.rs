@@ -63,7 +63,7 @@ async fn a_search_is_recorded_as_the_consumer_audit_profile_fixes_it() {
 
 #[tokio::test]
 async fn a_retrieve_is_recorded_with_the_patient_it_asks_for() {
-    let server = wiremock::MockServer::start().await;
+    let server = stub_server::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
         .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(
             r#"{"resourceType":"Patient","id":"p-1","active":true}"#,
@@ -124,8 +124,8 @@ async fn a_search_whose_record_is_refused_fails() {
 }
 
 /// A stub Supplier that answers every match with the IG's one-match example.
-async fn matcher() -> wiremock::MockServer {
-    let server = wiremock::MockServer::start().await;
+async fn matcher() -> stub_server::MockServer {
+    let server = stub_server::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/fhir/Patient/$match"))
         .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(

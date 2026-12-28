@@ -85,8 +85,8 @@ async fn discover(outcome: Outcome) -> Result<Discovery, XcpdError> {
 }
 
 /// A stub gateway answering every request with `outcome`.
-async fn gateway_answering(outcome: Outcome) -> wiremock::MockServer {
-    let server = wiremock::MockServer::start().await;
+async fn gateway_answering(outcome: Outcome) -> stub_server::MockServer {
+    let server = stub_server::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .respond_with(Answering(outcome))
         .mount(&server)

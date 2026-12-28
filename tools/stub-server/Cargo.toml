@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+[package]
+name = "stub-server"
+description = "The wiremock server every suite stubs another system with, verified and stopped on a thread of its own; never shipped"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+# A tool crate is never published, whatever the workspace switch says; a
+# suite takes it as a path-only dev-dependency.
+publish = false
+
+# Apart from `ferropix-testkit`, which depends on `nl-generic-functions`: the
+# two published crates stub a server without it.
+[dependencies]
+wiremock.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[lints]
+workspace = true

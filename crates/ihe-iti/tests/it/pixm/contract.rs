@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pixm::{Invocation, PixmClient};
 use serde::Deserialize;
-use wiremock::{MockServer, Request};
+use stub_server::MockServer;
+use wiremock::Request;
 
 use super::{
     BLUE, FHIR_JSON, GREEN, OPERATION, PROMPT, client, manager, posting_client, posting_manager,

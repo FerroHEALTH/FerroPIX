@@ -7,8 +7,9 @@
 
 use ihe_iti::mcsd::directory::Directory;
 use ihe_iti::mcsd::replica::{Refresh, Replica, Scope};
+use stub_server::MockServer;
 use wiremock::matchers::{method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use super::{
     BASE, ENDPOINT_SYSTEM, FHIR_JSON, ORG_SYSTEM, budget, bundle, client, deletion, endpoint,

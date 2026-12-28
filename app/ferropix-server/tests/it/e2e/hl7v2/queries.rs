@@ -374,3 +374,33 @@ async fn a_message_carries_any_national_number_however_it_is_written() {
         "one number written in two ways, and never the third record"
     );
 }
+
+#[tokio::test]
+async fn a_name_and_the_oid_of_another_domain_are_refused_in_mrg_1_and_in_a_query() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    for (control, pid3) in [
+        ("N-1", "H-1^^^HOSP"),
+        ("N-2", "H-2^^^HOSP&hosp.example.org"),
+    ] {
+        let fed = v2.send(&adt("A01", control, pid3, 0, "19800229")).await;
+        assert_eq!(code(&fed), "AA", "{pid3}: {fed}");
+    }
+    let two = "H-1^^^HOSP&2.999.9.9";
+    let merge = adt("A40", "N-3", "H-2^^^HOSP", 0, "19800229")
+        .replace("PV1|1|O\r", &format!("MRG|{two}\rPV1|1|O\r"));
+    for (message, place) in [
+        (merge, "MRG^1^1^1^4"),
+        (pix_query("N-4", two, ""), "QPD^1^3^1^4"),
+    ] {
+        let answer = v2.send(&message).await;
+        assert_eq!(code(&answer), "AE", "{place}: {answer}");
+        assert_eq!(
+            vec![(String::from(place), String::from("204"))],
+            errors(&answer)
+        );
+    }
+    assert_eq!(2, v2.count("source_record WHERE active").await);
+}

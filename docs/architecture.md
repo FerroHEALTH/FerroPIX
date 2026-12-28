@@ -1175,10 +1175,23 @@ person without records takes the value (`returned`) and is merged into the
 patient as a steward's merge, always, so there is one way in and the revert of
 that merge is the one way back. While the patient has none of their own, the
 value given back to them last is their current one and none is minted; beside
-their own it is `old`. It is not passed on by a later merge of the patient. The
+their own it is `old`. The merge says when, since a value given again keeps its
+row. A value whose merge is undone is nobody's: it resolves to no person and a
+full send leaves it out, until it is given back again. It is not passed on by a later merge of the patient. The
 store cannot tell whose a value was, so it takes a steward's reason, refuses a
-value another person holds, and records each as a mint. The command checks
-unless `--apply` is given, and names persons by id alone.
+value another person holds and a number that many persons held (section 5.1),
+and records each as a mint. The action names the domain, and the record the
+number stands on when it is one record, so a record taken out of the person later
+shows which pseudonym came with it. The answers that the patient has the value
+already and that another person does are recorded as a reverse resolution is, on
+the patient asked about: naming the holder would tell whose it is.
+
+The command looks at the whole list before it writes, checks only unless
+`--apply` is given, and names persons by id alone. It refuses every line that
+contradicts another, one value for two patients or two values for one patient in
+a domain, since the order of the lines says nothing. An identifier nobody has
+counts as another patient there. Who knows that two values are one patient's
+gives the second over the route.
 
 The reverse resolution, from a pseudonym to a person, is a steward
 action with a reason, audited as a disclosure (section 9). No specification

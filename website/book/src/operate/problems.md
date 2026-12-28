@@ -154,13 +154,15 @@ change the domain that holds it.
 ### `several-persons`
 
 A pseudonym was to be given back to the patient with this identifier, and
-the records that carry it are in more than one person. Nothing was changed.
+the records that carry it are in more than one person, or were when the store
+last counted them. Nothing was changed.
 Name the patient by an identifier of their own, such as a hospital's number.
 
 ### `pseudonym-held`
 
-A pseudonym was to be given back to one patient and belongs to another.
-Nothing was changed, and it stays theirs. If it was given to the wrong patient
+A pseudonym was to be given back to one patient and belongs to another, or
+stands in another domain. Nothing was changed, and it stays there. The question
+and your reason are in the audit trail. If it was given to the wrong patient
 before, undo that merge first
 ([Bring pseudonyms back](backup.md#bring-pseudonyms-back)).
 

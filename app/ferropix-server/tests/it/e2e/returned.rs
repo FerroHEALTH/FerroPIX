@@ -28,7 +28,9 @@ use super::merges::{merge, person, preview, revert, revert_preview};
 use super::operator::{document, post};
 use super::pixm::{Answer, Harness};
 use super::pseudonym_source::from_pseudonym;
-use super::pseudonyms::{EHR, NAMESPACE, ask, current_and_old, mint_records, started};
+use super::pseudonyms::{
+    EHR, NAMESPACE, ask, current_and_old, disclosure_records, mint_records, started,
+};
 use super::{BSN_SYSTEM, bsn};
 
 /// Two pseudonyms the restored store no longer holds.
@@ -111,6 +113,24 @@ async fn a_returned_pseudonym_alone_is_the_current_one_until_it_is_undone() {
     );
 
     undone(&harness, merge).await;
+    let mut asked_from = Vec::new();
+    for value in [HAD, OTHER] {
+        let value = value.to_string();
+        let by = (Method::GET, EHR);
+        let answer = from_pseudonym(&harness, by, (NAMESPACE, &value), &[NAMESPACE]).await;
+        asked_from.push(answer.status);
+        let resolved = post(
+            &harness,
+            "/operator/pseudonyms/resolve",
+            &format!(r#"{{"namespace":"{NAMESPACE}","pseudonym":"{value}","reason":"asked"}}"#),
+        )
+        .await;
+        assert_eq!(StatusCode::NOT_FOUND, resolved.status, "{}", resolved.body);
+    }
+    assert_eq!(
+        asked_from[1], asked_from[0],
+        "one taken away is answered as one that never was"
+    );
     let (current, old) = answered(&harness, "H-1").await;
     assert_eq!(1, current.len(), "a new one is minted");
     assert_ne!(vec![HAD.to_string()], current);
@@ -176,6 +196,73 @@ async fn of_two_returned_pseudonyms_the_last_is_current_whichever_is_asked_with(
 }
 
 #[tokio::test]
+async fn a_pseudonym_given_back_again_is_the_last_one_given() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    person(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        "Kroonenberg",
+        "1971-03-05",
+    )
+    .await;
+    person(&harness, HOSPITAL_DOMAIN, "H-2", "Wolderink", "1983-11-20").await;
+    let wrong = give(&harness, "H-2", HAD)
+        .await
+        .expect("it is given back")
+        .expect("by a merge");
+    give(&harness, "H-1", OTHER).await.expect("another");
+    undone(&harness, wrong).await;
+    give(&harness, "H-1", HAD).await.expect("it is free again");
+    assert_eq!(
+        (vec![HAD.to_string()], vec![OTHER.to_string()]),
+        answered(&harness, "H-1").await
+    );
+}
+
+#[tokio::test]
+async fn a_patient_merged_into_the_empty_person_has_its_pseudonym() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    person(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        "Kroonenberg",
+        "1971-03-05",
+    )
+    .await;
+    let two = person(&harness, HOSPITAL_DOMAIN, "H-2", "Wolderink", "1983-11-20").await;
+    let returned = give(&harness, "H-1", HAD)
+        .await
+        .expect("it is given back")
+        .expect("by a merge");
+    undone(&harness, returned).await;
+    let empty: String =
+        sqlx::query_scalar("SELECT person_id::text FROM pix.pseudonym WHERE value = $1")
+            .bind(HAD)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the person that holds it");
+    let seen = preview(&harness, &empty, &two).await;
+    let answer = merge(&harness, &seen).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert!(matches!(
+        give(&harness, "H-1", HAD).await,
+        Err(ReturnError::Another { .. })
+    ));
+    assert_eq!(
+        (vec![HAD.to_string()], Vec::new()),
+        answered(&harness, "H-2").await
+    );
+}
+
+#[tokio::test]
 async fn a_pseudonym_given_to_the_wrong_patient_goes_to_the_right_one_after_the_undo() {
     if !e2e_enabled() {
         return;
@@ -195,7 +282,10 @@ async fn a_pseudonym_given_to_the_wrong_patient_goes_to_the_right_one_after_the_
         .expect("it is given back")
         .expect("by a merge");
     assert!(
-        matches!(give(&harness, "H-2", HAD).await, Err(ReturnError::Another)),
+        matches!(
+            give(&harness, "H-2", HAD).await,
+            Err(ReturnError::Another { .. })
+        ),
         "a value has one patient at a time"
     );
     undone(&harness, merge).await;
@@ -320,7 +410,7 @@ async fn the_route_gives_a_pseudonym_back_and_names_the_person_alone() {
         "1971-03-05",
     )
     .await;
-    person(
+    let two = person(
         &harness,
         HOSPITAL_DOMAIN,
         "synthetic-two",
@@ -338,6 +428,11 @@ async fn the_route_gives_a_pseudonym_back_and_names_the_person_alone() {
     let repeated: GivenBack = document(&again, "the repeat");
     assert_eq!((given.person, None), (repeated.person, repeated.merge));
     assert_eq!(1, mint_records(&harness).await, "nothing was written");
+    assert_eq!(
+        1,
+        disclosure_records(&harness).await,
+        "that the patient has it is told, and recorded"
+    );
 
     let mut answers = vec![answer.body, again.body];
     for (number, pseudonym, status, kind) in [
@@ -365,6 +460,28 @@ async fn the_route_gives_a_pseudonym_back_and_names_the_person_alone() {
         assert!(refused.body.contains(kind), "{}", refused.body);
         answers.push(refused.body);
     }
+    assert_eq!(
+        2,
+        disclosure_records(&harness).await,
+        "that it is not this patient's is told, and recorded; the other refusals tell nothing"
+    );
+    let trail: Vec<(String, String, bool, bool)> = sqlx::query_as(
+        "SELECT kind, person_id::text, record_id IS NOT NULL, reason = 'the index was restored'
+         FROM pix.steward_action WHERE pseudonym_domain_id IS NOT NULL ORDER BY at, id",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the trail");
+    let resolve = String::from("pseudonym-resolve");
+    assert_eq!(
+        vec![
+            (String::from("pseudonym-return"), one.clone(), true, true),
+            (resolve.clone(), one, false, true),
+            (resolve, two, false, true),
+        ],
+        trail,
+        "each names the patient asked about and never who holds the pseudonym"
+    );
     answers.push(capture.text());
     for text in answers {
         assert!(
@@ -398,6 +515,80 @@ async fn a_number_two_persons_carry_does_not_say_whose_the_pseudonym_is() {
     assert!(answer.body.contains("several-persons"), "{}", answer.body);
 }
 
+/// Gives `value` back to the patient with the synthetic BSN at 0, and returns
+/// the record its action names.
+async fn by_bsn(harness: &Harness, value: Uuid) -> Result<Option<Uuid>, ReturnError> {
+    let context = Context {
+        actor: String::from("synthetic-steward"),
+        channel: Channel::Fhir,
+        request_id: None,
+    };
+    let asked = Asked {
+        system: BSN_SYSTEM.to_owned(),
+        number: bsn(0).expose().to_owned(),
+        ..asked("", value)
+    };
+    let (transaction, given) = returned::give(&harness.store, &asked, &context).await?;
+    transaction.commit().await.expect("the return commits");
+    let record = sqlx::query_scalar(
+        "SELECT record_id FROM pix.steward_action WHERE kind = 'pseudonym-return' AND merge_id = $1",
+    )
+    .bind(given.merge)
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("the action");
+    Ok(record)
+}
+
+#[tokio::test]
+async fn the_action_names_the_one_record_that_carries_the_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    apart::feed(&harness, apart::HOSPITAL, "Ada", Some(0)).await;
+    let hospital: Uuid =
+        sqlx::query_scalar("SELECT id FROM pix.source_record WHERE identifier_value = 'H-1'")
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the record");
+    assert_eq!(
+        Some(hospital),
+        by_bsn(&harness, HAD).await.expect("it is given back")
+    );
+    apart::feed(&harness, apart::LABORATORY, "Ada", Some(0)).await;
+    assert_eq!(
+        None,
+        by_bsn(&harness, OTHER).await.expect("it is given back"),
+        "two records carry it, so neither brought the pseudonym"
+    );
+}
+
+#[tokio::test]
+async fn a_number_many_persons_held_does_not_say_whose_the_pseudonym_is() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    apart::feed(&harness, apart::HOSPITAL, "Ada", Some(0)).await;
+    sqlx::query(
+        "INSERT INTO pix.shared_number
+             (domain_id, identifier_hmac, identifier_sealed, identifier_value, key_id)
+         SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value, c.key_id
+         FROM pix.carried_identifier c JOIN pix.identifier_domain d ON d.id = c.domain_id
+         WHERE d.system = $1",
+    )
+    .bind(BSN_SYSTEM)
+    .execute(harness.store.pool())
+    .await
+    .expect("the number is written down");
+    assert!(matches!(
+        by_bsn(&harness, HAD).await,
+        Err(ReturnError::SeveralPatients)
+    ));
+    assert_eq!(0, held(&harness).await);
+}
+
 /// Runs the command over `text`, and returns what it printed and how many
 /// lines it refused.
 async fn command(harness: &Harness, text: &str, apply: bool) -> (Vec<String>, usize) {
@@ -414,14 +605,18 @@ async fn command(harness: &Harness, text: &str, apply: bool) -> (Vec<String>, us
     (said, refused)
 }
 
-#[tokio::test]
-async fn the_command_checks_first_writes_when_told_and_can_run_again() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = started().await;
+/// A line of the list: `value` for the patient `number` of `system`.
+fn line(system: &str, number: &str, value: Uuid) -> String {
+    format!(
+        r#"{{"namespace":"{NAMESPACE}","pseudonym":"{value}","system":"{system}","value":"{number}"}}"#
+    )
+}
+
+/// Two patients: `synthetic-one` of the hospital, and `synthetic-two` of the
+/// laboratory.
+async fn two_patients(harness: &Harness) -> (String, String) {
     let one = person(
-        &harness,
+        harness,
         HOSPITAL_DOMAIN,
         "synthetic-one",
         "Kroonenberg",
@@ -429,37 +624,38 @@ async fn the_command_checks_first_writes_when_told_and_can_run_again() {
     )
     .await;
     let two = person(
-        &harness,
+        harness,
         LABORATORY_DOMAIN,
         "synthetic-two",
         "Wolderink",
         "1983-11-20",
     )
     .await;
-    let line = |system: &str, number: &str, value: Uuid| {
-        format!(
-            r#"{{"namespace":"{NAMESPACE}","pseudonym":"{value}","system":"{system}","value":"{number}"}}"#
-        )
-    };
+    (one, two)
+}
+
+#[tokio::test]
+async fn the_command_checks_first_writes_when_told_and_can_run_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    let (one, two) = two_patients(&harness).await;
+    let third = Uuid::from_u128(0x5f0c_2a9e_0000_4000_8000_0000_0000_1282);
     let list = [
         line(HOSPITAL_DOMAIN, "synthetic-one", HAD),
         line(LABORATORY_DOMAIN, "synthetic-two", OTHER),
-        line(LABORATORY_DOMAIN, "synthetic-two", HAD),
-        line(HOSPITAL_DOMAIN, "synthetic-none", HAD),
+        line(HOSPITAL_DOMAIN, "synthetic-none", third),
     ]
     .join("\n");
 
     let (checked, refused) = command(&harness, &list, false).await;
-    assert_eq!(2, refused);
+    assert_eq!(1, refused);
     assert_eq!(format!("1\twould be given back\t{one}\t-"), checked[1]);
     assert_eq!(format!("2\twould be given back\t{two}\t-"), checked[2]);
     assert_eq!(
-        "3\trefused: the pseudonym belongs to another patient\t-\t-", checked[3],
-        "a value the list gives twice is found by the check"
-    );
-    assert_eq!(
-        "4\trefused: no patient has this identifier\t-\t-",
-        checked[4]
+        "3\trefused: no patient has this identifier\t-\t-",
+        checked[3]
     );
     assert_eq!(
         (0, 0),
@@ -468,10 +664,10 @@ async fn the_command_checks_first_writes_when_told_and_can_run_again() {
     );
 
     let (given, refused) = command(&harness, &list, true).await;
-    assert_eq!(2, refused);
+    assert_eq!(1, refused);
     assert!(given[1].starts_with(&format!("1\tgiven back\t{one}\t")));
     assert!(given[2].starts_with(&format!("2\tgiven back\t{two}\t")));
-    assert_eq!(checked[3..], given[3..]);
+    assert_eq!(checked[3], given[3]);
     assert_eq!((2, 2), (held(&harness).await, mint_records(&harness).await));
 
     let (again, _) = command(&harness, &list, true).await;
@@ -485,4 +681,70 @@ async fn the_command_checks_first_writes_when_told_and_can_run_again() {
     ] {
         assert!(!said.contains(&secret), "the output names no value");
     }
+}
+
+#[tokio::test]
+async fn a_pseudonym_the_list_gives_two_patients_goes_to_neither() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    two_patients(&harness).await;
+    let list = [
+        line(HOSPITAL_DOMAIN, "synthetic-one", HAD),
+        line(LABORATORY_DOMAIN, "synthetic-two", HAD),
+    ]
+    .join("\n");
+    let why = "refused: lines 1, 2 do not agree whose this pseudonym is\t-\t-";
+    for apply in [false, true] {
+        let (said, refused) = command(&harness, &list, apply).await;
+        assert_eq!(2, refused);
+        assert_eq!([format!("1\t{why}"), format!("2\t{why}")], said[1..]);
+    }
+    assert_eq!((0, 0), (held(&harness).await, mint_records(&harness).await));
+}
+
+#[tokio::test]
+async fn a_patient_the_list_gives_two_pseudonyms_gets_no_second_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    two_patients(&harness).await;
+    let list = [
+        line(HOSPITAL_DOMAIN, "synthetic-one", HAD),
+        line(HOSPITAL_DOMAIN, "synthetic-one", OTHER),
+    ]
+    .join("\n");
+    let why = "refused: lines 1, 2 give this patient more than one pseudonym\t-\t-";
+    let expected = [format!("1\t{why}"), format!("2\t{why}")];
+    for apply in [false, true] {
+        let (said, refused) = command(&harness, &list, apply).await;
+        assert_eq!((2, 0), (refused, held(&harness).await));
+        assert_eq!(expected, said[1..]);
+    }
+    give(&harness, "synthetic-one", HAD)
+        .await
+        .expect("a steward gives the first by hand");
+    let (said, _) = command(&harness, &list, true).await;
+    assert_eq!(expected, said[1..], "one that is there counts too");
+    assert_eq!(1, held(&harness).await);
+}
+
+#[tokio::test]
+async fn the_command_says_when_the_patient_has_another_pseudonym_already() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    let (one, _two) = two_patients(&harness).await;
+    answered(&harness, "synthetic-one").await;
+    let list = line(HOSPITAL_DOMAIN, "synthetic-one", HAD);
+    let (checked, _) = command(&harness, &list, false).await;
+    assert_eq!(
+        format!("1\twould be given back beside another\t{one}\t-"),
+        checked[1]
+    );
+    let (given, _) = command(&harness, &list, true).await;
+    assert!(given[1].starts_with(&format!("1\tgiven back beside another\t{one}\t")));
 }

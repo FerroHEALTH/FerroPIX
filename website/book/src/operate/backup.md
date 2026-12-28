@@ -99,8 +99,15 @@ list is a file with one JSON object to a line:
 ```
 
 `namespace` is the pseudonymisation domain's, and `system` and `value` are an
-identifier of the patient. The file says who each pseudonym is, so keep it
-readable for you alone and delete it when you are done.
+identifier of the patient.
+
+The file says who each pseudonym is. Keep it readable for you alone; the command
+logs a warning when others can read it. Do not send it by mail or put it in a
+ticket or a backup. Delete every copy when you are done: yours, the one you
+mounted or copied into the container, and the one at the system that made it.
+
+The restore also brought back patients you removed or erased after the dump.
+Remove them again first, and take their lines off the list.
 
 **2. See what is missing.** Without `--apply` the command writes nothing:
 
@@ -116,17 +123,30 @@ pseudonym:
 |---|---|
 | `already there` | The store has this pseudonym for this patient. |
 | `would be given back` | The patient is known and the pseudonym is missing. |
+| `would be given back beside another` | As above, and the patient has another pseudonym in this domain. That is a new one made since the restore, or the one of a second patient: see below. |
 | `refused: no patient has this identifier` | The patient is missing too. Have the source send them again first. |
 | `refused: more than one person carries this identifier` | The number does not say whose the pseudonym is. Use another one of the patient. |
-| `refused: the pseudonym belongs to another patient` | It stays theirs. |
+| `refused: the pseudonym belongs to another patient or another domain` | It stays there. |
+| `refused: lines 1, 3 do not agree whose this pseudonym is` | The list gives one pseudonym to two patients. |
+| `refused: lines 1, 3 give this patient more than one pseudonym` | The list knows two patients and FerroPIX has them as one, or a line is wrong. |
 
 A line is also refused for a pseudonym that is no version 4 UUID and for a
 domain that is unknown or retired. The command exits 1 when it refused a line.
 
+Lines that contradict each other are all refused, with `--apply` too, because
+FerroPIX cannot know which one is right. Find out at the system that made the
+list. Two pseudonyms for one patient can mean that you kept two patients apart
+after the dump, and the restored store joined them again by their number. Take
+them apart first (`POST {base}/operator/merges/{id}/revert`, or
+`POST {base}/operator/persons/{id}/separate`), and run the list again. If they
+are one patient, give the second pseudonym back over the
+[operator API](operator-api.md).
+
 **3. Give them back** with the same command and `--apply`. Each line is written
 by itself, so you can run the list again. The steward and the reason go into the
 audit trail. The command takes the name you give it: who may run it is who can
-read the server's configuration and its keys. A steward can give back one
+read the server's configuration and its keys. A line that is `already there` or
+refused leaves no audit record. A steward can give back one
 pseudonym over the [operator API](operator-api.md) instead.
 
 A patient who has no other pseudonym in the domain then has this one. A patient
@@ -138,6 +158,15 @@ has two records of that patient, and has to bring them together itself.
 FerroPIX gives a pseudonym back by merging a person without records into the
 patient, so the undo of that merge leaves everything else as it was. The
 pseudonym can then go to the right patient.
+
+- The latest merge of a patient is undone first. When the patient got pseudonyms
+  in two domains, or was merged with another since, undo those merges first, the
+  latest one first, and make them again after.
+- The same holds for an older wrong merge of two patients: undo the returns made
+  after it first, then the wrong merge, and give each pseudonym back to its own
+  patient.
+- FerroPIX keeps the wrong patient and the right one apart from then on: no
+  message joins them again. Merge them yourself if they are one.
 
 ## A dump made with `--schema=pix` alone
 

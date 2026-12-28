@@ -17,15 +17,15 @@ use crate::store::record::PersonId;
 use super::{Head, LinkKind, Me, MergeKind, Other, store};
 
 /// How a merge is recorded: the system action of a feed, or a steward's
-/// decision with its kind, its candidate and its reason.
+/// decision with its kind, what it names and its reason.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::feed) struct Recording<'a> {
     /// The actor, the channel and the request.
     pub(in crate::feed) context: &'a Context,
     /// The steward action's kind.
     pub(in crate::feed) kind: &'static str,
-    /// The candidate the decision settles.
-    pub(in crate::feed) candidate: Option<Uuid>,
+    /// What the action names beside the survivor and the merge.
+    pub(in crate::feed) names: Subjects,
     /// The reason the steward gave.
     pub(in crate::feed) reason: Option<&'a str>,
 }
@@ -51,7 +51,7 @@ pub(in crate::feed) async fn merge(
     let recording = Recording {
         context,
         kind: "merge",
-        candidate: None,
+        names: Subjects::default(),
         reason: None,
     };
     merge_recorded(connection, merged, survivor, kind, recording).await
@@ -125,9 +125,8 @@ pub(super) async fn merge_moving(
         context,
         Subjects {
             person: Some(survivor),
-            candidate: recording.candidate,
             merge: Some(merge),
-            ..Subjects::default()
+            ..recording.names
         },
         recording.reason,
     )

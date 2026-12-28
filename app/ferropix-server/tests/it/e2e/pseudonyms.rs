@@ -226,7 +226,6 @@ pub(super) async fn person_of(harness: &Harness, value: &str) -> Uuid {
     .expect("the record's person")
 }
 
-/// The records of the audit trail that disclose a pseudonym's person.
 /// The body that resolves `value` in [`NAMESPACE`] with a steward's reason.
 fn resolve(value: &str) -> String {
     serde_json::json!({
@@ -286,7 +285,8 @@ async fn domain_page(harness: &Harness) -> PseudonymDomainPage {
     serde_json::from_str(&answer.body).expect("a pseudonym domain page")
 }
 
-async fn disclosure_records(harness: &Harness) -> usize {
+/// The records of the audit trail that disclose a pseudonym's person.
+pub(super) async fn disclosure_records(harness: &Harness) -> usize {
     harness
         .audit_texts()
         .await

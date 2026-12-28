@@ -262,7 +262,10 @@ async fn link_pair(
             let recording = Recording {
                 context,
                 kind: "link",
-                candidate: Some(candidate),
+                names: Subjects {
+                    candidate: Some(candidate),
+                    ..Subjects::default()
+                },
                 reason,
             };
             let made = link::merge::merge_recorded(
@@ -347,6 +350,7 @@ async fn recorded(
             record: Some(a),
             candidate: Some(decision.candidate),
             merge: None,
+            pseudonym_domain: None,
         },
         Some(decision.reason.as_str()),
     )

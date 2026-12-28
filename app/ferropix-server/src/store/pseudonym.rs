@@ -29,24 +29,53 @@ const MAX_HOPS: i32 = 64;
 /// last, each an SQL expression, or `NULL` when none was.
 ///
 /// It stands on a person merged into this one ([`crate::feed::returned`]) and
-/// is the current one while the person has none of their own. A value given back
-/// to a person that was merged itself is that person's, so it is not found.
+/// is the current one while the person has none of their own. The merge says
+/// when it was given back, since a value given back again keeps its row. A
+/// value given back to a person that was merged itself is that person's, so it
+/// is not found.
 macro_rules! returned {
     ($person:literal, $domain:literal) => {
         concat!(
             "(SELECT given.value FROM pix.person holder
                JOIN pix.pseudonym given ON given.person_id = holder.id
+               JOIN pix.merge made ON made.survivor_id = ",
+            $person,
+            " AND made.merged_id = holder.id AND made.reverted_at IS NULL
                WHERE holder.merged_into = ",
             $person,
             " AND given.domain_id = ",
             $domain,
             " AND given.returned
-               ORDER BY given.minted_at DESC, given.value DESC LIMIT 1)"
+               ORDER BY made.made_at DESC, made.id DESC LIMIT 1)"
         )
     };
 }
 
 pub(crate) use returned;
+
+/// Whether the undo of its merge took the pseudonym of the row `$row` away
+/// again, so it is nobody's until it is given back anew.
+///
+/// It then stands on an active person that nobody was merged into, which holds
+/// no record and is no patient.
+macro_rules! withdrawn {
+    ($row:literal) => {
+        concat!(
+            "(",
+            $row,
+            ".returned
+              AND EXISTS (SELECT 1 FROM pix.person w
+                          WHERE w.id = ",
+            $row,
+            ".person_id AND w.merged_into IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM pix.person w WHERE w.merged_into = ",
+            $row,
+            ".person_id))"
+        )
+    };
+}
+
+pub(crate) use withdrawn;
 
 /// One pseudonymisation domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,8 +236,11 @@ pub async fn told(
 }
 
 /// Returns the active person the pseudonym `value` of the domain
-/// `namespace` resolves to: the person it was minted for, followed through
-/// `merged_into` to its survivor; `None` when no unretired domain holds it.
+/// `namespace` resolves to.
+///
+/// It is the person it was minted for, followed through `merged_into` to its
+/// survivor; `None` when no unretired domain holds it, or an undo took it away
+/// again.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -217,19 +249,22 @@ pub async fn reverse(
     namespace: &str,
     value: Uuid,
 ) -> Result<Option<PersonId>, StoreError> {
-    let person: Option<Uuid> = sqlx::query_scalar(
+    let person: Option<Uuid> = sqlx::query_scalar(concat!(
         "WITH RECURSIVE chain (id, merged_into, hops) AS (
              SELECT p.id, p.merged_into, 0 FROM pix.person p
              JOIN pix.pseudonym s ON s.person_id = p.id
              JOIN pix.pseudonym_domain d ON d.id = s.domain_id
              WHERE d.namespace = $1 AND s.value = $2 AND d.retired_at IS NULL
+               AND NOT ",
+        withdrawn!("s"),
+        "
              UNION ALL
              SELECT p.id, p.merged_into, c.hops + 1
              FROM pix.person p JOIN chain c ON p.id = c.merged_into
              WHERE c.hops < $3
          )
          SELECT id FROM chain WHERE merged_into IS NULL",
-    )
+    ))
     .bind(namespace)
     .bind(value)
     .bind(MAX_HOPS)

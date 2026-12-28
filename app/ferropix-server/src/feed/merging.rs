@@ -24,6 +24,7 @@ use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::{DecideError, refuse_contradicting};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, announce, undone};
+use crate::store::pseudonym::withdrawn;
 use crate::store::record::PersonId;
 use crate::store::{Store, StoreError};
 
@@ -176,7 +177,7 @@ pub async fn merge(
     let recording = Recording {
         context,
         kind: "merge",
-        candidate: None,
+        names: Subjects::default(),
         reason: Some(request.reason.as_str()),
     };
     let made = link::merge::merge_recorded(
@@ -285,7 +286,7 @@ pub async fn revert(
         .await?;
     let mut changes = Vec::with_capacity(persons.len());
     for person in persons {
-        if had_record(&mut transaction, person).await? {
+        if Some(person) != merged || !holds_withdrawn(&mut transaction, person).await? {
             changes.push(announce::Change::Updated(person));
         }
     }
@@ -313,14 +314,21 @@ pub async fn revert(
     ))
 }
 
-/// Returns whether `person` ever had a record. The person that held a pseudonym
-/// given back ([`crate::feed::returned`]) had none, and is no patient to tell
+/// Returns whether `person` holds a pseudonym that was given back
+/// ([`crate::feed::returned`]) and taken away again: it is no patient to tell
 /// anyone of.
-async fn had_record(connection: &mut PgConnection, person: PersonId) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pix.link WHERE person_id = $1)")
-        .bind(person.uuid())
-        .fetch_one(&mut *connection)
-        .await
+async fn holds_withdrawn(
+    connection: &mut PgConnection,
+    person: PersonId,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(concat!(
+        "SELECT EXISTS (SELECT 1 FROM pix.pseudonym s WHERE s.person_id = $1 AND ",
+        withdrawn!("s"),
+        ")"
+    ))
+    .bind(person.uuid())
+    .fetch_one(&mut *connection)
+    .await
 }
 
 /// Returns the latest unreverted merge that `survivor` is in, the one a

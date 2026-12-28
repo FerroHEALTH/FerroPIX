@@ -331,6 +331,29 @@ async fn a_pseudonym_given_back_is_told_as_a_new_one_is_and_its_undo_too() {
 }
 
 #[tokio::test]
+async fn a_pseudonym_taken_away_again_is_left_out_of_a_full_send() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    both(&harness).await;
+    let asked = Asked {
+        namespace: NAMESPACE.to_owned(),
+        value: uuid::Uuid::from_u128(0x5f0c_2a9e_0000_4000_8000_0000_0000_1280),
+        system: MASTER.to_owned(),
+        number: FIRST.to_owned(),
+        reason: String::from("the index was restored"),
+    };
+    let (transaction, _given) = returned::give(&harness.store, &asked, &context())
+        .await
+        .expect("it is given back");
+    transaction.commit().await.expect("committed");
+    undo(&harness).await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    nothing_yet(&harness).await;
+}
+
+#[tokio::test]
 async fn a_client_taken_off_the_list_gets_no_pseudonym_that_waited() {
     if !e2e_enabled() {
         return;

@@ -19,8 +19,11 @@ use uuid::{Uuid, Variant};
 
 use crate::feed::link::MergeKind;
 use crate::feed::link::merge::{Recording, merge_recorded};
+use crate::feed::write::Subjects;
 use crate::feed::{Context, FeedError, announce, merging};
-use crate::store::record::PersonId;
+use crate::store::identifier::Rule;
+use crate::store::pseudonym::{self, withdrawn};
+use crate::store::record::{self, PersonId, RecordId};
 use crate::store::xref::{self, Ask, Lookup};
 use crate::store::{Store, StoreError};
 
@@ -63,6 +66,9 @@ pub struct Returned {
     /// The merge that an undo takes back, `None` when the patient held the
     /// value already and nothing was written.
     pub merge: Option<Uuid>,
+    /// Whether the patient has another pseudonym in the domain beside it: a new
+    /// one, or the one of a second patient.
+    pub beside: bool,
 }
 
 /// Why a pseudonym was not given back. None names a number or a value.
@@ -84,9 +90,14 @@ pub enum ReturnError {
     /// More than one person carries the identifier.
     #[error("more than one person carries this identifier")]
     SeveralPatients,
-    /// Another patient has the pseudonym.
-    #[error("the pseudonym belongs to another patient")]
-    Another,
+    /// Another patient has the pseudonym, or it stands in another domain.
+    #[error("the pseudonym belongs to another patient or another domain")]
+    Another {
+        /// The patient the identifier names, whose the pseudonym is not.
+        person: PersonId,
+        /// The pseudonymisation domain it was to be given back in.
+        domain: Uuid,
+    },
     /// The patient moved, or another request took the value, meanwhile.
     #[error("the patient changed meanwhile")]
     Changed,
@@ -142,20 +153,25 @@ pub async fn give(
             person,
             domain,
             merge: None,
+            beside: others(&mut transaction, person, domain, asked.value).await?,
         };
         return Ok((transaction, returned));
     }
     let spare = match held {
         None => None,
         Some(held) if held.domain == domain && held.spare => Some(PersonId::from_uuid(held.person)),
-        Some(_) => return Err(ReturnError::Another),
+        Some(_) => return Err(ReturnError::Another { person, domain }),
     };
     let persons: Vec<PersonId> = std::iter::once(person).chain(spare).collect();
     merging::hold(&mut transaction, &persons, Vec::new()).await?;
-    // A merge that committed before the persons were held gave the number another person.
-    if patient(&mut transaction, store, asked).await? != person {
+    // A merge that committed before the persons were held moved the patient or the holder.
+    if patient(&mut transaction, store, asked).await? != person
+        || holder(&mut transaction, asked.value).await? != held
+    {
         return Err(ReturnError::Changed);
     }
+    let record = named_by(&mut transaction, store, asked, person).await?;
+    let beside = others(&mut transaction, person, domain, asked.value).await?;
     let holder = match spare {
         Some(spare) => spare,
         None => new_holder(&mut transaction, domain, asked.value).await?,
@@ -163,7 +179,11 @@ pub async fn give(
     let recording = Recording {
         context,
         kind: RETURN,
-        candidate: None,
+        names: Subjects {
+            record,
+            pseudonym_domain: Some(domain),
+            ..Subjects::default()
+        },
         reason: Some(asked.reason.as_str()),
     };
     let merged = merge_recorded(
@@ -183,6 +203,7 @@ pub async fn give(
         person,
         domain,
         merge: Some(merged.merge),
+        beside,
     };
     Ok((transaction, returned))
 }
@@ -207,8 +228,69 @@ async fn patient(
     }
 }
 
+/// Returns the record of `person` that the identifier of `asked` stands on: its
+/// own, or the only one that carries it; `None` when several carry it.
+///
+/// The number is refused when the store wrote down that more persons hold it
+/// than one number can belong to ([`crate::store::shared_number`]).
+async fn named_by(
+    connection: &mut PgConnection,
+    store: &Store,
+    asked: &Asked,
+    person: PersonId,
+) -> Result<Option<RecordId>, ReturnError> {
+    let (Some(domain), Ok(number)) = (
+        record::domain(&mut *connection, &asked.system).await?,
+        Rule::of(&asked.system).normalise(&asked.number),
+    ) else {
+        return Err(ReturnError::NoPatient);
+    };
+    let hmac = store.sealer().hmac(domain.id.uuid(), &number).to_vec();
+    let (record, shared): (Option<Uuid>, bool) = sqlx::query_as(
+        "WITH RECURSIVE own (id, replaced_by) AS (
+             SELECT id, replaced_by FROM pix.source_record
+             WHERE domain_id = $1 AND identifier_hmac = $2
+             UNION
+             SELECT r.id, r.replaced_by FROM pix.source_record r JOIN own o ON r.id = o.replaced_by
+         ), carrying (id) AS (
+             SELECT DISTINCT r.id
+             FROM pix.link l
+             JOIN pix.source_record r ON r.id = l.record_id
+             JOIN pix.carried_identifier c ON c.record_id = r.id AND c.version = r.head_version
+             WHERE l.person_id = $3 AND upper_inf(l.valid)
+               AND c.domain_id = $1 AND c.identifier_hmac = $2
+         )
+         SELECT coalesce(
+                    (SELECT id FROM own WHERE replaced_by IS NULL),
+                    (SELECT (array_agg(id))[1] FROM carrying HAVING count(*) = 1)),
+                EXISTS (SELECT 1 FROM pix.shared_number
+                        WHERE domain_id = $1 AND identifier_hmac = $2)",
+    )
+    .bind(domain.id.uuid())
+    .bind(hmac)
+    .bind(person.uuid())
+    .fetch_one(&mut *connection)
+    .await?;
+    if shared {
+        return Err(ReturnError::SeveralPatients);
+    }
+    Ok(record.map(RecordId::from_uuid))
+}
+
+/// Returns whether `person` or a person merged into it has a pseudonym in
+/// `domain` other than `value`.
+async fn others(
+    connection: &mut PgConnection,
+    person: PersonId,
+    domain: Uuid,
+    value: Uuid,
+) -> Result<bool, StoreError> {
+    let told = pseudonym::told(connection, &[person.uuid()], domain).await?;
+    Ok(told.iter().any(|one| one.value != value))
+}
+
 /// Who holds a pseudonym.
-#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::FromRow)]
 struct Holder {
     /// The person the row names.
     person: Uuid,
@@ -216,27 +298,26 @@ struct Holder {
     survivor: Uuid,
     /// The pseudonymisation domain.
     domain: Uuid,
-    /// Whether it was given back, and the undo left it on a person that never
-    /// had a record, so it is free to be given to its patient.
+    /// Whether it was given back and taken away again, so it is free to be
+    /// given to its patient.
     spare: bool,
 }
 
 /// Reads who holds `value`, in any domain.
 async fn holder(connection: &mut PgConnection, value: Uuid) -> Result<Option<Holder>, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "WITH RECURSIVE chain (id, merged_into) AS (
              SELECT p.id, p.merged_into FROM pix.pseudonym s
              JOIN pix.person p ON p.id = s.person_id WHERE s.value = $1
              UNION
              SELECT p.id, p.merged_into FROM pix.person p JOIN chain c ON p.id = c.merged_into
          )
-         SELECT s.person_id AS person, c.id AS survivor, s.domain_id AS domain,
-                s.returned AND c.id = s.person_id
-                    AND NOT EXISTS (SELECT 1 FROM pix.link l WHERE l.person_id = s.person_id)
-                    AS spare
+         SELECT s.person_id AS person, c.id AS survivor, s.domain_id AS domain, ",
+        withdrawn!("s"),
+        " AS spare
          FROM pix.pseudonym s JOIN chain c ON c.merged_into IS NULL
          WHERE s.value = $1",
-    )
+    ))
     .bind(value)
     .fetch_optional(&mut *connection)
     .await

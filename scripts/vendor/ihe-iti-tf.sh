@@ -9,7 +9,8 @@
 # section into docs/specs/ihe-iti-tf-vol2/: Cross Gateway Query [ITI-38],
 # Appendix V and Appendix Z, committed, and Cross Gateway Patient Discovery [ITI-55],
 # fetched into the git-ignored .vendor-cache/ihe-iti-tf-vol2/ alone. The five HL7 v2
-# transactions of PIX and PDQ (ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22) are
+# transactions of PIX and PDQ (ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22) and
+# Appendix C, HL7 Profiling Conventions, are
 # fetched into .vendor-cache/ihe-iti-tf-hl7v2/ alone, with their
 # PROVENANCE.md in docs/specs/ihe-iti-tf-hl7v2/. Every page is taken as
 # profiles.ihe.net renders it.
@@ -107,8 +108,9 @@ local run has fetched it, and counts them otherwise." \
 # The Volume 2 transaction pages of the HL7 v2 face: Patient Identity Feed
 # [ITI-8], PIX Query [ITI-9], PIX Update Notification [ITI-10], Patient
 # Demographics Query [ITI-21] and Patient Demographics and Visit Query
-# [ITI-22], all cache only. Each page reproduces the HL7 v2 segment tables of
-# its messages, whose rights HL7 reserves (General Introduction §9.1.2).
+# [ITI-22], and Appendix C, HL7 Profiling Conventions, all cache only. Each
+# page reproduces HL7 v2 segment tables, whose rights HL7 reserves (General
+# Introduction §9.1.2).
 hl7v2='IHE Technical Frameworks General Introduction §9.1.2: "Health Level Seven, Inc. has granted permission to IHE to reproduce tables from the HL7 standard. The HL7 tables in this document are copyrighted by Health Level Seven, Inc. All rights reserved." The page reproduces the HL7 v2 segment tables of its messages, so it is not redistributed.'
 
 pin cache ITI-8.html "ITI TF Volume 2, the page states Revision 20.0, served on 2026-10-24" \
@@ -131,18 +133,24 @@ pin cache ITI-22.html "ITI TF Volume 2, the page states Revision 20.1, served on
   https://profiles.ihe.net/ITI/TF/Volume2/ITI-22.html \
   b4f2736afde9aa9136751624069b37be8b05ea633f4846058c69fa26f2b47e27 "$hl7v2" \
   "Rendered HTML page whose bytes may change on a re-render. The page links one figure, media/Figure_3.22.4-1.png, which is not taken."
+pin cache ch-C.html "ITI TF Volume 2, the page states Revision 20.0, served on 2026-12-28" \
+  https://profiles.ihe.net/ITI/TF/Volume2/ch-C.html \
+  924d8cb9293aac58e95b4d9ccf08fd77305ecac0c234eb3b54804afaa4cf8159 \
+  'IHE Technical Frameworks General Introduction §9.1.2: "Health Level Seven, Inc. has granted permission to IHE to reproduce tables from the HL7 standard. The HL7 tables in this document are copyrighted by Health Level Seven, Inc. All rights reserved." The page reproduces the HL7 v2.5 tables of the MSH, MSA, ERR and EVN segments and of the acknowledgment codes, so it is not redistributed.' \
+  "Rendered HTML page whose bytes may change on a re-render."
 pinned_corpus ihe-iti-tf-hl7v2 "IHE ITI Technical Framework Volume 2 HL7 v2 pages" \
-  "IHE ITI Technical Framework Volume 2, transactions ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22" \
+  "IHE ITI Technical Framework Volume 2, transactions ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22, and Appendix C" \
   "The HL7 v2 transactions of PIX and PDQ: Patient Identity Feed [ITI-8], PIX
 Query [ITI-9], PIX Update Notification [ITI-10], Patient Demographics Query
-[ITI-21] and Patient Demographics and Visit Query [ITI-22], whose sections
-the HL7 v2 face cites and the IHE section citation guard
-(\`scripts/checks/ihe-citations.sh\`) checks. Each page reproduces the HL7
-v2 segment tables of its messages, whose rights HL7 reserves (General
+[ITI-21] and Patient Demographics and Visit Query [ITI-22], and Appendix C,
+HL7 Profiling Conventions, whose acknowledgment modes (C.2.3) the face
+answers by. The HL7 v2 face cites their sections and the IHE section
+citation guard (\`scripts/checks/ihe-citations.sh\`) checks them. Each page
+reproduces HL7 v2 segment tables, whose rights HL7 reserves (General
 Introduction §9.1.2, <https://profiles.ihe.net/GeneralIntro/ch-9.html>), so
-all five are cache only: the guard checks their citations against the
+all six are cache only: the guard checks their citations against the
 cached pages when a local run has fetched them, and counts them otherwise." \
   "" "the IHE section citation guard, \`scripts/checks/ihe-citations.sh\`,
-  over the ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22 citations"
+  over the ITI-8, ITI-9, ITI-10, ITI-21, ITI-22 and Appendix C citations"
 
 say "done"

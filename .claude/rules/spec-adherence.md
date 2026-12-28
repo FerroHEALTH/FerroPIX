@@ -7,7 +7,7 @@ FerroPIX answers to these sources, never to memory and never to how another
 implementation behaves. Each is vendored under `docs/specs/` at the version
 `docs/VERSIONS.md` pins, and every spec-facing decision cites them section
 by section. The identity corpora arrived with the move from FerroFED. The
-ITI TF-2 texts of ITI-8, ITI-9, ITI-10, ITI-21 and ITI-22 are vendored
+ITI TF-2 texts of ITI-8, ITI-9, ITI-10, ITI-21, ITI-22 and Appendix C are vendored
 cache only by `scripts/vendor/ihe-iti-tf.sh` (their HL7 v2 tables keep them
 out of the tree; `docs/specs/ihe-iti-tf-hl7v2/PROVENANCE.md`), so run the
 script before reading or citing one:

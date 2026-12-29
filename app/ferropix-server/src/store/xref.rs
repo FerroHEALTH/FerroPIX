@@ -20,7 +20,7 @@
 //! design.
 //!
 //! An identifier whose period has begun and that the pass of [`crate::feed::ended`] has
-//! not written to its record yet is read where it waits ([`begun`]), so a number
+//! not written to its record yet is read where it waits (`begun!`), so a number
 //! begins at its first moment however many begin with it (#1346).
 //!
 //! [`query`] reads all of it in one statement under one snapshot, with the
@@ -129,7 +129,7 @@ macro_rules! persons_ctes {
 /// closed, a removed record among them.
 ///
 /// An authoritative identifier whose period is over is none of them, one that has begun
-/// and waits beside its record is ([`begun`]), and a number held twice has the period
+/// and waits beside its record is (`begun!`), and a number held twice has the period
 /// that lasts longest. Only a record that is `dated`
 /// has its periods read.
 macro_rules! identified_cte {

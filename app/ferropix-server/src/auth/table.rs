@@ -17,6 +17,7 @@ use ferrohealth_smart::guard::Requirement;
 use ferrohealth_smart::scope::Permission;
 use http::Method;
 
+use crate::config::section::auth::ProductScopes;
 use crate::mount::{FHIR, OPERATOR};
 
 /// Which switch of the configuration mounts a route.
@@ -32,6 +33,8 @@ pub enum Mount {
     Pdqm,
     /// `[pmir] enabled`.
     Pmir,
+    /// `[operator] enabled` under the development profile: no release erases a record yet.
+    Erasure,
     /// `[operator] enabled`.
     Operator,
 }
@@ -60,6 +63,8 @@ pub enum Need {
     /// Either product scope: a read an administrator needs beside a
     /// steward.
     StewardOrAdmin,
+    /// `[operator] erasure_scope`, which no other scope stands for.
+    Erasure,
 }
 
 /// Whose Source a writing route's caller must be.
@@ -368,21 +373,21 @@ pub static ROUTES: [Route; 62] = [
         Method::POST,
         "/operator/erasures/preview",
         "operator-erasure-preview",
-        Mount::Operator,
-        Need::Admin,
+        Mount::Erasure,
+        Need::Erasure,
     ),
     row(
         Method::POST,
         "/operator/erasures",
         "operator-erasure",
-        Mount::Operator,
-        Need::Admin,
+        Mount::Erasure,
+        Need::Erasure,
     ),
     row(
         Method::POST,
         "/operator/erased-numbers/accept",
         "operator-erased-number-accept",
-        Mount::Operator,
+        Mount::Erasure,
         Need::StewardOrAdmin,
     ),
     row(
@@ -640,7 +645,7 @@ impl Route {
         match self.need {
             Need::Public => false,
             Need::Fhir { .. } => true,
-            Need::Steward | Need::Admin | Need::StewardOrAdmin => {
+            Need::Steward | Need::Admin | Need::StewardOrAdmin | Need::Erasure => {
                 !UNAUDITED_OPERATOR.contains(&self.interaction)
             }
         }
@@ -658,7 +663,7 @@ impl Route {
                 matches!(self.interaction, "ITI-104" | "ITI-93")
                     || (self.interaction == "ITI-94" && self.method != Method::GET)
             }
-            Need::Steward | Need::Admin | Need::StewardOrAdmin => {
+            Need::Steward | Need::Admin | Need::StewardOrAdmin | Need::Erasure => {
                 WRITING_OPERATOR.contains(&self.interaction)
             }
         }
@@ -684,13 +689,13 @@ pub fn is_guarded(path: &str) -> bool {
 }
 
 impl Need {
-    /// Returns what the gate checks for this need, with the product scopes
-    /// `steward` and `admin`.
+    /// Returns what the gate checks for this need, with the product
+    /// scopes `scopes`.
     ///
     /// The `Patient` compartment a `patient/` scope reaches and the domain a
     /// Source writes to are checked behind the gate (`crate::auth::guard`).
     #[must_use]
-    pub fn requirement(self, steward: &str, admin: &str) -> Requirement {
+    pub fn requirement(self, scopes: &ProductScopes) -> Requirement {
         match self {
             Self::Public => Requirement::Public,
             Self::Fhir {
@@ -709,20 +714,24 @@ impl Need {
                     .reduce(|left, right| Requirement::Either(Box::new(left), Box::new(right)))
                     .unwrap_or(Requirement::Refused)
             }
-            Self::Steward => Requirement::Scope(steward.to_owned()),
-            Self::Admin => Requirement::Scope(admin.to_owned()),
+            Self::Steward => Requirement::Scope(scopes.steward.clone()),
+            Self::Admin => Requirement::Scope(scopes.admin.clone()),
             Self::StewardOrAdmin => Requirement::Either(
-                Box::new(Requirement::Scope(steward.to_owned())),
-                Box::new(Requirement::Scope(admin.to_owned())),
+                Box::new(Requirement::Scope(scopes.steward.clone())),
+                Box::new(Requirement::Scope(scopes.admin.clone())),
             ),
+            Self::Erasure => scopes
+                .erasure
+                .clone()
+                .map_or(Requirement::Refused, Requirement::Scope),
         }
     }
 }
 
 /// Returns every scope the table enforces, in the order of first use, with
-/// the product scopes `steward` and `admin`.
+/// the product scopes `product`.
 #[must_use]
-pub fn scopes(steward: &str, admin: &str) -> Vec<String> {
+pub fn scopes(product: &ProductScopes) -> Vec<String> {
     let mut scopes: Vec<String> = Vec::new();
     let mut add = |scope: String| {
         if !scopes.contains(&scope) {
@@ -741,8 +750,11 @@ pub fn scopes(steward: &str, admin: &str) -> Vec<String> {
             add(transaction.to_owned());
         }
     }
-    add(steward.to_owned());
-    add(admin.to_owned());
+    add(product.steward.clone());
+    add(product.admin.clone());
+    if let Some(erasure) = &product.erasure {
+        add(erasure.clone());
+    }
     scopes
 }
 
@@ -756,6 +768,7 @@ mod tests {
     use http::Method;
 
     use super::{Need, ROUTES, find, is_guarded, scopes};
+    use crate::config::section::auth::ProductScopes;
 
     fn access(scope: &str) -> Access {
         Access::Caller(Arc::new(Caller::new(
@@ -767,8 +780,17 @@ mod tests {
         )))
     }
 
+    /// The product scopes, with `erasure` as the one that erases.
+    fn product(erasure: Option<&str>) -> ProductScopes {
+        ProductScopes {
+            steward: String::from("__ferropix.steward"),
+            admin: String::from("__ferropix.admin"),
+            erasure: erasure.map(str::to_owned),
+        }
+    }
+
     fn admits(need: Need, scope: &str) -> bool {
-        need.requirement("__ferropix.steward", "__ferropix.admin")
+        need.requirement(&product(None))
             .met_by(&access(scope), Honoured::default())
     }
 
@@ -848,8 +870,27 @@ mod tests {
     }
 
     #[test]
+    fn a_record_is_erased_with_a_scope_of_its_own_and_by_nobody_without_one() {
+        for path in ["/operator/erasures/preview", "/operator/erasures"] {
+            let need = find(&Method::POST, path).expect(path).need;
+            let met = |erasure: Option<&str>, scope: &str| {
+                need.requirement(&product(erasure))
+                    .met_by(&access(scope), Honoured::default())
+            };
+            let all = "system/*.cruds __ferropix.steward __ferropix.admin __ferropix.erasure";
+            assert!(!met(None, all), "{path}: no scope is configured");
+            assert!(
+                met(Some("__ferropix.erasure"), "__ferropix.erasure"),
+                "{path}"
+            );
+            let others = "system/*.cruds __ferropix.steward __ferropix.admin";
+            assert!(!met(Some("__ferropix.erasure"), others), "{path}");
+        }
+    }
+
+    #[test]
     fn the_supported_scopes_name_every_scope_the_table_checks_once() {
-        let listed = scopes("__ferropix.steward", "__ferropix.admin");
+        let listed = scopes(&product(Some("__ferropix.erasure")));
         for scope in [
             "system/Patient.rs",
             "system/Patient.cud",
@@ -860,6 +901,7 @@ mod tests {
             "ITI-119",
             "__ferropix.steward",
             "__ferropix.admin",
+            "__ferropix.erasure",
         ] {
             assert!(listed.iter().any(|listed| listed == scope), "{scope}");
         }

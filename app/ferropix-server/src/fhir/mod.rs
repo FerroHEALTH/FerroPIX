@@ -40,6 +40,7 @@ use crate::audit::reserve::{self, Reserving};
 use crate::auth::Smart;
 use crate::auth::guard::{self, Confine};
 use crate::auth::table::{self, Mount};
+use crate::config::Profile;
 use crate::config::section::matching::Matching;
 use crate::config::section::operator::Operator;
 use crate::config::section::profiles::{Deprecated, Pdqm, Pixm, PmirSettings};
@@ -81,6 +82,8 @@ pub struct Mounts {
     pub pmir: bool,
     /// `[operator] enabled`.
     pub operator: bool,
+    /// `[operator] enabled` under the development profile, for the erasure of a record.
+    pub erasure: bool,
 }
 
 impl Mounts {
@@ -93,19 +96,26 @@ impl Mounts {
             pdqm: true,
             pmir: true,
             operator: true,
+            erasure: true,
         }
     }
 
     /// Returns the switches the `[pixm]`, `[pdqm]`, `[pmir]` and `[operator]`
-    /// sections set.
+    /// sections set under `profile`.
     #[must_use]
-    pub const fn of(pixm: &Pixm, pdqm: &Pdqm, pmir: &PmirSettings, operator: &Operator) -> Self {
+    pub const fn of(
+        profile: Profile,
+        (pixm, pdqm): (&Pixm, &Pdqm),
+        pmir: &PmirSettings,
+        operator: &Operator,
+    ) -> Self {
         Self {
             pixm: pixm.enabled,
             remove_patient: pixm.remove_patient,
             pdqm: pdqm.enabled,
             pmir: pmir.enabled,
             operator: operator.enabled,
+            erasure: operator.enabled && matches!(profile, Profile::Development),
         }
     }
 
@@ -119,6 +129,7 @@ impl Mounts {
             Mount::Pdqm => self.pdqm,
             Mount::Pmir => self.pmir,
             Mount::Operator => self.operator,
+            Mount::Erasure => self.erasure,
         }
     }
 }

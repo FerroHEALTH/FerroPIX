@@ -75,7 +75,7 @@ async fn sent<T: serde::Serialize + Sync>(
         .await
 }
 
-/// Asks as an administrator what goes with the hospital's record.
+/// Asks what goes with the hospital's record.
 async fn previewed(harness: &Harness) -> Answer {
     let question = ErasureQuestion {
         body: BODY.to_owned(),
@@ -83,7 +83,7 @@ async fn previewed(harness: &Harness) -> Answer {
         record: record(&harness.store, HOSPITAL.1).await.0.to_string(),
     };
     let uri = "/operator/erasures/preview";
-    sent(harness, (Method::POST, uri), &harness.admin(), &question).await
+    sent(harness, (Method::POST, uri), &harness.eraser(), &question).await
 }
 
 /// The erasure that states what the preview says.
@@ -110,10 +110,10 @@ async fn unread(harness: &Harness) -> NewErasure {
     }
 }
 
-/// Asks for `erasure` as an administrator.
+/// Asks for `erasure`.
 async fn ordered(harness: &Harness, erasure: &NewErasure) -> Answer {
     let uri = "/operator/erasures";
-    sent(harness, (Method::POST, uri), &harness.admin(), erasure).await
+    sent(harness, (Method::POST, uri), &harness.eraser(), erasure).await
 }
 
 /// Holds that `answer` refuses with `status` and the problem `slug`, and that the
@@ -127,7 +127,7 @@ async fn assert_refused(harness: &Harness, answer: &Answer, status: StatusCode, 
 }
 
 #[tokio::test]
-async fn an_administrator_erases_what_the_preview_says_and_is_told_what_stays() {
+async fn who_may_erase_erases_what_the_preview_says_and_is_told_what_stays() {
     if !e2e_enabled() {
         return;
     }
@@ -162,14 +162,19 @@ async fn an_administrator_erases_what_the_preview_says_and_is_told_what_stays() 
 }
 
 #[tokio::test]
-async fn a_steward_and_a_source_erase_nothing_and_read_no_preview() {
+async fn no_scope_but_the_one_that_erases_erases_or_reads_a_preview() {
     if !e2e_enabled() {
         return;
     }
     let harness = erasing(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, None, None).await;
     let erasure = stated(&harness).await;
-    for by in [harness.steward(), harness.source(), harness.consumer()] {
+    for by in [
+        harness.admin(),
+        harness.steward(),
+        harness.source(),
+        harness.consumer(),
+    ] {
         for uri in ["/operator/erasures", "/operator/erasures/preview"] {
             let answer = sent(&harness, (Method::POST, uri), &by, &erasure).await;
             assert_eq!(StatusCode::FORBIDDEN, answer.status, "{}", answer.body);

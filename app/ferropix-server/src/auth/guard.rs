@@ -32,6 +32,7 @@ use http::{Extensions, Method, StatusCode, Uri};
 use crate::auth::Smart;
 use crate::auth::source::{Verdict, domains_of};
 use crate::auth::table::{self, Need, Route, SourceRule};
+use crate::config::section::auth::ProductScopes;
 use crate::outcome::{IssueType, respond};
 use crate::problem::{self, Kind};
 
@@ -67,10 +68,8 @@ fn route_of(base: &str, method: &Method, extensions: &Extensions) -> Option<&'st
 pub struct Classifier {
     /// The base path every route is mounted under.
     base: String,
-    /// The scope of a data steward.
-    steward: String,
-    /// The scope of an administrator.
-    admin: String,
+    /// The scopes of the operator API.
+    scopes: ProductScopes,
 }
 
 impl Classifier {
@@ -80,8 +79,7 @@ impl Classifier {
     pub fn new(base: &str, smart: &Smart) -> Self {
         Self {
             base: base.to_owned(),
-            steward: smart.steward_scope().to_owned(),
-            admin: smart.admin_scope().to_owned(),
+            scopes: smart.product_scopes().clone(),
         }
     }
 }
@@ -97,14 +95,13 @@ impl Classify for Classifier {
             // names needs a credential, so an anonymous probe learns nothing.
             return Some(Target::new("unclassified", Requirement::Caller));
         };
-        let target = Target::new(
-            route.interaction,
-            route.need.requirement(&self.steward, &self.admin),
-        )
-        .route(route.path);
+        let target =
+            Target::new(route.interaction, route.need.requirement(&self.scopes)).route(route.path);
         Some(match route.need {
             Need::Fhir { resource_type, .. } => target.target(resource_type),
-            Need::Public | Need::Steward | Need::Admin | Need::StewardOrAdmin => target,
+            Need::Public | Need::Steward | Need::Admin | Need::StewardOrAdmin | Need::Erasure => {
+                target
+            }
         })
     }
 }

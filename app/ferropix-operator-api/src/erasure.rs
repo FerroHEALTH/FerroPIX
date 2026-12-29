@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The erasure of one record of a Source (GDPR Art. 17), behind the administrator scope.
+//! The erasure of one record of a Source (GDPR Art. 17), behind a scope of its own.
 //!
 //! An administrator first reads what goes with the record, then states it again with the
 //! ground. No specification governs the documents: our own design.

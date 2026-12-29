@@ -81,8 +81,7 @@ pub(crate) const SOURCE_FIRST_PARTY: &str = "east-lab";
 pub(crate) const PERSON: &str = "synthetic-subject-17";
 
 /// The scopes that admit every route of the table.
-pub(crate) const EVERY_SCOPE: &str =
-    "system/Patient.cruds system/Subscription.cruds __ferropix.steward __ferropix.admin";
+pub(crate) const EVERY_SCOPE: &str = "system/Patient.cruds system/Subscription.cruds __ferropix.steward __ferropix.admin __ferropix.erasure";
 
 /// One generated signing key and its public JWK.
 pub(crate) struct SigningKey {
@@ -362,10 +361,13 @@ enabled = true
         issuer_tables = issuer_tables.replace("{issuer}", &issuer.server.uri()),
         extra = extra.replace("{issuer}", &issuer.server.uri()),
     );
-    Config::from_sources(Some(&text), &secrets.environment())
+    let mut settings = Config::from_sources(Some(&text), &secrets.environment())
         .expect("the configuration reads")
         .resolve()
-        .expect("the configuration resolves")
+        .expect("the configuration resolves");
+    // The configuration of a release names none; the suites that mount every route do.
+    settings.auth.scopes.erasure = Some(String::from("__ferropix.erasure"));
+    settings
 }
 
 /// Returns the backend of `settings`: a store whose connections open on
@@ -408,6 +410,16 @@ pub(crate) async fn application_logged(
     backend: &fhir::Backend,
     log: RequestLog,
 ) -> (Router, Arc<Smart>, tempfile::TempDir) {
+    Box::pin(application_mounted(settings, backend, log, Mounts::all())).await
+}
+
+/// Returns the application of [`application_logged`] with the routes of `mounts` alone.
+pub(crate) async fn application_mounted(
+    settings: Settings,
+    backend: &fhir::Backend,
+    log: RequestLog,
+    mounts: Mounts,
+) -> (Router, Arc<Smart>, tempfile::TempDir) {
     let smart = Arc::new(
         Box::pin(Smart::discover(settings.auth, &settings.domains))
             .await
@@ -425,7 +437,7 @@ pub(crate) async fn application_logged(
             base: settings.server.base_path.as_str(),
             public_base_url: &settings.public_base_url,
         },
-        Mounts::all(),
+        mounts,
         &smart,
         &health,
         &lifecycle,

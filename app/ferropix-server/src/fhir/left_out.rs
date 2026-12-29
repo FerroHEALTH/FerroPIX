@@ -33,11 +33,11 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
         ),
         Why::Declined => (
             IssueType::BusinessRule,
-            "the surviving patient is not found by an identifier the subsumed patient had: a person has one of its domain, and the surviving patient has another or the message names two",
+            "an identifier of the subsumed patient is not given to the surviving record: a person has one of its domain, and the surviving patient has another or the message names two",
         ),
         Why::Dropped => (
             IssueType::BusinessRule,
-            "the patient is no longer found by an identifier of a patient merged into it: the message does not list it; if it is the patient's, send the patient again with it",
+            "this record no longer holds an identifier of a patient merged into it: the message does not list it; if it is the patient's, send the patient again with it",
         ),
     }
 }

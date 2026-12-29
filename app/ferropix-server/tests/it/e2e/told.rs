@@ -248,11 +248,43 @@ async fn an_iti_104_revision_is_told_that_it_leaves_out_a_number_a_merge_gave() 
     }
 }
 
-/// Sends the vendored ITI-93 message `name`, its Patients [`FIRST`] and then
-/// [`SECOND`], or the merge of the second into the first, with `identifiers`
-/// on the Patient of each entry, where any are given.
-async fn message(harness: &Harness, name: &str, identifiers: &[Value]) -> Answer {
-    let mut message = bundle(
+#[tokio::test]
+async fn a_number_the_revision_leaves_out_still_finds_the_patient_by_another_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let given = bsn(70);
+    let other = "1962-05-06";
+    let numbers =
+        |system: &str, value: &str| [number(system, value), number(BSN_SYSTEM, given.expose())];
+    let plain = patient("1950-01-02", &[number(HOSPITAL_DOMAIN, "H-1")], None);
+    fed(&harness, "H-1", &plain).await;
+    let second = patient(other, &numbers(HOSPITAL_DOMAIN, "H-2"), None);
+    fed(&harness, "H-2", &second).await;
+    let laboratory = patient(other, &numbers(LABORATORY_DOMAIN, "L-1"), None);
+    let answer = harness.feed(LABORATORY_DOMAIN, "L-1", &laboratory).await;
+    assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+    let merge = patient(other, &numbers(HOSPITAL_DOMAIN, "H-2"), Some("H-1"));
+    fed(&harness, "H-2", &merge).await;
+    let survivor = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    assert_eq!(survivor, owner(&harness, LABORATORY_DOMAIN, "L-1").await);
+    let told = fed(&harness, "H-1", &plain).await;
+    assert_eq!(
+        vec![(String::new(), String::from("business-rule"))],
+        told,
+        "the hospital's record no longer holds it"
+    );
+    assert_eq!(
+        survivor,
+        owner(&harness, BSN_SYSTEM, given.expose()).await,
+        "the laboratory's record does"
+    );
+}
+
+/// The vendored ITI-93 message `name`, its Patients [`FIRST`] and [`SECOND`].
+fn vendored(name: &str) -> Value {
+    bundle(
         name,
         &[
             ("ex-patient-create1", FIRST),
@@ -261,7 +293,14 @@ async fn message(harness: &Harness, name: &str, identifiers: &[Value]) -> Answer
             ("ex-patient-merge", SECOND),
             ("ex-patient-update", FIRST),
         ],
-    );
+    )
+}
+
+/// Sends the vendored ITI-93 message `name`, its Patients [`FIRST`] and then
+/// [`SECOND`], or the merge of the second into the first, with `identifiers`
+/// on the Patient of each entry, where any are given.
+async fn message(harness: &Harness, name: &str, identifiers: &[Value]) -> Answer {
+    let mut message = vendored(name);
     let entries = message["entry"][1]["resource"]["entry"]
         .as_array_mut()
         .expect("entries");
@@ -333,6 +372,25 @@ async fn iti_93_names_each_identifier_it_does_not_store_and_applies_the_message(
 }
 
 #[tokio::test]
+async fn an_iti_93_patient_whose_every_identifier_is_unknown_is_applied() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let unknown = ["X-1", "X-2"].map(|value| json!([number(NOWHERE, value)]));
+    let answer = message(&harness, "Create", &unknown).await;
+    let warnings = [0, 1].map(|entry| on(entry, ".identifier[0]", "code-invalid"));
+    assert_eq!(
+        (String::from("ok"), warnings.to_vec()),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
+    let first = vec![format!("Patient/{FIRST}")];
+    assert_eq!(first, owner(&harness, MASTER, FIRST).await);
+}
+
+#[tokio::test]
 async fn iti_93_names_an_identifier_beside_a_change_it_refuses() {
     if !e2e_enabled() {
         return;
@@ -395,4 +453,27 @@ async fn an_iti_93_update_is_told_that_it_leaves_out_a_number_a_merge_gave() {
     );
     let again = message(&harness, "Update", &[]).await;
     assert_eq!((String::from("ok"), Vec::new()), outcome(&again));
+}
+
+#[tokio::test]
+async fn an_iti_93_update_after_a_merge_in_one_message_is_told_at_its_own_entry() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let numbers = [json!([]), json!([number(BSN_SYSTEM, bsn(71).expose())])];
+    message(&harness, "Create", &numbers).await;
+    let mut both = vendored("Merge");
+    let update = vendored("Update")["entry"][1]["resource"]["entry"][0].clone();
+    both["entry"][1]["resource"]["entry"]
+        .as_array_mut()
+        .expect("entries")
+        .push(update);
+    let answer = super::registry::feed(&harness, &both, FHIR_JSON).await;
+    assert_eq!(
+        (String::from("ok"), vec![on(1, "", "business-rule")]),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
 }

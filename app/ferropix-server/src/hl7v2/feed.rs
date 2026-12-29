@@ -448,12 +448,12 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                 Why::Declined => (
                     location("MRG", 1, 1, None, None),
                     ErrorCode::Accepted,
-                    "the surviving patient is not found by an identifier the merged patient had: it has another one of that domain, or a newer message stated its list; send the list in an A08 of that patient",
+                    "an identifier of the merged patient is not given to the surviving record: the surviving patient has another one of that domain, or a newer message stated its list; send the list in an A08 of that patient",
                 ),
                 Why::Dropped => (
                     at(None),
                     ErrorCode::Accepted,
-                    "the patient is no longer found by an identifier of a patient merged into it: PID-3 does not list it; if it is the patient's, send an A08 with it",
+                    "this record no longer holds an identifier of a patient merged into it: PID-3 does not list it; if it is the patient's, send an A08 with it",
                 ),
             };
             warning_at(at, code, text)

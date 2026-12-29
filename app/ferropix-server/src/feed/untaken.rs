@@ -17,7 +17,8 @@ use crate::store::identifier::{Rule, retired};
 use crate::store::record::{Domain, Domains, in_use};
 use crate::store::seal::Sealer;
 
-/// An identifier as its message lists it. `Debug` shows no value.
+/// An identifier as its message lists it. `Debug` shows neither its value nor its
+/// system, which a sender may have put a number in.
 pub struct Listed<'a> {
     /// The system of its domain, `None` when it names none.
     pub system: Option<&'a str>,
@@ -30,7 +31,6 @@ pub struct Listed<'a> {
 impl std::fmt::Debug for Listed<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Listed")
-            .field("system", &self.system)
             .field("over", &self.over)
             .finish_non_exhaustive()
     }
@@ -127,7 +127,8 @@ pub fn untaken<'a>(
 }
 
 /// Returns why `identifier` does not find the patient, `None` when it does or
-/// when it will once the Source of its `local` domain feeds it.
+/// when it can once the Source of its `local` domain feeds it and the two records
+/// are linked.
 fn judged(
     domains: &Domains,
     identifier: &Listed<'_>,

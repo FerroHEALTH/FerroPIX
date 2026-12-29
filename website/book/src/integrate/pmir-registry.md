@@ -53,7 +53,9 @@ no domain for, is named there too, by an issue of severity `warning`. Its
 `expression` is the place, such as
 `Bundle.entry[1].resource.entry[0].resource.identifier[1]`, and never the value. The
 change is applied, and a warning alone leaves the code `ok`. The reasons are those of
-[ITI-104](pixm-manager.md#feed-the-cross-reference-iti-104).
+[ITI-104](pixm-manager.md#feed-the-cross-reference-iti-104), and one more: an
+identifier without a system or a value is not stored, with the code `required`.
+ITI-104 refuses such a `Patient`.
 
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,

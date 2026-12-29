@@ -295,7 +295,8 @@ export const nl: ConsoleMessages = {
         number_alone: 'Eén nummer, maar niet één naam en geboortedatum',
         kept_apart: 'Een beheerder houdt deze twee apart',
         birth_order: 'Twee kinderen van één geboorte',
-        birth_order_unsaid: 'Een van een meerling: niet gezegd welk kind',
+        birth_order_unsaid: 'Misschien een meerling: niet gezegd welk kind',
+        gender_unread: 'Het geslacht dat een bron stuurde is niet leesbaar',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',
@@ -717,6 +718,9 @@ export const nl: ConsoleMessages = {
         sensitive: 'Gevoelig',
         sensitiveYes: 'Ja, tonen vraagt om een reden',
         sensitiveNo: 'Nee, gemaskeerd zoals elke identificatie',
+        unread: 'Niet leesbaar',
+        unreadCounts: (births: string, sexes: string) =>
+            `Geboortevolgorde: ${births} records, geslacht: ${sexes} records`,
         source: 'Bron',
         matchExactly: 'Exact koppelen',
         created: 'Aangemaakt',

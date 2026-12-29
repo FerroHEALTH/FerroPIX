@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The multiple birth a PID states in PID-24 beside a PID-25 that is no order.
+//! The multiple birth a PID states in PID-24 beside a PID-25 that is no order, and a
+//! birth or a sex it states that is not read.
 
 use ferrobridge_hl7v2::map::terminology::Terminology;
 use ferrobridge_hl7v2::parse::{self, Parsed};
@@ -9,6 +10,8 @@ use fhir_types::codec::{Json as _, Object, Path, Value};
 use fhir_types::r4::patient::Patient;
 
 use crate::feed::change::Part;
+use crate::feed::coded::is_gender;
+use crate::matching::unread;
 use crate::v2::pid::{PidError, mapped};
 
 /// Whether PID-25 of the PID at `index` is empty, or is an order `patient`, which the
@@ -19,6 +22,27 @@ pub(super) fn ordered(parsed: &Parsed, index: usize, patient: &Object) -> bool {
     !sent.is_some_and(parse::Field::is_valued)
         || Patient::from_json(patient, &mut Path::root("Patient"))
             .is_ok_and(|read| Part::BirthOrder.read_in(&read))
+}
+
+/// Puts in `patient`, which the PID at `index` mapped to, that a sex (PID-8) or a
+/// multiple birth (PID-24, PID-25) was stated and is not read ([`unread`]).
+pub(super) fn keep_unread(parsed: &Parsed, index: usize, patient: &mut Object) {
+    let pid = parsed.message().segments().get(index);
+    let valued = |field| {
+        pid.and_then(|pid| pid.field(field))
+            .is_some_and(parse::Field::is_valued)
+    };
+    let gender = patient.get("gender").and_then(Value::as_str);
+    if valued(8) && !gender.is_some_and(is_gender) {
+        patient.remove("gender");
+        patient.insert(String::from("_gender"), unread::element());
+    }
+    let read = ["multipleBirthInteger", "multipleBirthBoolean"]
+        .into_iter()
+        .any(|member| patient.get(member).is_some());
+    if (valued(24) || valued(25)) && !read {
+        patient.insert(String::from("_multipleBirthBoolean"), unread::element());
+    }
 }
 
 /// Returns the `multipleBirthBoolean` that PID-24 of the PID at `index` alone maps to,

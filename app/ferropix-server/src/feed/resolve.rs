@@ -57,7 +57,7 @@ impl Feeder {
             numbers.retain(|number| number.domain != domain.id);
             numbers
         };
-        let fed = Fed::new(patient, &carried)?;
+        let fed = Fed::new(patient, &carried, None)?;
         let locked =
             write::lock_or_insert(&mut *transaction, &self.store, domain, &subsumed, &fed).await?;
         let before = if locked.active && !locked.created && !locked.removed {

@@ -262,7 +262,7 @@ row reads in order without a sequence.
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
 | `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
-| `erasure_journal` | `journal`, `number`, `name` | one row: the journal the store keeps and the last line it holds |
+| `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -357,7 +357,9 @@ store that lacks one is not served.
   place, and what it held is kept beside it.
 - **`erasure new-journal`** begins a journal in an empty directory, or ends the keeping, and
   records who decided it. A store without patients begins one by itself. No replay goes from
-  a backup of the old journal to an erasure in the new one.
+  a backup of the old journal to an erasure in the new one. The store holds the id of its
+  next journal before it begins it (`next_journal`), so it takes up a beginning of its own
+  that was cut off, and no journal that another store began (#1365).
 - **Past `keep_numbers`** a line loses its sealed part and keeps its number, so the count
   holds.
 - **`db migrate`, `db reseal` and the `matching` jobs** do not ask for the journal;

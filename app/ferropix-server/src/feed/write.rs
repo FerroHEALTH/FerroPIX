@@ -52,8 +52,8 @@ pub(super) struct Carried {
     pub hmac: [u8; 32],
     /// The merges that gave it, `None` for one the Source stated.
     pub given: Option<Given>,
-    /// The period its Source states it is valid for.
-    pub validity: Option<Validity>,
+    /// The period its Source states it is valid for, boxed since few state one.
+    pub validity: Option<Box<Validity>>,
 }
 
 impl Carried {
@@ -134,7 +134,7 @@ pub(super) fn carried(
             value,
             hmac,
             given: None,
-            validity: Validity::of(identifier, zone),
+            validity: Validity::of(identifier, zone).map(Box::new),
         });
     }
     // Of two that last as long the one with a period stays: it says more.

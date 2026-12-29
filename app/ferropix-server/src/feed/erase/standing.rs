@@ -222,13 +222,17 @@ async fn begin(
 pub async fn watch(store: Store, journal: Journal) -> JournalError {
     let mut looks = 0_u32;
     loop {
+        let daily = looks.is_multiple_of(LOOKS_A_DAY);
+        if daily {
+            forgotten(&store, &journal).await;
+        }
         match admitted(&store, Some(&journal)).await {
             Err(restored @ JournalError::Restored { .. }) => return restored,
             Err(error) => {
                 let error = ferrohealth_server::run::chain(&error);
                 tracing::error!(error = %error, "no record can be erased: the journal of erasures is not whole");
             }
-            Ok(_) if looks.is_multiple_of(LOOKS_A_DAY) => lapsed(&store, &journal).await,
+            Ok(_) if daily => lapsed(&journal).await,
             Ok(_) => {}
         }
         looks = looks.wrapping_add(1);
@@ -236,9 +240,9 @@ pub async fn watch(store: Store, journal: Journal) -> JournalError {
     }
 }
 
-/// Takes away what the lines past their time say, and the traces of the numbers nobody
-/// sent for that time, and logs how many.
-async fn lapsed(store: &Store, journal: &Journal) {
+/// Forgets the numbers nobody sent for their time, whatever became of the journal, and
+/// logs how many.
+async fn forgotten(store: &Store, journal: &Journal) {
     match trace::lapse(store.pool(), journal.keep()).await {
         Ok(0) => {}
         Ok(numbers) => tracing::info!(numbers, "erased numbers are past their time"),
@@ -247,6 +251,10 @@ async fn lapsed(store: &Store, journal: &Journal) {
             tracing::error!(error = %error, "erased numbers past their time are kept still");
         }
     }
+}
+
+/// Takes away what the lines past their time say, and logs how many.
+async fn lapsed(journal: &Journal) {
     match journal
         .work(|files| files.lapse(jiff::Timestamp::now()))
         .await

@@ -34,6 +34,9 @@ pub const NOT_A_PSEUDONYM: &str = "a pseudonym is a version 4 UUID, as FerroPIX 
 /// The detail of a namespace that names no pseudonymisation domain.
 pub const NO_SUCH_NAMESPACE: &str = "no pseudonymisation domain has this namespace";
 
+/// The refusal of the pseudonym of an erased patient.
+const ERASED: &str = "the pseudonym is of an erased patient, and nobody else has it";
+
 /// The detail of an identifier no patient has.
 pub const NO_PATIENT: &str = "no patient has this identifier";
 
@@ -127,6 +130,7 @@ async fn not_given(
         ReturnError::NotAPseudonym => (Kind::InvalidRequest, NOT_A_PSEUDONYM),
         ReturnError::NoDomain => (Kind::NotFound, NO_SUCH_NAMESPACE),
         ReturnError::Retired => (Kind::Retired, RETIRED),
+        ReturnError::Erased => (Kind::PseudonymHeld, ERASED),
         ReturnError::NoPatient => (Kind::NotFound, NO_PATIENT),
         ReturnError::SeveralPatients => (Kind::SeveralPersons, SEVERAL_PERSONS),
         ReturnError::Another { person, domain } => {

@@ -244,6 +244,7 @@ pseudonym:
 | `refused: no patient has this identifier` | The patient is missing too. Have the source send them again first. |
 | `refused: more than one person carries this identifier` | The number does not say whose the pseudonym is. Use another one of the patient. |
 | `refused: the pseudonym belongs to another patient or another domain` | It stays there. |
+| `refused: the pseudonym is of an erased patient` | The record of that patient was erased here. The pseudonym is given to nobody, so that the record under it never opens as somebody else's. |
 | `refused: lines 1, 3 do not agree whose this pseudonym is` | The list gives one pseudonym to two patients, or to one patient under two numbers of which FerroPIX does not know one. |
 | `refused: lines 1, 3 give this patient more than one pseudonym` | The list knows two patients and FerroPIX has them as one, or a line is wrong. |
 

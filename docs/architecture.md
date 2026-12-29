@@ -257,7 +257,7 @@ row reads in order without a sequence.
 
 | Relation | Columns (the load-bearing ones) | Notes |
 |---|---|---|
-| `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
+| `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at`, `answered_by` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality` | the one mutable row per record; `confidentiality` is the place of its code from the least strict, `0` (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
@@ -278,14 +278,17 @@ row reads in order without a sequence.
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
-| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
+| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
 | `audit_quarantine` | `id`, `record_sealed`, `key_id`, `quarantined_at` | a record the repository refused, kept for an operator; the readiness indicator `audit_outbox` is down while it holds one |
 | `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code`, `lag_seconds`, `event`, `person_id`, `error_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7), with its lag from the instant its MSH-7 names, its trigger event, the person its record is in and its first error code, which a source's page shows |
 | `seal_key` | `key_id`, `pending_key_id`, `set_at` | one row: the id of the key the identifier columns are written under, and the key an unfinished `db reseal` moves them to |
 
 **Erasure** (#1352, GDPR Art. 17(1); how an index erases is our own design). `feed::erase`
-takes one record of one Source out of the store, in one transaction. No route calls it.
+takes one record of one Source out of the store, in one transaction. `POST /operator/erasures` calls it for an administrator, for the body
+the domain names in `answered_by` (Art. 4(7)), with what `POST /operator/erasures/preview`
+said goes. Each message of an erasure carries its act (`outbox.erasure`), so the answer and
+the audit record name who was told and who was not.
 
 - **What goes:** the record and those it replaced, with their versions, identifiers, keys,
   links, pairs and part in a merge. The person goes when no other record had its last link
@@ -353,7 +356,8 @@ store that lacks one is not served.
   directory or another key is found before the first erasure.
 - **The order of an erasure:** all of it is done in the transaction and checked; the row
   `erasure_journal` is locked; the line is written beside its number and synced; the
-  transaction commits; the line takes its number; the administrator is answered. A line
+  transaction commits; the line takes its number, tried twice; the administrator is answered, with
+  `line_safe` false when it did not. A line
   without its number whose act the store holds takes it at the next look. One whose act
   the store lacks was answered to nobody as done, so it goes and the next erasure takes the
   number. Order hangs on the number alone, never on a clock.
@@ -1908,6 +1912,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/shared-numbers` | the numbers more than five persons hold, masked, each with how many (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
+| `POST /operator/erasures/preview`, `POST /operator/erasures` | what goes with a record, and its erasure (section 4.2); administrator |
 | `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |

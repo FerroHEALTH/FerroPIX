@@ -406,6 +406,7 @@ impl Replay<'_> {
             channel: Channel::Fhir,
             request_id: None,
         };
+        erase::tells_of(connection, content.act.id).await?;
         let mut withdrawn = Vec::new();
         for (record, replaced_by) in &present {
             // A record that was replaced goes with the one that replaced it.

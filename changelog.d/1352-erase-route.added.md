@@ -1,0 +1,1 @@
+- An administrator erases one record of a source with `POST /operator/erasures`, after `POST /operator/erasures/preview` says what goes with it (GDPR Art. 17). It needs a journal of erasures and the body that answers for the records of the domain (`answered_by`), and it cannot put a hold on a record yet.

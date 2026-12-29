@@ -283,7 +283,7 @@ pub fn delivery_decision(
     )
 }
 
-/// What a write did to a system object.
+/// What a request did to a system object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Written {
     /// It was created.
@@ -292,6 +292,8 @@ enum Written {
     Updated,
     /// It was ended.
     Deleted,
+    /// It was read.
+    Read,
 }
 
 impl Written {
@@ -318,6 +320,11 @@ fn system_object(
         Written::Created => (CREATE, "C"),
         Written::Updated => (UPDATE, "U"),
         Written::Deleted => (DELETE, "D"),
+        Written::Read => (READ, "R"),
+    };
+    let (client, server) = match written {
+        Written::Read => (DESTINATION_ROLE, SOURCE_ROLE),
+        _ => (SOURCE_ROLE, DESTINATION_ROLE),
     };
     call.exchange(
         EventKind {
@@ -325,8 +332,8 @@ fn system_object(
             event_type: REST,
             subtypes: vec![subtype],
             action: code,
-            client: SOURCE_ROLE,
-            server: DESTINATION_ROLE,
+            client,
+            server,
         },
         outcome,
         vec![Entity::Described(Described {
@@ -338,6 +345,33 @@ fn system_object(
             details,
             security_labels: Vec::new(),
         })],
+    )
+}
+
+/// Returns the record of the reading of what goes with the record `record` when it is
+/// erased. No specification governs it: our own design (#1352).
+#[must_use]
+pub fn erasure_preview(call: &Call, record: &str) -> Exchange {
+    let details = vec![Detail::new("record", record)];
+    system_object(call, Written::Read, ("erasure", details), Outcome::Success)
+}
+
+/// Returns the record of the erasure of records of a Source, which `details` name with
+/// the act and the number of its line in the journal, so that it can be done again when
+/// the journal is lost.
+///
+/// No field names the patient. No specification governs it: our own design (#1352).
+#[must_use]
+pub fn erasure(call: &Call, details: &[(&str, String)]) -> Exchange {
+    let details = details
+        .iter()
+        .map(|(name, value)| Detail::new(*name, value.as_str()))
+        .collect();
+    system_object(
+        call,
+        Written::Deleted,
+        ("erasure", details),
+        Outcome::Success,
     )
 }
 

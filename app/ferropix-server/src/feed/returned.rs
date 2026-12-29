@@ -221,9 +221,10 @@ async fn admit(
     asked: &Asked,
 ) -> Result<(), ReturnError> {
     let value = IdentifierValue::new(asked.value.to_string());
-    let (Some(traces), Some(value)) = (store.traces(), value) else {
+    let (Some(journal), Some(value)) = (store.journal(), value) else {
         return Ok(());
     };
+    let traces = journal.traces();
     let known = traces.admit(connection, &asked.namespace, &value).await;
     known.map_err(|error| match error {
         FeedError::Erased(_) => ReturnError::Erased,

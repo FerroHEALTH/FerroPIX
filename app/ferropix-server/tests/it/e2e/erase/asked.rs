@@ -1,0 +1,344 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The routes an administrator erases a record by (#1352, GDPR Art. 17, 19 and 5(2)): who
+//! may, what is refused and erases nothing, and what the answer and the audit record say.
+//! No specification governs them: our own design.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ferropix_operator_api::domain::{DomainChange, DomainPage};
+use ferropix_operator_api::erasure::{
+    ErasureDone, ErasureGround, ErasurePreview, ErasureQuestion, NewErasure,
+};
+use ferropix_server::config::section::domain::DomainSeed;
+use ferropix_server::feed::erase::journal::JournalError;
+use ferropix_server::store::{Job, Store};
+use ferropix_testkit::containers::{e2e_enabled, postgres};
+use http::{Method, StatusCode, header};
+
+use super::{
+    BODY, HOSPITAL, Harness, asked, both, count, erase, feed, journal_of, kept_by, person_of,
+    record, standing, synthetic_seeds,
+};
+use crate::e2e::feed_sender::context;
+use crate::e2e::operator::document;
+use crate::e2e::pixm::Answer;
+use crate::e2e::{app_role, fresh_key, settings};
+
+/// A server that keeps a journal of erasures, whose hospital answers for its records.
+async fn erasing(seeds: Vec<DomainSeed>) -> Harness {
+    let postgres = postgres().await.expect("PostgreSQL starts");
+    let url = app_role(&postgres).await;
+    let store = Store::start(&settings(&url, &fresh_key(), true), &seeds, Job::Migrate)
+        .await
+        .expect("the store starts");
+    let journal = journal_of(&store).await;
+    let harness = Box::pin(Harness::serving(
+        (postgres, None),
+        (store.with_journal(journal), false),
+        seeds,
+        |_settings| {},
+    ))
+    .await;
+    answered_by(&harness.store, Some(BODY)).await;
+    harness
+}
+
+/// Has the hospital's domain name `body` as the one that answers for its records.
+async fn answered_by(store: &Store, body: Option<&str>) {
+    sqlx::query("UPDATE pix.identifier_domain SET answered_by = $2 WHERE system = $1")
+        .bind(HOSPITAL.0)
+        .bind(body)
+        .execute(store.pool())
+        .await
+        .expect("the domain is changed");
+}
+
+/// Sends `body` to `uri` with the token `by`.
+async fn sent<T: serde::Serialize + Sync>(
+    harness: &Harness,
+    (method, uri): (Method, &str),
+    by: &str,
+    body: &T,
+) -> Answer {
+    let body = serde_json::to_string(body).expect("a document");
+    harness
+        .send(
+            method,
+            uri,
+            Some(by),
+            &[(header::CONTENT_TYPE, "application/json")],
+            Some(body),
+        )
+        .await
+}
+
+/// Asks as an administrator what goes with the hospital's record.
+async fn previewed(harness: &Harness) -> Answer {
+    let question = ErasureQuestion {
+        body: BODY.to_owned(),
+        system: HOSPITAL.0.to_owned(),
+        record: record(&harness.store, HOSPITAL.1).await.0.to_string(),
+    };
+    let uri = "/operator/erasures/preview";
+    sent(harness, (Method::POST, uri), &harness.admin(), &question).await
+}
+
+/// The erasure that states what the preview says.
+async fn stated(harness: &Harness) -> NewErasure {
+    let preview: ErasurePreview = document(&previewed(harness).await, "the preview");
+    NewErasure {
+        records: preview.records,
+        persons: preview.persons,
+        ..unread(harness).await
+    }
+}
+
+/// An erasure that says nothing of what goes.
+async fn unread(harness: &Harness) -> NewErasure {
+    NewErasure {
+        body: BODY.to_owned(),
+        system: HOSPITAL.0.to_owned(),
+        record: record(&harness.store, HOSPITAL.1).await.0.to_string(),
+        records: BTreeMap::new(),
+        persons: BTreeSet::new(),
+        ground: ErasureGround::Unlawful,
+        case_number: String::from("case-1"),
+        pseudonyms_settled: false,
+    }
+}
+
+/// Asks for `erasure` as an administrator.
+async fn ordered(harness: &Harness, erasure: &NewErasure) -> Answer {
+    let uri = "/operator/erasures";
+    sent(harness, (Method::POST, uri), &harness.admin(), erasure).await
+}
+
+/// Holds that `answer` refuses with `status` and the problem `slug`, and that the
+/// hospital's record is there still.
+async fn assert_refused(harness: &Harness, answer: &Answer, status: StatusCode, slug: &str) {
+    assert_eq!(status, answer.status, "{}", answer.body);
+    assert!(answer.body.contains(slug), "{slug}: {}", answer.body);
+    assert!(!answer.body.contains(HOSPITAL.1), "no number is said");
+    assert_eq!(1, count(&harness.store, "source_record").await);
+    assert_eq!(0, count(&harness.store, "erasure").await, "no act");
+}
+
+#[tokio::test]
+async fn an_administrator_erases_what_the_preview_says_and_is_told_what_stays() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    let person = person_of(&harness, HOSPITAL).await;
+    let record = record(&harness.store, HOSPITAL.1).await.0;
+    let preview = previewed(&harness).await;
+    assert!(!preview.body.contains(HOSPITAL.1) && !preview.body.contains(HOSPITAL.2));
+    let read: ErasurePreview = document(&preview, "the preview");
+    assert_eq!(
+        vec![&person],
+        read.persons.iter().collect::<Vec<_>>(),
+        "the last record takes the person"
+    );
+    assert!(read.warnings[0].contains("hold"), "{:?}", read.warnings);
+
+    let erasure = stated(&harness).await;
+    let done: ErasureDone = document(&ordered(&harness, &erasure).await, "the erasure");
+    assert_eq!((1, 1), (done.records, done.persons));
+    assert_eq!((1, true), (done.line, done.line_safe));
+    assert_eq!(5, done.stays.len(), "what stays is said");
+    assert!(done.warnings[0].contains("hold"), "{:?}", done.warnings);
+    assert_eq!(0, count(&harness.store, "source_record").await);
+    assert_eq!(0, count(&harness.store, "person").await);
+
+    let trail = harness.audit_texts().await;
+    let named = |text: &str| trail.iter().any(|record| record.contains(text));
+    for told in [&record.to_string(), &done.act, "case-1"] {
+        assert!(named(told), "the audit record names {told}");
+    }
+}
+
+#[tokio::test]
+async fn a_steward_and_a_source_erase_nothing_and_read_no_preview() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let erasure = stated(&harness).await;
+    for by in [harness.steward(), harness.source(), harness.consumer()] {
+        for uri in ["/operator/erasures", "/operator/erasures/preview"] {
+            let answer = sent(&harness, (Method::POST, uri), &by, &erasure).await;
+            assert_eq!(StatusCode::FORBIDDEN, answer.status, "{}", answer.body);
+        }
+    }
+    assert_eq!(1, count(&harness.store, "source_record").await);
+}
+
+#[tokio::test]
+async fn a_body_that_does_not_answer_for_the_domain_erases_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let erasure = stated(&harness).await;
+    for named in [None, Some("Another Hospital")] {
+        answered_by(&harness.store, named).await;
+        for answer in [previewed(&harness).await, ordered(&harness, &erasure).await] {
+            assert_refused(&harness, &answer, StatusCode::CONFLICT, "erasure-refused").await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_administrator_names_the_body_that_answers_for_a_domain() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    answered_by(&harness.store, None).await;
+    let id: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM pix.identifier_domain WHERE system = $1")
+            .bind(HOSPITAL.0)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the domain");
+    let uri = format!("/operator/domains/{id}");
+    let change = DomainChange {
+        answered_by: Some(BODY.to_owned()),
+        reason: String::from("GDPR Art. 4(7)"),
+        ..DomainChange::default()
+    };
+    let changed = sent(&harness, (Method::PATCH, &uri), &harness.admin(), &change).await;
+    assert_eq!(StatusCode::OK, changed.status, "{}", changed.body);
+    let read = harness
+        .send(Method::GET, &uri, Some(&harness.admin()), &[], None)
+        .await;
+    let page: DomainPage = document(&read, "the domain");
+    assert_eq!(Some(BODY), page.domain.answered_by.as_deref());
+    let erasure = stated(&harness).await;
+    let done = ordered(&harness, &erasure).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+}
+
+#[tokio::test]
+async fn a_server_without_a_journal_erases_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    answered_by(&harness.store, Some(BODY)).await;
+    let erasure = unread(&harness).await;
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    for answer in [previewed(&harness).await, ordered(&harness, &erasure).await] {
+        assert_refused(&harness, &answer, unavailable, "journal-unavailable").await;
+    }
+}
+
+#[tokio::test]
+async fn a_journal_that_was_lost_erases_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let erasure = stated(&harness).await;
+    std::fs::remove_dir_all(directory(&harness.store).await).expect("the volume goes");
+    let answer = ordered(&harness, &erasure).await;
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    assert_refused(&harness, &answer, unavailable, "journal-unavailable").await;
+}
+
+#[tokio::test]
+async fn what_changed_since_the_preview_and_a_blank_case_erase_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let mut erasure = stated(&harness).await;
+    erasure.case_number = String::from("  ");
+    let blank = ordered(&harness, &erasure).await;
+    assert_refused(&harness, &blank, StatusCode::BAD_REQUEST, "invalid-request").await;
+    erasure.case_number = String::from("case-1");
+    erasure.persons = BTreeSet::new();
+    let old = ordered(&harness, &erasure).await;
+    assert_refused(&harness, &old, StatusCode::CONFLICT, "stale").await;
+}
+
+#[tokio::test]
+async fn a_person_with_a_pseudonym_is_asked_about_by_the_name_of_its_domain() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    sqlx::raw_sql(
+        "WITH d AS (INSERT INTO pix.pseudonym_domain (namespace, name)
+                    VALUES ('urn:oid:2.999.77', 'Research') RETURNING id)
+         INSERT INTO pix.pseudonym (person_id, domain_id, value)
+         SELECT p.id, d.id, uuidv4() FROM pix.person p, d",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("a pseudonym");
+    let preview: ErasurePreview = document(&previewed(&harness).await, "the preview");
+    assert!(preview.pseudonym_domains.contains("Research"));
+    let mut erasure = stated(&harness).await;
+    let refused = ordered(&harness, &erasure).await;
+    assert_refused(&harness, &refused, StatusCode::CONFLICT, "erasure-refused").await;
+    erasure.pseudonyms_settled = true;
+    let done = ordered(&harness, &erasure).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    assert_eq!(0, count(&harness.store, "pseudonym").await);
+}
+
+#[tokio::test]
+async fn the_records_of_another_source_stay_with_the_person() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    both(&harness).await;
+    let person = person_of(&harness, super::LABORATORY).await;
+    let erasure = stated(&harness).await;
+    let done: ErasureDone = document(&ordered(&harness, &erasure).await, "the erasure");
+    assert_eq!((1, 0), (done.records, done.persons));
+    assert_eq!(person, person_of(&harness, super::LABORATORY).await);
+}
+
+/// The directory of the journal `store` keeps.
+async fn directory(store: &Store) -> std::path::PathBuf {
+    let kept = kept_by(store).await.expect("the store keeps a journal");
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("erasures-{kept}"))
+}
+
+#[tokio::test]
+async fn a_line_that_gets_no_number_is_said_to_be_unsafe_until_the_next_look() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, None, None).await;
+    let asked = asked(store, HOSPITAL).await;
+    let journal = journal_of(store).await;
+    let erasing = erase(store, &asked, &context()).await.expect("it goes");
+    let lined = erasing.lined(&journal).await.expect("it has its line");
+    // A directory in the place of the line lets no file be renamed to it.
+    let line = directory(store).await.join(format!("{:020}.line", 1));
+    std::fs::create_dir_all(&line).expect("something is in its place");
+    assert!(!lined.commit().await.expect("it is done"), "not safe yet");
+    assert_eq!(0, count(store, "source_record").await, "and it is done");
+    std::fs::remove_dir(&line).expect("the place is free");
+    let newest = standing::admitted(store, Some(&journal)).await;
+    let newest: Result<_, JournalError> = newest;
+    let newest = newest.expect("the next look").expect("a line");
+    assert_eq!(1, newest.number, "the line has its number");
+    assert!(line.is_file());
+}

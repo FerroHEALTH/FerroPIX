@@ -148,7 +148,7 @@ const fn row(
 /// operator API (§12.4), with what it requires.
 // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: "u" admits an
 // update that creates, so ITI-104's conditional update needs `u` alone.
-pub static ROUTES: [Route; 59] = [
+pub static ROUTES: [Route; 61] = [
     row(
         Method::GET,
         "/fhir/metadata",
@@ -363,6 +363,20 @@ pub static ROUTES: [Route; 59] = [
         "operator-person",
         Mount::Operator,
         Need::Steward,
+    ),
+    row(
+        Method::POST,
+        "/operator/erasures/preview",
+        "operator-erasure-preview",
+        Mount::Operator,
+        Need::Admin,
+    ),
+    row(
+        Method::POST,
+        "/operator/erasures",
+        "operator-erasure",
+        Mount::Operator,
+        Need::Admin,
     ),
     row(
         Method::POST,
@@ -589,7 +603,8 @@ const UNAUDITED_OPERATOR: [&str; 12] = [
 
 /// The operator routes that write the store, and so keep their BALP record
 /// in the audit outbox with the change.
-const WRITING_OPERATOR: [&str; 17] = [
+const WRITING_OPERATOR: [&str; 18] = [
+    "operator-erasure",
     "operator-delivery-retry",
     "operator-delivery-skip",
     "operator-subscription-client",

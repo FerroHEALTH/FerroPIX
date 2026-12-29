@@ -320,7 +320,7 @@ async fn start_store(
         .map_err(ServeError::Store)?;
     let mut store = announcing(store, settings, wake);
     if let Some(journal) = &journal {
-        store = store.with_traces(journal.traces().clone());
+        store = store.with_journal(journal.clone());
     }
     feed::undone::complete(&store)
         .await

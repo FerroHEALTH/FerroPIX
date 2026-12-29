@@ -45,7 +45,7 @@ pub const NO_SUCH_DOMAIN: &str = "no identifier domain has this id";
 
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
 const COLUMNS: &str =
-    "d.id, d.system, d.name, d.kind, d.identifier_type, d.sensitive, d.source_client_id,
+    "d.id, d.system, d.name, d.kind, d.identifier_type, d.sensitive, d.source_client_id, d.answered_by,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
      (SELECT count(*) FROM pix.source_record r WHERE r.domain_id = d.id) AS records,
@@ -66,6 +66,7 @@ struct DomainRow {
     identifier_type: String,
     sensitive: bool,
     source_client_id: String,
+    answered_by: Option<String>,
     created_at: String,
     retired_at: Option<String>,
     records: i64,
@@ -86,6 +87,7 @@ impl DomainRow {
                 .ok_or(OperatorError::Unadmitted("identifier type"))?,
             sensitive: self.sensitive,
             source_client_id: self.source_client_id,
+            answered_by: self.answered_by,
             created_at: self.created_at,
             created_by: self.created_by,
             match_exactly: kind == DomainKind::Authoritative,
@@ -281,6 +283,7 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
     if !is_system(&new.system)
         || new.name.trim().is_empty()
         || new.source_client_id.trim().is_empty()
+        || change::blank(new.answered_by.as_deref())
     {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
@@ -292,8 +295,8 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         &IDENTIFIER_DOMAINS,
         sqlx::query_scalar(
             "INSERT INTO pix.identifier_domain
-                 (system, name, kind, source_client_id, sensitive, identifier_type)
-             VALUES ($1, $2, $3, $4, $5, $6)
+                 (system, name, kind, source_client_id, sensitive, identifier_type, answered_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (system) DO NOTHING
              RETURNING id",
         )
@@ -302,7 +305,8 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         .bind(kind)
         .bind(new.source_client_id.trim())
         .bind(new.sensitive.unwrap_or(true))
-        .bind(new.identifier_type.code()),
+        .bind(new.identifier_type.code())
+        .bind(new.answered_by.as_deref().map(str::trim)),
         (&new.system, new.reason.as_deref()),
     )
     .await;
@@ -323,7 +327,10 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     if change.reason.trim().is_empty() {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    if change::blank(change.name.as_deref()) || change::blank(change.source_client_id.as_deref()) {
+    if change::blank(change.name.as_deref())
+        || change::blank(change.source_client_id.as_deref())
+        || change::blank(change.answered_by.as_deref())
+    {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
     if let Some(source) = &change.source_client_id
@@ -335,13 +342,15 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         "UPDATE pix.identifier_domain
          SET name = coalesce($2, name),
              source_client_id = coalesce($3, source_client_id),
-             retired_at = CASE WHEN $4 THEN now() ELSE retired_at END
+             retired_at = CASE WHEN $4 THEN now() ELSE retired_at END,
+             answered_by = coalesce($5, answered_by)
          WHERE id = $1",
     )
     .bind(id)
     .bind(change.name.as_deref().map(str::trim))
     .bind(change.source_client_id.as_deref().map(str::trim))
-    .bind(change.retire);
+    .bind(change.retire)
+    .bind(change.answered_by.as_deref().map(str::trim));
     let written = change::change(
         operator,
         &IDENTIFIER_DOMAINS,

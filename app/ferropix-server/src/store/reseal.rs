@@ -58,6 +58,10 @@ type CarriedRow = (
     Option<String>,
 );
 
+/// An outbox row: its id, its payload and the form without pseudonyms, both
+/// absent once the message is settled.
+type Payloads = (Uuid, Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// The key of the last carried identifier a batch read, where the next
 /// batch goes on.
 type CarriedKey = (Uuid, i32, Uuid, Vec<u8>);
@@ -407,7 +411,9 @@ async fn reseal_carried(
 }
 
 /// Reseals one batch of outbox payloads written under `old`, each sealed for
-/// its own row id, and returns how many it rewrote.
+/// its own row id, and returns how many rows it moved to the new key.
+///
+/// A settled message has no payload, so its row takes the key's id alone.
 async fn reseal_outbox_batch(
     store: &Store,
     old: &Sealer,
@@ -415,7 +421,7 @@ async fn reseal_outbox_batch(
     batch: i64,
 ) -> Result<u64, StoreError> {
     let mut transaction = store.pool().begin().await?;
-    let rows: Vec<(Uuid, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+    let rows: Vec<Payloads> = sqlx::query_as(
         "SELECT id, payload_sealed, without_sealed FROM pix.outbox WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
     )
     .bind(old.key_id().as_bytes().as_slice())
@@ -430,7 +436,7 @@ async fn reseal_outbox_batch(
              WHERE id = $1",
         )
         .bind(id)
-        .bind(again(&sealed)?)
+        .bind(sealed.as_deref().map(again).transpose()?)
         .bind(new.key_id().as_bytes().as_slice())
         .bind(without.as_deref().map(again).transpose()?)
         .execute(&mut *transaction)

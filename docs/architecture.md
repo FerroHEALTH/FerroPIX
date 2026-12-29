@@ -183,6 +183,7 @@ message and position without quoting the line.
 | `[matching]` | the thresholds, the field weights, the blocking keys, `auto_link` |
 | `[pixm]`, `[pdqm]`, `[pmir]` | each profile's switch and options: `[pixm] remove_patient` (PIXm 3.1.0 §1:41.2.1), `[pdqm] deprecated` (which of the policy choices of PDQm 3.2.0 §2:3.78.4.1.3 case 6 the supplier takes), `[pmir] feed` (the outbound ITI-93 sender's retry bounds and, in `[[pmir.feed.consumers]]`, the Consumers it authenticates to with IUA or mutual TLS) |
 | `[hl7v2]` | `listen`, `default_charset`, `frame_limit`, the timeouts, `[[hl7v2.senders]]` (section 7) |
+| `[erasure]` | the journal of erasures: `journal`, `key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
 | `[audit]` | the ATNA repository the BALP records go to (`[audit.endpoint]`, `ferrohealth-smart`'s endpoint table, whose `url` is a FHIR base for the FHIR Feed, BALP 1.1.4 §1:52.1.1.1, reached through its outbound client), the spool directory and its bounds |
 | `[terminology]` | the FHIR R4 terminology server the HL7 v2 face translates every table value on (`[terminology.endpoint]`, the same endpoint table, section 7) |
 | `[operator]` | the operator API switch (`enabled`, off by default; on requires `[auth]`) |
@@ -260,7 +261,8 @@ row reads in order without a sequence.
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality` | the one mutable row per record; `confidentiality` is the place of its code from the least strict, `0` (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
-| `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages` | write-once: one row per erasure, naming neither the record nor the person |
+| `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
+| `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -282,8 +284,7 @@ row reads in order without a sequence.
 | `seal_key` | `key_id`, `pending_key_id`, `set_at` | one row: the id of the key the identifier columns are written under, and the key an unfinished `db reseal` moves them to |
 
 **Erasure** (#1352, GDPR Art. 17(1); how an index erases is our own design). `feed::erase`
-takes one record of one Source out of the store, in one transaction. No route calls it
-before its journal exists (#1353).
+takes one record of one Source out of the store, in one transaction. No route calls it.
 
 - **What goes:** the record and those it replaced, with their versions, identifiers, keys,
   links, pairs and part in a merge. The person goes when no other record had its last link
@@ -320,6 +321,54 @@ before its journal exists (#1353).
   it names: `ON DELETE SET NULL` would read the whole trail for every row that goes, and
   leave the reason. A view or a reveal holds the row of its person instead, so one that
   waits for an erasure is written without the person and the reason.
+
+**The journal of erasures** (#1353, GDPR Art. 17 and 32(1)(c); our own design). A backup
+brings an erased record back, so each erasure writes one line outside the database, and a
+store that lacks one is not served.
+
+- **A line** is one file. In the open it has its journal, its number, its instant and an
+  HMAC that names the act. Sealed under a key of its own it has the act as `erasure` holds
+  it, the random id of each record with a mark of each of its versions, and a mark of each
+  pseudonym that went. It holds no number, name or date of a patient. The sealed part is
+  padded, so its size does not tell how much went. Line 0 is written when the journal
+  begins and erases nothing; its name is an HMAC of the journal's id, so an empty
+  directory or another key is found before the first erasure.
+- **The order of an erasure:** all of it is done in the transaction and checked; the row
+  `erasure_journal` is locked; the line is written beside its number and synced; the
+  transaction commits; the line takes its number; the administrator is answered. A line
+  without its number whose act the store holds takes it at the next look. One whose act
+  the store lacks was answered to nobody as done, so it goes and the next erasure takes the
+  number. Order hangs on the number alone, never on a clock.
+- **The store knows by itself** which journal it keeps and how far it came. A start compares
+  that with the directory under the row's lock and refuses a store that is behind, a
+  journal that is behind, another journal, and a store that keeps one when `[erasure]` is
+  missing. Only a line of this journal that opens under the key, or whose time is over,
+  says that the store went back; any other file with the name of a line is damage. A
+  running server looks every 30 seconds and ends when its store went back. Damage, and a
+  journal that cannot be used, stop the erasures and no server that serves.
+- **One thread** at a time works on the files, so a volume that hangs keeps one and the
+  rest of the server its own. A caller waits 10 seconds for its turn and its work.
+- **`erasure replay`** does the lines the store lacks in their order, each in its own
+  transaction with its audit record, by record id, so a merge made after the backup is not
+  needed. It tells nobody again. What was done since the restore is a person's in every
+  run, until they answer the line with `--do` or `--leave`: a version of a record or a
+  pseudonym the line has no mark of, a hold, a line past its time, a damaged one. `--leave`
+  takes these alone, with a reason. A damaged line that is left gets an empty one in its
+  place, and what it held is kept beside it.
+- **`erasure new-journal`** begins a journal in an empty directory, or ends the keeping, and
+  records who decided it. A store without patients begins one by itself. No replay goes from
+  a backup of the old journal to an erasure in the new one. The store holds the id of its
+  next journal before it begins it (`next_journal`), so it takes up a beginning of its own
+  that was cut off, and no journal that another store began (#1365).
+- **Past `keep_numbers`** a line loses its sealed part and keeps its number, so the count
+  holds.
+- **`db migrate`, `db reseal` and the `matching` jobs** do not ask for the journal;
+  `pseudonym return` does.
+- **Not seen:** a database and a journal that went back to one night together; the
+  newest lines cut off a journal that still reaches the backup; a backup from before the
+  journal, when `[erasure]` is missing or the release is older; and a copy of the store
+  that writes in the directory of the original.
+- **Cost for a feed:** none. No feed reads the row or the journal.
 
 **Sealing.** An identifier value is personal data and, in a domain marked
 `sensitive` (the BSN, by default every domain), it is stored sealed:

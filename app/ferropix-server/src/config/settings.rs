@@ -11,6 +11,7 @@ use crate::config::section::auth::AuthSettings;
 use crate::config::section::db::DbSettings;
 use crate::config::section::dev::Dev;
 use crate::config::section::domain::{self, DomainSeed};
+use crate::config::section::erasure::ErasureSettings;
 use crate::config::section::hl7v2::Hl7v2Settings;
 use crate::config::section::matching::Matching;
 use crate::config::section::outbox::Retention;
@@ -55,6 +56,8 @@ pub struct Settings {
     pub xcpd: Option<XcpdSettings>,
     /// The outbox's retention.
     pub outbox: Retention,
+    /// The journal of erasures, when the site keeps one.
+    pub erasure: Option<ErasureSettings>,
     /// The BALP audit trail.
     pub audit: AuditSettings,
     /// The operator API switch.
@@ -124,6 +127,7 @@ impl Config {
         let hl7v2 = self.hl7v2.resolve(terminology.as_ref())?;
         let xcpd = self.xcpd.resolve()?;
         let outbox = self.outbox.resolve()?;
+        let erasure = self.erasure.resolve()?;
         let audit = self.audit.resolve(self.profile)?;
         if self.dev.as_ref().is_some_and(|dev| dev.loopback) {
             if !is_loopback_address(server.listen) {
@@ -156,6 +160,7 @@ impl Config {
             hl7v2,
             xcpd,
             outbox,
+            erasure,
             audit,
             operator: self.operator.clone(),
             usage_report: self.usage_report.clone(),

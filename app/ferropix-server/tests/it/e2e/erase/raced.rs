@@ -5,15 +5,16 @@
 //! connection until another waits for it, and none looks at a clock.
 
 use ferropix_server::config::section::domain::DomainKind;
-use ferropix_server::feed::erase::{EraseError, erase};
+use ferropix_server::feed::erase::{EraseError, Erasing, erase};
 use ferropix_server::operator::{Recorded, record_action};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::Method;
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{HOSPITAL, LABORATORY, asked, both, count, erased, feed, holding, person_of, record};
+use super::{
+    HOSPITAL, LABORATORY, asked, both, count, erased, feed, holding, journal_of, person_of, record,
+};
 use crate::e2e::feed_sender::context;
 use crate::e2e::feeds::condition;
 use crate::e2e::pixm::{Harness, synthetic_seeds};
@@ -30,18 +31,15 @@ async fn a_session_waits(harness: &Harness) {
     }
 }
 
-/// Commits `transaction` once `other` waits for it, and returns what `other` gives.
-async fn waiting<T>(
-    harness: &Harness,
-    transaction: Transaction<'static, Postgres>,
-    other: impl Future<Output = T>,
-) -> T {
+/// Commits `erasing` once `other` waits for it, and returns what `other` gives.
+async fn waiting<T>(harness: &Harness, erasing: Erasing, other: impl Future<Output = T>) -> T {
     let mut other = std::pin::pin!(other);
     tokio::select! {
         _ = &mut other => panic!("nothing waited for the erasure"),
         () = a_session_waits(harness) => {}
     }
-    transaction.commit().await.expect("commits");
+    let journal = journal_of(&harness.store).await;
+    erasing.commit(&journal).await.expect("commits");
     other.await
 }
 
@@ -71,11 +69,11 @@ async fn a_revision_of_another_source_that_waits_writes_nothing_erased_back() {
     }
     let harness = served_from_the_hospital().await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, _) = erase(&harness.store, &asked, &context())
+    let erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
     let again = (LABORATORY.0, LABORATORY.1, "Newnamex");
-    waiting(&harness, transaction, feed(&harness, again, Some(81), None)).await;
+    waiting(&harness, erasing, feed(&harness, again, Some(81), None)).await;
     let id = asked.record.uuid().to_string();
     let left = holding(&harness, &[HOSPITAL.1, HOSPITAL.2, &id]).await;
     assert_eq!(Vec::<String>::new(), left);
@@ -93,13 +91,13 @@ async fn a_removal_of_another_source_that_waits_writes_nothing_erased_back() {
     }
     let harness = served_from_the_hospital().await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, _) = erase(&harness.store, &asked, &context())
+    let erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
     let removal = format!("/fhir/Patient?{}", condition(LABORATORY.0, LABORATORY.1));
     let source = harness.source();
     let removed = harness.send(Method::DELETE, &removal, Some(&source), &[], None);
-    let removed = waiting(&harness, transaction, removed).await;
+    let removed = waiting(&harness, erasing, removed).await;
     assert!(removed.status.is_success(), "{}", removed.body);
     let id = asked.record.uuid().to_string();
     let left = holding(&harness, &[HOSPITAL.1, HOSPITAL.2, &id]).await;
@@ -151,17 +149,12 @@ async fn a_new_record_that_waits_to_join_a_person_who_goes_makes_one_of_its_own(
     feed(&harness, HOSPITAL, Some(81), None).await;
     let person = person_of(&harness, HOSPITAL).await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, done) = erase(&harness.store, &asked, &context())
+    let mut erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
-    assert_eq!(1, done.persons);
+    assert_eq!(1, erasing.done().0.persons);
     let joining = (LABORATORY.0, LABORATORY.1, HOSPITAL.2);
-    waiting(
-        &harness,
-        transaction,
-        feed(&harness, joining, Some(81), None),
-    )
-    .await;
+    waiting(&harness, erasing, feed(&harness, joining, Some(81), None)).await;
     assert_ne!(person, person_of(&harness, LABORATORY).await);
     let id = asked.record.uuid().to_string();
     let left = holding(&harness, &[HOSPITAL.1, &id, &person]).await;
@@ -177,7 +170,7 @@ async fn a_view_that_waits_names_nobody_who_went() {
     feed(&harness, HOSPITAL, None, None).await;
     let person = person_of(&harness, HOSPITAL).await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, _) = erase(&harness.store, &asked, &context())
+    let erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
     let reveal = Recorded {
@@ -188,7 +181,7 @@ async fn a_view_that_waits_names_nobody_who_went() {
         ..Recorded::default()
     };
     let written = record_action(harness.store.pool(), &reveal);
-    waiting(&harness, transaction, written)
+    waiting(&harness, erasing, written)
         .await
         .expect("who did what stays");
     let left = holding(&harness, &[HOSPITAL.2, &person]).await;
@@ -236,11 +229,11 @@ async fn a_feed_that_waits_for_the_erasure_brings_no_version_back() {
     let harness = Harness::start(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, None, None).await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, _) = erase(&harness.store, &asked, &context())
+    let erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
     let again = (HOSPITAL.0, HOSPITAL.1, "Newnamex");
-    waiting(&harness, transaction, feed(&harness, again, None, None)).await;
+    waiting(&harness, erasing, feed(&harness, again, None, None)).await;
     let (id, version) = record(&harness.store, HOSPITAL.1).await;
     assert_ne!(asked.record.uuid(), id, "a record of its own");
     assert_eq!(1, version);

@@ -18,6 +18,14 @@ and finds a patient by their number.
   be read or found.
 - **The configuration** and the audit spool's volume
   ([What FerroPIX stores](deployment.md#what-ferropix-stores)).
+- **The journal of erasures**, when you keep one: the directory `erasure.journal`
+  names, and its key. Back it up by itself, never in one snapshot with the
+  database: when both go back together, nobody sees that an erasure is missing. A
+  nightly image of the whole machine, or of the whole namespace, takes both.
+
+Make a new backup right after the journal begins, and let the older ones go as
+soon as you may. A store restored from an older one does not know that a journal
+was ever kept.
 
 A dump holds names, birth dates, addresses, pseudonyms and the identifiers of
 each domain with `sensitive = false` in plain text. Protect it as you protect
@@ -72,12 +80,114 @@ owns what it restores. `serve` refuses to start as a role that can read
 anything outside `pix`. With `--single-transaction` the restore stops at its
 first error and leaves nothing behind.
 
-Start the release the dump was made under, or a newer one, with the same
-sealing key. It applies the migrations the dump lacks. Then ask for a patient
-you know by their number, and check `GET {base}/health/readiness`.
+**Do you keep a journal of erasures, or did you when you erased somebody?** Then
+do three things before you start FerroPIX, because a backup from before the
+journal does not know of it, and is served with everybody you erased since:
+
+- Use the release you ran last. A release from before the journal does not look
+  for one.
+- Put the `[erasure]` table back in the configuration, and mount the journal.
+- Do the [next section](#erase-again-what-the-backup-brought-back) first, and only
+  then have your sources send anything.
+
+If you never kept one, the release the dump was made under will do, or any newer
+one. Start FerroPIX with the same sealing key. It applies the migrations the dump
+lacks. Then ask for a patient you know by their number, and check
+`GET {base}/health/readiness`.
 
 What was registered after the dump is not in the restored store. Have your
 sources send those patients again, and then bring their pseudonyms back.
+
+## Erase again what the backup brought back
+
+This section is for an installation with a [journal of
+erasures](configuration.md#erasure). A backup brings back whom you erased after
+it was made. A backup made after the journal began knows which line of the
+journal it holds, so `serve` refuses to start on it and names what to do, also
+when the `[erasure]` table is missing or the directory is empty. An older backup
+is recognised only with the table and the right directory in place.
+
+A server that was still running ends within half a minute; stop it before you
+restore. A container that starts over and over cannot run the command, so run it
+in one of its own, with the same configuration, keys and volumes.
+
+**1. See what is owed.** Without `--apply` nothing is written:
+
+```sh
+ferropix erasure replay --administrator 'an.administrator'
+```
+
+It answers each line of the journal by its number, its date and your case number,
+and names no patient:
+
+| Outcome | What it means |
+|---|---|
+| `would be erased` | The records are in the store and go. The other records of the person stay. |
+| `nothing to do` | The store has none of the records: they were registered after the backup. |
+| `by hand` | The command cannot decide, and says why. |
+
+**2. Do it** with `--apply`. The lines are done in their order, up to the first
+that is `by hand`. Run it again as often as you like: it goes on where it
+stopped. Nobody who was told of an erasure is told again. When a message was
+still waiting in the backup, the answer names its recipient, and you tell them
+yourself (GDPR Art. 19).
+
+**3. Answer each line that is `by hand`.** Look the case up. `--do 7` erases line
+7 although a source sent the patient again since the restore, or the patient has
+a pseudonym that nobody said was dealt with. `--leave 7 --reason '...'` leaves the
+records in the store, and is refused for a line that is not `by hand`. Some lines
+can only be left, and the answer says so: a hold, a line past
+`erasure.keep_numbers`, or a damaged one. Put a whole copy of the journal back
+before you leave a damaged line. Erase what you left by a new request, and keep
+your list of what stays: the journal does not know it, so after another restore
+the line is owed again.
+
+Then start FerroPIX. The command exits 1 while something is still owed.
+
+**A copy of the store for a test** keeps the id of the original's journal. Never
+let its configuration name the original's directory: an erasure in the copy would
+stop the original, and a replay there would erase that patient for real. Give the
+copy an empty directory of its own and begin a new journal in it, with the command
+below. A new store without patients is refused beside a journal that another store
+began, and the answer says so.
+
+**A file that is no line of the journal** and is named like one stops the
+erasures, and the next start. A server that runs goes on, and logs the number.
+Move the file away when it was never part of the journal.
+
+**When the journal itself is lost** or damaged, put its directory back whole
+from its own backup. Without one, move away what is left, keep it, and see what
+a new journal means:
+
+```sh
+ferropix erasure new-journal --administrator 'an.administrator' \
+  --reason 'the volume was lost on 1 December'
+```
+
+An erasure that a restore undid is then known nowhere in FerroPIX. Ask your audit
+repository for the erasures after the backup and do them again. `--apply` begins
+the journal and records who decided it. The same command begins the first journal
+of a store that holds patients, and ends the keeping when the `[erasure]` table
+is gone.
+
+A new journal in the place of an old one is an end for the older backups: a replay
+cannot go from one of them to an erasure in the new journal. Make a new backup at
+once, and keep the old directory for as long as you keep a backup from its time.
+
+**What FerroPIX cannot see:**
+
+- that the database and the journal went back to the same night, as they do when
+  you restore an image of the whole machine;
+- that the newest lines of the journal are missing, when it still reaches the
+  backup.
+
+So look yourself. `serve` logs the number and the date of the newest line when it
+starts, and the replay prints them when nothing is owed. Hold them against the
+newest erasure in your audit repository.
+
+An erasure that the server could not finish is not done, and whoever asked for it
+was not told that it was. The log says so with the number of the line. Ask for it
+again.
 
 ## Bring pseudonyms back
 
@@ -110,8 +220,8 @@ List only numbers of systems that feed FerroPIX. A list may hold one patient und
 two numbers, and when FerroPIX does not know one of them it refuses both lines,
 since it cannot tell that they are one patient.
 
-The restore also brought back patients you removed or erased after the dump.
-Remove them again first, and take their lines off the list.
+The restore also brought back patients you removed after the dump. Remove them
+again first, and take their lines off the list.
 
 **2. See what is missing.** Without `--apply` the command writes nothing:
 

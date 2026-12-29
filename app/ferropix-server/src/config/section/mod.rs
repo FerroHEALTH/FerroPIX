@@ -9,6 +9,7 @@ pub mod auth;
 pub mod db;
 pub mod dev;
 pub mod domain;
+pub mod erasure;
 pub mod hl7v2;
 pub mod matching;
 pub mod operator;

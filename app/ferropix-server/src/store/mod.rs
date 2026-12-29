@@ -366,6 +366,12 @@ pub enum StoreError {
         /// The domain's system.
         system: String,
     },
+    /// A stored domain names a time zone that is no IANA name.
+    #[error("the stored domain {system} names a time zone that is no IANA name")]
+    UnknownTimeZone {
+        /// The domain's system.
+        system: String,
+    },
     /// `db reseal` was given an old key the store is not written under.
     #[error("the store is written under key {stored}, and the old key is key {old}")]
     OldKeyUnknown {

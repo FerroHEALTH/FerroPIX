@@ -100,7 +100,8 @@ pub struct Context {
     pub channel: Channel,
     /// The request id, recorded beside each version and action.
     pub request_id: Option<String>,
-    /// The offset from UTC its dates are days in, when the message names one.
+    /// The offset from UTC the message names, which the dates of a domain without a
+    /// time zone are days in.
     pub zone: Option<jiff::tz::Offset>,
 }
 

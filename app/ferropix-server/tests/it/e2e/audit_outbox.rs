@@ -241,6 +241,7 @@ async fn start_mastered() -> Mastered {
         identifier_type: IdentifierType::Pi,
         source_client_id: SOURCE.to_owned(),
         sensitive: false,
+        time_zone: None,
     });
     let store = Store::start(&settings(&url, &fresh_key(), true), &seeds, Job::Migrate)
         .await

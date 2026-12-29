@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use ferropix_server::feed::ended;
+use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::outbox::Wake;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
@@ -19,9 +20,10 @@ use http::StatusCode;
 use serde_json::json;
 
 use super::feed_sender::{feeding, rows, subscribe};
+use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::periods::{fed, valid};
 use super::pixm::{Harness, synthetic_seeds};
-use super::undone::owner;
+use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, assert_blocks_mirror, bsn};
 
 /// Feeds the hospital's `H-1` with the BSN at `0`, valid until a day no case
@@ -253,4 +255,117 @@ async fn records_that_keep_failing_hold_up_no_other() {
         ended::step(&harness.store).await.expect("a step");
     }
     assert_eq!(2, head(&harness).await.0, "the one behind them is done");
+}
+
+/// Merges the hospital's `subsumed` into its `survivor` by an ITI-104 change.
+async fn merge(harness: &Harness, subsumed: &str, survivor: &str) {
+    let body = json!({
+        "resourceType": "Patient",
+        "active": false,
+        "identifier": [{"system": HOSPITAL_DOMAIN, "value": subsumed}],
+        "link": [{
+            "type": "replaced-by",
+            "other": {"identifier": {"system": HOSPITAL_DOMAIN, "value": survivor}}
+        }]
+    });
+    let body = serde_json::from_value(body).expect("a patient");
+    let answer = harness.feed(HOSPITAL_DOMAIN, subsumed, &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn the_undo_of_a_merge_gives_a_waiting_number_back_also_when_its_day_came_meanwhile() {
+    if !e2e_enabled() {
+        return;
+    }
+    for came in [false, true] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        renumbered(&harness).await;
+        fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &[]).await;
+        let subsumed = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        merge(&harness, "H-1", "H-2").await;
+        if came {
+            assert_eq!(1, begun(&harness).await);
+            ended::step(&harness.store).await.expect("a step");
+            assert_eq!(
+                StatusCode::NOT_FOUND,
+                asked(&harness, 1).await,
+                "a merge gives it to nobody"
+            );
+        }
+        let person = subsumed[0].trim_start_matches("Patient/");
+        undo(&harness, &merge_of(&harness, person).await).await;
+        begun(&harness).await;
+        ended::step(&harness.store).await.expect("a step");
+        assert_eq!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            owner(&harness, BSN_SYSTEM, bsn(1).expose()).await,
+            "its day came during the merge: {came}"
+        );
+        assert_blocks_mirror(harness.store.pool(), "an undo and a start").await;
+    }
+}
+
+#[tokio::test]
+async fn a_number_that_waits_beside_the_survivor_outlasts_a_merge_and_its_undo() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    renumbered(&harness).await;
+    let other = [json!({"system": BSN_SYSTEM, "value": bsn(0).expose()})];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &other).await;
+    let subsumed = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    merge(&harness, "H-2", "H-1").await;
+    let person = subsumed[0].trim_start_matches("Patient/");
+    undo(&harness, &merge_of(&harness, person).await).await;
+    assert_eq!(1, begun(&harness).await);
+    ended::step(&harness.store).await.expect("a step");
+    assert_eq!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(&harness, BSN_SYSTEM, bsn(1).expose()).await
+    );
+}
+
+/// An ITI-8 message `control` of the hospital's `H-1`, its event at `recorded`, with
+/// `pid3` beside its own number.
+fn changed(control: &str, recorded: &str, pid3: &str) -> String {
+    let own = format!("H-1^^^HOSP{pid3}");
+    adt("A08", control, &own, 0, "19800229").replacen(
+        "EVN||20261025100000",
+        &format!("EVN||{recorded}"),
+        1,
+    )
+}
+
+#[tokio::test]
+async fn a_late_iti_8_message_changes_no_number_a_newer_one_dated() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let dated = format!("~{}^^^29990101~{}^^29990102", bsn_cx(0), bsn_cx(1));
+    let answer = v2.send(&changed("V-1", "20261020100000", &dated)).await;
+    assert_eq!("AA", code(&answer), "{answer}");
+    let open = format!("~{}", bsn_cx(0));
+    let answer = v2.send(&changed("V-2", "20261010100000", &open)).await;
+    assert_eq!("AA", code(&answer), "{answer}");
+    assert_eq!(1, begun(&v2.pix).await, "the new number waits still");
+    sqlx::query("UPDATE pix.identifier_period SET over_at = now(), due_at = now() WHERE over_at IS NOT NULL")
+        .execute(v2.pix.store.pool())
+        .await
+        .expect("the ends are set back");
+    ended::step(&v2.pix.store).await.expect("a step");
+    let person = owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await;
+    assert_eq!(StatusCode::NOT_FOUND, asked(&v2.pix, 0).await);
+    assert_eq!(person, owner(&v2.pix, BSN_SYSTEM, bsn(1).expose()).await);
+
+    let answer = v2.send(&changed("V-3", "20261011100000", &open)).await;
+    assert_eq!("AA", code(&answer), "{answer}");
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        asked(&v2.pix, 0).await,
+        "a message from before the change brings the old number not back"
+    );
+    assert_eq!(person, owner(&v2.pix, BSN_SYSTEM, bsn(1).expose()).await);
 }

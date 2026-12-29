@@ -257,7 +257,7 @@ row reads in order without a sequence.
 
 | Relation | Columns (the load-bearing ones) | Notes |
 |---|---|---|
-| `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
+| `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `time_zone`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality` | the one mutable row per record; `confidentiality` is the place of its code from the least strict, `0` (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
@@ -610,10 +610,17 @@ answers compare its end with the clock, and the outbox's sender takes the
 identifier out, and adds the one that begins, within half a minute, in a version with
 the receipt time of the one before, so the record a person shows stays the same.
 Nobody is joined by the clock: the next message is matched on a number that began.
-A date is a day at the offset MSH-7 names, the default of its message (HL7 v2.5.1
-§2.15.9.7). FHIR R4 gives a date no zone, so there, and without one in MSH-7, a last day
-ends where days end first and a first day begins where they begin last: between two
-holders a number finds nobody, and never the wrong one. One source's end does not
+A date is a day in the `time_zone` of the number's domain, else at the offset MSH-7
+names, the default of its message (HL7 v2.5.1 §2.15.9.7). The domain leads, because an
+offset is that of the moment of sending and the clocks may change before the date. FHIR
+R4 gives a date no zone, so without either nobody can say for 26 hours whether the day
+has begun or is over. In that time a number goes on finding its holder, the old one until
+the day has ended everywhere and the new one from where it begins first. When another
+person is known under it by then, both hold it: ITI-83 answers `409`, ITI-78 both, and
+no person is picked. A holder who left without a next one known is found those hours too
+long; a domain with a time zone has no such hours. The zones are those of the IANA
+database the binary holds, so every host reads a name alike. A change of the setting
+counts for the messages after it. One source's end does not
 overrule another source that states the number without one. The links stand,
 and so does the identifier the record is fed under.
 The record joins the person that survives the others its identifiers name,

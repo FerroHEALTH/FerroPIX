@@ -165,21 +165,31 @@ within half a minute. It joins no two patients by itself: when another patient h
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
 
-A date without a time is a day where the source is. FerroPIX knows where that is only
-from the time zone in MSH-7 of an HL7 v2 message. Without it, and for every date over
-FHIR, FerroPIX takes the side on which nobody is found under the number of another
-patient:
+### A date without a time zone
 
-| Sent | The number stops or starts |
+A last or a first valid day sent as a date is a day somewhere. **Name that place once, in
+the settings of the domain:** `time_zone = "Europe/Amsterdam"` in `[[domain]]`, or
+`PATCH /operator/domains/{id}` for a domain that exists. The old number then stops and the
+new one starts at midnight there, in summer and in winter time. FerroPIX reads the date in
+the first of these it has:
+
+| Known | The number stops or starts |
 |---|---|
-| CX-7, CX-8 with a time zone in MSH-7, such as `20261215093000+0100` | at midnight in that zone; an hour off when the clocks change between the message and the day |
-| the last day as a date, without a zone | when the day ends first on earth, at 10:00 UTC on that day |
-| the first day as a date, without a zone | when the day has begun everywhere, at 12:00 UTC on that day |
 | `period.end` or `period.start` with a time and a zone | at that moment |
+| the time zone of the domain | at midnight in that zone |
+| the time zone in MSH-7, such as `20261215093000+0100` | at midnight at that offset; an hour off when the clocks change between the message and the day |
+| none of these, as with every date over FHIR | the last day ends when it has ended everywhere, at 12:00 UTC on the day after; the first day begins when it begins anywhere, at 10:00 UTC on the day before |
 
-Around a change of numbers sent as two dates over FHIR, the patient is therefore found by
-neither number for 26 hours, and only by their other numbers and by name. Send
-`2026-12-31T23:59:59+01:00` and `2027-01-01T00:00:00+01:00` to have no gap.
+Without a zone nobody can say for 26 hours which number is valid, and FerroPIX lets
+both find the patient, so nobody is lost at New Year. In those hours:
+
+- a number that passed to another patient FerroPIX knows answers `409` in ITI-83, and
+  ITI-78 returns both patients;
+- a number that passed to a patient FerroPIX does **not** know yet still finds its former
+  holder. This is the reason to name the time zone;
+- when the domain gives a person one number, such as a BSN, the patient holds two. ITI-119
+  grades them `possible`, a first message of another source with one of the numbers waits
+  for a steward, and the list of patients with two numbers shows them.
 
 The number a Source feeds a record under finds the patient until the
 Source removes the record, whatever its period says, so it may answer its previous

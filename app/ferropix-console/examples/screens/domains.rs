@@ -41,6 +41,7 @@ fn domain(
         },
         sensitive: kind == DomainKind::Authoritative,
         source_client_id: source.to_owned(),
+        time_zone: None,
         created_at: String::from("2025-02-04T09:00:00Z"),
         created_by: (id == "13").then(|| String::from("Ava Steward")),
         match_exactly: kind == DomainKind::Authoritative,

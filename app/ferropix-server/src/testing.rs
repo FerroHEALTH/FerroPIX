@@ -102,6 +102,7 @@ pub(crate) async fn start() -> Started {
         },
         source_client_id: SOURCE.to_owned(),
         sensitive,
+        time_zone: None,
     };
     let seeds = vec![
         seed(BSN, DomainKind::Authoritative, true),

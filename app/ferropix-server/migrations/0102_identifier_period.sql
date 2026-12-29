@@ -16,6 +16,11 @@
 
 ALTER TABLE pix.source_record ADD COLUMN IF NOT EXISTS dated boolean;
 
+-- The IANA name of the time zone in which a date a Source states of a number of the
+-- domain is a day. Without one such a day is not over before it ended everywhere, and
+-- it begins when it begins anywhere (src/store/identifier.rs).
+ALTER TABLE pix.identifier_domain ADD COLUMN IF NOT EXISTS time_zone text;
+
 CREATE TABLE pix.identifier_period (
     carried_id uuid PRIMARY KEY,
     record_id uuid NOT NULL,

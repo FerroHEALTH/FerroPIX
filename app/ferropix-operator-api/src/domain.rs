@@ -42,6 +42,10 @@ pub struct Domain {
     pub sensitive: bool,
     /// The client id of its one Patient Identity Source.
     pub source_client_id: String,
+    /// The IANA name of the time zone the dates of its numbers are days in; `None`
+    /// when nobody named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// When the domain was made, RFC 3339 UTC.
     pub created_at: String,
     /// Who made it through the operator API; `None` for a domain the
@@ -154,6 +158,9 @@ pub struct NewDomain {
     /// Whether its identifier values are sealed at rest; `true` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitive: Option<bool>,
+    /// The IANA name of the time zone the dates of its numbers are days in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// Why the domain is added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -170,6 +177,10 @@ pub struct DomainChange {
     /// The client id of the new Patient Identity Source.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_client_id: Option<String>,
+    /// The IANA name of the time zone the dates of its numbers are days in. It holds
+    /// for the messages after the change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// `true` retires the domain, which then answers as unknown; a retired
     /// domain stays retired.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

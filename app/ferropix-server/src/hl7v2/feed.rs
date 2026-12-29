@@ -39,7 +39,7 @@ use crate::config::section::hl7v2::Sender;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
 use crate::feed::gained::Survivor;
-use crate::feed::untaken::{Fed, Listed, Why, untaken};
+use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
@@ -236,7 +236,8 @@ struct Read {
     stated: Option<Stated>,
     /// The identifiers of PID-3.
     carried: Vec<Cx>,
-    /// The offset from UTC MSH-7 names, which its dates are days in.
+    /// The offset from UTC MSH-7 names, which the dates of a domain without a time zone
+    /// are days in.
     // NOTE: HL7 v2.5.1 §2.15.9.7, MSH-7: its time zone is the default of the whole message, and
     // without one a time is the sender's local time.
     zone: Option<Offset>,
@@ -430,17 +431,16 @@ fn pair(
 /// PID-3, and then those a merge named that PID-3 does not hold.
 fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Error> {
     let now = jiff::Timestamp::now();
-    let listed = read.carried.iter().map(|cx| Listed {
-        system: cx.system.as_deref(),
-        value: Some(&cx.value),
-        over: cx
-            .expires
-            .as_deref()
-            .is_some_and(|end| ended(end, now, read.zone)),
-        early: cx
-            .begins
-            .as_deref()
-            .is_some_and(|start| begins_later(start, now, read.zone)),
+    let listed = read.carried.iter().map(|cx| {
+        let system = cx.system.as_deref();
+        let zone = zone(applied, system, read.zone);
+        let (begins, expires) = (cx.begins.as_deref(), cx.expires.as_deref());
+        Listed {
+            system,
+            value: Some(&cx.value),
+            over: expires.is_some_and(|end| ended(end, now, zone.as_ref())),
+            early: begins.is_some_and(|start| begins_later(start, now, zone.as_ref())),
+        }
     });
     let fed = Fed {
         system: domain,

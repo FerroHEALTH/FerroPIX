@@ -163,6 +163,7 @@ pub async fn store(
         identifier_type,
         source_client_id: form.source.trim().to_owned(),
         sensitive: Some(yes(&form.sensitive)?),
+        time_zone: None,
         reason: stated(form.reason),
     };
     let answer = pix
@@ -187,6 +188,7 @@ pub async fn update(
     let body = DomainChange {
         name: Some(form.name.trim().to_owned()),
         source_client_id: Some(form.source.trim().to_owned()),
+        time_zone: None,
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };

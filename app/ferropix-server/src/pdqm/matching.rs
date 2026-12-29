@@ -342,8 +342,8 @@ async fn identified(
         else {
             continue;
         };
-        let compared =
-            domain.kind == DomainKind::Local || (domain.single && !retired(identifier, now, None));
+        let compared = domain.kind == DomainKind::Local
+            || (domain.single && !retired(identifier, now, domain.time_zone.as_ref()));
         if !compared {
             continue;
         }

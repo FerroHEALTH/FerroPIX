@@ -39,6 +39,7 @@ fn domain() -> Domain {
         identifier_type: IdentifierType::Pi,
         sensitive: false,
         source_client_id: String::from("synthetic-lab"),
+        time_zone: None,
         created_at: String::from("2026-02-04T09:00:00Z"),
         created_by: None,
         match_exactly: false,

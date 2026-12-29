@@ -9,6 +9,7 @@
 //! design. An identifier is named by its place in the message, never its value.
 
 use fhir_types::r4::patient::Patient;
+use jiff::tz::{Offset, TimeZone};
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::gained::Declined;
@@ -84,15 +85,28 @@ pub struct Untaken {
     pub why: Why,
 }
 
-/// Returns the identifiers of `patient` as its message lists them.
-pub fn listed(patient: &Patient) -> impl Iterator<Item = Listed<'_>> {
+/// Returns the identifiers of `patient` as its message, which did `applied`, lists
+/// them.
+pub fn listed<'a>(patient: &'a Patient, applied: &Applied) -> impl Iterator<Item = Listed<'a>> {
     let now = jiff::Timestamp::now();
-    patient.identifier.iter().map(move |identifier| Listed {
-        system: identifier.system.as_ref().and_then(|s| s.value.as_deref()),
-        value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
-        over: retired(identifier, now, None),
-        early: early(identifier, now, None),
+    patient.identifier.iter().map(move |identifier| {
+        let system = identifier.system.as_ref().and_then(|s| s.value.as_deref());
+        let zone = zone(applied, system, None);
+        Listed {
+            system,
+            value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
+            over: retired(identifier, now, zone.as_ref()),
+            early: early(identifier, now, zone.as_ref()),
+        }
     })
+}
+
+/// Returns the zone the dates of an identifier of `system` were read in, `sent` being
+/// the offset the message names.
+#[must_use]
+pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<TimeZone> {
+    let domains = applied.domains.as_ref()?;
+    in_use(&domains.list, system?)?.zone(sent)
 }
 
 /// Returns those of `listed`, the identifiers of a message that fed `fed` and

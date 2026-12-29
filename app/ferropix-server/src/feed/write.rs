@@ -81,7 +81,8 @@ pub(super) enum Valid {
 }
 
 /// Returns the identifiers `patient` carries in the domains of `domains`
-/// that are `valid`, their dates days in `zone`, each normalised by its domain's
+/// that are `valid`, their dates days in the zone of their domain or in `zone`, the
+/// one the message names, each normalised by its domain's
 /// rule, ordered and without repeats, of which the one valid longest stays.
 ///
 /// An identifier of a domain the store does not know names nothing the
@@ -108,6 +109,8 @@ pub(super) fn carried(
         let Some(domain) = record::in_use(domains, system) else {
             continue;
         };
+        let zone = domain.zone(zone);
+        let zone = zone.as_ref();
         let authoritative = domain.kind == DomainKind::Authoritative;
         let when = match authoritative {
             true if retired(identifier, now, zone) => continue,

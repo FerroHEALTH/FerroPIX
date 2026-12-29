@@ -54,6 +54,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::config::section::db::DbSettings;
 use crate::config::section::domain::DomainSeed;
+use crate::feed::erase::trace::Traces;
 use crate::matching::features::FeaturesError;
 use crate::store::seal::{KeyId, SealError, Sealer};
 
@@ -81,6 +82,8 @@ pub struct Store {
     /// What a cross-reference change is notified with, while HL7 v2
     /// consumers are configured.
     consumers: Option<std::sync::Arc<outbox::Notifying>>,
+    /// What finds an erased number, while a journal of erasures is kept.
+    traces: Option<Traces>,
     /// The id of each identifier domain a PIX query read, by system.
     domain_ids: std::sync::Arc<xref::DomainIds>,
     /// The identifier domains a feed reads, checked by each feed.
@@ -181,6 +184,7 @@ impl Store {
             sealer: std::sync::Arc::new(sealer),
             feed: None,
             consumers: None,
+            traces: None,
             domain_ids: std::sync::Arc::default(),
             domains: std::sync::Arc::default(),
         })
@@ -241,6 +245,18 @@ impl Store {
     pub fn with_consumers(mut self, consumers: outbox::Notifying) -> Self {
         self.consumers = Some(std::sync::Arc::new(consumers));
         self
+    }
+
+    /// Returns this store refusing each number that was erased, as `traces` finds it.
+    #[must_use]
+    pub fn with_traces(mut self, traces: Traces) -> Self {
+        self.traces = Some(traces);
+        self
+    }
+
+    /// Returns what finds an erased number, `None` while no journal of erasures is kept.
+    pub(crate) fn traces(&self) -> Option<&Traces> {
+        self.traces.as_ref()
     }
 
     /// Returns what the store notifies changes with, `None` while no HL7 v2

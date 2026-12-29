@@ -277,8 +277,8 @@ pub(super) async fn current(
     record: RecordId,
     domains: &[Domain],
 ) -> Result<(Subject, Vec<Carried>, i32), FeedError> {
-    let (version, text): (i32, String) = sqlx::query_as(
-        "SELECT v.version, v.demographics::text
+    let (version, text, began): (i32, String, i64) = sqlx::query_as(
+        "SELECT v.version, v.demographics::text, extract(epoch FROM r.created_at)::bigint
          FROM pix.source_record r
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.id = $1",
@@ -337,7 +337,7 @@ pub(super) async fn current(
     }
     let patient = demographics::patient(&text)?;
     Ok((
-        Subject::from_patient(&patient, local_keys(&carried)),
+        Subject::from_patient(&patient, local_keys(&carried)).begun(record::began(began)?),
         carried,
         version,
     ))

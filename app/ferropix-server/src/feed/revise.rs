@@ -214,7 +214,6 @@ impl Feeder {
         if revising.stated.is_none() && unread_gender(patient) {
             return Err(FeedError::Gender);
         }
-        let keys = self.store.sealer();
         let opened = foreseen.is_some();
         let (domains, mut identity) = match foreseen {
             Some(foreseen) => foreseen,
@@ -252,10 +251,11 @@ impl Feeder {
             carried,
             own,
         } = identity;
-        let fed = Fed::new(patient, &carried)?.stating(completed.as_ref(), revising.stated);
+        let domain = &domain;
+        let fed = Fed::new(patient, &carried, locked)?.stating(completed.as_ref(), revising.stated);
         let locked = match locked {
             Some(locked) => locked,
-            None => write::insert(&mut *transaction, keys, &domain, &value, &fed).await?,
+            None => write::insert(&mut *transaction, &self.store, domain, &value, &fed).await?,
         };
         unmerged(&mut *transaction, revising, &locked).await?;
         let mut me = me(
@@ -266,7 +266,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(&domain, own, ending);
+        me.own = valid_own(domain, own, ending);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {

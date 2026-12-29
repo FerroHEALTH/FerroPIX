@@ -7,7 +7,8 @@
 //! A value that is not read changes nothing, whoever sends it, and its sender is
 //! told: ITI-8 applies the rest of the message and names the field
 //! ([`crate::v2::stated`]), ITI-104 and ITI-93 refuse the patient
-//! ([`FeedError::Gender`]). An element left out means what the transaction says, and
+//! ([`FeedError::Gender`]) or name the element. A sex or a multiple birth that is not
+//! read is stored as one that is not ([`crate::matching::unread`]). An element left out means what the transaction says, and
 //! `""` deletes. FHIR R4 calls a code outside a required value set not conformant;
 //! what follows from it is our own design.
 //!
@@ -17,6 +18,14 @@ use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 use ihe_iti::pmir::demographics::AdministrativeGender;
 
 use crate::feed::change::Part;
+
+/// Whether `code` is one of the `administrative-gender` codes.
+#[must_use]
+pub fn is_gender(code: &str) -> bool {
+    AdministrativeGender::ALL
+        .iter()
+        .any(|gender| gender.code() == code)
+}
 
 impl Part {
     /// Whether `patient` holds a value of the part that the server reads, for the
@@ -30,11 +39,7 @@ impl Part {
                 .gender
                 .as_ref()
                 .and_then(|code| code.value.as_deref())
-                .is_some_and(|code| {
-                    AdministrativeGender::ALL
-                        .iter()
-                        .any(|gender| gender.code() == code)
-                }),
+                .is_some_and(is_gender),
             Self::DeathTime => {
                 matches!(&patient.deceased, Some(PatientDeceased::DateTime(time)) if time.value.is_some())
             }

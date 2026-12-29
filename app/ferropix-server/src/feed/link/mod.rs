@@ -194,12 +194,12 @@ impl Other {
 
     /// Returns the conflicts the evidence of the pair names when it grades
     /// `grade`: every one of a pair that could link alone, and of any other
-    /// the identifiers and the birth order alone, since its fields show the
-    /// rest. A pair with none names a birth order one of the two leaves out.
+    /// the identifiers, the birth order and a gender that is not read alone, since
+    /// its fields show the rest. A pair with none names a birth order one of the two leaves out.
     fn named(&self, me: &Me<'_>, grade: Grade) -> Vec<Conflict> {
         let mut found = self.conflicts(me);
         if found.is_empty() {
-            found.extend(conflict::births(me.subject.births(), self.subject.births()));
+            found.extend(conflict::births_between(me.subject, &self.subject));
         }
         if grade != Grade::Certain {
             found.retain(|conflict| {
@@ -208,6 +208,7 @@ impl Other {
                     Conflict::AuthoritativeIdentifier
                         | Conflict::BirthOrder
                         | Conflict::BirthOrderUnsaid
+                        | Conflict::GenderUnread
                 )
             });
         }
@@ -278,7 +279,7 @@ async fn noted(
     let joining = current.is_none()
         && !read.deterministic.iter().any(|other| {
             conflict::may_link_alone(me.subject, &other.subject)
-                && conflict::births(me.subject.births(), other.subject.births()).is_none()
+                && conflict::births_between(me.subject, &other.subject).is_none()
         });
     holders.extend(current);
     let count = holders.len().saturating_add(usize::from(joining));
@@ -412,15 +413,15 @@ async fn probabilistic(
                 .candidates
                 .extend(candidates(connection, me, &pending, context).await?);
             pending.clear();
-            let (older, younger) = match link_alone(connection, me, &pair, &scored, context).await?
-            {
-                Ok(joined) => joined,
-                Err(conflict) => {
-                    scored.evidence.conflicts = vec![conflict];
-                    pending.push((other, scored));
-                    continue;
-                }
-            };
+            let (older, younger) =
+                match link_alone(connection, (me, other), &pair, &scored, context).await? {
+                    Ok(joined) => joined,
+                    Err(conflict) => {
+                        scored.evidence.conflicts = vec![conflict];
+                        pending.push((other, scored));
+                        continue;
+                    }
+                };
             linked.merged.push(younger);
             merged_away.insert(younger);
             survivor = older;
@@ -438,13 +439,13 @@ async fn probabilistic(
     Ok(survivor)
 }
 
-/// Merges the younger person of `pair` into the older on the score `scored`
-/// with no steward, and returns the older and the younger, or merges nothing
+/// Merges the younger person of `pair` into the older on the score `scored` of
+/// `me` and `other` with no steward, and returns the older and the younger, or merges nothing
 /// and returns the conflict that forbids it: the two hold different identifiers
 /// in a domain that gives a person one, or a steward keeps them apart.
 async fn link_alone(
     connection: &mut PgConnection,
-    me: &Me<'_>,
+    (me, other): (&Me<'_>, &Other),
     pair: &[PersonId; 2],
     scored: &Scored,
     context: &Context,
@@ -459,7 +460,11 @@ async fn link_alone(
     if !apart::kept(connection, pair).await?.is_empty() {
         return Ok(Err(Conflict::KeptApart));
     }
-    if let Some(conflict) = conflict::births(&older.births, &younger.births) {
+    let stated = (older.births.as_slice(), younger.births.as_slice());
+    let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, || {
+        conflict::named_alike(me.subject, &other.subject)
+    });
+    if let Some(conflict) = found {
         return Ok(Err(conflict));
     }
     let (older, younger) = (older.person, younger.person);

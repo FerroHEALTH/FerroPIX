@@ -26,7 +26,7 @@ use crate::feed::write::{self, Carried, Given, Locked, Version};
 use crate::feed::{Context, FeedError};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::held::Held;
-use crate::store::record::{Blocks, Domain, DomainId, RecordId};
+use crate::store::record::{self, Blocks, Domain, DomainId, RecordId};
 use crate::store::seal::{SealError, Sealer};
 use crate::store::{Store, StoreError, demographics};
 
@@ -273,7 +273,7 @@ async fn relist(
     context: &Context,
 ) -> Result<(), FeedError> {
     numbers.sort_by_key(|number| (number.domain, number.hmac));
-    let subject = Subject::from_patient(patient, local_keys(&numbers));
+    let subject = Subject::from_patient(patient, local_keys(&numbers)).begun(kept.began);
     let version = Version {
         record: kept,
         demographics: &demographics::stored(patient)?,
@@ -288,14 +288,14 @@ async fn relist(
 }
 
 /// Returns the records whose current version holds an identifier `merge` gave,
-/// with the number of that version, in id order. A removed record is left as it
+/// with the number of that version and when the record began, in id order. A removed record is left as it
 /// is.
 pub(super) async fn holders(
     connection: &mut PgConnection,
     merge: Uuid,
-) -> Result<Vec<(Uuid, i32)>, sqlx::Error> {
+) -> Result<Vec<(Uuid, i32, i64)>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT DISTINCT r.id, r.head_version
+        "SELECT DISTINCT r.id, r.head_version, extract(epoch FROM r.created_at)::bigint
          FROM pix.identifier_given g
          JOIN pix.source_record r ON r.id = g.record_id AND r.head_version = g.version
          WHERE g.given_by @> ARRAY[$1::uuid] AND r.removed_at IS NULL
@@ -323,8 +323,8 @@ pub(super) async fn take_back(
         return Ok(());
     }
     let keys = store.sealer();
-    let domains = crate::store::record::domains(&mut *connection).await?;
-    for (record, head) in holders {
+    let domains = record::domains(&mut *connection).await?;
+    for (record, head, began) in holders {
         let kept = Locked {
             id: RecordId::from_uuid(record),
             created: false,
@@ -333,6 +333,7 @@ pub(super) async fn take_back(
             removed: false,
             person: None,
             ending: None,
+            began: record::began(began)?,
         };
         let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
         numbers.retain_mut(|number| {

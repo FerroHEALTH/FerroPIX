@@ -9,7 +9,8 @@
 //! in, [`normalise`] gives each value that form, [`compare`] holds the
 //! comparator of each field, [`blocking`] the keys a pair must share to be
 //! scored, [`scorer`] the Fellegi-Sunter weights, the score, the grade and
-//! the evidence, [`conflict`] what holds a link for review, and [`estimate`] the `u` a field's value frequencies
+//! the evidence, [`conflict`] what holds a link for review, [`unread`] what a Source
+//! stated that is not read, and [`estimate`] the `u` a field's value frequencies
 //! give. The same inputs give the same score, grade
 //! and evidence, bit for bit.
 //!
@@ -26,3 +27,4 @@ pub mod jaro;
 pub mod normalise;
 pub mod scorer;
 pub mod subject;
+pub mod unread;

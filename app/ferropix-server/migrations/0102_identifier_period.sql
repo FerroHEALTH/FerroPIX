@@ -38,8 +38,9 @@ CREATE INDEX identifier_period_due_idx ON pix.identifier_period (due_at)
 
 -- The identifiers of an authoritative domain whose period begins later. A row waits
 -- beside the version whose message stated it, apart from the carried identifiers, so
--- that no answer and no match reads it. from_at is its first moment, at which the pass
--- adds it to the record, and due_at when the pass looks at it next, empty once it did.
+-- that no match reads it, and an answer from its first moment on alone, which is
+-- from_at. The pass adds it to the record after that; due_at is when it looks at the row
+-- next, empty once it did.
 
 CREATE TABLE pix.identifier_ahead (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
@@ -64,6 +65,9 @@ CREATE TABLE pix.identifier_ahead (
 
 CREATE INDEX identifier_ahead_version_idx ON pix.identifier_ahead (record_id, version);
 CREATE INDEX identifier_ahead_due_idx ON pix.identifier_ahead (due_at)
+    WHERE due_at IS NOT NULL;
+-- A query by a number asks whether it waits: one probe of the numbers that do.
+CREATE INDEX identifier_ahead_hmac_idx ON pix.identifier_ahead (domain_id, identifier_hmac)
     WHERE due_at IS NOT NULL;
 
 -- Whether what the version stating of record said of its identifiers still stands at the

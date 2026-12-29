@@ -20,6 +20,7 @@ use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::FormatError;
 
 use crate::audit::reserve::UNAUDITED;
+use crate::feed::erase::trace::ERASED;
 use crate::feed::unclear::Unclear;
 
 /// What a Source is told of a gender that is none, by ITI-104 and ITI-93 alike.
@@ -67,6 +68,9 @@ pub enum Case {
     /// ITI-104: the condition names an identifier the Source subsumed,
     /// which takes no new version (§2:3.104.4.2.3; `422`, §3.1.0.4.2).
     FeedSubsumed,
+    /// ITI-104: the condition names an identifier whose record was erased, which
+    /// takes no version (GDPR Art. 17(1), our own design; `422`, §3.1.0.4.2).
+    FeedErased,
     /// ITI-104: the surviving identifier of a Resolve Duplicate Patient
     /// message names no active record of the domain (§2:3.104.4.2.3;
     /// `422`, §3.1.0.4.2).
@@ -101,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -114,6 +118,7 @@ impl Case {
         Self::FeedIdentifierRefused,
         Self::FeedGenderRefused,
         Self::FeedSubsumed,
+        Self::FeedErased,
         Self::FeedSurvivorNotFound,
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Early),
@@ -135,6 +140,14 @@ impl Case {
     pub fn answer(self) -> Answer<OperationOutcome> {
         let error =
             |status, code, diagnostics| Answer::outcome(status, Severity::Error, code, diagnostics);
+        // A feed that breaks a rule of this server (FHIR R4 http.html §3.1.0.4.2).
+        let refused = |text| {
+            error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                IssueType::BusinessRule,
+                text,
+            )
+        };
         let information = |status, diagnostics| {
             Answer::outcome(
                 status,
@@ -173,31 +186,22 @@ impl Case {
                 IssueType::CodeInvalid,
                 "identifier Assigning Authority not found",
             ),
-            Self::FeedIdentifierRefused => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "an identifier's value is refused by the rule of its domain",
-            ),
+            Self::FeedIdentifierRefused => {
+                refused("an identifier's value is refused by the rule of its domain")
+            }
             Self::FeedGenderRefused => error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 IssueType::CodeInvalid,
                 NO_GENDER,
             ),
-            Self::FeedSubsumed => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "the identifier was subsumed by a resolved duplicate and takes no revision",
-            ),
-            Self::FeedSurvivorNotFound => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "the surviving identifier names no active record of the domain",
-            ),
-            Self::FeedHolderUnclear(why) => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                why.in_fhir(),
-            ),
+            Self::FeedSubsumed => {
+                refused("the identifier was subsumed by a resolved duplicate and takes no revision")
+            }
+            Self::FeedErased => refused(ERASED),
+            Self::FeedSurvivorNotFound => {
+                refused("the surviving identifier names no active record of the domain")
+            }
+            Self::FeedHolderUnclear(why) => refused(why.in_fhir()),
             Self::NotAcceptable => FormatError::NotAcceptable.refusal(),
             Self::UnsupportedMediaType => FormatError::UnsupportedMediaType.refusal(),
             Self::PayloadTooLarge => error(
@@ -244,7 +248,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 25] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 26] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -334,6 +338,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "the identifier was subsumed by a resolved duplicate and takes no revision",
+        ),
+        (
+            Case::FeedErased,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "the record of this identifier was erased, and the identifier is not taken again",
         ),
         (
             Case::FeedSurvivorNotFound,

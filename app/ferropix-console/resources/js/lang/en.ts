@@ -291,7 +291,8 @@ export const en = {
         number_alone: 'One number, but not one name and birth date',
         kept_apart: 'A steward keeps these two apart',
         birth_order: 'Two children of one birth',
-        birth_order_unsaid: 'One of a multiple birth: not said which child',
+        birth_order_unsaid: 'May be a multiple birth: not said which child',
+        gender_unread: 'The sex a source sent could not be read',
         number_passed_on: 'One number, first of the one and then of the other',
     } as Record<string, string>,
     conflict: {
@@ -706,6 +707,8 @@ export const en = {
         sensitive: 'Sensitive',
         sensitiveYes: 'Yes, a reveal asks for a reason',
         sensitiveNo: 'No, masked like every identifier',
+        unread: 'Not readable',
+        unreadCounts: (births: string, sexes: string) => `Birth order: ${births} records, sex: ${sexes} records`,
         source: 'Source',
         matchExactly: 'Match exactly',
         created: 'Created',

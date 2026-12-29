@@ -5,7 +5,9 @@
 //! the wiremock server answers them. Every domain, actor and reason is
 //! invented.
 
-use ferropix_operator_api::domain::{DayFeeds, Domain, DomainPage, Domains, Feed, FeedOutcome};
+use ferropix_operator_api::domain::{
+    DayFeeds, Domain, DomainPage, Domains, Feed, FeedOutcome, Unread,
+};
 use ferropix_operator_api::patient::{Channel, DomainKind, IdentifierType};
 use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, ResolutionEntry,
@@ -134,6 +136,10 @@ fn laboratory() -> DomainPage {
                 versions: 7_400 + (day * 397) % 1_900 - if day % 7 < 2 { 4_100 } else { 0 },
             })
             .collect(),
+        unread: Unread {
+            births: 1_284,
+            genders: 0,
+        },
     }
 }
 

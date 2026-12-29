@@ -11,7 +11,7 @@
     reason = "the wiremock bodies and matchers are the wire seam these tests check"
 )]
 
-use ferropix_operator_api::domain::{Domain, DomainPage, Domains};
+use ferropix_operator_api::domain::{Domain, DomainPage, Domains, Unread};
 use ferropix_operator_api::patient::{DomainKind, IdentifierType};
 use ferropix_operator_api::pseudonym::{
     PseudonymDomain, PseudonymDomainPage, PseudonymDomains, Resolution,
@@ -88,6 +88,7 @@ async fn the_domains_and_one_domain_read_the_server_with_the_stewards_token() {
             domain: domain(),
             feeds: Vec::new(),
             fed_per_day: Vec::new(),
+            unread: Unread::default(),
         }))
         .expect(1)
         .mount(&console.pix)

@@ -91,7 +91,10 @@ ferropix matching unconfirmed
 Each line holds a person's id, how many records it has, and the merge to undo.
 FerroPIX up to v0.0.73 did not compare the birth order, so the list also holds
 each person a number or a score joined with the records of two children of one
-birth in it. It shows no name and no number. A listed person may well be one patient, such as
+birth in it. Up to v0.0.74 a birth order or a sex that could not be read counted
+as none, so a person is listed too when one of its records states such a value. An
+HL7 v2 source has to send that patient again first, because an earlier version did not
+keep that there was a value. It shows no name and no number. A listed person may well be one patient, such as
 one who took another name, so a steward looks at each:
 
 - **A merge is named:** undo it when the records are of two patients
@@ -141,10 +144,43 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   same order. Until then the pair is graded at most `probable`, also in ITI-119, and
   waits in the review queue with the `birth_order_unsaid` conflict. ITI-119
   compares your order with every record of a person, so one record that states it is
-  enough. This holds for a
-  grown twin too, so have every source send the order. When no record says
+  enough. A name is not, because twins may share a first given name. So a grown twin whom
+  one hospital marks and another does not waits for a steward too. When no record says
   that there was a multiple birth, FerroPIX has nothing to go by.
+- **A birth order or a sex that cannot be read.** It is not the same as none. A
+  record whose source sent a birth order FerroPIX cannot read joins no other by
+  itself, with the `birth_order_unsaid` conflict. One whose sex cannot be read
+  joins no record that states a sex, with the `gender_unread` conflict: the two may
+  be a boy and a girl of one birth. Such a pair is graded at most `probable`. It holds
+  only where [no name tells the children apart](#when-the-name-tells-the-children-apart).
+  The source is told each time. A value that can be read ends it, and so does the
+  statement that the source knows none: `""` in HL7 v2, and in FHIR the element left out
+  or with the `data-absent-reason` `unknown`. An empty HL7 v2 field ends nothing,
+  because it changes nothing. The page of an identifier domain in the console counts the
+  records of that source with such a value (**Not readable**).
 - **Two master identities**, which only their Source merges.
+
+### When the name tells the children apart
+
+Twins who are named seldom share a first given name. So a birth order or a sex that
+cannot be read keeps two records apart only while they may show a stand-in for a name. Two records of one family name, one first given name and one full birth date are
+of one child when at least one of them bears that name as the patient's own:
+
+- it is the first given name the record leads with, not an alias or an older name;
+- the source does not call it temporary (`HumanName.use` `temp`);
+- FerroPIX first heard of the patient under that number of the source more than 180 days
+  after the birth. That number is FerroPIX's own choice: a birth may be registered weeks
+  later, and twins born early move to another hospital late. A record that began earlier
+  may still show the stand-in years later.
+
+FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
+different second given names settle nothing, because some twins share the first. A name
+never outweighs what a source does say: two birth orders that differ, or a child known to
+be one of several beside a record that does not state the same order.
+
+There is one limit, and it is about a birth order or a sex that cannot be read. When you load the records of older children, FerroPIX first hears of
+each one then, so it takes a stand-in that was never replaced for a name. Look at such
+records in your source before you load them.
 
 When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or
@@ -161,10 +197,22 @@ your sources send the patients again whose numbers have one.
 A number whose period begins later is kept and finds nobody until then, and its Source
 gets no warning. So one message in December can state the old insurance number until 31
 December and the new one from 1 January. A number that is renewed can stand in it twice,
-once for each period, and finds the patient all the time. On its first moment the number finds the patient,
-within half a minute. It joins no two patients by itself: when another patient has the
+once for each period, and finds the patient all the time. From its first moment on the number
+finds the patient, in ITI-83, ITI-9, ITI-78 and ITI-21, however many numbers begin at that
+moment. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
+
+**After a change of many numbers, such as at New Year, some things follow later.** FerroPIX
+writes the change to the patients' records one patient at a time, at most 128 in a row, and
+sends waiting messages in between. Feeds and queries go on meanwhile. How long it takes
+grows with the number of patients and with how slowly the subscribers answer. Until a
+patient's record is written:
+
+- subscribers and ITI-10 consumers have no message of the change yet;
+- a message of another source with the new number is not matched on it, so that patient can
+  be there twice until the next message of either;
+- ITI-119 can grade the patient `possible` where it would say `certain`.
 
 ### A date without a time zone
 

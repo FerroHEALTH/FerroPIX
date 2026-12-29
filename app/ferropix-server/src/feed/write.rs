@@ -21,11 +21,11 @@ use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
-use crate::store::StoreError;
 use crate::store::blocking;
 use crate::store::identifier::{Ending, Rule, Validity, early, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
+use crate::store::{Store, StoreError};
 
 /// The merges that gave a record an identifier its Source did not list
 /// ([`crate::feed::gained`]).
@@ -256,15 +256,22 @@ pub(super) struct Locked {
     /// another holder, the last there is for a period without an end, and `None` for no
     /// period.
     pub ending: Option<i64>,
+    /// When it began, as [`record::began`] reads it.
+    pub began: jiff::Timestamp,
 }
 
 /// The [`Locked::ending`] of a record whose identifier had another holder.
 const REISSUED: i64 = i64::MIN;
 
 impl Locked {
-    /// Returns the record `id` of a former holder, its head `head` and its person
-    /// `person`, locked with the present one.
-    pub(super) fn former(id: Uuid, head: i32, person: Option<Uuid>) -> Self {
+    /// Returns the record `id` of a former holder, its head `head`, its person
+    /// `person` and when it `began`, locked with the present one.
+    pub(super) fn former(
+        id: Uuid,
+        head: i32,
+        person: Option<Uuid>,
+        began: jiff::Timestamp,
+    ) -> Self {
         Self {
             id: RecordId::from_uuid(id),
             created: false,
@@ -273,6 +280,7 @@ impl Locked {
             removed: false,
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
+            began,
         }
     }
 
@@ -310,11 +318,12 @@ pub(super) async fn lock(
     domain: DomainId,
     hmac: &[u8; 32],
 ) -> Result<Option<Locked>, StoreError> {
-    type Row = (Uuid, i32, bool, bool, Option<Uuid>, Option<i64>);
+    type Row = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>);
     let row: Option<Row> = sqlx::query_as(concat!(
         "SELECT r.id, r.head_version, r.active, r.removed_at IS NOT NULL,
                 (SELECT l.person_id FROM pix.link l
-                 WHERE l.record_id = r.id AND upper_inf(l.valid)), ",
+                 WHERE l.record_id = r.id AND upper_inf(l.valid)),
+                extract(epoch FROM r.created_at)::bigint, ",
         ending!("r"),
         " FROM pix.source_record r
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former = 0
@@ -324,17 +333,19 @@ pub(super) async fn lock(
     .bind(hmac.as_slice())
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(
-        row.map(|(id, head, active, removed, person, ending)| Locked {
-            id: RecordId::from_uuid(id),
-            created: false,
-            head,
-            active,
-            removed,
-            person: person.map(PersonId::from_uuid),
-            ending,
-        }),
-    )
+    let Some((id, head, active, removed, person, began, ending)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(Locked {
+        id: RecordId::from_uuid(id),
+        created: false,
+        head,
+        active,
+        removed,
+        person: person.map(PersonId::from_uuid),
+        ending,
+        began: record::began(began)?,
+    }))
 }
 
 /// What the current version of a record holds, read to complete a message that
@@ -360,12 +371,13 @@ impl Head {
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
-                    v.demographics::text, v.stated
+                    v.demographics::text, v.stated, r.began
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
                         (SELECT l.person_id FROM pix.link l
                          WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
+                        extract(epoch FROM s.created_at)::bigint AS began,
                         {} AS ending
                  FROM pix.source_record s
                  WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.former = 0
@@ -401,16 +413,17 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<String>,
         Option<Vec<u8>>,
+        Option<i64>,
     );
-    let (fingerprint, id, head, active, removed, person, ending, demographics, stated): Row =
+    let (fingerprint, id, head, active, removed, person, ending, demographics, stated, began): Row =
         sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
             .bind(domain.uuid())
             .bind(hmac.as_slice())
             .bind(completing)
             .fetch_one(&mut *connection)
             .await?;
-    let locked = match (id, head, active, removed) {
-        (Some(id), Some(head), Some(active), Some(removed)) => Some(Locked {
+    let locked = match (id, head, active, removed, began) {
+        (Some(id), Some(head), Some(active), Some(removed), Some(began)) => Some(Locked {
             id: RecordId::from_uuid(id),
             created: false,
             head,
@@ -418,6 +431,7 @@ async fn lock_seeing_domains(
             removed,
             person: person.map(PersonId::from_uuid),
             ending,
+            began: record::began(began)?,
         }),
         _ => None,
     };
@@ -485,32 +499,47 @@ pub(super) async fn history(
 /// head-version constraint requires before the commit.
 pub(super) async fn lock_or_insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
     let domain_id = domain.id.uuid();
-    let hmac = keys.hmac(domain_id, value);
+    let hmac = store.sealer().hmac(domain_id, value);
     if let Some(locked) = lock(connection, domain.id, &hmac).await? {
         return Ok(locked);
     }
-    insert(connection, keys, domain, value, fed).await
+    insert(connection, store, domain, value, fed).await
+}
+
+/// Refuses the number `value` of `domain`, which `store` has no record of, when it was
+/// erased (#1352, GDPR Art. 17(1)).
+pub(super) async fn admit(
+    connection: &mut PgConnection,
+    store: &Store,
+    domain: &Domain,
+    value: &IdentifierValue,
+) -> Result<(), FeedError> {
+    match store.traces() {
+        Some(traces) => traces.admit(connection, &domain.system, value).await,
+        None => Ok(()),
+    }
 }
 
 /// Inserts the record of `value` in `domain` with the blocking keys and the
-/// identifiers of `fed`.
+/// identifiers of `fed`, unless the number was erased.
 pub(super) async fn insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
+    admit(&mut *connection, store, domain, value).await?;
     let packed = packed(fed.carried);
     let id = record::insert(
         connection,
-        keys,
+        store.sealer(),
         domain,
         value,
         &fed.blocks,
@@ -525,6 +554,7 @@ pub(super) async fn insert(
         removed: false,
         person: None,
         ending: None,
+        began: jiff::Timestamp::now(),
     })
 }
 

@@ -37,6 +37,7 @@ use crate::pdqm::PdqError;
 use crate::store::identifier::Rule;
 use crate::store::record::{self, Domain};
 use crate::store::seal::Sealer;
+use crate::store::xref::begun;
 
 #[cfg(test)]
 mod e2e;
@@ -191,7 +192,7 @@ fn push_criterion(
             query.push(")");
         }
         Criterion::Active(values) => {
-            query.push("(p.status = 'active') = ANY(");
+            query.push("(p.status = 'active' AND s.active IS NOT FALSE) = ANY(");
             query.push_bind(values.clone());
             query.push(")");
         }
@@ -280,7 +281,7 @@ fn field(parameter: StringParameter) -> Result<&'static str, PdqError> {
 /// Writes the condition of an `identifier` criterion: a person one of whose
 /// active records holds one of `tokens`, or carries it in an
 /// `authoritative` domain where no record holds it, as a PIX query finds
-/// it ([`crate::store::xref`]), each found by the HMAC of the value its
+/// it ([`crate::store::xref`]), or for which it waits and has begun, each found by the HMAC of the value its
 /// domain normalises; or whose master identifier is one of them.
 pub(super) fn push_identifiers(
     query: &mut QueryBuilder<Postgres>,
@@ -333,9 +334,9 @@ pub(super) fn push_identifiers(
              JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
              WHERE (c.domain_id, c.identifier_hmac) IN (SELECT * FROM unnest(",
     );
-    query.push_bind(domain_ids);
+    query.push_bind(domain_ids.clone());
     query.push("::uuid[], ");
-    query.push_bind(hmacs);
+    query.push_bind(hmacs.clone());
     query.push(
         "::bytea[])) AND d.kind = 'authoritative' AND r.active AND r.removed_at IS NULL
                AND NOT coalesce(CASE WHEN r.dated THEN (
@@ -344,6 +345,25 @@ pub(super) fn push_identifiers(
                AND NOT EXISTS (
                    SELECT 1 FROM pix.source_record o
                    WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
+                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now())
+               ))
+         OR p.id IN (
+             SELECT l.person_id FROM pix.identifier_ahead a
+             JOIN pix.source_record r ON ",
+    );
+    query.push(begun!("r.id", "r.head_version"));
+    query.push(
+        " JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+             WHERE (a.domain_id, a.identifier_hmac) IN (SELECT * FROM unnest(",
+    );
+    query.push_bind(domain_ids);
+    query.push("::uuid[], ");
+    query.push_bind(hmacs);
+    query.push(
+        "::bytea[])) AND r.active AND r.removed_at IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM pix.source_record o
+                   WHERE o.domain_id = a.domain_id AND o.identifier_hmac = a.identifier_hmac
                      AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now())
                ))",
     );

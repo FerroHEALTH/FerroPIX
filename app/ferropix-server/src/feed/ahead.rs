@@ -5,8 +5,9 @@
 //!
 //! A Source can state today the number a patient has from next month, and sends
 //! nothing on that day. So an identifier of an `authoritative` domain whose period
-//! has not begun is kept apart from those the record carries: no answer and no match
-//! reads it. [`crate::feed::ended`] adds it to the record at its first moment.
+//! has not begun is kept apart from those the record carries: no match reads it, and an
+//! answer from its first moment on ([`crate::store::xref`]). [`crate::feed::ended`] adds it
+//! to the record after that.
 //!
 //! A row is of the version whose message stated it, and stands until a later
 //! message states the identifiers of the record again (`pix.still_ahead`). FHIR R4

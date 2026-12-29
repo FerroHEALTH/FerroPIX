@@ -91,11 +91,11 @@ A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
 success, or one `error` issue.
 
-Beside a success stands one `warning` issue for each identifier, link or label in this table.
+Beside a success stands one `warning` issue for each identifier, link, label or element in this table.
 Its `expression` is the place, `Patient.identifier[1]` for the second identifier, and
 its `diagnostics` the reason. It never holds the value, the reference or the label. The feed is applied, so do not read a warning as a refusal:
 
-| Identifier, link or label | Issue |
+| Identifier, link, label or element | Issue |
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored. When it is the one you feed, the record is kept and is not found by it |
@@ -104,9 +104,11 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
+| `Patient.active` `false` without a `replaced-by` link, while another record of the patient is in use | `business-rule`: the record is kept, and the patient is served with `active` `true` |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
 | a `seealso` link to a `RelatedPerson` with an identifier or a name beside its reference | `not-supported`: stored with [its reference alone](pmir-registry.md#the-feed-a-source-sends-iti-93) |
+| a `multipleBirthInteger` below 1, or a `multipleBirth[x]` or `gender` without a value, unless its `data-absent-reason` says that you know none, such as `unknown` (`masked` and `as-text` say that there is a value) | `value`: the record of a newborn may wait for a data steward instead of joining another ([Hard conflicts](../operate/matching.md#hard-conflicts)) |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient
@@ -130,6 +132,7 @@ A feed that is refused changes nothing:
 | the condition's domain is unknown or retired | `400`, `code-invalid`, "identifier Assigning Authority not found" |
 | an identifier with an empty value | `422`, `business-rule` |
 | a `gender` other than `male`, `female`, `other` or `unknown` | `422`, `code-invalid`; the known one stays |
+| a message that would create or merge a record whose identifier was erased | `422`, `business-rule`; a new identifier of the same patient is taken, also with the same national number. Find out whether the identifier is in use before you drop the message: a patient who is in care again, or a new patient who was given it, is sent under a new one |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
 | an identifier that is or was another patient's, when the message does not say whose it is, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |

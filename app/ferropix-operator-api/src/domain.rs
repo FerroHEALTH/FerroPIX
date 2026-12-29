@@ -142,6 +142,19 @@ pub struct DomainPage {
     /// The versions received on each of the last [`FED_DAYS`] days, the
     /// oldest first.
     pub fed_per_day: Vec<DayFeeds>,
+    /// The records whose Source states a value that is not read.
+    pub unread: Unread,
+}
+
+/// How many current records of a domain hold a value their Source stated and the
+/// server cannot read, by element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unread {
+    /// Those with a birth order or multiple birth that is not read.
+    pub births: u64,
+    /// Those with an administrative gender that is not read.
+    pub genders: u64,
 }
 
 /// The body of `POST {base}/operator/domains`, behind the administrator

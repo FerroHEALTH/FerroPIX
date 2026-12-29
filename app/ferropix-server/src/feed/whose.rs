@@ -26,7 +26,7 @@ use crate::matching::subject::Subject;
 
 use crate::store::demographics;
 use crate::store::identifier::Ending;
-use crate::store::record::{Domain, RecordId};
+use crate::store::record::{self, Domain, RecordId};
 
 /// What a message states of the periods of the identifier it is fed under.
 #[derive(Debug, Clone, Default)]
@@ -174,9 +174,9 @@ pub(super) struct Target {
     pub from: Option<RecordId>,
 }
 
-/// A former holder: the record, its head version, its person, the period held of it and
-/// its demographics.
-type FormerRow = (Uuid, i32, Option<Uuid>, Option<String>, String);
+/// A former holder: the record, its head version, its person, when it began, the period
+/// held of it and its demographics.
+type FormerRow = (Uuid, i32, Option<Uuid>, i64, Option<String>, String);
 
 impl Feeder {
     /// Returns the record `patient` is a version of, of those that have or had the
@@ -217,7 +217,7 @@ impl Feeder {
             "SELECT r.id, r.head_version,
                     (SELECT l.person_id FROM pix.link l
                      WHERE l.record_id = r.id AND upper_inf(l.valid)),
-                    r.own_period, v.demographics::text
+                    extract(epoch FROM r.created_at)::bigint, r.own_period, v.demographics::text
              FROM pix.source_record r
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
              WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
@@ -240,7 +240,7 @@ impl Feeder {
         };
         let former = rows
             .iter()
-            .map(|(_, _, _, period, text)| common(text, period.as_ref()))
+            .map(|(_, _, _, _, period, text)| common(text, period.as_ref()))
             .collect::<Result<Vec<_>, _>>()?;
         let present_holder = (holder, over && !present.removed);
         let when = periods.map_or(When::Unsaid, |periods| periods.when);
@@ -251,10 +251,10 @@ impl Feeder {
                 from: None,
             }),
             Whose::Former(place) => {
-                let (id, version, person, ..) = rows
+                let (id, version, person, began, ..) = rows
                     .get(place)
                     .ok_or(FeedError::HolderUnclear(Unclear::Whose))?;
-                let locked = Locked::former(*id, *version, *person);
+                let locked = Locked::former(*id, *version, *person, record::began(*began)?);
                 let head = match head {
                     Some(_) => write::head(&mut *transaction, &locked).await?,
                     None => None,

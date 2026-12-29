@@ -1163,6 +1163,9 @@ person as the deprecated `Patient` (PMIR 1.6.0 §2:3.93.4.1.2.4). The
 sender delivers a subscription's messages one at a time and in order, with
 the headers the subscription's `channel.header` asks for (FHIR R4
 `Subscription.channel.header`), within the retry bounds of `[pmir] feed`.
+A change after the `Subscription.end` a subscriber stated is not written for it (FHIR R4
+`Subscription.end`); an erasure is, since the subscriber may hold the patient still, which
+is our own design (GDPR Art. 19).
 It authenticates to each Patient Identity Consumer the operator names in
 `[[pmir.feed.consumers]]`, the family's endpoint table: a message whose
 channel endpoint lies under an entry's URL prefix carries that Consumer's

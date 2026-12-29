@@ -53,6 +53,7 @@ mod schema;
 mod sealing;
 mod settled;
 mod shared_number;
+mod silent;
 mod subscription_owner;
 mod subscriptions;
 pub(crate) mod supplier;

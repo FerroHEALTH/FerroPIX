@@ -293,6 +293,8 @@ export const en = {
         birth_order: 'Two children of one birth',
         birth_order_unsaid: 'May be a multiple birth: not said which child',
         gender_unread: 'The sex a source sent could not be read',
+        unnamed: 'Newborn or renamed: no name tells which child',
+        two_numbers: 'A young child with two numbers of one source',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',

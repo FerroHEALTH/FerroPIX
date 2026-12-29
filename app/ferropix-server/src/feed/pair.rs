@@ -213,17 +213,19 @@ pub async fn rescored(
     if conflicts.is_empty() {
         conflicts.extend(conflict::births_between(&a, &b));
     }
-    let birth =
-        |conflict: &Conflict| matches!(conflict, Conflict::BirthOrder | Conflict::BirthOrderUnsaid);
+    let birth = |conflict: &Conflict| {
+        matches!(
+            conflict,
+            Conflict::BirthOrder | Conflict::BirthOrderUnsaid | Conflict::Unnamed
+        )
+    };
     // Which decision kept them apart is not read again: it holds until a steward's link. Nor is
-    // what the other records of the two persons state of a birth, which the pair does not hold.
+    // what the other records of the two persons state of a birth or of a number, which the pair
+    // does not hold.
     let of_birth = conflicts.iter().any(birth);
-    conflicts.extend(
-        found
-            .conflicts
-            .iter()
-            .filter(|kept| **kept == Conflict::KeptApart || (birth(kept) && !of_birth)),
-    );
+    conflicts.extend(found.conflicts.iter().filter(|kept| {
+        matches!(kept, Conflict::KeptApart | Conflict::TwoNumbers) || (birth(kept) && !of_birth)
+    }));
     result.evidence.conflicts = conflicts;
     result.grade = result.grade.max(Grade::Possible);
     result.evidence.grade = result.grade;

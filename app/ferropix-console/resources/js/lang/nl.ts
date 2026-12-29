@@ -297,6 +297,8 @@ export const nl: ConsoleMessages = {
         birth_order: 'Twee kinderen van één geboorte',
         birth_order_unsaid: 'Misschien een meerling: niet gezegd welk kind',
         gender_unread: 'Het geslacht dat een bron stuurde is niet leesbaar',
+        unnamed: 'Pasgeboren of hernoemd: geen naam zegt welk kind',
+        two_numbers: 'Een jong kind met twee nummers van één bron',
     } as Record<string, string>,
     conflict: {
         title: 'Twee verschillende nummers, dus waarschijnlijk twee patiënten',

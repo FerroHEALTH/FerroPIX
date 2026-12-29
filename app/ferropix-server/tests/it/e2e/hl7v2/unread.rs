@@ -237,7 +237,9 @@ async fn an_empty_field_ends_nothing_and_the_null_value_ends_an_order_that_is_no
     let v2 = Box::pin(V2::start(Cursors::default())).await;
     let own = "H-1^^^HOSP";
     warned(&v2, &child(own, "W-1", &[(24, "J")]), &[(24, "103")]).await;
-    accepted(&v2, &child("L-1^^^LAB", "W-2", &[])).await;
+    // The number of the hospital says which child it is once the order is no longer in doubt.
+    let beside = child("L-1^^^LAB~H-1^^^HOSP", "W-2", &[]);
+    accepted(&v2, &beside).await;
     accepted(&v2, &child(own, "W-3", &[])).await;
     assert_eq!(2, persons(&v2).await, "an empty field changes nothing");
     accepted(&v2, &child(own, "W-4", &[(24, NULL)])).await;

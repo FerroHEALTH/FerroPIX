@@ -46,7 +46,7 @@ pub(super) fn yesterday() -> String {
 }
 
 /// An unnamed child of one birth, under the one number typed for both, with `said`.
-fn child(own: Option<(&str, &str)>, said: &Value) -> Value {
+pub(super) fn child(own: Option<(&str, &str)>, said: &Value) -> Value {
     let mut identifiers = vec![json!({"system": BSN_SYSTEM, "value": bsn(0).expose()})];
     if let Some((system, value)) = own {
         identifiers.insert(0, json!({"system": system, "value": value}));
@@ -64,7 +64,12 @@ fn child(own: Option<(&str, &str)>, said: &Value) -> Value {
 }
 
 /// Feeds [`child`] as `value` of `system` and returns the warnings.
-async fn fed(harness: &Harness, system: &str, value: &str, said: &Value) -> Vec<(String, String)> {
+pub(super) async fn fed(
+    harness: &Harness,
+    system: &str,
+    value: &str,
+    said: &Value,
+) -> Vec<(String, String)> {
     let body = serde_json::from_value(child(Some((system, value)), said)).expect("a patient");
     let answer = harness.feed(system, value, &body).await;
     assert!(answer.status.is_success(), "{}", answer.body);
@@ -72,7 +77,7 @@ async fn fed(harness: &Harness, system: &str, value: &str, said: &Value) -> Vec<
 }
 
 /// Whether the hospital's H-1 and the laboratory's L-1 are one person.
-async fn joined(harness: &Harness) -> bool {
+pub(super) async fn joined(harness: &Harness) -> bool {
     owner(harness, HOSPITAL_DOMAIN, "H-1").await == owner(harness, LABORATORY_DOMAIN, "L-1").await
 }
 
@@ -139,6 +144,13 @@ async fn iti_104_still_joins_records_that_state_nothing_or_say_that_nothing_is_k
         json!({"_multipleBirthBoolean": absent("asked-declined")}),
     ] {
         let harness = Harness::start(synthetic_seeds()).await;
+        // The number of the hospital says which child it is, whatever the birth was.
+        let mut said = said;
+        said["identifier"] = json!([
+            {"system": LABORATORY_DOMAIN, "value": "L-1"},
+            {"system": BSN_SYSTEM, "value": bsn(0).expose()},
+            {"system": HOSPITAL_DOMAIN, "value": "H-1"}
+        ]);
         let boy = json!({"gender": "male"});
         assert_eq!(NOTHING, *fed(&harness, HOSPITAL_DOMAIN, "H-1", &boy).await);
         assert_eq!(
@@ -277,8 +289,11 @@ async fn a_third_record_that_says_nothing_waits_beside_a_person_with_an_order_th
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
+    let first = json!({"multipleBirthInteger": 1});
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &first).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &first).await;
+    assert!(joined(&harness).await);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
-    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
     let zero = json!({"multipleBirthInteger": 0});
     fed(&harness, LABORATORY_DOMAIN, "L-1", &zero).await;
     fed(&harness, PRACTICE_DOMAIN, "P-1", &json!({})).await;
@@ -298,15 +313,19 @@ async fn a_match_on_a_sex_that_is_not_read_is_not_certain_when_a_record_states_o
         &harness,
         HOSPITAL_DOMAIN,
         "H-1",
-        &json!({"gender": "female"}),
+        &json!({"gender": "female", "multipleBirthInteger": 1}),
     )
     .await;
-    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    let first = json!({"multipleBirthInteger": 1});
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &first).await;
     assert!(joined(&harness).await);
-    let asked = child(None, &json!({"_gender": absent("error")}));
+    let asked = child(
+        None,
+        &json!({"_gender": absent("error"), "multipleBirthInteger": 1}),
+    );
     let found = graded(&matched(&harness, &asked, false).await);
     assert_eq!(vec!["probable"], grades(&found));
-    let silent = child(None, &json!({}));
+    let silent = child(None, &first);
     let found = graded(&matched(&harness, &silent, false).await);
     assert_eq!(vec!["certain"], grades(&found));
 }
@@ -349,8 +368,9 @@ async fn a_person_joined_before_a_record_of_it_states_an_order_that_is_not_read_
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
-    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    let first = json!({"multipleBirthInteger": 1});
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &first).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &first).await;
     assert!(joined(&harness).await);
     assert_eq!(
         0,

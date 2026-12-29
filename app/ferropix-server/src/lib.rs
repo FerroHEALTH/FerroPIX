@@ -123,7 +123,7 @@ async fn estimate(settings: Settings) -> Result<ExitCode, Failure> {
 }
 
 /// Runs `matching unconfirmed`: the persons a shared number joined whose
-/// records do not agree on a name and a birth date, one to a line, by id.
+/// records may be of two patients, one to a line with why, by id.
 #[expect(
     clippy::print_stdout,
     reason = "the job prints its list on standard output"
@@ -192,15 +192,25 @@ where
 }
 
 /// Writes `found` as tab-separated lines under a heading: the person, its
-/// records and the merge a steward undoes, `-` when there is none.
+/// records, the merge a steward undoes, `-` when there is none, and why it is listed.
 #[must_use]
 pub fn unconfirmed_list(found: &[store::unconfirmed::Unconfirmed]) -> String {
-    let mut lines = vec![String::from("person\trecords\tmerge")];
+    let mut lines = vec![String::from("person\trecords\tmerge\treasons")];
     lines.extend(found.iter().map(|person| {
         let merge = person
             .merge
             .map_or_else(|| String::from("-"), |merge| merge.to_string());
-        format!("{}\t{}\t{merge}", person.person, person.records)
+        let reasons: Vec<&str> = person
+            .reasons
+            .iter()
+            .map(|reason| reason.as_str())
+            .collect();
+        format!(
+            "{}\t{}\t{merge}\t{}",
+            person.person,
+            person.records,
+            reasons.join(",")
+        )
     }));
     lines.join("\n")
 }

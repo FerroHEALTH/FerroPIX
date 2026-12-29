@@ -267,12 +267,11 @@ async fn two_children_joined_before_their_order_was_known_are_listed() {
     }
     for (auto_link, numbered) in [(false, true), (true, false)] {
         let harness = started(auto_link).await;
-        // Neither states an order, as a release that did not compare it saw them.
-        newborn(&harness, FIRST, "", numbered).await;
-        newborn(&harness, SECOND, "", numbered).await;
+        // Both state one order, as when the second was typed for the first.
+        newborn(&harness, FIRST, &born(1), numbered).await;
+        newborn(&harness, SECOND, &born(1), numbered).await;
         let person = person_of(&harness, "H-1").await;
         assert_eq!(person, person_of(&harness, "L-1").await, "they are joined");
-        newborn(&harness, FIRST, &born(1), numbered).await;
         newborn(&harness, SECOND, &born(2), numbered).await;
         assert_eq!(
             person,
@@ -329,12 +328,12 @@ async fn one_order_unsaid_waits_as_probable_on_a_score() {
 }
 
 #[tokio::test]
-async fn one_order_on_both_records_or_none_on_either_still_grades_certain() {
+async fn one_order_on_both_records_grades_certain_and_none_on_either_does_not() {
     if !e2e_enabled() {
         return;
     }
     waits_graded((false, false), (&born(2), &born(2)), Grade::Certain, &[]).await;
-    waits_graded((false, false), ("", ""), Grade::Certain, &[]).await;
+    waits_graded((false, false), ("", ""), Grade::Probable, &["unnamed"]).await;
 }
 
 /// The grades ITI-119 answers a girl who states `birth`, of the certain matches
@@ -372,18 +371,16 @@ async fn a_match_on_a_record_with_an_order_is_certain_only_for_that_order() {
 }
 
 #[tokio::test]
-async fn a_match_on_a_record_with_no_order_is_certain_only_without_one() {
+async fn a_match_on_a_newborn_with_no_order_and_no_name_is_never_certain() {
     if !e2e_enabled() {
         return;
     }
     let harness = started(false).await;
     newborn(&harness, FIRST, "", false).await;
-    assert_eq!(vec!["certain"], answered(&harness, "", true).await);
-    assert_eq!(vec!["probable"], answered(&harness, &born(1), false).await);
-    assert_eq!(
-        Vec::<String>::new(),
-        answered(&harness, &born(1), true).await
-    );
+    for birth in ["", &born(1)] {
+        assert_eq!(vec!["probable"], answered(&harness, birth, false).await);
+        assert_eq!(Vec::<String>::new(), answered(&harness, birth, true).await);
+    }
 }
 
 /// Starts a server with one person of two records a steward linked: the
@@ -481,17 +478,24 @@ async fn a_person_of_no_multiple_birth_stays_a_certain_match() {
     }
     for first in ["", r#""multipleBirthBoolean":false"#] {
         let harness = started(true).await;
-        newborn(&harness, FIRST, first, false).await;
-        newborn(&harness, SECOND, "", false).await;
+        // A newborn without a name is never one alone, so this one has grown and has one.
+        let grown = |record, birth| {
+            let text = girl(record, birth, false)
+                .replace(r#""use":"temp","#, "")
+                .replace("Baby girl", "Sanne")
+                .replace("2026-10-25", "1966-08-17");
+            serde_json::from_str::<Document>(&text).expect("a patient")
+        };
+        fed(&harness, FIRST.0, FIRST.1, &grown(FIRST, first)).await;
+        fed(&harness, SECOND.0, SECOND.1, &grown(SECOND, "")).await;
         assert_eq!(
             person_of(&harness, "H-1").await,
             person_of(&harness, "L-1").await,
             "they are joined: {first}"
         );
-        assert_eq!(
-            vec!["certain"],
-            answered(&harness, "", true).await,
-            "{first}"
-        );
+        let text = serde_json::to_string(&grown(SECOND, "")).expect("a patient");
+        let asked = serde_json::from_str(&text).expect("a patient");
+        let found = graded(&matched(&harness, &asked, true).await);
+        assert_eq!(vec!["certain"], grades(&found), "{first}");
     }
 }

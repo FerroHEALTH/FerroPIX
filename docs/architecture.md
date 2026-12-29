@@ -554,6 +554,20 @@ same order, whose twin that record may be about. The bit is kept
 with the scoring features, so a feed reads nothing more for it. A record loaded long
 after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
 told from a name.
+**When nobody says a word of the birth** (#1370). Most hospitals never state a multiple
+birth, and some send "no" for everybody, so two unnamed twins under one number say nothing
+that parts them. Two records born on one day are therefore held, with the `unnamed`
+conflict and at most `probable`, when the name they share is of neither the patient's own
+as above, or when both began in the first 180 days and share none. One same order on both
+releases them, and so does the own number of one record carried by the other: its Source
+then says which patient it means, which another number both carry, such as the mother's,
+does not. ITI-119 and the scorer know no own number and grade such a pair `probable`.
+Children who are loaded later all begin on that day, so for them the Source is asked: while
+the child is under five years at the join, two persons that hold two numbers of one
+domain and none in common wait, with the `two_numbers` conflict. A third record that fits
+both joins neither, unless it carries the number of one. From the fifth birthday a person
+registered twice becomes one by an authoritative number as before. The ages are our own
+design.
 A birth order or a sex that is stated and not read is not the same as none
 (#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
 below 1, an element without a value unless its `data-absent-reason` says that the
@@ -566,9 +580,10 @@ the two. Where no name tells, such a birth joins no other without a steward, wit
 `birth_order_unsaid` conflict, and such a sex no record that states one, with the
 `gender_unread` conflict. The operator API counts such records by domain.
 Both grade `probable` at most. `ferropix matching
-unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make, and those a record with such a birth or
-sex is in; an upgrade changes none of them. The rule of a BSN system drops
+unconfirmed` lists, each with its reasons, the persons a number joined whose records do
+not all agree, which a release up to v0.0.70 could make, those a record with such a birth
+or sex is in, a name alone telling or not, and those the two rules above would hold; an
+upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is

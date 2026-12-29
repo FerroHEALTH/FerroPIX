@@ -469,7 +469,7 @@ mod tests {
         use MultipleBirth::{Order, Several, Single, Unread};
         let scorer = Scorer::new(&Matching::default());
         let today = scorer.rate(&newborn(None), &newborn(None));
-        assert_eq!(Grade::Certain, today.1);
+        assert_eq!(Grade::Probable, today.1, "neither has a name of its own");
         for (one, other) in [
             (Some(Order(1)), None),
             (Some(Several), None),
@@ -478,6 +478,8 @@ mod tests {
             (Some(Unread), None),
             (Some(Unread), Some(Single)),
             (Some(Unread), Some(Unread)),
+            (Some(Single), None),
+            (Some(Single), Some(Single)),
         ] {
             let (a, b) = (newborn(one), newborn(other));
             let rated = scorer.rate(&a, &b);
@@ -485,13 +487,8 @@ mod tests {
             assert_eq!(rated.1, scorer.grade(rated.0), "{one:?} {other:?}");
             assert_eq!(rated, scorer.rate(&b, &a), "{one:?} {other:?}");
         }
-        for (one, other) in [
-            (Some(Order(2)), Some(Order(2))),
-            (Some(Single), None),
-            (Some(Single), Some(Single)),
-        ] {
-            assert_eq!(today, scorer.rate(&newborn(one), &newborn(other)));
-        }
+        let second = newborn(Some(Order(2)));
+        assert_eq!(Grade::Certain, scorer.rate(&second, &second).1);
     }
 
     #[test]
@@ -500,6 +497,11 @@ mod tests {
         let girl = Subject {
             postal_codes: vec![String::from("1234AB")],
             ..newborn(None)
+        };
+        // One order says that the two are one child, so the sex alone is asked.
+        let girl = Subject {
+            multiple_birth: Some(MultipleBirth::Order(1)),
+            ..girl
         };
         let unread = Subject {
             gender: None,
@@ -519,11 +521,12 @@ mod tests {
     #[test]
     fn a_name_of_the_patients_own_outweighs_what_is_not_read_and_no_known_twin() {
         let scorer = Scorer::new(&Matching::default());
-        let whole = scorer.rate(&newborn(None), &newborn(None));
         let own = Subject {
             stand_in: false,
             ..newborn(None)
         };
+        let whole = scorer.rate(&own, &newborn(None));
+        assert_eq!(Grade::Certain, whole.1);
         let beside = |birth| scorer.rate(&own, &newborn(Some(birth)));
         assert_eq!(whole, beside(MultipleBirth::Unread));
         for birth in [MultipleBirth::Several, MultipleBirth::Order(1)] {

@@ -24,6 +24,7 @@ FerroPIX does not keep of its messages.**
 - **Two newborns of whom nothing says that they are the same child wait for a steward.**
   A number typed for both could make them one patient (#1350, #1370).
 - **After a merge the surviving patient is found by the numbers of both** (#1326).
+- **A subscription is sent nothing new after its `end`** (#1396).
 - **A source is told what is left out.** The answer stays `AA`, or a success over FHIR,
   with one warning for each number, link or field that is not kept, and one when a message
   changes the given name or the birth year of a patient, as when a newborn gets a name. An
@@ -61,6 +62,10 @@ FerroPIX does not keep of its messages.**
   relative reference is given back as it was sent (#1348).
 - **After a subscription ended, messages that were already taken up for sending can still go
   out for some minutes** (#1363).
+- **Messages that already waited when a subscription reached its `end` still go out,**
+  without a limit in time when the subscriber was down. Nobody is told that the
+  subscription ended: its `status` stays `active`. To have nothing more sent, end it
+  yourself with `POST /operator/subscriptions/{id}/end` (#1396).
 - **`$match` calls a patient `certain` on little.** A family name and a birth date are
   enough when nothing else is stated. Have a person look before a system acts on `certain`
   (#1239).
@@ -149,6 +154,7 @@ FerroPIX does not keep of its messages.**
 - A message under a number of an authoritative domain is refused, `422` or `AE`, when no given name is the same and the birth year differs from those of the patient who has or had the number, also when that patient was sent without a last day. It was written over them. A patient registered under the wrong person is removed and sent again in ITI-104; in HL7 v2 the book says how (#1374).
 - A message that changes the first given name or the birth year of a record is stored with a warning, in ITI-104, ITI-93 and ITI-8, and its audit record names the field in `outcomeDesc`. A mistyped number of a twin, or of a parent and a child of one name, was written over the patient who had it without a word. An interface sees more warnings beside a success: they are no refusal (#1374).
 - A pair in the review queue stayed there after its source merged the two records (HL7 v2 `A40`, or ITI-104 with `replaced-by`), and a steward could only answer **Not a match** or put it off. The source's merge now closes the pair, and the page of the merge names it. A pair of the replaced record with a record of another patient stays, and closes once that patient is linked with the record that took its place. **To do:** a pair that such a merge left in the queue before the upgrade stays until the patient is part of another merge. Answer it with **Not a match**: that keeps nothing apart, since the two are one patient already (#1385).
+- A PMIR subscriber that states an `end` for its subscription is told of no change after it. FerroPIX kept the `end` and went on sending patients' data. Messages that wait when the end comes still go out, and the `status` still reads `active`: delete a subscription that is to be sent nothing at all (#1396).
 
 ## [0.0.74] - 2026-12-26
 

@@ -1,1 +1,0 @@
-- The pseudonym of an erased patient is given to nobody else: `pseudonym return` and `POST /operator/pseudonyms/return` refuse it. An erased number is remembered with the day and not the instant, is forgotten after `erasure.keep_numbers` also while the journal cannot be used, and neither key of `[erasure]` may be the key of the database.

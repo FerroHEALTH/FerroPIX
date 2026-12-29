@@ -74,6 +74,11 @@ async fn waiting(store: &Store) -> i64 {
     count(store, rows).await
 }
 
+/// Whether the sender finds that the sending to an ended subscription is over.
+async fn ends(store: &Store) -> bool {
+    outbox::next_due(store).await.expect("it reads").over
+}
+
 /// Waits until the sending to the subscription `id` is over.
 async fn over(store: &Store, id: Uuid) {
     for _ in 0..400 {
@@ -115,6 +120,7 @@ async fn a_subscription_an_administrator_ends_takes_the_deletion_first() {
     assert_eq!(vec![act.to_string()], Vec::from_iter(said.erasures));
     assert!(said.sent_until.is_some(), "it is sent for a while");
     assert_eq!(1, waiting(&store).await, "the deletion waits still");
+    assert!(!ends(&store).await, "so the sender ends nothing yet");
 
     let stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| rows.iter().all(|row| row.2)).await;
@@ -156,6 +162,7 @@ async fn a_subscriber_that_takes_nothing_in_time_is_named_as_not_told() {
         .execute(store.pool())
         .await
         .expect("its time is over");
+    assert!(ends(&store).await, "the sender is told so");
     let stop = sender(&store, &wake, &harness.audit);
     over(&store, id).await;
     stop.send(true).expect("the sender runs");

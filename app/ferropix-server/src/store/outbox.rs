@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::hl7v2::{Consumer, Notification};
+use crate::store::ending::OVER;
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
 
@@ -426,6 +427,8 @@ pub struct Next {
     /// Whether pseudonyms that exist already are to be written for a
     /// subscription nothing else waits for ([`crate::feed::load`]).
     pub load: bool,
+    /// Whether the sending to an ended subscription is over ([`crate::store::ending`]).
+    pub over: bool,
 }
 
 /// The loads of pseudonyms the sender may go on with, as `FROM` and `WHERE`
@@ -438,24 +441,27 @@ pub(crate) const OPEN_LOADS: &str =
                        WHERE o.subscription_id = l.subscription_id
                          AND o.delivered_at IS NULL AND o.abandoned_at IS NULL)";
 
-/// Returns when the next row falls due and whether a load is open, in one
-/// statement, since the sender asks it on every pass.
+/// Returns when the next row falls due, whether a load is open and whether the
+/// sending to an ended subscription is over, in one statement, since the sender
+/// asks it on every pass.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn next_due(store: &Store) -> Result<Next, StoreError> {
     // NOTE: PostgreSQL 18 §9.18.4: GREATEST skips a NULL argument, so the overdue clamp
     // stays in Rust and `min` over no waiting row stays NULL, which is `None` (#490).
-    let (wait, load): (Option<f64>, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
-                EXISTS (SELECT 1 {OPEN_LOADS})
+    let (wait, load, over): (Option<f64>, bool, bool) =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
+                EXISTS (SELECT 1 {OPEN_LOADS}), EXISTS (SELECT 1 {OVER})
          FROM {PENDING} p"
-    )))
-    .fetch_one(store.pool())
-    .await?;
+        )))
+        .fetch_one(store.pool())
+        .await?;
     Ok(Next {
         due: wait.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, 86_400.0))),
         load,
+        over,
     })
 }
 

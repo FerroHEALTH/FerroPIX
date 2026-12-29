@@ -202,9 +202,6 @@ async fn run(
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
             }
         }
-        if let Some(ends) = &channels.ends {
-            ending::end(&store, ends).await;
-        }
         let next = match outbox::next_due(&store).await {
             Ok(next) => next,
             Err(error) => {
@@ -212,6 +209,9 @@ async fn run(
                 Next::default()
             }
         };
+        if let Some(ends) = channels.ends.as_ref().filter(|_| next.over) {
+            ending::end(&store, ends).await;
+        }
         if next.load {
             match load::step(&store).await {
                 Ok(true) => continue,

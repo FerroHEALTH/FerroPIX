@@ -128,6 +128,14 @@ pub async fn end(
     }))
 }
 
+/// The ended subscriptions whose sending is over, as `FROM` and `WHERE` over `s`: each
+/// took all it was to be told, or its time is over.
+pub(crate) const OVER: &str = "FROM pix.subscription s
+     WHERE s.ending_until IS NOT NULL
+       AND (s.ending_until <= now() OR NOT EXISTS (
+            SELECT 1 FROM pix.outbox o WHERE o.subscription_id = s.id
+              AND o.delivered_at IS NULL AND o.abandoned_at IS NULL))";
+
 /// Stops the sending to one ended subscription that took all it was to be told, or whose
 /// time is over, and returns it with the acts it was not told of; `None` when none is due.
 ///
@@ -137,14 +145,10 @@ pub async fn end(
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
 pub async fn over(connection: &mut PgConnection) -> Result<Option<Ended>, StoreError> {
-    let due: Option<(Uuid, Option<String>, String)> = sqlx::query_as(
-        "SELECT s.id, s.client_id, s.endpoint FROM pix.subscription s
-         WHERE s.ending_until IS NOT NULL
-           AND (s.ending_until <= now() OR NOT EXISTS (
-                SELECT 1 FROM pix.outbox o WHERE o.subscription_id = s.id
-                  AND o.delivered_at IS NULL AND o.abandoned_at IS NULL))
-         ORDER BY s.ending_until, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED",
-    )
+    let due: Option<(Uuid, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT s.id, s.client_id, s.endpoint {OVER}
+         ORDER BY s.ending_until, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED"
+    )))
     .fetch_optional(&mut *connection)
     .await?;
     let Some((id, client, endpoint)) = due else {

@@ -228,8 +228,7 @@ async fn a_match_on_a_sex_that_is_not_read_is_not_certain_when_a_record_states_o
     .await;
     fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
     assert!(joined(&harness).await);
-    let mut asked = child(None, &json!({"_gender": absent("error")}));
-    asked["identifier"] = json!([]);
+    let asked = child(None, &json!({"_gender": absent("error")}));
     let found = graded(&matched(&harness, &asked, false).await);
     assert_eq!(vec!["probable"], grades(&found));
     let silent = child(None, &json!({}));

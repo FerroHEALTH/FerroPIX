@@ -44,6 +44,7 @@ mod resolve;
 pub mod returned;
 mod revise;
 pub mod steward;
+pub mod unclear;
 pub mod undone;
 pub mod untaken;
 mod whose;
@@ -67,6 +68,7 @@ use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_
 use crate::feed::change::{Completed, Stated};
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
+use crate::feed::unclear::Unclear;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
@@ -432,7 +434,7 @@ impl Feeder {
         }
         // A removal names the identifier alone, and not whose it is.
         if locked.reissued() {
-            return Err(FeedError::HolderUnclear);
+            return Err(FeedError::HolderUnclear(Unclear::Removal));
         }
         let action = write::recorded(
             &mut *transaction,
@@ -688,7 +690,7 @@ pub enum FeedError {
     /// The identifier is or was another patient's, and the message does not say which of
     /// the two it means.
     #[error("the identifier had another holder, and the message does not say which it means")]
-    HolderUnclear,
+    HolderUnclear(Unclear),
     /// The administrative gender is a code FHIR R4 does not give one
     /// ([`change::Part::read_in`]).
     #[error("the administrative gender is no code of FHIR R4 administrative-gender")]
@@ -733,7 +735,7 @@ impl FeedError {
                 | Self::Gender
                 | Self::NotFound
                 | Self::SurvivorNotFound
-                | Self::HolderUnclear
+                | Self::HolderUnclear(_)
         )
     }
 

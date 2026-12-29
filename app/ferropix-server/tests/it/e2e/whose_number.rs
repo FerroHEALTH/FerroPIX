@@ -14,6 +14,7 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::feed::unclear::Unclear;
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_testkit::containers::e2e_enabled;
 use http::{Method, StatusCode};
@@ -86,15 +87,17 @@ async fn taken(harness: &Harness, patient: &Value) -> Vec<String> {
     warnings.into_iter().map(|(_, kind)| kind).collect()
 }
 
-/// Holds that `answer` is a refusal that stored nothing.
-fn refused(answer: &Answer) {
+/// Holds that `answer` is the refusal that says `why`.
+fn refused(answer: &Answer, why: Unclear) {
     assert_eq!(
         StatusCode::UNPROCESSABLE_ENTITY,
         answer.status,
         "{}",
         answer.body
     );
-    assert_eq!("business-rule", answer.json()["issue"][0]["code"]);
+    let issue = &answer.json()["issue"][0];
+    assert_eq!("business-rule", issue["code"]);
+    assert_eq!(why.in_fhir(), issue["diagnostics"]);
 }
 
 /// How many records the store holds.
@@ -133,7 +136,7 @@ async fn a_late_death_of_the_former_holder_is_written_on_no_other_patient() {
     let dead = json!({"deceasedBoolean": true});
     let number = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
     let unsaid = with(&with(&mira(&[]), &dead), &json!({"identifier": [number]}));
-    refused(&sent_under(&harness, 0, &unsaid).await);
+    refused(&sent_under(&harness, 0, &unsaid).await, Unclear::Whose);
     ilse_stands(&harness).await;
     assert_eq!(
         Value::Null,
@@ -163,7 +166,7 @@ async fn a_removal_of_a_number_that_passed_on_removes_nobody() {
     let answer = harness
         .send(Method::DELETE, &uri, Some(&harness.source()), &[], None)
         .await;
-    refused(&answer);
+    refused(&answer, Unclear::Removal);
     ilse_stands(&harness).await;
 }
 
@@ -189,7 +192,7 @@ async fn the_next_holder_sent_before_the_first_day_is_refused() {
     let harness = Harness::start(synthetic_seeds()).await;
     taken(&harness, &mira(&[json!({"end": "2999-12-31"})])).await;
     let ahead = ilse(&[json!({"start": "3000-01-01"})]);
-    refused(&sent_under(&harness, 0, &ahead).await);
+    refused(&sent_under(&harness, 0, &ahead).await, Unclear::Early);
     let found = named(&harness, "Mira").await;
     assert_eq!("1950-01-02", found["birthDate"]);
     assert_eq!(
@@ -225,7 +228,7 @@ async fn a_merge_into_an_ended_number_joins_no_other_patient_to_its_former_holde
         let fed = sent_under(&harness, index, &numbered(patient, index)).await;
         assert!(fed.status.is_success(), "{}", fed.body);
     }
-    refused(&sent_under(&harness, 1, &replaced(1)).await);
+    refused(&sent_under(&harness, 1, &replaced(1)).await, Unclear::Merge);
     let ilse = named(&harness, "Ilse").await;
     assert_eq!(
         reference(&ilse),
@@ -399,4 +402,41 @@ async fn in_iti_8_an_event_before_the_end_and_what_was_known_of_the_former_holde
         assert_eq!(1, told(&answer).len(), "the Source is told: {answer}");
         assert_eq!(1, queue(&v2.pix, "").await.total);
     }
+}
+
+#[tokio::test]
+async fn in_iti_8_a_message_that_is_refused_holds_up_no_other_and_passes_once_it_says_whose_it_is()
+{
+    if !e2e_enabled() {
+        return;
+    }
+    let registry = |message: &str| message.replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1);
+    let until = format!("{}^^^^20200131", bsn_cx(0));
+    let from = format!("{}^^^20200201", bsn_cx(0));
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    for (control, number, name, born) in [
+        ("Q-1", &until, 0, "19800229"),
+        ("Q-2", &from, 3, "19700101"),
+    ] {
+        let answer = v2
+            .send(&registry(&adt("A01", control, number, name, born)))
+            .await;
+        assert_eq!("AA", code(&answer), "{answer}");
+    }
+    let unsaid = registry(&adt("A08", "Q-3", &bsn_cx(0), 0, "19800229"));
+    let answer = v2.send(&unsaid).await;
+    assert_eq!("AE", code(&answer), "{answer}");
+    let fault = ["PID^1^3^1^1", "207", "E"].map(str::to_owned);
+    assert_eq!(vec![fault], told(&answer));
+    assert_eq!(
+        "AE",
+        code(&v2.send(&unsaid).await),
+        "sent again as it is, it stays refused"
+    );
+    let another = registry(&adt("A01", "Q-4", &bsn_cx(5), 5, "19600101"));
+    assert_eq!("AA", code(&v2.send(&another).await), "the next one passes");
+    let said = registry(&adt("A08", "Q-5", &until, 0, "19800229"));
+    let answer = v2.send(&said).await;
+    assert_eq!("AA", code(&answer), "with her period: {answer}");
+    assert_eq!(3, records(&v2.pix).await);
 }

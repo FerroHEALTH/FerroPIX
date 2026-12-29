@@ -439,6 +439,11 @@ fn refused_change(error: &FeedError) -> Applied {
         FeedError::Subsumed(_) => UNMERGE,
         FeedError::Identifier { .. } => IDENTIFIER_REFUSED,
         FeedError::Gender => GENDER_REFUSED,
+        FeedError::HolderUnclear(why) => Applied::Refused {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            issue: IssueType::BusinessRule,
+            diagnostics: why.in_fhir(),
+        },
         _ => NOT_HELD,
     }
 }

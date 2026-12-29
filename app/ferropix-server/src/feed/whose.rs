@@ -18,6 +18,7 @@ use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::unclear::Unclear;
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store};
 use crate::matching::conflict;
@@ -250,7 +251,9 @@ impl Feeder {
                 from: None,
             }),
             Whose::Former(place) => {
-                let (id, version, person, ..) = rows.get(place).ok_or(FeedError::HolderUnclear)?;
+                let (id, version, person, ..) = rows
+                    .get(place)
+                    .ok_or(FeedError::HolderUnclear(Unclear::Whose))?;
                 let locked = Locked::former(*id, *version, *person);
                 let head = match head {
                     Some(_) => write::head(&mut *transaction, &locked).await?,
@@ -269,7 +272,8 @@ impl Feeder {
                     ..Target::default()
                 })
             }
-            Whose::Unclear => Err(FeedError::HolderUnclear),
+            Whose::Unclear if when == When::Later => Err(FeedError::HolderUnclear(Unclear::Early)),
+            Whose::Unclear => Err(FeedError::HolderUnclear(Unclear::Whose)),
         }
     }
 
@@ -302,7 +306,7 @@ impl Feeder {
         if conflict::may_link_alone(&merged, &survivor) {
             Ok(())
         } else {
-            Err(FeedError::HolderUnclear)
+            Err(FeedError::HolderUnclear(Unclear::Merge))
         }
     }
 }

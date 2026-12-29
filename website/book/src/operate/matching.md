@@ -231,16 +231,30 @@ After the number passed to another patient, these messages under it are read as 
 | agrees with the patient who has the number now | it is of that patient |
 | states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
 | states a period of now | it is of the patient who has it now |
-| states none of these | refused. Send it with the period |
-| removes the number | refused, because it does not say whose it is. Send the patient with the end of the number instead |
+| states none of these | refused |
+| removes the number | refused |
 
-Also refused are:
+#### A message that is refused
 
-- the next holder of a number that is still another patient's, sent before the first day:
-  send that patient on the first day or later;
-- a merge into or out of a number that may be over or had another holder, unless the two
-  records agree on the name, the birth date and the sex. Feed the patient under the number
-  first, or let a steward join the two.
+The answer is `422` in ITI-104 and `AE` in HL7 v2. Nothing is stored, and the text says which
+of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in PID-3.
+
+| Refused | What to send |
+|---|---|
+| a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today. For a former one: the period you sent for them before, with the same dates, and no other |
+| the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
+| a removal (ITI-104 only) | The patient, with the last day of the number |
+| a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
+
+- **The last day of the present patient comes first.** FerroPIX compares two patients only
+  when it knows that the number ends. When the patient who has it was sent without a last day,
+  the next holder is read as a correction of that patient and takes their place.
+- **Send the patients of one number in the order of their periods,** the earliest first, such
+  as at a first load. A former holder whom FerroPIX never knew is refused once the number is
+  another patient's.
+- **One refused message is no reason to stop.** It never passes unchanged. Let the interface
+  put it aside and go on with the next patient
+  ([HL7 v2](../integrate/hl7v2-face.md#when-a-message-is-refused), [ITI-104](../integrate/pixm-manager.md#feed-the-cross-reference-iti-104)).
 
 The first patient ever fed under a number is found by it at once, also when its period
 begins later. In a `local` domain none of this applies: the number is the key of the

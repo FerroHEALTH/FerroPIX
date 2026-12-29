@@ -132,7 +132,12 @@ A feed that is refused changes nothing:
 | a `gender` other than `male`, `female`, `other` or `unknown` | `422`, `code-invalid`; the known one stays |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
-| an identifier that is or was another patient's, when the message does not say which of them it means, also in a removal and a merge | `422`, `business-rule`; send it [with its period](../operate/matching.md#the-number-a-record-is-fed-under) |
+| an identifier that is or was another patient's, when the message does not say whose it is, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
+
+A `422` does not pass by itself: the same request gets it again. Put the request aside, go
+on with the next patient, and let a person correct it. FerroPIX takes requests in the order in
+which they arrive, so send the corrected one with the patient as they are by then. Repeat a request as it is only after a
+`503`.
 
 ## Every route
 

@@ -191,7 +191,7 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | The number you feed the patient under was another patient's before: this message began a new patient, and a steward sees the two. If it is one person, [this is how to send it](../operate/matching.md#the-number-a-record-is-fed-under). |
-| `AE`, ERR `PID^1^3^1^1` code `207` | The number you feed the patient under is or was another patient's, and the message does not say which of them it means. Nothing is stored. Send it with the first and the last day on which it is this patient's in CX-7 and CX-8, not before the first ([the rules](../operate/matching.md#the-number-a-record-is-fed-under)). |
+| `AE`, ERR `PID^1^3^1^1` code `207` | The number you feed the patient under is or was another patient's, and the message does not say whose it is, comes before the first day, or merges two who differ. Nothing is stored, and ERR-8 says what to send ([each case](../operate/matching.md#a-message-that-is-refused)). |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. It is not stored, and when it is the number you feed the patient under, the patient stays and is not found by it. |
 | `AA`, ERR `PID^1^3^n^7` code `0`, `W` | Only for a merge: the first valid day of repetition `n` has not begun, and the surviving patient does not get the number. Send an A08 of that patient with it. |
 | `AA`, ERR `PID^1^3^n^7` or `PID^1^3^n^8` code `102`, `W` | The first or the last valid day of repetition `n` is no date. The number is stored as one without that limit. Send `YYYYMMDD`. |
@@ -220,6 +220,25 @@ that takes any ERR for a refusal may stop its queue or send the message again, f
 example for each patient with an insurer's number FerroPIX has no domain for, or with
 a number in PID-2, PID-4, PID-19, PID-20 or PID-21. Let it
 read MSA-1, or ERR-4: `W` is a warning and `E` an error. Or add the domain.
+
+### When a message is refused
+
+An `AE` does not pass by itself. The same message gets an `AE` each time, so an
+interface engine that repeats it until it gets an `AA` stands still at one patient, and the
+messages of all others wait behind it. Set the engine up like this:
+
+- **At an `AE`:** put the message aside, go on with the next one, and show the message to a
+  person with its ERR. That person corrects it and sends it with a new MSH-10. With the old
+  MSH-10 it stays refused, also when the cause is gone.
+- **At an `AR`:** wait and send the same message again. The server could not take it, and
+  the next one would meet the same. Codes `200` and `203` are the exception: treat them as
+  an `AE`.
+
+The messages after it can go first. Keep EVN-2 in the corrected message, so it takes nothing
+newer away ([the order](#what-a-message-changes)). When an A40 is refused, correct it before
+you send the next A40 of either number.
+
+### A message sent again
 
 A message sent again with the same MSH-10 from the same sender is
 acknowledged with the code it got the first time and is not applied again.

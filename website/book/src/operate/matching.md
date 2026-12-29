@@ -214,7 +214,9 @@ patient.
 
 **When a hospital registers a child again under a new number**, the two wait until the
 hospital sends the merge (HL7 v2 `A40`, or ITI-104 with a `replaced-by` link), or the old
-number beside the new one in the next message. Either makes them one at once. The fifth
+number beside the new one in the next message. Either makes them one at once. After
+a merge the pair stays in the review queue, with the word that a source removed one of the
+records, and there is nothing left to link. The fifth
 birthday alone does not: FerroPIX looks again only when a message about the child comes.
 
 **While a pair waits**, FerroPIX holds two patients, and no answer says that there is another

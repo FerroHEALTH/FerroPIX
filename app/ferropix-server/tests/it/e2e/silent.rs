@@ -430,7 +430,7 @@ async fn the_number_two_waiting_newborns_share_answers_that_it_names_two() {
 }
 
 #[tokio::test]
-async fn the_merge_a_hospital_sends_ends_the_wait_of_a_young_child_with_two_numbers() {
+async fn the_merge_a_hospital_sends_makes_a_young_child_with_two_numbers_one() {
     if !e2e_enabled() {
         return;
     }
@@ -445,9 +445,9 @@ async fn the_merge_a_hospital_sends_ends_the_wait_of_a_young_child_with_two_numb
         "identifier": {"system": HOSPITAL_DOMAIN, "value": "H-2"}
     }}]);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &old).await;
-    assert_eq!(0, queue(&harness, "").await.total, "the hospital said it");
     assert_eq!(
         of_hospital(&harness, "H-1").await,
-        of_hospital(&harness, "H-2").await
+        of_hospital(&harness, "H-2").await,
+        "the hospital said it"
     );
 }

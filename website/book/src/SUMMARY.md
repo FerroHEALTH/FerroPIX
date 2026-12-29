@@ -35,6 +35,7 @@
 - [Security](operate/security-and-audit.md)
 - [The audit trail](operate/audit-trail.md)
 - [Operations](operate/operations.md)
+- [What is kept, and erasing a person](operate/what-is-kept.md)
 - [Back up and restore](operate/backup.md)
 - [Upgrading the server](operate/upgrades.md)
 - [Releases, upgrades and support](operate/releases.md)

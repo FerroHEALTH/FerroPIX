@@ -372,12 +372,24 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
         .due;
     assert_eq!(None, next, "nothing is sent to it");
     assert!(!rows(&store).await[0].3, "its message waits");
+    assert_eq!(vec![true], payloads(&store).await, "with what it says");
     assert!(
         subscription::delete(&mut connection, away.id, Ender::Client(SUBSCRIBER))
             .await
             .expect("deleted")
     );
     assert!(rows(&store).await[0].3, "nobody waits for it any more");
+    assert_eq!(vec![false], payloads(&store).await, "nor for what it said");
+}
+
+/// Whether each PMIR row still holds its payload, oldest first.
+async fn payloads(store: &Store) -> Vec<bool> {
+    sqlx::query_scalar(
+        "SELECT payload_sealed IS NOT NULL FROM pix.outbox WHERE channel = 'pmir' ORDER BY id",
+    )
+    .fetch_all(store.pool())
+    .await
+    .expect("the outbox reads")
 }
 
 #[tokio::test]

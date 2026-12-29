@@ -50,6 +50,7 @@ mod reseal;
 mod returned;
 mod schema;
 mod sealing;
+mod settled;
 mod shared_number;
 mod subscription_owner;
 mod subscriptions;

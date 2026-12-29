@@ -672,7 +672,7 @@ trust file that holds no PEM the delivery reads refuses the start. See
 
 | Key | Default | What it sets |
 |---|---|---|
-| `outbox.retention` | `"30d"` | How long a delivered or abandoned outbound message is kept before it is pruned; a pending one is never pruned. |
+| `outbox.retention` | `"30d"` | How long the row of a delivered or abandoned outbound message is kept: when it went, to whom and with what outcome. What the message said of a patient goes as soon as it is settled. A pending message is kept whole and never pruned. |
 | `outbox.prune_batch` | `500` | The most messages one prune deletes in one statement. |
 
 The sender prunes once an hour. The server's database role has no `DELETE`

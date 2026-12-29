@@ -155,6 +155,17 @@ async fn until(store: &Store, done: impl Fn(&[(String, i32, bool, bool, Option<S
     panic!("the outbox did not settle: {:?}", rows(store).await);
 }
 
+/// Has every waiting ITI-10 row fall due now.
+async fn due(store: &Store) {
+    sqlx::query(
+        "UPDATE pix.outbox SET next_at = now()
+         WHERE channel = 'hl7v2' AND delivered_at IS NULL AND abandoned_at IS NULL",
+    )
+    .execute(store.pool())
+    .await
+    .expect("rescheduled");
+}
+
 /// The PID-3 of `message`, as written.
 fn pid_3(message: &str) -> String {
     message
@@ -346,7 +357,7 @@ async fn a_steward_merge_notifies_each_matching_consumer_once_with_the_survivor(
 }
 
 #[tokio::test]
-async fn an_unreachable_consumer_is_behind_until_the_configuration_names_it_no_more() {
+async fn an_unreachable_consumer_is_behind_and_one_left_out_is_told_once_it_is_back() {
     if !e2e_enabled() {
         return;
     }
@@ -403,11 +414,27 @@ async fn an_unreachable_consumer_is_behind_until_the_configuration_names_it_no_m
     let late = behind(store.pool()).await.expect("reads");
     assert_eq!(1, late.len());
     assert_eq!(("gone", 1), (late[0].destination.as_str(), late[0].waiting));
-    let removed: [Consumer; 0] = [];
-    drop(stop);
-    let _without = sender(&store, &removed, &trail, &wake);
-    until(&store, |rows| rows.iter().all(|row| row.3)).await;
+    stop.send(true).expect("the sender listens");
     drop(closed);
+    due(&store).await;
+    let without = sender(&store, &[], &trail, &wake);
+    until(&store, |rows| {
+        rows[0].4.as_deref() == Some("no configured consumer has the notification's name")
+    })
+    .await;
+    assert!(
+        !rows(&store).await[0].3,
+        "a consumer left out of the configuration loses nothing"
+    );
+    let late = behind(store.pool()).await.expect("reads");
+    assert_eq!(("gone", 1), (late[0].destination.as_str(), late[0].waiting));
+    without.send(true).expect("the sender listens");
+    let back = Stub::start(Code::Accept).await.expect("a stub");
+    let named = [consumer("gone", &back.address(), &[])];
+    due(&store).await;
+    let _named_again = sender(&store, &named, &trail, &wake);
+    until(&store, |rows| rows.iter().all(|row| row.2)).await;
+    assert_eq!(1, back.received().len(), "it is told once");
 }
 
 #[tokio::test]

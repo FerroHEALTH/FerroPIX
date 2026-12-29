@@ -9,8 +9,9 @@
 //! attempts it is tried again at the longest wait until its recipient takes it
 //! or an operator passes over it, and the subscriber's subscription says `error`
 //! meanwhile (PMIR 1.6.0 §2:3.94.4.1.3). An ITI-93 message a subscriber answers with
-//! `fatal-error` waits without another attempt until an operator decides on it. Only
-//! an ITI-10 notification to a consumer the configuration no longer names is given up.
+//! `fatal-error` waits without another attempt until an operator decides on it. A
+//! message of a channel that is switched off, or for a consumer the configuration no
+//! longer names, waits for it to come back.
 //!
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
@@ -59,8 +60,8 @@ pub const NOTHING_CLAIMED: Duration = Duration::from_secs(1);
 /// How often the sender prunes the settled messages past their retention.
 pub const PRUNE_EVERY: Duration = Duration::from_secs(3600);
 
-/// The waits of a message whose channel is switched off for now, which waits
-/// for it to be switched on again.
+/// The waits of a message whose channel is switched off, or whose consumer the
+/// configuration does not name, which waits for either to come back.
 const SWITCHED_OFF: Backoff = Backoff {
     initial: Duration::from_secs(300),
     max: Duration::from_secs(300),
@@ -442,7 +443,7 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
                 Err(Failure::Again(String::from(
                     "no configured consumer has the notification's name",
                 ))),
-                None,
+                Some(SWITCHED_OFF),
             ),
         },
     };

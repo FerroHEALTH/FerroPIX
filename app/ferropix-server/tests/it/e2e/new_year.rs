@@ -332,7 +332,7 @@ async fn the_time_zone_of_a_domain_leads_the_offset_of_the_message() {
     let answer = zoned(&v2.pix, "Europe/Amsterdam").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     // Sent in summer time, of a last day in winter.
-    let pid3 = format!("H-1^^^HOSP~{}^^^29991231", bsn_cx(0));
+    let pid3 = format!("H-1^^^HOSP~{}^^^^29991231", bsn_cx(0));
     let message = adt("A01", "V-1", &pid3, 0, "19800229");
     let zoned = message.replacen("|20261025100000|", "|20260725100000+0200|", 1);
     assert_ne!(message, zoned, "MSH-7 names a zone");

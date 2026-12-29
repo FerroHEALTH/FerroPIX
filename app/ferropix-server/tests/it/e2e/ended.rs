@@ -120,9 +120,11 @@ async fn an_ended_number_is_told_to_a_subscriber_once() {
     let harness = Harness::start(synthetic_seeds()).await;
     limited(&harness).await;
     let store = feeding(&harness, 3, &Wake::default());
+    let person = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let id = person[0].trim_start_matches("Patient/");
     subscribe(
         &store,
-        "Patient?_id:missing=false",
+        &format!("Patient?_id={id}"),
         "http://127.0.0.1:9/fhir",
     )
     .await;
@@ -344,7 +346,7 @@ async fn a_late_iti_8_message_changes_no_number_a_newer_one_dated() {
         return;
     }
     let v2 = Box::pin(V2::start(Cursors::default())).await;
-    let dated = format!("~{}^^^29990101~{}^^29990102", bsn_cx(0), bsn_cx(1));
+    let dated = format!("~{}^^^^29990101~{}^^^29990102", bsn_cx(0), bsn_cx(1));
     let answer = v2.send(&changed("V-1", "20261020100000", &dated)).await;
     assert_eq!("AA", code(&answer), "{answer}");
     let open = format!("~{}", bsn_cx(0));

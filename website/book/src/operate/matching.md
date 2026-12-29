@@ -203,7 +203,7 @@ reckoned, not measured, and it is the upper bound: a source that sends the numbe
 
 **Send the birth order only for a multiple birth, and never a fixed `1` for every child.**
 Order 1 beside order 1 is one child to FerroPIX, so two twins who both say 1 become one
-patient.
+patient. Only a PID-25 `1` beside a PID-24 `N` is read as no multiple birth.
 
 | The child | HL7 v2 | FHIR | What it does |
 |---|---|---|---|

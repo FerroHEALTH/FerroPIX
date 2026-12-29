@@ -24,6 +24,12 @@ pub(super) fn ordered(parsed: &Parsed, index: usize, patient: &Object) -> bool {
             .is_ok_and(|read| Part::BirthOrder.read_in(&read))
 }
 
+/// Whether `patient` holds the order 1, which some Sources send for every child, also one
+/// of whom PID-24 says that there was no multiple birth (#1370).
+pub(super) fn is_first(patient: &Object) -> bool {
+    matches!(patient.get("multipleBirthInteger"), Some(Value::Number(order)) if order.as_i64() == Some(1))
+}
+
 /// Puts in `patient`, which the PID at `index` mapped to, that a sex (PID-8) or a
 /// multiple birth (PID-24, PID-25) was stated and is not read ([`unread`]).
 pub(super) fn keep_unread(parsed: &Parsed, index: usize, patient: &mut Object) {
@@ -49,9 +55,9 @@ pub(super) fn keep_unread(parsed: &Parsed, index: usize, patient: &mut Object) {
 /// `None` when it is empty or its code is not translated.
 ///
 /// The map reads PID-24 only without a PID-25. Beside one that is no order PID-24 still
-/// says whether there was a multiple birth, which keeps two children apart: our own
-/// design.
-pub(super) async fn beside_no_order(
+/// says whether there was a multiple birth, which keeps two children apart, and its no
+/// beside an order of 1 says that the 1 names no twin ([`is_first`]): our own design.
+pub(super) async fn several(
     parsed: &Parsed,
     index: usize,
     terminology: &Terminology,

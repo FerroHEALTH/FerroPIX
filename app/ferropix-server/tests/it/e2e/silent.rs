@@ -17,7 +17,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::decisions::{candidate, queue};
+use super::decisions::{body, candidate, decide, queue};
 use super::match_identifiers::{graded, grades, matched};
 use super::pixm::{Harness, synthetic_seeds};
 use super::undone::owner;
@@ -450,4 +450,142 @@ async fn the_merge_a_hospital_sends_makes_a_young_child_with_two_numbers_one() {
         of_hospital(&harness, "H-2").await,
         "the hospital said it"
     );
+}
+
+/// Moves the beginning of every record `days` days back.
+async fn aged(harness: &Harness, days: i32) {
+    sqlx::query("UPDATE pix.source_record SET created_at = created_at - make_interval(days => $1)")
+        .bind(days)
+        .execute(harness.store.pool())
+        .await
+        .expect("the records began earlier");
+}
+
+/// Two children of 200 days without a name of their own, the hospital's H-1 and the
+/// laboratory's L-1, whose records began at the birth.
+async fn from_birth(harness: &Harness) {
+    let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
+    for (system, value) in records {
+        fed(harness, system, value, &json!({})).await;
+    }
+    aged(harness, 199).await;
+    for (system, value) in records {
+        fed(harness, system, value, &of(&ago(200), &["Baby"], json!({}))).await;
+    }
+}
+
+/// A limit: nothing says that the name a Source first gives a child of 200 days is a
+/// stand-in, so it counts as the child's own (#1384).
+#[tokio::test]
+async fn a_stand_in_that_first_came_after_180_days_counts_as_a_name() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let baby = of(&ago(200), &["Baby"], json!({}));
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    aged(&harness, 199).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &baby).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &baby).await;
+    assert!(joined(&harness).await, "one record from birth and one late");
+}
+
+/// A limit: a second given name is stated in one record and not in another, so two that
+/// differ hold nobody whose birth no record speaks of (#1384).
+#[tokio::test]
+async fn two_named_children_who_share_a_first_given_name_are_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let maria = |second: &str| of(&ago(400), &["Maria", second], json!({}));
+    are_one(&maria("Ada"), &maria("Eva")).await;
+}
+
+/// A limit: a late record that bears the stand-in as a name joins both children who wait
+/// (#1384).
+#[tokio::test]
+async fn a_late_record_under_the_stand_in_joins_two_children_who_wait() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    from_birth(&harness).await;
+    assert!(!joined(&harness).await, "the two wait");
+    waiting(&harness, "unnamed", 1).await;
+    let late = of(&ago(200), &["Baby"], json!({}));
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &late).await;
+    assert!(joined(&harness).await, "through the third");
+    assert_eq!(0, queue(&harness, "").await.total);
+}
+
+/// A limit: the hospital registered the first child under the number of the mother, so a
+/// laboratory that sends it for both names the first (#1384).
+#[tokio::test]
+async fn a_number_of_the_mother_that_is_a_child_s_own_names_that_child() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for value in ["H-9", "H-2"] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &of_ward(value, &[])).await;
+    }
+    waiting(&harness, "two_numbers", 1).await;
+    let first = of_hospital(&harness, "H-9").await;
+    for value in ["L-1", "L-2"] {
+        let mut said = carrying("H-9");
+        said["identifier"][0]["value"] = json!(value);
+        let sample = of(&ago(400), &["Baby girl"], said);
+        fed(&harness, LABORATORY_DOMAIN, value, &sample).await;
+        assert_eq!(first, owner(&harness, LABORATORY_DOMAIN, value).await);
+    }
+    assert_ne!(first, of_hospital(&harness, "H-2").await);
+}
+
+#[tokio::test]
+async fn a_newborn_at_three_sources_is_one_after_two_links() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (system, value) in [
+        (HOSPITAL_DOMAIN, "H-1"),
+        (LABORATORY_DOMAIN, "L-1"),
+        (PRACTICE_DOMAIN, "P-1"),
+    ] {
+        fed(&harness, system, value, &json!({})).await;
+    }
+    for left in [3, 2, 0] {
+        waiting(&harness, "unnamed", left).await;
+        if let Some(row) = queue(&harness, "").await.rows.first() {
+            let read = candidate(&harness, &row.id).await;
+            let answer = decide(&harness, &row.id, &body("link", &read, "")).await;
+            assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        }
+    }
+    let practice = owner(&harness, PRACTICE_DOMAIN, "P-1").await;
+    assert!(joined(&harness).await);
+    assert_eq!(practice, of_hospital(&harness, "H-1").await);
+}
+
+/// The cost of the rule: the name came in when the child was new, and nothing says since
+/// that it is no stand-in.
+#[tokio::test]
+async fn a_newborn_with_a_name_still_waits_when_both_sources_send_it_at_age_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
+    for (system, value) in records {
+        let newborn = of(&yesterday(), &["Emma"], json!({}));
+        fed(&harness, system, value, &newborn).await;
+    }
+    waiting(&harness, "unnamed", 1).await;
+    aged(&harness, 365).await;
+    for (system, value) in records {
+        let grown = of(&ago(366), &["Emma"], json!({}));
+        fed(&harness, system, value, &grown).await;
+    }
+    assert!(!joined(&harness).await);
+    waiting(&harness, "unnamed", 1).await;
 }

@@ -215,6 +215,24 @@ async fn an_order_that_is_not_read_joins_no_child_that_states_none() {
 }
 
 #[tokio::test]
+async fn an_order_of_one_beside_no_multiple_birth_joins_no_two_newborns() {
+    if !e2e_enabled() {
+        return;
+    }
+    let single = &[(24, "N"), (25, "1")];
+    twins_stay_two(single, &[], single).await;
+    twins_stay_two(&[(24, "Y"), (25, "1")], &[], single).await;
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    accepted(&v2, &told("A01", "S-1", "20261220100000", 0, single)).await;
+    let stored = hospital(&v2).await;
+    assert_eq!(false, stored["multipleBirthBoolean"], "{stored}");
+    assert!(stored["multipleBirthInteger"].is_null(), "{stored}");
+    accepted(&v2, &revised("S-2", 21, &[(24, "Y"), (25, "1")])).await;
+    let twin = hospital(&v2).await;
+    assert_eq!(1, twin["multipleBirthInteger"], "one of several: {twin}");
+}
+
+#[tokio::test]
 async fn an_order_corrected_by_one_that_is_not_read_joins_no_child_of_that_order() {
     if !e2e_enabled() {
         return;

@@ -625,7 +625,8 @@ Source knows none (`masked` and `as-text` say that there is a value). The versio
 is told by a warning. A sex or a multiple birth known before stays, but not a
 single birth, which the new value may correct, nor an order beside a PID-25 that is not
 read: the patient is then one of several, since the order of the wrong child would join
-the two. Where no name tells, such a birth joins no other without a steward, with the
+the two. A PID-25 of 1 beside a PID-24 of no is read as no multiple birth, since some
+Sources send 1 for every child (#1370). Where no name tells, such a birth joins no other without a steward, with the
 `birth_order_unsaid` conflict, and such a sex no record that states one, with the
 `gender_unread` conflict. The operator API counts such records by domain.
 Both grade `probable` at most. `ferropix matching

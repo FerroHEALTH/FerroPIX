@@ -31,7 +31,7 @@ fn domain() -> Value {
 fn record(id: &str) -> Value {
     json!({
         "id": id, "version": 3, "head_version": 3, "domain": domain(),
-        "demographics": {}, "person": PERSON, "person_status": "active",
+        "demographics": {}, "birth": "not_stated", "began_at": "2026-12-01T08:00:00Z", "person": PERSON, "person_status": "active",
         "identifiers": [], "records": 1
     })
 }

@@ -53,12 +53,20 @@ fn deleted(pid: &parse::Segment, position: usize) -> bool {
         .is_some_and(|field| !field.is_valued() && field.written().contains("\"\""))
 }
 
+/// Whether PID-25 of `pid` is the order 1 of a patient of no multiple birth, which says
+/// nothing beside it: a single child is the first.
+fn first_of_one(pid: &parse::Segment, patient: &Patient) -> bool {
+    let single = matches!(&patient.multiple_birth,
+        Some(PatientMultipleBirth::Boolean(flag)) if flag.value == Some(false));
+    single && pid.text(25).and_then(|order| order.trim().parse().ok()) == Some(1_u8)
+}
+
 /// Returns each field of `pid` whose value is not read, in order.
 ///
 /// `patient`, which `pid` mapped to, has nothing of it ([`Part::read_in`]): a code the
 /// terminology server does not translate, or an order that is no number from one.
 /// The second field of a pair is not read beside a first one that is, so nothing is
-/// said of it then.
+/// said of it then. Nor is an order of 1 lost beside a birth that was no multiple one.
 #[must_use]
 pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
     let lost = |(field, part): Stating| valued(pid, field) && !part.read_in(patient);
@@ -68,7 +76,7 @@ pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
         .map(|(field, _)| field)
         .collect();
     for (detail, flag) in PAIRS {
-        if detail.1.read_in(patient) {
+        if detail.1.read_in(patient) || (detail.0 == 25 && first_of_one(pid, patient)) {
             continue;
         }
         unread.extend(
@@ -299,6 +307,7 @@ mod tests {
         let both = [Part::BirthOrder, Part::MultipleBirth];
         holds(&fields, &born(true), &both, &[25]);
         holds(&[(25, "-"), (24, "N")], &born(false), &both, &[25]);
+        holds(&[(25, "1"), (24, "N")], &born(false), &both, &[]);
         let second = Patient {
             multiple_birth: Some(PatientMultipleBirth::Integer(2.into())),
             ..Patient::default()

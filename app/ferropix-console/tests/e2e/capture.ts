@@ -35,3 +35,18 @@ export async function signIn(page: Page) {
     await page.getByRole('link', { name: /FerroSMART/ }).click();
     await page.waitForURL('/');
 }
+
+/** Has the console read in Dutch, as a steward chooses in the account menu. */
+export async function inDutch(page: Page) {
+    const status = await page.evaluate(async () => {
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+        const answer = await fetch('/language', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+            body: JSON.stringify({ locale: 'nl' }),
+            redirect: 'manual',
+        });
+        return answer.type;
+    });
+    expect(status, 'the language is kept').toBe('opaqueredirect');
+}

@@ -1,0 +1,1 @@
+- An identifier domain can name the body that answers for its records (`answered_by`). The erasure of one record of a source (GDPR Art. 17) is built on it and is off: it is mounted under `profile = "development"` alone and asks for `operator.erasure_scope`, which has no default. No release erases a record yet.

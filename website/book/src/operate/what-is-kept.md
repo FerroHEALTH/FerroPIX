@@ -3,11 +3,39 @@
 
 # What is kept, and erasing a person
 
-**FerroPIX cannot erase a person today.** A patient whose data you have to
-destroy, because they asked for it or because your retention period ended,
-stays in the database with every version of their name, birth date, address
-and numbers. The design and the work are in
-[#1349](https://github.com/FerroHEALTH/FerroPIX/issues/1349).
+**No release of FerroPIX erases a person yet.** What this page describes is built and is
+mounted under `profile = "development"` alone, with invented data, until the open points of
+[#1352](https://github.com/FerroHEALTH/FerroPIX/issues/1352) are done. A release answers its
+addresses like any address it does not know.
+
+An erasure takes one record of a source at a time, and the person goes with the last
+record. It asks for a scope of its own, `operator.erasure_scope`, which has no default, and
+for a [journal of erasures](configuration.md#erasure); without either nothing is erased.
+Nothing is erased by itself when a retention period ends ([#1349](https://github.com/FerroHEALTH/FerroPIX/issues/1349)).
+
+1. Name the body that answers for the records of the identifier domain: `PATCH
+   /operator/domains/{id}` with `answered_by` and a reason. A request for one body erases no
+   record of another (GDPR Art. 4(7)), and a domain that names none erases nothing. That
+   stops a mistake and no person: the scope reaches the records of every body, so give it
+   only to somebody who may act for all of them.
+2. **Check yourself that nobody needs the record.** FerroPIX cannot put a hold on a
+   record yet ([#1360](https://github.com/FerroHEALTH/FerroPIX/issues/1360)): a legal
+   claim (GDPR Art. 17(3)(e)) or a patient who asked for restriction (Art. 18(1)) stops
+   no erasure here.
+3. Ask what goes: `POST /operator/erasures/preview` with the `body`, the `system` and
+   the id of the `record`. It answers ids and versions, and the names of the
+   pseudonymisation domains the person is known in. Deal with the records under those
+   pseudonyms first: nobody can say afterwards whose they are.
+4. Erase: `POST /operator/erasures` with the same three, `records` and `persons` as the
+   preview gave them, the `ground` (`no-longer-necessary`, `consent-withdrawn`,
+   `objection`, `unlawful`, `legal-obligation` or `child`, the points of Art. 17(1)), a
+   `case_number` that names no patient, and `pseudonyms_settled` when there are any.
+
+It cannot be undone, so have a second person check it. Read the answer: `tell_yourself`
+names the HL7 v2 consumers no message tells (Art. 19), `waiting_for` those a message
+waits for and who may not have it yet. While `line_safe` is false, restore no backup.
+When the answer is `503` [`outcome-unknown`](problems.md#outcome-unknown), ask for the
+preview again: it finds the record when nothing was erased.
 
 A message by which a source deletes a patient is no erasure. After an ITI-104
 Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.

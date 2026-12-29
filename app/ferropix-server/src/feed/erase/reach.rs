@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::erase::EraseError;
+use crate::feed::erase::{self, EraseError};
 use crate::feed::write;
 use crate::store::Store;
 use crate::store::record::{self, PersonId, RecordId};
@@ -60,6 +60,23 @@ pub(super) struct Reach {
 pub async fn goes(store: &Store, system: &str, record: RecordId) -> Result<Goes, EraseError> {
     let mut connection = store.pool().acquire().await?;
     Ok(read(&mut connection, system, record).await?.goes)
+}
+
+/// Returns what goes with `record` of the domain `system`, for whose records `body` has to
+/// answer, and the names of the domains in which a person who goes has a pseudonym.
+///
+/// # Errors
+/// Returns [`EraseError::NotAnswered`] when it does not, and the errors of [`goes`].
+pub async fn asked(
+    store: &Store,
+    (body, system): (&str, &str),
+    record: RecordId,
+) -> Result<(Goes, BTreeSet<String>), EraseError> {
+    let mut connection = store.pool().acquire().await?;
+    erase::answers(&mut connection, system, body).await?;
+    let goes = read(&mut connection, system, record).await?.goes;
+    let pseudonyms = erase::pseudonyms(&mut connection, &goes.persons).await?;
+    Ok((goes, pseudonyms.into_iter().map(|one| one.name).collect()))
 }
 
 /// Reads what the erasure of `record` of the domain `system` reaches, without a lock.

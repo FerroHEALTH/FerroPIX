@@ -59,12 +59,18 @@ pub enum Kind {
     SeveralPersons,
     /// `409`: another person has the pseudonym.
     PseudonymHeld,
+    /// `409`: the record cannot be erased as it stands.
+    ErasureRefused,
     /// `422`: the identifier domain is unknown or retired.
     UnknownDomain,
     /// `422`: no issuer lists the Source among its clients.
     SourceNotAdmitted,
     /// `503`: the cross-reference store could not be read.
     StoreUnavailable,
+    /// `503`: the journal of erasures is not kept or cannot be used.
+    JournalUnavailable,
+    /// `503`: nobody knows whether the erasure was done.
+    OutcomeUnknown,
     /// `503`: the audit record of the request could not be stored.
     AuditUnavailable,
     /// `503`: the access token could not be checked.
@@ -73,7 +79,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::TooFewFields,
@@ -87,9 +93,12 @@ impl Kind {
         Self::AlreadyHeld,
         Self::SeveralPersons,
         Self::PseudonymHeld,
+        Self::ErasureRefused,
         Self::UnknownDomain,
         Self::SourceNotAdmitted,
         Self::StoreUnavailable,
+        Self::JournalUnavailable,
+        Self::OutcomeUnknown,
         Self::AuditUnavailable,
         Self::AuthorizationUnavailable,
     ];
@@ -97,6 +106,7 @@ impl Kind {
     /// The slug, the fragment of the type under [`BASE`], its title and
     /// its status.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one entry for each kind")]
     pub const fn definition(self) -> (&'static str, &'static str, StatusCode) {
         match self {
             Self::InvalidRequest => (
@@ -169,6 +179,21 @@ impl Kind {
                 "source-not-admitted",
                 "No issuer lists this Source among its clients",
                 StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            Self::ErasureRefused => (
+                "erasure-refused",
+                "The record cannot be erased as it stands, so nothing was erased",
+                StatusCode::CONFLICT,
+            ),
+            Self::JournalUnavailable => (
+                "journal-unavailable",
+                "The journal of erasures is not kept or cannot be used, so nothing was erased",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            Self::OutcomeUnknown => (
+                "outcome-unknown",
+                "The connection to the store broke while the erasure was committed",
+                StatusCode::SERVICE_UNAVAILABLE,
             ),
             Self::StoreUnavailable => (
                 "store-unavailable",

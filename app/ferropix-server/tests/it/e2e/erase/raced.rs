@@ -39,7 +39,8 @@ async fn waiting<T>(harness: &Harness, erasing: Erasing, other: impl Future<Outp
         () = a_session_waits(harness) => {}
     }
     let journal = journal_of(&harness.store).await;
-    erasing.commit(&journal).await.expect("commits");
+    let lined = erasing.lined(&journal).await.expect("it has its line");
+    lined.commit().await.expect("commits");
     other.await
 }
 
@@ -149,10 +150,10 @@ async fn a_new_record_that_waits_to_join_a_person_who_goes_makes_one_of_its_own(
     feed(&harness, HOSPITAL, Some(81), None).await;
     let person = person_of(&harness, HOSPITAL).await;
     let asked = asked(&harness.store, HOSPITAL).await;
-    let mut erasing = erase(&harness.store, &asked, &context())
+    let erasing = erase(&harness.store, &asked, &context())
         .await
         .expect("erased");
-    assert_eq!(1, erasing.done().0.persons);
+    assert_eq!(1, erasing.done().persons);
     let joining = (LABORATORY.0, LABORATORY.1, HOSPITAL.2);
     waiting(&harness, erasing, feed(&harness, joining, Some(81), None)).await;
     assert_ne!(person, person_of(&harness, LABORATORY).await);

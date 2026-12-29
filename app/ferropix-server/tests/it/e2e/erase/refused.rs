@@ -39,7 +39,7 @@ async fn refusing(seeds: Vec<DomainSeed>) -> Harness {
         .await
         .expect("the store starts");
     let journal = journal_of(&store).await;
-    let store = store.with_traces(journal.traces().clone());
+    let store = store.with_journal(journal);
     Box::pin(Harness::serving(
         (postgres, None),
         (store, false),

@@ -24,7 +24,8 @@ use uuid::Uuid;
 
 use crate::auth::table::Route;
 use crate::operator::{
-    Operator, deliveries, merged, persons, separate, shared_numbers, subscriptions, two_numbers,
+    Operator, deliveries, erasures, merged, persons, separate, shared_numbers, subscriptions,
+    two_numbers,
 };
 
 /// The most name words a text filter reads; the rest are left out.
@@ -54,6 +55,14 @@ pub fn handler(
         (Method::GET, "/operator/persons/two-numbers") => on(filter, move || {
             let operator = Arc::clone(&operator);
             async move { two_numbers::count(&operator).await }
+        }),
+        (Method::POST, "/operator/erasures/preview") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { erasures::preview(&operator, request).await }
+        }),
+        (Method::POST, "/operator/erasures") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { erasures::create(&operator, request).await }
         }),
         (Method::POST, "/operator/persons/{id}/separate") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);

@@ -40,7 +40,7 @@ use ferrohealth_smart::resource::{IssuerSet, LazyResourceServer, ResourceError, 
 
 use crate::auth::late::Late;
 use crate::auth::source::Sources;
-use crate::config::section::auth::AuthSettings;
+use crate::config::section::auth::{AuthSettings, ProductScopes};
 use crate::config::section::domain::DomainSeed;
 
 /// A resource server FerroPIX cannot start with.
@@ -156,10 +156,8 @@ pub struct Smart {
     primary: Option<Primary>,
     /// The issuers that did not answer at the start.
     late: Vec<Arc<Late>>,
-    /// The scope of a data steward.
-    steward_scope: String,
-    /// The scope of an administrator.
-    admin_scope: String,
+    /// The scopes of the operator API.
+    scopes: ProductScopes,
     /// The scopes `[auth] scopes_supported` lists; empty for the table's.
     scopes_listed: Vec<String>,
     /// The capabilities `[auth] capabilities` adds to the discovery document.
@@ -188,8 +186,7 @@ impl Smart {
     pub async fn discover(auth: AuthSettings, domains: &[DomainSeed]) -> Result<Self, SmartError> {
         let AuthSettings {
             resolved,
-            steward_scope,
-            admin_scope,
+            scopes,
             clients,
         } = auth;
         let mut gate = Gate::open();
@@ -212,8 +209,7 @@ impl Smart {
             gate,
             primary,
             late,
-            steward_scope,
-            admin_scope,
+            scopes,
             scopes_listed: resolved.scopes_supported,
             capabilities: resolved.capabilities,
             sources: Sources::new(domains, clients),
@@ -226,16 +222,10 @@ impl Smart {
         &self.gate
     }
 
-    /// Returns the scope of a data steward.
+    /// Returns the scopes of the operator API.
     #[must_use]
-    pub fn steward_scope(&self) -> &str {
-        &self.steward_scope
-    }
-
-    /// Returns the scope of an administrator.
-    #[must_use]
-    pub fn admin_scope(&self) -> &str {
-        &self.admin_scope
+    pub const fn product_scopes(&self) -> &ProductScopes {
+        &self.scopes
     }
 
     /// Returns who may feed which domain.
@@ -283,7 +273,7 @@ impl Smart {
     #[must_use]
     pub fn scopes_supported(&self) -> Vec<String> {
         if self.scopes_listed.is_empty() {
-            table::scopes(&self.steward_scope, &self.admin_scope)
+            table::scopes(&self.scopes)
         } else {
             self.scopes_listed.clone()
         }

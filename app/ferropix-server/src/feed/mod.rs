@@ -25,11 +25,13 @@
 //! outbox in the same transaction, before it commits ([`Recording`]). PIXm leaves the cross-referencing to the Manager
 //! (§2:3.104.4.1.3): the rules are our own design.
 
+mod ahead;
 pub mod announce;
 pub mod apart;
 mod attempt;
 pub mod change;
 pub mod coded;
+pub mod ended;
 pub mod erase;
 pub mod gained;
 mod link;
@@ -99,6 +101,9 @@ pub struct Context {
     pub channel: Channel,
     /// The request id, recorded beside each version and action.
     pub request_id: Option<String>,
+    /// The offset from UTC the message names, which the dates of a domain without a
+    /// time zone are days in.
+    pub zone: Option<jiff::tz::Offset>,
 }
 
 /// What a message did to its record.
@@ -337,9 +342,11 @@ impl Feeder {
         recording: Recording<'_>,
     ) -> Result<Applied, FeedError> {
         let foreseen = match step {
-            Step::Revise(revising, patient) if revising.master.is_none() => {
-                attempt::foreseen(&self.store, (revising.system, revising.value), patient)
-            }
+            Step::Revise(revising, patient) if revising.master.is_none() => attempt::foreseen(
+                &self.store,
+                (revising.system, revising.value),
+                (patient, context.zone),
+            ),
             _ => None,
         };
         let (mut transaction, applied) = match (step, foreseen) {

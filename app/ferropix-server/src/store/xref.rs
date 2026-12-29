@@ -19,6 +19,10 @@
 //! [`Lookup::Ambiguous`]. No specification governs these rules: our own
 //! design.
 //!
+//! An identifier whose period has begun and that the pass of [`crate::feed::ended`] has
+//! not written to its record yet is read where it waits (`begun!`), so a number
+//! begins at its first moment however many begin with it (#1346).
+//!
 //! [`query`] reads all of it in one statement under one snapshot, with the
 //! target domains a query names and the person's pseudonyms (#715). The
 //! HMAC is keyed by the domain's id, so the id is known before the statement
@@ -31,7 +35,8 @@ use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock};
 
 use ferropix_operator_api::patient::IdentifierType;
-use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
+use sqlx::{FromRow as _, PgConnection};
 use uuid::Uuid;
 
 use crate::config::section::pseudonym::Clients;
@@ -44,11 +49,30 @@ use crate::store::{Store, StoreError};
 /// The hops a chain of subsumed records or merged persons is followed.
 const MAX_HOPS: i32 = 64;
 
+/// The condition that `a` of `pix.identifier_ahead` is an identifier the record in the
+/// row `$record`, whose head version is `$head`, holds from now on, and that is not
+/// written to it yet.
+macro_rules! begun {
+    ($record:literal, $head:literal) => {
+        concat!(
+            "a.record_id = ",
+            $record,
+            " AND a.due_at IS NOT NULL AND a.from_at <= now()
+               AND (a.over_at IS NULL OR a.over_at > now())
+               AND pix.still_ahead(a.record_id, a.version, ",
+            $head,
+            ")"
+        )
+    };
+}
+
+pub(crate) use begun;
+
 /// The persons an identifier is cross-referenced to, as the CTEs ending in
 /// `found`, over `$1` (the domain), `$2` (the HMAC) and `$3` (the hops).
 macro_rules! persons_ctes {
     () => {
-        "WITH RECURSIVE chain (id, replaced_by, removed, hops) AS (
+        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops) AS (
              SELECT id, replaced_by, removed_at IS NOT NULL, 0
              FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
              UNION ALL
@@ -70,6 +94,17 @@ macro_rules! persons_ctes {
              WHERE c.domain_id = $1 AND c.identifier_hmac = $2
                AND d.kind = 'authoritative'
                AND r.active AND r.removed_at IS NULL
+               AND NOT coalesce(CASE WHEN r.dated THEN (
+                   SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
+               ) END, false)
+               AND NOT EXISTS (SELECT 1 FROM chain)
+             UNION ALL
+             SELECT l.person_id
+             FROM pix.identifier_ahead a
+             JOIN pix.source_record r ON ", begun!("r.id", "r.head_version"), "
+             JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+             WHERE a.domain_id = $1 AND a.identifier_hmac = $2
+               AND r.active AND r.removed_at IS NULL
                AND NOT EXISTS (SELECT 1 FROM chain)
          ),
          people (id, merged_into, hops) AS (
@@ -82,7 +117,7 @@ macro_rules! persons_ctes {
          ),
          found (id) AS (
              SELECT DISTINCT id FROM people WHERE merged_into IS NULL
-         )"
+         )")
     };
 }
 
@@ -92,11 +127,16 @@ macro_rules! persons_ctes {
 /// records read once as `held`: the person's open records, or with `closed`
 /// the records whose links to it the last action that ended one of them
 /// closed, a removed record among them.
+///
+/// An authoritative identifier whose period is over is none of them, one that has begun
+/// and waits beside its record is (`begun!`), and a number held twice has the period
+/// that lasts longest. Only a record that is `dated`
+/// has its periods read.
 macro_rules! identified_cte {
     () => {
         identified_cte!(
             "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version
+                    r.head_version, r.dated, r.identifier_hmac
              FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
              WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid)
                AND r.active AND r.removed_at IS NULL"
@@ -107,11 +147,11 @@ macro_rules! identified_cte {
     (many) => {
         identified_cte!(
             "SELECT r.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version
+                    r.head_version, r.dated, r.identifier_hmac
              FROM unnest($1::uuid[]) AS pk (id)
              CROSS JOIN LATERAL (
                  SELECT l.person_id, s.id, s.domain_id, s.identifier_sealed,
-                        s.identifier_value, s.head_version
+                        s.identifier_value, s.head_version, s.dated, s.identifier_hmac
                  FROM pix.link l JOIN pix.source_record s ON s.id = l.record_id
                  WHERE l.person_id = pk.id AND upper_inf(l.valid)
                    AND s.active AND s.removed_at IS NULL
@@ -122,7 +162,7 @@ macro_rules! identified_cte {
     (closed) => {
         identified_cte!(
             "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version
+                    r.head_version, r.dated, r.identifier_hmac
              FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
              WHERE l.person_id = (SELECT id FROM pick)
                AND l.ended_by_action = (
@@ -139,29 +179,67 @@ macro_rules! identified_cte {
             $held,
             "
          ),
-         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype) AS (
+         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype,
+                     period) AS (
              SELECT h.person_id, h.domain_id, d.system, h.identifier_sealed, h.identifier_value,
-                    0, h.id, NULL::bytea, d.identifier_type
+                    0, h.id, NULL::bytea, d.identifier_type,
+                    CASE WHEN h.dated THEN (
+                        SELECT i.period FROM pix.carried_identifier c
+                        JOIN pix.identifier_period i ON i.carried_id = c.id
+                        WHERE c.record_id = h.id AND c.version = h.head_version
+                          AND c.domain_id = h.domain_id
+                          AND c.identifier_hmac = h.identifier_hmac
+                    ) END
              FROM held h
              JOIN pix.identifier_domain d ON d.id = h.domain_id
              WHERE d.retired_at IS NULL
              UNION ALL
              SELECT * FROM (
-                 SELECT DISTINCT ON (h.person_id, d.system, c.identifier_hmac)
-                        h.person_id, c.domain_id, d.system, c.identifier_sealed,
-                        c.identifier_value,
-                        1, NULL::uuid, c.identifier_hmac, d.identifier_type
+                 SELECT DISTINCT ON (n.person_id, n.system, n.hmac)
+                        n.person_id, n.domain_id, n.system, n.sealed, n.plain,
+                        1, NULL::uuid, n.hmac, n.itype, n.period
+                 FROM (
+                 SELECT h.person_id, c.domain_id, d.system, c.identifier_sealed,
+                        c.identifier_value, c.identifier_hmac, d.identifier_type,
+                        CASE WHEN h.dated THEN (
+                            SELECT i.period FROM pix.identifier_period i WHERE i.carried_id = c.id
+                        ) END,
+                        CASE WHEN h.dated THEN (
+                            SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id
+                        ) END
                  FROM held h
                  JOIN pix.carried_identifier c
                    ON c.record_id = h.id AND c.version = h.head_version
                  JOIN pix.identifier_domain d ON d.id = c.domain_id
                  WHERE d.kind = 'authoritative' AND d.retired_at IS NULL
+                   AND NOT coalesce(CASE WHEN h.dated THEN (
+                       SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
+                   ) END, false)
                    AND NOT EXISTS (
                        SELECT 1 FROM pix.source_record o
                        WHERE o.domain_id = c.domain_id
                          AND o.identifier_hmac = c.identifier_hmac
                    )
-                 ORDER BY h.person_id, d.system, c.identifier_hmac
+                 UNION ALL
+                 SELECT h.person_id, w.*
+                 FROM held h CROSS JOIN LATERAL (
+                     SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value,
+                            a.identifier_hmac, d.identifier_type, a.period, a.over_at
+                     FROM pix.identifier_ahead a
+                     JOIN pix.identifier_domain d ON d.id = a.domain_id
+                     WHERE h.dated AND ",
+            begun!("h.id", "h.head_version"),
+            "
+                       AND d.kind = 'authoritative' AND d.retired_at IS NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pix.source_record o
+                           WHERE o.domain_id = a.domain_id
+                             AND o.identifier_hmac = a.identifier_hmac
+                       )
+                     OFFSET 0
+                 ) w
+                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at)
+                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST
              ) carried
          )"
         )
@@ -374,11 +452,27 @@ impl DomainIds {
 /// plain value.
 type IdentifierRow = (Uuid, String, Option<Vec<u8>>, Option<String>);
 
-/// An identifier of the person as stored, with its domain's identifier type.
-type TypedRow = (Uuid, String, Option<Vec<u8>>, Option<String>, String);
+/// An identifier of the person as stored, with its domain's identifier type
+/// and the period it is valid for.
+type TypedRow = (
+    Uuid,
+    String,
+    Option<Vec<u8>>,
+    Option<String>,
+    String,
+    Option<String>,
+);
 
 /// A [`TypedRow`] read for one of several persons, its person first.
-type PersonRow = (Uuid, Uuid, String, Option<Vec<u8>>, Option<String>, String);
+type PersonRow = (
+    Uuid,
+    Uuid,
+    String,
+    Option<Vec<u8>>,
+    Option<String>,
+    String,
+    Option<String>,
+);
 
 /// One row of [`QUERY`]: part, id, text, sealed, plain, consumers, readers, flag,
 /// value, olds.
@@ -568,7 +662,7 @@ pub async fn identifiers(
         concat!(
             "WITH pick (id) AS (SELECT $1::uuid), ",
             identified_cte!(),
-            " SELECT domain_id, system, sealed, plain, itype FROM identified ORDER BY part, rid, hmac"
+            " SELECT domain_id, system, sealed, plain, itype, period FROM identified ORDER BY part, rid, hmac"
         ),
     )
     .await
@@ -578,7 +672,7 @@ pub async fn identifiers(
 const IDENTIFIERS_OF: &str = concat!(
     "WITH ",
     identified_cte!(many),
-    " SELECT person_id, domain_id, system, sealed, plain, itype FROM identified \
+    " SELECT person_id, domain_id, system, sealed, plain, itype, period FROM identified \
      ORDER BY person_id, part, rid, hmac"
 );
 
@@ -593,17 +687,18 @@ pub async fn identifiers_of(
     keys: &Sealer,
     persons: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Vec<Held>>, StoreError> {
-    let rows: Vec<PersonRow> = sqlx::query_as(IDENTIFIERS_OF)
+    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
+    // Each row goes to its person as it comes, so no list of all of them is kept.
+    sqlx::query(IDENTIFIERS_OF)
         .bind(persons)
+        .try_map(|row: PgRow| {
+            let (person, domain, system, sealed, plain, kind, period) = PersonRow::from_row(&row)?;
+            let theirs = by_person.entry(person).or_default();
+            theirs.push((domain, system, sealed, plain, kind, period));
+            Ok(())
+        })
         .fetch_all(&mut *connection)
         .await?;
-    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
-    for (person, domain, system, sealed, plain, kind) in rows {
-        by_person
-            .entry(person)
-            .or_default()
-            .push((domain, system, sealed, plain, kind));
-    }
     by_person
         .into_iter()
         .map(|(person, rows)| Ok((person, opened(keys, rows)?)))
@@ -630,7 +725,7 @@ async fn held(
 fn opened(keys: &Sealer, mut rows: Vec<TypedRow>) -> Result<Vec<Held>, StoreError> {
     rows.sort_by(|left, right| left.1.cmp(&right.1));
     rows.into_iter()
-        .map(|(domain, system, sealed, plain, kind)| {
+        .map(|(domain, system, sealed, plain, kind, period)| {
             let kind = IdentifierType::from_code(&kind).ok_or_else(|| {
                 StoreError::UnknownIdentifierType {
                     system: system.clone(),
@@ -641,6 +736,7 @@ fn opened(keys: &Sealer, mut rows: Vec<TypedRow>) -> Result<Vec<Held>, StoreErro
                 system,
                 kind,
                 value,
+                period,
             })
         })
         .collect()
@@ -670,7 +766,7 @@ pub async fn closed_identifiers(
         concat!(
             "WITH pick (id) AS (SELECT $1::uuid), ",
             identified_cte!(closed),
-            " SELECT domain_id, system, sealed, plain, itype FROM identified ORDER BY part, rid, hmac"
+            " SELECT domain_id, system, sealed, plain, itype, period FROM identified ORDER BY part, rid, hmac"
         ),
     )
     .await
@@ -685,6 +781,9 @@ pub struct Held {
     pub kind: IdentifierType,
     /// The value, opened.
     pub value: IdentifierValue,
+    /// The period its Source states it is valid for, as [`crate::store::identifier::period`] reads
+    /// it.
+    pub period: Option<String>,
 }
 
 /// Opens each stored identifier of `rows`, ordered by system: the stable

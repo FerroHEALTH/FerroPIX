@@ -5,6 +5,8 @@
 //! its authoritative identifiers, and those sharing a blocking key with
 //! it in another person, read in one statement (#1078).
 
+use std::fmt;
+
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{FromRow as _, PgConnection, Postgres};
@@ -25,20 +27,22 @@ use super::{Head, Me, Other, store};
 /// wrote the block row version read, person, scoring features and their
 /// version, and the keys of the identifiers its head carries, in tier `0` after
 /// that of its own.
-type OtherRow = (
+///
+/// The features and the keys are read where the row holds them, so scoring a block copies
+/// neither.
+type OtherRow<'r> = (
     i32,
     Uuid,
     i64,
     Uuid,
-    Option<Vec<u8>>,
+    Option<&'r [u8]>,
     Option<i16>,
-    Option<Vec<u8>>,
+    Option<&'r [u8]>,
 );
 
 /// A record that shares a blocking key with a version, its features not
 /// read yet, so a pair graded `certainly-not` reads them into a subject
 /// that is reused.
-#[derive(Debug)]
 pub(in crate::feed) struct Blocked {
     /// The record.
     pub record: RecordId,
@@ -46,28 +50,38 @@ pub(in crate::feed) struct Blocked {
     pub written_by: i64,
     /// The person its open link names.
     pub person: PersonId,
-    /// Its scoring features and their version.
-    features: (Option<Vec<u8>>, Option<i16>),
-    /// The keys of the identifiers its head carries.
-    keys: Option<Vec<u8>>,
+    /// The row it was read in, with its scoring features and the keys of the identifiers
+    /// its head carries.
+    row: PgRow,
+}
+
+impl fmt::Debug for Blocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Blocked")
+            .field("record", &self.record)
+            .field("person", &self.person)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Blocked {
     /// Reads the record's demographics into `subject`, with the identifiers
     /// its head carries in the `local` domains of `me`.
     pub(super) fn read_into(&self, subject: &mut Subject, me: &Me<'_>) -> Result<(), FeedError> {
-        read_into(subject, &self.features, self.keys.as_deref(), me)
+        let (.., features, version, keys) = OtherRow::from_row(&self.row).map_err(store)?;
+        read_into(subject, (features, version), keys, me)
     }
 
     /// Returns the record as an [`Other`] of demographics `subject`, compared
     /// with `me`.
     pub(super) fn other(&self, subject: Subject, me: &Me<'_>) -> Result<Other, FeedError> {
+        let (.., keys) = OtherRow::from_row(&self.row).map_err(store)?;
         Ok(Other {
             record: self.record,
             head: Head::Unread(self.written_by),
             person: self.person,
             subject,
-            contradicts: contradicts(self.keys.as_deref(), me)?,
+            contradicts: contradicts(keys, me)?,
             names_own: false,
         })
     }
@@ -184,27 +198,30 @@ pub(super) async fn read(
         .fetch_all(&mut *connection)
         .await
         .map_err(store)?;
-    others(&rows, me)
+    others(rows.into_iter(), me)
 }
 
 /// Reads `rows`, each in the shape of a row of [`FEED_OTHERS`], for `me`.
 ///
 /// # Errors
 /// Returns [`FeedError::Store`] when a row does not read.
-pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedError> {
+pub(in crate::feed) fn others(
+    rows: impl ExactSizeIterator<Item = PgRow>,
+    me: &Me<'_>,
+) -> Result<Read, FeedError> {
     let mut read = Read {
         deterministic: Vec::new(),
         blocked: Vec::with_capacity(rows.len()),
     };
     for row in rows {
         let (tier, record, head, person, features, version, keys) =
-            OtherRow::from_row(row).map_err(store)?;
+            OtherRow::from_row(&row).map_err(store)?;
         let record = RecordId::from_uuid(record);
         let person = PersonId::from_uuid(person);
         if tier == 0 {
-            let (own, keys) = own_first(keys.as_deref())?;
+            let (own, keys) = own_first(keys)?;
             let mut subject = Subject::default();
-            read_into(&mut subject, &(features, version), keys, me)?;
+            read_into(&mut subject, (features, version), keys, me)?;
             let head = i32::try_from(head)
                 .map_err(|_wide| FeedError::Store(StoreError::VersionOverflow))?;
             read.deterministic.push(Other {
@@ -220,8 +237,7 @@ pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedE
                 record,
                 written_by: head,
                 person,
-                features: (features, version),
-                keys,
+                row,
             });
         }
     }
@@ -232,13 +248,13 @@ pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedE
 /// record's head carries in the `local` domains of `me` into `subject`.
 fn read_into(
     subject: &mut Subject,
-    features: &(Option<Vec<u8>>, Option<i16>),
+    (features, version): (Option<&[u8]>, Option<i16>),
     keys: Option<&[u8]>,
     me: &Me<'_>,
 ) -> Result<(), FeedError> {
     carried_keys(keys, me.local_domains, &mut subject.local_identifiers)
         .map_err(|error| FeedError::Store(StoreError::Seal(error)))?;
-    features::decode_into(subject, features.0.as_deref(), features.1)
+    features::decode_into(subject, features, version)
         .map_err(|error| FeedError::Store(error.into()))
 }
 

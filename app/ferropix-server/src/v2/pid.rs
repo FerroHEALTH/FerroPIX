@@ -41,8 +41,12 @@ pub struct Cx {
     pub system: Option<String>,
     /// CX-1.
     pub value: String,
+    /// CX-7, the first date the identifier is valid, as a FHIR `date`.
+    pub begins: Option<String>,
     /// CX-8, the last date the identifier is valid, as a FHIR `date`.
     pub expires: Option<String>,
+    /// Which of the components 7 and 8 hold what is no date.
+    pub unread: Vec<usize>,
     /// Which repetition of its field it is, the first `1`.
     pub repetition: usize,
 }
@@ -83,14 +87,23 @@ pub fn identifiers(
             } else {
                 authorities.system(&hd)
             };
-            let expires = repetition
-                .component(8)
-                .and_then(|component| component.subcomponent(1))
-                .and_then(birth_date);
+            let mut unread = Vec::new();
+            let mut date = |component: usize| {
+                let text = repetition.component(component)?.subcomponent(1)?;
+                let day = birth_date(text);
+                // NOTE: HL7 v2.5.1 §2.5.3: a field of two double quotes is null, which states no date.
+                if day.is_none() && !matches!(text, "" | "\"\"") {
+                    unread.push(component);
+                }
+                day
+            };
+            let (begins, expires) = (date(7), date(8));
             Some(Cx {
                 system,
                 value,
+                begins,
                 expires,
+                unread,
                 repetition: position,
             })
         })
@@ -98,7 +111,7 @@ pub fn identifiers(
 }
 
 /// Returns a `Patient` that holds `numbers` as its identifiers, those with a
-/// system, each with its CX-8 as the end of its `period`, and nothing else.
+/// system, each with its CX-7 and CX-8 as its `period`, and nothing else.
 #[must_use]
 pub fn holding<'a>(numbers: impl Iterator<Item = &'a Cx>) -> Patient {
     Patient {
@@ -107,8 +120,9 @@ pub fn holding<'a>(numbers: impl Iterator<Item = &'a Cx>) -> Patient {
                 Some(Identifier {
                     system: Some(cx.system.as_deref()?.into()),
                     value: Some(cx.value.as_str().into()),
-                    period: cx.expires.as_deref().map(|end| Period {
-                        end: Some(end.into()),
+                    period: (cx.begins.is_some() || cx.expires.is_some()).then(|| Period {
+                        start: cx.begins.as_deref().map(Into::into),
+                        end: cx.expires.as_deref().map(Into::into),
                         ..Period::default()
                     }),
                     ..Identifier::default()
@@ -161,7 +175,7 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 /// 1.0.0 maps, with every table value translated on `terminology`. PID-3 is
 /// FerroPIX's own: the Manager reads each CX-4 against its identifier
 /// domains (ITI TF-2 §3.8.4.1.3), so `identifiers` replace the map's
-/// `identifier`, each with its CX-8 as the end of its `period`. A table value
+/// `identifier`, each with its CX-7 and CX-8 as its `period`. A table value
 /// the server translates to nothing is left out and counted. PID-24 is read beside
 /// a PID-25 that is no order, and its no beside an order of 1. A sex and a multiple birth
 /// that are not read stay as elements without a value ([`crate::matching::unread`]).
@@ -213,14 +227,19 @@ pub async fn patient(
                 .filter_map(|cx| {
                     let system = string(cx.system.as_deref()?);
                     let value = string(&cx.value);
-                    Some(match &cx.expires {
-                        Some(end) => object([
-                            ("system", system),
-                            ("value", value),
-                            ("period", object([("end", string(end))])),
-                        ]),
-                        None => object([("system", system), ("value", value)]),
-                    })
+                    let mut identifier = Object::new();
+                    identifier.insert(text("system"), system);
+                    identifier.insert(text("value"), value);
+                    let mut period = Object::new();
+                    for (name, day) in [("start", &cx.begins), ("end", &cx.expires)] {
+                        if let Some(day) = day {
+                            period.insert(text(name), string(day));
+                        }
+                    }
+                    if !period.is_empty() {
+                        identifier.insert(text("period"), Value::Object(period));
+                    }
+                    Some(Value::Object(identifier))
                 })
                 .collect(),
         ),
@@ -645,7 +664,9 @@ mod tests {
             let known = [Cx {
                 system: Some(HOSPITAL_DOMAIN.to_owned()),
                 value: String::from("PAT-1"),
+                begins: None,
                 expires: None,
+                unread: Vec::new(),
                 repetition: 1,
             }];
             let read = patient(&parsed, 2, &known, Vec::new(), &client)

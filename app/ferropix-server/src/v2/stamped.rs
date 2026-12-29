@@ -4,6 +4,7 @@
 //! The control id and the time an answer of the face carries of its own.
 
 use ferrobridge_hl7v2::ack::Stamp;
+use jiff::tz::Offset;
 
 /// An answer's own MSH-10 and MSH-7.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +54,7 @@ impl Stamped {
 #[must_use]
 pub fn sent_at(dtm: &str) -> Option<jiff::Timestamp> {
     let sign = dtm.find(['+', '-'])?;
-    let (time, offset) = dtm.split_at(sign);
+    let (time, _) = dtm.split_at(sign);
     let (whole, fraction) = time.split_once('.').unwrap_or((time, ""));
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     if !digits(whole) || (whole.len() != 12 && whole.len() != 14) {
@@ -81,8 +82,15 @@ pub fn sent_at(dtm: &str) -> Option<jiff::Timestamp> {
         nanosecond,
     )
     .ok()?;
-    let (direction, zone) = offset.split_at(1);
-    if zone.len() != 4 || !digits(zone) {
+    offset(dtm)?.to_timestamp(civil).ok()
+}
+
+/// Returns the offset from UTC the `DTM` `dtm` names, `None` when it names none.
+#[must_use]
+pub fn offset(dtm: &str) -> Option<Offset> {
+    let (_, named) = dtm.split_at(dtm.find(['+', '-'])?);
+    let (direction, zone) = named.split_at(1);
+    if zone.len() != 4 || !zone.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     let hours = i32::from(zone.get(0..2)?.parse::<u8>().ok()?);
@@ -98,10 +106,7 @@ pub fn sent_at(dtm: &str) -> Option<jiff::Timestamp> {
     } else {
         seconds
     };
-    jiff::tz::Offset::from_seconds(signed)
-        .ok()?
-        .to_timestamp(civil)
-        .ok()
+    Offset::from_seconds(signed).ok()
 }
 
 /// How far past its receipt a time may lie and still be one: a local time with no

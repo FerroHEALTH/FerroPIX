@@ -264,7 +264,64 @@ When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or
 `Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of
 PID-3). A retired number in an `authoritative` domain links nothing, conflicts
-with nothing and is not answered by ITI-83. A Source's own `replaced-by`, A40
+with nothing and is not answered by ITI-83. A number that is sent with an end
+in the future stops by itself: from that moment that record is no longer found by
+it. **Another source that states the same number without an end keeps it alive.** The
+number then goes on finding the first patient, and once the next holder is known too,
+ITI-83 answers `409`. So let every source that sends the number send its end. The records
+a number joined before stay one patient. Before v0.0.75 the end was not kept, so have
+your sources send the patients again whose numbers have one.
+
+A number whose period begins later is kept and finds nobody until then, and its Source
+gets no warning. So one message in December can state the old insurance number until 31
+December and the new one from 1 January. A number that is renewed can stand in it twice,
+once for each period, and finds the patient all the time. From its first moment on the number
+finds the patient, in ITI-83, ITI-9, ITI-78 and ITI-21, however many numbers begin at that
+moment. It joins no two patients by itself: when another patient has the
+number too, ITI-83 answers `409`, and the next message of either is matched on it. A
+merge gives no number that begins later to the surviving patient, and its Source is told.
+
+**After a change of many numbers, such as at New Year, some things follow later.** FerroPIX
+writes the change to the patients' records one patient at a time, at most 128 in a row, and
+sends waiting messages in between. Feeds and queries go on meanwhile. How long it takes
+grows with the number of patients and with how slowly the subscribers answer. Until a
+patient's record is written:
+
+- subscribers and ITI-10 consumers have no message of the change yet;
+- a message of another source with the new number is not matched on it, so that patient can
+  be there twice until the next message of either;
+- ITI-119 can grade the patient `possible` where it would say `certain`.
+
+### A date without a time zone
+
+A last or a first valid day sent as a date is a day somewhere. **Name that place once, in
+the settings of the domain:** `time_zone = "Europe/Amsterdam"` in `[[domain]]`, or
+`PATCH /operator/domains/{id}` for a domain that exists. The old number then stops and the
+new one starts at midnight there, in summer and in winter time. FerroPIX reads the date in
+the first of these it has:
+
+| Known | The number stops or starts |
+|---|---|
+| `period.end` or `period.start` with a time and a zone | at that moment |
+| the time zone of the domain | at midnight in that zone |
+| the time zone in MSH-7, such as `20261215093000+0100` | the old number an hour after midnight at that offset and the new one an hour before it, since the clocks may change between the message and the day |
+| none of these, as with every date over FHIR | the last day ends when it has ended everywhere, at 12:00 UTC on the day after; the first day begins when it begins anywhere, at 10:00 UTC on the day before |
+
+Without a zone nobody can say for 26 hours which number is valid, and with the one in MSH-7
+for 2 hours. FerroPIX lets both find the patient, so nobody is lost at New Year. In those
+hours:
+
+- a number that passed to another patient FerroPIX knows answers `409` in ITI-83, and
+  ITI-78 returns both patients;
+- a number that passed to a patient FerroPIX does **not** know yet still finds its former
+  holder. This is the reason to name the time zone;
+- when the domain gives a person one number, such as a BSN, the patient holds two. ITI-119
+  grades them `possible`, a first message of another source with one of the numbers waits
+  for a steward, and the list of patients with two numbers shows them.
+
+The number a Source feeds a record under finds the patient until the
+Source removes the record, whatever its period says, so it may answer its previous
+holder ([#1374](https://github.com/FerroHEALTH/FerroPIX/issues/1374)). A Source's own `replaced-by`, A40
 or ITI-93 merge joins two patients whatever they hold.
 
 ## How a pair is scored

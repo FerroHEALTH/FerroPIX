@@ -10,6 +10,7 @@
 use std::sync::LazyLock;
 
 use fhir_types::r4::patient::Patient;
+use jiff::tz::Offset;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
@@ -21,7 +22,7 @@ use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
 use crate::store::blocking;
-use crate::store::identifier::{Rule, retired};
+use crate::store::identifier::{Rule, Validity, early, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
 use crate::store::{Store, StoreError};
@@ -51,6 +52,8 @@ pub(super) struct Carried {
     pub hmac: [u8; 32],
     /// The merges that gave it, `None` for one the Source stated.
     pub given: Option<Given>,
+    /// The period its Source states it is valid for, boxed since few state one.
+    pub validity: Option<Box<Validity>>,
 }
 
 impl Carried {
@@ -58,20 +61,40 @@ impl Carried {
     pub(super) fn is(&self, other: &Self) -> bool {
         self.domain == other.domain && self.hmac == other.hmac
     }
+
+    /// When it is over, the latest for one that states no end.
+    fn over_from(&self) -> jiff::Timestamp {
+        self.validity
+            .as_ref()
+            .and_then(|validity| validity.over_from)
+            .unwrap_or(jiff::Timestamp::MAX)
+    }
+}
+
+/// Which identifiers of a message [`carried`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Valid {
+    /// Those valid now.
+    Now,
+    /// Those of an `authoritative` domain whose period begins later.
+    Later,
 }
 
 /// Returns the identifiers `patient` carries in the domains of `domains`
-/// that are not retired, each normalised by its domain's rule, ordered and
-/// without repeats.
+/// that are `valid`, their dates days in the zone of their domain or in `zone`, the
+/// one the message names, each normalised by its domain's
+/// rule, ordered and without repeats, of which the one valid longest stays.
 ///
 /// An identifier of a domain the store does not know names nothing the
 /// cross-reference holds and is left out, and so is one of an
-/// `authoritative` domain its Source [`retired`]: it links the record to
-/// nobody and is no identifier of the person any more.
+/// `authoritative` domain its Source [`retired`]. One whose period begins
+/// [`early`] links the record to nobody and is no identifier of the person now:
+/// it waits beside the record ([`crate::feed::ahead`]).
 pub(super) fn carried(
     patient: &Patient,
     domains: &[Domain],
     keys: &Sealer,
+    (valid, zone): (Valid, Option<Offset>),
 ) -> Result<Vec<Carried>, FeedError> {
     let mut carried: Vec<Carried> = Vec::new();
     let now = jiff::Timestamp::now();
@@ -86,7 +109,15 @@ pub(super) fn carried(
         let Some(domain) = record::in_use(domains, system) else {
             continue;
         };
-        if domain.kind == DomainKind::Authoritative && retired(identifier, now) {
+        let zone = domain.zone(zone);
+        let zone = zone.as_ref();
+        let authoritative = domain.kind == DomainKind::Authoritative;
+        let when = match authoritative {
+            true if retired(identifier, now, zone) => continue,
+            true if early(identifier, now, zone) => Valid::Later,
+            _ => Valid::Now,
+        };
+        if when != valid {
             continue;
         }
         let value = Rule::of(system)
@@ -103,9 +134,14 @@ pub(super) fn carried(
             value,
             hmac,
             given: None,
+            validity: Validity::of(identifier, zone).map(Box::new),
         });
     }
-    carried.sort_by_key(|c| (c.domain, c.hmac));
+    // Of two that last as long the one with a period stays: it says more.
+    carried.sort_by_key(|c| {
+        let lasts = std::cmp::Reverse(c.over_from());
+        (c.domain, c.hmac, lasts, c.validity.is_none())
+    });
     carried.dedup_by(|a, b| a.is(b));
     Ok(carried)
 }
@@ -616,13 +652,14 @@ pub(super) async fn add_version(
     Ok(Written {
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
-        rows: rows.collect(),
+        rows,
     })
 }
 
 /// Writes on the version `version` of `record` which merges gave it each of
-/// `carried`: a statement for each given one, and none for a version that holds
-/// none, as nearly every version does.
+/// `carried`, and the period each is valid for: a statement for each one a merge
+/// gave or a period is stated of, and none for a version that holds none, as
+/// nearly every version does.
 pub(super) async fn mark(
     connection: &mut PgConnection,
     record: RecordId,
@@ -630,6 +667,9 @@ pub(super) async fn mark(
     carried: &[Carried],
 ) -> Result<(), StoreError> {
     for number in carried {
+        if let Some(validity) = &number.validity {
+            limit(&mut *connection, (record, version), number, validity).await?;
+        }
         let Some(given) = &number.given else {
             continue;
         };
@@ -651,6 +691,46 @@ pub(super) async fn mark(
         .execute(&mut *connection)
         .await?;
     }
+    Ok(())
+}
+
+/// Writes on `number` of the version `version` of `record` the period
+/// `validity` it is valid for, once.
+///
+/// Its end is noted for an `authoritative` domain alone, whose identifiers are
+/// taken out when they are over ([`crate::feed::ended`]).
+async fn limit(
+    connection: &mut PgConnection,
+    (record, version): (RecordId, i32),
+    number: &Carried,
+    validity: &Validity,
+) -> Result<(), StoreError> {
+    let over = validity
+        .over_from
+        .filter(|_over| number.kind == DomainKind::Authoritative);
+    sqlx::query(
+        "WITH dated AS (
+             UPDATE pix.source_record SET dated = true WHERE id = $1 AND dated IS NOT TRUE
+         )
+         INSERT INTO pix.identifier_period
+             (carried_id, record_id, version, period, over_at, due_at)
+         SELECT c.id, c.record_id, c.version, $5, e.over_at, e.over_at
+         FROM pix.carried_identifier c
+         CROSS JOIN (
+             SELECT timestamptz 'epoch' + $6::bigint * interval '1 microsecond' AS over_at
+         ) e
+         WHERE c.record_id = $1 AND c.version = $2 AND c.domain_id = $3
+           AND c.identifier_hmac = $4
+         ON CONFLICT (carried_id) DO NOTHING",
+    )
+    .bind(record.uuid())
+    .bind(version)
+    .bind(number.domain.uuid())
+    .bind(number.hmac.as_slice())
+    .bind(&validity.period)
+    .bind(over.map(jiff::Timestamp::as_microsecond))
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
@@ -694,7 +774,7 @@ pub(super) struct Written {
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
     /// The rows of the other records read.
-    pub rows: Vec<PgRow>,
+    pub rows: std::vec::IntoIter<PgRow>,
 }
 
 /// What a steward action row names.

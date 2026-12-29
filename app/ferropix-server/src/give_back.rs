@@ -207,6 +207,7 @@ pub async fn run(
         actor: order.steward.clone(),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let mut lines = Vec::with_capacity(list.entries.len());
     for (number, entry) in list.entries {

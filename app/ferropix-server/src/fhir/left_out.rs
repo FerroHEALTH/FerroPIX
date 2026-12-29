@@ -21,7 +21,7 @@ use crate::pdqm::PdqError;
 use crate::pdqm::patient::persons;
 use crate::store::identifier::Rule;
 use crate::store::record::in_use;
-use crate::store::{Store, StoreError, xref};
+use crate::store::{Store, StoreError, demographics, xref};
 
 /// Returns the issue type and the diagnostics of `why`, which quote nothing.
 pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
@@ -62,7 +62,13 @@ const MERGES_NOTHING: (IssueType, &str) = (
 /// What a `refer` or `seealso` link is told that names no record of the person.
 const NOT_STORED: (IssueType, &str) = (
     IssueType::NotSupported,
-    "the link is not stored: what it names is no record of this patient here",
+    "the link is not stored: what it names is no record of this patient here, and no reference to a RelatedPerson that a seealso link keeps",
+);
+
+/// What a link to a related person is told of which the reference alone is kept.
+const REFERENCE_ALONE: (IssueType, &str) = (
+    IssueType::NotSupported,
+    "the link is stored with its reference alone: what it says beside it of the related person, such as an identifier or a name, is not stored",
 );
 
 /// Returns the place, from `0`, of each link of `patient` whose statement the
@@ -71,7 +77,8 @@ const NOT_STORED: (IssueType, &str) = (
 /// `applied` is what became of the change and `base` the FHIR base. A
 /// `replaced-by` link is the merge itself. Each other type says that another
 /// record is of the same patient (FHIR R4 Patient §8.1.4), which the store holds
-/// when that record is of the same person.
+/// when that record is of the same person. A `seealso` link to a related
+/// person is stored by its reference ([`demographics::related`]).
 pub(super) async fn unused_links(
     store: &Store,
     base: &Url,
@@ -85,6 +92,14 @@ pub(super) async fn unused_links(
             Some("replaces") => MERGES_NOTHING,
             _ => NOT_STORED,
         };
+        if let Some(kept) = demographics::related(link) {
+            let mut said = link.clone();
+            said.other.r#type = None;
+            if said != kept {
+                unused.push((place, REFERENCE_ALONE));
+            }
+            continue;
+        }
         // NOTE: no specification governs this: our own design; the change is committed, so a link
         // the store cannot be read for is told as not stored, and the message stays a success.
         let held = match same_person(store, base, applied, &link.other).await {

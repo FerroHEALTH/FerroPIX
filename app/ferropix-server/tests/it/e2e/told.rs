@@ -53,7 +53,7 @@ fn patient(birth: &str, identifiers: &[Value], survivor: Option<&str>) -> Docume
 
 /// The expression and the code of each warning among `issues`, which hold
 /// nothing else beside an information or an error.
-fn warned(issues: &Value) -> Vec<(String, String)> {
+pub(super) fn warned(issues: &Value) -> Vec<(String, String)> {
     issues
         .as_array()
         .expect("issues")
@@ -283,7 +283,7 @@ async fn a_number_the_revision_leaves_out_still_finds_the_patient_by_another_rec
 }
 
 /// The vendored ITI-93 message `name`, its Patients [`FIRST`] and [`SECOND`].
-fn vendored(name: &str) -> Value {
+pub(super) fn vendored(name: &str) -> Value {
     bundle(
         name,
         &[
@@ -325,20 +325,9 @@ pub(super) fn outcome(answer: &Answer) -> (String, Vec<(String, String)>) {
 }
 
 /// A warning of `code` on what `path` names in the Patient of `entry`.
-fn on(entry: usize, path: &str, code: &str) -> (String, String) {
+pub(super) fn on(entry: usize, path: &str, code: &str) -> (String, String) {
     let entry = super::registry::entry(entry);
     (format!("{entry}.resource{path}"), code.to_owned())
-}
-
-/// The warning on the vendored create message, whose second Patient has a `seealso`
-/// link to `RelatedPerson/ex-related-mom`.
-///
-/// PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist the master identity, and
-/// Volume 1 §49 counts "a mother's identity linked to a newborn" among what it holds.
-/// This Registry keeps no related person, so the link is lost and the Source is told.
-// TODO(#1335): the Registry keeps the link, and this warning goes.
-pub(super) fn mother() -> (String, String) {
-    on(1, ".link[0]", "not-supported")
 }
 
 #[tokio::test]
@@ -365,7 +354,6 @@ async fn iti_93_names_each_identifier_it_does_not_store_and_applies_the_message(
                 on(0, ".identifier[1]", "code-invalid"),
                 on(1, ".identifier[0]", "business-rule"),
                 on(1, ".identifier[1]", "required"),
-                mother(),
             ]
         ),
         outcome(&answer),
@@ -393,7 +381,7 @@ async fn an_iti_93_patient_whose_every_identifier_is_unknown_is_applied() {
     let answer = message(&harness, "Create", &unknown).await;
     let [first, second] = [0, 1].map(|entry| on(entry, ".identifier[0]", "code-invalid"));
     assert_eq!(
-        (String::from("ok"), vec![first, second, mother()]),
+        (String::from("ok"), vec![first, second]),
         outcome(&answer),
         "{}",
         answer.body
@@ -434,7 +422,7 @@ async fn an_iti_93_merge_names_the_number_the_survivor_does_not_take() {
     let harness = Harness::start(with_master()).await;
     let numbers = [67, 68].map(|index| json!([number(BSN_SYSTEM, bsn(index).expose())]));
     let created = message(&harness, "Create", &numbers).await;
-    assert_eq!((String::from("ok"), vec![mother()]), outcome(&created));
+    assert_eq!((String::from("ok"), Vec::new()), outcome(&created));
     let merged = message(&harness, "Merge", &[]).await;
     assert_eq!(
         (String::from("ok"), vec![on(0, "", "business-rule")]),
@@ -576,10 +564,7 @@ async fn iti_93_names_a_link_that_merges_nothing_and_applies_the_change() {
         json!([link("replaces", &other)]);
     let answer = super::registry::feed(&harness, &create, FHIR_JSON).await;
     assert_eq!(
-        (
-            String::from("ok"),
-            vec![on(0, ".link[0]", "not-supported"), mother()]
-        ),
+        (String::from("ok"), vec![on(0, ".link[0]", "not-supported")]),
         outcome(&answer),
         "{}",
         answer.body

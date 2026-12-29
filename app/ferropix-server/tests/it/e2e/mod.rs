@@ -44,6 +44,7 @@ mod pseudonym_source;
 mod pseudonyms;
 mod quickstart;
 mod registry;
+mod related;
 mod reseal;
 mod returned;
 mod schema;

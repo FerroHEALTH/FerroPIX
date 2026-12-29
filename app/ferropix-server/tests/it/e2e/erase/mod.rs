@@ -321,6 +321,7 @@ async fn a_record_its_source_replaced_goes_with_the_survivor_and_not_alone() {
     let survivor = record(&harness.store, HOSPITAL.1).await.0;
     let one = Erasure {
         record: RecordId::from_uuid(alone),
+        number: IdentifierValue::new(replaced.1).expect("a number"),
         ..whole.clone()
     };
     let refused = erased(&harness.store, &one).await;

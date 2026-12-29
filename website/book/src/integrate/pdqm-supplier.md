@@ -34,11 +34,12 @@ PIXm Manager names in `targetId`:
   the answer alone.
 - The demographics are the current version of one of the person's records:
   a record of an `authoritative` domain first, then the most recently
-  received. When a Source fed the person's master identity over ITI-93, three
+  received. When a Source fed the person's master identity over ITI-93, two
   things it states are shown beside that record: the links to related persons,
-  and the contacts and the general practitioner when the record has none of its
-  own. Nothing else of it is, so an address or a death that a hospital deleted
-  does not come back from the older master identity.
+  and the general practitioner when the record has none of its own. These two
+  return until the master identity's own Source removes them. Nothing else of it
+  is shown, so an address, a contact or a death that a hospital deleted does not
+  come back from the older master identity, also when that is sent again unchanged.
 - `active` is `false` when the Source of every record says so
   ([below](#an-inactive-patient)).
 - `meta.security` holds the strictest confidentiality any of the person's records has

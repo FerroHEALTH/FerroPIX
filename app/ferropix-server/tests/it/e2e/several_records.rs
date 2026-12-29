@@ -12,19 +12,22 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::config::section::db::DbSettings;
 use ferropix_server::hl7v2::cursor::Cursors;
-use ferropix_testkit::containers::e2e_enabled;
+use ferropix_server::store::{Job, Store};
+use ferropix_testkit::containers::{Postgres, e2e_enabled, postgres};
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::hl7v2::changes::{accepted, told};
 use super::hl7v2::{V2, bsn_cx};
+use super::match_identifiers::matched;
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, SECOND, feed, read_patient, with_master};
 use super::told::{on, outcome, vendored, warned};
 use super::undone::owner;
-use super::{BSN_SYSTEM, bsn};
+use super::{BSN_SYSTEM, app_role, bsn, fresh_key, settings};
 
 /// The `Patient` every Source of a case states, `more` over it.
 fn patient(identifiers: &[(&str, &str)], more: &Value) -> Value {
@@ -108,7 +111,6 @@ async fn what_the_master_identity_alone_states_stays_beside_a_later_record() {
     let gp = json!([{"reference": "Practitioner/gp-1"}]);
     let more = json!({
         "link": [mother],
-        "contact": [{"name": {"family": "Proefsma"}}],
         "generalPractitioner": gp
     });
     let told = master(&harness, &more).await;
@@ -117,7 +119,6 @@ async fn what_the_master_identity_alone_states_stays_beside_a_later_record() {
     let shown = served(&harness).await;
     assert_eq!(SECOND, shown["id"], "one person");
     assert_eq!(json!([mother]), shown["link"]);
-    assert_eq!("Proefsma", shown["contact"][0]["name"]["family"]);
     assert_eq!(gp, shown["generalPractitioner"]);
 
     let other = json!({"generalPractitioner": [{"reference": "Practitioner/gp-2"}]});
@@ -127,17 +128,69 @@ async fn what_the_master_identity_alone_states_stays_beside_a_later_record() {
         other["generalPractitioner"], shown["generalPractitioner"],
         "the later word leads"
     );
-    assert_eq!("Proefsma", shown["contact"][0]["name"]["family"]);
 
     master(&harness, &json!({})).await;
     source(&harness, HOSPITAL, &json!({})).await;
     let shown = served(&harness).await;
-    for element in ["link", "contact", "generalPractitioner"] {
+    for element in ["link", "generalPractitioner"] {
         assert!(
             shown[element].is_null(),
             "taken back by its Source: {element}"
         );
     }
+}
+
+/// The server over the store `db` names on `postgres`.
+async fn serve(postgres: Postgres, db: &DbSettings) -> Harness {
+    let seeds = with_master();
+    let store = Store::start(db, &seeds, Job::Migrate)
+        .await
+        .expect("the store starts");
+    Box::pin(Harness::serving(
+        (postgres, None),
+        (store, false),
+        seeds,
+        |_settings| {},
+    ))
+    .await
+}
+
+/// Holds that neither ITI-78 nor ITI-119 answers the patient with a contact.
+async fn assert_no_contact(harness: &Harness, when: &str) {
+    let shown = served(harness).await;
+    assert_eq!(SECOND, shown["id"], "{when}: one person");
+    assert!(shown["contact"].is_null(), "{when}: {shown}");
+    let asked = patient(&[(BSN_SYSTEM, bsn(0).expose())], &json!({}));
+    let answer = matched(harness, &asked, false).await;
+    assert_eq!(StatusCode::OK, answer.status, "{when}: {}", answer.body);
+    let entry = answer.json()["entry"][0]["resource"].clone();
+    assert_eq!(SECOND, entry["id"], "{when}");
+    assert!(entry["contact"].is_null(), "{when}: {entry}");
+}
+
+#[tokio::test]
+async fn a_contact_the_leading_source_removes_stays_away() {
+    if !e2e_enabled() {
+        return;
+    }
+    let postgres = postgres().await.expect("PostgreSQL starts");
+    let url = app_role(&postgres).await;
+    let db = settings(&url, &fresh_key(), true);
+    let harness = serve(postgres, &db).await;
+    let contact = json!({"contact": [{
+        "name": {"family": "Proefsma"},
+        "telecom": [{"system": "phone", "value": "+31600000002"}],
+        "address": {"city": "Voorbeeldstad"}
+    }]});
+    master(&harness, &contact).await;
+    source(&harness, HOSPITAL, &contact).await;
+    assert_eq!(contact["contact"], served(&harness).await["contact"]);
+    source(&harness, HOSPITAL, &json!({})).await;
+    assert_no_contact(&harness, "removed").await;
+    let harness = serve(harness.stopped().await, &db).await;
+    assert_no_contact(&harness, "after a restart").await;
+    master(&harness, &contact).await;
+    assert_no_contact(&harness, "after the master identity came again").await;
 }
 
 /// What the master identity states that a later correction may not bring back.

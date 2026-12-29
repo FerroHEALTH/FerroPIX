@@ -6,12 +6,13 @@
 -- A person is shown by one record, and what a master identity alone states was gone
 -- when another Source's record led. PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist
 -- the Patient Master Identities, and its Volume 1 §49.1.1.1 make them available in
--- ITI-78. So the link to a related person, the contact and the general practitioner the
--- leading record does not state are shown as the master identity states them: pix.beside
+-- ITI-78. So the link to a related person and the general practitioner the leading record does
+-- not state are shown as the master identity states them: pix.beside
 -- joins the two, and master_id names the record of the master domain, empty when the
--- person has none or it leads itself. No other element is: a death, an address or a
--- telephone number a Source deleted looks here like one it never stated, and the older
--- word of the master identity would come back.
+-- person has none or it leads itself. No other element is: a death, an address, a
+-- telephone number or a contact a Source deleted looks here like one it never stated, and
+-- the older word of the master identity would come back. For the same reason a master
+-- identity that is sent again unchanged does not lead as if it were news.
 --
 -- active is false when every record of the person is one its Source calls inactive
 -- (FHIR R4 Patient.active, a modifier element), and empty for every other person, so a
@@ -21,15 +22,15 @@
 ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS master_id uuid;
 ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS active boolean;
 
--- The demographics leading with the contact and the general practitioner it does not
--- state as master states them, and the links to related persons of both.
+-- The demographics leading with the general practitioner it does not state as master
+-- states it, and the links to related persons of both.
 CREATE OR REPLACE FUNCTION pix.beside(leading_one jsonb, master jsonb) RETURNS jsonb
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     SET search_path = pg_catalog
 AS $$
     SELECT coalesce((
                SELECT jsonb_object_agg(m.key, m.value) FROM jsonb_each(master) m
-               WHERE m.key IN ('link', 'contact', 'generalPractitioner')
+               WHERE m.key IN ('link', 'generalPractitioner')
            ), '{}')
         || leading_one
         || CASE WHEN leading_one ? 'link' AND master ? 'link' THEN jsonb_build_object('link',
@@ -79,7 +80,8 @@ END
 $$;
 
 -- As 0094_confidentiality.sql made it, with the record of the master identity
--- and whether every record is inactive, read from the window it had.
+-- and whether every record is inactive, read from the window it had. A master identity
+-- is as recent as the first of the versions that state what its head does.
 CREATE OR REPLACE FUNCTION pix.serve(persons uuid[]) RETURNS void
     LANGUAGE sql
     SET search_path = pg_catalog
@@ -97,7 +99,14 @@ AS $$
         -- The head version of each record, read through its key whatever the
         -- planner guesses of the array's size.
         CROSS JOIN LATERAL (
-            SELECT h.demographics, h.received_at
+            SELECT h.demographics,
+                   CASE WHEN d.kind = 'master' THEN (
+                       SELECT min(e.received_at) FROM pix.source_record_version e
+                       WHERE e.record_id = r.id AND e.version > coalesce((
+                           SELECT max(o.version) FROM pix.source_record_version o
+                           WHERE o.record_id = r.id
+                             AND o.demographics IS DISTINCT FROM h.demographics), 0)
+                   ) ELSE h.received_at END AS received_at
             FROM pix.source_record_version h
             WHERE h.record_id = r.id AND h.version = r.head_version
         ) AS v

@@ -28,7 +28,7 @@ use http::Method;
 use serde::Serialize;
 use tokio::task::JoinHandle;
 
-use crate::auth::table::{self, Mount};
+use crate::auth::table;
 use crate::config::Profile;
 use crate::http::METRICS;
 
@@ -181,7 +181,7 @@ impl Group {
             return Some(Self::Other);
         };
         let group = match (route.mount, route.interaction) {
-            (Mount::Operator, _) => Self::Operator,
+            (mount, _) if mount.is_operator() => Self::Operator,
             (_, "capabilities" | "smart-configuration") => Self::Metadata,
             (_, "ITI-83") => Self::PixQuery,
             (_, "ITI-104") => Self::PixFeed,

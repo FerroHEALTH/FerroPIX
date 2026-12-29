@@ -39,6 +39,14 @@ pub enum Mount {
     Operator,
 }
 
+impl Mount {
+    /// Whether its routes are of the operator API, which answers a refusal with a problem.
+    #[must_use]
+    pub const fn is_operator(self) -> bool {
+        matches!(self, Self::Operator | Self::Erasure)
+    }
+}
+
 /// What a route requires of the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
@@ -761,6 +769,7 @@ mod tests {
 
     use super::{Need, ROUTES, find, is_guarded, scopes};
     use crate::config::section::auth::ProductScopes;
+    use crate::mount::OPERATOR;
 
     fn access(scope: &str) -> Access {
         Access::Caller(Arc::new(Caller::new(
@@ -797,6 +806,8 @@ mod tests {
                 route.path
             );
             assert!(is_guarded(route.path), "{}", route.path);
+            let operator = route.path.starts_with(OPERATOR);
+            assert_eq!(operator, route.mount.is_operator(), "{}", route.path);
             assert_eq!(Some(route), find(&route.method, route.path));
         }
         assert!(!is_guarded("/health/readiness"));

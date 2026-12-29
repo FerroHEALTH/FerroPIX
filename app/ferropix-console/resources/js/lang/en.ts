@@ -877,6 +877,7 @@ export const en = {
         export: 'Exported the trail',
         'domain-create': 'Added a domain',
         'domain-update': 'Changed a domain',
+        erase: 'Erased a record',
         'pseudonym-domain-create': 'Added a pseudonym domain',
         'pseudonym-domain-update': 'Changed a pseudonym domain',
         'pseudonym-domain-send': 'Sent the pseudonyms of a domain again',

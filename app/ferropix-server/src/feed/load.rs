@@ -108,13 +108,14 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
     if !holders.is_empty() {
         let persons = active(&mut transaction, &holders).await?;
         merging::hold(&mut transaction, &persons, Vec::new()).await?;
-        let mut subscriptions = subscription::fed_in(&mut *transaction).await?;
+        let mut subscriptions =
+            subscription::fed_in(&mut *transaction, &subscription::SENT).await?;
         subscriptions.retain(|fed| fed.id == id);
         tell_pseudonyms(&mut transaction, store, (&persons, domain), &subscriptions).await?;
     }
     sqlx::query(
         "UPDATE pix.pseudonym_load
-         SET after_person = coalesce($2, after_person),
+         SET after_person = $2,
              done_at = CASE WHEN $2::uuid IS NULL THEN now() END
          WHERE subscription_id = $1",
     )

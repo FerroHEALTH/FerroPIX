@@ -551,7 +551,7 @@ pub(super) struct Ranked {
 type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// Takes the advisory lock of each of `persons` in key order, refuses with
-/// [`FeedError::Contention`] when one is no longer active, and returns them
+/// [`FeedError::Contention`] when one is gone or no longer active, and returns them
 /// in the order [`by_survival`] gives, read in the statement that checks
 /// them (#1016), each with the identifiers it holds that name one person by
 /// `numbers`, when they are given.
@@ -587,7 +587,7 @@ pub(super) async fn lock_ranked(
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    if rows.iter().any(|(_, _, active, _, _)| !active) {
+    if rows.len() < persons.len() || rows.iter().any(|(_, _, active, _, _)| !active) {
         return Err(FeedError::Contention);
     }
     rows.into_iter()
@@ -680,20 +680,21 @@ pub(super) async fn open_person(
     Ok(person.map(PersonId::from_uuid))
 }
 
-/// Returns whether every one of `persons` is still active.
+/// Returns whether every one of `persons` is still there and active.
 async fn all_active(
     connection: &mut PgConnection,
     persons: &[PersonId],
 ) -> Result<bool, FeedError> {
-    let ids: Vec<Uuid> = persons.iter().map(|p| p.uuid()).collect();
-    let inactive: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pix.person WHERE id = ANY($1) AND status <> 'active'",
+    let ids: BTreeSet<Uuid> = persons.iter().map(|p| p.uuid()).collect();
+    let ids: Vec<Uuid> = ids.into_iter().collect();
+    let active: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.person WHERE id = ANY($1) AND status = 'active'",
     )
     .bind(&ids)
     .fetch_one(&mut *connection)
     .await
     .map_err(store)?;
-    Ok(inactive == 0)
+    Ok(usize::try_from(active).is_ok_and(|active| active == ids.len()))
 }
 
 /// Inserts a new person and returns it.

@@ -424,6 +424,12 @@ pub struct FeedSettings {
     pub wake: crate::store::outbox::Wake,
 }
 
+/// The statuses of a subscription that is sent to.
+pub const SENT: [&str; 2] = ["active", "error"];
+
+/// The statuses of a subscription that exists, one its subscriber disabled included.
+pub const LIVE: [&str; 4] = ["active", "error", "off", "requested"];
+
 /// Returns every live subscription that is `active` or in `error`, by id.
 ///
 /// A disabled or deleted one is sent nothing (§2:3.94.4.4, §2:3.94.4.5), and one
@@ -432,15 +438,15 @@ pub struct FeedSettings {
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn fed(store: &Store) -> Result<Vec<Fed>, StoreError> {
-    fed_in(store.pool()).await
+    fed_in(store.pool(), &SENT).await
 }
 
-/// Returns the subscriptions [`fed`] does, through `executor`: a transaction that
-/// changes a person reads them inside itself.
+/// Returns every live subscription with one of `statuses`, by id, through `executor`: a
+/// transaction that changes a person reads them inside itself.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
-pub async fn fed_in<'c, E>(executor: E) -> Result<Vec<Fed>, StoreError>
+pub async fn fed_in<'c, E>(executor: E, statuses: &[&str]) -> Result<Vec<Fed>, StoreError>
 where
     E: sqlx::PgExecutor<'c>,
 {
@@ -457,8 +463,9 @@ where
          FROM pix.subscription s LEFT JOIN LATERAL ",
         carried!(),
         " ON true
-         WHERE s.status IN ('active', 'error') AND s.deleted_at IS NULL ORDER BY s.id"
+         WHERE s.status = ANY($1) AND s.deleted_at IS NULL ORDER BY s.id"
     ))
+    .bind(statuses)
     .fetch_all(executor)
     .await?;
     Ok(rows

@@ -281,9 +281,13 @@ pub async fn record_views<T: std::fmt::Display>(
     // NOTE: docs/architecture.md §12.1, a page that shows a person records a
     // `view` steward action, one per person as BALP 1.1.4 §1:52.4.1.6 records.
     sqlx::query(
-        "INSERT INTO pix.steward_action (kind, actor, person_id, request_id)
-         SELECT 'view', $1, person, $2
-         FROM (SELECT DISTINCT unnest($3::uuid[]) AS person) AS shown",
+        "WITH held AS MATERIALIZED (
+             SELECT id FROM pix.person WHERE id = ANY($3) ORDER BY id FOR KEY SHARE
+         )
+         INSERT INTO pix.steward_action (kind, actor, person_id, request_id)
+         SELECT 'view', $1, held.id, $2
+         FROM (SELECT DISTINCT unnest($3::uuid[]) AS person) AS shown
+         LEFT JOIN held ON held.id = shown.person",
     )
     .bind(actor(parts))
     .bind(request_id(parts))

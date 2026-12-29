@@ -398,11 +398,20 @@ async fn reinstate(
          ), carried AS (
              INSERT INTO pix.carried_identifier
                  (record_id, version, domain_id, identifier_hmac, identifier_sealed,
-                  identifier_value, key_id, given_by, given_at)
+                  identifier_value, key_id)
              SELECT c.record_id, w.version, c.domain_id, c.identifier_hmac, c.identifier_sealed,
-                    c.identifier_value, c.key_id, c.given_by, c.given_at
+                    c.identifier_value, c.key_id
              FROM pix.carried_identifier c JOIN written w ON w.record_id = c.record_id
              WHERE c.version = $2
+             RETURNING id, record_id, version, domain_id, identifier_hmac
+         ), given AS (
+             INSERT INTO pix.identifier_given (carried_id, record_id, version, given_by, given_at)
+             SELECT n.id, n.record_id, n.version, g.given_by, g.given_at
+             FROM carried n
+             JOIN pix.carried_identifier o
+               ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id
+              AND o.identifier_hmac = n.identifier_hmac
+             JOIN pix.identifier_given g ON g.carried_id = o.id
          )
          UPDATE pix.source_record r
          SET head_version = w.version, active = true, replaced_by = NULL

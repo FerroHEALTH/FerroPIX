@@ -285,9 +285,12 @@ pub(super) async fn current(
     .await
     .map_err(store)?;
     let rows: Vec<CarriedRow> = sqlx::query_as(
-        "SELECT domain_id, identifier_hmac, identifier_sealed, identifier_value, given_by, given_at
-         FROM pix.carried_identifier WHERE record_id = $1 AND version = $2
-         ORDER BY domain_id, identifier_hmac",
+        "SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value,
+                g.given_by, g.given_at
+         FROM pix.carried_identifier c
+         LEFT JOIN pix.identifier_given g ON g.carried_id = c.id
+         WHERE c.record_id = $1 AND c.version = $2
+         ORDER BY c.domain_id, c.identifier_hmac",
     )
     .bind(record.uuid())
     .bind(version)

@@ -9,7 +9,7 @@
 //! subsumed record was found by finds the survivor. An ADT^A40 states the
 //! survivor's identifiers itself, in PID-3 (ITI TF-2 §3.8.4.2.2.4).
 //!
-//! Such an identifier names the merges that gave it ([`Given`]), and the
+//! Such an identifier names the merges that gave it (`Given`), and the
 //! survivor's demographics stay as they are, so its version states no part of
 //! the record. A list its Source states later replaces what merges gave. An
 //! undo takes its merge off, and an identifier no merge is left for goes. How
@@ -244,9 +244,9 @@ pub(super) async fn holders(
 ) -> Result<Vec<(Uuid, i32)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT DISTINCT r.id, r.head_version
-         FROM pix.carried_identifier c
-         JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
-         WHERE c.given_by @> ARRAY[$1::uuid] AND r.removed_at IS NULL
+         FROM pix.identifier_given g
+         JOIN pix.source_record r ON r.id = g.record_id AND r.head_version = g.version
+         WHERE g.given_by @> ARRAY[$1::uuid] AND r.removed_at IS NULL
          ORDER BY r.id",
     )
     .bind(merge)

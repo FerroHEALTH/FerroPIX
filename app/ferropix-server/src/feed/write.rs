@@ -597,8 +597,13 @@ pub(super) async fn mark(
             continue;
         };
         sqlx::query(
-            "UPDATE pix.carried_identifier SET given_by = $5, given_at = $6
-             WHERE record_id = $1 AND version = $2 AND domain_id = $3 AND identifier_hmac = $4",
+            "INSERT INTO pix.identifier_given (carried_id, record_id, version, given_by, given_at)
+             SELECT c.id, c.record_id, c.version, $5::uuid[], $6::bigint
+             FROM pix.carried_identifier c
+             WHERE c.record_id = $1 AND c.version = $2 AND c.domain_id = $3
+               AND c.identifier_hmac = $4
+             ON CONFLICT (carried_id)
+             DO UPDATE SET given_by = excluded.given_by, given_at = excluded.given_at",
         )
         .bind(record.uuid())
         .bind(version)

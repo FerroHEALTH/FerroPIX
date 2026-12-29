@@ -41,9 +41,8 @@ async fn who(v2: &V2, index: usize) -> Vec<String> {
 /// How many identifiers the patients in use hold that merges gave them.
 async fn given(v2: &V2) -> i64 {
     v2.count(
-        "carried_identifier c JOIN pix.source_record r
-         ON r.id = c.record_id AND r.head_version = c.version
-         WHERE r.active AND c.given_by IS NOT NULL",
+        "identifier_given g JOIN pix.source_record r
+         ON r.id = g.record_id AND r.head_version = g.version WHERE r.active",
     )
     .await
 }

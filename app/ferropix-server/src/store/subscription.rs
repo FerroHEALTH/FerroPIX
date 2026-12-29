@@ -444,6 +444,9 @@ pub async fn fed(store: &Store) -> Result<Vec<Fed>, StoreError> {
 /// Returns every live subscription with one of `statuses`, by id, through `executor`: a
 /// transaction that changes a person reads them inside itself.
 ///
+/// One past the end its subscriber stated is left out, unless `statuses` names `off`: an
+/// erasure is told to whoever may hold the patient. An end PostgreSQL cannot read is none.
+///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn fed_in<'c, E>(executor: E, statuses: &[&str]) -> Result<Vec<Fed>, StoreError>
@@ -458,12 +461,17 @@ where
         Option<Uuid>,
         Option<String>,
     );
+    // NOTE: FHIR R4 Subscription.end: "The time for the server to turn the subscription off."
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT s.id, s.criteria, s.endpoint, s.resource #>> '{channel,payload}', d.id, d.namespace
          FROM pix.subscription s LEFT JOIN LATERAL ",
         carried!(),
         " ON true
-         WHERE s.status = ANY($1) AND s.deleted_at IS NULL ORDER BY s.id"
+         WHERE s.status = ANY($1) AND s.deleted_at IS NULL
+           AND ('off' = ANY($1)
+                OR (CASE WHEN pg_input_is_valid(s.resource ->> 'end', 'timestamptz')
+                    THEN (s.resource ->> 'end')::timestamptz > now() END) IS NOT FALSE)
+         ORDER BY s.id"
     ))
     .bind(statuses)
     .fetch_all(executor)

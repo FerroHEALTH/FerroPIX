@@ -20,7 +20,7 @@ use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
-use crate::matching::features::{self, FEATURES_VERSION};
+use crate::matching::features::{self, Changed, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::blocking;
 use crate::store::identifier::{Ending, Rule, Validity, early, retired};
@@ -268,14 +268,34 @@ pub(super) struct Locked {
 pub(super) enum Holder {
     /// It is, or its domain gives numbers to records alone.
     Settled,
-    /// Its head is still to be asked ([`features::another_patient`]).
+    /// Its head is still to be asked ([`Changed::another`]).
     Asked,
 }
 
 /// The [`Locked::ending`] of a record whose identifier had another holder.
 const REISSUED: i64 = i64::MIN;
 
+/// The columns of a held record a lock reads: its id, its head, whether it is active and
+/// removed, its person, when it began and its [`Locked::ending`].
+type LockedRow = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>);
+
 impl Locked {
+    /// Returns the held record of `row`, locked with nothing asked of its holder.
+    fn held(row: LockedRow) -> Result<Self, StoreError> {
+        let (id, head, active, removed, person, began, ending) = row;
+        Ok(Self {
+            id: RecordId::from_uuid(id),
+            created: false,
+            head,
+            active,
+            removed,
+            person: person.map(PersonId::from_uuid),
+            ending,
+            began: record::began(began)?,
+            holder: Holder::Settled,
+        })
+    }
+
     /// Returns the record `id` of a former holder, its head `head`, its person
     /// `person` and when it `began`, locked with the present one.
     pub(super) fn former(
@@ -293,18 +313,18 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
-            holder: Holder::Settled,
+            holder: Holder::Asked,
         }
     }
 
-    /// Returns the record, `asked` if it is of another patient than the message, which one
+    /// Returns the record, asked whether it is of another patient than the message, which one
     /// that was removed never is.
-    pub(super) fn asked(self, asked: bool) -> Self {
+    pub(super) fn asked(self) -> Self {
         Self {
-            holder: if asked && !self.removed {
-                Holder::Asked
-            } else {
+            holder: if self.removed {
                 Holder::Settled
+            } else {
+                Holder::Asked
             },
             ..self
         }
@@ -344,8 +364,7 @@ pub(super) async fn lock(
     domain: DomainId,
     hmac: &[u8; 32],
 ) -> Result<Option<Locked>, StoreError> {
-    type Row = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>);
-    let row: Option<Row> = sqlx::query_as(concat!(
+    let row: Option<LockedRow> = sqlx::query_as(concat!(
         "SELECT r.id, r.head_version, r.active, r.removed_at IS NOT NULL,
                 (SELECT l.person_id FROM pix.link l
                  WHERE l.record_id = r.id AND upper_inf(l.valid)),
@@ -359,20 +378,7 @@ pub(super) async fn lock(
     .bind(hmac.as_slice())
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((id, head, active, removed, person, began, ending)) = row else {
-        return Ok(None);
-    };
-    Ok(Some(Locked {
-        id: RecordId::from_uuid(id),
-        created: false,
-        head,
-        active,
-        removed,
-        person: person.map(PersonId::from_uuid),
-        ending,
-        began: record::began(began)?,
-        holder: Holder::Settled,
-    }))
+    row.map(Locked::held).transpose()
 }
 
 /// What the current version of a record holds, read to complete a message that
@@ -450,17 +456,10 @@ async fn lock_seeing_domains(
             .fetch_one(&mut *connection)
             .await?;
     let locked = match (id, head, active, removed, began) {
-        (Some(id), Some(head), Some(active), Some(removed), Some(began)) => Some(Locked {
-            id: RecordId::from_uuid(id),
-            created: false,
-            head,
-            active,
-            removed,
-            person: person.map(PersonId::from_uuid),
-            ending,
-            began: record::began(began)?,
-            holder: Holder::Settled,
-        }),
+        (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
+            let row = (id, head, active, removed, person, began, ending);
+            Some(Locked::held(row)?)
+        }
         _ => None,
     };
     let head = demographics.map(|text| Head::read(text, stated.as_deref()));
@@ -632,8 +631,9 @@ macro_rules! version_written {
          SELECT -1 AS tier, NULL::uuid AS id,
                 CASE WHEN $23::boolean IS NULL THEN (SELECT partial FROM before) END AS head,
                 NULL::uuid AS person_id,
-                CASE WHEN $24 THEN (SELECT b.features FROM pix.record_block b
-                                    WHERE b.record_id = $1 AND b.features_version = $11)
+                CASE WHEN $24 AND NOT coalesce($23::boolean, (SELECT same FROM before))
+                     THEN (SELECT b.features FROM pix.record_block b
+                           WHERE b.record_id = $1 AND b.features_version = $11)
                 END AS features,
                 NULL::smallint AS features_version, NULL::bytea AS carried,
                 coalesce($23::boolean, (SELECT same FROM before)) AS unchanged"
@@ -746,16 +746,16 @@ pub(super) async fn add_version(
     let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
     let unchanged: Option<bool> = first.try_get("unchanged")?;
     let partial: Option<i64> = first.try_get("head")?;
-    let another = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
-        (Some(fed), Some(before)) => features::another_patient(before, fed)?,
-        _ => false,
+    let changed = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
+        (Some(fed), Some(before)) => features::changed(before, fed)?,
+        _ => Changed::default(),
     };
     mark(connection, record.id, version, carried).await?;
     // A created record has no head before it, so its demographics are new.
     Ok(Written {
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
-        another,
+        changed,
         rows,
     })
 }
@@ -890,8 +890,7 @@ pub(super) struct Version<'a> {
     /// Whether it states the demographics of the head before it, `None` when
     /// the statement is to compare them.
     pub unchanged: Option<bool>,
-    /// The patient it states, when the head before it is to be asked whether it is of
-    /// another one.
+    /// The patient it states, when it is to be compared with the head before it.
     pub holder: Option<&'a Subject>,
 }
 
@@ -904,9 +903,9 @@ pub(super) struct Written {
     /// does that holds an identifier a merge gave. Read with the demographics,
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
-    /// Whether the head before it was of another patient
-    /// ([`features::another_patient`]), `false` when that was not asked.
-    pub another: bool,
+    /// What it changed of who the patient is ([`features::changed`]), nothing when that
+    /// was not asked.
+    pub changed: Changed,
     /// The rows of the other records read.
     pub rows: std::vec::IntoIter<PgRow>,
 }

@@ -13,6 +13,8 @@ pub enum Unclear {
     Another,
     /// Two patients had the identifier, and the message fits neither.
     Whose,
+    /// A former patient states the identifier for now, and another patient has it.
+    Returned,
     /// Another patient has the identifier, and the period stated has not begun.
     Early,
     /// A removal names an identifier two patients had.
@@ -28,10 +30,13 @@ impl Unclear {
     pub const fn in_fhir(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: the patient who has this identifier has another given name and another birth year; check the identifier; if it passed on, send that patient first with the end of Patient.identifier.period; if one patient is to be corrected, send the name and the birth date in two requests"
+                "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
             }
             Self::Whose => {
                 "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: one that includes today for the patient who has it now, the one sent before for a former patient"
+            }
+            Self::Returned => {
+                "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one"
             }
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its period for this one has not begun; send that patient with the end of the period, and this one on the first day or later"
@@ -51,10 +56,13 @@ impl Unclear {
     pub const fn in_v2(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: the patient who has this identifier has another given name and birth year; check it; if it passed on, send that patient first with the last day in CX-8; to correct one patient, send name and birth date in two messages"
+                "nothing is stored: a patient with another given name and birth year has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: two patients had this identifier and the message does not say which it means; send it with a new MSH-10 and CX-7 and CX-8: days that include today for the patient who has it now, the days sent before for a former one"
+            }
+            Self::Returned => {
+                "nothing is stored: this patient had the identifier before and another one has it now; if it is this patient's again, or was never the other one's, send the other first with the last day in CX-8, then this one with a new MSH-10"
             }
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its first day for this one has not come; send that patient with the last day in CX-8, and this one on the first day or later with a new MSH-10"
@@ -75,6 +83,7 @@ mod tests {
         for why in [
             Unclear::Another,
             Unclear::Whose,
+            Unclear::Returned,
             Unclear::Early,
             Unclear::Removal,
             Unclear::Merge,

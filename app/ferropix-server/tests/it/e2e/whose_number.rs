@@ -17,6 +17,7 @@
 use ferropix_server::feed::unclear::Unclear;
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -81,10 +82,21 @@ async fn sent_under(harness: &Harness, index: usize, patient: &Value) -> Answer 
 
 /// Feeds `patient` under the number at `0`, and returns the types of the warnings.
 async fn taken(harness: &Harness, patient: &Value) -> Vec<String> {
+    let warnings = heard(harness, patient).await;
+    warnings.into_iter().map(|(_, kind)| kind).collect()
+}
+
+/// Feeds `patient` under the number at `0`, and returns the warnings.
+async fn heard(harness: &Harness, patient: &Value) -> Vec<(String, String)> {
     let answer = sent_under(harness, 0, patient).await;
     assert!(answer.status.is_success(), "{}", answer.body);
-    let warnings = warned(&answer.json()["issue"]);
-    warnings.into_iter().map(|(_, kind)| kind).collect()
+    warned(&answer.json()["issue"])
+}
+
+/// The warnings for a change of `places`, which say who the patient is.
+fn changed(places: &[&str]) -> Vec<(String, String)> {
+    let told = |place: &&str| ((*place).to_owned(), String::from("business-rule"));
+    places.iter().map(told).collect()
 }
 
 /// Holds that `answer` is the refusal that says `why`.
@@ -247,12 +259,11 @@ async fn a_correction_of_one_patient_is_taken_and_of_name_and_birth_year_in_two_
     let harness = Harness::start(synthetic_seeds()).await;
     let present = with(&mira(&[]), &json!({"identifier": undated()}));
     taken(&harness, &present).await;
-    for (what, change) in changes() {
-        assert!(
-            taken(&harness, &with(&present, &change)).await.is_empty(),
-            "{what}"
-        );
-        taken(&harness, &present).await;
+    for (what, change, places) in changes() {
+        let told = heard(&harness, &with(&present, &change)).await;
+        assert_eq!(changed(places), told, "{what}");
+        let back = heard(&harness, &present).await;
+        assert_eq!(changed(places), back, "{what}, and back");
     }
 
     let right = with(&ilse(&[]), &json!({"identifier": undated()}));
@@ -298,22 +309,33 @@ async fn a_merge_into_an_ended_number_joins_no_other_patient_to_its_former_holde
     assert_eq!(StatusCode::OK, same.status, "Mira twice: {}", same.body);
 }
 
-/// The changes that make one patient look like two.
-fn changes() -> [(&'static str, Value); 5] {
+/// The changes that make one patient look like two, each with the places it is told at.
+fn changes() -> [(&'static str, Value, &'static [&'static str]); 5] {
     [
         (
             "a marriage",
             json!({"name": [{"family": "Verschuur", "given": ["Mira"]}]}),
+            &[],
         ),
         (
             "a new name and sex",
             json!({"name": [{"family": "Zandvliet", "given": ["Milan"]}], "gender": "male"}),
+            &["Patient.name"],
         ),
-        ("another day of birth", json!({"birthDate": "1950-01-20"})),
-        ("another year of birth", json!({"birthDate": "1959-01-02"})),
+        (
+            "another day of birth",
+            json!({"birthDate": "1950-01-20"}),
+            &[],
+        ),
+        (
+            "another year of birth",
+            json!({"birthDate": "1959-01-02"}),
+            &["Patient.birthDate"],
+        ),
         (
             "a newborn who gets a name",
             json!({"name": [{"family": "Zandvliet", "given": ["Mirabel"]}]}),
+            &["Patient.name"],
         ),
     ]
 }
@@ -323,7 +345,7 @@ async fn whoever_could_be_one_patient_or_two_waits_for_a_steward_and_the_source_
     if !e2e_enabled() {
         return;
     }
-    for (what, change) in changes() {
+    for (what, change, _places) in changes() {
         let harness = Harness::start(synthetic_seeds()).await;
         taken(&harness, &mira(&[ended()])).await;
         let told = taken(&harness, &with(&mira(&[next()]), &change)).await;
@@ -358,13 +380,13 @@ async fn a_number_listed_with_its_old_period_and_its_new_one_keeps_one_patient()
     if !e2e_enabled() {
         return;
     }
-    for (what, change) in changes() {
+    for (what, change, places) in changes() {
         let harness = Harness::start(synthetic_seeds()).await;
         taken(&harness, &mira(&[ended()])).await;
         let before = owner_by_name(&harness, "Mira").await;
         let renewed = with(&mira(&[ended(), next()]), &change);
-        let told = taken(&harness, &renewed).await;
-        assert!(told.is_empty(), "{what}: {told:?}");
+        let told = heard(&harness, &renewed).await;
+        assert_eq!(changed(places), told, "{what}");
         assert_eq!(1, records(&harness).await, "{what}");
         assert_eq!(
             before,
@@ -519,4 +541,147 @@ async fn in_iti_8_a_message_that_is_refused_holds_up_no_other_and_passes_once_it
     let answer = v2.send(&said).await;
     assert_eq!("AA", code(&answer), "with her period: {answer}");
     assert_eq!(3, records(&v2.pix).await);
+}
+
+/// Another patient than Mira and Ilse, with the number for each of `periods`.
+fn nora(periods: &[Value]) -> Value {
+    let other = json!({
+        "name": [{"family": "Zandvliet", "given": ["Nora"]}],
+        "birthDate": "2001-05-06"
+    });
+    with(&mira(periods), &other)
+}
+
+// One insurer gives all its patients one period, so a mistyped number has the period held.
+#[tokio::test]
+async fn a_period_another_patient_shares_writes_over_neither_holder() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    taken(&harness, &mira(&[ended()])).await;
+    let mistyped = nora(&[ended(), next()]);
+    refused(&sent_under(&harness, 0, &mistyped).await, Unclear::Another);
+    assert_eq!("1950-01-02", named(&harness, "Mira").await["birthDate"]);
+
+    let year = json!({"start": "2020-02-01", "end": "2999-12-31"});
+    taken(&harness, &ilse(std::slice::from_ref(&year))).await;
+    for period in [year, ended()] {
+        let mistyped = nora(&[period]);
+        refused(&sent_under(&harness, 0, &mistyped).await, Unclear::Another);
+    }
+    ilse_stands(&harness).await;
+    assert_eq!("1950-01-02", named(&harness, "Mira").await["birthDate"]);
+    assert_eq!(2, records(&harness).await);
+}
+
+#[tokio::test]
+async fn a_former_holder_who_sends_the_number_for_now_is_not_written_over_a_twin() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    taken(&harness, &mira(&[ended()])).await;
+    let born = json!({"birthDate": "1950-01-02"});
+    let year = json!({"start": "2020-02-01", "end": "2999-12-31"});
+    let twin = |period: &Value| with(&ilse(std::slice::from_ref(period)), &born);
+    assert_eq!(vec!["business-rule"], taken(&harness, &twin(&year)).await);
+    for renewed in [json!({"start": "2021-01-01"}), year] {
+        let renewed = mira(&[renewed]);
+        refused(&sent_under(&harness, 0, &renewed).await, Unclear::Returned);
+        let found = named(&harness, "Ilse").await;
+        assert_eq!(
+            reference(&found),
+            owner(&harness, BSN_SYSTEM, bsn(0).expose()).await
+        );
+    }
+
+    // The way out the refusal names: the end of the twin's, and then the renewal.
+    taken(
+        &harness,
+        &twin(&json!({"start": "2020-02-01", "end": "2020-02-02"})),
+    )
+    .await;
+    let renewed = mira(&[json!({"start": "2021-01-01"})]);
+    assert_eq!(vec!["business-rule"], taken(&harness, &renewed).await);
+    assert_eq!("1950-01-02", named(&harness, "Ilse").await["birthDate"]);
+    assert_eq!(3, records(&harness).await, "a steward joins the two of her");
+}
+
+#[tokio::test]
+async fn a_twin_or_a_parent_under_a_number_without_a_last_day_is_told_and_audited() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (what, change, place, field) in [
+        (
+            "a twin",
+            json!({"name": [{"family": "Zandvliet", "given": ["Ilse"]}]}),
+            "Patient.name",
+            "given name of Patient/",
+        ),
+        (
+            "a child of one name",
+            json!({"birthDate": "1987-11-30"}),
+            "Patient.birthDate",
+            "birth year of Patient/",
+        ),
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let present = with(&mira(&[]), &json!({"identifier": undated()}));
+        assert_eq!(changed(&[]), heard(&harness, &present).await);
+        let told = heard(&harness, &with(&present, &change)).await;
+        assert_eq!(changed(&[place]), told, "{what}");
+        assert_eq!(1, records(&harness).await, "{what}: it is stored");
+        let described: Vec<String> = harness
+            .audit_texts()
+            .await
+            .iter()
+            .filter_map(|record| {
+                let record: Value = serde_json::from_str(record).expect("JSON");
+                Some(record["outcomeDesc"].as_str()?.to_owned())
+            })
+            .collect();
+        assert_eq!(1, described.len(), "{what}: {described:?}");
+        assert!(described[0].starts_with(field), "{what}: {described:?}");
+        for value in ["Mira", "Ilse", "1950", "1987"] {
+            assert!(!described[0].contains(value), "no value is recorded");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_registration_under_a_wrong_person_is_removed_and_sent_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let undated = json!({"identifier": undated()});
+    let laboratory = json!({
+        "resourceType": "Patient",
+        "identifier": [
+            {"system": HOSPITAL_DOMAIN, "value": "H-1"},
+            {"system": BSN_SYSTEM, "value": bsn(0).expose()}
+        ],
+        "name": [{"family": "Zandvliet", "given": ["Mira"]}],
+        "gender": "female",
+        "birthDate": "1950-01-02"
+    });
+    let body = serde_json::from_value(laboratory).expect("a patient");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-1", &body).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    taken(&harness, &with(&mira(&[]), &undated)).await;
+    let wrong = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+
+    let uri = format!("/fhir/Patient?{}", condition(BSN_SYSTEM, bsn(0).expose()));
+    let answer = harness
+        .send(Method::DELETE, &uri, Some(&harness.source()), &[], None)
+        .await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    let told = heard(&harness, &with(&ilse(&[]), &undated)).await;
+    assert!(told.is_empty(), "she begins anew: {told:?}");
+    assert_eq!(wrong, owner(&harness, HOSPITAL_DOMAIN, "H-1").await);
+    let mira = named(&harness, "Mira").await;
+    assert_eq!(wrong, reference(&mira), "the other person is as before");
+    assert_eq!("1950-01-02", mira["birthDate"]);
 }

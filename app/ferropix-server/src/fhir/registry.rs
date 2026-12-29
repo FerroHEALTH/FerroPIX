@@ -248,7 +248,10 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
         .collect();
     let records = |outcomes: &Outcomes| {
         let applied = settled_all(&planned, outcomes);
-        vec![exchange(&call, &message, outcome_of(&applied))]
+        let changes = outcomes.iter().flatten().flatten();
+        let changes = changes.map(|applied| (applied.person, applied.changed));
+        let exchange = exchange(&call, &message, outcome_of(&applied));
+        vec![records::telling(exchange, changes)]
     };
     let committed = registry
         .feeder
@@ -262,7 +265,7 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
                 tracing::info!(
                     left_out = warnings.len(),
                     links = links.len(),
-                    "an ITI-93 message is applied, and not each identifier or link of it is held"
+                    "an ITI-93 message is applied with warnings"
                 );
             }
             let response = feed::response_with_link_warnings(
@@ -322,8 +325,8 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
 
 /// Returns a warning for each identifier of a change applied to the master
 /// domain `system` that does not find its patient, one for the security labels of a
-/// change that are not kept, one for each element whose value is not read, and one for
-/// each link whose statement the store does not hold.
+/// change that are not kept, one for each element whose value is not read, one for each
+/// change of who the patient is, and one for each link whose statement the store does not hold.
 async fn warnings(
     registry: &Registry,
     system: &str,
@@ -364,7 +367,9 @@ async fn warnings(
         let labels = label::left_out(patient)
             .next()
             .map(|_place| left_out::LABEL);
-        let unread = left_out::not_read(patient).map(|(_place, words)| words);
+        let unread = left_out::not_read(patient)
+            .chain(left_out::changed(applied.changed))
+            .map(|(_place, words)| words);
         let active = left_out::still_active(store, applied, patient)
             .await
             .then_some(left_out::STILL_ACTIVE);

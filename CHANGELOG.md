@@ -25,8 +25,10 @@ FerroPIX does not keep of its messages.**
   A number typed for both could make them one patient (#1350, #1370).
 - **After a merge the surviving patient is found by the numbers of both** (#1326).
 - **A source is told what is left out.** The answer stays `AA`, or a success over FHIR,
-  with one warning for each number, link or field that is not kept. An interface engine
-  that takes any `ERR` for a refusal has to read MSA-1 or ERR-4 (#1321, #1325, #1331).
+  with one warning for each number, link or field that is not kept, and one when a message
+  changes the given name or the birth year of a patient, as when a newborn gets a name. An
+  interface engine that takes any `ERR` for a refusal has to read MSA-1 or ERR-4 (#1321,
+  #1325, #1331, #1374).
 - **After a restore from an older backup you can give patients their pseudonyms back**
   (#1280).
 
@@ -57,6 +59,8 @@ FerroPIX does not keep of its messages.**
   as an old address (#1382).
 - **`RelatedPerson/1` of two hospitals reads as one person** in the answers, since a
   relative reference is given back as it was sent (#1348).
+- **After a subscription ended, messages that were already taken up for sending can still go
+  out for some minutes** (#1363).
 - **`$match` calls a patient `certain` on little.** A family name and a birth date are
   enough when nothing else is stated. Have a person look before a system acts on `certain`
   (#1239).
@@ -142,7 +146,8 @@ FerroPIX does not keep of its messages.**
 - The number of an authoritative domain that a patient is fed under stops finding them when its period ends, `Identifier.period.end`, CX-8 or `use` `old`. It went on finding them for as long as the record stood, also when another patient had the number by then. The record stays, and ITI-78 shows the number as `old` with its `period` (#1374).
 - Another patient fed under an ended number gets a record of their own, the two wait for a steward with the `number_passed_on` conflict, and the Source gets a warning. Their name and birth date were written over those of the former holder, so two patients became one. Check the patients whose number was given out again before this release. A patient whose name, sex or birth date changes while the number is renewed becomes two in the same way: list the number twice, with its old and its new period, to keep one (#1374).
 - A message under a number that two patients had is refused, `422` or `AE`, when it does not say whose it is: a correction or a removal after the number passed on, the next holder sent before the first day, and a merge of two who do not agree. It was written over the patient who had the number (#1374).
-- A message under a number of an authoritative domain is refused, `422` or `AE`, when no given name is the same and the birth year differs from those of the patient who has the number, also when that patient was sent without a last day. It was written over them. To correct both of one patient, send the name and the birth date in two messages (#1374).
+- A message under a number of an authoritative domain is refused, `422` or `AE`, when no given name is the same and the birth year differs from those of the patient who has or had the number, also when that patient was sent without a last day. It was written over them. A patient registered under the wrong person is removed and sent again in ITI-104; in HL7 v2 the book says how (#1374).
+- A message that changes the first given name or the birth year of a record is stored with a warning, in ITI-104, ITI-93 and ITI-8, and its audit record names the field in `outcomeDesc`. A mistyped number of a twin, or of a parent and a child of one name, was written over the patient who had it without a word. An interface sees more warnings beside a success: they are no refusal (#1374).
 - A pair in the review queue stayed there after its source merged the two records (HL7 v2 `A40`, or ITI-104 with `replaced-by`), and a steward could only answer **Not a match** or put it off. The source's merge now closes the pair, and the page of the merge names it. A pair of the replaced record with a record of another patient stays, and closes once that patient is linked with the record that took its place. **To do:** a pair that such a merge left in the queue before the upgrade stays until the patient is part of another merge. Answer it with **Not a match**: that keeps nothing apart, since the two are one patient already (#1385).
 
 ## [0.0.74] - 2026-12-26

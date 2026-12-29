@@ -51,6 +51,10 @@ cannot be kept answers `503` and is recorded `8`; a Remove Patient of an
 identifier the cross-reference does not hold answers `200` and is recorded
 `0`.
 
+When an ITI-104, ITI-93 or ITI-8 message changes the first given name or the birth year of a
+record, its audit record says so in `AuditEvent.outcomeDesc`, with the patient and the field
+and never a value.
+
 A write's record (an ITI-104, ITI-93, ITI-8 or ITI-94 write, a pseudonym
 minted on an ITI-83 ask, a steward's decision, merge, reveal or
 configuration change) is kept in PostgreSQL, in the table

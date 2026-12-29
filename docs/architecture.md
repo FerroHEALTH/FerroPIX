@@ -714,19 +714,25 @@ person. Whose record a message means is asked when the identifier may be over, w
 another holder (`reissued`), and when the message states a period that is not now
 (`src/feed/whose.rs`):
 
-1. It states the period that is held of a patient, alone or beside the new one: that patient.
+1. It states the period that is held of a patient, alone or beside the new one: that patient,
+   unless it agrees with another holder and not with them, since one insurer gives all its
+   patients one period.
 2. Its name and birth date agree with the present holder's on what a shared number asks
    before it joins two records: the present holder. Only what the message itself states counts.
 3. The identifier may be over: a new patient. The two are always a pair for a steward, with
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others or the period is not now: the message
-   is refused, unless it states a period of now, which is the present holder's.
+   is refused, unless it states a period of now, which is the present holder's when it agrees
+   with no former one.
 
-A present holder without a stated end is asked one thing: a message is refused when the birth
-years differ and no given name is the same, unless it states the period held. The statement
-that writes the version reads the features of the head before it for that, so it costs no
-further statement. One change alone is a correction, and the sex is not weighed. A next holder
-who shares either is still written over the one before.
+Whatever pointed to the holder, present or former, a message is refused when the birth years
+differ and no given name is the same. The statement that writes the version reads the
+features of the head before it for that when the demographics changed, so it costs no further
+statement. One change alone is a correction, and the sex is not weighed. A next holder who
+shares either is still written over the one before. So in every domain a revision that
+changes the first given name or the birth year is stored with a warning to its Source, and
+its audit record names the field in `outcomeDesc` (`features::changed`): the PMIR Feed audit
+profile closes its entities.
 
 Otherwise no record is written over when it cannot be told whose it is. A merge into or out of such
 an identifier needs two patients who agree, and a removal of one that had another holder is

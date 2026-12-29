@@ -256,31 +256,58 @@ pub fn decode_into(
     }
 }
 
-/// Returns whether `features`, those of a record's head, are of another patient than `fed`.
+/// What a message changes of who the patient of a record is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// Whether the first given name is another one, or is left out now.
+    pub given: bool,
+    /// Whether the birth year is another one, or is left out now.
+    pub year: bool,
+    /// Whether the two are different patients: the birth years differ and no given name of
+    /// one is a given name of the other or its beginning, as an initial is.
+    pub another: bool,
+}
+
+impl Changed {
+    /// Whether the message changes the given name or the birth year.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.given || self.year
+    }
+}
+
+/// Returns what `fed` changes of `features`, those of a record's head.
 ///
-/// They are when the birth years differ and no given name of one is a given name of the
-/// other or its beginning, as an initial is: no one correction changes both.
-/// Each of the two alone may be corrected, and a family name says nothing, since a number
-/// can pass to a relative and a marriage changes one. A sex both state alike says nothing
-/// either. Nothing is found where one states no given name or no birth date. No
-/// specification governs the rule: our own design.
+/// No one correction changes both the given name and the birth year, so a message that
+/// does is of [`Changed::another`] patient. Each of the two alone may be corrected, and a
+/// family name says nothing, since a number can pass to a relative and a marriage changes
+/// one. A sex both state alike says nothing either. Nobody is another patient where one
+/// states no given name or no birth date. A given name is [`Changed::given`] only when the
+/// message lists the former one no more, as an initial that is written out is, and a name
+/// or a year the head did not state is no change. No specification governs the rule: our
+/// own design.
 ///
 /// It copies nothing, so a revision allocates nothing for it.
 ///
 /// # Errors
 /// Returns [`FeaturesError::Malformed`] when the features do not read whole.
-pub fn another_patient(features: &[u8], fed: &Subject) -> Result<bool, FeaturesError> {
+pub fn changed(features: &[u8], fed: &Subject) -> Result<Changed, FeaturesError> {
     let mut reader = Reader(features);
     reader.multiple_birth()?;
     let given = || fed.names.iter().flat_map(|name| &name.given);
-    let (mut named, mut shared) = (false, false);
+    let first = |held: &str| {
+        let mut names = fed.names.iter().filter_map(|name| name.given.first());
+        names.any(|given| given == held)
+    };
+    let (mut named, mut kept, mut shared) = (false, false, false);
     for _ in 0..reader.byte()? {
         if reader.byte()? != 0 {
             reader.text()?;
         }
-        for _ in 0..reader.byte()? {
+        for at in 0..reader.byte()? {
             let held = reader.text()?;
             named = true;
+            kept |= at == 0 && first(held);
             shared |=
                 given().any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
         }
@@ -290,9 +317,14 @@ pub fn another_patient(features: &[u8], fed: &Subject) -> Result<bool, FeaturesE
         BIRTH_YEAR | BIRTH_DAY => Some(reader.short()?),
         _ => return Err(FeaturesError::Malformed),
     };
-    let years = year.zip(fed.birth.map(|birth| birth.year));
+    let fed_year = fed.birth.map(|birth| birth.year);
+    let years = year.zip(fed_year);
     let other_year = years.is_some_and(|(held, fed)| held != fed);
-    Ok(other_year && named && !shared && given().next().is_some())
+    Ok(Changed {
+        given: named && !kept,
+        year: year.is_some() && year != fed_year,
+        another: other_year && named && !shared && given().next().is_some(),
+    })
 }
 
 /// The features not read yet.

@@ -41,7 +41,11 @@ pub(super) struct Periods {
 impl Periods {
     /// Returns the periods `stated`, one for each time the message lists the identifier,
     /// at `now`.
-    pub(super) fn of(stated: impl Iterator<Item = Option<Ending>>, now: Timestamp) -> Self {
+    /// `None` when it states none, as nearly every message does.
+    pub(super) fn of(
+        stated: impl Iterator<Item = Option<Ending>>,
+        now: Timestamp,
+    ) -> Option<Box<Self>> {
         let mut periods = Self::default();
         let (mut without, mut valid) = (false, false);
         for ending in stated {
@@ -71,7 +75,8 @@ impl Periods {
             Some(longest) if !without => when(longest, now),
             _ => When::Unsaid,
         };
-        periods
+        let any = periods.longest.is_some() || !periods.ended.is_empty();
+        any.then(|| Box::new(periods))
     }
 
     /// Whether the message states the identifier for another time than now.
@@ -185,14 +190,15 @@ impl Feeder {
         transaction: &mut PgConnection,
         (present, head): (Locked, Option<Head>),
         (domain, own): (&Domain, &[u8; 32]),
-        (patient, periods): (&Patient, &Periods),
+        (patient, periods): (&Patient, Option<&Periods>),
     ) -> Result<Target, FeedError> {
+        let stated = |period: &String| periods.is_some_and(|all| all.ended.contains(period));
         let fed = Subject::from_patient(patient, BTreeSet::new());
         let common = |demographics: &str, period: Option<&String>| -> Result<_, FeedError> {
             let theirs = demographics::patient(demographics)?;
             let theirs = Subject::from_patient(&theirs, BTreeSet::new());
             Ok(Holder {
-                period: period.is_some_and(|period| periods.ended.contains(period)),
+                period: period.is_some_and(stated),
                 agrees: conflict::may_link_alone(&theirs, &fed),
             })
         };
@@ -236,7 +242,8 @@ impl Feeder {
             .map(|(_, _, _, period, text)| common(text, period.as_ref()))
             .collect::<Result<Vec<_>, _>>()?;
         let present_holder = (holder, over && !present.removed);
-        match whose(periods.when, present_holder, &former) {
+        let when = periods.map_or(When::Unsaid, |periods| periods.when);
+        match whose(when, present_holder, &former) {
             Whose::Present => Ok(Target {
                 locked: Some(present),
                 head,

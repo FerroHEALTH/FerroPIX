@@ -159,7 +159,7 @@ impl Feeder {
     async fn held(
         &self,
         transaction: &mut PgConnection,
-        (revising, patient, periods): (&Revising<'_>, &Patient, &Periods),
+        (revising, patient, periods): (&Revising<'_>, &Patient, Option<&Periods>),
         identity: &attempt::Identity,
         under: Option<&str>,
     ) -> Result<Target, FeedError> {
@@ -171,8 +171,8 @@ impl Feeder {
             return Err(FeedError::Subsumed(merge));
         }
         let now = jiff::Timestamp::now();
-        let unsure =
-            |locked: &Locked| locked.unsure(now) || (!locked.removed && periods.elsewhen());
+        let elsewhen = periods.is_some_and(Periods::elsewhen);
+        let unsure = |locked: &Locked| locked.unsure(now) || (!locked.removed && elsewhen);
         let Some(present) = locked.filter(unsure) else {
             return Ok(Target {
                 locked,
@@ -230,10 +230,10 @@ impl Feeder {
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let periods = own_periods(&identity, patient, context);
-        let fed = (revising, patient, &periods);
+        let fed = (revising, patient, periods.as_deref());
         let Target { locked, head, from } =
             self.held(&mut *transaction, fed, &identity, under).await?;
-        let ending = periods.longest;
+        let ending = periods.as_ref().and_then(|all| all.longest.as_ref());
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
@@ -266,7 +266,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(&domain, own, ending.as_ref());
+        me.own = valid_own(&domain, own, ending);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -284,7 +284,7 @@ impl Feeder {
             .await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
         let states = (message, completed.as_ref());
-        self.end_own(&mut *transaction, &locked, states.1, ending.as_ref())
+        self.end_own(&mut *transaction, &locked, states.1, ending)
             .await?;
         self.keep_ahead(&mut *transaction, &me, states, (&domains.list, context))
             .await?;
@@ -353,10 +353,14 @@ fn valid_own(
 /// Returns the periods `patient` states of the identifier of `identity` it is fed under,
 /// none in a domain that is not `authoritative`, whose numbers are the keys of a system's
 /// own records.
-fn own_periods(identity: &attempt::Identity, patient: &Patient, context: &Context) -> Periods {
+fn own_periods(
+    identity: &attempt::Identity,
+    patient: &Patient,
+    context: &Context,
+) -> Option<Box<Periods>> {
     let domain = &identity.domain;
     if domain.kind != DomainKind::Authoritative {
-        return Periods::default();
+        return None;
     }
     let zone = domain.zone(context.zone);
     let now = jiff::Timestamp::now();

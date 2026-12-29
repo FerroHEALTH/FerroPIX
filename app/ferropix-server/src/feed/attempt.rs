@@ -328,10 +328,12 @@ pub(super) async fn current(
             value,
             hmac: hmac.try_into().map_err(|_short| malformed())?,
             given: given_by.map(|merges| Given { merges, at }),
-            validity: period.map(|period| Validity {
-                period,
-                begins_from: None,
-                over_from,
+            validity: period.map(|period| {
+                Box::new(Validity {
+                    period,
+                    begins_from: None,
+                    over_from,
+                })
             }),
         });
     }

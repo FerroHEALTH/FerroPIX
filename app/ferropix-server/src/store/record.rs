@@ -18,7 +18,8 @@ use std::fmt;
 use ferropix_operator_api::patient::IdentifierType;
 use jiff::tz::{Offset, TimeZone};
 use serde_json::value::RawValue;
-use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
+use sqlx::{FromRow as _, PgConnection};
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
@@ -308,7 +309,10 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
         Option<Vec<u8>>,
         Option<String>,
     );
-    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let mut first: Option<(String, Option<Vec<u8>>)> = None;
+    let mut list: Result<Vec<Domain>, StoreError> = Ok(Vec::new());
+    // Each row is read as it comes, so none is kept beside the domain it names.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL,
                 d.identifier_type, f.shared, d.time_zone
          FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint,
@@ -317,31 +321,28 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
          LEFT JOIN pix.identifier_domain d ON true
          ORDER BY d.system"
     )))
-    .fetch_all(&mut *connection)
-    .await?;
-    let first = rows.first().ok_or(sqlx::Error::RowNotFound)?;
-    let fingerprint = first.0.clone();
-    let shared = unpacked_keys(first.7.as_deref()).collect::<Result<_, _>>()?;
-    let list = rows
-        .into_iter()
+    .try_map(|row: PgRow| {
+        let (fingerprint, id, system, kind, sensitive, retired, identifier_type, shared, time_zone) =
+            Row::from_row(&row)?;
+        first.get_or_insert((fingerprint, shared));
         // NOTE: no specification governs this: our own design; the one row of a store
         // with no domain holds the fingerprint alone, and names no domain.
-        .filter_map(
-            |(_, id, system, kind, sensitive, retired, identifier_type, _, time_zone)| {
-                let identifier_type = identifier_type?;
-                Some((
-                    id?,
-                    system?,
-                    kind?,
-                    sensitive?,
-                    retired?,
-                    identifier_type,
-                    time_zone,
-                ))
-            },
-        )
-        .map(read_domain)
-        .collect::<Result<Vec<Domain>, _>>()?;
+        if let (Some(id), Some(system), Some(kind), Some(sensitive), Some(retired), Some(of)) =
+            (id, system, kind, sensitive, retired, identifier_type)
+            && let Ok(domains) = &mut list
+        {
+            match read_domain((id, system, kind, sensitive, retired, of, time_zone)) {
+                Ok(domain) => domains.push(domain),
+                Err(error) => list = Err(error),
+            }
+        }
+        Ok(())
+    })
+    .fetch_all(&mut *connection)
+    .await?;
+    let list = list?;
+    let (fingerprint, shared) = first.ok_or(sqlx::Error::RowNotFound)?;
+    let shared = unpacked_keys(shared.as_deref()).collect::<Result<_, _>>()?;
     let local = local_domains(&list);
     let numbers = Numbers::new(single_domains(&list), shared);
     Ok(Domains {

@@ -211,7 +211,7 @@ pub async fn rescored(
         conflicts.push(Conflict::NumberAlone);
     }
     if conflicts.is_empty() {
-        conflicts.extend(conflict::births(a.births(), b.births()));
+        conflicts.extend(conflict::births_between(&a, &b));
     }
     let birth =
         |conflict: &Conflict| matches!(conflict, Conflict::BirthOrder | Conflict::BirthOrderUnsaid);

@@ -12,9 +12,10 @@
 
 use ferropix_server::store::unconfirmed::unconfirmed;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use serde_json::{Value, json};
 
+use super::match_identifiers::{graded, grades, matched};
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, FIRST, feed, read_patient, with_master};
 use super::told::{on, outcome, vendored, warned};
@@ -24,12 +25,21 @@ use super::{BSN_SYSTEM, bsn};
 /// No warning.
 const NOTHING: [(String, String); 0] = [];
 
-/// The element of a value its sender could not give, by FHIR R4's own extension.
-fn absent() -> Value {
+/// The element of a value its sender does not give, for `reason`, by FHIR R4's own
+/// extension.
+fn absent(reason: &str) -> Value {
     json!({"extension": [{
         "url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
-        "valueCode": "error"
+        "valueCode": reason
     }]})
+}
+
+/// The day before today, when a newborn of these cases was born, as FHIR writes a date.
+///
+/// A child whose record began in its first 28 days may still have a stand-in for a name.
+pub(super) fn yesterday() -> String {
+    let today = jiff::tz::Offset::UTC.to_datetime(jiff::Timestamp::now());
+    today.date().yesterday().expect("a day before").to_string()
 }
 
 /// An unnamed child of one birth, under the one number typed for both, with `said`.
@@ -42,7 +52,7 @@ fn child(own: Option<(&str, &str)>, said: &Value) -> Value {
         "resourceType": "Patient",
         "identifier": identifiers,
         "name": [{"family": "Wolderink", "given": ["Baby"]}],
-        "birthDate": "2026-12-20"
+        "birthDate": yesterday()
     });
     for (name, value) in said.as_object().expect("members") {
         patient[name] = value.clone();
@@ -82,14 +92,24 @@ async fn iti_104_joins_no_twins_by_an_order_that_is_not_read() {
             "Patient.multipleBirth",
         ),
         (
-            json!({"_multipleBirthInteger": absent()}),
+            json!({"_multipleBirthInteger": absent("error")}),
             &none,
             "Patient.multipleBirth",
         ),
         (
-            json!({"_gender": absent()}),
+            json!({"_gender": absent("error")}),
             &json!({"gender": "male"}),
             "Patient.gender",
+        ),
+        (
+            json!({"_multipleBirthBoolean": absent("masked")}),
+            &none,
+            "Patient.multipleBirth",
+        ),
+        (
+            json!({"_multipleBirthInteger": absent("as-text")}),
+            &none,
+            "Patient.multipleBirth",
         ),
     ] {
         let harness = Harness::start(synthetic_seeds()).await;
@@ -110,11 +130,10 @@ async fn iti_104_still_joins_records_that_state_nothing_or_say_that_nothing_is_k
     if !e2e_enabled() {
         return;
     }
-    let mut unknown = absent();
-    unknown["extension"][0]["valueCode"] = json!("unknown");
     for said in [
         json!({}),
-        json!({"_multipleBirthBoolean": unknown, "gender": "unknown"}),
+        json!({"_multipleBirthBoolean": absent("unknown"), "gender": "unknown"}),
+        json!({"_multipleBirthBoolean": absent("asked-declined")}),
     ] {
         let harness = Harness::start(synthetic_seeds()).await;
         let boy = json!({"gender": "male"});
@@ -125,6 +144,95 @@ async fn iti_104_still_joins_records_that_state_nothing_or_say_that_nothing_is_k
         );
         assert!(joined(&harness).await, "{said}");
     }
+}
+
+#[tokio::test]
+async fn an_older_patient_is_joined_by_name_whatever_is_not_read_of_the_birth_or_the_sex() {
+    if !e2e_enabled() {
+        return;
+    }
+    let grown = |mut said: Value| {
+        said["birthDate"] = json!("1961-04-12");
+        said["name"] = json!([{"family": "Wolderink", "given": ["Ada"]}]);
+        said
+    };
+    for said in [
+        json!({"multipleBirthInteger": 0}),
+        json!({"multipleBirthInteger": 2}),
+        json!({"multipleBirthBoolean": true}),
+        json!({"_gender": absent("error")}),
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let other = grown(json!({"gender": "female"}));
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &grown(said.clone())).await;
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &other).await;
+        assert!(joined(&harness).await, "{said}");
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (system, value, order) in [(HOSPITAL_DOMAIN, "H-1", 1), (LABORATORY_DOMAIN, "L-1", 2)] {
+        let said = grown(json!({"multipleBirthInteger": order}));
+        fed(&harness, system, value, &said).await;
+    }
+    assert!(!joined(&harness).await, "two orders are two children");
+}
+
+#[tokio::test]
+async fn an_older_patient_whose_name_is_called_temporary_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let said = |order: Value| {
+        json!({
+            "birthDate": "1961-04-12",
+            "name": [{"use": "temp", "family": "Wolderink", "given": ["Baby"]}],
+            "multipleBirthInteger": order
+        })
+    };
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &said(json!(0))).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &said(json!(1))).await;
+    assert!(!joined(&harness).await);
+}
+
+#[tokio::test]
+async fn a_third_record_that_says_nothing_waits_beside_a_person_with_an_order_that_is_not_read() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    let zero = json!({"multipleBirthInteger": 0});
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &zero).await;
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &json!({})).await;
+    assert_ne!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(&harness, PRACTICE_DOMAIN, "P-1").await
+    );
+}
+
+#[tokio::test]
+async fn a_match_on_a_sex_that_is_not_read_is_not_certain_when_a_record_states_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        &json!({"gender": "female"}),
+    )
+    .await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    assert!(joined(&harness).await);
+    let mut asked = child(None, &json!({"_gender": absent("error")}));
+    asked["identifier"] = json!([]);
+    let found = graded(&matched(&harness, &asked, false).await);
+    assert_eq!(vec!["probable"], grades(&found));
+    let silent = child(None, &json!({}));
+    let found = graded(&matched(&harness, &silent, false).await);
+    assert_eq!(vec!["certain"], grades(&found));
 }
 
 #[tokio::test]

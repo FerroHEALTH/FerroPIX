@@ -95,7 +95,7 @@ pub(super) async fn join(
     let compared = joinable.iter().any(|person| !stays(*person));
     let mut ranked = lock_ranked(connection, &persons, compared.then_some(me.numbers)).await?;
     let taken_out = if compared {
-        hold_apart(connection, &mut ranked, me, &persons, stays).await?
+        hold_apart(connection, &mut ranked, (me, matches), &persons, stays).await?
     } else {
         BTreeMap::new()
     };
@@ -229,7 +229,7 @@ fn held_for_review(
 async fn hold_apart(
     connection: &mut PgConnection,
     ranked: &mut Vec<Ranked>,
-    me: &Me<'_>,
+    (me, matches): (&Me<'_>, &[Other]),
     persons: &[PersonId],
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
@@ -247,16 +247,18 @@ async fn hold_apart(
             .into_iter()
             .map(|person| (person, Conflict::AuthoritativeIdentifier)),
     );
-    taken_out.extend(births_apart(ranked, me, &stays));
+    taken_out.extend(births_apart(ranked, (me, matches), &stays));
     Ok(taken_out)
 }
 
 /// Takes out of `ranked` each person that is another child of one birth than
 /// `me`, a person that `stays` or one kept before it, or that may be, and returns
-/// those it took out with which of the two it is ([`conflict::births`]).
+/// those it took out with which of the two it is ([`conflict::births`]). It is not one
+/// that may be when a record of `matches` in it bears the name of `me`
+/// ([`conflict::named_alike`]).
 fn births_apart(
     ranked: &mut Vec<Ranked>,
-    me: &Me<'_>,
+    (me, matches): (&Me<'_>, &[Other]),
     stays: impl Fn(PersonId) -> bool,
 ) -> BTreeMap<PersonId, Conflict> {
     let mut births: Vec<MultipleBirth> = me.subject.births().to_vec();
@@ -268,7 +270,13 @@ fn births_apart(
         if stays(person.person) {
             return true;
         }
-        let found = conflict::births(&births, &person.births);
+        let named = || {
+            matches.iter().any(|other| {
+                other.person == person.person && conflict::named_alike(me.subject, &other.subject)
+            })
+        };
+        let found = conflict::births(&births, &person.births)
+            .filter(|found| *found != Conflict::BirthOrderUnsaid || !named());
         if let Some(conflict) = found {
             apart.insert(person.person, conflict);
         } else {

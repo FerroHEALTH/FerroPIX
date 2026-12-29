@@ -83,13 +83,13 @@ pub(super) const LABEL: (IssueType, &str) = (
 /// What a multiple birth is told that is not read.
 const BIRTH_UNREAD: (IssueType, &str) = (
     IssueType::Value,
-    "Patient.multipleBirth is not read: it has no value or no order from 1; this record joins no other by itself until you send true, false or the order from 1",
+    "Patient.multipleBirth is not read: it has no value or no order from 1 to 65535; this record may wait for a data steward instead of joining another; send true, false or the order, or leave the element out or give the data-absent-reason unknown when you do not know",
 );
 
 /// What an administrative gender is told that is not read.
 const GENDER_UNREAD: (IssueType, &str) = (
     IssueType::Value,
-    "Patient.gender is not read: it has no value; this record joins no other that states one by itself until you send a code of administrative-gender",
+    "Patient.gender is not read: it has no value; this record may wait for a data steward instead of joining one that states a gender; send a code of administrative-gender, or leave the element out or give the data-absent-reason unknown when you do not know",
 );
 
 /// Returns each element of `patient` whose value is not read, with its issue type and

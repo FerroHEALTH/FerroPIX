@@ -75,9 +75,25 @@ pub fn element() -> Value {
     )
 }
 
+/// The reasons that say that the Source knows no value (FHIR R4 `data-absent-reason`).
+///
+/// Each other one says that there is a value which is not shown: `masked` ("not available
+/// due to security, privacy or related reasons"), `as-text`, a number that is none, and
+/// `error`. A code this list lacks is taken as one of those.
+const NONE_KNOWN: [&str; 9] = [
+    "unknown",
+    "asked-unknown",
+    "temp-unknown",
+    "not-asked",
+    "asked-declined",
+    "not-applicable",
+    "unsupported",
+    "not-performed",
+    "not-permitted",
+];
+
 /// Whether an element without a value, with `extensions`, states something that is
-/// not read. One that says why there is no value, such as `unknown` or `not-asked`,
-/// states that its Source knows none.
+/// not read: it does not say that its Source knows none ([`NONE_KNOWN`]).
 fn lost(extensions: &[Extension]) -> bool {
     let reason = extensions
         .iter()
@@ -86,7 +102,7 @@ fn lost(extensions: &[Extension]) -> bool {
             Some(ExtensionValue::Code(code)) => code.value.as_deref(),
             _ => None,
         });
-    reason.is_none_or(|reason| reason == ERROR)
+    reason.is_none_or(|reason| !NONE_KNOWN.contains(&reason))
 }
 
 /// Whether `patient` states a multiple birth that is not read: an order below one, or
@@ -147,6 +163,11 @@ mod tests {
             (absent("multipleBirthBoolean", "error"), true),
             (absent("multipleBirthInteger", "error"), true),
             (absent("multipleBirthInteger", "unknown"), false),
+            (absent("multipleBirthBoolean", "asked-declined"), false),
+            (absent("multipleBirthBoolean", "masked"), true),
+            (absent("multipleBirthBoolean", "as-text"), true),
+            (absent("multipleBirthInteger", "not-a-number"), true),
+            (absent("multipleBirthInteger", "positive-infinity"), true),
         ] {
             assert_eq!(lost, birth_in(&patient(&member)), "{member}");
         }

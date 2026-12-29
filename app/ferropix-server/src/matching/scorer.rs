@@ -233,7 +233,7 @@ impl Scorer {
     /// Returns the score and the grade of the total `total` of `a` and `b`.
     fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
         let unread = conflict::gender_unread(a, b).then_some(Conflict::GenderUnread);
-        let conflict = conflict::births(a.births(), b.births()).or(unread);
+        let conflict = conflict::births_between(a, b).or(unread);
         self.held_by_births(probability(total), conflict)
     }
 
@@ -241,7 +241,7 @@ impl Scorer {
     /// `conflict` what the two state of a multiple birth, or a gender that is not read.
     ///
     /// Two children of one birth are held for a person's review whatever they
-    /// share. Two records that may be of two ([`conflict::births`],
+    /// share. Two records that may be of two ([`conflict::births_between`],
     /// [`conflict::gender_unread`]) score just below `certain` at most.
     #[must_use]
     pub fn held_by_births(&self, score: f64, conflict: Option<Conflict>) -> (f64, Grade) {
@@ -459,6 +459,7 @@ mod tests {
             }),
             gender: Some(String::from("female")),
             multiple_birth: birth,
+            stand_in: true,
             ..Subject::default()
         }
     }
@@ -513,6 +514,29 @@ mod tests {
         assert_eq!(Grade::Certain, scorer.rate(&unread, &silent).1);
         assert_eq!(Grade::Probable, scorer.rate(&girl, &unread).1);
         assert_eq!(Grade::Probable, scorer.rate(&unread, &unread).1);
+    }
+
+    #[test]
+    fn a_name_of_the_patients_own_grades_as_if_nothing_were_left_out() {
+        let scorer = Scorer::new(&Matching::default());
+        let whole = scorer.rate(&newborn(None), &newborn(None));
+        let own = Subject {
+            stand_in: false,
+            ..newborn(None)
+        };
+        for birth in [
+            MultipleBirth::Unread,
+            MultipleBirth::Several,
+            MultipleBirth::Order(1),
+        ] {
+            assert_eq!(whole, scorer.rate(&own, &newborn(Some(birth))), "{birth:?}");
+        }
+        let first = Subject {
+            multiple_birth: Some(MultipleBirth::Order(1)),
+            ..own
+        };
+        let second = newborn(Some(MultipleBirth::Order(2)));
+        assert_eq!(Grade::Possible, scorer.rate(&first, &second).1);
     }
 
     #[test]

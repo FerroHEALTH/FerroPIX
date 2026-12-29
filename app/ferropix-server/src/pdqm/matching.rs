@@ -86,9 +86,9 @@ pub struct Matched {
 /// the keys of every identifier its head carries.
 type CandidateRow = (Uuid, Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
 
-/// A record the match read: its id, its person and what it states of a multiple
-/// birth.
-type Read = (Uuid, Uuid, Option<MultipleBirth>);
+/// A record the match read: its id, its person, what it states of a multiple birth, and
+/// whether it bears the name of the input ([`conflict::named_alike`]).
+type Read = (Uuid, Uuid, Option<MultipleBirth>, bool);
 
 /// The person and the front of the features, which holds what it states of a
 /// multiple birth, of each current record of the persons `$1` other than the
@@ -116,7 +116,7 @@ pub async fn run(
         numbers,
         held,
     } = identified(&mut *connection, sealer, input).await?;
-    let subject = Subject::from_patient(input, local);
+    let subject = Subject::from_patient(input, local).begun(jiff::Timestamp::now());
     let local = &subject.local_identifiers;
     let few_fields = subject.stated() < FEW_FIELDS;
     let mut looked = false;
@@ -174,12 +174,15 @@ pub async fn run(
     let mut best = Best::default();
     let mut other = Subject::default();
     let mut read: Vec<Read> = Vec::with_capacity(candidates.len());
+    let mut gender_unread: BTreeSet<Uuid> = BTreeSet::new();
     for (record, person, stored, version, keys) in candidates.into_values() {
         carried_keys(keys.as_deref(), &domains, &mut other.local_identifiers)
             .map_err(StoreError::Seal)?;
         features::decode_into(&mut other, stored.as_deref(), version).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));
-        read.push((record, person, other.multiple_birth));
+        let named = conflict::named_alike(&subject, &other);
+        gender_unread.extend(conflict::gender_unread(&subject, &other).then_some(person));
+        read.push((record, person, other.multiple_birth, named));
     }
     let mut found = best.found();
     if !held.is_empty() && !found.is_empty() {
@@ -195,6 +198,7 @@ pub async fn run(
         }
         likeliest_first(&mut found);
     }
+    hold_by_sex(scorer, &gender_unread, &mut found);
     hold_by_births(connection, scorer, subject.births(), &read, &mut found).await?;
     Ok(Matched {
         found,
@@ -203,9 +207,24 @@ pub async fn run(
     })
 }
 
+/// Holds each of `found` who is one of `unread`, the persons of whom a record read and the
+/// input do not both state a sex that is read.
+fn hold_by_sex(scorer: &Scorer, unread: &BTreeSet<Uuid>, found: &mut [Found]) {
+    if unread.is_empty() {
+        return;
+    }
+    for one in &mut *found {
+        if unread.contains(&one.person) {
+            (one.score, one.grade) = scorer.held_by_births(one.score, Some(Conflict::GenderUnread));
+        }
+    }
+    likeliest_first(found);
+}
+
 /// Holds each of `found` by what all the current records of the person state of
 /// a multiple birth, beside `mine`, what the input states; `read` are the records
-/// the match read.
+/// the match read. A person of whom one record bears the name of the input is held
+/// only by a birth that contradicts.
 ///
 /// It reads the store only for the persons whose score a record not read could
 /// lower: with nothing stated in the input, those that grade `certain`.
@@ -230,7 +249,7 @@ async fn hold_by_births(
         return Ok(());
     }
     let mut records: Vec<Uuid> = Vec::with_capacity(read.len());
-    for (record, person, birth) in read {
+    for (record, person, birth, _) in read {
         if let Some(stated) = births.get_mut(person) {
             records.push(*record);
             stated.extend(*birth);
@@ -250,7 +269,12 @@ async fn hold_by_births(
     }
     for one in &mut *found {
         if let Some(stated) = births.get(&one.person) {
-            let conflict = conflict::births_of_person(mine, stated);
+            let named = || {
+                read.iter()
+                    .any(|(_, person, _, named)| *named && *person == one.person)
+            };
+            let conflict = conflict::births_of_person(mine, stated)
+                .filter(|found| *found != Conflict::BirthOrderUnsaid || !named());
             (one.score, one.grade) = scorer.held_by_births(one.score, conflict);
         }
     }

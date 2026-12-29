@@ -89,7 +89,9 @@ pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
 /// empty one leaves it unchanged (HL7 v2.4 §2.7). A field whose value is [`unread`]
 /// states nothing, so what stood before it stays; a sex and a multiple birth that are
 /// not read are named as such ([`crate::matching::unread`]), since the matching has to
-/// know. Two pairs of fields say one
+/// know. An order that is not read also states that the one before it no longer holds:
+/// it may be what the Source corrects, and a second twin kept under the order of the
+/// first would join the first. Two pairs of fields say one
 /// thing together, the death (PID-29, PID-30) and the multiple birth (PID-25,
 /// PID-24): the first gives its detail and so states the second, and a second
 /// that says no states that there is no detail. Each field of a pair is judged by
@@ -109,8 +111,11 @@ pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestam
     let alive = matches!(&patient.deceased, Some(PatientDeceased::Boolean(flag)) if none(flag));
     let single =
         matches!(&patient.multiple_birth, Some(PatientMultipleBirth::Boolean(flag)) if none(flag));
+    let in_doubt = |(field, part): Stating| {
+        matches!(part, Part::BirthOrder) && valued(pid, field) && !part.read_in(patient)
+    };
     for ((detail, flag), denied) in PAIRS.into_iter().zip([alive, single]) {
-        if deleted(pid, detail.0) || read(detail) || denied {
+        if deleted(pid, detail.0) || read(detail) || denied || in_doubt(detail) {
             parts.insert(detail.1);
         }
         if deleted(pid, flag.0) || read(detail) || read(flag) {
@@ -256,11 +261,12 @@ mod tests {
     fn a_value_that_is_not_read_states_nothing_and_is_named() {
         let nobody = Patient::default();
         let birth = &[Part::UnreadBirth];
+        let order = &[Part::BirthOrder, Part::UnreadBirth];
         holds(&[(8, "V")], &nobody, &[Part::UnreadGender], &[8]);
         holds(&[(30, "J")], &nobody, &[], &[30]);
         holds(&[(24, "J")], &nobody, birth, &[24]);
-        holds(&[(25, "first")], &nobody, birth, &[25]);
-        holds(&[(25, "first"), (24, "J")], &nobody, birth, &[24, 25]);
+        holds(&[(25, "first")], &nobody, order, &[25]);
+        holds(&[(25, "first"), (24, "J")], &nobody, order, &[24, 25]);
         holds(&[], &nobody, &[], &[]);
     }
 
@@ -280,7 +286,7 @@ mod tests {
         holds(
             &[(25, "first"), (24, null)],
             &nobody,
-            &[Part::MultipleBirth, Part::UnreadBirth],
+            &[Part::BirthOrder, Part::MultipleBirth, Part::UnreadBirth],
             &[25],
         );
         holds(&[(8, null)], &nobody, &[Part::Gender], &[]);
@@ -290,8 +296,8 @@ mod tests {
     #[test]
     fn a_multiple_birth_is_read_beside_an_order_that_is_not() {
         let fields = [(25, "A"), (24, "Y")];
-        holds(&fields, &born(true), &[Part::MultipleBirth], &[25]);
         let both = [Part::BirthOrder, Part::MultipleBirth];
+        holds(&fields, &born(true), &both, &[25]);
         holds(&[(25, "-"), (24, "N")], &born(false), &both, &[25]);
         let second = Patient {
             multiple_birth: Some(PatientMultipleBirth::Integer(2.into())),

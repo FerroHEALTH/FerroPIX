@@ -23,6 +23,10 @@ use uuid::Uuid;
 
 use crate::matching::{normalise, unread};
 
+/// How many days after its birth a child is a newborn: the neonatal period, "the first 28
+/// days of life" (WHO, Newborn health). A stand-in for a name is given in it.
+const NEWBORN_DAYS: i64 = 28;
+
 /// The extension that carries the mother's maiden name, which PDQm searches
 /// on (PDQm 3.2.0 §2:3.78.4.1.2.1, `mothersMaidenName`).
 pub const MOTHERS_MAIDEN_NAME: &str =
@@ -100,6 +104,20 @@ impl Birth {
             _ => None,
         };
         Some(Self { year, day })
+    }
+
+    /// Returns whether a child born then is a newborn at `at`, or not born yet. A date
+    /// without a day is taken as the last day of its year.
+    #[must_use]
+    pub fn newborn_at(self, at: jiff::Timestamp) -> bool {
+        let (month, day) = self.day.unwrap_or((12, 31));
+        let at = jiff::tz::Offset::UTC.to_datetime(at).date();
+        i16::try_from(self.year)
+            .ok()
+            .zip(i8::try_from(month).ok().zip(i8::try_from(day).ok()))
+            .and_then(|(year, (month, day))| jiff::civil::Date::new(year, month, day).ok())
+            .and_then(|born| at.since(born).ok())
+            .is_some_and(|age| i64::from(age.get_days()) <= NEWBORN_DAYS)
     }
 
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
@@ -270,9 +288,15 @@ pub struct Subject {
     /// keeps two children of one birth apart.
     #[serde(rename = "o", skip_serializing_if = "Option::is_none")]
     pub multiple_birth: Option<MultipleBirth>,
-    /// The names, the official and usual ones first.
+    /// The names, the official and usual ones first and the temporary ones last.
     #[serde(rename = "n", skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<Name>,
+    /// Whether its first given name may be the stand-in a newborn has until it is named,
+    /// such as "Baby girl", which two children of one birth can share: the record began
+    /// while the child was a newborn ([`Subject::begun`]), or its Source says that the name
+    /// is temporary (FHIR R4 `name-use`, `temp`).
+    #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in: bool,
     /// The birth date.
     #[serde(rename = "b", skip_serializing_if = "Option::is_none")]
     pub birth: Option<Birth>,
@@ -325,6 +349,10 @@ impl Subject {
             .filter_map(|name| Some((name_rank(name), read_name(name)?)))
             .collect();
         names.sort_by_key(|(rank, _)| *rank);
+        let stand_in = names
+            .iter()
+            .find(|(_, name)| !name.given.is_empty())
+            .is_some_and(|(rank, _)| *rank == TEMPORARY);
         let mut addresses: Vec<_> = patient
             .address
             .iter()
@@ -371,6 +399,7 @@ impl Subject {
             });
         Self {
             multiple_birth: MultipleBirth::read(patient),
+            stand_in,
             names: names.into_iter().map(|(_, name)| name).collect(),
             birth: patient
                 .birth_date
@@ -388,6 +417,29 @@ impl Subject {
             mothers_maiden_name,
             local_identifiers,
         }
+    }
+
+    /// Returns the subject of a record that began at `at`, when its Source first told of
+    /// the patient.
+    ///
+    /// A name a Source gave a newborn may be a stand-in, and nothing of the `Patient` says
+    /// so. One a Source first gave an older patient is the patient's own.
+    #[must_use]
+    pub fn begun(mut self, at: jiff::Timestamp) -> Self {
+        self.stand_in |= self.birth.is_some_and(|birth| birth.newborn_at(at));
+        self
+    }
+
+    /// Returns whether `given` is the patient's own first given name by this record: the
+    /// name it leads with, and no stand-in.
+    #[must_use]
+    pub fn is_named(&self, given: &str) -> bool {
+        !self.stand_in
+            && self
+                .names
+                .iter()
+                .find_map(|name| name.given.first())
+                .is_some_and(|own| own == given)
     }
 
     /// Returns the first family name, the one the blocking key is made of.
@@ -423,6 +475,7 @@ impl fmt::Debug for Subject {
         f.debug_struct("Subject")
             .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
+            .field("stand_in", &self.stand_in)
             .field("birth", &self.birth.is_some())
             .field("gender", &self.gender.is_some())
             .field("gender_unread", &self.gender_unread)
@@ -436,11 +489,15 @@ impl fmt::Debug for Subject {
     }
 }
 
-/// The order a name is compared in: official, usual, then the rest.
+/// The place of a temporary name in the order of [`name_rank`].
+const TEMPORARY: u8 = 3;
+
+/// The order a name is compared in: official, usual, the rest, and a temporary one last.
 fn name_rank(name: &HumanName) -> u8 {
     match code(name.r#use.as_ref()) {
         Some("official") => 0,
         Some("usual") => 1,
+        Some("temp") => TEMPORARY,
         _ => 2,
     }
 }
@@ -635,6 +692,47 @@ mod tests {
             subject.birth
         );
         assert_eq!(None, subject.birth.and_then(Birth::digits));
+    }
+
+    /// The instant 10:00 UTC on `day`.
+    fn at(day: &str) -> jiff::Timestamp {
+        format!("{day}T10:00:00Z").parse().unwrap()
+    }
+
+    #[test]
+    fn a_child_is_a_newborn_for_its_first_28_days() {
+        let born = |date: &str| Birth::parse(date).unwrap();
+        for (date, day, newborn) in [
+            ("2026-10-25", "2026-10-25", true),
+            ("2026-10-25", "2026-10-24", true),
+            ("2026-10-25", "2026-11-22", true),
+            ("2026-10-25", "2026-11-23", false),
+            ("2026-10-25", "2027-10-26", false),
+            ("2026", "2026-12-01", true),
+            ("2026", "2027-02-01", false),
+            ("1958-03-14", "2026-10-25", false),
+        ] {
+            assert_eq!(newborn, born(date).newborn_at(at(day)), "{date} on {day}");
+        }
+    }
+
+    #[test]
+    fn a_name_given_to_a_newborn_or_called_temporary_may_be_a_stand_in() {
+        let read = |names: &str| {
+            let text = format!(
+                r#"{{"resourceType":"Patient","birthDate":"2026-10-25","name":[{names}]}}"#
+            );
+            Subject::from_patient(&patient(&text), BTreeSet::new())
+        };
+        let plain = r#"{"family":"Proefsma","given":["Ada"]}"#;
+        let temporary = r#"{"use":"temp","family":"Proefsma","given":["Baby"]}"#;
+        assert!(read(plain).begun(at("2026-10-26")).stand_in);
+        let older = read(plain).begun(at("2027-03-01"));
+        assert!(older.is_named("ada") && !older.is_named("baby"));
+        assert!(read(temporary).begun(at("2036-10-26")).stand_in);
+        let both = read(&format!("{temporary},{plain}")).begun(at("2027-03-01"));
+        assert!(both.is_named("ada"), "the temporary name comes last");
+        assert!(!both.is_named("baby"));
     }
 
     #[test]

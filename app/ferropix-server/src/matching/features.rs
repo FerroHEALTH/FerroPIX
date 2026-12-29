@@ -17,8 +17,8 @@
 //! The layout reads in one pass with no parser (#1078). It opens with what the
 //! subject states of a multiple birth in three bytes, a tag (`0` for nothing, `1`
 //! for a single birth, `2` for a multiple one, `3` for a place in it, `4` for one
-//! stated that is not read) and that
-//! place as a little-endian `u16`, so a statement reads it off the front. Each field follows
+//! stated that is not read), with its high bit set when the first given name may be a
+//! stand-in, and that place as a little-endian `u16`, so a statement reads it off the front. Each field follows
 //! in the order of [`Subject`]'s fields: a list is a count byte and its
 //! items, an optional value a presence byte and the value, which for the gender is
 //! `2` with no value when one is stated that is not read, a text a
@@ -49,6 +49,9 @@ const BIRTH_DAY: u8 = 2;
 /// The gender byte of a subject whose Source stated one that is not read.
 const GENDER_UNREAD: u8 = 2;
 
+/// The bit of the first byte of a subject whose first given name may be a stand-in.
+const STAND_IN: u8 = 0x80;
+
 /// Returns the features of `subject`, its local identifiers left out.
 ///
 /// # Errors
@@ -59,6 +62,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
     let Subject {
         multiple_birth,
         names,
+        stand_in,
         birth,
         gender,
         gender_unread,
@@ -76,7 +80,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         Some(MultipleBirth::Order(order)) => (3, *order),
         Some(MultipleBirth::Unread) => (4, 0),
     };
-    out.push(tag);
+    out.push(if *stand_in { tag | STAND_IN } else { tag });
     out.extend_from_slice(&order.to_le_bytes());
     count(&mut out, names.len())?;
     for Name { family, given } in names {
@@ -123,7 +127,7 @@ pub fn multiple_births(packed: &[u8]) -> Result<Vec<MultipleBirth>, FeaturesErro
     let mut reader = Reader(packed);
     let mut found = Vec::new();
     while !reader.0.is_empty() {
-        found.extend(reader.multiple_birth()?);
+        found.extend(reader.multiple_birth()?.0);
     }
     Ok(found)
 }
@@ -203,7 +207,7 @@ pub fn decode_into(
         return Err(FeaturesError::Stale { found: version });
     };
     let mut reader = Reader(features);
-    subject.multiple_birth = reader.multiple_birth()?;
+    (subject.multiple_birth, subject.stand_in) = reader.multiple_birth()?;
     let n = usize::from(reader.byte()?);
     subject.names.truncate(n);
     for at in 0..n {
@@ -286,16 +290,19 @@ impl<'a> Reader<'a> {
         Ok(u16::from_le_bytes(*bytes))
     }
 
-    /// Takes what is stated of a multiple birth.
-    fn multiple_birth(&mut self) -> Result<Option<MultipleBirth>, FeaturesError> {
-        match (self.byte()?, self.short()?) {
-            (0, 0) => Ok(None),
-            (1, 0) => Ok(Some(MultipleBirth::Single)),
-            (2, 0) => Ok(Some(MultipleBirth::Several)),
-            (3, order) => Ok(Some(MultipleBirth::Order(order))),
-            (4, 0) => Ok(Some(MultipleBirth::Unread)),
-            _ => Err(FeaturesError::Malformed),
-        }
+    /// Takes what is stated of a multiple birth, and whether the first given name may be a
+    /// stand-in.
+    fn multiple_birth(&mut self) -> Result<(Option<MultipleBirth>, bool), FeaturesError> {
+        let first = self.byte()?;
+        let birth = match (first & !STAND_IN, self.short()?) {
+            (0, 0) => None,
+            (1, 0) => Some(MultipleBirth::Single),
+            (2, 0) => Some(MultipleBirth::Several),
+            (3, order) => Some(MultipleBirth::Order(order)),
+            (4, 0) => Some(MultipleBirth::Unread),
+            _ => return Err(FeaturesError::Malformed),
+        };
+        Ok((birth, first & STAND_IN != 0))
     }
 
     /// Takes one text.
@@ -478,6 +485,21 @@ mod tests {
             );
         }
         assert_eq!(5, FEATURES_VERSION);
+    }
+
+    #[test]
+    fn a_name_that_may_be_a_stand_in_reads_back_beside_each_birth() {
+        for text in corpus() {
+            let expected = Subject {
+                stand_in: true,
+                ..subject(&text)
+            };
+            let features = encode(&expected).unwrap();
+            let read = decode(Some(&features), Some(FEATURES_VERSION), BTreeSet::new()).unwrap();
+            assert!(expected == read, "the features of {text} read back");
+            let births = multiple_births(features.get(..3).unwrap()).unwrap();
+            assert_eq!(expected.births(), births);
+        }
     }
 
     #[test]

@@ -336,7 +336,9 @@ pub struct Completed {
 ///
 /// A value that is not read leaves what is known. Where that is no gender, or not
 /// that the patient is one of a multiple birth, the version says that there was one
-/// ([`unread`]): a single birth stated before it may be what it corrects.
+/// ([`unread`]): a single birth stated before it may be what it corrects. An order that
+/// is not read corrects the one before it, so that one goes, and the patient is one of
+/// several.
 #[must_use]
 pub fn complete(
     head: Patient,
@@ -405,6 +407,11 @@ pub fn complete(
         .or(death.1.map(PatientDeceased::Boolean));
     changed |= next.deceased != deceased;
     next.deceased = deceased;
+    let ordered = |birth: &Option<PatientMultipleBirth>| {
+        matches!(birth, Some(PatientMultipleBirth::Integer(order))
+            if order.value.is_some_and(|order| order > 0))
+    };
+    let was_ordered = ordered(&next.multiple_birth);
     let birth = detailed(
         born(
             next.multiple_birth.as_ref(),
@@ -418,13 +425,14 @@ pub fn complete(
         .0
         .map(PatientMultipleBirth::Integer)
         .or(birth.1.map(PatientMultipleBirth::Boolean));
-    let one_of_several = match &multiple {
-        Some(PatientMultipleBirth::Integer(_)) => true,
-        Some(PatientMultipleBirth::Boolean(flag)) => is_true(flag),
-        None => false,
-    };
+    let one_of_several = ordered(&multiple)
+        || matches!(&multiple, Some(PatientMultipleBirth::Boolean(flag)) if is_true(flag));
     if taken.has(Part::UnreadBirth) && !one_of_several {
-        multiple = Some(unread::birth());
+        multiple = Some(if was_ordered && !taken.has(Part::MultipleBirth) {
+            PatientMultipleBirth::Boolean(true.into())
+        } else {
+            unread::birth()
+        });
     }
     changed |= next.multiple_birth != multiple;
     next.multiple_birth = multiple;
@@ -536,6 +544,7 @@ fn detailed<T>(
 mod tests {
     use fhir_types::r4::human_name::HumanName;
     use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
+    use fhir_types::r4::primitives::Integer;
 
     use super::{Part, Parts, Stated, complete};
     use crate::matching::unread;
@@ -712,6 +721,23 @@ mod tests {
         let single = next_of(&born(false));
         assert!(unread::birth_in(&single), "it may correct the single birth");
         assert_eq!(born(false).gender, single.gender);
+        let second = Patient {
+            multiple_birth: Some(PatientMultipleBirth::Integer(2.into())),
+            ..born(true)
+        };
+        assert_eq!(second, *next_of(&second), "PID-24 alone says nothing of it");
+        let order = stated(&[Part::BirthOrder, Part::UnreadBirth], None);
+        let corrected = complete(second, None, &Patient::default(), order).patient;
+        assert_eq!(born(true).multiple_birth, corrected.multiple_birth);
+    }
+
+    #[test]
+    fn an_order_without_a_value_does_not_say_that_the_patient_is_one_of_several() {
+        let unknown = Patient {
+            multiple_birth: Some(PatientMultipleBirth::Integer(Integer::default())),
+            ..Patient::default()
+        };
+        assert!(unread::birth_in(&next_of(&unknown)));
     }
 
     #[test]

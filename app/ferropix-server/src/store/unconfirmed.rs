@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::matching::conflict;
 use crate::matching::subject::{MultipleBirth, Subject};
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, record};
 
 /// The persons one page of the read holds.
 const PAGE: i64 = 1_000;
@@ -84,8 +84,8 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
         };
         after = *last;
         let ids: Vec<Uuid> = joined.iter().map(|(person, _, _)| *person).collect();
-        let heads: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT l.person_id, v.demographics::text
+        let heads: Vec<(Uuid, String, i64)> = sqlx::query_as(
+            "SELECT l.person_id, v.demographics::text, extract(epoch FROM r.created_at)::bigint
              FROM pix.link l
              JOIN pix.source_record r ON r.id = l.record_id
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
@@ -96,11 +96,11 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
         .fetch_all(store.pool())
         .await?;
         let mut held: BTreeMap<Uuid, Vec<Subject>> = BTreeMap::new();
-        for (person, text) in heads {
+        for (person, text, began) in heads {
             let patient = crate::store::demographics::patient(&text)?;
-            held.entry(person)
-                .or_default()
-                .push(Subject::from_patient(&patient, BTreeSet::new()));
+            held.entry(person).or_default().push(
+                Subject::from_patient(&patient, BTreeSet::new()).begun(record::began(began)?),
+            );
         }
         for (person, merge, by_number) in joined {
             let subjects = held.remove(&person).unwrap_or_default();
@@ -116,15 +116,15 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
 }
 
 /// Returns whether two of `subjects` are of two children of one birth, or one of the
-/// two states a birth or a sex that is not read and may be of another child.
+/// two states a birth or a sex that is not read and may be of another child, as far as
+/// the given name does not tell ([`conflict::named_alike`]).
 fn may_be_of_two_children(subjects: &[Subject]) -> bool {
     let unread = |subject: &Subject| subject.multiple_birth == Some(MultipleBirth::Unread);
     subjects.iter().enumerate().any(|(index, one)| {
         subjects.iter().skip(index + 1).any(|other| {
             conflict::twins(one, other)
                 || conflict::gender_unread(one, other)
-                || unread(one)
-                || unread(other)
+                || ((unread(one) || unread(other)) && !conflict::named_alike(one, other))
         })
     })
 }
@@ -206,19 +206,27 @@ mod tests {
 
     #[test]
     fn a_birth_or_a_sex_that_is_not_read_is_listed_beside_another_record() {
-        let unread = Subject {
-            multiple_birth: Some(MultipleBirth::Unread),
+        let unnamed = || Subject {
+            stand_in: true,
             ..ada(&["proefsma"])
         };
+        let unread = Subject {
+            multiple_birth: Some(MultipleBirth::Unread),
+            ..unnamed()
+        };
         assert!(!may_be_of_two_children(std::slice::from_ref(&unread)));
-        assert!(may_be_of_two_children(&[ada(&["proefsma"]), unread]));
+        assert!(!may_be_of_two_children(&[
+            ada(&["proefsma"]),
+            unread.clone()
+        ]));
+        assert!(may_be_of_two_children(&[unnamed(), unread]));
         let sex = |gender: Option<&str>| Subject {
             gender: gender.map(str::to_owned),
             gender_unread: gender.is_none(),
-            ..ada(&["proefsma"])
+            ..unnamed()
         };
         assert!(may_be_of_two_children(&[sex(None), sex(Some("female"))]));
-        assert!(!may_be_of_two_children(&[sex(None), ada(&["proefsma"])]));
+        assert!(!may_be_of_two_children(&[sex(None), unnamed()]));
     }
 
     #[test]

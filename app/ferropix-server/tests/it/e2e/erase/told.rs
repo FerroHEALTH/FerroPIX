@@ -230,3 +230,32 @@ async fn a_subscription_that_names_a_longer_number_refuses_nothing() {
         .expect("the subscription stands");
     assert_eq!(longer, kept);
 }
+
+#[tokio::test]
+async fn nothing_is_erased_while_a_message_about_the_patient_is_with_a_sender() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    subscribe(&store, "Patient", SUBSCRIBER).await;
+    updated(&harness, &store).await;
+    let asked = asked(&store, HOSPITAL).await;
+    let sent = outbox::claim(&store, 1, outbox::LEASE)
+        .await
+        .expect("it is read");
+    assert_eq!(1, sent.len(), "a sender has it");
+    let refused = erased(&store, &asked).await;
+    assert!(refused.is_err(), "it would arrive after the deletion");
+    assert_eq!(1, count(&store, "source_record").await);
+    assert_eq!(0, count(&store, "erasure").await);
+    let again = std::time::Duration::from_secs(60);
+    outbox::failed(&store, sent[0].id, "no answer", Some(again))
+        .await
+        .expect("it waits for its next try");
+    let done = erased(&store, &asked).await.expect("no sender has it");
+    assert_eq!(1, done.messages, "it is withdrawn");
+    let waiting = waits(&store).await;
+    assert!(waiting.len() == 1 && waiting[0].contains("DELETE"));
+}

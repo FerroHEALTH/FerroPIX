@@ -8,7 +8,7 @@ use ferropix_server::config::section::domain::DomainKind;
 use ferropix_server::feed::erase::{EraseError, Erasing, erase};
 use ferropix_server::operator::{Recorded, record_action};
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, PRACTICE_DOMAIN};
 use http::Method;
 use uuid::Uuid;
 
@@ -160,6 +160,34 @@ async fn a_new_record_that_waits_to_join_a_person_who_goes_makes_one_of_its_own(
     let id = asked.record.uuid().to_string();
     let left = holding(&harness, &[HOSPITAL.1, &id, &person]).await;
     assert_eq!(Vec::<String>::new(), left);
+}
+
+#[tokio::test]
+async fn a_new_record_scored_against_the_erased_one_joins_nobody_by_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_with(synthetic_seeds(), |settings| {
+        settings.matching.auto_link = true;
+    })
+    .await;
+    both(&harness).await;
+    // The record that stays is like nobody's, so the erased one alone joins the new one.
+    let stays = (LABORATORY.0, LABORATORY.1, "Quastorix");
+    feed(&harness, stays, Some(81), None).await;
+    let person = person_of(&harness, LABORATORY).await;
+    let asked = asked(&harness.store, HOSPITAL).await;
+    let erasing = erase(&harness.store, &asked, &context())
+        .await
+        .expect("erased");
+    let alike = (PRACTICE_DOMAIN, "PX-9903", HOSPITAL.2);
+    waiting(&harness, erasing, feed(&harness, alike, None, None)).await;
+    assert_ne!(person, person_of(&harness, alike).await, "another patient");
+    let evidence: i64 = sqlx::query_scalar("SELECT count(evidence) FROM pix.link")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the links read");
+    assert_eq!(0, evidence, "no link holds a value of the erased record");
 }
 
 #[tokio::test]

@@ -10,15 +10,19 @@
 use ferropix_operator_api::subscription::Ended;
 use ferropix_server::feed::erase::Told;
 use ferropix_server::store::Store;
-use ferropix_server::store::outbox::Wake;
+use ferropix_server::store::ending::{self, Ender};
+use ferropix_server::store::outbox::{self, Channel, Message, Wake};
 use ferropix_testkit::containers::e2e_enabled;
 use http::{Method, StatusCode, header};
+use secrecy::SecretString;
 use uuid::Uuid;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::told::updated;
 use super::{
-    HOSPITAL, Harness, asked, both, count, erase, erased, feed, journal_of, synthetic_seeds,
+    HOSPITAL, Harness, LABORATORY, asked, both, count, erase, erased, feed, journal_of,
+    synthetic_seeds,
 };
 use crate::auth::bearer;
 use crate::e2e::feed_sender::{SUBSCRIBER, context, feeding, sender, subscribe, until};
@@ -217,4 +221,121 @@ async fn a_subscriber_of_one_number_that_no_message_tells_is_named() {
     let ids: Vec<Uuid> = ended.iter().map(|one| one.id).collect();
     assert_eq!(vec![id], ids);
     assert_eq!(0, waiting(&store).await);
+}
+
+/// The payloads of the messages that wait, opened.
+async fn waits(store: &Store) -> Vec<String> {
+    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, payload_sealed FROM pix.outbox
+         WHERE delivered_at IS NULL AND abandoned_at IS NULL ORDER BY id",
+    )
+    .fetch_all(store.pool())
+    .await
+    .expect("the outbox reads");
+    let opened = |(id, sealed): (Uuid, Vec<u8>)| {
+        let payload = store.sealer().open(id, &sealed).expect("it opens");
+        payload.expose().to_owned()
+    };
+    rows.into_iter().map(opened).collect()
+}
+
+/// Holds that one message waits in `store`, which deletes a patient and holds none of
+/// `others`.
+async fn assert_only_the_deletion_waits(store: &Store, others: &[&str]) {
+    let waiting = waits(store).await;
+    assert_eq!(1, waiting.len(), "the deletion alone");
+    assert!(waiting[0].contains("DELETE"));
+    for other in others {
+        assert!(!waiting[0].contains(other), "it names nobody else");
+    }
+}
+
+/// Another patient of the hospital.
+const OTHER: (&str, &str, &str) = (HOSPITAL.0, "HX-7709", "Verzingax");
+
+#[tokio::test]
+async fn an_ended_subscriber_is_told_nothing_of_a_patient_who_stays() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, OTHER, None, None).await;
+    both(&harness).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    let first = asked(&store, OTHER).await;
+    erased(&store, &first).await.expect("erased");
+    assert_eq!(StatusCode::OK, ended(&harness, id).await.status);
+    let second = asked(&store, HOSPITAL).await;
+    erased(&store, &second).await.expect("erased");
+    assert_only_the_deletion_waits(&store, &[LABORATORY.1, LABORATORY.2]).await;
+}
+
+#[tokio::test]
+async fn the_end_keeps_no_message_of_an_erasure_that_tells_of_somebody_else() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    // The laboratory gave the same number to another patient.
+    let namesake = (LABORATORY.0, HOSPITAL.1, "Quastorix");
+    feed(&harness, HOSPITAL, None, None).await;
+    feed(&harness, namesake, None, None).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    updated(&harness, &store).await;
+    let asked = asked(&store, HOSPITAL).await;
+    erased(&store, &asked).await.expect("erased");
+    let live = waits(&store).await;
+    assert_eq!(2, live.len(), "a live one is told of both");
+    assert!(live.iter().any(|payload| payload.contains(namesake.2)));
+    assert_eq!(StatusCode::OK, ended(&harness, id).await.status);
+    assert_only_the_deletion_waits(&store, &[namesake.2]).await;
+}
+
+/// Has a feed write a message for a subscription that `by` ends at the same moment, and
+/// returns the store once both are done.
+async fn raced(harness: &Harness, by: Ender<'_>) -> Store {
+    let (store, id, _act) = told(harness, &Wake::default(), ENDPOINT).await;
+    let message = Message {
+        channel: Channel::Pmir,
+        destination: ENDPOINT.to_owned(),
+        media_type: "application/fhir+json",
+        payload: SecretString::from("a synthetic message of another patient"),
+        max_attempts: 3,
+        subscription: Some(id),
+        consumer: None,
+        carrying: None,
+    };
+    let mut ending = store.pool().begin().await.expect("a transaction");
+    let over = ending::end(&mut ending, id, by).await.expect("it ends");
+    assert!(over.is_some());
+    let mut feeding = std::pin::pin!(outbox::enqueue(store.pool(), store.sealer(), &message));
+    tokio::select! {
+        _ = &mut feeding => panic!("the feed does not wait for the end"),
+        () = super::raced::a_session_waits(harness) => {}
+    }
+    ending.commit().await.expect("it commits");
+    feeding.await.expect("the feed goes on");
+    store.clone()
+}
+
+#[tokio::test]
+async fn a_feed_that_races_with_the_end_leaves_no_message_for_an_ending_subscription() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let store = raced(&harness, Ender::Administrator).await;
+    assert_only_the_deletion_waits(&store, &["another patient"]).await;
+}
+
+#[tokio::test]
+async fn a_feed_that_races_with_a_subscribers_own_end_leaves_no_message() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let store = raced(&harness, Ender::Client(SUBSCRIBER)).await;
+    assert_eq!(Vec::<String>::new(), waits(&store).await);
 }

@@ -24,7 +24,7 @@ use crate::e2e::pixm::{Harness, synthetic_seeds};
 const SUBSCRIBER: &str = "https://subscriber.example.org/pmir";
 
 /// Queues the update of the hospital's patient, as a change of theirs does.
-async fn updated(harness: &Harness, store: &Store) {
+pub(super) async fn updated(harness: &Harness, store: &Store) {
     let person = person_of(harness, HOSPITAL).await;
     let person = PersonId::from_uuid(Uuid::parse_str(&person).expect("a UUID"));
     let mut connection = store.pool().acquire().await.expect("a connection");

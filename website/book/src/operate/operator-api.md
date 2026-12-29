@@ -224,7 +224,7 @@ are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
 `pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
-`pseudonym-return`, `pseudonym-resolve`, `retry-delivery` and `skip-delivery`. An action names the identifier domain it wrote or whose
+`pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` and `erase`, which no route makes yet. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 

@@ -259,6 +259,8 @@ row reads in order without a sequence.
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality` | the one mutable row per record; `confidentiality` is the place of its code from the least strict, `0` (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
+| `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
+| `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages` | write-once: one row per erasure, naming neither the record nor the person |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -278,6 +280,28 @@ row reads in order without a sequence.
 | `audit_quarantine` | `id`, `record_sealed`, `key_id`, `quarantined_at` | a record the repository refused, kept for an operator; the readiness indicator `audit_outbox` is down while it holds one |
 | `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code`, `lag_seconds`, `event`, `person_id`, `error_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7), with its lag from the instant its MSH-7 names, its trigger event, the person its record is in and its first error code, which a source's page shows |
 | `seal_key` | `key_id`, `pending_key_id`, `set_at` | one row: the id of the key the identifier columns are written under, and the key an unfinished `db reseal` moves them to |
+
+**Erasure** (#1352, GDPR Art. 17(1); how an index erases is our own design). `feed::erase`
+takes one record of one Source out of the store, in one transaction. No route calls it
+before its journal exists (#1353).
+
+- **What goes:** the record and those it replaced, with their versions, identifiers, keys,
+  links, pairs and part in a merge. The person goes when no other record had its last link
+  to them, with the persons merged into them, their pseudonyms and every link that is
+  history. The erasure of a person with a pseudonym is refused until the request says that
+  the records under it are dealt with, and that of a held record always (`record_hold`).
+- **What a person who stays loses:** the evidence and the reasons of their links and
+  merges, which can hold values of the erased record. `pix.serve` serves them again.
+- **Waiting messages:** a row does not say whom it tells of, so that no feed pays for it.
+  The erasure opens each waiting one, withdraws those that tell of the person or hold a
+  number of the record, and announces the persons they told of as they are now.
+- **The way past the triggers:** `pix.erase` alone. It runs as the owner of the schema and
+  sets `pix.erasing` for its own time, and `pix.refuse_change` asks for both.
+- **The check:** before the commit `pix.naming` reads the columns of the catalog for each
+  erased id and the subscriptions for each number, and one that is found refuses it all.
+- **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
+  without the ids and reasons, and the audit trail. No foreign key ties an action to what
+  it names, since each would read the whole trail for every row that goes.
 
 **Sealing.** An identifier value is personal data and, in a domain marked
 `sensitive` (the BSN, by default every domain), it is stored sealed:

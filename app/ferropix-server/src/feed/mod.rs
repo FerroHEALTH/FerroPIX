@@ -30,6 +30,7 @@ pub mod apart;
 mod attempt;
 pub mod change;
 pub mod coded;
+pub mod erase;
 pub mod gained;
 mod link;
 pub mod load;

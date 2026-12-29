@@ -53,7 +53,8 @@ impl RecordId {
     }
 
     /// Returns the id of the record the store calls `uuid`.
-    pub(crate) const fn from_uuid(uuid: Uuid) -> Self {
+    #[must_use]
+    pub const fn from_uuid(uuid: Uuid) -> Self {
         Self(uuid)
     }
 }

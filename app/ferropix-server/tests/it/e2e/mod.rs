@@ -17,6 +17,7 @@ mod book_tutorial;
 mod budget;
 mod cli;
 mod decisions;
+mod erase;
 mod evidence;
 mod feed;
 mod feed_auth;

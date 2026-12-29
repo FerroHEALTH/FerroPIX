@@ -173,7 +173,7 @@ pub async fn layer(
         }
         Err(error) => {
             tracing::error!(error = %ferrohealth_server::run::chain(&error), "a request was refused: its audit record has no room in the spool");
-            if route.mount == table::Mount::Operator {
+            if route.mount.is_operator() {
                 return problem::refuse(Kind::AuditUnavailable, UNAUDITED);
             }
             respond(

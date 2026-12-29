@@ -35,6 +35,9 @@ password_hash = "{PHC}"
 [basic_grants.dev-steward]
 scopes = ["__ferropix.steward"]
 
+[operator]
+erasure_scope = "__ferropix.erasure"
+
 [dev]
 loopback = true
 "#

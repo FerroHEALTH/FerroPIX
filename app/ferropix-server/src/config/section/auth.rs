@@ -34,9 +34,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Profile;
 use crate::config::error::Error;
+use crate::config::section::operator::Operator;
 
 /// The steward scope when `[auth] product_scope` is empty.
 pub const STEWARD_SCOPE: &str = "__ferropix.steward";
+
+/// The key of the scope that erases a record.
+const ERASURE_SCOPE: &str = "operator.erasure_scope";
 
 /// The `[auth]` section as written: `ferrohealth-smart`'s.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -61,16 +65,25 @@ pub struct TrustedIssuer {
     pub clients: Vec<String>,
 }
 
+/// The scopes of the people who work at the operator API, each other than the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductScopes {
+    /// The scope of a data steward.
+    pub steward: String,
+    /// The scope of an administrator.
+    pub admin: String,
+    /// The scope that erases a record; `None` admits nobody.
+    pub erasure: Option<String>,
+}
+
 /// The `[auth]` and `[trust]` sections, resolved.
 #[derive(Debug)]
 pub struct AuthSettings {
     /// What `ferrohealth-smart` resolved: the issuers' settings or the
     /// introspection check, and the Basic store.
     pub resolved: Resolved,
-    /// The scope of a data steward.
-    pub steward_scope: String,
-    /// The scope of an administrator.
-    pub admin_scope: String,
+    /// The scopes of the operator API.
+    pub scopes: ProductScopes,
     /// The Source clients each issuer may vouch for, by issuer identifier.
     pub clients: BTreeMap<String, BTreeSet<String>>,
 }
@@ -88,7 +101,7 @@ impl AuthSettings {
 
 impl Auth {
     /// Resolves the section under `profile`, with `trust`, the Basic users'
-    /// `grants`, the administrator scope `admin_scope` and `base`, the public
+    /// `grants`, the scopes of `operator` and `base`, the public
     /// base URL, the audience of every issuer whose table names none.
     ///
     /// # Errors
@@ -100,7 +113,7 @@ impl Auth {
     /// extension form, two equal product scopes, a `[[trust.issuer]]` that
     /// names no `[auth.issuer.<name>]` table or one named twice, or a client id
     /// outside RFC 6749 Appendix A.1; [`Error::DevelopmentOnly`] for Basic
-    /// users under production; [`Error::BasicSystemScope`] for a Basic user
+    /// users or a scope that erases under production; [`Error::BasicSystemScope`] for a Basic user
     /// granted a `system/` scope; [`Error::BasicGrants`] for a grant naming a
     /// user `[[auth.basic.users]]` does not list; and [`Error::Auth`] for every rule
     /// `ferrohealth-smart` checks: no issuer and no Basic
@@ -115,7 +128,7 @@ impl Auth {
         profile: Profile,
         trust: &Trust,
         grants: &BasicGrants,
-        admin_scope: &str,
+        operator: &Operator,
         base: &str,
     ) -> Result<AuthSettings, Error> {
         let section = &self.0;
@@ -140,10 +153,22 @@ impl Auth {
         } else {
             section.product_scope.clone()
         };
-        for (key, scope) in [
+        let erasure = operator.erasure_scope.as_deref();
+        if erasure.is_some() && profile == Profile::Production {
+            return Err(Error::DevelopmentOnly {
+                key: String::from(ERASURE_SCOPE),
+                rule: "no release erases a record yet",
+            });
+        }
+        let admin_scope = operator.admin_scope.as_str();
+        let scopes = [
             ("auth.product_scope", steward_scope.as_str()),
             ("operator.admin_scope", admin_scope),
-        ] {
+        ];
+        for (key, scope) in scopes
+            .into_iter()
+            .chain(erasure.map(|scope| (ERASURE_SCOPE, scope)))
+        {
             if !(is_scope_token(scope) && is_extension_scope(scope)) {
                 return Err(value(
                     key,
@@ -157,6 +182,12 @@ impl Auth {
                 "it must differ from the steward scope, auth.product_scope",
             ));
         }
+        if erasure.is_some_and(|scope| scope == steward_scope || scope == admin_scope) {
+            return Err(value(
+                ERASURE_SCOPE,
+                "it must differ from auth.product_scope and operator.admin_scope",
+            ));
+        }
         let mut resolved = section
             .resolve_with_tls(&ferrohealth_smart::config::ServerTls, &[base])
             .map_err(|source| Error::Auth { source })?;
@@ -164,8 +195,11 @@ impl Auth {
         let clients = clients(section, trust)?;
         Ok(AuthSettings {
             resolved,
-            steward_scope,
-            admin_scope: admin_scope.to_owned(),
+            scopes: ProductScopes {
+                steward: steward_scope,
+                admin: admin_scope.to_owned(),
+                erasure: erasure.map(str::to_owned),
+            },
             clients,
         })
     }
@@ -324,9 +358,23 @@ mod tests {
     use super::{Auth, STEWARD_SCOPE, Trust, TrustedIssuer, is_client_id};
     use crate::config::Profile;
     use crate::config::error::Error;
+    use crate::config::section::operator::Operator;
     use ferrohealth_smart::jws::algorithm::Algorithm;
 
     const ADMIN: &str = "__ferropix.admin";
+
+    /// The `[operator]` section with the scope [`ADMIN`] and no scope that erases.
+    fn operator() -> Operator {
+        operator_as(ADMIN)
+    }
+
+    /// The `[operator]` section with the administrator scope `admin` alone.
+    fn operator_as(admin: &str) -> Operator {
+        Operator {
+            admin_scope: admin.to_owned(),
+            ..Operator::default()
+        }
+    }
 
     const BASE: &str = "https://pix.example.org/fhir";
 
@@ -405,15 +453,15 @@ mod tests {
                 Profile::Production,
                 &trust(&[("idp", &["lab-source"])]),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect("one issuer resolves");
         assert_eq!(1, resolved.resolved.issuers.len());
         assert!(resolved.admits("lab-source"));
         assert!(!resolved.admits("other-source"));
-        assert_eq!(STEWARD_SCOPE, resolved.steward_scope);
-        assert_eq!(ADMIN, resolved.admin_scope);
+        assert_eq!(STEWARD_SCOPE, resolved.scopes.steward);
+        assert_eq!(ADMIN, resolved.scopes.admin);
     }
 
     #[test]
@@ -423,7 +471,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect_err("a surface that admits no credential fails closed");
@@ -435,7 +483,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect_err("FerroPIX is never open");
@@ -443,6 +491,38 @@ mod tests {
             matches!(&error, Error::Value { key, .. } if key == "auth.enabled"),
             "{error:?}"
         );
+    }
+
+    /// Resolves the scope that erases, `scope`, under `profile`.
+    fn erasing(profile: Profile, scope: &str) -> Result<Option<String>, Error> {
+        let operator = Operator {
+            erasure_scope: Some(scope.to_owned()),
+            ..operator()
+        };
+        let auth = auth(&["https://idp.example.org"]);
+        let grants = BasicGrants::default();
+        auth.resolve(profile, &Trust::default(), &grants, &operator, BASE)
+            .map(|resolved| resolved.scopes.erasure)
+    }
+
+    #[test]
+    fn a_scope_that_erases_is_its_own_and_no_production_server_has_one() {
+        let own = "__ferropix.erasure";
+        let resolved = erasing(Profile::Development, own).expect("it resolves");
+        assert_eq!(Some(own), resolved.as_deref());
+        let refused = erasing(Profile::Production, own);
+        assert!(
+            matches!(&refused, Err(Error::DevelopmentOnly { key, .. }) if key == "operator.erasure_scope"),
+            "{refused:?}"
+        );
+        for scope in [ADMIN, STEWARD_SCOPE, "system/Patient.d", ""] {
+            let refused = erasing(Profile::Development, scope);
+            assert!(
+                matches!(&refused, Err(Error::Value { key, .. }) if key == "operator.erasure_scope"),
+                "{scope}: {refused:?}"
+            );
+        }
+        assert_eq!(None, Operator::default().erasure_scope, "it has no default");
     }
 
     /// Resolves `auth` under `[auth] post_quantum_only = true`.
@@ -453,7 +533,7 @@ mod tests {
             Profile::Production,
             &Trust::default(),
             &BasicGrants::default(),
-            ADMIN,
+            &operator(),
             BASE,
         )
     }
@@ -488,7 +568,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect("resolves");
@@ -526,7 +606,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect_err("RFC 8414 §2 wants https off loopback");
@@ -550,7 +630,7 @@ mod tests {
                     Profile::Production,
                     &bad,
                     &BasicGrants::default(),
-                    ADMIN,
+                    &operator(),
                     BASE,
                 )
                 .expect_err("refused");
@@ -578,7 +658,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                "admin",
+                &operator_as("admin"),
                 BASE
             ),
             Err(Error::Value { .. })
@@ -588,7 +668,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                STEWARD_SCOPE,
+                &operator_as(STEWARD_SCOPE),
                 BASE
             ),
             Err(Error::Value { .. })
@@ -600,13 +680,13 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect("a full URI is an extension scope");
         assert_eq!(
             "https://pix.example.org/scope/steward",
-            resolved.steward_scope
+            resolved.scopes.steward
         );
     }
 
@@ -620,7 +700,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &steward,
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect_err("Basic is a development credential");
@@ -633,7 +713,7 @@ mod tests {
                 Profile::Development,
                 &Trust::default(),
                 &steward,
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect("development admits a Basic person");
@@ -657,7 +737,7 @@ mod tests {
                     Profile::Development,
                     &Trust::default(),
                     &grants("east-lab", scopes, &[]),
-                    ADMIN,
+                    &operator(),
                     BASE,
                 )
                 .expect_err("a Basic credential is never a machine's");
@@ -681,7 +761,7 @@ mod tests {
                     Profile::Development,
                     &Trust::default(),
                     &grants("dev-stewart", &[STEWARD_SCOPE], &[]),
-                    ADMIN,
+                    &operator(),
                     BASE,
                 )
                 .expect_err("a misspelt user-id never grants");
@@ -721,7 +801,13 @@ mod tests {
             (role_claims, &none, "auth.issuer.idp1.role_claims"),
         ] {
             let error = section
-                .resolve(Profile::Production, &Trust::default(), granted, ADMIN, BASE)
+                .resolve(
+                    Profile::Production,
+                    &Trust::default(),
+                    granted,
+                    &operator(),
+                    BASE,
+                )
                 .expect_err("a table read and never applied is refused");
             assert!(
                 matches!(&error, Error::Value { key: named, .. } if named == key),
@@ -738,7 +824,7 @@ mod tests {
                 Profile::Production,
                 &Trust::default(),
                 &BasicGrants::default(),
-                ADMIN,
+                &operator(),
                 BASE,
             )
             .expect("an issuer table needs no kind");

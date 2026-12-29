@@ -407,6 +407,7 @@ impl Replay<'_> {
             request_id: None,
             zone: None,
         };
+        erase::tells_of(connection, content.act.id).await?;
         let mut withdrawn = Vec::new();
         for (record, replaced_by) in &present {
             // A record that was replaced goes with the one that replaced it.

@@ -439,7 +439,7 @@ async fn an_erasure_whose_line_cannot_be_written_changes_nothing() {
     let refused = super::erase(store, &asked, &super::context())
         .await
         .expect("it is erased and not committed")
-        .commit(&journal)
+        .lined(&journal)
         .await;
     assert!(
         matches!(&refused, Err(EraseError::Journal(JournalError::Io { .. }))),
@@ -802,9 +802,12 @@ async fn an_empty_store_does_not_join_the_journal_of_another() {
     super::erase(production.store(), &asked, &super::context())
         .await
         .expect("it is erased")
-        .commit(&its)
+        .lined(&its)
         .await
-        .expect("it has its line");
+        .expect("it has its line")
+        .commit()
+        .await
+        .expect("it is committed");
     foreign(&standing::admitted(test.store(), Some(&journal)).await);
     let base = url::Url::parse("https://pix.example.org").expect("a URL");
     let order = Order::new("a", true, BTreeSet::new(), BTreeSet::new(), None).expect("an order");

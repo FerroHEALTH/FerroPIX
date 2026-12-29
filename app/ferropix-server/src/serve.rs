@@ -108,7 +108,7 @@ pub async fn serve_settings(
     } = settings;
     let facts = usage_report::Facts::new(profile, services, domains.len());
     let (smart, reading) = resource_server(auth, &domains).await?;
-    let mounts = fhir::Mounts::of(&pixm, &pdqm, &pmir, &operator);
+    let mounts = fhir::Mounts::of(profile, (&pixm, &pdqm), &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
     let listening = hl7v2::Listening::default();
@@ -320,7 +320,7 @@ async fn start_store(
         .map_err(ServeError::Store)?;
     let mut store = announcing(store, settings, wake);
     if let Some(journal) = &journal {
-        store = store.with_traces(journal.traces().clone());
+        store = store.with_journal(journal.clone());
     }
     feed::undone::complete(&store)
         .await

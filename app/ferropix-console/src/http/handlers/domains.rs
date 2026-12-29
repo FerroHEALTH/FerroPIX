@@ -162,6 +162,7 @@ pub async fn store(
         kind,
         identifier_type,
         source_client_id: form.source.trim().to_owned(),
+        answered_by: None,
         sensitive: Some(yes(&form.sensitive)?),
         time_zone: None,
         reason: stated(form.reason),
@@ -189,6 +190,7 @@ pub async fn update(
         name: Some(form.name.trim().to_owned()),
         source_client_id: Some(form.source.trim().to_owned()),
         time_zone: ZoneChange::Kept,
+        answered_by: None,
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),
     };

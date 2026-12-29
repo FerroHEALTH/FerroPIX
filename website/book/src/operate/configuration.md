@@ -682,7 +682,7 @@ allows. A zero value is refused at load.
 
 ### `[erasure]`
 
-The journal of erasures outside the database. FerroPIX offers no erasure yet
+The journal of erasures outside the database. No release of FerroPIX erases a record yet
 ([What is kept](what-is-kept.md)); without this table it never will on your
 installation, since a restored backup would bring the patients back and nobody
 would see it.
@@ -736,6 +736,7 @@ says.
 |---|---|---|
 | `operator.enabled` | `false` | Whether the operator API is mounted under `{base}/operator`, behind the steward and administrator scopes. |
 | `operator.admin_scope` | `"__ferropix.admin"` | The scope of an administrator: a full URI or a string that starts with `__`, other than the steward scope. |
+| `operator.erasure_scope` | none | The scope that [erases a record](what-is-kept.md), in the same form and other than both. No administrator holds it by being one. It is admitted under `profile = "development"` only, since no release erases a record yet. |
 
 ### `[usage_report]`
 

@@ -25,6 +25,7 @@ pub mod candidate;
 pub mod configuration;
 pub mod delivery;
 pub mod domain;
+pub mod erasure;
 pub mod health;
 pub mod matching;
 pub mod merge;

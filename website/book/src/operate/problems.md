@@ -61,9 +61,12 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
 | [`several-persons`](#several-persons) | `409` | More than one person carries this identifier |
 | [`pseudonym-held`](#pseudonym-held) | `409` | Another person has this pseudonym |
+| [`erasure-refused`](#erasure-refused) | `409` | The record cannot be erased as it stands, so nothing was erased |
 | [`unknown-domain`](#unknown-domain) | `422` | The identifier domain is unknown or retired |
 | [`source-not-admitted`](#source-not-admitted) | `422` | No issuer lists this Source among its clients |
 | [`store-unavailable`](#store-unavailable) | `503` | The cross-reference store could not be read |
+| [`journal-unavailable`](#journal-unavailable) | `503` | The journal of erasures is not kept or cannot be used, so nothing was erased |
+| [`outcome-unknown`](#outcome-unknown) | `503` | The connection to the store broke while the erasure was committed |
 | [`audit-unavailable`](#audit-unavailable) | `503` | The audit record of the request could not be stored |
 | [`authorization-unavailable`](#authorization-unavailable) | `503` | The access token could not be checked |
 
@@ -166,6 +169,12 @@ and your reason are in the audit trail. If it was given to the wrong patient
 before, undo that merge first
 ([Bring pseudonyms back](backup.md#bring-pseudonyms-back)).
 
+### `erasure-refused`
+
+Nothing was erased. The detail says why: another body answers for the domain, the
+record was replaced, the person has a pseudonym you did not say is dealt with, or a
+live subscription names the patient. End that subscription first.
+
 ### `unknown-domain`
 
 An identifier search names a system that no identifier domain holds, or
@@ -182,6 +191,16 @@ first ([Configuration](configuration.md)).
 The server could not read or write the PostgreSQL cross-reference store.
 Nothing was changed. The readiness route names the store's state
 ([Operations](operations.md)); send the request again once it is up.
+
+### `journal-unavailable`
+
+Nothing was erased. The configuration has no [`[erasure]`](configuration.md#erasure)
+table, or the journal cannot be written; the log of the server says which.
+
+### `outcome-unknown`
+
+Nobody knows whether the record was erased. Ask for the preview of the same record
+again: `not-found` says that it is gone.
 
 ### `audit-unavailable`
 

@@ -751,7 +751,7 @@ pub(super) async fn add_version(
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
         another,
-        rows: rows.collect(),
+        rows,
     })
 }
 
@@ -903,7 +903,7 @@ pub(super) struct Written {
     /// ([`features::another_patient`]), `false` when that was not asked.
     pub another: bool,
     /// The rows of the other records read.
-    pub rows: Vec<PgRow>,
+    pub rows: std::vec::IntoIter<PgRow>,
 }
 
 /// What a steward action row names.

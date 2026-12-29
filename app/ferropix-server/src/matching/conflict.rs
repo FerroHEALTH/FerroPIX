@@ -163,16 +163,18 @@ pub fn same_order(a: &[MultipleBirth], b: &[MultipleBirth]) -> bool {
         .any(|birth| matches!(birth, MultipleBirth::Order(_)) && b.contains(birth))
 }
 
-/// Returns the domains in which the numbers `a` of one and `b` of the other name two: both
-/// hold a number of it, and they hold none of it in common.
+/// Returns the domains in which the numbers `a` of one and `b` of the other name two: each
+/// holds a number of it that the other does not.
+///
+/// One they share takes nothing back: it may be the number of the mother, which her
+/// hospital sends beside that of each child.
 pub fn contested<'k>(
     a: &'k BTreeSet<IdentifierKey>,
     b: &'k BTreeSet<IdentifierKey>,
 ) -> impl Iterator<Item = Uuid> + 'k {
-    a.iter().map(IdentifierKey::domain).filter(|one| {
-        b.iter().any(|theirs| theirs.domain() == *one)
-            && !a.iter().any(|key| key.domain() == *one && b.contains(key))
-    })
+    a.difference(b)
+        .map(IdentifierKey::domain)
+        .filter(|one| b.difference(a).any(|theirs| theirs.domain() == *one))
 }
 
 /// Returns whether the numbers `a` of one and `b` of the other name two in one domain
@@ -563,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn two_numbers_of_one_domain_and_none_in_common_are_two() {
+    fn two_numbers_of_one_domain_are_two_whatever_else_is_in_common() {
         let keys = |held: &[(u128, u8)]| {
             held.iter()
                 .map(|(domain, hmac)| IdentifierKey::new(Uuid::from_u128(*domain), [*hmac; 32]))
@@ -574,12 +576,15 @@ mod tests {
             (keys(&[(1, 2), (9, 9)]), true),
             (keys(&[(1, 1), (9, 9)]), false),
             (keys(&[(1, 1), (1, 2)]), false),
+            (keys(&[(1, 2), (1, 3)]), true),
             (keys(&[(2, 2), (9, 9)]), false),
             (keys(&[]), false),
         ] {
             assert_eq!(two, two_numbers(&hospital, &other), "{other:?}");
             assert_eq!(two, two_numbers(&other, &hospital), "{other:?}");
         }
+        let of_mother = |child| keys(&[(1, child), (1, 7)]);
+        assert!(two_numbers(&of_mother(1), &of_mother(2)));
     }
 
     #[test]

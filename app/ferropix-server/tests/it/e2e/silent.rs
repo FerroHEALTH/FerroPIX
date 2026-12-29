@@ -14,6 +14,7 @@
 use ferropix_server::store::unconfirmed::{Reason, unconfirmed};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
+use http::StatusCode;
 use serde_json::{Value, json};
 
 use super::decisions::{candidate, queue};
@@ -308,6 +309,83 @@ async fn a_match_on_a_child_no_name_or_number_tells_is_not_certain() {
     }
 }
 
+/// What the record `own` of the hospital states of a child of 400 days that is called
+/// `Baby girl`: its number, the hospital's numbers `others` and one national number.
+fn of_ward(own: &str, others: &[&str]) -> Value {
+    let hospital = std::iter::once(&own).chain(others);
+    let numbers: Vec<Value> = hospital
+        .map(|value| json!({"system": HOSPITAL_DOMAIN, "value": value}))
+        .chain([json!({"system": BSN_SYSTEM, "value": bsn(0).expose()})])
+        .collect();
+    of(&ago(400), &["Baby girl"], json!({"identifier": numbers}))
+}
+
+#[tokio::test]
+async fn two_children_with_the_number_of_their_mother_beside_their_own_stay_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for value in ["H-1", "H-2"] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &of_ward(value, &["H-9"])).await;
+    }
+    let (one, two) = (
+        of_hospital(&harness, "H-1").await,
+        of_hospital(&harness, "H-2").await,
+    );
+    assert_ne!(one, two, "the number of the mother is no number of a child");
+    waiting(&harness, "two_numbers", 1).await;
+}
+
+#[tokio::test]
+async fn a_record_with_the_number_of_the_mother_joins_neither_of_her_children() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for value in ["H-1", "H-2"] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &of_ward(value, &["H-9"])).await;
+    }
+    let baby = of(&ago(400), &["Baby girl"], carrying("H-9"));
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &baby).await;
+    let laboratory = owner(&harness, LABORATORY_DOMAIN, "L-1").await;
+    for value in ["H-1", "H-2"] {
+        assert_ne!(laboratory, of_hospital(&harness, value).await, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn the_old_number_of_a_child_beside_its_new_one_makes_the_two_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &of_ward("H-1", &["H-9"])).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &of_ward("H-2", &["H-1"])).await;
+    assert_eq!(
+        of_hospital(&harness, "H-1").await,
+        of_hospital(&harness, "H-2").await
+    );
+}
+
+#[tokio::test]
+async fn two_children_joined_beside_the_number_of_their_mother_are_listed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for born in [String::from("1961-04-12"), ago(400)] {
+        for value in ["H-1", "H-2"] {
+            let mut record = of_ward(value, &["H-9"]);
+            record["birthDate"] = json!(born);
+            fed(&harness, HOSPITAL_DOMAIN, value, &record).await;
+        }
+    }
+    let listed = unconfirmed(&harness.store).await.expect("the list reads");
+    let reasons: Vec<_> = listed.iter().flat_map(|one| &one.reasons).collect();
+    assert_eq!(vec![&Reason::TwoNumbers], reasons);
+}
+
 /// Two records joined as an older release did are listed with why. An adult's two become one
 /// here, and are then said to be of a child, which takes nothing apart.
 #[tokio::test]
@@ -335,4 +413,41 @@ async fn a_pair_of_the_past_the_rules_would_hold_is_listed_with_the_reason() {
         assert_eq!(1, listed.len(), "{reason:?}");
         assert_eq!(vec![reason], Vec::from_iter(listed[0].reasons.clone()));
     }
+}
+
+#[tokio::test]
+async fn the_number_two_waiting_newborns_share_answers_that_it_names_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    let shared = harness.pix_get(BSN_SYSTEM, bsn(0).expose(), &[]).await;
+    assert_eq!(StatusCode::CONFLICT, shared.status);
+    assert_eq!("multiple-matches", shared.issue().0);
+    assert_eq!(1, owner(&harness, HOSPITAL_DOMAIN, "H-1").await.len());
+}
+
+#[tokio::test]
+async fn the_merge_a_hospital_sends_ends_the_wait_of_a_young_child_with_two_numbers() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for value in ["H-1", "H-2"] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &of_ward(value, &["H-9"])).await;
+    }
+    waiting(&harness, "two_numbers", 1).await;
+    let mut old = of_ward("H-1", &[]);
+    old["active"] = json!(false);
+    old["link"] = json!([{"type": "replaced-by", "other": {
+        "identifier": {"system": HOSPITAL_DOMAIN, "value": "H-2"}
+    }}]);
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &old).await;
+    assert_eq!(0, queue(&harness, "").await.total, "the hospital said it");
+    assert_eq!(
+        of_hospital(&harness, "H-1").await,
+        of_hospital(&harness, "H-2").await
+    );
 }

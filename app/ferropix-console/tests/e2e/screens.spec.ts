@@ -169,6 +169,7 @@ test('find a person by an identifier in every domain', async ({ page }) => {
 
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
 const TWINS = '0193f2b0-1a2b-7000-8000-000000010493';
+const NEWBORNS = '0193f2b0-1a2b-7000-8000-000000010495';
 const CHANGED = '0193f2b0-1a2b-7000-8000-000000010494';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 
@@ -230,6 +231,20 @@ test('a pair of two national numbers, named first and never linked', async ({ pa
     await page.goto(`/queue?pair=${TWINS}`);
     await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Two different numbers');
     await capture(page, 'queue-pair-two-numbers');
+});
+
+test('a pair that may be twins says so, with what each record states of the birth', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/queue?pair=${NEWBORNS}`);
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByRole('alert')).toContainText('May be twins');
+    await expect(panel.getByRole('alert')).toContainText('May be a multiple birth: not said which child');
+    await expect(panel.getByRole('row', { name: 'Birth order' })).toContainText('2Not stated');
+    await expect(panel.getByRole('row', { name: 'Known since' })).toHaveCount(1);
+    await capture(page, 'queue-pair-maybe-twins');
+    await page.goto(`/pairs/${NEWBORNS}`);
+    await expect(page.getByRole('alert')).toContainText('May be twins');
+    await capture(page, 'pair-maybe-twins');
 });
 
 test('a deferred pair that is back, changed meanwhile, can be decided and not linked', async ({ page }) => {

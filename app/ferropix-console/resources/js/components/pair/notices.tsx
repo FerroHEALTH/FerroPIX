@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle, useFormat } from '@ferrohealth/ui'
 import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
 
 import { ConflictAlert } from '@/components/identifier-conflict';
+import { MaybeTwins } from '@/components/pair/maybe-twins';
 import { useConsoleMessages } from '@/lang';
 import type { Pair } from '@/types/pair';
 
@@ -15,6 +16,7 @@ export function PairNotices({ pair }: Readonly<{ pair: Pair }>) {
     return (
         <>
             <ConflictAlert conflicts={pair.link.conflicts} />
+            <MaybeTwins pair={pair} />
             {pair.gone ? (
                 <Alert variant="destructive">
                     <TriangleAlertIcon aria-hidden="true" />

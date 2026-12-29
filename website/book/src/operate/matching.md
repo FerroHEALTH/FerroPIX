@@ -166,12 +166,13 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   apart](#when-the-name-tells-the-children-apart). ITI-119 grades such a match at most
   `probable`. A feed that shares a number still joins them when both state the same birth
   order, or when one record carries the other's own number, as a laboratory sends the
-  hospital's number of the child. Send that number, or the birth order, and a newborn does
-  not wait.
+  hospital's number of the child. See [How a newborn does not
+  wait](#how-a-newborn-does-not-wait).
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
-  conflict, when they hold two numbers of one identifier domain and none in common. A third
-  record that fits both joins neither, unless it carries one of the two numbers. An
+  conflict, when each holds a number of one identifier domain that the other does not. A
+  number both hold as well says nothing: it may be the mother's. A third record that fits
+  both joins neither, unless it carries a number that one of the two alone holds. An
   older child or an adult who was registered twice still becomes one patient by a shared
   number in an `authoritative` domain. The age is FerroPIX's own choice.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
@@ -186,6 +187,45 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   because it changes nothing. The page of an identifier domain in the console counts the
   records of that source with such a value (**Not readable**).
 - **Two master identities**, which only their Source merges.
+
+### How a newborn does not wait
+
+**Connect a laboratory or a practice with the hospital's number of the child in its
+messages**: in PID-3 beside its own, in FHIR as an `identifier`. That number says which child
+the record is about, twin or not, so the records join at once. Nothing else releases a single
+child, because FerroPIX does not know the hospital of birth, and twins of a hospital that
+sends nothing leave the same records as one child who was moved.
+
+Without that number each newborn is work for a steward, and each further source adds to it.
+Three sources that each register every child and send neither the number nor an order come to
+two decisions for each child: at most 20,000 a year in a region with 10,000 births. That is
+reckoned, not measured, and it is the upper bound: a source that sends the number adds none.
+
+**Send the birth order only for a multiple birth, and never a fixed `1` for every child.**
+Order 1 beside order 1 is one child to FerroPIX, so two twins who both say 1 become one
+patient.
+
+| The child | HL7 v2 | FHIR | What it does |
+|---|---|---|---|
+| The second of twins | PID-24 `Y`, PID-25 `2` | `multipleBirthInteger` 2 | joins a record that states the same order |
+| One of twins, order not known | PID-24 `Y`, PID-25 empty | `multipleBirthBoolean` true | waits for a steward |
+| A single child | PID-24 `N`, PID-25 empty | `multipleBirthBoolean` false | is told apart from a second twin; a newborn still waits without the hospital's number |
+| Not known | both empty | the element left out | a newborn waits without the hospital's number |
+
+**When a hospital registers a child again under a new number**, the two wait until the
+hospital sends the merge (HL7 v2 `A40`, or ITI-104 with a `replaced-by` link), or the old
+number beside the new one in the next message. Either makes them one at once. The fifth
+birthday alone does not: FerroPIX looks again only when a message about the child comes.
+
+**While a pair waits**, FerroPIX holds two patients, and no answer says that there is another
+record:
+
+| An application asks | Answer | What to do |
+|---|---|---|
+| ITI-83 with the number of one source | `200` with the numbers of that patient alone | do not read it as every record of the child |
+| ITI-83 with the number both carry | `409`, `multiple-matches` | show that the patient is not settled, and ask with the source's own number |
+| ITI-119 with `onlyCertainMatches` | `200` without an entry, as for a child nobody knows | ask again without it before you call the child unknown |
+| ITI-119 without it | both patients, `probable` at most | let a person choose |
 
 ### When the name tells the children apart
 

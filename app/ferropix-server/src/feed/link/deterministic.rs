@@ -256,7 +256,7 @@ async fn hold_apart(
     taken_out.extend(births_apart(ranked, (me, matches), &stays));
     if young(me.subject) {
         taken_out.extend(
-            numbers_apart(ranked, me, &stays)?
+            numbers_apart(ranked, (me, matches), &stays)?
                 .into_iter()
                 .map(|person| (person, Conflict::TwoNumbers)),
         );
@@ -315,12 +315,14 @@ fn births_apart(
 /// numbers of one domain, and returns those it took out ([`conflict::two_numbers`]).
 ///
 /// Where `me`, a person that `stays` and the others hold two numbers of a domain between
-/// them, the name and the shared number fit two children. Only a person that holds such a
-/// number of `me` in common is then the same one, so a record that carries none of them
-/// joins nobody and brings no two together.
+/// them, the name and the shared number fit two children. A person is then the same one only
+/// when a record of `matches` carries the own number of `me`, or `me` that of the record, or
+/// when it holds such a number of `me` in common, so a record that carries none of them
+/// joins nobody and brings no two together. A number two such persons hold is of neither:
+/// it may be their mother's.
 fn numbers_apart(
     ranked: &mut Vec<Ranked>,
-    me: &Me<'_>,
+    (me, matches): (&Me<'_>, &[Other]),
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeSet<PersonId>, FeedError> {
     let mut mine: BTreeSet<IdentifierKey> = me
@@ -348,16 +350,25 @@ fn numbers_apart(
             contested.extend(conflict::contested(numbers, other));
         }
     }
-    let same = |numbers: &BTreeSet<IdentifierKey>| {
-        !conflict::two_numbers(&mine, numbers)
-            && (contested.is_empty()
-                || numbers
-                    .intersection(&mine)
-                    .any(|key| contested.contains(&key.domain())))
+    let of_two = |key: &IdentifierKey, numbers: &BTreeSet<IdentifierKey>| {
+        others
+            .iter()
+            .any(|(_, theirs)| theirs.contains(key) && conflict::two_numbers(numbers, theirs))
+    };
+    let same = |person: PersonId, numbers: &BTreeSet<IdentifierKey>| {
+        let named = matches
+            .iter()
+            .any(|other| other.person == person && other.names_own);
+        named
+            || (!conflict::two_numbers(&mine, numbers)
+                && (contested.is_empty()
+                    || numbers
+                        .intersection(&mine)
+                        .any(|key| contested.contains(&key.domain()) && !of_two(key, numbers))))
     };
     let apart: BTreeSet<PersonId> = others
         .iter()
-        .filter(|(_, numbers)| !same(numbers))
+        .filter(|(person, numbers)| !same(*person, numbers))
         .map(|(person, _)| *person)
         .collect();
     ranked.retain(|person| !apart.contains(&person.person));

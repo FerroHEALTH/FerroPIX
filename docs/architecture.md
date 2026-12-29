@@ -564,7 +564,7 @@ then says which patient it means, which another number both carry, such as the m
 does not. ITI-119 and the scorer know no own number and grade such a pair `probable`.
 Children who are loaded later all begin on that day, so for them the Source is asked: while
 the child is under five years at the join, two persons that hold two numbers of one
-domain and none in common wait, with the `two_numbers` conflict. A third record that fits
+domain, each one that the other does not hold, wait, with the `two_numbers` conflict. A third record that fits
 both joins neither, unless it carries the number of one. From the fifth birthday a person
 registered twice becomes one by an authoritative number as before. The ages are our own
 design.

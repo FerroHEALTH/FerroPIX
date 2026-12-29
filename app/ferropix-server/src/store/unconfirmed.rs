@@ -231,14 +231,20 @@ fn two_numbers(a: &Held, b: &Held) -> bool {
     a.subject
         .birth
         .is_some_and(|birth| birth.young_at(a.began.max(b.began)))
+        && !own_in_other(a, b)
         && conflict::two_numbers(&a.numbers, &b.numbers)
+}
+
+/// Returns whether `a` or `b` holds the own number of the other, so that they are of one
+/// patient.
+fn own_in_other(a: &Held, b: &Held) -> bool {
+    a.numbers.contains(&b.own) || b.numbers.contains(&a.own)
 }
 
 /// Returns whether a name, an order of birth or the own number of one in the other says
 /// that `a` and `b` are of one child of a birth ([`conflict::unnamed`]).
 fn tells(a: &Held, b: &Held) -> bool {
-    a.numbers.contains(&b.own)
-        || b.numbers.contains(&a.own)
+    own_in_other(a, b)
         || conflict::same_order(a.subject.births(), b.subject.births())
         || !conflict::unnamed(&a.subject, &b.subject)
 }
@@ -406,6 +412,19 @@ mod tests {
         };
         assert_eq!(BTreeSet::from([Reason::TwoNumbers]), twice(1960));
         assert_eq!(BTreeSet::new(), twice(2026), "an adult registered twice");
+        let mut of_mother = held_in(1960, &[ada(&["proefsma"]), ada(&["proefsma"])]);
+        for (record, child) in of_mother.iter_mut().zip([1, 2]) {
+            record.own = key(1, child);
+            record.numbers = BTreeSet::from([key(1, child), key(1, 7)]);
+        }
+        let two = BTreeSet::from([Reason::TwoNumbers]);
+        assert_eq!(two, reasons(&of_mother, true), "the mother's is in both");
+        of_mother[1].numbers.insert(key(1, 1));
+        assert_eq!(
+            BTreeSet::new(),
+            reasons(&of_mother, true),
+            "one is the other's"
+        );
     }
 
     #[test]

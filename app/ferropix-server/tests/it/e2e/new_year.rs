@@ -642,7 +642,10 @@ async fn in_hl7_v2_a_number_that_begins_finds_its_patient_before_the_pass_has_ru
     let hospital = format!("{HOSPITAL_DOMAIN}|H-1");
     let begun = format!("{BSN_SYSTEM}|{}", bsn(1).expose());
     let iti_9 = v2.send(&pix_query("B-2", &bsn_cx(1), "")).await;
-    let iti_21 = format!("@PID.3.1^{}", bsn(1).expose());
+    let iti_21 = format!(
+        "@PID.3.1^{}~@PID.3.4.2^{BSN_SYSTEM}~@PID.3.4.3^URI",
+        bsn(1).expose()
+    );
     let iti_21 = v2
         .send(&pdq_query("B-3", "T-3", &iti_21, "", "", None))
         .await;

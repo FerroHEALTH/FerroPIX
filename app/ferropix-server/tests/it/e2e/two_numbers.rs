@@ -168,6 +168,7 @@ async fn a_retired_number_and_two_passports_are_no_finding() {
         identifier_type: IdentifierType::Ppn,
         source_client_id: SOURCE.to_owned(),
         sensitive: true,
+        time_zone: None,
     });
     let harness = Harness::start(seeds).await;
     let passport = |value: &str| format!(r#"{{"system":"{PASSPORTS}","value":"{value}"}}"#);

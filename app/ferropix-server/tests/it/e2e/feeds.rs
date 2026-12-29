@@ -36,6 +36,7 @@ pub(crate) fn seeds() -> Vec<DomainSeed> {
         identifier_type: IdentifierType::Pi,
         source_client_id: SOURCE.to_owned(),
         sensitive: false,
+        time_zone: None,
     };
     vec![
         DomainSeed {
@@ -45,6 +46,7 @@ pub(crate) fn seeds() -> Vec<DomainSeed> {
             identifier_type: IdentifierType::Ni,
             source_client_id: SOURCE.to_owned(),
             sensitive: true,
+            time_zone: None,
         },
         local(HOSPITAL_DOMAIN, "Synthetic hospital"),
         local(LABORATORY_DOMAIN, "Synthetic laboratory"),
@@ -239,6 +241,7 @@ pub(crate) fn context() -> Context {
         actor: SOURCE.to_owned(),
         channel: Channel::Fhir,
         request_id: Some(String::from("e2e")),
+        zone: None,
     }
 }
 

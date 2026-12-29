@@ -189,6 +189,7 @@ mod tests {
             identifier_type: ferropix_operator_api::patient::IdentifierType::Pi,
             source_client_id: String::from("east-lab"),
             sensitive: true,
+            time_zone: None,
         };
         let seeds = resolve(&[entry("urn:oid:2.999.9.1")], std::slice::from_ref(&domain))
             .expect("resolves");

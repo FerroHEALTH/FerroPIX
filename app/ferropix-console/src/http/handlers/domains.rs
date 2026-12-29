@@ -10,7 +10,7 @@
 //! server takes a write from an administrator alone. A feed row names its
 //! person by the id FerroPIX minted, never by a value.
 
-use ferropix_operator_api::domain::{Domain, DomainChange, DomainPage, NewDomain};
+use ferropix_operator_api::domain::{Domain, DomainChange, DomainPage, NewDomain, ZoneChange};
 use ferropix_operator_api::patient::{DomainKind, IdentifierType};
 use ferropix_operator_api::source::{Source, Sources};
 use http::Method;
@@ -164,6 +164,7 @@ pub async fn store(
         source_client_id: form.source.trim().to_owned(),
         answered_by: None,
         sensitive: Some(yes(&form.sensitive)?),
+        time_zone: None,
         reason: stated(form.reason),
     };
     let answer = pix
@@ -188,6 +189,7 @@ pub async fn update(
     let body = DomainChange {
         name: Some(form.name.trim().to_owned()),
         source_client_id: Some(form.source.trim().to_owned()),
+        time_zone: ZoneChange::Kept,
         answered_by: None,
         retire: yes(&form.retire)?,
         reason: form.reason.trim().to_owned(),

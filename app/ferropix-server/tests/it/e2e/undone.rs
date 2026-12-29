@@ -41,7 +41,13 @@ fn replacing(subsumed: &str, survivor: &str, family: &str, birth: &str) -> Docum
 }
 
 /// Sends the message of [`replacing`], which is taken.
-async fn resolved(harness: &Harness, subsumed: &str, survivor: &str, family: &str, birth: &str) {
+pub(super) async fn resolved(
+    harness: &Harness,
+    subsumed: &str,
+    survivor: &str,
+    family: &str,
+    birth: &str,
+) {
     let body = replacing(subsumed, survivor, family, birth);
     fed(harness, HOSPITAL_DOMAIN, subsumed, &body).await;
 }

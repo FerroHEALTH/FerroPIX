@@ -50,12 +50,23 @@ and answered to that consumer alone ([Pseudonyms](pseudonyms.md)).
 | the domain is known, the identifier is not, or was removed | `404`, `not-found`, "sourceIdentifier Patient Identifier not found" (§2:3.83.4.2.2.2) |
 | the source domain is unknown or retired | `400`, `code-invalid`, "sourceIdentifier Assigning Authority not found" (§2:3.83.4.2.2.3) |
 | a target domain is unknown or retired | `403`, `code-invalid`, "targetSystem not found" (§2:3.83.4.2.2.4) |
-| a carried identifier sits in two persons the steward has not resolved | `409`, `multiple-matches` |
+| a carried identifier sits in two persons the steward has not resolved, or passes from one to the other in [the hours around its last day](#a-number-that-passes-to-another-patient) | `409`, `multiple-matches` |
 | a malformed request: no `sourceIdentifier`, two, no system, an unknown parameter | `400`, with the issue naming the fault |
 
 The merged-identifier and `409` rows are FerroPIX's own policy: PIXm
 leaves the merged case to the Manager (§2:3.83.4.2.2.5) and names no
 conflict case.
+
+### A number that passes to another patient
+
+**Around the last day of a number, compare the name and the birth date of the patient you
+get with yours.** When the domain of the number has no time zone, its former holder is
+found for up to 26 hours after that day ended, at the latest until 12:00 UTC on the day
+after. When FerroPIX does not know the next holder yet you get the wrong patient with a
+`200`, and when it does a `409`. No steward resolves that `409`: it ends by itself. When
+another Source states the number without an end, its former holder is found without a
+limit. The operator ends the 26 hours with
+[a time zone for the domain](../operate/matching.md#a-date-without-a-time-zone).
 
 ## Feed the cross-reference (ITI-104)
 
@@ -88,6 +99,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored |
+| of an authoritative domain, with a `period` that has not begun, in a merge | `business-rule`: the surviving record does not get it; send the surviving patient with it. Outside a merge such a number is [kept for its first day](../operate/matching.md), without a warning |
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |

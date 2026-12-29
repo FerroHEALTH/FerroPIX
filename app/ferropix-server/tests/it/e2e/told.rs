@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What ITI-104 and ITI-93 tell a Source of an identifier that does not find its
-//! patient (#1325), behind `FERROPIX_E2E`: a warning beside the success for each,
-//! with its place in the message and never its value. PIXm 3.1.0 §2:3.104.4.1.4
-//! leaves the answer to FHIR R4, and PMIR 1.6.0 §2:3.93.4.2.2 the outcome to
-//! `MessageHeader.response`: our own design.
+//! patient (#1325) and of a link it does not hold (#1331), behind `FERROPIX_E2E`: a
+//! warning beside the success for each, with its place in the message and never its
+//! value. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
+//! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: our own design.
 #![expect(
     clippy::disallowed_types,
     reason = "the test seam: the bodies and answers are JSON values"
@@ -313,7 +313,7 @@ async fn message(harness: &Harness, name: &str, identifiers: &[Value]) -> Answer
 }
 
 /// The response code of an ITI-93 answer and its warnings.
-fn outcome(answer: &Answer) -> (String, Vec<(String, String)>) {
+pub(super) fn outcome(answer: &Answer) -> (String, Vec<(String, String)>) {
     let header = header_of(answer);
     let code = header["response"]["code"].as_str().unwrap_or_default();
     let details = &header["response"]["details"];
@@ -328,6 +328,17 @@ fn outcome(answer: &Answer) -> (String, Vec<(String, String)>) {
 fn on(entry: usize, path: &str, code: &str) -> (String, String) {
     let entry = super::registry::entry(entry);
     (format!("{entry}.resource{path}"), code.to_owned())
+}
+
+/// The warning on the vendored create message, whose second Patient has a `seealso`
+/// link to `RelatedPerson/ex-related-mom`.
+///
+/// PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist the master identity, and
+/// Volume 1 §49 counts "a mother's identity linked to a newborn" among what it holds.
+/// This Registry keeps no related person, so the link is lost and the Source is told.
+// TODO(#1335): the Registry keeps the link, and this warning goes.
+pub(super) fn mother() -> (String, String) {
+    on(1, ".link[0]", "not-supported")
 }
 
 #[tokio::test]
@@ -354,6 +365,7 @@ async fn iti_93_names_each_identifier_it_does_not_store_and_applies_the_message(
                 on(0, ".identifier[1]", "code-invalid"),
                 on(1, ".identifier[0]", "business-rule"),
                 on(1, ".identifier[1]", "required"),
+                mother(),
             ]
         ),
         outcome(&answer),
@@ -379,9 +391,9 @@ async fn an_iti_93_patient_whose_every_identifier_is_unknown_is_applied() {
     let harness = Harness::start(with_master()).await;
     let unknown = ["X-1", "X-2"].map(|value| json!([number(NOWHERE, value)]));
     let answer = message(&harness, "Create", &unknown).await;
-    let warnings = [0, 1].map(|entry| on(entry, ".identifier[0]", "code-invalid"));
+    let [first, second] = [0, 1].map(|entry| on(entry, ".identifier[0]", "code-invalid"));
     assert_eq!(
-        (String::from("ok"), warnings.to_vec()),
+        (String::from("ok"), vec![first, second, mother()]),
         outcome(&answer),
         "{}",
         answer.body
@@ -422,7 +434,7 @@ async fn an_iti_93_merge_names_the_number_the_survivor_does_not_take() {
     let harness = Harness::start(with_master()).await;
     let numbers = [67, 68].map(|index| json!([number(BSN_SYSTEM, bsn(index).expose())]));
     let created = message(&harness, "Create", &numbers).await;
-    assert_eq!((String::from("ok"), Vec::new()), outcome(&created));
+    assert_eq!((String::from("ok"), vec![mother()]), outcome(&created));
     let merged = message(&harness, "Merge", &[]).await;
     assert_eq!(
         (String::from("ok"), vec![on(0, "", "business-rule")]),
@@ -472,6 +484,180 @@ async fn an_iti_93_update_after_a_merge_in_one_message_is_told_at_its_own_entry(
     let answer = super::registry::feed(&harness, &both, FHIR_JSON).await;
     assert_eq!(
         (String::from("ok"), vec![on(1, "", "business-rule")]),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
+}
+
+/// A `Patient.link` of `code` to `other`.
+fn link(code: &str, other: &Value) -> Value {
+    json!({"type": code, "other": other})
+}
+
+// NOTE: PIXm 3.1.0 §2:3.104.4.2.2, "a link of type 'replaced-by' shall be added": no other type
+// resolves a duplicate.
+#[tokio::test]
+async fn iti_104_names_each_link_that_merges_nothing_and_never_what_it_points_at() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let plain = patient("1950-01-02", &[number(HOSPITAL_DOMAIN, "H-1")], None);
+    fed(&harness, "H-1", &plain).await;
+    let second = patient("1962-05-06", &[number(HOSPITAL_DOMAIN, "H-400417")], None);
+    fed(&harness, "H-400417", &second).await;
+    let owners = async || {
+        [
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            owner(&harness, HOSPITAL_DOMAIN, "H-400417").await,
+        ]
+    };
+    let before = owners().await;
+    assert_ne!(before[0], before[1]);
+    let other = json!({"identifier": number(HOSPITAL_DOMAIN, "H-400417")});
+    let mut linked = serde_json::to_value(&plain).expect("a patient");
+    linked["link"] = json!(["replaces", "refer", "seealso"].map(|code| link(code, &other)));
+    let linked: Document = serde_json::from_value(linked).expect("a patient");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-1", &linked).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let told = [0, 1, 2].map(|place| {
+        (
+            format!("Patient.link[{place}]"),
+            String::from("not-supported"),
+        )
+    });
+    assert_eq!(told.to_vec(), warned(&answer.json()["issue"]));
+    assert!(!answer.body.contains("H-400417"), "no reference is told");
+    assert_eq!(before, owners().await, "nothing is merged");
+}
+
+#[tokio::test]
+async fn an_iti_104_merge_names_only_the_link_that_does_not_merge() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (value, birth) in [("H-1", "1950-01-02"), ("H-2", "1962-05-06")] {
+        let plain = patient(birth, &[number(HOSPITAL_DOMAIN, value)], None);
+        fed(&harness, value, &plain).await;
+    }
+    let merge = patient("1962-05-06", &[number(HOSPITAL_DOMAIN, "H-2")], Some("H-1"));
+    let mut linked = serde_json::to_value(&merge).expect("a patient");
+    let other = json!({"identifier": number(HOSPITAL_DOMAIN, "H-3")});
+    linked["link"]
+        .as_array_mut()
+        .expect("links")
+        .insert(0, link("seealso", &other));
+    let linked: Document = serde_json::from_value(linked).expect("a patient");
+    assert_eq!(
+        vec![(
+            String::from("Patient.link[0]"),
+            String::from("not-supported")
+        )],
+        fed(&harness, "H-2", &linked).await
+    );
+    assert_eq!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(&harness, HOSPITAL_DOMAIN, "H-2").await,
+        "the other link merges"
+    );
+}
+
+#[tokio::test]
+async fn iti_93_names_a_link_that_merges_nothing_and_applies_the_change() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let mut create = vendored("Create");
+    let other = json!({"reference": format!("Patient/{SECOND}")});
+    create["entry"][1]["resource"]["entry"][0]["resource"]["link"] =
+        json!([link("replaces", &other)]);
+    let answer = super::registry::feed(&harness, &create, FHIR_JSON).await;
+    assert_eq!(
+        (
+            String::from("ok"),
+            vec![on(0, ".link[0]", "not-supported"), mother()]
+        ),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
+    assert!(!answer.body.contains(SECOND), "no reference is told");
+    for id in [FIRST, SECOND] {
+        assert_eq!(
+            vec![format!("Patient/{id}")],
+            owner(&harness, MASTER, id).await,
+            "nothing is merged"
+        );
+    }
+}
+
+// NOTE: FHIR R4 link-type `replaces`: it "points back to an inactive patient resource that has been
+// merged into this resource", which the merge holds, and §8.1.4 has every type say "the same patient".
+#[tokio::test]
+async fn iti_104_tells_nothing_of_a_link_to_another_record_of_the_person() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let kept = patient("1950-01-02", &[number(HOSPITAL_DOMAIN, "H-1")], None);
+    fed(&harness, "H-1", &kept).await;
+    let second = patient("1962-05-06", &[number(HOSPITAL_DOMAIN, "H-2")], None);
+    fed(&harness, "H-2", &second).await;
+    let person = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    let merge = patient("1962-05-06", &[number(HOSPITAL_DOMAIN, "H-2")], Some("H-1"));
+    fed(&harness, "H-2", &merge).await;
+    let subsumed = json!({"identifier": number(HOSPITAL_DOMAIN, "H-2")});
+    let mut linked = serde_json::to_value(&kept).expect("a patient");
+    linked["link"] = json!([
+        link("replaces", &subsumed),
+        link("refer", &subsumed),
+        link("seealso", &subsumed),
+        link("replaces", &json!({"reference": person[0]})),
+    ]);
+    let linked: Document = serde_json::from_value(linked).expect("a patient");
+    assert_eq!(
+        Vec::<(String, String)>::new(),
+        fed(&harness, "H-1", &linked).await
+    );
+}
+
+#[tokio::test]
+async fn iti_93_tells_nothing_of_a_replaces_link_to_an_identity_merged_into_this_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    message(&harness, "Create", &[]).await;
+    message(&harness, "Merge", &[]).await;
+    let mut update = vendored("Update");
+    let other = json!({"reference": format!("Patient/{SECOND}")});
+    update["entry"][1]["resource"]["entry"][0]["resource"]["link"] =
+        json!([link("replaces", &other)]);
+    let answer = super::registry::feed(&harness, &update, FHIR_JSON).await;
+    assert_eq!(
+        (String::from("ok"), Vec::new()),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn an_iti_93_link_to_a_patient_of_another_server_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    message(&harness, "Create", &[]).await;
+    let mut update = vendored("Update");
+    let other = json!({"reference": format!("https://other.example.org/fhir/Patient/{FIRST}")});
+    update["entry"][1]["resource"]["entry"][0]["resource"]["link"] = json!([link("refer", &other)]);
+    let answer = super::registry::feed(&harness, &update, FHIR_JSON).await;
+    assert_eq!(
+        (String::from("ok"), vec![on(0, ".link[0]", "not-supported")]),
         outcome(&answer),
         "{}",
         answer.body

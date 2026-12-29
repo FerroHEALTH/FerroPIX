@@ -21,7 +21,8 @@ use ihe_iti::outcome::IssueType;
 use ihe_iti::pmir::error::FeedError;
 use ihe_iti::pmir::feed::{Event, EventKind, Feed, PatientIdentity};
 use ihe_iti::pmir::server::feed::{
-    Applied, Change, FeedMessage, ReadError, Warning, response, response_with_warnings,
+    Applied, Change, FeedMessage, LinkWarning, ReadError, Warning, response,
+    response_with_link_warnings, response_with_warnings,
 };
 use ihe_iti::pmir::server::notification::{Addressing, Notice, message};
 use ihe_iti::pmir::server::subscription::{Criteria, RequestedSubscription, SubscriptionError};
@@ -290,6 +291,69 @@ fn a_warning_names_its_identifier_and_leaves_the_code_to_the_refusals() {
             .collect();
         assert_eq!(issues, told, "{code}");
     }
+}
+
+#[test]
+fn a_link_warning_names_its_link_after_the_identifiers_and_leaves_the_code_ok() {
+    let read = FeedMessage::read(
+        Format::Json,
+        vendored("example/Bundle-ex-PMIRBundleCreate.json").as_bytes(),
+    )
+    .expect("reads");
+    let answer = response_with_link_warnings(
+        &read,
+        "r-4",
+        "https://pmir.example.org/fhir",
+        &[Applied::Applied, Applied::Applied],
+        &[Warning {
+            change: 1,
+            identifier: Some(0),
+            issue: IssueType::CodeInvalid,
+            diagnostics: "the identifier is not stored",
+        }],
+        &[LinkWarning::new(
+            1,
+            0,
+            IssueType::NotSupported,
+            "the link is not stored",
+        )],
+    );
+    let Some(Resource::MessageHeader(header)) = &answer.resource().entry[0].resource else {
+        panic!("a MessageHeader");
+    };
+    let answered = header.response.as_ref().expect("a response");
+    assert_eq!(Some("ok"), answered.code.value.as_deref());
+    let [Resource::OperationOutcome(outcome)] = header.contained.as_slice() else {
+        panic!("the contained outcome");
+    };
+    let told: Vec<[Option<&str>; 3]> = outcome
+        .issue
+        .iter()
+        .map(|issue| {
+            [
+                issue.severity.value.as_deref(),
+                issue.code.value.as_deref(),
+                issue.expression.first().and_then(|e| e.value.as_deref()),
+            ]
+        })
+        .collect();
+    let patient = "Bundle.entry[1].resource.entry[1].resource";
+    let places = [".identifier[0]", ".link[0]"].map(|place| format!("{patient}{place}"));
+    assert_eq!(
+        vec![
+            [
+                Some("warning"),
+                Some("code-invalid"),
+                Some(places[0].as_str())
+            ],
+            [
+                Some("warning"),
+                Some("not-supported"),
+                Some(places[1].as_str())
+            ],
+        ],
+        told
+    );
 }
 
 #[test]

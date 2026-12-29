@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use super::BSN_SYSTEM;
 use super::merges::{revert, revert_preview};
 use super::pixm::{Answer, Harness, SOURCE, STRANGER, pix_uri, synthetic_seeds};
+use super::told::{mother, outcome};
 use crate::auth::bearer;
 
 /// The master domain: the Registry's public base URL (PMIR 1.6.0
@@ -229,6 +230,17 @@ fn applied(answer: &Answer) {
     assert_eq!(Vec::<(String, String, String)>::new(), refused(answer));
 }
 
+/// Asserts the response applied both creates of the vendored message, and tells
+/// only of the link it does not hold ([`mother`]).
+fn created_both(answer: &Answer) {
+    assert_eq!(
+        (String::from("ok"), vec![mother()]),
+        outcome(answer),
+        "{}",
+        answer.body
+    );
+}
+
 /// The `targetId` references of an ITI-83 answer.
 fn targets(answer: &Answer) -> Vec<String> {
     answer.json()["parameter"]
@@ -255,7 +267,7 @@ async fn create_both(harness: &Harness, media_type: &str) {
     created["entry"][1]["resource"]["entry"][1]["resource"]["identifier"] =
         json!([{"system": BSN_SYSTEM, "value": BSN}]);
     let before = harness.records().await;
-    applied(&feed(harness, &created, media_type).await);
+    created_both(&feed(harness, &created, media_type).await);
     assert_eq!(
         before + 1,
         harness.records().await,
@@ -466,7 +478,7 @@ async fn a_master_identity_carries_any_national_number_however_it_is_written() {
         created["entry"][1]["resource"]["entry"][index]["resource"]["identifier"] =
             json!([{"system": BSN_SYSTEM, "value": number}]);
     }
-    applied(&feed(&harness, &created, FHIR_JSON).await);
+    created_both(&feed(&harness, &created, FHIR_JSON).await);
     for (number, person) in [("12345", FIRST), ("012345678", SECOND)] {
         let answer = resolved(&harness, BSN_SYSTEM, number).await;
         assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);

@@ -57,6 +57,14 @@ change is applied, and a warning alone leaves the code `ok`. The reasons are tho
 identifier without a system or a value is not stored, with the code `required`.
 ITI-104 refuses such a `Patient`.
 
+A `link` of type `replaces`, `refer` or `seealso` merges nothing. One to another
+record of the same patient, such as an identity merged into this one, says what
+FerroPIX holds already. One to anything else, such as the `RelatedPerson` of a
+newborn's mother, is not stored: the change is applied, and a `warning` with the
+code `not-supported` names the link, such as at
+`Bundle.entry[1].resource.entry[0].resource.link[0]`. Keeping the link to a related person is
+planned (<https://github.com/FerroHEALTH/FerroPIX/issues/1335>).
+
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,
 the whole message is rolled back and answered `503`, and the Source sends it

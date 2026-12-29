@@ -284,7 +284,7 @@ pub(super) async fn lock(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)), ",
         ending!("r"),
         " FROM pix.source_record r
-         WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.passed_at IS NULL
+         WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former = 0
          FOR UPDATE OF r",
     ))
     .bind(domain.uuid())
@@ -335,7 +335,7 @@ static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
                          WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
                         {} AS ending
                  FROM pix.source_record s
-                 WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.passed_at IS NULL
+                 WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.former = 0
                  FOR UPDATE OF s
              ) AS r ON true
              LEFT JOIN LATERAL (

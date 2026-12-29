@@ -221,11 +221,16 @@ pub(super) async fn pass_on(
     store: &Store,
     record: RecordId,
 ) -> Result<(), FeedError> {
-    sqlx::query("UPDATE pix.source_record SET passed_at = now() WHERE id = $1")
-        .bind(record.uuid())
-        .execute(&mut *connection)
-        .await
-        .map_err(StoreError::from)?;
+    sqlx::query(
+        "UPDATE pix.source_record r SET former = (
+             SELECT max(o.former) + 1 FROM pix.source_record o
+             WHERE o.domain_id = r.domain_id AND o.identifier_hmac = r.identifier_hmac
+         ) WHERE r.id = $1",
+    )
+    .bind(record.uuid())
+    .execute(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
     changed(connection, store, record.uuid()).await?;
     Ok(())
 }

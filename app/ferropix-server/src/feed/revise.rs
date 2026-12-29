@@ -170,11 +170,20 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        let found = (locked.as_ref(), head.as_ref(), ending);
-        if self
-            .passes_on(transaction, found, (revising, patient))
-            .await?
-        {
+        let now = jiff::Timestamp::now();
+        let may_be_over = |locked: &Locked| {
+            let from = locked.ending.filter(|_from| !locked.removed);
+            from.is_some_and(|from| from <= now.as_microsecond())
+        };
+        let Some(former) = locked.filter(may_be_over) else {
+            return Ok((locked, head));
+        };
+        if ending.is_some_and(|ending| ending.may_be_over(now)) {
+            return Ok((locked, head));
+        }
+        // Boxed, so the other messages do not carry its size.
+        let found = (&former, head.as_ref());
+        if Box::pin(self.passes_on(transaction, found, (revising, patient))).await? {
             return Ok((None, None));
         }
         Ok((locked, head))
@@ -196,10 +205,10 @@ impl Feeder {
         Ok(())
     }
 
-    /// Lets the record a message found pass its identifier on when the message is of
+    /// Lets `locked`, whose identifier may be over, pass it on when the message is of
     /// another patient, and returns whether it did (#1374).
     ///
-    /// Only an identifier that may be over passes on. The message is of its former holder
+    /// The message is of its former holder
     /// when it says so by an end of its own, when its event was before that end, or when
     /// the two agree on what the matching asks before a shared number joins two records
     /// ([`conflict::may_link_alone`]). Too little to tell is another patient: a patient who
@@ -208,20 +217,12 @@ impl Feeder {
     async fn passes_on(
         &self,
         transaction: &mut PgConnection,
-        (locked, head, ending): (Option<&Locked>, Option<&write::Head>, Option<&Ending>),
+        (locked, head): (&Locked, Option<&write::Head>),
         (revising, patient): (&Revising<'_>, &Patient),
     ) -> Result<bool, FeedError> {
-        let now = jiff::Timestamp::now();
-        let Some(locked) = locked.filter(|locked| !locked.removed) else {
-            return Ok(false);
-        };
-        let Some(from) = locked.ending.filter(|from| *from <= now.as_microsecond()) else {
-            return Ok(false);
-        };
         let event = revising.stated.and_then(|stated| stated.at);
-        if ending.is_some_and(|ending| ending.may_be_over(now))
-            || event.is_some_and(|at| at.as_microsecond() < from)
-        {
+        let from = locked.ending.unwrap_or(i64::MIN);
+        if event.is_some_and(|at| at.as_microsecond() < from) {
             return Ok(false);
         }
         let read;
@@ -279,8 +280,7 @@ impl Feeder {
         let under = opened.then_some(domains.fingerprint.as_str());
         let ending = own_ending(&identity, patient, context);
         let fed = (revising, patient, ending.as_ref());
-        // Boxed, so the transaction does not carry its size.
-        let (locked, head) = Box::pin(self.held(&mut *transaction, fed, &identity, under)).await?;
+        let (locked, head) = self.held(&mut *transaction, fed, &identity, under).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(

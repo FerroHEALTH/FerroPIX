@@ -79,7 +79,7 @@ async fn a_sealed_identifier_is_unreadable_in_a_dump_and_found_in_one_index_prob
     let plan: String = sqlx::query_scalar(
         "EXPLAIN (FORMAT TEXT, COSTS OFF)
          SELECT id FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
-           AND passed_at IS NULL",
+           AND former = 0",
     )
     .bind(bsn_domain.id.uuid())
     .bind(

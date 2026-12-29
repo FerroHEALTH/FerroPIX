@@ -629,7 +629,7 @@ its `period` and `use` `old`. In a `local` domain it is the key of the system's 
 record, and its end changes nothing. A message under an identifier that may be over is of
 the former holder when it states an end that has come, when its event was before that
 end, or when the two agree on what a shared number asks before it joins two records.
-Otherwise it is of another patient: the record passes the identifier on (`passed_at`),
+Otherwise it is of another patient: the record passes the identifier on (`former`),
 keeping its versions and its person, and the message begins a record. Too little to tell
 counts as another patient, since two records can be joined and one written over is lost.
 The record joins the person that survives the others its identifiers name,

@@ -54,16 +54,10 @@ const MAX_HOPS: i32 = 64;
 macro_rules! persons_ctes {
     () => {
         "WITH RECURSIVE chain (id, replaced_by, removed, hops, sure) AS (
-             (SELECT id, replaced_by, removed_at IS NOT NULL, 0,
-                     own_doubt_at IS NULL OR own_doubt_at > now()
-              FROM pix.source_record
-              WHERE domain_id = $1 AND identifier_hmac = $2 AND passed_at IS NULL
-                AND (own_over_at IS NULL OR own_over_at > now())
-              UNION ALL
-              SELECT id, replaced_by, removed_at IS NOT NULL, 0, false
-              FROM pix.source_record
-              WHERE domain_id = $1 AND identifier_hmac = $2 AND passed_at IS NOT NULL
-                AND own_over_at > now())
+             SELECT id, replaced_by, removed_at IS NOT NULL, 0,
+                    own_doubt_at IS NULL OR own_doubt_at > now()
+             FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
+               AND (own_over_at IS NULL OR own_over_at > now())
              UNION ALL
              SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.sure
              FROM pix.source_record r JOIN chain c ON r.id = c.replaced_by

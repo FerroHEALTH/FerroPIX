@@ -894,9 +894,9 @@ async fn a_record_is_looked_up_by_its_identifier_key_in_an_unanalyzed_store() {
             .expect("a record reads");
     for statement in [
         "SELECT id FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
-         AND passed_at IS NULL",
+         AND former = 0",
         "SELECT id, head_version, active, removed_at IS NOT NULL FROM pix.source_record
-         WHERE domain_id = $1 AND identifier_hmac = $2 AND passed_at IS NULL FOR UPDATE",
+         WHERE domain_id = $1 AND identifier_hmac = $2 AND former = 0 FOR UPDATE",
     ] {
         let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "EXPLAIN (COSTS OFF) {statement}"

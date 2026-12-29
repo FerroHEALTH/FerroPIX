@@ -226,6 +226,7 @@ mod tests {
             identifier_type: IdentifierType::Pi,
             source_client_id: String::from("east-lab"),
             sensitive: true,
+            time_zone: None,
         };
         Sources::new(
             &[domain],
@@ -329,6 +330,7 @@ mod tests {
             identifier_type: IdentifierType::Pi,
             source_client_id: String::from("east-lab"),
             sensitive: false,
+            time_zone: None,
         }]);
         assert_eq!(
             Verdict::NotAMachine,
@@ -354,6 +356,7 @@ mod tests {
             identifier_type: IdentifierType::Pi,
             source_client_id: String::from("east-lab"),
             sensitive: false,
+            time_zone: None,
         }]);
         assert_eq!(Some("https://pix.example.org"), guard.master().as_deref());
         assert_eq!(Verdict::Admitted, guard.verdict_master(&east));
@@ -375,6 +378,7 @@ mod tests {
             identifier_type: IdentifierType::Pi,
             source_client_id: String::from("west-lab"),
             sensitive: true,
+            time_zone: None,
         }]);
         assert_eq!(
             Verdict::Admitted,

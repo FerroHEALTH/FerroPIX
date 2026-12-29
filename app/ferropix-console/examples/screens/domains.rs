@@ -43,6 +43,7 @@ fn domain(
         },
         sensitive: kind == DomainKind::Authoritative,
         source_client_id: source.to_owned(),
+        time_zone: None,
         answered_by: None,
         created_at: String::from("2025-02-04T09:00:00Z"),
         created_by: (id == "13").then(|| String::from("Ava Steward")),
@@ -50,6 +51,7 @@ fn domain(
         retired_at: None,
         records,
         last_fed: Some(last.to_owned()),
+        moments_kept: None,
     }
 }
 

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::error::Error;
 use crate::config::section::auth::AuthSettings;
+use crate::store::identifier::time_zone;
 
 /// What a domain's identifiers are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +49,10 @@ pub struct Domain {
     pub source_client_id: String,
     /// Whether the identifier values are sealed at rest.
     pub sensitive: bool,
+    /// The IANA name of the time zone the dates of the domain's numbers are days in,
+    /// such as `Europe/Amsterdam`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
 }
 
 impl Default for Domain {
@@ -59,6 +64,7 @@ impl Default for Domain {
             identifier_type: None,
             source_client_id: String::new(),
             sensitive: true,
+            time_zone: None,
         }
     }
 }
@@ -78,6 +84,8 @@ pub struct DomainSeed {
     pub source_client_id: String,
     /// Whether the identifier values are sealed at rest.
     pub sensitive: bool,
+    /// The IANA name of the time zone the dates of its numbers are days in.
+    pub time_zone: Option<String>,
 }
 
 /// Resolves the seed against the resolved `[auth]` section.
@@ -85,7 +93,7 @@ pub struct DomainSeed {
 /// # Errors
 /// Returns [`Error::Missing`] for an entry without its system, name, kind,
 /// identifier type or client, [`Error::Value`] for a system that is no absolute URI or no FHIR
-/// `oid`, [`Error::DuplicateSystem`] for a system seeded twice and
+/// `oid` and for a time zone that is no IANA name, [`Error::DuplicateSystem`] for a system seeded twice and
 /// [`Error::ClientNotAdmitted`] for a client no issuer lists.
 pub fn resolve(domains: &[Domain], auth: &AuthSettings) -> Result<Vec<DomainSeed>, Error> {
     let mut seen = BTreeSet::new();
@@ -113,6 +121,16 @@ pub fn resolve(domains: &[Domain], auth: &AuthSettings) -> Result<Vec<DomainSeed
                 rule: "an absolute URI without whitespace, and a urn:oid: that is a FHIR R4 oid",
             });
         }
+        if domain
+            .time_zone
+            .as_deref()
+            .is_some_and(|name| time_zone(name).is_none())
+        {
+            return Err(Error::Value {
+                key: key("time_zone"),
+                rule: "the IANA name of a time zone, such as Europe/Amsterdam",
+            });
+        }
         if !seen.insert(domain.system.as_str()) {
             return Err(Error::DuplicateSystem {
                 index,
@@ -132,6 +150,7 @@ pub fn resolve(domains: &[Domain], auth: &AuthSettings) -> Result<Vec<DomainSeed
             identifier_type,
             source_client_id: domain.source_client_id.clone(),
             sensitive: domain.sensitive,
+            time_zone: domain.time_zone.clone(),
         });
     }
     Ok(seeds)

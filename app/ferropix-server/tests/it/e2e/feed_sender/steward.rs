@@ -71,6 +71,7 @@ async fn a_steward_merge_and_its_revert_each_queue_one_message_per_matching_subs
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let (transaction, change) = merging::merge(&store, &request, &steward)
         .await
@@ -175,6 +176,7 @@ async fn a_merge_and_its_revert_state_every_patients_active_and_links() {
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let request = MergeRequest {
         survivor: person(FIRST),
@@ -276,6 +278,7 @@ async fn the_undo_of_a_sources_merge_tells_the_subscribers_both_persons_stand() 
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let (transaction, reverted) =
         merging::revert(&store, merge, &version, "two patients", &steward)
@@ -337,6 +340,7 @@ async fn a_subscriber_away_during_a_merge_and_its_revert_ends_with_two_patients(
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let request = MergeRequest {
         survivor: person(FIRST),

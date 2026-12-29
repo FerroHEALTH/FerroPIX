@@ -114,6 +114,9 @@ pub(super) async fn hold(connection: &mut PgConnection) -> Result<(), EraseError
 /// demographics, so there a number that another record carries too counts as well; the
 /// community that asked asks again.
 ///
+/// The deletion of an earlier erasure waits on: it holds no demographics, and without it its
+/// subscriber would keep that person (GDPR Art. 19).
+///
 /// # Errors
 /// Returns [`EraseError::Sending`] when a sender has one of them: with two replicas it
 /// could arrive after the deletion, and its subscriber would keep the patient.
@@ -126,7 +129,9 @@ pub(super) async fn withdraw(
     let waiting: Vec<(Uuid, String, Vec<u8>, bool)> = sqlx::query_as(
         "SELECT id, channel, payload_sealed, coalesce(claimed_until > clock_timestamp(), false)
          FROM pix.outbox
-         WHERE delivered_at IS NULL AND abandoned_at IS NULL ORDER BY id FOR UPDATE",
+         WHERE delivered_at IS NULL AND abandoned_at IS NULL
+           AND news IS DISTINCT FROM 'deletion'
+         ORDER BY id FOR UPDATE",
     )
     .fetch_all(&mut *connection)
     .await?;

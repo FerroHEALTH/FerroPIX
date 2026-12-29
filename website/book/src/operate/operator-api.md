@@ -147,12 +147,18 @@ Behind the administrator scope, `POST /operator/domains` adds a domain:
 The system is an absolute URI no other domain holds (`409` otherwise), the
 kind is `local` or `authoritative`, `identifier_type` is one of the codes
 `[[domain]]` takes (see the configuration reference), `sensitive` defaults to
-`true`, and the
+`true`, `time_zone` is the IANA name of the zone the dates of its numbers are days in,
+such as `Europe/Amsterdam` (`400` for another text, and none when absent), and the
 Source must be a client a `[[trust.issuer]]` lists in its `clients`
 (`422` otherwise); a Basic user is never one. The answer is `201` with the domain.
 
-`PATCH /operator/domains/{id}` takes `name`, `source_client_id` and
-`retire`, any of them, and a required `reason`. A retired domain answers as
+`PATCH /operator/domains/{id}` takes `name`, `source_client_id`, `time_zone` and
+`retire`, any of them, and a required `reason`. `"time_zone": null` takes the time zone
+away. A change of it counts for the messages after it. A number the store holds keeps the
+moment it had, and `moments_kept` in the answer says how many of them have a first or a
+last day to come. When that is not 0, have your sources send those patients again. Until
+then a number read in a zone too far east starts too early, and one read in a zone too far
+west stops too late. A retired domain answers as
 unknown everywhere and stays retired: a change to it answers `409`. Each
 write is a `domain-create` or `domain-update` steward action with a BALP
 record, and the guard takes the new Source the moment the write commits:

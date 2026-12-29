@@ -520,6 +520,7 @@ impl Replay<'_> {
             actor: self.order.administrator.clone(),
             channel: Channel::Fhir,
             request_id: None,
+            zone: None,
         };
         erase::tells_of(connection, content.act.id).await?;
         let (mut withdrawn, mut ended) = (Vec::new(), Vec::new());

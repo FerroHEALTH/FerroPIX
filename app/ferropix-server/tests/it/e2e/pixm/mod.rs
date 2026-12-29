@@ -73,6 +73,7 @@ fn seed(system: &str, kind: DomainKind, sensitive: bool) -> DomainSeed {
         },
         source_client_id: SOURCE.to_owned(),
         sensitive,
+        time_zone: None,
     }
 }
 

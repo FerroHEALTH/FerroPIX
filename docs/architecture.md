@@ -534,9 +534,20 @@ such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
 a link the order is compared over every record of both persons, and ITI-119 compares
 the input's with every current record of a person (#1308): one record that states the
-input's order settles it, and without one the person is graded as such a pair is. `ferropix matching
+input's order settles it, and without one the person is graded as such a pair is.
+A birth order or a sex that is stated and not read is not the same as none
+(#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
+below 1, an element without a value whose `data-absent-reason` is `error` or
+missing. The version keeps such an element without its value, with the reason
+`error` when FerroPIX could not read it, so ITI-78 shows it too, and the sender
+is told by a warning. A sex or a multiple birth known before stays, but not a
+single birth, which the new value may correct. Such a birth settles nothing: the
+record joins no other without a steward, with the `birth_order_unsaid` conflict.
+Such a sex joins no record that states one, with the `gender_unread` conflict.
+Both grade `probable` at most. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
+which a release up to v0.0.70 could make, and those a record with such a birth or
+sex is in; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is

@@ -21,6 +21,9 @@
 
 use fhir_types::r4::extension::Extension;
 use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
+use fhir_types::r4::primitives::Code;
+
+use crate::matching::unread;
 
 /// One part of a patient that a message states or leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,11 +68,16 @@ pub enum Part {
     Nationality,
     /// The species and the breed of an animal.
     Animal,
+    /// A multiple birth or an order in one that is not read
+    /// ([`crate::matching::unread`]).
+    UnreadBirth,
+    /// An administrative gender that is not read.
+    UnreadGender,
 }
 
 impl Part {
     /// Every part.
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 22] = [
         Self::Identifiers,
         Self::Names,
         Self::Aliases,
@@ -90,7 +98,19 @@ impl Part {
         Self::Citizenship,
         Self::Nationality,
         Self::Animal,
+        Self::UnreadBirth,
+        Self::UnreadGender,
     ];
+
+    /// The part a value that is not read would state, for a part that stands for
+    /// such a value.
+    const fn unread(self) -> Option<Self> {
+        match self {
+            Self::UnreadBirth => Some(Self::MultipleBirth),
+            Self::UnreadGender => Some(Self::Gender),
+            _ => None,
+        }
+    }
 
     /// The bit that stands for the part in what a version keeps, never given
     /// to another part.
@@ -116,6 +136,8 @@ impl Part {
             Self::Citizenship => 1 << 17,
             Self::Nationality => 1 << 18,
             Self::Animal => 1 << 19,
+            Self::UnreadBirth => 1 << 20,
+            Self::UnreadGender => 1 << 21,
         }
     }
 
@@ -266,7 +288,8 @@ impl Stated {
     /// messages applied since the last version that states the whole record.
     ///
     /// Of each part the newest statement counts, and of two at one time the one
-    /// that arrived last.
+    /// that arrived last. A newer value that was not read counts beside an older one
+    /// that is ([`complete`]).
     #[must_use]
     pub fn take(mut self, applied: &[Self]) -> Self {
         let newest = applied.iter().filter_map(|stated| stated.at).max();
@@ -275,13 +298,17 @@ impl Stated {
             return self;
         };
         self.late = newest.is_some_and(|newest| at < newest);
+        let newer = |part: Part| {
+            applied
+                .iter()
+                .any(|stated| stated.parts.has(part) && stated.at.is_some_and(|t| at < t))
+        };
+        let own = self.parts;
         self.parts = Part::ALL
             .into_iter()
-            .filter(|part| self.parts.has(*part))
-            .filter(|part| {
-                !applied
-                    .iter()
-                    .any(|stated| stated.parts.has(*part) && stated.at.is_some_and(|t| at < t))
+            .filter(|part| match part.unread() {
+                Some(read) => !newer(read) && (own.has(*part) || (own.has(read) && newer(*part))),
+                None => own.has(*part) && !newer(*part),
             })
             .collect();
         self
@@ -306,6 +333,10 @@ pub struct Completed {
 /// `before` is what `head` keeps of its own message, `None` when it states the
 /// whole record. The identifiers are the caller's: they are no part of a stored
 /// `Patient`.
+///
+/// A value that is not read leaves what is known. Where that is no gender, or not
+/// that the patient is one of a multiple birth, the version says that there was one
+/// ([`unread`]): a single birth stated before it may be what it corrects.
 #[must_use]
 pub fn complete(
     head: Patient,
@@ -321,6 +352,10 @@ pub fn complete(
     }
     if taken.has(Part::Gender) {
         changed |= set(&mut next.gender, &message.gender);
+    }
+    let known = |code: &Code| code.value.as_deref().is_some_and(|code| code != "unknown");
+    if taken.has(Part::UnreadGender) && !next.gender.as_ref().is_some_and(known) {
+        changed |= set(&mut next.gender, &Some(unread::sex()));
     }
     if taken.has(Part::Addresses) {
         changed |= set(&mut next.address, &message.address);
@@ -379,10 +414,18 @@ pub fn complete(
         [taken.has(Part::BirthOrder), taken.has(Part::MultipleBirth)],
     );
     stated.multiple = birth.1.as_ref().is_some_and(is_true);
-    let multiple = birth
+    let mut multiple = birth
         .0
         .map(PatientMultipleBirth::Integer)
         .or(birth.1.map(PatientMultipleBirth::Boolean));
+    let one_of_several = match &multiple {
+        Some(PatientMultipleBirth::Integer(_)) => true,
+        Some(PatientMultipleBirth::Boolean(flag)) => is_true(flag),
+        None => false,
+    };
+    if taken.has(Part::UnreadBirth) && !one_of_several {
+        multiple = Some(unread::birth());
+    }
     changed |= next.multiple_birth != multiple;
     next.multiple_birth = multiple;
     Completed {
@@ -492,9 +535,10 @@ fn detailed<T>(
 #[cfg(test)]
 mod tests {
     use fhir_types::r4::human_name::HumanName;
-    use fhir_types::r4::patient::{Patient, PatientDeceased};
+    use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 
     use super::{Part, Parts, Stated, complete};
+    use crate::matching::unread;
 
     /// The instant `minute` minutes past an hour.
     fn at(minute: i64) -> jiff::Timestamp {
@@ -627,6 +671,65 @@ mod tests {
             None, none.patient.deceased,
             "the time was all that was said"
         );
+    }
+
+    /// A patient of whom `flag` says whether they are one of a multiple birth.
+    fn born(flag: bool) -> Patient {
+        Patient {
+            multiple_birth: Some(PatientMultipleBirth::Boolean(flag.into())),
+            gender: Some("female".into()),
+            ..Patient::default()
+        }
+    }
+
+    /// The parts a message gives whose birth and sex are not read.
+    const LOST: [Part; 2] = [Part::UnreadBirth, Part::UnreadGender];
+
+    #[test]
+    fn a_value_that_is_not_read_is_kept_as_one_where_nothing_better_is_known() {
+        let nobody = Patient::default();
+        let next = complete(nobody.clone(), None, &nobody, stated(&LOST, None));
+        assert!(unread::birth_in(&next.patient) && unread::sex_in(&next.patient));
+        let again = complete(*next.patient, None, &nobody, stated(&LOST, None));
+        assert!(again.unchanged, "it was said before");
+        let silent = complete(*again.patient, None, &nobody, stated(&[Part::Names], None));
+        assert!(unread::birth_in(&silent.patient) && unread::sex_in(&silent.patient));
+        let read = stated(&[Part::MultipleBirth, Part::Gender], None);
+        let corrected = complete(*silent.patient, None, &born(false), read);
+        assert_eq!(born(false), *corrected.patient);
+        let deleted = complete(*next_of(&nobody), None, &nobody, read);
+        assert_eq!(nobody, *deleted.patient);
+    }
+
+    /// The version that follows `head` with a birth and a sex that are not read.
+    fn next_of(head: &Patient) -> Box<Patient> {
+        complete(head.clone(), None, &Patient::default(), stated(&LOST, None)).patient
+    }
+
+    #[test]
+    fn a_value_that_is_not_read_keeps_what_is_known_and_no_single_birth() {
+        assert_eq!(born(true), *next_of(&born(true)));
+        let single = next_of(&born(false));
+        assert!(unread::birth_in(&single), "it may correct the single birth");
+        assert_eq!(born(false).gender, single.gender);
+    }
+
+    #[test]
+    fn a_value_that_is_not_read_counts_in_the_order_of_the_events() {
+        let read = [Part::MultipleBirth, Part::Gender];
+        let has = |stated: Stated| Part::ALL.map(|part| stated.parts.has(part));
+        let both = [read[0], read[1], LOST[0], LOST[1]];
+        let lost = stated(&LOST, Some(10));
+        let older = stated(&read, Some(5));
+        assert_eq!(
+            has(stated(&both, Some(5))),
+            has(older.take(&[lost])),
+            "an older value beside a newer one that was not read"
+        );
+        let late = stated(&LOST, Some(5)).take(&[stated(&read, Some(10))]);
+        assert_eq!(Parts::default(), late.parts, "a newer value was read");
+        let after = stated(&read, Some(12)).take(&[lost]);
+        assert_eq!(has(stated(&read, None)), has(after), "it corrects it");
     }
 
     #[test]

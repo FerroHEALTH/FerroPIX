@@ -16,10 +16,12 @@
 //!
 //! The layout reads in one pass with no parser (#1078). It opens with what the
 //! subject states of a multiple birth in three bytes, a tag (`0` for nothing, `1`
-//! for a single birth, `2` for a multiple one, `3` for a place in it) and that
+//! for a single birth, `2` for a multiple one, `3` for a place in it, `4` for one
+//! stated that is not read) and that
 //! place as a little-endian `u16`, so a statement reads it off the front. Each field follows
 //! in the order of [`Subject`]'s fields: a list is a count byte and its
-//! items, an optional value a presence byte and the value, a text a
+//! items, an optional value a presence byte and the value, which for the gender is
+//! `2` with no value when one is stated that is not read, a text a
 //! little-endian `u16` length and its UTF-8 bytes. A name is a presence byte
 //! for its family name, the name and its given names; the birth date a tag
 //! byte, `0` for none, `1` for a year, `2` for a year with its month and day,
@@ -33,7 +35,7 @@ use crate::matching::subject::{Birth, IdentifierKey, MultipleBirth, Name, Subjec
 /// The version of the features' form and of the normalisation behind them,
 /// raised by every change that alters what [`encode`] writes for a
 /// `Patient`, the blocking keys included.
-pub const FEATURES_VERSION: i16 = 4;
+pub const FEATURES_VERSION: i16 = 5;
 
 /// The birth date tag of a subject with none.
 const NO_BIRTH: u8 = 0;
@@ -43,6 +45,9 @@ const BIRTH_YEAR: u8 = 1;
 
 /// The birth date tag of a date stated to the day.
 const BIRTH_DAY: u8 = 2;
+
+/// The gender byte of a subject whose Source stated one that is not read.
+const GENDER_UNREAD: u8 = 2;
 
 /// Returns the features of `subject`, its local identifiers left out.
 ///
@@ -56,6 +61,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         names,
         birth,
         gender,
+        gender_unread,
         postal_codes,
         addresses,
         telephones,
@@ -68,6 +74,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         Some(MultipleBirth::Single) => (1, 0),
         Some(MultipleBirth::Several) => (2, 0),
         Some(MultipleBirth::Order(order)) => (3, *order),
+        Some(MultipleBirth::Unread) => (4, 0),
     };
     out.push(tag);
     out.extend_from_slice(&order.to_le_bytes());
@@ -91,7 +98,11 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
             out.extend_from_slice(&[*month, *day]);
         }
     }
-    optional(&mut out, gender.as_deref())?;
+    if *gender_unread {
+        out.push(GENDER_UNREAD);
+    } else {
+        optional(&mut out, gender.as_deref())?;
+    }
     texts(&mut out, postal_codes)?;
     count(&mut out, addresses.len())?;
     for words in addresses {
@@ -218,7 +229,13 @@ pub fn decode_into(
         }),
         _ => return Err(FeaturesError::Malformed),
     };
-    reader.optional(&mut subject.gender)?;
+    subject.gender_unread = reader.0.first() == Some(&GENDER_UNREAD);
+    if subject.gender_unread {
+        reader.byte()?;
+        subject.gender = None;
+    } else {
+        reader.optional(&mut subject.gender)?;
+    }
     reader.texts(&mut subject.postal_codes)?;
     let n = usize::from(reader.byte()?);
     subject.addresses.truncate(n);
@@ -276,6 +293,7 @@ impl<'a> Reader<'a> {
             (1, 0) => Ok(Some(MultipleBirth::Single)),
             (2, 0) => Ok(Some(MultipleBirth::Several)),
             (3, order) => Ok(Some(MultipleBirth::Order(order))),
+            (4, 0) => Ok(Some(MultipleBirth::Unread)),
             _ => Err(FeaturesError::Malformed),
         }
     }
@@ -382,6 +400,9 @@ mod tests {
                 r#"{"resourceType":"Patient","name":[{"given":["Zoë","Éva"]}],"birthDate":"1971","gender":"unknown","multipleBirthInteger":2}"#,
             ),
             String::from(r#"{"resourceType":"Patient"}"#),
+            String::from(
+                r#"{"resourceType":"Patient","multipleBirthInteger":0,"_gender":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"error"}]}}"#,
+            ),
         ]
     }
 
@@ -406,7 +427,7 @@ mod tests {
         let family = FAMILY_NAMES[0].to_lowercase();
         let given = GIVEN_NAMES[0].to_lowercase();
         let mother = FAMILY_NAMES[1].to_lowercase();
-        let expected: [Vec<u8>; 3] = [
+        let expected: [Vec<u8>; 4] = [
             [
                 vec![0, 0, 0],
                 vec![2],
@@ -447,6 +468,7 @@ mod tests {
             ]
             .concat(),
             vec![0; 11],
+            vec![4, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0],
         ];
         for (text, expected) in corpus().iter().zip(expected) {
             assert_eq!(
@@ -455,7 +477,7 @@ mod tests {
                 "a change to the features' form or the normalisation behind them raises FEATURES_VERSION and updates this pin"
             );
         }
-        assert_eq!(4, FEATURES_VERSION);
+        assert_eq!(5, FEATURES_VERSION);
     }
 
     #[test]
@@ -531,10 +553,11 @@ mod tests {
         let malformed = [
             features.get(..features.len() - 1).unwrap().to_vec(),
             [features.clone(), vec![0]].concat(),
-            vec![4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             vec![1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             vec![0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0],
-            vec![0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0],
             vec![0, 0, 0, 0, 0, 1, 2, 0, 0xff, 0xfe, 0, 0, 0, 0, 0],
             vec![0, 0, 0, 0, 0, 1, 2, 0, b'o', b'k', 0, 0, 0, 0, 0, 0],
         ];
@@ -553,7 +576,10 @@ mod tests {
         for text in corpus() {
             packed.extend_from_slice(&encode(&subject(&text)).unwrap()[..MULTIPLE_BIRTH]);
         }
-        assert_eq!(Ok(vec![MultipleBirth::Order(2)]), multiple_births(&packed));
+        assert_eq!(
+            Ok(vec![MultipleBirth::Order(2), MultipleBirth::Unread]),
+            multiple_births(&packed)
+        );
         assert_eq!(Err(FeaturesError::Malformed), multiple_births(&packed[1..]));
     }
 

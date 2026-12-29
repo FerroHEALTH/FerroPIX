@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! A value of an ITI-8 message that is not read (#1339, #1347): it changes nothing, its
-//! sender is told, and the field beside it is judged by itself.
+//! A value of an ITI-8 message that is not read (#1339, #1347, #1350): what was known
+//! stays, its sender is told, the field beside it is judged by itself, and a birth order
+//! or a sex that is not read is not taken for none.
 //!
 //! HL7 v2.5.1 §3.4.2.8 codes PID-8 by table 0001, §3.4.2.24 and §3.4.2.30 code PID-24
 //! and PID-30 by table 0136, and §3.4.2.25 has PID-25 a number. HL7 v2.4 §2.7: "If the
@@ -150,6 +151,71 @@ async fn two_unnamed_girls_of_one_birth_whose_orders_are_not_read_stay_two() {
     warned(&v2, &second, &[(25, "102")]).await;
     assert_eq!(2, persons(&v2).await, "a shared number joins no twins");
     assert_eq!(1, queue(&v2.pix, "").await.total, "the pair waits");
+}
+
+/// Asserts that two unnamed children of one birth stay two of whom the hospital's
+/// states `said`, which `named` says is not read, and the laboratory's `other`.
+async fn twins_stay_two(said: Fields<'_>, named: &[(usize, &str)], other: Fields<'_>) {
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let number = bsn_cx(0);
+    let child = |own: &str, control: &str, fields: Fields<'_>| {
+        let numbers = format!("{own}~{number}");
+        let known = [
+            (3, numbers.as_str()),
+            (5, "Wolderink^Baby^^^^^L"),
+            (7, "20261220"),
+        ];
+        let fields: Vec<(usize, &str)> = known.iter().chain(fields).copied().collect();
+        told("A01", control, "20261220100000", 0, &fields)
+    };
+    warned(&v2, &child("H-1^^^HOSP", "N-1", said), named).await;
+    let second = child("L-1^^^LAB", "N-2", other).replace("|ADT|EAST|", "|LIS|WEST|");
+    accepted(&v2, &second).await;
+    assert_eq!(2, persons(&v2).await, "{said:?} beside {other:?}");
+    assert_eq!(1, queue(&v2.pix, "").await.total, "the pair waits");
+}
+
+#[tokio::test]
+async fn an_order_that_is_not_read_joins_no_child_that_states_none() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (said, named) in [
+        (&[(24, "J")][..], &[(24, "103")][..]),
+        (&[(25, "first")], &[(25, "102")]),
+        (&[(24, "J"), (25, "first")], &[(24, "103"), (25, "102")]),
+    ] {
+        twins_stay_two(said, named, &[]).await;
+    }
+    twins_stay_two(&[(25, "first")], &[(25, "102")], &[(24, "N")]).await;
+}
+
+#[tokio::test]
+async fn a_sex_that_is_not_read_joins_no_child_that_states_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    twins_stay_two(&[(8, "V")], &[(8, "103")], &[(8, "M")]).await;
+}
+
+#[tokio::test]
+async fn an_order_that_is_not_read_ends_a_single_birth_and_a_readable_one_ends_that() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    accepted(&v2, &told("A01", "E-1", "20261220100000", 0, &[(24, "N")])).await;
+    warned(&v2, &revised("E-2", 22, &[(25, "A")]), &[(25, "102")]).await;
+    let after = hospital(&v2).await;
+    assert!(after["multipleBirthBoolean"].is_null(), "{after}");
+    assert!(after["_multipleBirthBoolean"].is_object(), "{after}");
+    accepted(&v2, &revised("E-3", 21, &[(24, "N")])).await;
+    let late = hospital(&v2).await;
+    assert!(late["multipleBirthBoolean"].is_null(), "older: {late}");
+    accepted(&v2, &revised("E-4", 23, &[(24, "N")])).await;
+    let corrected = hospital(&v2).await;
+    assert_eq!(false, corrected["multipleBirthBoolean"], "{corrected}");
+    assert!(corrected["_multipleBirthBoolean"].is_null(), "{corrected}");
 }
 
 /// The gender the current version of `value` in `system` holds.

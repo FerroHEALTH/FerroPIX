@@ -191,8 +191,8 @@ impl Other {
 
     /// Returns the conflicts the evidence of the pair names when it grades
     /// `grade`: every one of a pair that could link alone, and of any other
-    /// the identifiers and the birth order alone, since its fields show the
-    /// rest. A pair with none names a birth order one of the two leaves out.
+    /// the identifiers, the birth order and a gender that is not read alone, since
+    /// its fields show the rest. A pair with none names a birth order one of the two leaves out.
     fn named(&self, me: &Me<'_>, grade: Grade) -> Vec<Conflict> {
         let mut found = self.conflicts(me);
         if found.is_empty() {
@@ -207,6 +207,7 @@ impl Other {
                 Conflict::AuthoritativeIdentifier
                     | Conflict::BirthOrder
                     | Conflict::BirthOrderUnsaid
+                    | Conflict::GenderUnread
             )
         });
         found

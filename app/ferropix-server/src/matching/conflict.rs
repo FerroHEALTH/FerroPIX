@@ -10,7 +10,8 @@
 //!
 //! A different identifier in a domain that gives a person one, a birth year
 //! that differs, an administrative gender that differs where both records
-//! state one, or a multiple birth that contradicts, makes any link the
+//! state one or one states a gender that is not read, or a multiple birth that
+//! contradicts, makes any link the
 //! matching would make a candidate for review,
 //! with the conflict as the first line of its evidence. So does a child of a
 //! multiple birth while the two records do not both say which child it is
@@ -44,9 +45,13 @@ pub enum Conflict {
     /// The two were not born in one place of one birth: their birth orders
     /// differ, or one is a single child and the other is not.
     BirthOrder,
-    /// One is a child of a multiple birth, and the two do not both say which:
-    /// the other may be the record of its twin.
+    /// One is a child of a multiple birth, or its Source stated one that is not
+    /// read, and the two do not both say which: the other may be the record of its
+    /// twin.
     BirthOrderUnsaid,
+    /// The Source of one stated an administrative gender that is not read, and the
+    /// other states one: the two may be a boy and a girl of one birth.
+    GenderUnread,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in
@@ -64,10 +69,23 @@ pub fn conflicts(a: &Subject, b: &Subject) -> Vec<Conflict> {
     {
         found.push(Conflict::Gender);
     }
+    if gender_unread(a, b) {
+        found.push(Conflict::GenderUnread);
+    }
     if twins(a, b) {
         found.push(Conflict::BirthOrder);
     }
     found
+}
+
+/// Returns whether the Source of `a` or of `b` stated an administrative gender that
+/// is not read, and the other's stated one, read or not.
+///
+/// It may be another one, which a record that states none never is.
+#[must_use]
+pub const fn gender_unread(a: &Subject, b: &Subject) -> bool {
+    (a.gender_unread && (b.gender_unread || b.gender.is_some()))
+        || (b.gender_unread && a.gender.is_some())
 }
 
 /// Returns whether what `a` and `b` state of a multiple birth makes them two
@@ -124,7 +142,7 @@ pub fn births_of_person(one: &[MultipleBirth], person: &[MultipleBirth]) -> Opti
 ///
 /// One name of each states the same family name and the same first given
 /// name, both state the same full birth date, an administrative gender
-/// both state is the same, and no birth order parts them. The names are
+/// both state is the same and read, and no birth order parts them. The names are
 /// compared as normalised and have to
 /// be equal: the scorer counts a similar given name and an equal second one
 /// as agreement, and twins may have either. What the two persons state of a
@@ -140,7 +158,7 @@ pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
     });
     let born = a.birth.is_some_and(|birth| birth.day.is_some()) && a.birth == b.birth;
     let gender = a.gender.is_none() || b.gender.is_none() || a.gender == b.gender;
-    named && born && gender && !twins(a, b)
+    named && born && gender && !gender_unread(a, b) && !twins(a, b)
 }
 
 #[cfg(test)]
@@ -208,6 +226,22 @@ mod tests {
     }
 
     #[test]
+    fn a_gender_that_is_not_read_joins_no_record_that_states_one() {
+        let a = named(&["baby"], Some("female"));
+        let unread = Subject {
+            gender_unread: true,
+            ..named(&["baby"], None)
+        };
+        let silent = named(&["baby"], None);
+        for (one, other) in [(&a, &unread), (&unread, &a), (&unread, &unread)] {
+            assert!(!may_link_alone(one, other));
+            assert_eq!(vec![Conflict::GenderUnread], conflicts(one, other));
+        }
+        assert!(may_link_alone(&unread, &silent));
+        assert_eq!(Vec::<Conflict>::new(), conflicts(&silent, &unread));
+    }
+
+    #[test]
     fn two_unnamed_girls_of_one_birth_are_told_apart_by_their_order() {
         let born = |order| Subject {
             multiple_birth: Some(MultipleBirth::Order(order)),
@@ -226,9 +260,13 @@ mod tests {
 
     #[test]
     fn a_child_of_a_multiple_birth_joins_only_when_both_say_which() {
-        use MultipleBirth::{Order, Several, Single};
+        use MultipleBirth::{Order, Several, Single, Unread};
         let (two, unsaid) = (Some(Conflict::BirthOrder), Some(Conflict::BirthOrderUnsaid));
-        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 13] = [
+        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 17] = [
+            (&[Unread], &[], unsaid),
+            (&[Unread], &[Single], unsaid),
+            (&[Unread], &[Order(1)], unsaid),
+            (&[Unread], &[Unread], unsaid),
             (&[], &[], None),
             (&[Single], &[], None),
             (&[Single], &[Single], None),
@@ -251,9 +289,11 @@ mod tests {
 
     #[test]
     fn one_record_that_says_which_child_it_is_settles_it_for_the_person() {
-        use MultipleBirth::{Order, Several, Single};
+        use MultipleBirth::{Order, Several, Single, Unread};
         let (two, unsaid) = (Some(Conflict::BirthOrder), Some(Conflict::BirthOrderUnsaid));
-        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 12] = [
+        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 14] = [
+            (&[], &[Unread], unsaid),
+            (&[Unread], &[Single, Unread], unsaid),
             (&[], &[], None),
             (&[], &[Single], None),
             (&[], &[Order(1)], unsaid),

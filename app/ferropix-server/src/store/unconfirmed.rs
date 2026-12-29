@@ -11,7 +11,9 @@
 //! all agree on a name and a birth date ([`conflict::may_link_alone`]). Up to
 //! v0.0.73 nothing compared the birth order, so it names too each person a
 //! number or a score joined that holds the records of two children of one birth
-//! ([`conflict::twins`], #1297). It
+//! ([`conflict::twins`], #1297), or a record whose Source stated a birth or a sex that
+//! is not read, which up to v0.0.74 counted as none ([`conflict::gender_unread`],
+//! #1350). It
 //! writes nothing and returns ids and counts alone: a steward looks at the
 //! person and decides. No specification governs the list: our own design
 //! (`docs/architecture.md` §5.1).
@@ -21,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use crate::matching::conflict;
-use crate::matching::subject::Subject;
+use crate::matching::subject::{MultipleBirth, Subject};
 use crate::store::{Store, StoreError};
 
 /// The persons one page of the read holds.
@@ -102,7 +104,7 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
         }
         for (person, merge, by_number) in joined {
             let subjects = held.remove(&person).unwrap_or_default();
-            if (by_number && !agree(&subjects)) || of_two_children(&subjects) {
+            if (by_number && !agree(&subjects)) || may_be_of_two_children(&subjects) {
                 found.push(Unconfirmed {
                     person,
                     records: subjects.len(),
@@ -113,13 +115,17 @@ pub async fn unconfirmed(store: &Store) -> Result<Vec<Unconfirmed>, StoreError> 
     }
 }
 
-/// Returns whether two of `subjects` are of two children of one birth.
-fn of_two_children(subjects: &[Subject]) -> bool {
+/// Returns whether two of `subjects` are of two children of one birth, or one of the
+/// two states a birth or a sex that is not read and may be of another child.
+fn may_be_of_two_children(subjects: &[Subject]) -> bool {
+    let unread = |subject: &Subject| subject.multiple_birth == Some(MultipleBirth::Unread);
     subjects.iter().enumerate().any(|(index, one)| {
-        subjects
-            .iter()
-            .skip(index + 1)
-            .any(|other| conflict::twins(one, other))
+        subjects.iter().skip(index + 1).any(|other| {
+            conflict::twins(one, other)
+                || conflict::gender_unread(one, other)
+                || unread(one)
+                || unread(other)
+        })
     })
 }
 
@@ -143,7 +149,7 @@ fn agree(subjects: &[Subject]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{agree, of_two_children};
+    use super::{agree, may_be_of_two_children};
     use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     /// A subject of the family names `families`, known as Ada.
@@ -193,8 +199,26 @@ mod tests {
         };
         let three = [born(1), ada(&["proefsma"]), born(2)];
         assert!(agree(&three), "each agrees with the one that states none");
-        assert!(of_two_children(&three));
-        assert!(!of_two_children(&[born(1), ada(&["proefsma"]), born(1)]));
+        assert!(may_be_of_two_children(&three));
+        let one = [born(1), ada(&["proefsma"]), born(1)];
+        assert!(!may_be_of_two_children(&one));
+    }
+
+    #[test]
+    fn a_birth_or_a_sex_that_is_not_read_is_listed_beside_another_record() {
+        let unread = Subject {
+            multiple_birth: Some(MultipleBirth::Unread),
+            ..ada(&["proefsma"])
+        };
+        assert!(!may_be_of_two_children(std::slice::from_ref(&unread)));
+        assert!(may_be_of_two_children(&[ada(&["proefsma"]), unread]));
+        let sex = |gender: Option<&str>| Subject {
+            gender: gender.map(str::to_owned),
+            gender_unread: gender.is_none(),
+            ..ada(&["proefsma"])
+        };
+        assert!(may_be_of_two_children(&[sex(None), sex(Some("female"))]));
+        assert!(!may_be_of_two_children(&[sex(None), ada(&["proefsma"])]));
     }
 
     #[test]

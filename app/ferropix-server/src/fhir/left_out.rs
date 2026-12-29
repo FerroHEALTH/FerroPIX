@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the FHIR face tells a Source of an identifier that does not find its
-//! patient, of a link whose statement the store does not hold and of a security
-//! label it does not keep, in the answer to ITI-104 and to ITI-93.
+//! patient, of a link whose statement the store does not hold, of a security
+//! label it does not keep and of an element whose value is not read, in the answer to
+//! ITI-104 and to ITI-93.
 //!
 //! PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
@@ -17,6 +18,7 @@ use url::Url;
 use crate::feed::Applied;
 use crate::feed::untaken::Why;
 use crate::fhir::registry::{Surviving, surviving_id};
+use crate::matching::unread;
 use crate::pdqm::PdqError;
 use crate::pdqm::patient::persons;
 use crate::store::identifier::Rule;
@@ -77,6 +79,28 @@ pub(super) const LABEL: (IssueType, &str) = (
     IssueType::NotSupported,
     "a security label is not stored: one code of HL7 v3 Confidentiality is kept, the strictest, and no label of another kind; do not rely on this server to act on it",
 );
+
+/// What a multiple birth is told that is not read.
+const BIRTH_UNREAD: (IssueType, &str) = (
+    IssueType::Value,
+    "Patient.multipleBirth is not read: it has no value or an order below 1; this record joins no other by itself until you send true, false or the order from 1",
+);
+
+/// What an administrative gender is told that is not read.
+const GENDER_UNREAD: (IssueType, &str) = (
+    IssueType::Value,
+    "Patient.gender is not read: it has no value; this record joins no other that states one by itself until you send a code of administrative-gender",
+);
+
+/// Returns each element of `patient` whose value is not read, with its issue type and
+/// diagnostics ([`crate::matching::unread`]).
+pub(super) fn not_read(
+    patient: &Patient,
+) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+    let birth = unread::birth_in(patient).then_some(("Patient.multipleBirth", BIRTH_UNREAD));
+    let gender = unread::sex_in(patient).then_some(("Patient.gender", GENDER_UNREAD));
+    birth.into_iter().chain(gender)
+}
 
 /// Returns the place, from `0`, of each link of `patient` whose statement the
 /// store does not hold, with its issue type and diagnostics.

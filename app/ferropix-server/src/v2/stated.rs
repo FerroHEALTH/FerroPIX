@@ -87,7 +87,9 @@ pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
 ///
 /// A field states its part when it holds a value or the null value `""`, and an
 /// empty one leaves it unchanged (HL7 v2.4 §2.7). A field whose value is [`unread`]
-/// states nothing, so what stood before it stays. Two pairs of fields say one
+/// states nothing, so what stood before it stays; a sex and a multiple birth that are
+/// not read are named as such ([`crate::matching::unread`]), since the matching has to
+/// know. Two pairs of fields say one
 /// thing together, the death (PID-29, PID-30) and the multiple birth (PID-25,
 /// PID-24): the first gives its detail and so states the second, and a second
 /// that says no states that there is no detail. Each field of a pair is judged by
@@ -115,7 +117,14 @@ pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestam
             parts.insert(flag.1);
         }
     }
-    let [(time, _), (order, _)] = PAIRS;
+    let [(time, _), (order, flag)] = PAIRS;
+    let gender = (8, Part::Gender);
+    if valued(pid, gender.0) && !read(gender) {
+        parts.insert(Part::UnreadGender);
+    }
+    if [order, flag].iter().any(|(field, _)| valued(pid, *field)) && !read(order) && !read(flag) {
+        parts.insert(Part::UnreadBirth);
+    }
     Stated {
         parts,
         at,
@@ -215,12 +224,14 @@ mod tests {
     }
 
     /// Every part of the death and of the multiple birth, and the sex.
-    const CODED: [Part; 5] = [
+    const CODED: [Part; 7] = [
         Part::Gender,
         Part::DeathTime,
         Part::Death,
         Part::BirthOrder,
         Part::MultipleBirth,
+        Part::UnreadBirth,
+        Part::UnreadGender,
     ];
 
     /// Holds that `fields`, which mapped to `patient`, state of `CODED` the parts
@@ -244,11 +255,12 @@ mod tests {
     #[test]
     fn a_value_that_is_not_read_states_nothing_and_is_named() {
         let nobody = Patient::default();
-        holds(&[(8, "V")], &nobody, &[], &[8]);
+        let birth = &[Part::UnreadBirth];
+        holds(&[(8, "V")], &nobody, &[Part::UnreadGender], &[8]);
         holds(&[(30, "J")], &nobody, &[], &[30]);
-        holds(&[(24, "J")], &nobody, &[], &[24]);
-        holds(&[(25, "first")], &nobody, &[], &[25]);
-        holds(&[(25, "first"), (24, "J")], &nobody, &[], &[24, 25]);
+        holds(&[(24, "J")], &nobody, birth, &[24]);
+        holds(&[(25, "first")], &nobody, birth, &[25]);
+        holds(&[(25, "first"), (24, "J")], &nobody, birth, &[24, 25]);
         holds(&[], &nobody, &[], &[]);
     }
 
@@ -262,13 +274,13 @@ mod tests {
         holds(
             &[(25, null), (24, "J")],
             &nobody,
-            &[Part::BirthOrder],
+            &[Part::BirthOrder, Part::UnreadBirth],
             &[24],
         );
         holds(
             &[(25, "first"), (24, null)],
             &nobody,
-            &[Part::MultipleBirth],
+            &[Part::MultipleBirth, Part::UnreadBirth],
             &[25],
         );
         holds(&[(8, null)], &nobody, &[Part::Gender], &[]);

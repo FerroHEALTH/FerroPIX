@@ -91,7 +91,10 @@ ferropix matching unconfirmed
 Each line holds a person's id, how many records it has, and the merge to undo.
 FerroPIX up to v0.0.73 did not compare the birth order, so the list also holds
 each person a number or a score joined with the records of two children of one
-birth in it. It shows no name and no number. A listed person may well be one patient, such as
+birth in it. Up to v0.0.74 a birth order or a sex that could not be read counted
+as none, so a person is listed too when one of its records states such a value. An
+HL7 v2 source has to send that patient again first, because an earlier version did not
+keep that there was a value. It shows no name and no number. A listed person may well be one patient, such as
 one who took another name, so a steward looks at each:
 
 - **A merge is named:** undo it when the records are of two patients
@@ -144,6 +147,12 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   enough. This holds for a
   grown twin too, so have every source send the order. When no record says
   that there was a multiple birth, FerroPIX has nothing to go by.
+- **A birth order or a sex that cannot be read.** It is not the same as none. A
+  record whose source sent a birth order FerroPIX cannot read joins no other by
+  itself, with the `birth_order_unsaid` conflict. One whose sex cannot be read
+  joins no record that states a sex, with the `gender_unread` conflict: the two may
+  be a boy and a girl of one birth. Such a pair is graded at most `probable`. The
+  source is told each time, and a value that can be read ends it.
 - **Two master identities**, which only their Source merges.
 
 When a Source corrects a number, it sends the new one, and the old one either

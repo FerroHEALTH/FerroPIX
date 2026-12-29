@@ -291,7 +291,8 @@ export const en = {
         number_alone: 'One number, but not one name and birth date',
         kept_apart: 'A steward keeps these two apart',
         birth_order: 'Two children of one birth',
-        birth_order_unsaid: 'One of a multiple birth: not said which child',
+        birth_order_unsaid: 'May be a multiple birth: not said which child',
+        gender_unread: 'The sex a source sent could not be read',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',

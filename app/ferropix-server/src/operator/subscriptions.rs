@@ -61,7 +61,7 @@ fn shown(listed: Listed) -> Subscription {
 
 /// `endpoint` without its user, its password and its query, each of which may
 /// hold a credential; empty for a text that is no URL.
-fn address(endpoint: &str) -> String {
+pub(super) fn address(endpoint: &str) -> String {
     let Ok(url) = url::Url::parse(endpoint) else {
         return String::new();
     };

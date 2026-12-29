@@ -548,8 +548,13 @@ pub(super) async fn admit(
     domain: &Domain,
     value: &IdentifierValue,
 ) -> Result<(), FeedError> {
-    match store.traces() {
-        Some(traces) => traces.admit(connection, &domain.system, value).await,
+    match store.journal() {
+        Some(journal) => {
+            journal
+                .traces()
+                .admit(connection, &domain.system, value)
+                .await
+        }
         None => Ok(()),
     }
 }

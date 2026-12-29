@@ -12,17 +12,24 @@
 )]
 
 use axum::body::Body;
+use ferrohealth_telemetry::request_log::RequestLog;
 use ferropix_operator_api::configuration::Configuration;
 use ferropix_server::auth::table::{Need, ROUTES};
+use ferropix_server::config::Profile;
+use ferropix_server::fhir::Mounts;
 use ferropix_server::problem::{self, Kind};
 use http::{Method, Request, StatusCode, header};
 use tower::ServiceExt as _;
 
-use crate::auth::{Issuer, application, bearer, send, settings};
+use crate::auth::{
+    EVERY_SCOPE, Issuer, application, application_mounted, backend, bearer, send, settings,
+};
 use crate::support::Secrets;
 
 /// The operator routes this build serves, by interaction.
-pub(crate) const SERVED: [&str; 39] = [
+pub(crate) const SERVED: [&str; 41] = [
+    "operator-erasure-preview",
+    "operator-erasure",
     "operator-subscriptions",
     "operator-subscription-client",
     "operator-subscription-end",
@@ -126,7 +133,7 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
             "{label}: a FHIR scope"
         );
         let other = match route.need {
-            Need::Steward => Some(&admin),
+            Need::Steward | Need::Erasure => Some(&admin),
             Need::Admin => Some(&steward),
             _ => None,
         };
@@ -140,7 +147,35 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
         }
         checked += 1;
     }
-    assert_eq!(44, checked, "every served route was driven");
+    assert_eq!(46, checked, "every served route was driven");
+}
+
+/// The addresses that work on an erasure, which no release has.
+const ERASING: [&str; 2] = ["/operator/erasures/preview", "/operator/erasures"];
+
+#[tokio::test]
+async fn a_release_knows_no_address_that_erases() {
+    let issuer = Issuer::start().await;
+    let secrets = Secrets::new();
+    let every = bearer(&issuer.token("east-lab", EVERY_SCOPE));
+    for (profile, mounted) in [(Profile::Production, false), (Profile::Development, true)] {
+        let settings = settings(&issuer, &secrets);
+        let faces = (&settings.pixm, &settings.pdqm);
+        let mounts = Mounts::of(profile, faces, &settings.pmir, &settings.operator);
+        let backend = backend(&settings);
+        let log = RequestLog::default();
+        let (app, _, _spool) = Box::pin(application_mounted(settings, &backend, log, mounts)).await;
+        let ask = |path: &'static str| send(&app, Method::POST, path, Some(&every));
+        let unknown = ask("/operator/no-such-route").await;
+        assert_eq!(StatusCode::NOT_FOUND, unknown.status);
+        for path in ERASING {
+            let answer = ask(path).await;
+            let same = answer.status == unknown.status
+                && answer.body.replace(path, "")
+                    == unknown.body.replace("/operator/no-such-route", "");
+            assert_eq!(!mounted, same, "{path}: {} {}", answer.status, answer.body);
+        }
+    }
 }
 
 #[tokio::test]

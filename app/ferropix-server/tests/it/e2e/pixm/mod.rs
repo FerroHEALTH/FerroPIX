@@ -318,6 +318,11 @@ impl Harness {
         bearer(&self.issuer.token("synthetic-console", "__ferropix.admin"))
     }
 
+    /// The token of one who may erase a record, and nothing else.
+    pub(crate) fn eraser(&self) -> String {
+        bearer(&self.issuer.token("synthetic-eraser", "__ferropix.erasure"))
+    }
+
     /// The Source's token.
     pub(crate) fn source(&self) -> String {
         bearer(&self.issuer.token(SOURCE, "system/Patient.cud"))

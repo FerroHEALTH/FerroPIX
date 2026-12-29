@@ -36,6 +36,8 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/persons` | steward | A page of every person, the latest change first: its state (`active`, `inactive` when no live record is left, `merged`), the name, birth date and sex the PDQm Supplier serves, its live records and their domains, and when it last changed. `domain` (a system), `state`, `two_numbers=true` and `shared_number` (an id, both below) filter it, `offset` and `limit` (at most 100) page it. Each person shown is recorded as viewed. |
 | `POST /operator/persons/filter` | steward | The same page with `text` in the JSON body: a person id's first characters, or words that each start a family or a given name. A name never sits in a URL. |
 | `GET /operator/persons/two-numbers` | steward | How many persons hold two different numbers in a domain that gives a person one ([Persons with two numbers](steward-guide.md#persons-with-two-numbers)). It names no person, so it records no view, and it reads every record's current version. |
+| `POST /operator/erasures/preview` | `operator.erasure_scope` | Under `profile = "development"` only. What goes with a record when it is erased, by ids alone ([Erasing a person](what-is-kept.md)). `503` without a journal of erasures. |
+| `POST /operator/erasures` | `operator.erasure_scope` | Under `profile = "development"` only. Erases one record of a source with what the preview said goes with it. It cannot be undone ([Erasing a person](what-is-kept.md)). |
 | `POST /operator/persons/{id}/separate` | steward | Takes one record out of the person into one of its own, with the record's id, the `version` you read and a `reason`, and answers the person it got ([Take one record out](steward-guide.md#take-one-record-out)). `400` for the person's only record or a master identity's own, `409` when the record changed or left. |
 | `GET /operator/persons/shared-numbers` | steward | A page of the numbers more than five persons hold, the most held first: the number's id, masked value and domain, how many persons hold it, and when a feed found it ([A number with too many holders](steward-guide.md#a-number-with-too-many-holders)). `offset` and `limit` (at most 100) page it. It names no person, so it records no view. |
 | `POST /operator/persons/{id}/reveal` | steward | One identifier or pseudonym of the person unmasked, with your reason: a privacy disclosure. |
@@ -230,7 +232,7 @@ are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
 `pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
-`pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` and `erase`, which no route makes yet. An action names the identifier domain it wrote or whose
+`pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` and `erase`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 
@@ -252,6 +254,8 @@ formula starts with `'`.
 | `GET /operator/merges/preview` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
+| `POST /operator/erasures/preview` | none | a Read of the erasure, with the id of the record |
+| `POST /operator/erasures` | `erase`, which names nobody | a Delete with the ids of the records, the act, the number of its line, the ground, the case number and who was not told |
 | `POST /operator/persons/{id}/separate` | `separate`, with your reason | a Patient Update of each of the two persons |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
 | `POST` and `PATCH /operator/pseudonym-domains`, `POST …/send` | `pseudonym-domain-create`, `pseudonym-domain-update`, `pseudonym-domain-send` | a create or update of the domain, naming no patient |

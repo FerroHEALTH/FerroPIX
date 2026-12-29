@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The erasure of one record of a Source (GDPR Art. 17), behind a scope of its own.
+//!
+//! An administrator first reads what goes with the record, then states it again with the
+//! ground. No specification governs the documents: our own design.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+/// The body of `POST {base}/operator/erasures/preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ErasureQuestion {
+    /// The body the erasure is for, as the identifier domain names it (`answered_by`).
+    pub body: String,
+    /// The system of the record's identifier domain.
+    pub system: String,
+    /// The id of the record.
+    pub record: String,
+}
+
+/// What `POST {base}/operator/erasures/preview` answers with: what goes with the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ErasurePreview {
+    /// The record and those its Source replaced with it, each id with its version.
+    pub records: BTreeMap<String, u32>,
+    /// The ids of the persons who go, none while another record is left.
+    pub persons: BTreeSet<String>,
+    /// The names of the pseudonymisation domains in which they have a pseudonym.
+    pub pseudonym_domains: BTreeSet<String>,
+    /// What the administrator has to check or do themselves.
+    pub warnings: Vec<String>,
+}
+
+/// The ground of an erasure, a point of GDPR Art. 17(1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErasureGround {
+    /// (a), the data is no longer necessary.
+    NoLongerNecessary,
+    /// (b), the consent is withdrawn.
+    ConsentWithdrawn,
+    /// (c), the person objects.
+    Objection,
+    /// (d), the data was processed unlawfully.
+    Unlawful,
+    /// (e), a legal obligation to erase.
+    LegalObligation,
+    /// (f), collected from a child.
+    Child,
+}
+
+/// The body of `POST {base}/operator/erasures`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewErasure {
+    /// The body the erasure is for, as the identifier domain names it (`answered_by`).
+    pub body: String,
+    /// The system of the record's identifier domain.
+    pub system: String,
+    /// The id of the record.
+    pub record: String,
+    /// What goes, as the preview said it: each record with its version.
+    pub records: BTreeMap<String, u32>,
+    /// The persons who go, as the preview said them.
+    pub persons: BTreeSet<String>,
+    /// The ground.
+    pub ground: ErasureGround,
+    /// The administrator's own number of the case, which names no patient.
+    pub case_number: String,
+    /// Whether the records under the persons' pseudonyms are dealt with; a person with a
+    /// pseudonym is not erased without it.
+    #[serde(default)]
+    pub pseudonyms_settled: bool,
+}
+
+/// What `POST {base}/operator/erasures` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ErasureDone {
+    /// The act the store keeps, which names no patient.
+    pub act: String,
+    /// The number of its line in the journal of erasures.
+    pub line: u64,
+    /// Whether the line is safe. While it is not, no backup may be restored.
+    pub line_safe: bool,
+    /// How many records went.
+    pub records: u64,
+    /// How many persons went.
+    pub persons: u64,
+    /// How many waiting messages were withdrawn.
+    pub messages_withdrawn: u64,
+    /// The recipients a message of the erasure waits for (GDPR Art. 19).
+    pub waiting_for: Vec<String>,
+    /// The recipients no message tells, whom the administrator tells.
+    pub tell_yourself: Vec<String>,
+    /// What stays, and why.
+    pub stays: Vec<Stays>,
+    /// What the administrator has to check or do themselves.
+    pub warnings: Vec<String>,
+}
+
+/// Something an erasure leaves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stays {
+    /// What stays.
+    pub what: String,
+    /// Why, with the article it rests on.
+    pub why: String,
+}

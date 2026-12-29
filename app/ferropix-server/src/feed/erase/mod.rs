@@ -20,9 +20,8 @@
 //! The number of each record leaves its [`trace`], so a source that sends it again is
 //! refused.
 //!
-//! No route calls it. IHE has a
-//! removal and no erasure (PIXm 3.1.0 §2:3.104.4.3.3, PMIR 1.6.0 §2:3.93.4.1.3.1): our
-//! own design.
+//! The operator API calls it ([`crate::operator::erasures`]). IHE has a removal and no
+//! erasure (PIXm 3.1.0 §2:3.104.4.3.3, PMIR 1.6.0 §2:3.93.4.1.3.1): our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -84,6 +83,8 @@ impl Ground {
 /// The erasure an administrator asks for.
 #[derive(Debug, Clone)]
 pub struct Erasure {
+    /// The body it is for, which has to answer for the records of the domain.
+    pub body: String,
     /// The system of the Source's domain, which the record has to be of.
     pub system: String,
     /// The record.
@@ -113,7 +114,7 @@ pub struct Erased {
 
 /// An erasure that is done in the store and not committed.
 ///
-/// Its one way to be committed writes its line in the journal first.
+/// Its one way to be committed gives it its line in the journal ([`Erasing::lined`]).
 #[must_use = "an erasure that is dropped erases nothing"]
 pub struct Erasing {
     /// The transaction.
@@ -135,28 +136,26 @@ impl std::fmt::Debug for Erasing {
 }
 
 impl Erasing {
-    /// What it did, with the connection for the audit record of it.
-    pub fn done(&mut self) -> (Erased, &mut PgConnection) {
-        (self.done, &mut self.transaction)
+    /// What it did.
+    #[must_use]
+    pub const fn done(&self) -> Erased {
+        self.done
     }
 
-    /// Commits the erasure with its line in `journal`.
+    /// Gives the erasure its line in `journal`, whose number the audit record names.
     ///
-    /// The line is on the disk before the commit and gets its number after it. When the
-    /// server ends in between, or the journal fails there, the next look at the journal
-    /// gives it its number ([`standing`]).
+    /// The store and the journal move on together from here, so the journal's row stays
+    /// locked until [`Lined::commit`].
     ///
     /// # Errors
-    /// Returns [`EraseError::Journal`] when the line cannot be written or the journal
-    /// and the store do not hold the same acts, and [`EraseError::Feed`] when the store
-    /// refuses the commit. Nothing is erased then, unless the connection broke during the
-    /// commit itself, and the next look at the journal finds out.
-    pub async fn commit(mut self, journal: &Journal) -> Result<Erased, EraseError> {
+    /// Returns [`EraseError::Journal`] when the journal and the store do not hold the
+    /// same acts, and [`EraseError::Feed`] when the store refuses a statement. Nothing is
+    /// erased then.
+    pub async fn lined(mut self, journal: &Journal) -> Result<Lined, EraseError> {
         let head = standing::take(&mut self.transaction, journal).await?;
         let of = head.journal.ok_or(JournalError::NotBegun)?;
-        let number = head.number.saturating_add(1);
         let mut line = self.line;
-        line.number = number;
+        line.number = head.number.saturating_add(1);
         let marked = |(record, versions)| (record, journal.versions(record, versions));
         line.records = line.records.into_iter().map(marked).collect();
         line.pseudonyms = journal.pseudonyms(of, line.pseudonyms);
@@ -164,33 +163,88 @@ impl Erasing {
         let name = journal.work(move |files| Ok(files.name(of, act))).await?;
         recorded(&mut self.transaction, &line.act, None).await?;
         let system = &line.act.system;
-        line.numbers = journal
-            .traces()
-            .left(system, &self.numbers, &self.pseudonyms)?;
-        trace::keep(
-            &mut self.transaction,
-            system,
-            &line.numbers,
-            journal.traces(),
-        )
-        .await?;
-        standing::moved(&mut self.transaction, of, number, &name).await?;
-        journal
-            .work(move |files| files.write_pending(of, &line))
-            .await?;
-        self.transaction.commit().await?;
-        if let Err(error) = journal
-            .work(move |files| files.confirm(number, &name))
-            .await
-        {
-            let error = ferrohealth_server::run::chain(&error);
-            tracing::error!(error = %error, "an erasure is done and its line has no number yet; the next look gives it one");
-        }
-        Ok(self.done)
+        let traces = journal.traces();
+        line.numbers = traces.left(system, &self.numbers, &self.pseudonyms)?;
+        trace::keep(&mut self.transaction, system, &line.numbers, traces).await?;
+        standing::moved(&mut self.transaction, of, line.number, &name).await?;
+        Ok(Lined {
+            transaction: self.transaction,
+            done: self.done,
+            line,
+            journal: journal.clone(),
+            of,
+            name,
+        })
     }
 }
 
-/// Why nothing was erased.
+/// An erasure that is done in the store with its line, and committed nowhere.
+#[must_use = "an erasure that is dropped erases nothing"]
+pub struct Lined {
+    /// The transaction.
+    transaction: Transaction<'static, Postgres>,
+    /// What it did.
+    done: Erased,
+    /// Its line.
+    line: Content,
+    /// The journal the line goes to.
+    journal: Journal,
+    /// The id of that journal.
+    of: Uuid,
+    /// The name of the line.
+    name: String,
+}
+
+impl std::fmt::Debug for Lined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Lined").field(&self.done).finish()
+    }
+}
+
+impl Lined {
+    /// What it did and the number of its line, with the connection for its audit record.
+    pub fn done(&mut self) -> (Erased, u64, &mut PgConnection) {
+        (self.done, self.line.number, &mut self.transaction)
+    }
+
+    /// Commits the erasure with its line, and returns whether the line is safe.
+    ///
+    /// The line is on the disk before the commit and gets its number after it. A line
+    /// without its number is not safe: the next look at the journal gives it one
+    /// ([`standing`]), and a store that is restored before that look takes the erasure
+    /// for one that was never done.
+    ///
+    /// # Errors
+    /// Returns [`EraseError::Journal`] when the line cannot be written and
+    /// [`EraseError::Feed`] when the store refuses the commit: nothing is erased then.
+    /// Returns [`EraseError::Unknown`] when the connection broke during the commit.
+    pub async fn commit(self) -> Result<bool, EraseError> {
+        let (of, number, line) = (self.of, self.line.number, self.line);
+        self.journal
+            .work(move |files| files.write_pending(of, &line))
+            .await?;
+        match self.transaction.commit().await {
+            Ok(()) => {}
+            Err(refused @ sqlx::Error::Database(_)) => return Err(refused.into()),
+            Err(broken) => return Err(EraseError::Unknown(broken)),
+        }
+        for last in [false, true] {
+            let name = self.name.clone();
+            let confirmed = self.journal.work(move |files| files.confirm(number, &name));
+            match confirmed.await {
+                Ok(()) => return Ok(true),
+                Err(error) if last => {
+                    let error = ferrohealth_server::run::chain(&error);
+                    tracing::error!(line = number, error = %error, "an erasure is done and its line is not safe yet: restore nothing until the next look gave it its number");
+                }
+                Err(_tried_again) => {}
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// Why an erasure was not done, or is not known to be.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EraseError {
@@ -234,6 +288,12 @@ pub enum EraseError {
         "the store takes another record for one it replaced, which was undone before the erasure"
     )]
     Beside,
+    /// The body the request is for does not answer for the records of the domain.
+    #[error("the domain does not name this body as the one that answers for its records")]
+    NotAnswered,
+    /// The connection broke during the commit, so nobody knows whether it was done.
+    #[error("the outcome of the erasure is not known")]
+    Unknown(#[source] sqlx::Error),
     /// The journal of erasures cannot take the line, so nothing was erased.
     #[error("the journal of erasures cannot take the erasure")]
     Journal(#[from] JournalError),
@@ -283,6 +343,7 @@ pub async fn erase(
         sqlx::query_as("SELECT uuidv7(), (extract(epoch FROM now()) * 1000000)::bigint")
             .fetch_one(&mut *transaction)
             .await?;
+    tells_of(&mut transaction, id).await?;
     let records: Vec<Uuid> = reach.goes.records.keys().map(|one| one.uuid()).collect();
     let versions = versions(&mut transaction, &records).await?;
     let pseudonyms = pseudonyms(&mut transaction, &reach.goes.persons).await?;
@@ -322,6 +383,15 @@ pub async fn erase(
         numbers,
         pseudonyms,
     })
+}
+
+/// Has each message the transaction writes from here on tell of the act `act`.
+async fn tells_of(connection: &mut PgConnection, act: Uuid) -> Result<(), EraseError> {
+    sqlx::query("SELECT set_config('pix.erasure', $1, true)")
+        .bind(act.to_string())
+        .execute(connection)
+        .await?;
+    Ok(())
 }
 
 /// Whether the others are told of an erasure.
@@ -481,10 +551,67 @@ async fn recorded(
     Ok(())
 }
 
+/// Holds that `body` answers for the records of the domain `system` (GDPR Art. 4(7)).
+///
+/// # Errors
+/// Returns [`EraseError::NotAnswered`] when the domain names another body or none.
+pub async fn answers(
+    connection: &mut PgConnection,
+    system: &str,
+    body: &str,
+) -> Result<(), EraseError> {
+    let named: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pix.identifier_domain WHERE system = $1 AND answered_by = $2)",
+    )
+    .bind(system)
+    .bind(body)
+    .fetch_one(connection)
+    .await?;
+    if named {
+        Ok(())
+    } else {
+        Err(EraseError::NotAnswered)
+    }
+}
+
+/// The recipients an erasure has to tell (GDPR Art. 19).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recipients {
+    /// The endpoints and the consumers a message of the erasure waits for.
+    pub waiting: BTreeSet<String>,
+    /// The HL7 v2 consumers no message tells: ITI-10 names the numbers that are left alone.
+    pub untold: BTreeSet<String>,
+}
+
+/// Returns whom the act `act` told, before it is committed.
+///
+/// # Errors
+/// Returns [`EraseError::Feed`] when the store refuses the statement.
+pub async fn recipients(
+    connection: &mut PgConnection,
+    store: &Store,
+    act: Uuid,
+) -> Result<Recipients, EraseError> {
+    let waiting: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT destination FROM pix.outbox WHERE erasure = $1")
+            .bind(act)
+            .fetch_all(connection)
+            .await?;
+    let waiting: BTreeSet<String> = waiting.into_iter().collect();
+    let consumers = store.consumers().into_iter();
+    let untold = consumers
+        .flat_map(|settings| settings.consumers.iter())
+        .map(|consumer| consumer.name.clone())
+        .filter(|name| !waiting.contains(name))
+        .collect();
+    Ok(Recipients { waiting, untold })
+}
+
 /// Locks all that the erasure `asked` for reaches and returns it, when it is what the
 /// request states and nothing forbids that it goes.
 async fn held(connection: &mut PgConnection, asked: &Erasure) -> Result<Reach, EraseError> {
     let reach = reach::locked(connection, &asked.system, asked.record).await?;
+    answers(connection, &asked.system, &asked.body).await?;
     if reach.goes != asked.goes {
         return Err(EraseError::Stale);
     }

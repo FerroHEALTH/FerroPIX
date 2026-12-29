@@ -47,7 +47,7 @@ pub const NO_SUCH_DOMAIN: &str = "no identifier domain has this id";
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
 const COLUMNS: &str =
     "d.id, d.system, d.name, d.kind, d.identifier_type, d.sensitive, d.source_client_id,
-     d.time_zone,
+     d.time_zone, d.answered_by,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
      (SELECT count(*) FROM pix.source_record r WHERE r.domain_id = d.id) AS records,
@@ -69,6 +69,7 @@ struct DomainRow {
     sensitive: bool,
     source_client_id: String,
     time_zone: Option<String>,
+    answered_by: Option<String>,
     created_at: String,
     retired_at: Option<String>,
     records: i64,
@@ -90,6 +91,7 @@ impl DomainRow {
             sensitive: self.sensitive,
             source_client_id: self.source_client_id,
             time_zone: self.time_zone,
+            answered_by: self.answered_by,
             created_at: self.created_at,
             created_by: self.created_by,
             match_exactly: kind == DomainKind::Authoritative,
@@ -316,6 +318,7 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
     if !is_system(&new.system)
         || new.name.trim().is_empty()
         || new.source_client_id.trim().is_empty()
+        || change::blank(new.answered_by.as_deref())
     {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
@@ -330,8 +333,9 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         &IDENTIFIER_DOMAINS,
         sqlx::query_scalar(
             "INSERT INTO pix.identifier_domain
-                 (system, name, kind, source_client_id, sensitive, identifier_type, time_zone)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 (system, name, kind, source_client_id, sensitive, identifier_type, time_zone,
+                  answered_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (system) DO NOTHING
              RETURNING id",
         )
@@ -341,7 +345,8 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         .bind(new.source_client_id.trim())
         .bind(new.sensitive.unwrap_or(true))
         .bind(new.identifier_type.code())
-        .bind(new.time_zone.as_deref()),
+        .bind(new.time_zone.as_deref())
+        .bind(new.answered_by.as_deref().map(str::trim)),
         (&new.system, new.reason.as_deref()),
     )
     .await;
@@ -362,7 +367,10 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     if change.reason.trim().is_empty() {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    if change::blank(change.name.as_deref()) || change::blank(change.source_client_id.as_deref()) {
+    if change::blank(change.name.as_deref())
+        || change::blank(change.source_client_id.as_deref())
+        || change::blank(change.answered_by.as_deref())
+    {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
     if unknown_zone(change.time_zone.name()) {
@@ -378,7 +386,8 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
          SET name = coalesce($2, name),
              source_client_id = coalesce($3, source_client_id),
              retired_at = CASE WHEN $4 THEN now() ELSE retired_at END,
-             time_zone = CASE WHEN $5 THEN time_zone ELSE $6 END
+             time_zone = CASE WHEN $5 THEN time_zone ELSE $6 END,
+             answered_by = coalesce($7, answered_by)
          WHERE id = $1",
     )
     .bind(id)
@@ -386,7 +395,8 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     .bind(change.source_client_id.as_deref().map(str::trim))
     .bind(change.retire)
     .bind(change.time_zone.kept())
-    .bind(change.time_zone.name());
+    .bind(change.time_zone.name())
+    .bind(change.answered_by.as_deref().map(str::trim));
     let written = change::change(
         operator,
         &IDENTIFIER_DOMAINS,

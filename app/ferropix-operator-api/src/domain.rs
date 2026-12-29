@@ -46,6 +46,10 @@ pub struct Domain {
     /// when nobody named it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
+    /// The body that answers for its records (GDPR Art. 4(7)), for which alone they are
+    /// erased; `None` until an administrator names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
     /// When the domain was made, RFC 3339 UTC.
     pub created_at: String,
     /// Who made it through the operator API; `None` for a domain the
@@ -178,6 +182,9 @@ pub struct NewDomain {
     /// The IANA name of the time zone the dates of its numbers are days in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
+    /// The body that answers for its records (GDPR Art. 4(7)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
     /// Why the domain is added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -243,6 +250,9 @@ pub struct DomainChange {
     /// change.
     #[serde(skip_serializing_if = "ZoneChange::kept")]
     pub time_zone: ZoneChange,
+    /// The body that answers for its records from now on (GDPR Art. 4(7)).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
     /// `true` retires the domain, which then answers as unknown; a retired
     /// domain stays retired.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

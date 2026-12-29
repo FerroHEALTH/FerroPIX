@@ -28,6 +28,7 @@ use super::pixm::{Harness, synthetic_seeds};
 use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
 
+mod asked;
 mod raced;
 mod refused;
 mod restored;
@@ -89,11 +90,21 @@ async fn record(store: &Store, value: &str) -> (Uuid, i32) {
         .expect("the record")
 }
 
+/// The body that answers for the records of every domain of the cases.
+const BODY: &str = "Synthetic Hospital";
+
 /// The erasure of the record `value` of `system`, with what goes with it now.
 async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure {
     let record = RecordId::from_uuid(record(store, value).await.0);
     let goes = reach::goes(store, system, record).await.expect("it goes");
+    sqlx::query("UPDATE pix.identifier_domain SET answered_by = $2 WHERE system = $1")
+        .bind(system)
+        .bind(BODY)
+        .execute(store.pool())
+        .await
+        .expect("the domain names its body");
     Erasure {
+        body: BODY.to_owned(),
         system: system.to_owned(),
         record,
         goes,
@@ -150,10 +161,10 @@ async fn anew(store: &Store, journal: Option<&Journal>) -> Result<(), AnewError>
 /// Erases as `asked` and commits.
 async fn erased(store: &Store, asked: &Erasure) -> Result<Erased, EraseError> {
     let journal = journal_of(store).await;
-    erase(store, asked, &context())
-        .await?
-        .commit(&journal)
-        .await
+    let erasing = erase(store, asked, &context()).await?;
+    let done = erasing.done();
+    erasing.lined(&journal).await?.commit().await?;
+    Ok(done)
 }
 
 /// The tables with a row that holds one of `values`, those of the audit trail left out.

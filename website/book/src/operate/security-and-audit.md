@@ -25,7 +25,8 @@ audience and lifetime under RFC 9068. The scopes each caller needs:
 | Patient Identity Source | `system/Patient.cud`, and a machine's token whose `client_id` equals the domain's `source_client_id` | the conditional update and delete of `Patient` (ITI-104) |
 | PMIR subscriber | `system/Subscription.cruds` | `Subscription` (ITI-94) |
 | Data steward | `auth.product_scope` (default `__ferropix.steward`) | the operator API |
-| Administrator | `operator.admin_scope` (default `__ferropix.admin`) | the writes of identifier and pseudonymisation domains, and the reads beside them |
+| Administrator | `operator.admin_scope` (default `__ferropix.admin`) | the writes of identifier and pseudonymisation domains, the deliveries and the subscriptions, and the reads beside them |
+| Who erases a record | `operator.erasure_scope` (no default), under `profile = "development"` alone | the [erasure of a record](what-is-kept.md) and its preview, for every body; no release has them yet |
 
 Each IHE transaction also admits the scope its profile defines for an IUA
 grouping, the transaction's name (`ITI-83`, `ITI-104`, `ITI-78`,

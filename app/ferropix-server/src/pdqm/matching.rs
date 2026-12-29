@@ -14,7 +14,9 @@
 //! as a full match with nobody looking, and `possible` asks for a review
 //! (FHIR R4 `match-grade`). The birth order is compared with the whole person
 //! too: an input that does not say which child it is grades at most `probable`
-//! for a person of whom any record tells of a multiple birth. A person whose
+//! for a person of whom any record tells of a multiple birth, and so does a newborn while
+//! neither the input nor a record has a name of the child's own, and a young child of
+//! whom the input states another number of one domain. A person whose
 //! best score grades `certainly-not` is no match and is left out. A merged person holds no record, so the match finds its
 //! survivor (PDQm 3.2.0 §2:3.119.4.1.3, Case 8, the second option). PDQm
 //! leaves the matching to the Supplier (§2:3.119.4.1.3): our own design.
@@ -116,7 +118,8 @@ pub async fn run(
         numbers,
         held,
     } = identified(&mut *connection, sealer, input).await?;
-    let subject = Subject::from_patient(input, local).begun(jiff::Timestamp::now());
+    let now = jiff::Timestamp::now();
+    let subject = Subject::from_patient(input, local).begun(now);
     let local = &subject.local_identifiers;
     let few_fields = subject.stated() < FEW_FIELDS;
     let mut looked = false;
@@ -175,30 +178,32 @@ pub async fn run(
     let mut other = Subject::default();
     let mut read: Vec<Read> = Vec::with_capacity(candidates.len());
     let mut gender_unread: BTreeSet<Uuid> = BTreeSet::new();
+    let young = subject.birth.is_some_and(|birth| birth.young_at(now));
+    let mut numbers_of: BTreeMap<Uuid, BTreeSet<IdentifierKey>> = BTreeMap::new();
     for (record, person, stored, version, keys) in candidates.into_values() {
         carried_keys(keys.as_deref(), &domains, &mut other.local_identifiers)
             .map_err(StoreError::Seal)?;
         features::decode_into(&mut other, stored.as_deref(), version).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));
         let named = conflict::named_alike(&subject, &other);
+        if young {
+            let theirs = numbers_of.entry(person).or_default();
+            theirs.extend(&other.local_identifiers);
+        }
         gender_unread.extend(conflict::gender_unread(&subject, &other).then_some(person));
         read.push((record, person, other.multiple_birth, named));
     }
     let mut found = best.found();
     if !held.is_empty() && !found.is_empty() {
-        let persons: Vec<Uuid> = found.iter().map(|found| found.person).collect();
-        let theirs = held::of_persons(&mut *connection, &persons, &numbers).await?;
-        for one in &mut found {
-            if theirs
-                .get(&one.person)
-                .is_some_and(|theirs| held.contradicts(theirs))
-            {
-                (one.score, one.grade) = scorer.held_for_review(one.score);
-            }
-        }
-        likeliest_first(&mut found);
+        hold_by_identifiers(&mut *connection, scorer, (&held, &numbers), &mut found).await?;
     }
-    hold_by_sex(scorer, &gender_unread, &mut found);
+    let two_numbers: BTreeSet<Uuid> = numbers_of
+        .iter()
+        .filter(|(_, theirs)| conflict::two_numbers(local, theirs))
+        .map(|(person, _)| *person)
+        .collect();
+    hold(scorer, (&gender_unread, Conflict::GenderUnread), &mut found);
+    hold(scorer, (&two_numbers, Conflict::TwoNumbers), &mut found);
     hold_by_births(connection, scorer, subject.births(), &read, &mut found).await?;
     Ok(Matched {
         found,
@@ -207,15 +212,37 @@ pub async fn run(
     })
 }
 
-/// Holds each of `found` who is one of `unread`, the persons of whom a record read and the
-/// input do not both state a sex that is read.
-fn hold_by_sex(scorer: &Scorer, unread: &BTreeSet<Uuid>, found: &mut [Found]) {
-    if unread.is_empty() {
+/// Holds each of `found` who holds another identifier than `held`, those of the input, where
+/// a person has one by `numbers`.
+async fn hold_by_identifiers(
+    connection: &mut PgConnection,
+    scorer: &Scorer,
+    (held, numbers): (&Held, &Numbers),
+    found: &mut [Found],
+) -> Result<(), PdqError> {
+    let persons: Vec<Uuid> = found.iter().map(|found| found.person).collect();
+    let theirs = held::of_persons(connection, &persons, numbers).await?;
+    for one in &mut *found {
+        if theirs
+            .get(&one.person)
+            .is_some_and(|theirs| held.contradicts(theirs))
+        {
+            (one.score, one.grade) = scorer.held_for_review(one.score);
+        }
+    }
+    likeliest_first(found);
+    Ok(())
+}
+
+/// Holds each of `found` who is one of `persons`, of whom a record read and the input are
+/// kept from being one by `conflict`.
+fn hold(scorer: &Scorer, (persons, conflict): (&BTreeSet<Uuid>, Conflict), found: &mut [Found]) {
+    if persons.is_empty() {
         return;
     }
     for one in &mut *found {
-        if unread.contains(&one.person) {
-            (one.score, one.grade) = scorer.held_by_births(one.score, Some(Conflict::GenderUnread));
+        if persons.contains(&one.person) {
+            (one.score, one.grade) = scorer.held_by_births(one.score, Some(conflict));
         }
     }
     likeliest_first(found);

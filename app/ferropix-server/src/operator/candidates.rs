@@ -17,15 +17,18 @@
 //! commits. No
 //! specification governs the queue: our own design.
 
+use std::collections::BTreeSet;
+
 use crate::outcome;
 use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::candidate::{
-    Candidate, CandidateQuery, CandidateRecord, CandidateRow, Candidates, Decided, Decision,
+    Birth, Candidate, CandidateQuery, CandidateRecord, CandidateRow, Candidates, Decided, Decision,
     Evidence, MAX_LIMIT, PAGE, Side, Status, Thresholds, Verdict,
 };
 use ferropix_operator_api::patient::{DomainRef, Grade, PersonStatus};
 use ferropix_operator_api::person::IdentifierRow;
+use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
 use sqlx::PgConnection;
@@ -34,6 +37,7 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::steward::{self, DecideError};
 use crate::feed::{self, Context};
+use crate::matching::subject::{MultipleBirth, Subject};
 use crate::operator::person::{UTC, carried, records as person_records};
 use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, grade, pair, snapshot, wire,
@@ -595,8 +599,20 @@ struct RecordFields {
     name: String,
     kind: String,
     demographics: String,
+    began_at: String,
     person: Uuid,
     person_status: String,
+}
+
+/// Returns what `patient` states of a multiple birth, as the matching reads it.
+fn birth(patient: &Patient) -> Birth {
+    match Subject::from_patient(patient, BTreeSet::new()).multiple_birth {
+        None => Birth::NotStated,
+        Some(MultipleBirth::Unread) => Birth::Unread,
+        Some(MultipleBirth::Single) => Birth::Single,
+        Some(MultipleBirth::Several) => Birth::Several,
+        Some(MultipleBirth::Order(order)) => Birth::Order(order),
+    }
 }
 
 /// Reads the record `id` at `version`, its person and that person's
@@ -607,9 +623,10 @@ async fn record(
     id: Uuid,
     version: i32,
 ) -> Result<CandidateRecord, OperatorError> {
-    let fields: RecordFields = sqlx::query_as(
+    let fields: RecordFields = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT r.head_version, d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics,
+                to_char(r.created_at AT TIME ZONE 'UTC', '{UTC}') AS began_at,
                 p.id AS person, p.status AS person_status
          FROM pix.source_record r
          JOIN pix.identifier_domain d ON d.id = r.domain_id
@@ -619,8 +636,8 @@ async fn record(
              ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
          ) latest ON true
          JOIN pix.person p ON p.id = latest.person_id
-         WHERE r.id = $1",
-    )
+         WHERE r.id = $1"
+    )))
     .bind(id)
     .bind(version)
     .fetch_one(&mut *connection)
@@ -630,6 +647,7 @@ async fn record(
     let live: Vec<IdentifierRow> = own.into_iter().filter(|row| row.link.is_some()).collect();
     let records = u64::try_from(live.len()).unwrap_or(u64::MAX);
     let identifiers = live.into_iter().chain(carried).collect();
+    let patient = crate::store::demographics::patient(&fields.demographics)?;
     Ok(CandidateRecord {
         id: id.to_string(),
         version,
@@ -640,7 +658,9 @@ async fn record(
             name: fields.name,
             kind: domain_kind(&fields.kind)?,
         },
-        demographics: demographics::stored(&fields.demographics)?,
+        demographics: demographics::of(&patient),
+        birth: birth(&patient),
+        began_at: fields.began_at,
         person: fields.person.to_string(),
         person_status: match fields.person_status.as_str() {
             "active" => PersonStatus::Active,

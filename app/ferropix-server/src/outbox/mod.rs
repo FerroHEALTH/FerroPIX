@@ -116,6 +116,11 @@ pub struct PmirChannel {
     pub consumers: Arc<[FeedConsumer]>,
     /// The retry waits.
     pub backoff: Backoff,
+}
+
+/// What the end of a subscription is recorded with ([`crate::store::ending`]).
+#[derive(Debug, Clone)]
+pub struct Ends {
     /// The audit trail that names an ended subscriber who is not told of an erasure.
     pub audit: Audit,
     /// The base URL of the server, which that record names.
@@ -146,6 +151,8 @@ pub struct Channels {
     pub pmir: Option<PmirChannel>,
     /// The ITI-10 notifications, when `[[hl7v2.consumers]]` names one.
     pub hl7v2: Option<MllpChannel>,
+    /// What stops the sending to an ended subscription, also while `[pmir]` is off.
+    pub ends: Option<Ends>,
 }
 
 /// Starts the sender over `store`, delivering through `channels` and pruning
@@ -195,8 +202,8 @@ async fn run(
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
             }
         }
-        if let Some(channel) = &channels.pmir {
-            ending::end(&store, channel).await;
+        if let Some(ends) = &channels.ends {
+            ending::end(&store, ends).await;
         }
         let next = match outbox::next_due(&store).await {
             Ok(next) => next,

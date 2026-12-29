@@ -382,9 +382,10 @@ pub enum Audience {
     /// Those that are sent to: `active` or in `error`.
     Sent,
     /// Those that hold what they were told before, which an erasure tells (GDPR Art. 19):
-    /// one its subscriber disabled, which finds the message when it is enabled, and one
-    /// that is ending ([`crate::store::ending`]).
+    /// one its subscriber disabled finds the message when it is enabled.
     Holding,
+    /// Those, and the ones that are ending ([`crate::store::ending`]), for a deletion.
+    Deleted,
 }
 
 /// Returns every live subscription that is `active` or in `error`, by id.
@@ -421,10 +422,11 @@ where
         carried!(),
         " ON true
          WHERE (s.deleted_at IS NULL AND ($1 OR s.status IN ('active', 'error')))
-            OR ($1 AND s.ending_until > now())
+            OR ($2 AND s.ending_until > now())
          ORDER BY s.id"
     ))
-    .bind(audience == Audience::Holding)
+    .bind(audience != Audience::Sent)
+    .bind(audience == Audience::Deleted)
     .fetch_all(executor)
     .await?;
     Ok(rows

@@ -115,6 +115,7 @@ pub(super) fn gateway_with(harness: &Harness, matching: &Matching, xcpd: XcpdSet
             xcpd: Some(gateway.channel()),
             pmir: None,
             hl7v2: None,
+            ends: None,
         },
         ferropix_server::config::section::outbox::Outbox::default()
             .resolve()

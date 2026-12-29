@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
-use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line, Says};
+use crate::feed::erase::journal::{Acceptance, Content, Files, Journal, JournalError, Line, Says};
 use crate::feed::erase::{self, EraseError, Told, accept, reach, standing, told, trace};
 use crate::store::record::{Channel, RecordId};
 use crate::store::{Store, StoreError};
@@ -44,6 +44,11 @@ pub enum ReplayError {
     /// A line that the command can do is given with `--leave`.
     #[error("line {0} is not `by hand`, and --leave is for those alone")]
     NotByHand(u64),
+    /// An acceptance is given with `--leave`.
+    #[error(
+        "line {0} gives a number to another person and cannot be left: restore the backup again and do the erasure before it with --do"
+    )]
+    NotLeft(u64),
     /// `--leave` has no reason, or a reason has no `--leave`.
     #[error("--leave goes with --reason, which says why in at most 500 characters")]
     Reason,
@@ -78,6 +83,9 @@ impl From<sqlx::Error> for ReplayError {
         Self::Store(error.into())
     }
 }
+
+/// Why an acceptance waits for a person.
+const STANDS: &str = "a record that was left standing has the number, which another person has now: restore the backup again and do the erasure before this line with --do";
 
 /// Who does the erasures again, and what they answered.
 #[derive(Debug, Clone)]
@@ -356,20 +364,36 @@ impl Replay<'_> {
         let came = match &owed.says {
             Ok(Says::Erasure(content)) => self.tried(connection, content).await?,
             Ok(Says::Acceptance(taken)) => {
-                let lifted = accept::lifted(connection, &taken.trace).await;
-                lifted.map_err(|source| ReplayError::Erase {
+                let accepted = self.accepted(connection, taken).await;
+                accepted.map_err(|source| ReplayError::Erase {
                     line: number,
                     source,
-                })?;
-                Came::Accepted
+                })?
             }
             Err(why) => Came::ByHand(why.clone()),
         };
         match came {
             came if !self.order.leave.contains(&number) => Ok(came),
+            Came::ByHand(_) if matches!(owed.says, Ok(Says::Acceptance(_))) => {
+                Err(ReplayError::NotLeft(number))
+            }
             Came::ByHand(_) => Ok(Came::Left),
             _ => Err(ReplayError::NotByHand(number)),
         }
+    }
+
+    /// Takes the number of `taken` again. While a record that was left standing has it, it
+    /// is not given to another person: their messages would be written over the record.
+    async fn accepted(
+        &self,
+        connection: &mut PgConnection,
+        taken: &Acceptance,
+    ) -> Result<Came, EraseError> {
+        if accept::stands(connection, self.store, self.journal.traces(), taken).await? {
+            return Ok(Came::ByHand(String::from(STANDS)));
+        }
+        accept::lifted(connection, &taken.trace).await?;
+        Ok(Came::Accepted)
     }
 
     /// Erases what `content` says on `connection`, or says why a person has to answer.

@@ -8,7 +8,9 @@
 //! end by anybody but the subscriber works is our own design.
 
 use ferropix_operator_api::subscription::Ended;
+use ferropix_server::config::section::outbox::Outbox;
 use ferropix_server::feed::erase::Told;
+use ferropix_server::outbox::{Channels, Ends};
 use ferropix_server::store::Store;
 use ferropix_server::store::ending::{self, Ender};
 use ferropix_server::store::outbox::{self, Channel, Message, Wake};
@@ -338,4 +340,33 @@ async fn a_feed_that_races_with_a_subscribers_own_end_leaves_no_message() {
     let harness = Harness::start(synthetic_seeds()).await;
     let store = raced(&harness, Ender::Client(SUBSCRIBER)).await;
     assert_eq!(Vec::<String>::new(), waits(&store).await);
+}
+
+#[tokio::test]
+async fn the_sending_to_an_ended_subscriber_stops_also_while_pmir_is_off() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let wake = Wake::default();
+    let (store, id, act) = told(&harness, &wake, ENDPOINT).await;
+    assert_eq!(StatusCode::OK, ended(&harness, id).await.status);
+    sqlx::query("UPDATE pix.subscription SET ending_until = now() - interval '1 second'")
+        .execute(store.pool())
+        .await
+        .expect("its time is over");
+    let channels = Channels {
+        ends: Some(Ends {
+            audit: harness.audit.clone(),
+            registry: harness.public_base_url.clone(),
+        }),
+        ..Channels::default()
+    };
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let retention = Outbox::default().resolve().expect("the default retention");
+    let _sender = ferropix_server::outbox::start(store.clone(), channels, retention, wake, stopped);
+    over(&store, id).await;
+    stop.send(true).expect("the sender runs");
+    assert_eq!(0, waiting(&store).await);
+    assert_eq!(1, untold(&harness, act).await);
 }

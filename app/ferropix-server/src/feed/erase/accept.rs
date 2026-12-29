@@ -13,11 +13,13 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::Context;
-use crate::feed::erase::EraseError;
 use crate::feed::erase::entry::Entry;
 use crate::feed::erase::journal::{Acceptance, Journal, Says};
+use crate::feed::erase::trace::Traces;
+use crate::feed::erase::{EraseError, told};
 use crate::store::Store;
 use crate::store::identifier::Rule;
+use crate::store::seal::IdentifierValue;
 
 /// Whom an erased number is accepted for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +64,8 @@ impl std::fmt::Debug for Accepting {
 /// The number is read as a feed of the domain reads it.
 ///
 /// # Errors
-/// Returns [`EraseError::NotRefused`] when the store refuses no such number, and
+/// Returns [`EraseError::NotRefused`] when the store refuses no such number,
+/// [`EraseError::Standing`] when it is for another person and a record has it, and
 /// [`EraseError::Journal`] when the journal cannot take the line. Nothing is accepted then.
 pub async fn accept(
     store: &Store,
@@ -84,12 +87,16 @@ pub async fn accept(
     if !lifted(&mut entry.transaction, &trace).await? {
         return Err(EraseError::NotRefused);
     }
+    if whom == Whom::Another && has(&mut entry.transaction, store, system, &value).await? {
+        return Err(EraseError::Standing);
+    }
     let says = Acceptance {
         number: entry.number,
         id,
         at,
         actor: context.actor.clone(),
         whom: whom.as_str().to_owned(),
+        system: system.to_owned(),
         trace,
     };
     Ok(Accepting { entry, says })
@@ -127,4 +134,73 @@ pub(super) async fn lifted(connection: &mut PgConnection, trace: &str) -> Result
     .execute(connection)
     .await?;
     Ok(gone.rows_affected() > 0)
+}
+
+/// Whether a record of the domain `system` has the number `value`: one that an erasure
+/// left standing after a restore, which the next message would be written over.
+async fn has(
+    connection: &mut PgConnection,
+    store: &Store,
+    system: &str,
+    value: &IdentifierValue,
+) -> Result<bool, EraseError> {
+    let domain: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM pix.identifier_domain WHERE system = $1")
+            .bind(system)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let Some(domain) = domain else {
+        return Ok(false);
+    };
+    let has = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pix.source_record
+                        WHERE domain_id = $1 AND identifier_hmac = $2)",
+    )
+    .bind(domain)
+    .bind(store.sealer().hmac(domain, value).as_slice())
+    .fetch_one(connection)
+    .await?;
+    Ok(has)
+}
+
+/// How many records [`stands`] reads at a time.
+const BATCH: i64 = 10_000;
+
+/// Whether `taken` gives its number to another person while a record of the domain has it.
+///
+/// The line does not say the number, so each record of the domain is read and its trace
+/// compared. A replay does that once for each acceptance.
+pub(super) async fn stands(
+    connection: &mut PgConnection,
+    store: &Store,
+    traces: &Traces,
+    taken: &Acceptance,
+) -> Result<bool, EraseError> {
+    type Row = (Uuid, Uuid, Option<Vec<u8>>, Option<String>);
+    if taken.whom != Whom::Another.as_str() {
+        return Ok(false);
+    }
+    let mut after = Uuid::nil();
+    loop {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT r.id, r.domain_id, r.identifier_sealed, r.identifier_value
+             FROM pix.source_record r JOIN pix.identifier_domain d ON d.id = r.domain_id
+             WHERE d.system = $1 AND r.id > $2 ORDER BY r.id LIMIT $3",
+        )
+        .bind(&taken.system)
+        .bind(after)
+        .bind(BATCH)
+        .fetch_all(&mut *connection)
+        .await?;
+        let Some((last, ..)) = rows.last() else {
+            return Ok(false);
+        };
+        after = *last;
+        for (_, domain, sealed, plain) in rows {
+            let value = told::opened(store, domain, sealed, plain)?;
+            if traces.text(&taken.system, &value)? == taken.trace {
+                return Ok(true);
+            }
+        }
+    }
 }

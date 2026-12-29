@@ -278,7 +278,7 @@ row reads in order without a sequence.
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at`, `deleted_at`, `ending_until` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names; `ending_until` is how long the message of an erasure is still sent after its end (section 6.3) |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
-| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
+| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `beside`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
 | `audit_quarantine` | `id`, `record_sealed`, `key_id`, `quarantined_at` | a record the repository refused, kept for an operator; the readiness indicator `audit_outbox` is down while it holds one |
 | `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code`, `lag_seconds`, `event`, `person_id`, `error_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7), with its lag from the instant its MSH-7 names, its trigger event, the person its record is in and its first error code, which a source's page shows |
@@ -314,7 +314,10 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   the record before, and to a subscription that is off too, which finds it when it is
   enabled (GDPR Art. 19). A subscriber whose message was withdrawn, or whose criteria named
   the patient, and whom no message of the act tells is named to the administrator, as is
-  each HL7 v2 consumer without one.
+  each HL7 v2 consumer without one. An ending subscription is told of a deletion alone, and
+  the message about another person whom a withdrawn one named (`outbox.beside`) is not sent
+  to one that ended. A message is written only while its subscription takes it, asked in the
+  same statement under the row's lock, so a feed that races with the end writes none.
 - **The way past the triggers:** `pix.erase` alone. It runs as the owner of the schema and
   sets `pix.erasing` for its own time, and `pix.refuse_change` asks for both.
 - **The check:** before the commit `pix.naming` reads the columns of the catalog for each
@@ -342,7 +345,9 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   administrator, who says whom it is for (another person, or the same patient) and why. Its
   trace goes, and the act takes the next line of the journal, since the replay of the
   erasure would else write the trace back and refuse the new person. The line holds the
-  trace and not the number.
+  trace and not the number. While a record has the number, one a replay left standing, it is
+  not accepted for another person, whose messages would be written over that record; a
+  replay then stops at the line, and `--leave` does not pass it.
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions

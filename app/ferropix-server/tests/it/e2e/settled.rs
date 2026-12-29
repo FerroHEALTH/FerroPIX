@@ -44,6 +44,7 @@ async fn written(store: &Store) -> Uuid {
     outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
         .expect("written")
+        .expect("a row")
 }
 
 /// Whether the row `id` holds a payload, and one without its pseudonyms.
@@ -131,7 +132,8 @@ async fn the_form_without_pseudonyms_goes_with_the_payload() {
     };
     let id = outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
-        .expect("written");
+        .expect("written")
+        .expect("a row");
     assert_eq!((true, true), held(store.pool(), id).await, "it waits");
     outbox::withdrawn(&store, id).await.expect("withdrawn");
     assert_eq!((false, false), held(store.pool(), id).await);

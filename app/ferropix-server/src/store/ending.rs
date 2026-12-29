@@ -6,7 +6,7 @@
 //! A subscriber that ends its own is sent nothing from that moment on (PMIR 1.6.0
 //! §2:3.94.4.5). When an administrator or an erasure ends one, the messages that tell of
 //! an erasure go out first, since the subscriber holds a copy of what was erased (GDPR
-//! Art. 19), and within seven days. One that is `off` asked to be sent nothing, so it is sent
+//! Art. 19), and within seven days. It gets nothing that tells of anybody else. One that is `off` asked to be sent nothing, so it is sent
 //! nothing then either. Whoever is not told by a message is named to the administrator, who
 //! tells them. No specification governs an end by anyone but the subscriber: our own design.
 
@@ -80,7 +80,7 @@ pub async fn end(
     let acts: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT erasure FROM pix.outbox
          WHERE subscription_id = $1 AND erasure IS NOT NULL
-           AND delivered_at IS NULL AND abandoned_at IS NULL",
+           AND NOT beside AND delivered_at IS NULL AND abandoned_at IS NULL",
     )
     .bind(id)
     .fetch_all(&mut *connection)
@@ -89,7 +89,8 @@ pub async fn end(
     // A message the subscriber refused for good is tried once more, as an enable does.
     sqlx::query(
         "UPDATE pix.outbox
-         SET abandoned_at = CASE WHEN $2 AND erasure IS NOT NULL THEN NULL ELSE now() END,
+         SET abandoned_at = CASE WHEN $2 AND erasure IS NOT NULL AND NOT beside
+                 THEN NULL ELSE now() END,
              next_at = CASE WHEN isfinite(next_at) THEN next_at ELSE now() END
          WHERE subscription_id = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
     )

@@ -135,6 +135,7 @@ async fn answer(store: &Store, payload: String) -> Uuid {
     outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
         .expect("written")
+        .expect("a row")
 }
 
 #[tokio::test]

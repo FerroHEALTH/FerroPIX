@@ -179,6 +179,8 @@ pub(super) struct Acceptance {
     pub actor: String,
     /// Whom it is accepted for.
     pub whom: String,
+    /// The system of the domain of the number.
+    pub system: String,
     /// The trace of the number, as base64, which is of one key alone.
     pub trace: String,
 }

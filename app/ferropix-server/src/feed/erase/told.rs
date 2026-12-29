@@ -64,12 +64,7 @@ pub(super) async fn numbers(
     .await?;
     rows.into_iter()
         .map(|(domain, system, hmac, sealed, plain, alone)| {
-            let value = match sealed {
-                Some(sealed) => store.sealer().open(domain, &sealed)?,
-                None => plain
-                    .and_then(IdentifierValue::new)
-                    .ok_or(SealError::Malformed)?,
-            };
+            let value = opened(store, domain, sealed, plain)?;
             Ok(Number {
                 system,
                 value,
@@ -78,6 +73,21 @@ pub(super) async fn numbers(
             })
         })
         .collect()
+}
+
+/// Opens a number of `domain`, which the store holds as `sealed` or as `plain`.
+pub(super) fn opened(
+    store: &Store,
+    domain: Uuid,
+    sealed: Option<Vec<u8>>,
+    plain: Option<String>,
+) -> Result<IdentifierValue, SealError> {
+    match sealed {
+        Some(sealed) => store.sealer().open(domain, &sealed),
+        None => plain
+            .and_then(IdentifierValue::new)
+            .ok_or(SealError::Malformed),
+    }
 }
 
 /// Keeps the subscriptions from being ended by somebody else until the erasure is
@@ -329,17 +339,37 @@ fn asks_for(criteria: &str, gone: &BTreeSet<PersonId>, numbers: &[Number]) -> bo
     }
 }
 
-/// Writes the messages of `changes`, for the subscriptions that are off or ending too.
+/// Writes the messages of `changes` for the subscriptions of `audience`.
 ///
 /// A subscriber that is off takes its messages when it comes back. The erasure withdrew
 /// what waited for it, so without this it would keep the person for good (GDPR Art. 19).
+/// One that is ending is told of a deletion alone, which holds no demographics.
 pub(super) async fn tell(
     connection: &mut PgConnection,
     store: &Store,
     changes: &[Change],
+    audience: Audience,
 ) -> Result<(), FeedError> {
     notify::notify(&mut *connection, store, changes).await?;
-    announce::feed(connection, store, changes, Audience::Holding).await?;
+    announce::feed(connection, store, changes, audience).await?;
+    Ok(())
+}
+
+/// Tells again of the persons `others`, whom a withdrawn message named beside an erased
+/// record. A subscription that ends is not sent these messages.
+pub(super) async fn tell_beside(
+    connection: &mut PgConnection,
+    store: &Store,
+    others: &BTreeSet<Uuid>,
+) -> Result<(), EraseError> {
+    let changes = standing(connection, others).await?;
+    let marked = "SELECT set_config('pix.erasure_beside', $1, true)";
+    sqlx::query(marked)
+        .bind("true")
+        .execute(&mut *connection)
+        .await?;
+    tell(connection, store, &changes, Audience::Holding).await?;
+    sqlx::query(marked).bind("").execute(connection).await?;
     Ok(())
 }
 

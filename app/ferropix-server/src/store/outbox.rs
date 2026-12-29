@@ -249,7 +249,10 @@ fn sealed(sealer: &Sealer, id: Uuid, payload: &SecretString) -> Result<Vec<u8>, 
 }
 
 /// Writes `message` to the outbox through `executor`, sealed under `sealer`,
-/// and returns its id.
+/// and returns its id; `None` when its subscription ended, so that nobody waits for it.
+///
+/// An ending subscription takes the messages of an erasure alone
+/// ([`crate::store::ending`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Seal`] when the payload is empty or cannot be
@@ -258,7 +261,7 @@ pub async fn enqueue<'c, E>(
     executor: E,
     sealer: &Sealer,
     message: &Message,
-) -> Result<Uuid, StoreError>
+) -> Result<Option<Uuid>, StoreError>
 where
     E: PgExecutor<'c>,
 {
@@ -270,11 +273,20 @@ where
         .map(|payload| sealed(sealer, id, payload))
         .transpose()?;
     let attempts = i32::try_from(message.max_attempts).unwrap_or(i32::MAX);
-    sqlx::query(
-        "INSERT INTO pix.outbox
+    // NOTE: PostgreSQL 18 §13.2.1: a locking SELECT that waited reads the row again as it is
+    // committed, so a feed that waits for the end of the subscription finds it ended.
+    let written = sqlx::query(
+        "WITH taking AS MATERIALIZED (
+             SELECT 1 FROM pix.subscription
+             WHERE id = $8 AND (deleted_at IS NULL OR (ending_until > now()
+                 AND nullif(current_setting('pix.erasure', true), '') IS NOT NULL))
+             FOR KEY SHARE)
+         INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,
               subscription_id, consumer, pseudonym_domain_id, without_sealed)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+         SELECT $1::uuid, $2::text, $3::text, $4::text, $5::bytea, $6::bytea, $7::integer,
+                $8::uuid, $9::text, $10::uuid, $11::bytea
+         WHERE $8 IS NULL OR EXISTS (SELECT 1 FROM taking)",
     )
     .bind(id)
     .bind(message.channel.as_str())
@@ -289,7 +301,7 @@ where
     .bind(without)
     .execute(executor)
     .await?;
-    Ok(id)
+    Ok((written.rows_affected() > 0).then_some(id))
 }
 
 /// Claims up to `limit` due rows for `lease`, oldest first, and opens their

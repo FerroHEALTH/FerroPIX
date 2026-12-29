@@ -40,6 +40,7 @@ use crate::feed::{Context, FeedError, link};
 use crate::store::ending::Ended;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, SealError};
+use crate::store::subscription::Audience;
 use crate::store::{Store, StoreError};
 
 pub mod accept;
@@ -311,6 +312,11 @@ pub enum EraseError {
     /// The store refuses no such number, so there is none to accept.
     #[error("the number is not refused as an erased one")]
     NotRefused,
+    /// A record of the domain has the number that is accepted for another person.
+    #[error(
+        "a record of the domain still has the number, so the next message would be written over another person"
+    )]
+    Standing,
     /// The connection broke during the commit, so nobody knows whether it was done.
     #[error("the outcome of the erasure is not known")]
     Unknown(#[source] sqlx::Error),
@@ -429,16 +435,18 @@ async fn remove(
     let touched = reach.touched();
     told::hold(connection).await?;
     let numbers = told::numbers(connection, store, &records).await?;
-    let (messages, mut again) = told::withdraw(connection, store, &touched, &numbers).await?;
+    let (messages, named) = told::withdraw(connection, store, &touched, &numbers).await?;
 
     let subjects = Subjects::default();
     let action = write::recorded(connection, ERASE, context, subjects, None).await?;
+    let of_them = named.iter().copied().filter(|one| touched.contains(one));
+    let mut stay: BTreeSet<Uuid> = of_them.collect();
     for record in reach.goes.records.keys() {
         let left = link::close_link(connection, *record, action).await?;
-        again.extend(left.map(PersonId::uuid));
+        stay.extend(left.map(PersonId::uuid));
     }
     let deleted: Vec<Change> = reach.ended.iter().copied().map(Change::Deleted).collect();
-    told::tell(connection, store, &deleted).await?;
+    told::tell(connection, store, &deleted, Audience::Deleted).await?;
 
     // Each value is read before its rows go, and looked for afterwards.
     let keys: Vec<String> = sqlx::query_scalar(
@@ -456,8 +464,10 @@ async fn remove(
         .bind(&touched)
         .execute(&mut *connection)
         .await?;
-    let changes = told::standing(connection, &again).await?;
-    told::tell(connection, store, &changes).await?;
+    let changes = told::standing(connection, &stay).await?;
+    told::tell(connection, store, &changes, Audience::Holding).await?;
+    let others = named.difference(&stay).copied().collect();
+    told::tell_beside(connection, store, &others).await?;
 
     let ended = told::unasked(connection, &reach.goes.persons, &numbers).await?;
     let erased: Vec<Uuid> = records.iter().chain(&gone).copied().collect();

@@ -52,6 +52,11 @@ registered again? Then a steward or an administrator has it taken again: `POST
 /operator/erased-numbers/accept` with the `system`, the `value`, `taken_for`
 (`another-person` or `same-patient`) and a `reason` that names no patient. The source sends its message again after that.
 
+First tell those whom the erasure named under `tell_yourself`: they may still hold the
+former patient under the number. While a record has the number, one that was left standing
+after a restore, `another-person` answers `409` and nothing changes. Erase that record
+first, or the new person's messages would be written over it.
+
 The audit record names the number. The acceptance has a line of its own in the journal of
 erasures, so a restored backup does not refuse the number again. While `line_safe` is
 false, restore no backup. A pseudonym of an erased patient is never given out again.

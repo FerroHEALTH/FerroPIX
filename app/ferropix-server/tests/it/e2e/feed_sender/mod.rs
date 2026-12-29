@@ -31,7 +31,7 @@ use ferropix_server::audit::Audit;
 use ferropix_server::config::section::domain::{DomainKind, DomainSeed};
 use ferropix_server::config::section::outbox::Outbox;
 use ferropix_server::feed::Context;
-use ferropix_server::outbox::{self, Backoff, Channels, PmirChannel};
+use ferropix_server::outbox::{self, Backoff, Channels, Ends, PmirChannel};
 use ferropix_server::store::Store;
 use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::record::{Channel, PersonId};
@@ -208,10 +208,12 @@ pub(super) fn sender(
                 initial: Duration::from_millis(20),
                 max: Duration::from_millis(40),
             },
+        }),
+        hl7v2: None,
+        ends: Some(Ends {
             audit: audit.clone(),
             registry: url::Url::parse(MASTER).expect("a URL"),
         }),
-        hl7v2: None,
     };
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let retention = Outbox::default().resolve().expect("the default retention");

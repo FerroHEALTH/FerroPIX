@@ -301,7 +301,7 @@ async fn write(
         }),
         None => None,
     };
-    outbox::enqueue(
+    let written = outbox::enqueue(
         &mut *connection,
         store.sealer(),
         &Message {
@@ -316,7 +316,7 @@ async fn write(
         },
     )
     .await?;
-    Ok(true)
+    Ok(written.is_some())
 }
 
 /// The ITI-93 message of `notices` to `destination`, encoded in `format`.

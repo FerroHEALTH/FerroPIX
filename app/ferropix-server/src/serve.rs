@@ -121,7 +121,11 @@ pub async fn serve_settings(
     let guarded = fhir::routes(at, mounts, &smart, &health, &lifecycle, &audit, &backend)
         .map_err(ServeError::Routes)?;
     let (guarded, mut channels) = with_xcpd(guarded, xcpd, &store, &matching, at, &audit, &wake)?;
-    channels.pmir = pmir_channel(&pmir, &public_base_url, &audit)?;
+    channels.pmir = pmir_channel(&pmir)?;
+    channels.ends = Some(outbox::Ends {
+        audit: audit.clone(),
+        registry: public_base_url.clone(),
+    });
     channels.hl7v2 = mllp_channel(hl7v2.as_ref(), &audit);
     let window = Arc::new(usage_report::window(server.base_path.as_str()));
     let listener = bind(&server).await?;
@@ -274,6 +278,7 @@ fn with_xcpd(
         xcpd: Some(gateway.channel()),
         pmir: None,
         hl7v2: None,
+        ends: None,
     };
     Ok((guarded.merge(xcpd::routes(gateway)), channels))
 }
@@ -404,8 +409,6 @@ fn with_feed(store: store::Store, settings: &Settings, wake: &store::outbox::Wak
 /// Returns [`ServeError::Pmir`] when the client cannot be built.
 fn pmir_channel(
     pmir: &config::section::profiles::PmirSettings,
-    public_base_url: &url::Url,
-    audit: &audit::Audit,
 ) -> Result<Option<outbox::PmirChannel>, ServeError> {
     if !pmir.enabled {
         return Ok(None);
@@ -417,8 +420,6 @@ fn pmir_channel(
             initial: pmir.initial_backoff,
             max: pmir.max_backoff,
         },
-        audit: audit.clone(),
-        registry: public_base_url.clone(),
     }))
 }
 

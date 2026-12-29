@@ -82,6 +82,9 @@ const UNREADABLE: &str = "a waiting message does not open, so nobody can say who
 /// The refusal of a record that something still names.
 const NAMED: &str = "the store would still name the record; the log says where";
 
+/// The detail of a number that a record left standing still has.
+const STANDING: &str = "a record of the domain still has the number, and the next message for another person would be written over it: erase that record first";
+
 /// What nobody checks but the administrator (GDPR Art. 17(3)(e), 18(1)(c), #1360).
 const NO_HOLD: &str = "FerroPIX cannot put a hold on a record yet: check yourself that no legal claim and no request for restriction needs it (GDPR Art. 17(3)(e) and 18(1))";
 
@@ -310,6 +313,7 @@ pub(super) fn refused(error: &EraseError) -> Response {
         EraseError::Stale => (Kind::Stale, STALE),
         EraseError::Feed(feed) if feed.retryable() => (Kind::Stale, STALE),
         EraseError::NotRefused => (Kind::NotFound, NOT_REFUSED),
+        EraseError::Standing => (Kind::ErasureRefused, STANDING),
         EraseError::NotAnswered => (Kind::ErasureRefused, NOT_ANSWERED),
         EraseError::Replaced(_) => (Kind::ErasureRefused, REPLACED),
         EraseError::Held => (Kind::ErasureRefused, HELD),

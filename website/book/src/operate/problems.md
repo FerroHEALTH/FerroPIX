@@ -173,7 +173,8 @@ before, undo that merge first
 
 Nothing was erased. The detail says why: another body answers for the domain, the
 record was replaced, the person has a pseudonym you did not say is dealt with, or a
-waiting message cannot be read.
+waiting message cannot be read. A number is not accepted for another person while a
+record still has it: erase that record first.
 
 ### `unknown-domain`
 

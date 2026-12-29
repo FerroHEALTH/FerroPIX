@@ -29,6 +29,7 @@ use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, shared_numbers, snapshot, wire,
 };
 use crate::outcome;
+use crate::pdqm::patient::shown;
 use crate::problem::{self, Kind};
 use crate::store::{held, record};
 
@@ -188,12 +189,13 @@ async fn read(
     let mut rows: QueryBuilder<Postgres> = QueryBuilder::new(format!(
         "SELECT p.id, p.status, s.person_id IS NOT NULL AS live,
                 to_char(p.changed_at AT TIME ZONE 'UTC', '{UTC}') AS changed_at,
-                (SELECT v.demographics::text
+                (SELECT ({shown})::text
                  FROM pix.source_record r
                  JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
                  WHERE r.id = s.record_id) AS demographics
          FROM pix.person p
-         LEFT JOIN pix.person_served s ON s.person_id = p.id"
+         LEFT JOIN pix.person_served s ON s.person_id = p.id",
+        shown = shown!(),
     ));
     push_filters(&mut rows, filters, &single);
     rows.push(" ORDER BY p.changed_at DESC, p.id DESC LIMIT ");

@@ -61,9 +61,11 @@ export function MaybeTwins({ pair }: Readonly<{ pair: Pair }>) {
                 <TableBody>
                     {rows.map(([label, shown]) => (
                         <TableRow key={label}>
-                            <TableCell className="font-medium">{label}</TableCell>
-                            <TableCell>{shown(pair.a)}</TableCell>
-                            <TableCell>{shown(pair.b)}</TableCell>
+                            <TableCell oneLine className="font-medium">
+                                {label}
+                            </TableCell>
+                            <TableCell className="min-w-22">{shown(pair.a)}</TableCell>
+                            <TableCell className="min-w-22">{shown(pair.b)}</TableCell>
                         </TableRow>
                     ))}
                 </TableBody>

@@ -5,11 +5,13 @@
 //!
 //! Nothing can be erased without it, since a restored backup would bring the
 //! records back and nobody would see it (GDPR Art. 17 and 32(1)(c)). Its key is one
-//! of its own, because `db reseal` cannot reach the lines, and the time its lines
+//! of its own, because `db reseal` cannot reach the lines. So is the key of the traces
+//! of the erased numbers, which cannot be written again under another one: the key of
+//! the journal can be changed without it. The time its lines
 //! are kept has no default, because it has to be above the age of the oldest
 //! backup, which only the site knows. No specification governs it: our own design.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ferrohealth_config::units::Duration as Span;
@@ -30,7 +32,11 @@ pub struct Erasure {
     /// The file holding the base64 of the 32-byte key its lines are sealed under.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<PathBuf>,
-    /// How long a line keeps what it says, longer than the oldest backup is kept.
+    /// The file holding the base64 of the 32-byte key of the traces of erased numbers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_key_file: Option<PathBuf>,
+    /// How long a line keeps what it says, and an erased number is refused after it was
+    /// last sent; longer than the oldest backup is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_numbers: Option<Span>,
 }
@@ -42,7 +48,9 @@ pub struct ErasureSettings {
     pub journal: PathBuf,
     /// The key its lines are sealed under.
     pub key: SealingKey,
-    /// How long a line keeps what it says.
+    /// The key of the traces of erased numbers.
+    pub number_key: SealingKey,
+    /// How long a line keeps what it says, and a trace after its number was last sent.
     pub keep: Duration,
 }
 
@@ -52,7 +60,8 @@ impl Erasure {
     /// # Errors
     /// Returns [`Error::Missing`] for a key that is not set beside another one,
     /// [`Error::Secret`] when the key file cannot be read, and [`Error::Value`] for a
-    /// key file that does not hold the base64 of 32 bytes and for a time of 0.
+    /// key file that does not hold the base64 of 32 bytes, for a time of 0 and for two
+    /// keys that are the same.
     pub fn resolve(&self) -> Result<Option<ErasureSettings>, Error> {
         let missing = |key: &str| Error::Missing {
             key: key.to_owned(),
@@ -64,10 +73,14 @@ impl Erasure {
             .journal
             .clone()
             .ok_or_else(|| missing("erasure.journal"))?;
-        let file = self
+        let key = self
             .key_file
             .as_deref()
             .ok_or_else(|| missing("erasure.key_file"))?;
+        let number_key = self
+            .number_key_file
+            .as_deref()
+            .ok_or_else(|| missing("erasure.number_key_file"))?;
         let keep = self
             .keep_numbers
             .ok_or_else(|| missing("erasure.keep_numbers"))?;
@@ -77,19 +90,30 @@ impl Erasure {
                 rule: "it must be above 0",
             });
         }
-        let key = read_secret_file("erasure.key", file)?;
-        let key = SealingKey::from_base64(key.expose_secret()).map_err(|KeyFormatError| {
-            Error::Value {
-                key: String::from("erasure.key_file"),
-                rule: "the file holds the base64 of exactly 32 bytes",
-            }
-        })?;
+        let key = read_key("erasure.key", key)?;
+        let number_key = read_key("erasure.number_key", number_key)?;
+        if key.bytes() == number_key.bytes() {
+            return Err(Error::Value {
+                key: String::from("erasure.number_key_file"),
+                rule: "it must be another key than erasure.key_file",
+            });
+        }
         Ok(Some(ErasureSettings {
             journal,
             key,
+            number_key,
             keep: keep.get(),
         }))
     }
+}
+
+/// Reads the key of the setting `name` from `file`.
+fn read_key(name: &'static str, file: &Path) -> Result<SealingKey, Error> {
+    let key = read_secret_file(name, file)?;
+    SealingKey::from_base64(key.expose_secret()).map_err(|KeyFormatError| Error::Value {
+        key: format!("{name}_file"),
+        rule: "the file holds the base64 of exactly 32 bytes",
+    })
 }
 
 #[cfg(test)]
@@ -109,6 +133,7 @@ mod tests {
         let whole = Erasure {
             journal: Some(PathBuf::from("/journal")),
             key_file: Some(PathBuf::from("/key")),
+            number_key_file: Some(PathBuf::from("/number-key")),
             keep_numbers: Some(Span::from_days(400)),
         };
         for (without, named) in [
@@ -125,6 +150,13 @@ mod tests {
                     ..whole.clone()
                 },
                 "erasure.key_file",
+            ),
+            (
+                Erasure {
+                    number_key_file: None,
+                    ..whole.clone()
+                },
+                "erasure.number_key_file",
             ),
             (
                 Erasure {

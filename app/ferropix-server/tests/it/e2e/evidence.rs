@@ -200,10 +200,14 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(candidates.len() >= 2, "candidates to move");
     assert_eq!(1, links.len(), "one probabilistic link");
     hold_json(&harness, &candidates, &links).await;
+    let since = schema::migrator()
+        .iter()
+        .filter(|file| file.version >= 45)
+        .count();
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 44 })
+            Err(StoreError::MigrationsPending { missing }) if missing == since
         ),
         "a server that does not migrate refuses to start"
     );

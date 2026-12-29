@@ -128,6 +128,8 @@ pub(super) struct Me<'a> {
     pub unchanged: bool,
     /// The person its open link names, as the record's lock read it.
     pub current: Current,
+    /// The records of the other patients who had its own identifier ([`passed::holders`]).
+    pub holders: Vec<RecordId>,
 }
 
 impl Me<'_> {
@@ -199,17 +201,19 @@ impl Other {
         if found.is_empty() {
             found.extend(conflict::births(me.subject.births(), self.subject.births()));
         }
-        if grade == Grade::Certain {
-            return found;
+        if grade != Grade::Certain {
+            found.retain(|conflict| {
+                matches!(
+                    conflict,
+                    Conflict::AuthoritativeIdentifier
+                        | Conflict::BirthOrder
+                        | Conflict::BirthOrderUnsaid
+                )
+            });
         }
-        found.retain(|conflict| {
-            matches!(
-                conflict,
-                Conflict::AuthoritativeIdentifier
-                    | Conflict::BirthOrder
-                    | Conflict::BirthOrderUnsaid
-            )
-        });
+        if me.holders.contains(&self.record) {
+            found.insert(0, Conflict::NumberPassedOn);
+        }
         found
     }
 }

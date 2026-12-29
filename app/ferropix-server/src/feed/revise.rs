@@ -269,6 +269,9 @@ impl Feeder {
         me.own = valid_own(&domain, own, ending.as_ref());
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
+        if locked.reissued() {
+            me.holders = Box::pin(passed::holders(&mut *transaction, locked.id)).await?;
+        }
         let binds = Binds::of(self, &me, locked.person);
         let written = self
             .write_version(

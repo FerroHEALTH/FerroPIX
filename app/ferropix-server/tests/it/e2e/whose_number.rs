@@ -276,6 +276,18 @@ async fn whoever_could_be_one_patient_or_two_waits_for_a_steward_and_the_source_
             "{what}: {:?}",
             pair.evidence.conflicts
         );
+        // The next message of the new patient scores the pair again.
+        taken(&harness, &with(&mira(&[next()]), &change)).await;
+        assert_eq!(1, queue(&harness, "").await.total, "{what}: again");
+        let pair = candidate(&harness, &pair.id).await;
+        assert!(
+            pair.evidence
+                .conflicts
+                .iter()
+                .any(|conflict| conflict == "number_passed_on"),
+            "{what}: it keeps its reason: {:?}",
+            pair.evidence.conflicts
+        );
     }
 }
 

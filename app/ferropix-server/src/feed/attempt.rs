@@ -252,6 +252,7 @@ pub(super) fn me<'s>(
         postal: blocking::postal_key(subject),
         unchanged: false,
         current: Current::Unread,
+        holders: Vec::new(),
     }
 }
 

@@ -77,7 +77,6 @@ CREATE OR REPLACE FUNCTION pix.erase(records uuid[], gone uuid[], touched uuid[]
     LANGUAGE plpgsql
     SECURITY DEFINER
     SET search_path = pg_catalog, pg_temp
-    SET pix.erasing = 'on'
 AS $$
 DECLARE
     stay uuid[] := ARRAY(SELECT t FROM unnest(touched) t WHERE t <> ALL(gone));
@@ -90,6 +89,9 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pix.record_hold h WHERE h.record_id = ANY(records)) THEN
         RAISE EXCEPTION 'pix.erase: a record is held' USING ERRCODE = 'restrict_violation';
     END IF;
+    -- A SET clause of the function asks for a superuser, since pix.erasing is no setting
+    -- PostgreSQL knows.
+    PERFORM set_config('pix.erasing', 'on', true);
 
     links := ARRAY(SELECT l.id FROM pix.link l
                    WHERE l.record_id = ANY(records) OR l.person_id = ANY(gone));
@@ -162,6 +164,7 @@ BEGIN
     WHERE l.after_person = ANY(gone);
     DELETE FROM pix.pseudonym WHERE person_id = ANY(gone);
     DELETE FROM pix.person WHERE id = ANY(gone);
+    PERFORM set_config('pix.erasing', 'off', true);
 
     FOR sampled IN
         SELECT DISTINCT s.tablename::text FROM pg_stats s

@@ -263,7 +263,7 @@ row reads in order without a sequence.
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
 | `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
 | `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
-| `erased_number` | `trace`, `key_id`, `system`, `erased_at`, `refused_at` | one row per own number of an erased record: an HMAC under a key the store does not hold, and when a source last sent it |
+| `erased_number` | `trace`, `key_id`, `system`, `erased_on`, `refused_on`, `lasting` | one row per own number of an erased record and per pseudonym of an erased person: an HMAC under a key the store does not hold, and the day a source last sent the number |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -322,7 +322,11 @@ takes one record of one Source out of the store, in one transaction. No route ca
   so a feed that waited for the erasure finds it. ITI-104 answers `422` `business-rule`,
   ITI-93 the same for that one identity, HL7 v2 `AE`; a merge that names one on either side
   is refused too. A number a record only carries refuses nothing. The trace goes
-  `keep_numbers` after the last refused message. A message that removes the number answers
+  `keep_numbers` after the last refused message, also while the journal is not whole. It has
+  days and no instants (GDPR Art. 5(1)(c)), since an instant would name its act. An erased
+  pseudonym leaves a trace that does not lapse, and `pseudonym return` gives it to nobody:
+  the record under it may be kept longer. A replay leaves out traces of another key and says
+  so. A message that removes the number answers
   as for any the store does not hold. A server whose key is not the one of the traces does
   not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
   17(3)(b) and (c)).

@@ -391,6 +391,7 @@ mod tests {
             numbers: Left {
                 key: String::from("key"),
                 traces: BTreeSet::from([String::from("trace")]),
+                pseudonyms: BTreeMap::new(),
             },
         }
     }

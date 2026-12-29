@@ -223,7 +223,7 @@ another one, in a domain that gives a person one
 ([Hard conflicts](../operate/matching.md#hard-conflicts)), is graded at most
 `possible`, whatever else agrees, so `onlyCertainMatches` never answers it. That
 also holds for a patient whose number has just changed, until FerroPIX has written the new
-one to the record ([when a number changes](../operate/matching.md#when-the-name-tells-the-children-apart)): `onlyCertainMatches`
+one to the record ([when a number changes](../operate/matching.md#when-a-number-changes)): `onlyCertainMatches`
 then answers nobody. A
 number you mark as retired (`use` is `old`) is not compared. Send
 `multipleBirthInteger` for a twin: when your `Patient` or any record of the

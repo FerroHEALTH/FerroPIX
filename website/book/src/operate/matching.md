@@ -253,6 +253,8 @@ There is one limit. When you load the records of older children, FerroPIX first 
 each one then, so it takes a stand-in that was never replaced for a name. Look at such
 records in your source before you load them.
 
+### When a number changes
+
 When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or
 `Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of

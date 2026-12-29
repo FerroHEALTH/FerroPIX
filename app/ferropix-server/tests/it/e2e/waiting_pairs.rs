@@ -251,6 +251,12 @@ async fn merge_that_took(harness: &Harness, person: &[String]) -> String {
     merge_of(harness, id).await
 }
 
+/// The pairs the page of `merge` names as closed by it.
+async fn closed_by(harness: &Harness, merge: &str) -> Vec<String> {
+    let read = get(harness, &format!("/operator/merges/{merge}")).await;
+    document::<MergeRecord>(&read, "the merge").closed
+}
+
 #[tokio::test]
 async fn the_merge_a_source_sends_closes_the_pair_of_its_two_records() {
     if !e2e_enabled() {
@@ -266,11 +272,7 @@ async fn the_merge_a_source_sends_closes_the_pair_of_its_two_records() {
         assert_eq!(0, queue(&harness, "").await.total, "deferred: {deferred}");
         assert_eq!(Status::Linked, candidate(&harness, &id).await.status);
         let merge = merge_that_took(&harness, &former).await;
-        let kept: MergeRecord = document(
-            &get(&harness, &format!("/operator/merges/{merge}")).await,
-            "the merge",
-        );
-        assert_eq!(vec![id], kept.closed, "the merge names the pair it closed");
+        assert_eq!(vec![id], closed_by(&harness, &merge).await);
     }
 }
 
@@ -289,9 +291,11 @@ async fn a_pair_of_a_replaced_record_waits_until_its_survivor_is_linked() {
     let survivor = listed.rows.iter().find(|row| row.id != id).expect("a pair");
     let read = candidate(&harness, &survivor.id).await;
     let answer = decide(&harness, &survivor.id, &body("link", &read, "")).await;
-    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let decided: Decided = document(&answer, "the link");
     assert_eq!(0, queue(&harness, "").await.total, "one answer for both");
     assert_eq!(Status::Linked, candidate(&harness, &id).await.status);
+    let merge = decided.merge.expect("two persons merged");
+    assert_eq!(vec![id], closed_by(&harness, &merge).await);
 }
 
 #[tokio::test]

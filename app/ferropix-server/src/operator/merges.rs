@@ -28,6 +28,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
+use crate::feed::apart::held_records;
 use crate::feed::merging::{self, Change, MergeRequest, RevertError};
 use crate::feed::steward::DecideError;
 use crate::feed::{Context, undone};
@@ -269,16 +270,16 @@ async fn read_merge(
     };
     let conflicts = pair::conflicts(&mut snapshot, sealer, survivor, merged).await?;
     let pseudonyms = pseudonyms_of(&mut snapshot, merged).await?;
-    let candidates: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT c.id FROM pix.candidate c
-         JOIN pix.link la ON la.record_id = c.record_a AND upper_inf(la.valid)
-         JOIN pix.link lb ON lb.record_id = c.record_b AND upper_inf(lb.valid)
+    let candidates: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "WITH RECURSIVE ",
+        held_records!(),
+        " SELECT c.id FROM pix.candidate c
+         JOIN held a ON a.id = c.record_a
+         JOIN held b ON b.id = c.record_b AND b.person <> a.person
          WHERE c.status IN ('open', 'deferred')
-           AND ((la.person_id = $1 AND lb.person_id = $2) OR (la.person_id = $2 AND lb.person_id = $1))
-         ORDER BY c.id",
-    )
-    .bind(survivor)
-    .bind(merged)
+         ORDER BY c.id"
+    ))
+    .bind([survivor, merged])
     .fetch_all(&mut *snapshot)
     .await?;
     Ok(Some(Preview {

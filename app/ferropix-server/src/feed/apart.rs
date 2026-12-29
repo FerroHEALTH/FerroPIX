@@ -42,6 +42,26 @@ macro_rules! within {
     };
 }
 
+/// The common table `held (person, id)` of a recursive `WITH`: the records of each of the
+/// persons `$1`.
+///
+/// One its Source replaced has no open link, and is with the record that replaced it
+/// until the merge is undone (#1385).
+macro_rules! held_records {
+    () => {
+        "held (person, id) AS (
+             SELECT l.person_id, l.record_id FROM pix.link l
+             WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
+             UNION
+             SELECT h.person, r.id FROM held h
+             JOIN pix.merge_effect e ON e.replaced_by = h.id
+             JOIN pix.source_record r ON r.id = e.record_id AND r.replaced_by = h.id
+         )"
+    };
+}
+
+pub(crate) use held_records;
+
 /// Returns the pairs among `persons` that a steward keeps apart, each once in
 /// either order.
 ///
@@ -58,14 +78,9 @@ pub(super) async fn kept(
     let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
     let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
         within!(),
-        ", held (person, id) AS (
-             SELECT l.person_id, l.record_id FROM pix.link l
-             WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
-             UNION
-             SELECT h.person, r.id FROM held h
-             JOIN pix.merge_effect e ON e.replaced_by = h.id
-             JOIN pix.source_record r ON r.id = e.record_id AND r.replaced_by = h.id
-         ), decided (person, record) AS (
+        ", ",
+        held_records!(),
+        ", decided (person, record) AS (
              SELECT a.head, s.record_id
              FROM pix.steward_action s JOIN within a ON a.id = s.person_id
              WHERE s.kind = 'separate'

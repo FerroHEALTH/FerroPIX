@@ -65,6 +65,7 @@ use crate::fhir::pmir::{Refusal, answer_format, kept, refused, written};
 use crate::fhir::status::Case;
 use crate::fhir::wire;
 use crate::store::Store;
+use crate::store::label;
 use crate::store::record::{Channel, PersonId};
 use ferrohealth_telemetry::request_log::RequestId;
 
@@ -303,8 +304,9 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
 }
 
 /// Returns a warning for each identifier of a change applied to the master
-/// domain `system` that does not find its patient, and for each link whose
-/// statement the store does not hold.
+/// domain `system` that does not find its patient, one for the security labels of a
+/// change that are not kept, and one for each link whose statement the store does not
+/// hold.
 async fn warnings(
     registry: &Registry,
     system: &str,
@@ -342,6 +344,15 @@ async fn warnings(
                 diagnostics,
             }
         }));
+        if label::left_out(patient).next().is_some() {
+            let (issue, diagnostics) = left_out::LABEL;
+            warnings.push(Warning {
+                change,
+                identifier: None,
+                issue,
+                diagnostics,
+            });
+        }
         let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
         links.extend(
             unused

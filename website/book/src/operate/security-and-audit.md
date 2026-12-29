@@ -35,6 +35,10 @@ records, and a patient index answers about every patient. A Source's
 `clients`, so a Source of one domain cannot change another (PIXm 3.1.0
 §2:3.104.5).
 
+A security label on a patient limits none of this: whoever holds the scope reads a
+patient labelled restricted too
+([Security labels](../integrate/pdqm-supplier.md#security-labels)).
+
 A Source is a machine. Its token comes from the client credentials grant
 (RFC 6749 §4.4), so its `sub` is its `client_id` (RFC 9068 §2.2). A
 person's token through the same client is refused.

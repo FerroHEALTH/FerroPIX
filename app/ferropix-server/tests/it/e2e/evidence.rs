@@ -139,6 +139,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "DROP TABLE pix.shared_number",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
         "DROP TABLE pix.identifier_given",
+        "ALTER TABLE pix.source_record DROP CONSTRAINT source_record_confidentiality_check",
         "ALTER TABLE pix.pseudonym DROP COLUMN returned",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {

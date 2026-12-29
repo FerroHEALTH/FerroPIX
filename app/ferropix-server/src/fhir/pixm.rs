@@ -51,6 +51,7 @@ use crate::fhir::left_out;
 use crate::fhir::status::Case;
 use crate::fhir::wire;
 use crate::store::Store;
+use crate::store::label;
 use crate::store::pseudonym;
 use crate::store::record::Channel;
 use crate::store::xref::{self, Lookup};
@@ -407,8 +408,8 @@ impl Manager {
     }
 
     /// Returns a warning for each identifier of `message` that does not find its
-    /// patient after `applied`, and for each link whose statement the store does
-    /// not hold, named by its place in the `Patient`.
+    /// patient after `applied`, for each link whose statement the store does not hold
+    /// and for each security label it does not keep, named by its place in the `Patient`.
     async fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
         let (patient, condition, survivor) = match message {
             Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
@@ -445,7 +446,11 @@ impl Manager {
         let links = unused
             .into_iter()
             .map(|(place, words)| warning(words, Some(format!("Patient.link[{place}]"))));
-        identifiers.chain(links).collect()
+        let labels = label::left_out(patient).map(|place| {
+            let place = format!("Patient.meta.security[{place}]");
+            warning(left_out::LABEL, Some(place))
+        });
+        identifiers.chain(links).chain(labels).collect()
     }
 
     /// Answers the outcome of a feed, whose record the feed transaction

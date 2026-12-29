@@ -80,11 +80,11 @@ A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
 success, or one `error` issue.
 
-Beside a success stands one `warning` issue for each identifier or link in this table.
+Beside a success stands one `warning` issue for each identifier, link or label in this table.
 Its `expression` is the place, `Patient.identifier[1]` for the second identifier, and
-its `diagnostics` the reason. It never holds the value or the reference. The feed is applied, so do not read a warning as a refusal:
+its `diagnostics` the reason. It never holds the value, the reference or the label. The feed is applied, so do not read a warning as a refusal:
 
-| Identifier or link | Issue |
+| Identifier, link or label | Issue |
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored |
@@ -92,10 +92,14 @@ its `diagnostics` the reason. It never holds the value or the reference. The fee
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
+| a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient
 once that Source has fed it and the two records are linked.
+
+The confidentiality you send is given back to whoever reads the patient, and it limits
+nobody in FerroPIX: do not rely on this server to protect the patient.
 
 A success without a warning does not promise that each identifier finds this patient.
 Records of two persons can carry the same number, and ITI-83 then answers `409`. An

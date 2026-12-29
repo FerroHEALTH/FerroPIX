@@ -20,6 +20,7 @@ use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
 use crate::store::held::{self, Held};
+use crate::store::label::{self, Confidentiality};
 use crate::store::record::{self, PersonId};
 
 impl Feeder {
@@ -72,7 +73,8 @@ impl Feeder {
         };
         self.write_version(&mut *transaction, (&locked, &fed), None, None, context)
             .await?;
-        let (action, former) = replace(&mut *transaction, &locked, &kept, context).await?;
+        let (action, former) =
+            replace(&mut *transaction, (&locked, patient), &kept, context).await?;
         let named = beside(carried.clone());
         let (mut subject, mut numbers, mut version) =
             current(&mut *transaction, keys, kept.id, &domains.list).await?;
@@ -135,9 +137,12 @@ impl Feeder {
 
 /// Makes the record `kept` replace `locked`, whose link closes, and returns the
 /// action that records it and the person the link was to.
+///
+/// `locked` keeps the stricter of its confidentiality and `stated`, what the message
+/// states of it, and gives it to `kept` with what its own merges gave it (#1356).
 async fn replace(
     connection: &mut PgConnection,
-    locked: &Locked,
+    (locked, stated): (&Locked, &Patient),
     kept: &Locked,
     context: &Context,
 ) -> Result<(Uuid, Option<PersonId>), FeedError> {
@@ -154,11 +159,30 @@ async fn replace(
     )
     .await?;
     sqlx::query(
-        "WITH block AS (UPDATE pix.record_block SET active = false WHERE record_id = $1)
-         UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1",
+        "WITH block AS (
+             UPDATE pix.record_block SET active = false WHERE record_id = $1
+         ), replaced AS (
+             UPDATE pix.source_record
+             SET active = false, replaced_by = $2,
+                 confidentiality = CASE
+                     WHEN pix.confidentiality_rank($3)
+                          > coalesce(pix.confidentiality_rank(confidentiality), 0) THEN $3
+                     ELSE confidentiality END
+             WHERE id = $1
+             RETURNING id, confidentiality, confidentiality_given
+         )
+         UPDATE pix.source_record k
+         SET confidentiality_given = coalesce(k.confidentiality_given, '{}')
+             || coalesce(r.confidentiality_given, '{}')
+             || CASE WHEN r.confidentiality IS NULL THEN '{}'
+                     ELSE jsonb_build_object(r.id, r.confidentiality) END
+         FROM replaced r
+         WHERE k.id = $2
+           AND (r.confidentiality IS NOT NULL OR r.confidentiality_given IS NOT NULL)",
     )
     .bind(locked.id.uuid())
     .bind(kept.id.uuid())
+    .bind(label::stated(stated).map(Confidentiality::code))
     .execute(&mut *connection)
     .await
     .map_err(store)?;

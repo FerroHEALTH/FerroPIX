@@ -23,6 +23,7 @@ use crate::matching::features::FEATURES_VERSION;
 use crate::store::StoreError;
 use crate::store::blocking;
 use crate::store::identifier::{Rule, retired};
+use crate::store::label::Confidentiality;
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
 
@@ -431,32 +432,19 @@ pub(super) async fn insert(
 }
 
 /// The statements of [`add_version`] before its last `SELECT`: the version,
-/// the head's block row, the head, the identifiers it carries and the
-/// steward action. A version whose message states no security label keeps those
-/// of the version before it ([`crate::store::label`]).
+/// the head's block row, the head with the confidentiality stated, the
+/// identifiers it carries and the steward action.
 macro_rules! version_written {
     () => {
-        "WITH given AS MATERIALIZED (
-             SELECT $3::jsonb AS demographics
-         ), before AS (
-             SELECT n.demographics, p.demographics = n.demographics AS same,
+        "WITH before AS (
+             SELECT p.demographics = $3::jsonb AS same,
                     CASE WHEN p.stated IS NOT NULL THEN p.version::bigint END AS partial
              FROM pix.source_record_version p
-             CROSS JOIN given g
-             CROSS JOIN LATERAL (
-                 SELECT CASE WHEN g.demographics ? 'meta' OR NOT p.demographics ? 'meta'
-                             THEN g.demographics
-                             ELSE g.demographics || jsonb_build_object('meta', p.demographics->'meta')
-                        END AS demographics
-                 OFFSET 0
-             ) n
              WHERE p.record_id = $1 AND p.version = $6
          ), written AS (
              INSERT INTO pix.source_record_version
                  (record_id, version, demographics, channel, request_id, stated)
-             VALUES ($1, $2,
-                     coalesce((SELECT demographics FROM before), (SELECT demographics FROM given)),
-                     $4, $5, $22)
+             VALUES ($1, $2, $3::jsonb, $4, $5, $22)
          ), block AS (
              UPDATE pix.record_block
              SET block_phonetic = $8, block_month = $20, block_initial = $21, block_postal = $9,
@@ -466,8 +454,10 @@ macro_rules! version_written {
                     features_version, removed, carried)
                    IS DISTINCT FROM ($8, $20::smallint, $21, $9, $10, $11, false, $19)
          ), head AS (
-             UPDATE pix.source_record SET head_version = $2, removed_at = NULL
-             WHERE NOT $7 AND id = $1
+             UPDATE pix.source_record SET head_version = $2, removed_at = NULL,
+                 confidentiality = coalesce($24, confidentiality),
+                 confidentiality_given = CASE WHEN $24::text IS NULL THEN confidentiality_given END
+             WHERE (NOT $7 OR $24 IS NOT NULL) AND id = $1
          ), carried AS (
              INSERT INTO pix.carried_identifier
                  (record_id, version, domain_id, identifier_hmac, identifier_sealed,
@@ -494,14 +484,14 @@ const ADD_VERSION: &str = version_written!();
 
 /// [`add_version`]'s statement that also reads the other records, in the
 /// rows after its first, as [`blocking::FEED_OTHERS`] reads them with its
-/// values bound from `$24`. The read sees the store as the statement
+/// values bound from `$25`. The read sees the store as the statement
 /// starts, so its rows are the ones a read after the version would give
 /// for every record but the version's own, which it leaves out (#1078).
 const ADD_VERSION_READING: &str = concat!(
     version_written!(),
     " UNION ALL SELECT o.*, NULL FROM (",
     blocking::feed_others!(
-        "$24", "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32", "$33", "$34"
+        "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32", "$33", "$34", "$35"
     ),
     ") o ORDER BY tier, id"
 );
@@ -531,6 +521,7 @@ pub(super) async fn add_version(
         action,
         stated,
         unchanged,
+        confidentiality,
     } = written;
     let version = record
         .head
@@ -582,7 +573,8 @@ pub(super) async fn add_version(
         .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
         .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
         .bind(stated.map(|stated| stated.pack()))
-        .bind(unchanged);
+        .bind(unchanged)
+        .bind(confidentiality.map(Confidentiality::code));
     let mut rows = match reading {
         Some(binds) => binds.bind(query),
         None => query,
@@ -664,6 +656,8 @@ pub(super) struct Version<'a> {
     /// Whether it states the demographics of the head before it, `None` when
     /// the statement is to compare them.
     pub unchanged: Option<bool>,
+    /// The confidentiality its Source states of the record, `None` to leave it.
+    pub confidentiality: Option<Confidentiality>,
 }
 
 /// What [`add_version`] wrote and read.

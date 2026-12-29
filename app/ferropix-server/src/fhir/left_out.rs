@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the FHIR face tells a Source of an identifier that does not find its
-//! patient, and of a link whose statement the store does not hold, in the answer to
-//! ITI-104 and to ITI-93.
+//! patient, of a link whose statement the store does not hold and of a security
+//! label it does not keep, in the answer to ITI-104 and to ITI-93.
 //!
 //! PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
@@ -63,6 +63,13 @@ const MERGES_NOTHING: (IssueType, &str) = (
 const NOT_STORED: (IssueType, &str) = (
     IssueType::NotSupported,
     "the link is not stored: what it names is no record of this patient here",
+);
+
+/// What a security label is told that the store does not keep. It names no label,
+/// since one can tell the illness it is to protect.
+pub(super) const LABEL: (IssueType, &str) = (
+    IssueType::NotSupported,
+    "a security label is not stored: one code of HL7 v3 Confidentiality is kept, the strictest, and no label of another kind; do not rely on this server to act on it",
 );
 
 /// Returns the place, from `0`, of each link of `patient` whose statement the

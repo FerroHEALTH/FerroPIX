@@ -281,6 +281,7 @@ async fn relist(
         action: None,
         stated,
         unchanged: Some(true),
+        confidentiality: None,
     };
     write::add_version(connection, keys, version, context, None).await?;
     Ok(())

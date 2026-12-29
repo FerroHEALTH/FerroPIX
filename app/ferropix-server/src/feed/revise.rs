@@ -24,6 +24,7 @@ use crate::feed::{
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
 use crate::store::demographics;
+use crate::store::label;
 use crate::store::record::{self, Domains, RecordId};
 
 impl Feeder {
@@ -161,6 +162,7 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        let confidentiality = label::stated(patient);
         let mut lost = Vec::new();
         let completed = self
             .completed(
@@ -179,7 +181,9 @@ impl Feeder {
             own,
         } = identity;
         let domain = &domain;
-        let fed = Fed::new(patient, &carried)?.stating(completed.as_ref(), revising.stated);
+        let fed = Fed::new(patient, &carried)?
+            .stating(completed.as_ref(), revising.stated)
+            .labelled(confidentiality);
         let locked = match locked {
             Some(locked) => locked,
             None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,

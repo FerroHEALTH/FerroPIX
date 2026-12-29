@@ -304,10 +304,12 @@ pub(super) async fn give_back(
                 from
             }
             Back::Reinstated(from, before) => {
+                take_label(connection, effect.record).await?;
                 reinstate(connection, store, (effect.record, before), context).await?;
                 from
             }
             Back::Removed => {
+                take_label(connection, effect.record).await?;
                 remove(connection, effect.record).await?;
                 given.removed = given.removed.saturating_add(1);
                 continue;
@@ -317,6 +319,31 @@ pub(super) async fn give_back(
         given.moved = given.moved.saturating_add(1);
     }
     Ok(given)
+}
+
+/// Takes the confidentiality the subsumed `record` and its own merges gave off the
+/// record that replaced it, and off each that replaced that one since (#1356).
+async fn take_label(connection: &mut PgConnection, record: RecordId) -> Result<(), FeedError> {
+    sqlx::query(
+        "WITH RECURSIVE above (id) AS (
+             SELECT replaced_by FROM pix.source_record WHERE id = $1
+             UNION
+             SELECT r.replaced_by FROM pix.source_record r JOIN above a ON r.id = a.id
+         ), gave AS (
+             SELECT array_append(ARRAY(SELECT jsonb_object_keys(r.confidentiality_given)),
+                                 r.id::text) AS records
+             FROM pix.source_record r WHERE r.id = $1
+         )
+         UPDATE pix.source_record k
+         SET confidentiality_given = nullif(k.confidentiality_given - g.records, '{}')
+         FROM gave g
+         WHERE k.id IN (SELECT id FROM above) AND k.confidentiality_given ?| g.records",
+    )
+    .bind(record.uuid())
+    .execute(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
+    Ok(())
 }
 
 /// Removes the subsumed `record`, which the store knows from the merge

@@ -300,6 +300,10 @@ pub enum EraseError {
         #[source]
         source: SealError,
     },
+    /// A sender has the message `message`, which tells of the record and would arrive after
+    /// the news of the erasure.
+    #[error("a message about the record is with a sender")]
+    Sending(Uuid),
     /// The case number holds a number or a pseudonym of the patient, and would stay.
     #[error("the case number holds a number of the patient")]
     NamesPatient,

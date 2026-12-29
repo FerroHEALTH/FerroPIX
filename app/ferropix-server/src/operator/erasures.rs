@@ -61,6 +61,9 @@ const NOT_REFUSED: &str =
 /// The refusal of what changed since the preview.
 const STALE: &str = "the record or its person changed since the preview, so nothing was erased";
 
+/// The refusal while a message about the record is on its way.
+const SENDING: &str = "a message about the record is being sent at this moment, so nothing was erased: ask again, within five minutes at the latest it is over";
+
 /// The refusal of a body that does not answer for the domain.
 const NOT_ANSWERED: &str = "the identifier domain does not name this body as the one that answers for its records (`answered_by`)";
 
@@ -334,6 +337,7 @@ pub(super) fn refused(error: &EraseError) -> Response {
         EraseError::Standing => (Kind::ErasureRefused, STANDING),
         EraseError::NotAnswered => (Kind::ErasureRefused, NOT_ANSWERED),
         EraseError::Replaced(_) => (Kind::ErasureRefused, REPLACED),
+        EraseError::Sending(_) => (Kind::Stale, SENDING),
         EraseError::NamesPatient => (Kind::InvalidRequest, NAMES_PATIENT),
         EraseError::Held => (Kind::ErasureRefused, HELD),
         EraseError::Master => (Kind::ErasureRefused, MASTER),

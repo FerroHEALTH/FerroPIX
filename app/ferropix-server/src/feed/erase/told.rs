@@ -113,14 +113,19 @@ pub(super) async fn hold(connection: &mut PgConnection) -> Result<(), EraseError
 /// in any domain are told of again. An XCPD answer names its patient by numbers and
 /// demographics, so there a number that another record carries too counts as well; the
 /// community that asked asks again.
+///
+/// # Errors
+/// Returns [`EraseError::Sending`] when a sender has one of them: with two replicas it
+/// could arrive after the deletion, and its subscriber would keep the patient.
 pub(super) async fn withdraw(
     connection: &mut PgConnection,
     store: &Store,
     touched: &[Uuid],
     numbers: &[Number],
 ) -> Result<(Vec<Uuid>, BTreeSet<Uuid>), EraseError> {
-    let waiting: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, channel, payload_sealed FROM pix.outbox
+    let waiting: Vec<(Uuid, String, Vec<u8>, bool)> = sqlx::query_as(
+        "SELECT id, channel, payload_sealed, coalesce(claimed_until > clock_timestamp(), false)
+         FROM pix.outbox
          WHERE delivered_at IS NULL AND abandoned_at IS NULL ORDER BY id FOR UPDATE",
     )
     .fetch_all(&mut *connection)
@@ -128,7 +133,7 @@ pub(super) async fn withdraw(
     let mut withdrawn = Vec::new();
     let mut told = BTreeSet::new();
     let mut values = BTreeSet::new();
-    for (id, channel, sealed) in waiting {
+    for (id, channel, sealed, sending) in waiting {
         let payload =
             store
                 .sealer()
@@ -148,6 +153,9 @@ pub(super) async fn withdraw(
         let ids = ids_in(text);
         if found.is_empty() && !touched.iter().any(|person| ids.contains(person)) {
             continue;
+        }
+        if sending {
+            return Err(EraseError::Sending(id));
         }
         withdrawn.push(id);
         if !answer {

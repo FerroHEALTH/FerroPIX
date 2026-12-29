@@ -457,7 +457,8 @@ async fn probabilistic(
 /// `me` and `other` with no steward, and returns the older and the younger, or merges nothing
 /// and returns the conflict that forbids it: the two hold different identifiers
 /// in a domain that gives a person one, a steward keeps them apart, or they may be two
-/// children of one birth.
+/// children of one birth. The scored record has to be the person's still: one that was
+/// erased meanwhile joins nobody.
 async fn link_alone(
     connection: &mut PgConnection,
     (me, other): (&Me<'_>, &Other),
@@ -469,6 +470,18 @@ async fn link_alone(
     let [older, younger] = ranked.as_slice() else {
         return Err(FeedError::Contention);
     };
+    let scored_still: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pix.link
+                        WHERE record_id = $1 AND person_id = $2 AND upper_inf(valid))",
+    )
+    .bind(other.record.uuid())
+    .bind(other.person.uuid())
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(store)?;
+    if !scored_still {
+        return Err(FeedError::Contention);
+    }
     if older.held.contradicts(&younger.held) {
         return Ok(Err(Conflict::AuthoritativeIdentifier));
     }

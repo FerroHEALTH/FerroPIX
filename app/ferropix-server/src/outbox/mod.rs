@@ -68,6 +68,11 @@ const SWITCHED_OFF: Backoff = Backoff {
     max: Duration::from_secs(300),
 };
 
+/// How long the rows of one claim are sent. The last one begun has the other half of the
+/// lease to end in, so nothing is sent after its lease, when an erasure takes it for a
+/// message that no sender has.
+const IN_HAND: Duration = Duration::from_secs(LEASE.as_secs().div_euclid(2));
+
 /// The rows one claim takes.
 const BATCH: i64 = 16;
 
@@ -190,7 +195,14 @@ async fn run(
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
                 progressed = !claimed.is_empty();
+                let since = tokio::time::Instant::now();
                 for row in claimed {
+                    if since.elapsed() >= IN_HAND {
+                        tracing::warn!(
+                            "a batch of messages takes too long to send; the rest falls due again after its lease"
+                        );
+                        break;
+                    }
                     deliver(&store, &channels, row).await;
                     if *stopped.borrow() {
                         tracing::info!("the outbox sender stops: the server is draining");

@@ -35,6 +35,8 @@ Nothing is erased by itself when a retention period ends ([#1349](https://github
    preview's, and `exceptions_checked` set to `true` once you did step 2. A case number
    that holds a number of the patient is refused, because it stays. Has the patient a
    pseudonym since the preview? Then the answer is `409`: ask for the preview again.
+   It is `409` too while a message about the patient is being sent: ask again after some
+   minutes.
 
 It cannot be undone, so have a second person check it. Read the answer: `tell_yourself`
 names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `waiting_for`

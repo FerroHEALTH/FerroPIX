@@ -331,6 +331,9 @@ where
 /// Claims up to `limit` due rows for `lease`, oldest first, and opens their
 /// payloads.
 ///
+/// Until the lease is over or its outcome is recorded, the row says that a sender has it
+/// (`claimed_until`), and no erasure withdraws it.
+///
 /// An ITI-93 row is claimed only while no earlier row of its subscription
 /// waits and the subscriber did not disable it, and an ITI-10 row only while no
 /// earlier row of its consumer waits.
@@ -344,7 +347,9 @@ where
 pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Claimed>, StoreError> {
     let lease_ms = i64::try_from(lease.as_millis()).unwrap_or(i64::MAX);
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "UPDATE pix.outbox SET next_at = now() + make_interval(secs => $2::double precision / 1000)
+        "UPDATE pix.outbox
+         SET next_at = now() + make_interval(secs => $2::double precision / 1000),
+             claimed_until = now() + make_interval(secs => $2::double precision / 1000)
          WHERE id IN (
              SELECT o.id FROM pix.outbox o
              WHERE o.id IN (SELECT p.id FROM {PENDING} p) AND o.next_at <= now()
@@ -554,7 +559,7 @@ pub async fn failed(
             let wait_ms = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
             sqlx::query(
                 "UPDATE pix.outbox
-                 SET attempts = attempts + 1, last_failure = $2,
+                 SET attempts = attempts + 1, last_failure = $2, claimed_until = NULL,
                      next_at = now() + make_interval(secs => $3::double precision / 1000)
                  WHERE id = $1",
             )
@@ -590,7 +595,8 @@ pub async fn failed(
 pub async fn refused(store: &Store, id: Uuid, failure: &str) -> Result<(), StoreError> {
     sqlx::query(
         "UPDATE pix.outbox
-         SET attempts = attempts + 1, last_failure = $2, next_at = 'infinity'
+         SET attempts = attempts + 1, last_failure = $2, claimed_until = NULL,
+             next_at = 'infinity'
          WHERE id = $1",
     )
     .bind(id)

@@ -34,7 +34,16 @@ PIXm Manager names in `targetId`:
   the answer alone.
 - The demographics are the current version of one of the person's records:
   a record of an `authoritative` domain first, then the most recently
-  received.
+  received. When a Source fed the person's master identity over ITI-93, two
+  things it states are shown beside that record: the links to related persons,
+  and the general practitioner when the record has none of its own. These two
+  return until the master identity's own Source removes them. Nothing else of it
+  is shown, so an address, a contact or a death that a hospital deleted does not
+  come back from the older master identity, also when that is sent again unchanged or with
+  only another link or general practitioner. Any other change in it shows the master
+  identity from then on.
+- `active` is `false` when the Source of every record says so
+  ([below](#an-inactive-patient)).
 - `meta.security` holds the strictest confidentiality any of the person's records has
   ([below](#security-labels)).
 - A merged person reads `active = false`, carries no demographics and has a
@@ -96,7 +105,7 @@ parameters in its URL join those of the body.
 | Parameter | Matches |
 |---|---|
 | `_id` | the person's id, exactly |
-| `active` | `true` for an active person, `false` for a merged one |
+| `active` | `true` for an active person, `false` for a merged one and for one whose every record its Source calls inactive |
 | `family`, `given` | a name part that starts with the value |
 | `identifier` | `system\|value` in that domain, or `value` in any domain, found by the value's HMAC; the master domain's value is the person's id |
 | `telecom` | a contact point's value, in the `ContactPoint.system` the token names |
@@ -121,6 +130,29 @@ every feed, merge, removal or domain change, so a search costs the same
 whether the store holds a thousand persons or a million. A merged person
 holds no records, since a merge moves them to the survivor, so only `_id`
 and `active` find it.
+
+### An inactive patient
+
+A Source says with `Patient.active` `false` that its record is no longer in use. A
+person is served as inactive when the Source of **every** record of the person says
+so. While one record is in use, the person stays active, and the Source that said
+`false` gets a `warning`. What follows from that:
+
+- **A person with an HL7 v2 record stays active.** An ITI-8 message has no field that
+  says a record is no longer in use, so such a record always counts as in use.
+- **A source that stopped sending keeps its patients active.** When a system is gone for
+  good, an administrator retires its domain
+  ([`PATCH /operator/domains/{id}`](../operate/operator-api.md)). Its records then no
+  longer count. Its identifiers are answered as unknown from then on, and a retired
+  domain cannot be taken back.
+- **A record made in error is removed, and not made inactive.** An inactive record is
+  still found and served. Its Source removes it with a
+  [`DELETE` of ITI-104](pixm-manager.md#feed-the-cross-reference-iti-104), which an
+  administrator switches on with `[pixm] remove_patient`. HL7 v2 has no message for it here.
+- **`active=true` hides inactive patients.** Before you register a new patient, search
+  without `active`. Otherwise you may create a patient who is there already.
+- ITI-83 and ITI-119 answer an inactive person like any other, and the PID of an ITI-21
+  answer has no field to show it.
 
 ### Identifier types
 

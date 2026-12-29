@@ -101,7 +101,10 @@ seccomp profile, the Restricted Pod Security Standard. Both pods set
 `enableServiceLinks: false`, so no Service of the namespace reaches a
 container as environment variables. Before Kubernetes 1.33 the feature gates
 of `hostUsers` and `supplementalGroupsPolicy` are off by default, and the API
-server drops both fields. The server's startup
+server drops both fields. An init container runs `ferropix db migrate` before the
+server starts, unless `config.db.migrate` is `false`. It applies the migrations and
+[rewrites the scoring fields](upgrades.md#the-rollout) for as long as that takes, since no
+probe watches it. The server's startup
 and readiness probes ask `/health/readiness` and its liveness probe
 `/health/liveness`; the console's both ask `/up`. `deploy/helm/validate.sh` lints and renders the chart and holds
 the manifests to the Kubernetes schemas with `kubeconform`, and

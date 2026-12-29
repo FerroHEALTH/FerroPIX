@@ -135,6 +135,14 @@ is kept, never what another source said.
   the time of a death also when PID-30 is not read, and PID-24 `Y` marks a twin also
   when PID-25 is no number. Two twins marked so wait for a data steward,
   and a shared number does not join them.
+- **A sex or a birth order that is not read** is not taken for none. Where nothing
+  was known, the record keeps that there was a value, and a newborn's record waits for a
+  data steward instead of joining another one
+  ([Hard conflicts](../operate/matching.md#hard-conflicts)). An empty field does not end
+  this. Send a value that can be read, or `""` when you know none.
+- **A birth order that corrects another** and is not read ends the one before it: the
+  patient is then one of several, of whom the order is not known.
+  A single birth sent before does not stay, since the new value may correct it.
 - **The order:** EVN-2 orders the messages of a source. An older message that
   arrives after a newer one gives only the fields no newer message stated, so a
   late death still arrives and an old name takes no new one away. A message
@@ -191,9 +199,9 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
-| `AA`, ERR `PID^1^8` code `103`, `W` | The terminology server does not translate the sex. What the source said of it before stays. Send a code of table 0001. |
-| `AA`, ERR `PID^1^30` or `PID^1^24` code `103`, `W` | The field does not read as yes or no and changes nothing: what the source said of the death or the multiple birth before stays. Send `Y` or `N`. |
-| `AA`, ERR `PID^1^25` code `102`, `W` | The birth order is no number from 1 and is not stored. PID-24 is read without it: after `N` an order sent before goes, else it stays. |
+| `AA`, ERR `PID^1^8` code `103`, `W` | The terminology server does not translate the sex. What the source said of it before stays. If it said none, the record joins no other that states a sex. Send a code of table 0001. |
+| `AA`, ERR `PID^1^30` or `PID^1^24` code `103`, `W` | The field does not read as yes or no: what the source said of the death or the multiple birth before stays, except a single birth. After a PID-24 like this, a newborn's record not known as one of a multiple birth may wait for a data steward. Send `Y` or `N`, or `""` when you do not know; an empty field does not end it. |
+| `AA`, ERR `PID^1^25` code `102`, `W` | The birth order is no number from 1 and is not stored. PID-24 is read without it, and an order sent before goes. A newborn's record may wait for a data steward. Send the order, or `""` when you do not know; an empty field does not end it. |
 | `AA`, ERR `PID^1^2`, `4`, `19` or `20` code `0`, `W` | The field holds a number PID-3 does not. It is not stored: send it in PID-3 with its assigning authority. |
 | `AA`, ERR `PID^1^21` code `0`, `W` | The mother's identifier is not stored. |
 | `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, PID-3 has two of it, or a newer message stated the list. Send the list in an A08 of that patient. |
@@ -230,7 +238,8 @@ within 30 days is recognised; an older MSH-10 sent again is a new message.
 The face maps PID to a `Patient`, and a `Patient` back into the PID of an
 ITI-21 answer, through the structure maps of the HL7 v2-to-FHIR 1.0.0 guide
 (`hl7.fhir.uv.v2mappings`) with FerroBRIDGE's corrections, which
-`ferrobridge-hl7v2` is built with. A table value (PID-8 by table 0001, the
+`ferrobridge-hl7v2` is built with. A table value (PID-8 by table 0001, PID-24
+and PID-30 by table 0136, the
 name type by 0200, the address type by 0190, the telecommunication use and
 equipment type by 0201 and 0202) is a code of a terminology, so the face
 translates each one by `ConceptMap/$translate` on the FHIR R4 terminology

@@ -142,7 +142,7 @@ pub(super) async fn leading(
     .bind(person)
     .fetch_optional(&mut *connection)
     .await?;
-    let served = served.map(|(_, demographics, _)| demographics);
+    let served = served.map(|(_, demographics, ..)| demographics);
     Ok(served.as_deref().map(demographics::stored).transpose()?)
 }
 

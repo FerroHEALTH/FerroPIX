@@ -139,6 +139,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
              DROP COLUMN key_id",
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DROP TABLE pix.shared_number",
+        "ALTER TABLE pix.source_record DROP CONSTRAINT source_record_former_check",
         "DROP FUNCTION pix.still_ahead(uuid, integer, integer)",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
         "DROP TABLE pix.identifier_given, pix.identifier_period, pix.identifier_ahead",

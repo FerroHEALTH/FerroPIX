@@ -529,23 +529,28 @@ every field the scorer compares, so a birth order that differs, or a single birt
 beside a multiple one, also holds the grade at `possible` whatever the score
 (#1297, R4 `Patient.multipleBirth[x]`: "For disambiguation of multiple-birth
 children"). A record that states no order may be of either child, so a child of a
-multiple birth joins nobody without a steward until both sides state the same order,
-or until the name tells the children apart (below); such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
+multiple birth joins nobody without a steward until both sides state the same order;
+such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
 a link the order is compared over every record of both persons, and ITI-119 compares
 the input's with every current record of a person (#1308): one record that states the
 input's order settles it, and without one the person is graded as such a pair is.
-**When the name tells.** The children of one birth who are named do not share a first
-given name; a stand-in such as "Baby girl" they do. So what a record leaves unsaid of a
-birth or a sex holds a pair only where no name of the patient's own agrees: two records
+**When the name tells.** The children of one birth who are named seldom share a first
+given name; a stand-in such as "Baby girl" they do. So a birth or a sex that is not
+read (below) holds a pair only where no name of the patient's own agrees: two records
 of one family name, one first given name and one full birth date are of one child when
 one of the two bears that name as its own. A record does when the name is the one it
 leads with, its Source does not call it temporary (R4 `name-use` `temp`), and the
-record began after the child's first 28 days, the neonatal period. A record that began
+record began more than 180 days after the birth. The number is our own design: a birth
+may be registered weeks later (within 42 days in England,
+<https://www.gov.uk/register-birth>), and twins born early move to another hospital
+late. A record that began
 earlier may still show the stand-in, however often it was sent since, and no list of
 such words is kept: FerroPIX knows none of any language. Two second given names of
 which neither begins the other settle nothing, since twins may share a first name and
-differ in the second. A name never outweighs two orders that differ. The bit is kept
+differ in the second. A name never outweighs what is known: not two orders that
+differ, and not an order or "one of several" beside a record that does not state the
+same order, whose twin that record may be about. The bit is kept
 with the scoring features, so a feed reads nothing more for it. A record loaded long
 after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
 told from a name.

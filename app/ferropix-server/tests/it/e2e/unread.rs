@@ -16,6 +16,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use serde_json::{Value, json};
 
+use super::decisions::queue;
 use super::match_identifiers::{graded, grades, matched};
 use super::operator::{document, get};
 use super::pixm::{Harness, synthetic_seeds};
@@ -38,7 +39,7 @@ fn absent(reason: &str) -> Value {
 
 /// The day before today, when a newborn of these cases was born, as FHIR writes a date.
 ///
-/// A child whose record began in its first 28 days may still have a stand-in for a name.
+/// A child whose record began in its first 180 days may still have a stand-in for a name.
 pub(super) fn yesterday() -> String {
     let today = jiff::tz::Offset::UTC.to_datetime(jiff::Timestamp::now());
     today.date().yesterday().expect("a day before").to_string()
@@ -153,29 +154,103 @@ async fn an_older_patient_is_joined_by_name_whatever_is_not_read_of_the_birth_or
     if !e2e_enabled() {
         return;
     }
-    let grown = |mut said: Value| {
-        said["birthDate"] = json!("1961-04-12");
-        said["name"] = json!([{"family": "Wolderink", "given": ["Ada"]}]);
-        said
-    };
     for said in [
         json!({"multipleBirthInteger": 0}),
-        json!({"multipleBirthInteger": 2}),
-        json!({"multipleBirthBoolean": true}),
+        json!({"_multipleBirthBoolean": absent("error")}),
         json!({"_gender": absent("error")}),
     ] {
         let harness = Harness::start(synthetic_seeds()).await;
-        let other = grown(json!({"gender": "female"}));
-        fed(&harness, HOSPITAL_DOMAIN, "H-1", &grown(said.clone())).await;
+        let other = older(&["Ada"], json!({"gender": "female"}));
+        fed(
+            &harness,
+            HOSPITAL_DOMAIN,
+            "H-1",
+            &older(&["Ada"], said.clone()),
+        )
+        .await;
         fed(&harness, LABORATORY_DOMAIN, "L-1", &other).await;
         assert!(joined(&harness).await, "{said}");
     }
-    let harness = Harness::start(synthetic_seeds()).await;
-    for (system, value, order) in [(HOSPITAL_DOMAIN, "H-1", 1), (LABORATORY_DOMAIN, "L-1", 2)] {
-        let said = grown(json!({"multipleBirthInteger": order}));
-        fed(&harness, system, value, &said).await;
+}
+
+/// `said` of a patient born in 1961, called `given`, whose record begins today.
+fn older(given: &[&str], mut said: Value) -> Value {
+    said["birthDate"] = json!("1961-04-12");
+    said["name"] = json!([{"family": "Wolderink", "given": given}]);
+    said
+}
+
+/// One name, one number and one birth date join no record to a child that is known to be
+/// one of several, whenever the records began: a load of old records brings the stand-ins
+/// of its day, and twins may share a first given name.
+#[tokio::test]
+async fn an_older_child_known_to_be_one_of_several_is_joined_by_no_name() {
+    if !e2e_enabled() {
+        return;
     }
-    assert!(!joined(&harness).await, "two orders are two children");
+    let one: &[&str] = &["Mohammed"];
+    let both: &[&str] = &["Mohammed", "Ali"];
+    let baby: &[&str] = &["Baby girl"];
+    let (second, several) = (
+        json!({"multipleBirthInteger": 2}),
+        json!({"multipleBirthBoolean": true}),
+    );
+    for ((given, said), (other, beside)) in [
+        ((baby, &second), (baby, json!({}))),
+        ((both, &several), (one, json!({}))),
+        ((both, &second), (one, json!({"multipleBirthInteger": 0}))),
+        ((baby, &second), (baby, json!({"multipleBirthInteger": 1}))),
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        fed(
+            &harness,
+            HOSPITAL_DOMAIN,
+            "H-1",
+            &older(given, said.clone()),
+        )
+        .await;
+        fed(
+            &harness,
+            LABORATORY_DOMAIN,
+            "L-1",
+            &older(other, beside.clone()),
+        )
+        .await;
+        assert!(
+            !joined(&harness).await,
+            "{given:?} {said}, {other:?} {beside}"
+        );
+        assert_eq!(1, queue(&harness, "").await.total, "the pair waits");
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        &older(baby, second.clone()),
+    )
+    .await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &older(baby, second)).await;
+    assert!(joined(&harness).await, "one order is one child");
+}
+
+#[tokio::test]
+async fn an_older_record_that_fits_both_children_of_one_birth_joins_neither() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (system, value, said) in [
+        (HOSPITAL_DOMAIN, "H-1", json!({"multipleBirthInteger": 1})),
+        (LABORATORY_DOMAIN, "L-1", json!({"multipleBirthInteger": 2})),
+        (PRACTICE_DOMAIN, "P-1", json!({})),
+    ] {
+        fed(&harness, system, value, &older(&["Baby girl"], said)).await;
+    }
+    let practice = owner(&harness, PRACTICE_DOMAIN, "P-1").await;
+    assert!(!joined(&harness).await);
+    assert_ne!(owner(&harness, HOSPITAL_DOMAIN, "H-1").await, practice);
+    assert_ne!(owner(&harness, LABORATORY_DOMAIN, "L-1").await, practice);
 }
 
 #[tokio::test]

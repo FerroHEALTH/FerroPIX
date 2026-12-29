@@ -253,9 +253,9 @@ async fn hold_apart(
 
 /// Takes out of `ranked` each person that is another child of one birth than
 /// `me`, a person that `stays` or one kept before it, or that may be, and returns
-/// those it took out with which of the two it is ([`conflict::births`]). It is not one
-/// that may be when a record of `matches` in it bears the name of `me`
-/// ([`conflict::named_alike`]).
+/// those it took out with which of the two it is ([`conflict::births`]). A value that is
+/// not read holds none of whom a record of `matches` bears the name of `me`
+/// ([`conflict::unless_named`]).
 fn births_apart(
     ranked: &mut Vec<Ranked>,
     (me, matches): (&Me<'_>, &[Other]),
@@ -275,8 +275,8 @@ fn births_apart(
                 other.person == person.person && conflict::named_alike(me.subject, &other.subject)
             })
         };
-        let found = conflict::births(&births, &person.births)
-            .filter(|found| *found != Conflict::BirthOrderUnsaid || !named());
+        let stated = (births.as_slice(), person.births.as_slice());
+        let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, named);
         if let Some(conflict) = found {
             apart.insert(person.person, conflict);
         } else {

@@ -23,9 +23,12 @@ use uuid::Uuid;
 
 use crate::matching::{normalise, unread};
 
-/// How many days after its birth a child is a newborn: the neonatal period, "the first 28
-/// days of life" (WHO, Newborn health). A stand-in for a name is given in it.
-const NEWBORN_DAYS: i64 = 28;
+/// How many days after its birth a child may still have a stand-in for a name.
+///
+/// No specification governs it: our own design. A birth may be registered weeks later, within
+/// 42 days in England (<https://www.gov.uk/register-birth>), and twins born early move to
+/// another hospital late. Six months leave room for both.
+const UNNAMED_DAYS: i64 = 180;
 
 /// The extension that carries the mother's maiden name, which PDQm searches
 /// on (PDQm 3.2.0 §2:3.78.4.1.2.1, `mothersMaidenName`).
@@ -106,10 +109,10 @@ impl Birth {
         Some(Self { year, day })
     }
 
-    /// Returns whether a child born then is a newborn at `at`, or not born yet. A date
-    /// without a day is taken as the last day of its year.
+    /// Returns whether a child born then may have no name yet at `at`, or is not born yet. A
+    /// date without a day is taken as the last day of its year.
     #[must_use]
-    pub fn newborn_at(self, at: jiff::Timestamp) -> bool {
+    pub fn unnamed_at(self, at: jiff::Timestamp) -> bool {
         let (month, day) = self.day.unwrap_or((12, 31));
         let at = jiff::tz::Offset::UTC.to_datetime(at).date();
         i16::try_from(self.year)
@@ -117,7 +120,7 @@ impl Birth {
             .zip(i8::try_from(month).ok().zip(i8::try_from(day).ok()))
             .and_then(|(year, (month, day))| jiff::civil::Date::new(year, month, day).ok())
             .and_then(|born| at.since(born).ok())
-            .is_some_and(|age| i64::from(age.get_days()) <= NEWBORN_DAYS)
+            .is_some_and(|age| i64::from(age.get_days()) <= UNNAMED_DAYS)
     }
 
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
@@ -293,7 +296,7 @@ pub struct Subject {
     pub names: Vec<Name>,
     /// Whether its first given name may be the stand-in a newborn has until it is named,
     /// such as "Baby girl", which two children of one birth can share: the record began
-    /// while the child was a newborn ([`Subject::begun`]), or its Source says that the name
+    /// while the child may have had no name ([`Subject::begun`]), or its Source says that the name
     /// is temporary (FHIR R4 `name-use`, `temp`).
     #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
     pub stand_in: bool,
@@ -426,7 +429,7 @@ impl Subject {
     /// so. One a Source first gave an older patient is the patient's own.
     #[must_use]
     pub fn begun(mut self, at: jiff::Timestamp) -> Self {
-        self.stand_in |= self.birth.is_some_and(|birth| birth.newborn_at(at));
+        self.stand_in |= self.birth.is_some_and(|birth| birth.unnamed_at(at));
         self
     }
 
@@ -700,19 +703,20 @@ mod tests {
     }
 
     #[test]
-    fn a_child_is_a_newborn_for_its_first_28_days() {
+    fn a_child_may_have_no_name_for_its_first_180_days() {
         let born = |date: &str| Birth::parse(date).unwrap();
-        for (date, day, newborn) in [
+        for (date, day, unnamed) in [
             ("2026-10-25", "2026-10-25", true),
             ("2026-10-25", "2026-10-24", true),
-            ("2026-10-25", "2026-11-22", true),
-            ("2026-10-25", "2026-11-23", false),
+            ("2026-10-25", "2027-04-23", true),
+            ("2026-10-25", "2027-04-24", false),
             ("2026-10-25", "2027-10-26", false),
             ("2026", "2026-12-01", true),
-            ("2026", "2027-02-01", false),
+            ("2026", "2027-06-29", true),
+            ("2026", "2027-06-30", false),
             ("1958-03-14", "2026-10-25", false),
         ] {
-            assert_eq!(newborn, born(date).newborn_at(at(day)), "{date} on {day}");
+            assert_eq!(unnamed, born(date).unnamed_at(at(day)), "{date} on {day}");
         }
     }
 
@@ -727,10 +731,10 @@ mod tests {
         let plain = r#"{"family":"Proefsma","given":["Ada"]}"#;
         let temporary = r#"{"use":"temp","family":"Proefsma","given":["Baby"]}"#;
         assert!(read(plain).begun(at("2026-10-26")).stand_in);
-        let older = read(plain).begun(at("2027-03-01"));
+        let older = read(plain).begun(at("2027-05-01"));
         assert!(older.is_named("ada") && !older.is_named("baby"));
         assert!(read(temporary).begun(at("2036-10-26")).stand_in);
-        let both = read(&format!("{temporary},{plain}")).begun(at("2027-03-01"));
+        let both = read(&format!("{temporary},{plain}")).begun(at("2027-05-01"));
         assert!(both.is_named("ada"), "the temporary name comes last");
         assert!(!both.is_named("baby"));
     }

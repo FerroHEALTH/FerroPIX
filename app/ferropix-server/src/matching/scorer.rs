@@ -517,23 +517,21 @@ mod tests {
     }
 
     #[test]
-    fn a_name_of_the_patients_own_grades_as_if_nothing_were_left_out() {
+    fn a_name_of_the_patients_own_outweighs_what_is_not_read_and_no_known_twin() {
         let scorer = Scorer::new(&Matching::default());
         let whole = scorer.rate(&newborn(None), &newborn(None));
         let own = Subject {
             stand_in: false,
             ..newborn(None)
         };
-        for birth in [
-            MultipleBirth::Unread,
-            MultipleBirth::Several,
-            MultipleBirth::Order(1),
-        ] {
-            assert_eq!(whole, scorer.rate(&own, &newborn(Some(birth))), "{birth:?}");
+        let beside = |birth| scorer.rate(&own, &newborn(Some(birth)));
+        assert_eq!(whole, beside(MultipleBirth::Unread));
+        for birth in [MultipleBirth::Several, MultipleBirth::Order(1)] {
+            assert_eq!(Grade::Probable, beside(birth).1, "{birth:?}");
         }
         let first = Subject {
             multiple_birth: Some(MultipleBirth::Order(1)),
-            ..own
+            ..own.clone()
         };
         let second = newborn(Some(MultipleBirth::Order(2)));
         assert_eq!(Grade::Possible, scorer.rate(&first, &second).1);

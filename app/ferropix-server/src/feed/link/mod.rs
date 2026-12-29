@@ -455,10 +455,11 @@ async fn link_alone(
     if !apart::kept(connection, pair).await?.is_empty() {
         return Ok(Err(Conflict::KeptApart));
     }
-    if let Some(conflict) = conflict::births(&older.births, &younger.births)
-        && (conflict != Conflict::BirthOrderUnsaid
-            || !conflict::named_alike(me.subject, &other.subject))
-    {
+    let stated = (older.births.as_slice(), younger.births.as_slice());
+    let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, || {
+        conflict::named_alike(me.subject, &other.subject)
+    });
+    if let Some(conflict) = found {
         return Ok(Err(conflict));
     }
     let (older, younger) = (older.person, younger.person);

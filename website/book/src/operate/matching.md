@@ -144,8 +144,8 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   same order. Until then the pair is graded at most `probable`, also in ITI-119, and
   waits in the review queue with the `birth_order_unsaid` conflict. ITI-119
   compares your order with every record of a person, so one record that states it is
-  enough. A [name of the patient's own](#when-the-name-tells-the-children-apart) is
-  enough too, so this holds newborns and not a grown twin. When no record says
+  enough. A name is not, because twins may share a first given name. So a grown twin whom
+  one hospital marks and another does not waits for a steward too. When no record says
   that there was a multiple birth, FerroPIX has nothing to go by.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
   record whose source sent a birth order FerroPIX cannot read joins no other by
@@ -162,22 +162,23 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 
 ### When the name tells the children apart
 
-Twins who are named do not share a first given name. So a birth order or a sex that is
-missing or cannot be read keeps two records apart only while they may show a stand-in for
-a name. Two records of one family name, one first given name and one full birth date are
+Twins who are named seldom share a first given name. So a birth order or a sex that
+cannot be read keeps two records apart only while they may show a stand-in for a name. Two records of one family name, one first given name and one full birth date are
 of one child when at least one of them bears that name as the patient's own:
 
 - it is the first given name the record leads with, not an alias or an older name;
 - the source does not call it temporary (`HumanName.use` `temp`);
-- FerroPIX first heard of the patient under that number of the source more than 28 days
-  after the birth. The first 28 days are the newborn period. A record that began in them
+- FerroPIX first heard of the patient under that number of the source more than 180 days
+  after the birth. That number is FerroPIX's own choice: a birth may be registered weeks
+  later, and twins born early move to another hospital late. A record that began earlier
   may still show the stand-in years later.
 
 FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
-different second given names settle nothing, because some twins share the first. Two
-birth orders that differ always keep two records apart.
+different second given names settle nothing, because some twins share the first. A name
+never outweighs what a source does say: two birth orders that differ, or a child known to
+be one of several beside a record that does not state the same order.
 
-There is one limit. When you load the records of older children, FerroPIX first hears of
+There is one limit, and it is about a birth order or a sex that cannot be read. When you load the records of older children, FerroPIX first hears of
 each one then, so it takes a stand-in that was never replaced for a name. Look at such
 records in your source before you load them.
 

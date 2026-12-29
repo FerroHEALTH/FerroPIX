@@ -223,8 +223,8 @@ fn hold_by_sex(scorer: &Scorer, unread: &BTreeSet<Uuid>, found: &mut [Found]) {
 
 /// Holds each of `found` by what all the current records of the person state of
 /// a multiple birth, beside `mine`, what the input states; `read` are the records
-/// the match read. A person of whom one record bears the name of the input is held
-/// only by a birth that contradicts.
+/// the match read. A person of whom one record bears the name of the input is not
+/// held by a value that is not read alone ([`conflict::unless_named`]).
 ///
 /// It reads the store only for the persons whose score a record not read could
 /// lower: with nothing stated in the input, those that grade `certain`.
@@ -273,8 +273,8 @@ async fn hold_by_births(
                 read.iter()
                     .any(|(_, person, _, named)| *named && *person == one.person)
             };
-            let conflict = conflict::births_of_person(mine, stated)
-                .filter(|found| *found != Conflict::BirthOrderUnsaid || !named());
+            let found = conflict::births_of_person(mine, stated);
+            let conflict = conflict::unless_named(found, (mine, stated), named);
             (one.score, one.grade) = scorer.held_by_births(one.score, conflict);
         }
     }

@@ -186,7 +186,7 @@ message and position without quoting the line.
 | `[erasure]` | the journal of erasures: `journal`, `key_file`, `number_key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
 | `[audit]` | the ATNA repository the BALP records go to (`[audit.endpoint]`, `ferrohealth-smart`'s endpoint table, whose `url` is a FHIR base for the FHIR Feed, BALP 1.1.4 §1:52.1.1.1, reached through its outbound client), the spool directory and its bounds |
 | `[terminology]` | the FHIR R4 terminology server the HL7 v2 face translates every table value on (`[terminology.endpoint]`, the same endpoint table, section 7) |
-| `[operator]` | the operator API switch (`enabled`, off by default; on requires `[auth]`) |
+| `[operator]` | the operator API switch (`enabled`, off by default; on requires `[auth]`), `admin_scope`, and `erasure_scope`, which has no default and which production refuses |
 | `[usage_report]` | the FerroPULSE report (section 9) |
 
 A `[[domain]]` entry whose `source_client_id` no `[[trust.issuer]]` lists in
@@ -285,10 +285,11 @@ row reads in order without a sequence.
 | `seal_key` | `key_id`, `pending_key_id`, `set_at` | one row: the id of the key the identifier columns are written under, and the key an unfinished `db reseal` moves them to |
 
 **Erasure** (#1352, GDPR Art. 17(1); how an index erases is our own design). `feed::erase`
-takes one record of one Source out of the store, in one transaction. `POST /operator/erasures` calls it for an administrator, for the body
-the domain names in `answered_by` (Art. 4(7)), with what `POST /operator/erasures/preview`
-said goes. Each message of an erasure carries its act (`outbox.erasure`), so the answer and
-the audit record name who was told and who was not.
+takes one record of one Source out of the store, in one transaction. `POST
+/operator/erasures` calls it for the body the domain names in `answered_by` (Art. 4(7)), with what `POST /operator/erasures/preview`
+said goes. Both take `[operator] erasure_scope`, which has no default and reaches every
+body, and are mounted under the development profile alone until #1352 is done.
+Each message of an erasure carries its act (`outbox.erasure`), so the answer and the audit record name who was told and who was not.
 
 - **What goes:** the record and those it replaced, with their versions, identifiers, keys,
   links, pairs and part in a merge. The person goes when no other record had its last link
@@ -1429,6 +1430,7 @@ scopes:
 | a PMIR subscriber | `system/Subscription.cruds` | ITI-94 |
 | a data steward | `[auth] product_scope` (`__ferropix.steward`) | the operator API: search, the record, the queue and its decisions, merge and unmerge, pseudonym resolution, the audit trail |
 | an administrator | `[operator] admin_scope` (`__ferropix.admin`) | the domains and the pseudonymisation domains, the matching thresholds in effect |
+| one who erases | `[operator] erasure_scope` (no default, development profile alone) | the erasure of a record and its preview (section 4.2) |
 
 The product scopes take the extension form SMART App Launch 2.2.0 gives
 (a string starting with `__`), as FerroBRIDGE's operator scope does. A
@@ -1912,7 +1914,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/shared-numbers` | the numbers more than five persons hold, masked, each with how many (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
-| `POST /operator/erasures/preview`, `POST /operator/erasures` | what goes with a record, and its erasure (section 4.2); administrator |
+| `POST /operator/erasures/preview`, `POST /operator/erasures` | what goes with a record, and its erasure (section 4.2); `erasure_scope`, development profile alone |
 | `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |

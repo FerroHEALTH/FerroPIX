@@ -109,7 +109,7 @@ impl Config {
             self.profile,
             &self.trust,
             &self.basic_grants,
-            &self.operator.admin_scope,
+            &self.operator,
             &fhir_base,
         )?;
         // NOTE: no specification governs this: our own design; a Basic user sends a

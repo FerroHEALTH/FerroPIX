@@ -108,7 +108,7 @@ pub async fn serve_settings(
     } = settings;
     let facts = usage_report::Facts::new(profile, services, domains.len());
     let (smart, reading) = resource_server(auth, &domains).await?;
-    let mounts = fhir::Mounts::of(&pixm, &pdqm, &pmir, &operator);
+    let mounts = fhir::Mounts::of(profile, (&pixm, &pdqm), &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
     let listening = hl7v2::Listening::default();

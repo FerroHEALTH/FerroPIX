@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The `[operator]` section: the switch of the steward's API and the scope
-//! of an administrator.
+//! The `[operator]` section: the switch of the steward's API, the scope of an
+//! administrator and the scope of one who erases.
 //!
 //! The API is mounted under `{base}/operator`, off by default. Every request
 //! to it carries a token of an `[auth]` issuer with the steward scope
@@ -20,6 +20,11 @@ pub struct Operator {
     /// The scope of an administrator, in an extension form of SMART App
     /// Launch 2.2.0 and other than the steward scope.
     pub admin_scope: String,
+    /// The scope that erases a record, in the same form and other than both. It has no
+    /// default, so no token holds it until somebody decides who may, and it is admitted
+    /// under the development profile alone (#1352).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub erasure_scope: Option<String>,
 }
 
 impl Default for Operator {
@@ -27,6 +32,7 @@ impl Default for Operator {
         Self {
             enabled: false,
             admin_scope: String::from("__ferropix.admin"),
+            erasure_scope: None,
         }
     }
 }

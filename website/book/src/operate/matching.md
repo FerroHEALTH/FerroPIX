@@ -349,7 +349,8 @@ patient from the start in either of these ways:
 
 - **list the number twice in one message**, with the period it had, as it was sent before,
   and with its new one: two entries in `Patient.identifier`, or two repetitions in PID-3.
-  This holds for every change;
+  This holds for every single change. A new given name together with another birth year is
+  refused, because a whole insurer can share one period and a mistyped number has it too;
 - after a marriage, send the former name beside the new one, each with the given name: a
   second `Patient.name`, or a second repetition of PID-5;
 - send the renewed number first with the name, birth date and sex as they were, and the
@@ -361,7 +362,9 @@ After the number passed to another patient, these messages under it are read as 
 |---|---|
 | agrees with the patient who has the number now | it is of that patient |
 | states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
+| agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
 | states a period of now | it is of the patient who has it now |
+| would change the given name and the birth year of the patient it is of | refused |
 | states none of these | refused |
 | removes the number | refused |
 
@@ -373,7 +376,8 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 | Refused | What to send |
 |---|---|
 | a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today. For a former one: the period you sent for them before, with the same dates, and no other |
-| a patient with another given name and another birth year than the patient who has the number, who was sent without a last day | Check the number first. Did it pass on: the patient who has it, with the last day, then the next holder. Is it one patient to correct: the new name in one message and the new birth date in the next |
+| a patient with another given name and another birth year than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
+| a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
 | a removal (ITI-104 only) | The patient, with the last day of the number |
 | a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
@@ -382,11 +386,22 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   the number ends, and reads the next holder as a correction of the patient who has it. It
   refuses the message only when no given name is the same and the birth years differ. **A next
   holder who shares a given name or the birth year, or whose message leaves one of them out,
-  still takes the place of the patient before them.** The sex is not compared here: many next
-  holders have the same one.
-- **Registered under the wrong person's name?** The correction changes the name and the birth
-  year at once, so it is refused as well. Send it in two messages, as the table says. In
-  ITI-104 you can also remove the number and send the right patient under it.
+  still takes the place of the patient before them.** Twins share the birth year, and a parent
+  and a child can share the name. The sex is not compared here: many next holders have the
+  same one.
+- **A changed given name or birth year is always told,** with a warning, in every domain: at
+  `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7. The message is stored. Let
+  somebody compare it with the patient you meant: when it is another person, send the one who
+  had the number again, and this one under their own number. The audit record of the message
+  names the field that changed, and no value.
+- **Registered under the wrong person, in ITI-104?** The correction changes the name and the
+  birth year at once, so it is refused as well. Remove the number and send the right patient
+  under it. The other records of the wrong person stay with that person.
+- **Registered under the wrong person, in HL7 v2?** There is no removal. Send the new name in
+  one message and the new birth date in the next, right after each other. The links stand, so
+  let a steward look at the patient afterwards, and take the record out when it is linked to
+  records of the wrong person. Never do this for the next holder of a number: it writes over
+  the one before.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

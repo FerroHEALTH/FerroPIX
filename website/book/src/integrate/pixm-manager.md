@@ -91,17 +91,18 @@ A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
 success, or one `error` issue.
 
-Beside a success stands one `warning` issue for each identifier, link, label or element in this table.
+Beside a success stands one `warning` issue for each identifier, link, label, element or change in this table.
 Its `expression` is the place, `Patient.identifier[1]` for the second identifier, and
 its `diagnostics` the reason. It never holds the value, the reference or the label. The feed is applied, so do not read a warning as a refusal:
 
-| Identifier, link, label or element | Issue |
+| Identifier, link, label, element or change | Issue |
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored. When it is the one you feed, the record is kept and is not found by it |
 | of an authoritative domain, with a `period` that has not begun, in a merge | `business-rule`: the surviving record does not get it; send the surviving patient with it. Outside a merge such a number is [kept for its first day](../operate/matching.md), without a warning |
 | the one you feed, which was another patient's before | `business-rule`: this message began a new patient, and a steward sees the two. If it is one person, [this is how to send it](../operate/matching.md#the-number-a-record-is-fed-under) |
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
+| another first given name (`Patient.name`) or another birth year (`Patient.birthDate`) than the record had, or none any more | `business-rule`: it is stored. If the message is about another person, it was written over the one who had the identifier: [this is what to do](../operate/matching.md#a-message-that-is-refused) |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
 | `Patient.active` `false` without a `replaced-by` link, while another record of the patient is in use | `business-rule`: the record is kept, and the patient is served with `active` `true` |

@@ -130,6 +130,8 @@ enum Whose {
     Former(usize),
     /// That of a patient who has none yet.
     New,
+    /// That of a former holder, who states the identifier for now while another patient has it.
+    Returned,
     /// It cannot be told.
     Unclear,
 }
@@ -137,27 +139,30 @@ enum Whose {
 /// Returns whose record a message means that states the identifier for `when`, by what
 /// it has in common with the `present` holder and with the `former` ones. `over` says
 /// that the identifier of the present holder may be over.
+///
+/// A period is no proof of a patient, since one insurer gives all its patients the same
+/// one: the holder it points to stands only while no other holder agrees better.
 fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whose {
     let agrees = former.iter().any(|holder| holder.agrees);
     let mut stated = former.iter().enumerate().filter(|(_, one)| one.period);
     let stated = match (stated.next(), stated.next()) {
-        (Some((place, _)), None) => Some(place),
+        (Some(one), None) => Some(one),
         (Some(_), Some(_)) => return Whose::Unclear,
         (None, _) => None,
     };
-    match (stated, when) {
-        _ if present.period && stated.is_some() => Whose::Unclear,
-        _ if present.period => Whose::Present,
-        (Some(place), When::Before)
-            if !present.agrees || former.get(place).is_some_and(|one| one.agrees) =>
-        {
-            Whose::Former(place)
-        }
-        (Some(_), When::Before) => Whose::Unclear,
-        _ if present.agrees => Whose::Present,
-        (_, When::Now) if over => Whose::New,
-        (None, When::Now) => Whose::Present,
-        (None, When::Unsaid | When::Before) if over && !agrees => Whose::New,
+    let (whose, holder) = match (stated, when) {
+        _ if present.period && stated.is_some() => return Whose::Unclear,
+        _ if present.period => (Whose::Present, present),
+        (Some((place, one)), When::Before) => (Whose::Former(place), *one),
+        _ if present.agrees => (Whose::Present, present),
+        (_, When::Now) if over => return Whose::New,
+        (None, When::Now) => (Whose::Present, present),
+        (None, When::Unsaid | When::Before) if over && !agrees => return Whose::New,
+        _ => return Whose::Unclear,
+    };
+    match when {
+        _ if holder.agrees || !(present.agrees || agrees) => whose,
+        When::Now => Whose::Returned,
         _ => Whose::Unclear,
     }
 }
@@ -246,7 +251,7 @@ impl Feeder {
         let when = periods.map_or(When::Unsaid, |periods| periods.when);
         match whose(when, present_holder, &former) {
             Whose::Present => Ok(Target {
-                locked: Some(present.asked(!present_holder.0.period)),
+                locked: Some(present.asked()),
                 head,
                 from: None,
             }),
@@ -272,6 +277,7 @@ impl Feeder {
                     ..Target::default()
                 })
             }
+            Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
             Whose::Unclear if when == When::Later => Err(FeedError::HolderUnclear(Unclear::Early)),
             Whose::Unclear => Err(FeedError::HolderUnclear(Unclear::Whose)),
         }
@@ -339,11 +345,35 @@ mod tests {
                         whose(when, (present, over), &[]),
                         "{when:?}"
                     );
-                    let former = [NOTHING, AGREES];
+                    let former = [NOTHING, NOTHING];
                     assert_eq!(Whose::Present, whose(when, (present, over), &former));
                 }
+                let former = [NOTHING, AGREES];
+                assert_eq!(Whose::Present, whose(when, (AGREES, over), &former));
             }
         }
+    }
+
+    #[test]
+    fn a_former_holder_is_never_written_on_the_present_one() {
+        assert_eq!(
+            Whose::Returned,
+            whose(When::Now, (NOTHING, false), &[AGREES])
+        );
+        for over in [false, true] {
+            let present = (PERIOD, over);
+            assert_eq!(Whose::Returned, whose(When::Now, present, &[AGREES]));
+            for when in [When::Unsaid, When::Before, When::Later] {
+                assert_eq!(Whose::Unclear, whose(when, present, &[AGREES]), "{when:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_period_of_one_former_holder_is_no_proof_where_another_one_agrees() {
+        let present = (NOTHING, false);
+        let former = [AGREES, PERIOD];
+        assert_eq!(Whose::Unclear, whose(When::Before, present, &former));
     }
 
     #[test]

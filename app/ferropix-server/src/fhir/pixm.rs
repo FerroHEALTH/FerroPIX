@@ -409,8 +409,8 @@ impl Manager {
 
     /// Returns a warning for each identifier of `message` that does not find its
     /// patient after `applied`, for each link whose statement the store does not hold,
-    /// for each security label it does not keep and for each element whose value is not
-    /// read, named by its place in the `Patient`.
+    /// for each security label it does not keep, for each element whose value is not
+    /// read and for a change of who the patient is, named by its place in the `Patient`.
     async fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
         let (patient, condition, survivor) = match message {
             Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
@@ -455,6 +455,7 @@ impl Manager {
             .await
             .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
         let unread = left_out::not_read(patient)
+            .chain(left_out::changed(applied.changed))
             .map(|(place, words)| warning(words, Some(place.to_owned())));
         identifiers
             .chain(links)
@@ -506,7 +507,7 @@ impl Manager {
         if !warnings.is_empty() {
             tracing::info!(
                 left_out = warnings.len(),
-                "an ITI-104 message is applied, and not each identifier or link of it is held"
+                "an ITI-104 message is applied with warnings"
             );
             outcome.issue.extend(warnings);
         }

@@ -20,6 +20,7 @@ use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
+use crate::matching::features::Changed;
 use crate::matching::subject::IdentifierKey;
 use crate::store::Store;
 use crate::store::held::{self, Held};
@@ -132,6 +133,7 @@ impl Feeder {
             domains: Some(Arc::new(domains)),
             declined,
             passed_on: false,
+            changed: Changed::default(),
         })
     }
 }

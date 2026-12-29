@@ -25,6 +25,7 @@ use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
 };
+use crate::matching::features::Changed;
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
 use crate::store::demographics;
@@ -176,7 +177,7 @@ impl Feeder {
         let Some(present) = locked.filter(unsure) else {
             let numbered = identity.domain.kind == DomainKind::Authoritative;
             return Ok(Target {
-                locked: locked.map(|locked| locked.asked(numbered)),
+                locked: locked.map(|locked| if numbered { locked.asked() } else { locked }),
                 head,
                 from: None,
             });
@@ -309,6 +310,7 @@ impl Feeder {
         Ok(Applied {
             declined: lost,
             passed_on: from.is_some(),
+            changed: written.changed,
             ..applied(&locked, linked, domains)
         })
     }
@@ -405,5 +407,6 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         domains: Some(domains),
         declined: Vec::new(),
         passed_on: false,
+        changed: Changed::default(),
     }
 }

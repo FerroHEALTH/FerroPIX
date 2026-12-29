@@ -5,19 +5,24 @@
 //! forgotten once nobody has sent it for the time the site keeps it. The answer is our
 //! own design; FHIR R4 http.html §3.1.0.4.2 gives `422` for a business rule.
 
+use ferropix_server::config::section::domain::DomainSeed;
 use ferropix_server::feed::erase::journal::{Journal, JournalError};
 use ferropix_server::feed::erase::standing;
+use ferropix_server::feed::returned::{Asked, ReturnError, give};
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::{Job, Store};
 use ferropix_testkit::containers::{e2e_enabled, postgres};
 use http::StatusCode;
+use uuid::Uuid;
 
 use super::{
     HOSPITAL, HOSPITAL_DOMAIN, Harness, SealingKey, anew, asked, count, erased, feed, held_in,
     journal_of, journal_settings, synthetic_seeds,
 };
+use crate::e2e::feed_sender::context;
 use crate::e2e::hl7v2::{V2, adt, code};
-use crate::e2e::{app_role, fresh_key, settings};
+use crate::e2e::registry::{FHIR_JSON, FIRST, MASTER, bundle, entry, refused, with_master};
+use crate::e2e::{BSN_SYSTEM, app_role, bsn, fresh_key, registry, settings};
 
 /// Another patient of the hospital.
 const SECOND: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7702", "Verzingax");
@@ -27,10 +32,9 @@ const ERASED: &str =
     "the record of this identifier was erased, and the identifier is not taken again";
 
 /// A server whose store refuses erased numbers, as `serve` starts it.
-async fn refusing() -> Harness {
+async fn refusing(seeds: Vec<DomainSeed>) -> Harness {
     let postgres = postgres().await.expect("PostgreSQL starts");
     let url = app_role(&postgres).await;
-    let seeds = synthetic_seeds();
     let store = Store::start(&settings(&url, &fresh_key(), true), &seeds, Job::Migrate)
         .await
         .expect("the store starts");
@@ -71,7 +75,7 @@ async fn an_erased_number_is_refused_and_another_of_the_same_patient_is_taken() 
     if !e2e_enabled() {
         return;
     }
-    let harness = refusing().await;
+    let harness = refusing(synthetic_seeds()).await;
     let store = &harness.store;
     feed(&harness, HOSPITAL, Some(81), None).await;
     let asked = asked(store, HOSPITAL).await;
@@ -100,7 +104,7 @@ async fn a_merge_that_names_an_erased_number_is_refused_on_either_side() {
     if !e2e_enabled() {
         return;
     }
-    let harness = refusing().await;
+    let harness = refusing(synthetic_seeds()).await;
     let store = &harness.store;
     feed(&harness, HOSPITAL, None, None).await;
     let asked = asked(store, HOSPITAL).await;
@@ -125,7 +129,11 @@ async fn an_hl7_v2_sender_is_told_that_the_number_was_erased() {
     if !e2e_enabled() {
         return;
     }
-    let face = Box::pin(V2::beside(refusing().await, Cursors::default())).await;
+    let face = Box::pin(V2::beside(
+        refusing(synthetic_seeds()).await,
+        Cursors::default(),
+    ))
+    .await;
     let pid3 = format!("{}^^^HOSP", HOSPITAL.1);
     let said = face.send(&adt("A01", "C-1", &pid3, 4, "19660817")).await;
     assert_eq!("AA", code(&said), "{said}");
@@ -143,7 +151,7 @@ async fn a_number_lapses_once_nobody_sent_it_for_the_whole_time() {
     if !e2e_enabled() {
         return;
     }
-    let harness = refusing().await;
+    let harness = refusing(synthetic_seeds()).await;
     let store = &harness.store;
     for patient in [HOSPITAL, SECOND] {
         feed(&harness, patient, None, None).await;
@@ -175,7 +183,7 @@ async fn a_server_with_another_key_for_the_numbers_is_refused() {
     if !e2e_enabled() {
         return;
     }
-    let harness = refusing().await;
+    let harness = refusing(synthetic_seeds()).await;
     let store = &harness.store;
     feed(&harness, HOSPITAL, None, None).await;
     let asked = asked(store, HOSPITAL).await;
@@ -195,4 +203,86 @@ async fn a_server_with_another_key_for_the_numbers_is_refused() {
         .await
         .expect("it is served");
     assert_eq!(0, count(store, "erased_number").await, "none can be held");
+}
+
+#[tokio::test]
+async fn an_iti_93_message_loses_the_erased_identity_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = refusing(with_master()).await;
+    let store = &harness.store;
+    let created = |second: &str| {
+        bundle(
+            "Create",
+            &[
+                ("ex-patient-create1", FIRST),
+                ("ex-patient-create2", second),
+            ],
+        )
+    };
+    let answer = registry::feed(&harness, &created(registry::SECOND), FHIR_JSON).await;
+    assert!(refused(&answer).is_empty(), "{}", answer.body);
+    let asked = asked(store, (MASTER, FIRST, "")).await;
+    erased(store, &asked).await.expect("erased");
+
+    let another = "3f0c2a5e-0000-4000-8000-000000000003";
+    let answer = registry::feed(&harness, &created(another), FHIR_JSON).await;
+    assert_eq!(
+        vec![(
+            entry(0),
+            String::from("business-rule"),
+            format!("422: {ERASED}"),
+        )],
+        refused(&answer),
+        "PMIR 1.6.0 §2:3.93.4.2.2"
+    );
+    let back = registry::read_patient(&harness, FIRST).await;
+    assert_eq!(StatusCode::NOT_FOUND, back.status, "{}", back.body);
+    let taken = registry::read_patient(&harness, another).await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    assert!(sent_again(store).await);
+}
+
+#[tokio::test]
+async fn a_returned_pseudonym_brings_no_erased_patient_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = refusing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    let value: Uuid = sqlx::query_scalar(
+        "WITH d AS (
+             INSERT INTO pix.pseudonym_domain (namespace, name)
+             VALUES ('urn:oid:2.999.77', 'Research') RETURNING id
+         )
+         INSERT INTO pix.pseudonym (person_id, domain_id, value)
+         SELECT p.id, d.id, uuidv4() FROM pix.person p, d RETURNING value",
+    )
+    .fetch_one(store.pool())
+    .await
+    .expect("a pseudonym");
+    let mut asked = asked(store, HOSPITAL).await;
+    asked.pseudonyms_settled = true;
+    erased(store, &asked).await.expect("erased");
+
+    let national = bsn(81);
+    for (system, number) in [(HOSPITAL.0, HOSPITAL.1), (BSN_SYSTEM, national.expose())] {
+        let asked = Asked {
+            namespace: String::from("urn:oid:2.999.77"),
+            value,
+            system: system.to_owned(),
+            number: number.to_owned(),
+            reason: String::from("the index was restored"),
+        };
+        let refused = give(store, &asked, &context()).await;
+        assert!(
+            matches!(&refused, Err(ReturnError::NoPatient)),
+            "{system}: {refused:?}"
+        );
+    }
+    for table in ["person", "pseudonym", "source_record"] {
+        assert_eq!(0, count(store, table).await, "{table}");
+    }
 }

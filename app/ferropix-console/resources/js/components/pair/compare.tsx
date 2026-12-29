@@ -57,7 +57,9 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
             <TableBody>
                 {byConcern(pair.evidence.fields).map((field) => (
                     <TableRow key={field.field}>
-                        <TableCell oneLine={compact} className="font-medium">{name(field.field)}</TableCell>
+                        <TableCell oneLine={compact} className="font-medium">
+                            {name(field.field)}
+                        </TableCell>
                         <TableCell className={compact ? 'min-w-22' : undefined}>
                             {shown(field.field, field.a)}
                         </TableCell>

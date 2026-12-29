@@ -355,17 +355,17 @@ async fn warnings(
             .next()
             .map(|_place| left_out::LABEL);
         let unread = left_out::not_read(patient).map(|(_place, words)| words);
-        warnings.extend(
-            labels
-                .into_iter()
-                .chain(unread)
-                .map(|(issue, diagnostics)| Warning {
-                    change,
-                    identifier: None,
-                    issue,
-                    diagnostics,
-                }),
-        );
+        let active = left_out::still_active(store, applied, patient)
+            .await
+            .then_some(left_out::STILL_ACTIVE);
+        warnings.extend(labels.into_iter().chain(unread).chain(active).map(
+            |(issue, diagnostics)| Warning {
+                change,
+                identifier: None,
+                issue,
+                diagnostics,
+            },
+        ));
         let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
         links.extend(
             unused

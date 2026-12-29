@@ -451,12 +451,16 @@ impl Manager {
             let place = format!("Patient.meta.security[{place}]");
             warning(left_out::LABEL, Some(place))
         });
+        let active = left_out::still_active(&self.store, applied, patient)
+            .await
+            .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
         let unread = left_out::not_read(patient)
             .map(|(place, words)| warning(words, Some(place.to_owned())));
         identifiers
             .chain(links)
             .chain(labels)
             .chain(unread)
+            .chain(active)
             .collect()
     }
 

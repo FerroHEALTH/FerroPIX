@@ -105,7 +105,7 @@ cross-reference them before a consumer asks ITI-83:
 - `remove` removes a patient: the conditional `DELETE` on the identifier.
 
 A `201` is `Fed::Created` and a `200` `Fed::Updated`, each with the
-`Location` the Manager named; a delete answered `200` or `204` is
+`Location` the Manager named and its warnings; a delete answered `200` or `204` is
 `Removed::Deleted` and `202` `Removed::Accepted`. A `412` (the identifier
 matched more than one resource) and every other answer are typed errors
 with the status and the issue types of the `OperationOutcome`. A Patient

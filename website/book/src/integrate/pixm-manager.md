@@ -68,7 +68,8 @@ conflict case.
   another identifier of the domain is Resolve Duplicate Patient
   (§2:3.104.4.2): `200`, and from then on a query of the subsumed
   identifier answers the survivor's set. Send it on the patient that is replaced: a
-  `link` of type `replaces`, `refer` or `seealso` merges nothing.
+  `link` of type `replaces`, `refer` or `seealso` merges nothing. One to another record
+  of the same patient says what FerroPIX holds already, and you get no warning.
 - `DELETE {base}/fhir/Patient?identifier=system|value` is Remove Patient,
   served only with `[pixm] remove_patient = true` (§2:3.104.4.3): `200`,
   and the identifier is not found afterwards. Removing an identifier the
@@ -90,7 +91,7 @@ its `diagnostics` the reason. It never holds the value or the reference. The fee
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
-| a `link` of another type than `replaced-by` | `not-supported`: not stored, and it merges nothing |
+| a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient

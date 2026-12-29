@@ -24,7 +24,8 @@
 //! hold with `404`. The response names each refused change in its
 //! `MessageHeader.response.details` (§2:3.93.4.2.2), and the others are
 //! applied. An identifier that does not find its patient is named there too, and
-//! a link that is not used, as a warning, and leaves the code `ok`. A failure of the store rolls back every change of the message,
+//! a link whose statement the store does not hold, as a warning, and leaves the
+//! code `ok`. A failure of the store rolls back every change of the message,
 //! answered with its `5xx` (§2:3.93.4.2.2 allows "an error code, 4xx or
 //! 5xx"). One BALP record is written per message (§2:3.93.5.1), inside the
 //! transaction, or for a message refused before any change ran, in a
@@ -43,7 +44,7 @@ use http::request::Parts;
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
 use ihe_iti::outcome::IssueType;
-use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage, Place, Warning};
+use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage, LinkWarning, Warning};
 use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::Format;
 use secrecy::SecretString;
@@ -238,19 +239,21 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
     match committed {
         Ok(outcomes) => {
             let applied = settled_all(&planned, &outcomes);
-            let warnings = warnings(&registry.store, &system, &planned, &outcomes);
-            if !warnings.is_empty() {
+            let (warnings, links) = warnings(&registry, &system, &planned, &outcomes).await;
+            if !warnings.is_empty() || !links.is_empty() {
                 tracing::info!(
                     left_out = warnings.len(),
-                    "an ITI-93 message is applied, and not each identifier or link of it is used"
+                    links = links.len(),
+                    "an ITI-93 message is applied, and not each identifier or link of it is held"
                 );
             }
-            let response = feed::response_with_warnings(
+            let response = feed::response_with_link_warnings(
                 &message,
                 &Uuid::new_v4().to_string(),
                 registry.fhir_base.as_str(),
                 &applied,
                 &warnings,
+                &links,
             );
             written(&response, format, None)
         }
@@ -300,15 +303,17 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
 }
 
 /// Returns a warning for each identifier of a change applied to the master
-/// domain `system` that does not find its patient, and for each link that is not
-/// used.
-fn warnings(
-    store: &Store,
+/// domain `system` that does not find its patient, and for each link whose
+/// statement the store does not hold.
+async fn warnings(
+    registry: &Registry,
     system: &str,
     planned: &[Planned<'_>],
     outcomes: &Outcomes,
-) -> Vec<Warning> {
+) -> (Vec<Warning>, Vec<LinkWarning>) {
+    let store = &registry.store;
     let mut warnings = Vec::new();
+    let mut links = Vec::new();
     for (change, (planned, outcome)) in planned.iter().zip(outcomes).enumerate() {
         let (Planned::Step(step), Some(Ok(applied))) = (planned, outcome) else {
             continue;
@@ -328,24 +333,23 @@ fn warnings(
             values: &own.each_ref().map(String::as_str),
         };
         let missed = untaken(applied, store.sealer(), &fed, listed(patient));
-        let warning = |(issue, diagnostics), place| Warning {
-            change,
-            place,
-            issue,
-            diagnostics,
-        };
         warnings.extend(missed.into_iter().map(|untaken| {
-            warning(
-                left_out::words(untaken.why),
-                untaken.place.map(Place::Identifier),
-            )
+            let (issue, diagnostics) = left_out::words(untaken.why);
+            Warning {
+                change,
+                identifier: untaken.place,
+                issue,
+                diagnostics,
+            }
         }));
-        warnings.extend(
-            left_out::unused_links(patient)
-                .map(|place| warning(left_out::UNUSED_LINK, Some(Place::Link(place)))),
+        let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
+        links.extend(
+            unused
+                .into_iter()
+                .map(|(link, (issue, text))| LinkWarning::new(change, link, issue, text)),
         );
     }
-    warnings
+    (warnings, links)
 }
 
 /// Reads the feed message the request carries, or the answer that refuses
@@ -450,8 +454,8 @@ fn uuid_of(id: &str) -> Option<PersonId> {
         .map(PersonId::from_uuid)
 }
 
-/// What the `replaced-by` reference of a merge names.
-enum Surviving {
+/// What the reference of a link names, the `replaced-by` of a merge among them.
+pub(super) enum Surviving {
     /// A Patient of this Registry with a UUID id.
     Held(PersonId),
     /// A Patient of this Registry whose id is no UUID.
@@ -462,7 +466,7 @@ enum Surviving {
 
 /// Reads the reference `surviving`: `Patient/{id}`, or the same under the
 /// FHIR base `fhir_base` (FHIR R4 references.html, literal references).
-fn surviving_id(fhir_base: &Url, surviving: &str) -> Surviving {
+pub(super) fn surviving_id(fhir_base: &Url, surviving: &str) -> Surviving {
     let base = fhir_base.as_str().trim_end_matches('/');
     let relative = surviving
         .strip_prefix(base)

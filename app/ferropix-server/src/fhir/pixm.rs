@@ -365,7 +365,7 @@ impl Manager {
             _ => return wire::send(&Case::Internal.answer(), format),
         };
         let warnings = match &applied {
-            Ok(applied) => self.warnings(applied, &message),
+            Ok(applied) => self.warnings(applied, &message).await,
             Err(_refused) => Vec::new(),
         };
         self.answer_feed(applied, warnings, false, format)
@@ -407,9 +407,9 @@ impl Manager {
     }
 
     /// Returns a warning for each identifier of `message` that does not find its
-    /// patient after `applied`, and for each link that is not used, named by its
-    /// place in the `Patient`.
-    fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
+    /// patient after `applied`, and for each link whose statement the store does
+    /// not hold, named by its place in the `Patient`.
+    async fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
         let (patient, condition, survivor) = match message {
             Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
             Feed::ResolveDuplicate(merge) => {
@@ -441,12 +441,10 @@ impl Manager {
                     .map(|place| format!("Patient.identifier[{place}]"));
                 warning(left_out::words(untaken.why), place)
             });
-        let links = left_out::unused_links(patient).map(|place| {
-            warning(
-                left_out::UNUSED_LINK,
-                Some(format!("Patient.link[{place}]")),
-            )
-        });
+        let unused = left_out::unused_links(&self.store, &self.endpoint, applied, patient).await;
+        let links = unused
+            .into_iter()
+            .map(|(place, words)| warning(words, Some(format!("Patient.link[{place}]"))));
         identifiers.chain(links).collect()
     }
 
@@ -492,7 +490,7 @@ impl Manager {
         if !warnings.is_empty() {
             tracing::info!(
                 left_out = warnings.len(),
-                "an ITI-104 message is applied, and not each identifier or link of it is used"
+                "an ITI-104 message is applied, and not each identifier or link of it is held"
             );
             outcome.issue.extend(warnings);
         }

@@ -190,23 +190,47 @@ pub enum Applied {
 pub struct Warning {
     /// The change, by its place in [`FeedMessage::changes`].
     pub change: usize,
-    /// What of the change's Patient it is about, `None` when it is about no one
-    /// element.
-    pub place: Option<Place>,
+    /// The identifier it is about, by its place in the `identifier` of the
+    /// change's Patient, `None` when it is about no one of them.
+    pub identifier: Option<usize>,
     /// The issue type of the warning.
     pub issue: IssueType,
     /// The Registry's own words; they never quote the message.
     pub diagnostics: &'static str,
 }
 
-/// The element of a Patient a [`Warning`] is about, by its place from `0`.
+/// A `Patient.link` the Registry did not keep of a change it applied, which the
+/// response tells its Source as a [`Warning`] tells an identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Place {
-    /// One of its `identifier`.
-    Identifier(usize),
-    /// One of its `link`.
-    Link(usize),
+pub struct LinkWarning {
+    /// The change, by its place in [`FeedMessage::changes`].
+    pub change: usize,
+    /// The link, by its place in the `link` of the change's Patient.
+    pub link: usize,
+    /// The issue type of the warning.
+    pub issue: IssueType,
+    /// The Registry's own words; they never quote the message.
+    pub diagnostics: &'static str,
+}
+
+impl LinkWarning {
+    /// Returns the warning of `issue` about the link at `link` of the change at
+    /// `change`, both counted from `0`.
+    #[must_use]
+    pub const fn new(
+        change: usize,
+        link: usize,
+        issue: IssueType,
+        diagnostics: &'static str,
+    ) -> Self {
+        Self {
+            change,
+            link,
+            issue,
+            diagnostics,
+        }
+    }
 }
 
 /// The response to `message` from the Registry at `registry`, with
@@ -240,8 +264,8 @@ pub fn response(
 /// applied.
 ///
 /// Each is an issue of severity `warning` in the contained `OperationOutcome`,
-/// whose `expression` is the identifier or the link, or the Patient of the
-/// change's history entry. A warning leaves the code as it is: `ok` when every change was
+/// whose `expression` is the identifier, or the Patient of the change's history
+/// entry. A warning leaves the code as it is: `ok` when every change was
 /// applied.
 #[must_use]
 pub fn response_with_warnings(
@@ -251,25 +275,51 @@ pub fn response_with_warnings(
     applied: &[Applied],
     warnings: &[Warning],
 ) -> Answer<Bundle> {
-    let warnings = warnings
-        .iter()
-        .map(|warning| {
-            let patient = format!("{}.resource", entry(warning.change));
-            let expression = match warning.place {
-                Some(Place::Identifier(place)) => format!("{patient}.identifier[{place}]"),
-                Some(Place::Link(place)) => format!("{patient}.link[{place}]"),
-                None => patient,
-            };
-            OperationOutcomeIssue {
-                severity: "warning".into(),
-                code: warning.issue.to_string().into(),
-                diagnostics: Some(warning.diagnostics.into()),
-                expression: vec![expression.into()],
-                ..OperationOutcomeIssue::default()
-            }
-        })
-        .collect();
+    let warnings = warnings.iter().map(identifier_issue).collect();
     answered(message, response_id, registry, refusals(applied), warnings)
+}
+
+/// The response [`response_with_warnings`] writes, with `links`, those the
+/// Registry did not keep of the changes that were applied.
+///
+/// Each is an issue of severity `warning` whose `expression` is the link, after
+/// those of `warnings`.
+#[must_use]
+pub fn response_with_link_warnings(
+    message: &FeedMessage,
+    response_id: &str,
+    registry: &str,
+    applied: &[Applied],
+    warnings: &[Warning],
+    links: &[LinkWarning],
+) -> Answer<Bundle> {
+    let links = links.iter().map(|link| {
+        let place = format!("{}.resource.link[{}]", entry(link.change), link.link);
+        warning_issue(link.issue, link.diagnostics, place)
+    });
+    let warnings = warnings.iter().map(identifier_issue).chain(links).collect();
+    answered(message, response_id, registry, refusals(applied), warnings)
+}
+
+/// The issue of `warning`, on its identifier or on the Patient of its change.
+fn identifier_issue(warning: &Warning) -> OperationOutcomeIssue {
+    let patient = format!("{}.resource", entry(warning.change));
+    let place = match warning.identifier {
+        Some(place) => format!("{patient}.identifier[{place}]"),
+        None => patient,
+    };
+    warning_issue(warning.issue, warning.diagnostics, place)
+}
+
+/// An issue of severity `warning` on what `expression` names.
+fn warning_issue(issue: IssueType, diagnostics: &str, expression: String) -> OperationOutcomeIssue {
+    OperationOutcomeIssue {
+        severity: "warning".into(),
+        code: issue.to_string().into(),
+        diagnostics: Some(diagnostics.into()),
+        expression: vec![expression.into()],
+        ..OperationOutcomeIssue::default()
+    }
 }
 
 /// The history entry of the change at `index`, as a `FHIRPath` expression.

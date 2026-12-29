@@ -2,16 +2,26 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the FHIR face tells a Source of an identifier that does not find its
-//! patient, and of a link it does not use, in the answer to ITI-104 and to ITI-93.
+//! patient, and of a link whose statement the store does not hold, in the answer to
+//! ITI-104 and to ITI-93.
 //!
 //! PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
 //! `warning` beside the success is our own design ([`crate::feed::untaken`]).
 
 use fhir_types::r4::patient::Patient;
+use fhir_types::r4::reference::Reference;
 use ihe_iti::outcome::IssueType;
+use url::Url;
 
+use crate::feed::Applied;
 use crate::feed::untaken::Why;
+use crate::fhir::registry::{Surviving, surviving_id};
+use crate::pdqm::PdqError;
+use crate::pdqm::patient::persons;
+use crate::store::identifier::Rule;
+use crate::store::record::in_use;
+use crate::store::{Store, StoreError, xref};
 
 /// Returns the issue type and the diagnostics of `why`, which quote nothing.
 pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
@@ -43,21 +53,92 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
     }
 }
 
-/// The issue type and the diagnostics of a link that [`unused_links`] names.
-pub(super) const UNUSED_LINK: (IssueType, &str) = (
+/// What a `replaces` link is told whose two patients are not one person.
+const MERGES_NOTHING: (IssueType, &str) = (
     IssueType::NotSupported,
     "the link is not stored and merges nothing: two patients are merged by a link of type replaced-by on the one that is replaced",
 );
 
-/// Returns the place, from `0`, of each link of `patient` that is not of type
-/// `replaced-by`.
-pub(super) fn unused_links(patient: &Patient) -> impl Iterator<Item = usize> {
-    // NOTE: PIXm 3.1.0 §2:3.104.4.2.2 and PMIR 1.6.0 §2:3.93.4.1.3 merge by `replaced-by` alone
-    // and are silent on the other codes of FHIR R4 `link-type`: telling the Source is our own design.
-    patient
-        .link
-        .iter()
-        .enumerate()
-        .filter(|(_, link)| link.r#type.value.as_deref() != Some("replaced-by"))
-        .map(|(place, _)| place)
+/// What a `refer` or `seealso` link is told that names no record of the person.
+const NOT_STORED: (IssueType, &str) = (
+    IssueType::NotSupported,
+    "the link is not stored: what it names is no record of this patient here",
+);
+
+/// Returns the place, from `0`, of each link of `patient` whose statement the
+/// store does not hold, with its issue type and diagnostics.
+///
+/// `applied` is what became of the change and `base` the FHIR base. A
+/// `replaced-by` link is the merge itself. Each other type says that another
+/// record is of the same patient (FHIR R4 Patient §8.1.4), which the store holds
+/// when that record is of the same person.
+pub(super) async fn unused_links(
+    store: &Store,
+    base: &Url,
+    applied: &Applied,
+    patient: &Patient,
+) -> Vec<(usize, (IssueType, &'static str))> {
+    let mut unused = Vec::new();
+    for (place, link) in patient.link.iter().enumerate() {
+        let words = match link.r#type.value.as_deref() {
+            Some("replaced-by") => continue,
+            Some("replaces") => MERGES_NOTHING,
+            _ => NOT_STORED,
+        };
+        // NOTE: no specification governs this: our own design; the change is committed, so a link
+        // the store cannot be read for is told as not stored, and the message stays a success.
+        let held = match same_person(store, base, applied, &link.other).await {
+            Ok(held) => held,
+            Err(error) => {
+                tracing::error!(error = %ferrohealth_server::run::chain(&error), "the record a link of an applied message names could not be read");
+                false
+            }
+        };
+        if !held {
+            unused.push((place, words));
+        }
+    }
+    unused
+}
+
+/// Whether `other`, an identifier or a `Patient` of this server, names the person
+/// the change `applied` is in.
+async fn same_person(
+    store: &Store,
+    base: &Url,
+    applied: &Applied,
+    other: &Reference,
+) -> Result<bool, PdqError> {
+    let Some(person) = applied.person else {
+        return Ok(false);
+    };
+    let mut connection = store.pool().acquire().await.map_err(StoreError::from)?;
+    let mut named = Vec::new();
+    if let Some(reference) = other.reference.as_ref().and_then(|r| r.value.as_deref())
+        && let Surviving::Held(id) = surviving_id(base, reference)
+    {
+        named.push(id.uuid());
+    }
+    if let Some(identifier) = &other.identifier
+        && let Some(system) = identifier.system.as_ref().and_then(|s| s.value.as_deref())
+        && let Some(value) = identifier.value.as_ref().and_then(|v| v.value.as_deref())
+        && let Some(domains) = &applied.domains
+        && let Some(domain) = in_use(&domains.list, system)
+        && let Ok(value) = Rule::of(system).normalise(value)
+    {
+        let domain = domain.id.uuid();
+        let hmac = store.sealer().hmac(domain, &value);
+        named.extend(xref::persons(&mut connection, domain, &hmac).await?);
+    }
+    if named.is_empty() {
+        return Ok(false);
+    }
+    named.push(person.uuid());
+    let held = persons(&mut connection, &named).await?;
+    let mut active = named.iter().map(|id| {
+        held.get(id)
+            .map(|person| person.survivor.unwrap_or(person.id))
+    });
+    let first = active.next().flatten();
+    Ok(first.is_some() && active.all(|other| other == first))
 }

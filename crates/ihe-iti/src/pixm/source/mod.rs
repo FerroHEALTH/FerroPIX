@@ -18,7 +18,7 @@
 //!
 //! Each answer is read as FHIR R4's conditional update and delete define it
 //! (§2:3.104.4.1.4): [`Fed::Created`] for a `201`, [`Fed::Updated`] for a
-//! `200`, [`Removed`] for a `200`, `204` or `202`, and an
+//! `200`, each with the Manager's [`Warning`]s, [`Removed`] for a `200`, `204` or `202`, and an
 //! [`error::SourceError`] for every other answer and for no answer, so a
 //! refusal or an outage never reads as an applied message.
 //!
@@ -96,6 +96,7 @@ use super::FHIR_JSON;
 use super::error::InvalidInput;
 use super::identifier::{PatientReference, SourceIdentifier};
 use crate::outbound;
+use crate::outcome::IssueType;
 use error::SourceError;
 use ihe_atna::redact::RedactedUrl;
 use ihe_atna::user::OnBehalfOf;
@@ -128,6 +129,7 @@ impl Fed {
 #[derive(Debug, Clone)]
 pub struct Receipt {
     location: Option<PatientReference>,
+    warnings: Option<Vec<Warning>>,
 }
 
 impl Receipt {
@@ -136,6 +138,63 @@ impl Receipt {
     #[must_use]
     pub fn location(&self) -> Option<&PatientReference> {
         self.location.as_ref()
+    }
+
+    /// Returns the warnings of the `OperationOutcome` the Manager answered
+    /// beside the success, empty when it answered none, and `None` when the
+    /// answer could not be read whole.
+    ///
+    /// The message is applied whatever they are.
+    #[must_use]
+    pub fn warnings(&self) -> Option<&[Warning]> {
+        self.warnings.as_deref()
+    }
+}
+
+/// An issue of severity `warning` a Manager answered beside a success, such as
+/// for an identifier it did not store (FHIR R4 `OperationOutcome.issue`).
+///
+/// It holds nothing of the Manager's text, which may quote an identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Warning {
+    issue: IssueType,
+    place: Option<Place>,
+}
+
+/// What a [`Warning`] is about, by its place in the Patient that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// One of its `identifier`.
+    Identifier(usize),
+    /// One of its `link`.
+    Link(usize),
+}
+
+impl Warning {
+    /// Returns the type of the issue.
+    #[must_use]
+    pub const fn issue(&self) -> IssueType {
+        self.issue
+    }
+
+    /// Returns the place, from `0`, in the `identifier` of the Patient you gave,
+    /// `None` when the warning names no one of them.
+    #[must_use]
+    pub const fn identifier(&self) -> Option<usize> {
+        match self.place {
+            Some(Place::Identifier(place)) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// Returns the place, from `0`, in the `link` of the Patient you gave, `None`
+    /// when the warning names no one of them.
+    #[must_use]
+    pub const fn link(&self) -> Option<usize> {
+        match self.place {
+            Some(Place::Link(place)) => Some(place),
+            _ => None,
+        }
     }
 }
 
@@ -253,8 +312,13 @@ impl PixmSourceClient {
         timeout: Duration,
     ) -> Result<Fed, SourceError> {
         let body = request::revision(identifier, patient)?;
-        self.update(Message::Update { identifier, body }, on_behalf, timeout)
-            .await
+        self.update(
+            Message::Update { identifier, body },
+            patient,
+            on_behalf,
+            timeout,
+        )
+        .await
     }
 
     /// Resolve Duplicate Patient (§2:3.104.4.2): tells the Manager that the
@@ -285,6 +349,7 @@ impl PixmSourceClient {
                 identifier: subsumed,
                 body,
             },
+            patient,
             on_behalf,
             timeout,
         )
@@ -317,16 +382,21 @@ impl PixmSourceClient {
         .await
     }
 
-    /// Sends the conditional update `message` and reads its answer.
+    /// Sends the conditional update `message` of `patient` and reads its answer.
     async fn update(
         &self,
         message: Message<'_>,
+        patient: &Patient,
         on_behalf: &OnBehalfOf,
         timeout: Duration,
     ) -> Result<Fed, SourceError> {
-        self.exchange(message, on_behalf, timeout, response::update, |fed| {
-            fed.receipt().location()
-        })
+        self.exchange(
+            message,
+            on_behalf,
+            timeout,
+            |answer| response::update(answer, patient),
+            |fed| fed.receipt().location(),
+        )
         .await
     }
 

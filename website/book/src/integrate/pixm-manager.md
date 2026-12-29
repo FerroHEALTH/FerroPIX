@@ -67,7 +67,8 @@ conflict case.
 - The same `PUT` whose `Patient` has a `link` of type `replaced-by` to
   another identifier of the domain is Resolve Duplicate Patient
   (§2:3.104.4.2): `200`, and from then on a query of the subsumed
-  identifier answers the survivor's set.
+  identifier answers the survivor's set. Send it on the patient that is replaced: a
+  `link` of type `replaces`, `refer` or `seealso` merges nothing.
 - `DELETE {base}/fhir/Patient?identifier=system|value` is Remove Patient,
   served only with `[pixm] remove_patient = true` (§2:3.104.4.3): `200`,
   and the identifier is not found afterwards. Removing an identifier the
@@ -78,17 +79,18 @@ A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
 success, or one `error` issue.
 
-Beside a success stands one `warning` issue for each identifier in this table. Its
-`expression` is the place, `Patient.identifier[1]` for the second one, and its
-`diagnostics` the reason. It never holds the value. The feed is applied, so do not read a warning as a refusal:
+Beside a success stands one `warning` issue for each identifier or link in this table.
+Its `expression` is the place, `Patient.identifier[1]` for the second identifier, and
+its `diagnostics` the reason. It never holds the value or the reference. The feed is applied, so do not read a warning as a refusal:
 
-| Identifier | Issue |
+| Identifier or link | Issue |
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored |
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
+| a `link` of another type than `replaced-by` | `not-supported`: not stored, and it merges nothing |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient

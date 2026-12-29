@@ -30,6 +30,7 @@ use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use http::request::Parts;
 use http::{HeaderValue, Method, header};
 use ihe_atna::balp::Outcome;
+use ihe_iti::outcome::IssueType;
 use ihe_iti::pixm::audit::manager_query;
 use ihe_iti::pixm::identifier::{IdentifierUse, PatientReference, TargetIdentifier, TargetSystem};
 use ihe_iti::pixm::server::answer;
@@ -406,7 +407,8 @@ impl Manager {
     }
 
     /// Returns a warning for each identifier of `message` that does not find its
-    /// patient after `applied`, named by its place in the `Patient`.
+    /// patient after `applied`, and for each link that is not used, named by its
+    /// place in the `Patient`.
     fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
         let (patient, condition, survivor) = match message {
             Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
@@ -423,23 +425,29 @@ impl Manager {
                 survivor.map_or(own, |kept| kept.value().expose_secret()),
             ],
         };
-        untaken(applied, self.store.sealer(), &fed, listed(patient))
+        let warning =
+            |(code, text): (IssueType, &str), place: Option<String>| OperationOutcomeIssue {
+                severity: "warning".into(),
+                code: code.to_string().into(),
+                diagnostics: Some(text.into()),
+                expression: place.map(Into::into).into_iter().collect(),
+                ..OperationOutcomeIssue::default()
+            };
+        let identifiers = untaken(applied, self.store.sealer(), &fed, listed(patient))
             .into_iter()
             .map(|untaken| {
-                let (code, text) = left_out::words(untaken.why);
-                OperationOutcomeIssue {
-                    severity: "warning".into(),
-                    code: code.to_string().into(),
-                    diagnostics: Some(text.into()),
-                    expression: untaken
-                        .place
-                        .map(|place| format!("Patient.identifier[{place}]").into())
-                        .into_iter()
-                        .collect(),
-                    ..OperationOutcomeIssue::default()
-                }
-            })
-            .collect()
+                let place = untaken
+                    .place
+                    .map(|place| format!("Patient.identifier[{place}]"));
+                warning(left_out::words(untaken.why), place)
+            });
+        let links = left_out::unused_links(patient).map(|place| {
+            warning(
+                left_out::UNUSED_LINK,
+                Some(format!("Patient.link[{place}]")),
+            )
+        });
+        identifiers.chain(links).collect()
     }
 
     /// Answers the outcome of a feed, whose record the feed transaction
@@ -484,7 +492,7 @@ impl Manager {
         if !warnings.is_empty() {
             tracing::info!(
                 left_out = warnings.len(),
-                "an ITI-104 message is applied, and its patient is not found by each identifier"
+                "an ITI-104 message is applied, and not each identifier or link of it is used"
             );
             outcome.issue.extend(warnings);
         }

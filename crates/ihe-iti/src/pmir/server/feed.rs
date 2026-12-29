@@ -190,13 +190,23 @@ pub enum Applied {
 pub struct Warning {
     /// The change, by its place in [`FeedMessage::changes`].
     pub change: usize,
-    /// The identifier it is about, by its place in the `identifier` of the
-    /// change's Patient, `None` when it is about no one of them.
-    pub identifier: Option<usize>,
+    /// What of the change's Patient it is about, `None` when it is about no one
+    /// element.
+    pub place: Option<Place>,
     /// The issue type of the warning.
     pub issue: IssueType,
     /// The Registry's own words; they never quote the message.
     pub diagnostics: &'static str,
+}
+
+/// The element of a Patient a [`Warning`] is about, by its place from `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Place {
+    /// One of its `identifier`.
+    Identifier(usize),
+    /// One of its `link`.
+    Link(usize),
 }
 
 /// The response to `message` from the Registry at `registry`, with
@@ -230,8 +240,8 @@ pub fn response(
 /// applied.
 ///
 /// Each is an issue of severity `warning` in the contained `OperationOutcome`,
-/// whose `expression` is the identifier, or the Patient of the change's history
-/// entry. A warning leaves the code as it is: `ok` when every change was
+/// whose `expression` is the identifier or the link, or the Patient of the
+/// change's history entry. A warning leaves the code as it is: `ok` when every change was
 /// applied.
 #[must_use]
 pub fn response_with_warnings(
@@ -245,8 +255,9 @@ pub fn response_with_warnings(
         .iter()
         .map(|warning| {
             let patient = format!("{}.resource", entry(warning.change));
-            let expression = match warning.identifier {
-                Some(place) => format!("{patient}.identifier[{place}]"),
+            let expression = match warning.place {
+                Some(Place::Identifier(place)) => format!("{patient}.identifier[{place}]"),
+                Some(Place::Link(place)) => format!("{patient}.link[{place}]"),
                 None => patient,
             };
             OperationOutcomeIssue {

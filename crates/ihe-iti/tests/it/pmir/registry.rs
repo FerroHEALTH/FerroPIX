@@ -21,7 +21,7 @@ use ihe_iti::outcome::IssueType;
 use ihe_iti::pmir::error::FeedError;
 use ihe_iti::pmir::feed::{Event, EventKind, Feed, PatientIdentity};
 use ihe_iti::pmir::server::feed::{
-    Applied, Change, FeedMessage, ReadError, Warning, response, response_with_warnings,
+    Applied, Change, FeedMessage, Place, ReadError, Warning, response, response_with_warnings,
 };
 use ihe_iti::pmir::server::notification::{Addressing, Notice, message};
 use ihe_iti::pmir::server::subscription::{Criteria, RequestedSubscription, SubscriptionError};
@@ -234,15 +234,15 @@ fn the_response_names_the_message_and_correlates_a_refused_unmerge() {
 // NOTE: FHIR R4 MessageHeader.response.details: "If any of the issues are errors, the response
 // code SHALL be an error."
 #[test]
-fn a_warning_names_its_identifier_and_leaves_the_code_to_the_refusals() {
+fn a_warning_names_its_place_and_leaves_the_code_to_the_refusals() {
     let read = FeedMessage::read(
         Format::Json,
         vendored("example/Bundle-ex-PMIRBundleCreate.json").as_bytes(),
     )
     .expect("reads");
-    let warning = |identifier| Warning {
+    let warning = |place| Warning {
         change: 0,
-        identifier,
+        place,
         issue: IssueType::CodeInvalid,
         diagnostics: "the identifier is not stored",
     };
@@ -254,6 +254,7 @@ fn a_warning_names_its_identifier_and_leaves_the_code_to_the_refusals() {
     let entry = "Bundle.entry[1].resource.entry";
     let warned = [
         ("warning", format!("{entry}[0].resource.identifier[2]")),
+        ("warning", format!("{entry}[0].resource.link[1]")),
         ("warning", format!("{entry}[0].resource")),
     ];
     let refused = [("error", format!("{entry}[1]"))];
@@ -266,7 +267,11 @@ fn a_warning_names_its_identifier_and_leaves_the_code_to_the_refusals() {
             "r-3",
             "https://pmir.example.org/fhir",
             &[Applied::Applied, second],
-            &[warning(Some(2)), warning(None)],
+            &[
+                warning(Some(Place::Identifier(2))),
+                warning(Some(Place::Link(1))),
+                warning(None),
+            ],
         );
         let Some(Resource::MessageHeader(header)) = &answer.resource().entry[0].resource else {
             panic!("a MessageHeader");

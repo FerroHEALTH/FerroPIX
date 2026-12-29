@@ -1,0 +1,1 @@
+- **Breaking:** `ihe-iti` 0.46.0: a `pmir::server::feed::Warning` names its `place`, an identifier or a link, where it had `identifier`. **To do:** write `place: Some(Place::Identifier(n))` for `identifier: Some(n)`. Nothing else changes. `nl-generic-functions` 0.46.0 requires `ihe-iti` 0.46 and changes nothing else.

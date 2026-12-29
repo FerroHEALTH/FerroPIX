@@ -57,6 +57,10 @@ change is applied, and a warning alone leaves the code `ok`. The reasons are tho
 identifier without a system or a value is not stored, with the code `required`.
 ITI-104 refuses such a `Patient`.
 
+A `link` of another type than `replaced-by` merges nothing and is not stored. The
+change is applied, and the link is named by a `warning` with the code
+`not-supported`, such as at `Bundle.entry[1].resource.entry[0].resource.link[0]`.
+
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,
 the whole message is rolled back and answered `503`, and the Source sends it

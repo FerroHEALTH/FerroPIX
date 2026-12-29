@@ -205,7 +205,7 @@ XML.
   message whose first entry is no `MessageHeader` and a merge that departs
   from the merged Patient profile. It writes the response message, with a
   correlated refusal for each entry the Registry did not apply, such as the
-  `405` of an unmerge, and with a warning for each identifier the Registry did
+  `405` of an unmerge, and with a warning for each identifier or link the Registry did
   not keep, which leaves the code `ok`. It reads an ITI-94 `Subscription` with one of the four
   criteria, refusing any other, says whether a Patient falls under the
   criteria, and builds the ITI-93 message a subscriber receives.

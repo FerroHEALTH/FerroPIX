@@ -23,8 +23,8 @@
 //! an id that is no UUID with `invalid`; an identity the Registry does not
 //! hold with `404`. The response names each refused change in its
 //! `MessageHeader.response.details` (§2:3.93.4.2.2), and the others are
-//! applied. An identifier that does not find its patient is named there too, as
-//! a warning, and leaves the code `ok`. A failure of the store rolls back every change of the message,
+//! applied. An identifier that does not find its patient is named there too, and
+//! a link that is not used, as a warning, and leaves the code `ok`. A failure of the store rolls back every change of the message,
 //! answered with its `5xx` (§2:3.93.4.2.2 allows "an error code, 4xx or
 //! 5xx"). One BALP record is written per message (§2:3.93.5.1), inside the
 //! transaction, or for a message refused before any change ran, in a
@@ -43,7 +43,7 @@ use http::request::Parts;
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
 use ihe_iti::outcome::IssueType;
-use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage, Warning};
+use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage, Place, Warning};
 use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::Format;
 use secrecy::SecretString;
@@ -242,7 +242,7 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
             if !warnings.is_empty() {
                 tracing::info!(
                     left_out = warnings.len(),
-                    "an ITI-93 message is applied, and a patient is not found by each identifier"
+                    "an ITI-93 message is applied, and not each identifier or link of it is used"
                 );
             }
             let response = feed::response_with_warnings(
@@ -300,7 +300,8 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
 }
 
 /// Returns a warning for each identifier of a change applied to the master
-/// domain `system` that does not find its patient.
+/// domain `system` that does not find its patient, and for each link that is not
+/// used.
 fn warnings(
     store: &Store,
     system: &str,
@@ -327,15 +328,22 @@ fn warnings(
             values: &own.each_ref().map(String::as_str),
         };
         let missed = untaken(applied, store.sealer(), &fed, listed(patient));
+        let warning = |(issue, diagnostics), place| Warning {
+            change,
+            place,
+            issue,
+            diagnostics,
+        };
         warnings.extend(missed.into_iter().map(|untaken| {
-            let (issue, diagnostics) = left_out::words(untaken.why);
-            Warning {
-                change,
-                identifier: untaken.place,
-                issue,
-                diagnostics,
-            }
+            warning(
+                left_out::words(untaken.why),
+                untaken.place.map(Place::Identifier),
+            )
         }));
+        warnings.extend(
+            left_out::unused_links(patient)
+                .map(|place| warning(left_out::UNUSED_LINK, Some(Place::Link(place)))),
+        );
     }
     warnings
 }

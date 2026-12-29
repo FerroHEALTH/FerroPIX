@@ -15,8 +15,7 @@
 #   scripts/perf/gate.sh build [BASE]
 #       Builds the release server of the checkout, the head, and of its
 #       base: the merge base of HEAD with BASE, a commit or ref, or with no
-#       BASE the newest v* tag before HEAD, else HEAD's first parent. The
-#       base is built from `git archive` of that commit under target/, with
+#       BASE the last published release, as gh reads it. The base is built from `git archive` of that commit under target/, with
 #       its own toolchain pin, into a target directory of its own: Cargo names
 #       a workspace member's artefacts by its path inside the workspace, so in
 #       one directory the head would link a base library it takes for fresh.
@@ -166,19 +165,26 @@ server_up() {
   die "the $name server did not come up: $(tail -n 5 "$log" 2> /dev/null | tr '\n' ' ')"
 }
 
+# last_release: the tag of the last published release. GitHub names it: a
+# draft, a pre-release and a tag whose release run stopped are not it, so
+# steps that each passed cannot add up from one release to the next (#1400).
+last_release() {
+  local tag
+  tag="$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)" || return 1
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
 # base_rev [BASE] [AT]: the commit the base is built from, as `build` names
-# it, resolved from AT (HEAD by default).
+# it, resolved from AT (HEAD by default): with no BASE the last release's.
 base_rev() {
-  local base="${1:-}" at="${2:-HEAD}" tag
+  local base="${1:-}" at="${2:-HEAD}"
   # The commit before the push that created a branch is all zeros.
   [[ "$base" =~ ^0+$ ]] && base=""
-  if [[ -n "$base" ]]; then
-    git -C "$root" merge-base "$at" "$base"
-  elif tag="$(git -C "$root" describe --tags --abbrev=0 --match 'v*' "$at^" 2> /dev/null)"; then
-    git -C "$root" rev-parse "$tag^{commit}"
-  else
-    git -C "$root" rev-parse "$at^1"
+  if [[ -z "$base" ]]; then
+    base="$(last_release)" || return 1
   fi
+  git -C "$root" merge-base "$at" "$base"
 }
 
 # build [BASE]: the base's release server into target/perf-base/ferropix,
@@ -186,7 +192,7 @@ base_rev() {
 build() {
   local rev
   cd "$root"
-  rev="$(base_rev "${1:-}")" || die "the base of ${1:-the previous release} cannot be resolved"
+  rev="$(base_rev "${1:-}")" || die "the base, ${1:-the last published release}, cannot be resolved"
   echo "perf-gate: the base is $rev"
   rm -rf "$BASE_TREE"
   mkdir -p "$BASE_TREE/src"
@@ -558,14 +564,23 @@ self_test() {
   commit side-only
   git -C "$repo" checkout --quiet -
   root="$repo"
-  check "with no BASE the base is the newest tag before HEAD" \
-    "$(git -C "$repo" rev-parse v0.0.1)" "$(base_rev "")"
+  # The release that was published is v0.0.1; v0.0.2 is a tag alone.
+  git -C "$repo" -c tag.gpgsign=false tag v0.0.2
+  commit five
+  mkdir -p "$work/gh"
+  printf '#!/usr/bin/env bash\necho v0.0.1\n' > "$work/gh/gh"
+  chmod +x "$work/gh/gh"
+  local published
+  published="$(git -C "$repo" rev-parse v0.0.1)"
+  check "with no BASE the base is the last published release, not a newer tag" \
+    "$published" "$(PATH="$work/gh:$PATH" base_rev "")"
   check "a BASE names its merge base with HEAD" \
-    "$(git -C "$repo" rev-parse HEAD~1)" "$(base_rev side)"
-  check "an all-zero BASE takes the previous release" \
-    "$(git -C "$repo" rev-parse v0.0.1)" "$(base_rev 0000000000000000000000000000000000000000)"
-  check "with no tag before it the base is the first parent" \
-    "$(git -C "$repo" rev-parse v0.0.1~1)" "$(base_rev "" v0.0.1)"
+    "$(git -C "$repo" rev-parse HEAD~2)" "$(base_rev side)"
+  check "an all-zero BASE takes the last published release" \
+    "$published" "$(PATH="$work/gh:$PATH" base_rev 0000000000000000000000000000000000000000)"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$work/gh/gh"
+  check "a last release that cannot be read is no base" \
+    "refused" "$(PATH="$work/gh:$PATH" base_rev "" || echo refused)"
   root="$saved_root"
   printf 'ferropix: the configuration is refused: a reason\n' > "$work/server.log"
   local refused code

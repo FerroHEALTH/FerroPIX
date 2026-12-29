@@ -160,7 +160,8 @@ your sources send the patients again whose numbers have one.
 
 A number whose period begins later is kept and finds nobody until then, and its Source
 gets no warning. So one message in December can state the old insurance number until 31
-December and the new one from 1 January. On its first moment the number finds the patient,
+December and the new one from 1 January. A number that is renewed can stand in it twice,
+once for each period, and finds the patient all the time. On its first moment the number finds the patient,
 within half a minute. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
@@ -177,11 +178,12 @@ the first of these it has:
 |---|---|
 | `period.end` or `period.start` with a time and a zone | at that moment |
 | the time zone of the domain | at midnight in that zone |
-| the time zone in MSH-7, such as `20261215093000+0100` | at midnight at that offset; an hour off when the clocks change between the message and the day |
+| the time zone in MSH-7, such as `20261215093000+0100` | the old number an hour after midnight at that offset and the new one an hour before it, since the clocks may change between the message and the day |
 | none of these, as with every date over FHIR | the last day ends when it has ended everywhere, at 12:00 UTC on the day after; the first day begins when it begins anywhere, at 10:00 UTC on the day before |
 
-Without a zone nobody can say for 26 hours which number is valid, and FerroPIX lets
-both find the patient, so nobody is lost at New Year. In those hours:
+Without a zone nobody can say for 26 hours which number is valid, and with the one in MSH-7
+for 2 hours. FerroPIX lets both find the patient, so nobody is lost at New Year. In those
+hours:
 
 - a number that passed to another patient FerroPIX knows answers `409` in ITI-83, and
   ITI-78 returns both patients;
@@ -198,19 +200,54 @@ number ends, it finds the patient no more, and its Source gets a warning when it
 end that has come. The record stays: the patient is found by name and by their other
 numbers, and ITI-78 shows the number with its `period` and `use` `old`.
 
-When the Source then feeds a patient under that number again, FerroPIX compares the family
-name, the first given name, the birth date and the sex with those of the former holder:
+Two patients can then have had one number, and a message names the number alone. **When a
+message does not say which of the two it means, FerroPIX writes over nobody and tells the
+Source.** Once a number may be over, the family name, the first given name, the birth date
+and the sex in the message are compared with those of the patient who has it:
 
 - they agree: it is the same patient, and the number finds them again;
-- they differ, or too little is stated to tell: it is another patient, with a record of
-  their own. Nothing of the former holder is changed. A patient whose name changed in the
-  meantime is therefore there twice, and a steward joins the two.
+- they differ, or the message states too little to tell: it begins a new patient, and
+  nothing of the former one is changed. The two always wait in the review queue, with the
+  `number_passed_on` conflict, and the Source gets a warning.
 
-The Source reaches the former holder's record by that number no longer. In a `local`
-domain the end of a number changes nothing: it is the key of the system's own record.
+**So a patient can be there twice** whose name, sex or birth date changed while the number
+was renewed: after a marriage, as a transgender patient, after a corrected birth date, or as
+a newborn who got a name. Their history stays with the former record, and a confidentiality
+code sent for it is not on the new one, until a steward joins the two. A hospital keeps one
+patient from the start in either of these ways:
 
-A Source's own `replaced-by`, A40
-or ITI-93 merge joins two patients whatever they hold.
+- **list the number twice in one message**, with the period it had, as it was sent before,
+  and with its new one: two entries in `Patient.identifier`, or two repetitions in PID-3.
+  This holds for every change;
+- after a marriage, send the former name beside the new one, each with the given name: a
+  second `Patient.name`, or a second repetition of PID-5;
+- send the renewed number first with the name, birth date and sex as they were, and the
+  change in a second message.
+
+After the number passed to another patient, these messages under it are read as follows:
+
+| The message | What FerroPIX does |
+|---|---|
+| agrees with the patient who has the number now | it is of that patient |
+| states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
+| states a period of now | it is of the patient who has it now |
+| states none of these | refused. Send it with the period |
+| removes the number | refused, because it does not say whose it is. Send the patient with the end of the number instead |
+
+Also refused are:
+
+- the next holder of a number that is still another patient's, sent before the first day:
+  send that patient on the first day or later;
+- a merge into or out of a number that may be over or had another holder, unless the two
+  records agree on the name, the birth date and the sex. Feed the patient under the number
+  first, or let a steward join the two.
+
+The first patient ever fed under a number is found by it at once, also when its period
+begins later. In a `local` domain none of this applies: the number is the key of the
+system's own record, and its end changes nothing.
+
+A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
+they hold.
 
 ## How a pair is scored
 

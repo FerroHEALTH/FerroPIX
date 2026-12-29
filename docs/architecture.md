@@ -619,19 +619,33 @@ the day has ended everywhere and the new one from where it begins first. When an
 person is known under it by then, both hold it: ITI-83 answers `409`, ITI-78 both, and
 no person is picked. A holder who left without a next one known is found those hours too
 long; a domain with a time zone has no such hours. The zones are those of the IANA
-database the binary holds, so every host reads a name alike. A change of the setting
-counts for the messages after it. One source's end does not
+database the binary holds, so every host reads a name alike. At the offset of a message
+a day begins an hour early and ends an hour late, for a change of the clocks. A change of
+the setting counts for the messages after it, and its answer says how many numbers keep the
+moment they had. One source's end does not
 overrule another source that states the number without one. The links stand.
+
 The identifier a record is fed under ends the same way in an `authoritative` domain
 (`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
-record, and its end changes nothing. A message under an identifier that may be over is of
-the former holder when it states an end that has come, when its event was before that
-end, or when the two agree on what a shared number asks before it joins two records.
-Otherwise it is of another patient: the record passes the identifier on (`former`),
-keeping its versions and its person, and the message begins a record. Too little to tell
-counts as another patient, since two records can be joined and one written over is lost.
+record, and its end changes nothing. The next patient fed under it gets a record of their
+own: the one before passes the identifier on (`former`) and keeps its versions and its
+person. Whose record a message means is asked when the identifier may be over, when it had
+another holder (`reissued`), and when the message states a period that is not now
+(`src/feed/whose.rs`):
+
+1. It states the period that is held of a patient, alone or beside the new one: that patient.
+2. Its name and birth date agree with the present holder's on what a shared number asks
+   before it joins two records: the present holder. Only what the message itself states counts.
+3. The identifier may be over: a new patient. The two are always a pair for a steward, with
+   the `number_passed_on` conflict, and the Source is warned.
+4. The present holder has it still, and it had others or the period is not now: the message
+   is refused, unless it states a period of now, which is the present holder's.
+
+So no record is written over when it cannot be told whose it is. A merge into or out of such
+an identifier needs two patients who agree, and a removal of one that had another holder is
+refused.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created

@@ -47,6 +47,9 @@ pub enum Conflict {
     /// One is a child of a multiple birth, and the two do not both say which:
     /// the other may be the record of its twin.
     BirthOrderUnsaid,
+    /// The identifier one of them is fed under was the other's before, and a message that
+    /// does not agree with the other began a record of its own.
+    NumberPassedOn,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in

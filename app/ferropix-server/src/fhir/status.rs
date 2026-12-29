@@ -21,6 +21,9 @@ use ihe_iti::server::format::FormatError;
 
 use crate::audit::reserve::UNAUDITED;
 
+/// What a feed is told that does not say whose of two patients the identifier is.
+const HOLDER_UNCLEAR: &str = "nothing is stored: the identifier is or was another patient's, and the message does not say which of them it means; send it with the period in which it is this patient's, not before that period begins";
+
 /// What a Source is told of a gender that is none, by ITI-104 and ITI-93 alike.
 pub(super) const NO_GENDER: &str =
     "nothing of the patient is stored: Patient.gender is none of male, female, other and unknown";
@@ -70,6 +73,9 @@ pub enum Case {
     /// message names no active record of the domain (§2:3.104.4.2.3;
     /// `422`, §3.1.0.4.2).
     FeedSurvivorNotFound,
+    /// ITI-104: the identifier is or was another patient's, and the message does not say
+    /// which of the two it means (`422`, FHIR R4 http.html §3.1.0.4.2). Our own design.
+    FeedHolderUnclear,
     /// Any route: no FHIR encoding the request accepts can be written
     /// (PDQm 3.2.0 §2:3.78.4.1.3, Case 5, the answer every face shares).
     NotAcceptable,
@@ -97,7 +103,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -111,6 +117,7 @@ impl Case {
         Self::FeedGenderRefused,
         Self::FeedSubsumed,
         Self::FeedSurvivorNotFound,
+        Self::FeedHolderUnclear,
         Self::NotAcceptable,
         Self::UnsupportedMediaType,
         Self::PayloadTooLarge,
@@ -185,6 +192,11 @@ impl Case {
                 IssueType::BusinessRule,
                 "the surviving identifier names no active record of the domain",
             ),
+            Self::FeedHolderUnclear => error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                IssueType::BusinessRule,
+                HOLDER_UNCLEAR,
+            ),
             Self::NotAcceptable => FormatError::NotAcceptable.refusal(),
             Self::UnsupportedMediaType => FormatError::UnsupportedMediaType.refusal(),
             Self::PayloadTooLarge => error(
@@ -230,7 +242,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 21] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 22] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -327,6 +339,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "the surviving identifier names no active record of the domain",
+        ),
+        (
+            Case::FeedHolderUnclear,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: the identifier is or was another patient's, and the message does not say which of them it means; send it with the period in which it is this patient's, not before that period begins",
         ),
         // PDQm 3.2.0 §2:3.78.4.1.3, Case 5
         (

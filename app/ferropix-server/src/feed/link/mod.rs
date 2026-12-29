@@ -39,6 +39,7 @@ use crate::store::shared_number::{self, Numbers};
 pub(in crate::feed) mod candidates;
 mod deterministic;
 pub(in crate::feed) mod merge;
+pub(in crate::feed) mod passed;
 
 use self::candidates::{Blocked, Read};
 use self::deterministic::{Joined, join};

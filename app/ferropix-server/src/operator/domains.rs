@@ -96,6 +96,7 @@ impl DomainRow {
             retired_at: self.retired_at,
             records: count(self.records),
             last_fed: self.last_fed,
+            moments_kept: None,
         })
     }
 }
@@ -343,7 +344,7 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     if change::blank(change.name.as_deref()) || change::blank(change.source_client_id.as_deref()) {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
-    if unknown_zone(change.time_zone.as_deref()) {
+    if unknown_zone(change.time_zone.name()) {
         return problem::refuse(Kind::InvalidRequest, NO_SUCH_TIME_ZONE);
     }
     if let Some(source) = &change.source_client_id
@@ -356,14 +357,15 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
          SET name = coalesce($2, name),
              source_client_id = coalesce($3, source_client_id),
              retired_at = CASE WHEN $4 THEN now() ELSE retired_at END,
-             time_zone = coalesce($5, time_zone)
+             time_zone = CASE WHEN $5 THEN time_zone ELSE $6 END
          WHERE id = $1",
     )
     .bind(id)
     .bind(change.name.as_deref().map(str::trim))
     .bind(change.source_client_id.as_deref().map(str::trim))
     .bind(change.retire)
-    .bind(change.time_zone.as_deref());
+    .bind(change.time_zone.kept())
+    .bind(change.time_zone.name());
     let written = change::change(
         operator,
         &IDENTIFIER_DOMAINS,
@@ -371,10 +373,38 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    match finish(operator, &parts, written).await {
-        Ok(page) => outcome::body(StatusCode::OK, &page.domain, wire::JSON),
-        Err(refused) => *refused,
+    let mut domain = match finish(operator, &parts, written).await {
+        Ok(page) => page.domain,
+        Err(refused) => return *refused,
+    };
+    if !change.time_zone.kept() {
+        match moments_kept(operator, id).await {
+            Ok(kept) => domain.moments_kept = Some(kept),
+            Err(error) => return wire::failed(&error),
+        }
     }
+    outcome::body(StatusCode::OK, &domain, wire::JSON)
+}
+
+/// Reads how many numbers of the domain `id` have a first or a last day to come, whose
+/// moment a change of the time zone leaves as it was read.
+async fn moments_kept(operator: &Operator, id: Uuid) -> Result<u64, OperatorError> {
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM pix.identifier_period p
+                 JOIN pix.carried_identifier c ON c.id = p.carried_id
+                 JOIN pix.source_record r ON r.id = p.record_id AND r.head_version = p.version
+                 WHERE p.due_at IS NOT NULL AND p.over_at > now() AND c.domain_id = $1)
+              + (SELECT count(*) FROM pix.identifier_ahead a
+                 JOIN pix.source_record r ON r.id = a.record_id
+                 WHERE a.due_at IS NOT NULL AND a.domain_id = $1
+                   AND pix.still_ahead(a.record_id, a.version, r.head_version))
+              + (SELECT count(*) FROM pix.source_record r
+                 WHERE r.domain_id = $1 AND r.own_over_at > now())",
+    )
+    .bind(id)
+    .fetch_one(operator.store.pool())
+    .await?;
+    Ok(count(kept))
 }
 
 /// The statements and the refusals of a write of an identifier domain.

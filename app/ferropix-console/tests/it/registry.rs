@@ -46,6 +46,7 @@ fn domain() -> Domain {
         retired_at: None,
         records: 12,
         last_fed: None,
+        moments_kept: None,
     }
 }
 

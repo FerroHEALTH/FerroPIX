@@ -251,10 +251,41 @@ pub(super) struct Locked {
     pub removed: bool,
     /// The person its open link names, read as it was locked.
     pub person: Option<PersonId>,
-    /// The first moment at which the identifier it is fed under may be over, in
-    /// microseconds: the last there is for a period without an end, and `None` for no
+    /// The first moment from which it is not sure whose the identifier it is fed under is,
+    /// in microseconds: when it may be over, the first there is when it had
+    /// another holder, the last there is for a period without an end, and `None` for no
     /// period.
     pub ending: Option<i64>,
+}
+
+/// The [`Locked::ending`] of a record whose identifier had another holder.
+const REISSUED: i64 = i64::MIN;
+
+impl Locked {
+    /// Returns the record `id` of a former holder, its head `head` and its person
+    /// `person`, locked with the present one.
+    pub(super) fn former(id: Uuid, head: i32, person: Option<Uuid>) -> Self {
+        Self {
+            id: RecordId::from_uuid(id),
+            created: false,
+            head,
+            active: true,
+            removed: false,
+            person: person.map(PersonId::from_uuid),
+            ending: Some(REISSUED),
+        }
+    }
+
+    /// Whether the identifier had another holder.
+    pub(super) fn reissued(&self) -> bool {
+        self.ending == Some(REISSUED)
+    }
+
+    /// Whether the identifier may be another patient's at `now`, or was one's before.
+    pub(super) fn unsure(&self, now: jiff::Timestamp) -> bool {
+        let over = !self.removed && self.ending.is_some_and(|from| from <= now.as_microsecond());
+        over || self.reissued()
+    }
 }
 
 /// The expression of [`Locked::ending`] of the record `$r`.
@@ -262,6 +293,8 @@ macro_rules! ending {
     ($r:literal) => {
         concat!(
             "CASE WHEN ",
+            $r,
+            ".reissued THEN (-9223372036854775808)::bigint WHEN ",
             $r,
             ".own_period IS NOT NULL THEN coalesce((extract(epoch FROM ",
             $r,

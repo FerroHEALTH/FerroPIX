@@ -46,6 +46,7 @@ mod revise;
 pub mod steward;
 pub mod undone;
 pub mod untaken;
+mod whose;
 mod write;
 
 use std::sync::Arc;
@@ -154,6 +155,9 @@ pub struct Applied {
     /// The identifiers a merge names that its survivor did not take, and those
     /// merges gave the record that this message leaves out.
     pub declined: Vec<Declined>,
+    /// Whether the identifier fed was another patient's before, and this message began a
+    /// record of its own.
+    pub passed_on: bool,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -426,6 +430,10 @@ impl Feeder {
         if locked.removed {
             return Err(FeedError::NotFound);
         }
+        // A removal names the identifier alone, and not whose it is.
+        if locked.reissued() {
+            return Err(FeedError::HolderUnclear);
+        }
         let action = write::recorded(
             &mut *transaction,
             "remove",
@@ -466,6 +474,7 @@ impl Feeder {
             scored: 0,
             domains: None,
             declined: Vec::new(),
+            passed_on: false,
         })
     }
 
@@ -676,6 +685,10 @@ pub enum FeedError {
     /// record of the domain.
     #[error("the surviving identifier names no active record of the domain")]
     SurvivorNotFound,
+    /// The identifier is or was another patient's, and the message does not say which of
+    /// the two it means.
+    #[error("the identifier had another holder, and the message does not say which it means")]
+    HolderUnclear,
     /// The administrative gender is a code FHIR R4 does not give one
     /// ([`change::Part::read_in`]).
     #[error("the administrative gender is no code of FHIR R4 administrative-gender")]
@@ -720,6 +733,7 @@ impl FeedError {
                 | Self::Gender
                 | Self::NotFound
                 | Self::SurvivorNotFound
+                | Self::HolderUnclear
         )
     }
 

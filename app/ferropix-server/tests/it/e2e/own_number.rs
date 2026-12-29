@@ -53,7 +53,7 @@ fn silent(told: &[(String, String)]) {
 }
 
 /// The patient ITI-78 answers for the given name `given`, the only one.
-async fn named(harness: &Harness, given: &str) -> Value {
+pub(super) async fn named(harness: &Harness, given: &str) -> Value {
     let uri = format!("/fhir/Patient?family=Zandvliet&given={given}");
     let answer = harness
         .send(Method::GET, &uri, Some(&harness.consumer()), &[], None)
@@ -71,7 +71,7 @@ async fn named(harness: &Harness, given: &str) -> Value {
 }
 
 /// The reference ITI-83 names `patient` by.
-fn reference(patient: &Value) -> Vec<String> {
+pub(super) fn reference(patient: &Value) -> Vec<String> {
     vec![format!(
         "Patient/{}",
         patient["id"].as_str().expect("an id")
@@ -79,7 +79,7 @@ fn reference(patient: &Value) -> Vec<String> {
 }
 
 /// The BSN at `0` as `patient` holds it.
-fn number_of(patient: &Value) -> Value {
+pub(super) fn number_of(patient: &Value) -> Value {
     patient["identifier"]
         .as_array()
         .expect("identifiers")
@@ -90,7 +90,7 @@ fn number_of(patient: &Value) -> Value {
 }
 
 /// A period that ended long ago.
-fn ended() -> Value {
+pub(super) fn ended() -> Value {
     json!({"end": "2020-01-31"})
 }
 
@@ -178,7 +178,12 @@ async fn another_patient_fed_under_an_ended_number_writes_over_nobody() {
     assert_eq!(StatusCode::NOT_FOUND, asked(&harness, 0).await.status);
     let before = named(&harness, "Mira").await;
 
-    silent(&under(&harness, own, "Ilse", &json!({"start": "2020-02-01"})).await);
+    let told = under(&harness, own, "Ilse", &json!({"start": "2020-02-01"})).await;
+    assert_eq!(
+        1,
+        told.len(),
+        "its Source is told of the new patient: {told:?}"
+    );
     let ilse = named(&harness, "Ilse").await;
     assert_ne!(before["id"], ilse["id"], "two patients");
     assert_eq!("1987-11-30", ilse["birthDate"]);

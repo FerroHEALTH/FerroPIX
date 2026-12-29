@@ -166,15 +166,15 @@ async fn renumbered(harness: &Harness, (old, last): (usize, &str), (new, first):
     assert!(told.is_empty(), "both are kept: {told:?}");
 }
 
-/// Names the time zone of the BSNs, and returns the answer.
-async fn zoned(harness: &Harness, zone: &str) -> Answer {
+/// Changes the time zone of the BSNs, `null` for none, and returns the answer.
+async fn zoned(harness: &Harness, zone: impl Into<Value>) -> Answer {
     let id: String =
         sqlx::query_scalar("SELECT id::text FROM pix.identifier_domain WHERE system = $1")
             .bind(BSN_SYSTEM)
             .fetch_one(harness.store.pool())
             .await
             .expect("the domain reads");
-    let body = json!({"time_zone": zone, "reason": "the numbers are given out there"});
+    let body = json!({"time_zone": zone.into(), "reason": "the numbers are given out there"});
     harness
         .send(
             Method::PATCH,
@@ -316,6 +316,140 @@ async fn in_a_domain_with_a_time_zone_the_numbers_change_at_one_moment_in_winter
         assert_finds(&harness, 0, &person, old, hour).await;
         assert_finds(&harness, 1, &person, !old, hour).await;
     }
+}
+
+/// Feeds the hospital's `H-1` with the BSN at `0` for each of `periods`, in one message.
+async fn renewed(harness: &Harness, periods: &[Value]) {
+    let numbers: Vec<Value> = periods
+        .iter()
+        .map(|period| valid(BSN_SYSTEM, bsn(0).expose(), period))
+        .collect();
+    fed(harness, (HOSPITAL_DOMAIN, "H-1", "Mira"), &numbers).await;
+}
+
+#[tokio::test]
+async fn at_new_year_a_number_renewed_in_one_message_finds_its_patient_at_every_hour() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let years = [json!({"end": "2999-12-31"}), json!({"start": "3000-01-01"})];
+    renewed(&harness, &years).await;
+    let person = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let mut clock = Clock::of(&harness);
+    for hour in hours("2999-12-31T07:30:00Z", "3000-01-01T14:30:00Z") {
+        clock.to(hour).await;
+        assert_finds(&harness, 0, &person, true, hour).await;
+    }
+    assert_blocks_mirror(harness.store.pool(), "a renewed number").await;
+}
+
+#[tokio::test]
+async fn a_number_renewed_before_its_old_period_ends_finds_its_patient_after_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let named = zoned(&harness, "Europe/Amsterdam").await;
+    assert_eq!(StatusCode::OK, named.status, "{}", named.body);
+    let cards = [
+        json!({"end": "2999-12-31"}),
+        json!({"start": "2999-12-15", "end": "3000-12-31"}),
+    ];
+    renewed(&harness, &cards).await;
+    let person = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let mut clock = Clock::of(&harness);
+    for (day, valid) in [
+        ("2999-12-14T12:00:00Z", true),
+        ("2999-12-16T12:00:00Z", true),
+        ("2999-12-31T22:30:00Z", true),
+        ("2999-12-31T23:30:00Z", true),
+        ("3000-06-01T12:00:00Z", true),
+        ("3000-12-31T23:30:00Z", false),
+    ] {
+        clock.to(at(day)).await;
+        assert_finds(&harness, 0, &person, valid, at(day)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_end_moved_to_a_later_day_after_it_came_finds_the_patient_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    renewed(&harness, &[json!({"end": "2999-12-31"})]).await;
+    let person = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let mut clock = Clock::of(&harness);
+    let after = at("3000-01-02T12:00:00Z");
+    clock.to(after).await;
+    assert_finds(&harness, 0, &person, false, after).await;
+    renewed(&harness, &[json!({"end": "3001-12-31"})]).await;
+    assert_finds(&harness, 0, &person, true, after).await;
+}
+
+#[tokio::test]
+async fn when_the_clocks_change_after_a_message_its_offset_finds_no_patient_alone_in_doubt() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    // Sent in summer time, of a change in winter: 23:00 UTC, and 22:00 at the offset sent.
+    for (control, own, dates, index, born) in [
+        ("C-1", "H-1", "^^^^29991231", 0, "19800229"),
+        ("C-2", "H-2", "^^^30000101", 3, "19700101"),
+    ] {
+        let pid3 = format!("{own}^^^HOSP~{}{dates}", bsn_cx(0));
+        let message = adt("A01", control, &pid3, index, born);
+        let sent = message.replacen("|20261025100000|", "|20260725100000+0200|", 1);
+        assert_ne!(message, sent, "MSH-7 names an offset");
+        assert_eq!("AA", code(&v2.send(&sent).await));
+    }
+    let before = owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await;
+    let after = owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await;
+    assert_ne!(before, after, "two patients");
+    let mut clock = Clock::of(&v2.pix);
+    for hour in hours("2999-12-31T19:30:00Z", "3000-01-01T01:30:00Z") {
+        clock.to(hour).await;
+        if hour < at("2999-12-31T21:00:00Z") {
+            assert_finds(&v2.pix, 0, &before, true, hour).await;
+        } else if hour < at("2999-12-31T23:00:00Z") {
+            let answer = asked(&v2.pix, 0).await;
+            assert_eq!(
+                StatusCode::CONFLICT,
+                answer.status,
+                "{hour}: {}",
+                answer.body
+            );
+        } else {
+            assert_finds(&v2.pix, 0, &after, true, hour).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_time_zone_is_cleared_and_a_change_tells_how_many_numbers_keep_their_moment() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let named = zoned(&harness, "Europe/Amsterdam").await.json();
+    assert_eq!(
+        json!(0),
+        named["moments_kept"],
+        "no number has a day to come"
+    );
+    renumbered(&harness, (0, "2999-12-31"), (1, "3000-01-01")).await;
+    let cleared = zoned(&harness, Value::Null).await;
+    assert_eq!(StatusCode::OK, cleared.status, "{}", cleared.body);
+    let cleared = cleared.json();
+    assert_eq!(Value::Null, cleared["time_zone"], "none is named");
+    assert_eq!(
+        json!(2),
+        cleared["moments_kept"],
+        "the old number and the new"
+    );
+    assert_eq!(Value::Null, zoned_of(&harness).await);
 }
 
 #[tokio::test]

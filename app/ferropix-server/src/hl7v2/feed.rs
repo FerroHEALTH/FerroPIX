@@ -472,6 +472,11 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the patient is not found by this identifier any more: its last valid day is over; the record is kept",
                 ),
+                Why::PassedOn => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "another patient had this identifier, and this message began a new patient; if it is the same person, let a steward join the two; to keep one patient from the start, list the identifier twice in PID-3, with the last day it had and with its new first day",
+                ),
                 Why::Early => (
                     at(Some(7)),
                     ErrorCode::Accepted,
@@ -666,6 +671,11 @@ fn refusal(error: &FeedError) -> Settled {
             identifier(),
             ErrorCode::UnknownKeyIdentifier,
             "the surviving identifier names no active record of the domain",
+        )),
+        FeedError::HolderUnclear => Settled::refused(fault_at(
+            identifier(),
+            ErrorCode::Application,
+            "nothing is stored: the identifier is or was another patient's, and the message does not say which of them it means; send it with the first and the last day on which it is this patient's in CX-7 and CX-8, not before the first",
         )),
         FeedError::Demographics(_)
         | FeedError::Evidence

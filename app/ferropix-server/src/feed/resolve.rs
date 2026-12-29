@@ -65,6 +65,8 @@ impl Feeder {
         let fed = Fed::new(patient, &carried)?;
         let locked =
             write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
+        self.one_patient(&mut *transaction, (&locked, patient), &kept, &domains.list)
+            .await?;
         let before = if locked.active && !locked.created && !locked.removed {
             beside(
                 current(&mut *transaction, keys, locked.id, &domains.list)
@@ -130,6 +132,7 @@ impl Feeder {
             scored: linked.scored,
             domains: Some(Arc::new(domains)),
             declined,
+            passed_on: false,
         })
     }
 }

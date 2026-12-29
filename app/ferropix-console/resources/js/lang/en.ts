@@ -292,6 +292,7 @@ export const en = {
         kept_apart: 'A steward keeps these two apart',
         birth_order: 'Two children of one birth',
         birth_order_unsaid: 'One of a multiple birth: not said which child',
+        number_passed_on: 'One number, first of the one and then of the other',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',

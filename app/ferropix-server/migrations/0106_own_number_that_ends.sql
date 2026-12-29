@@ -10,14 +10,16 @@
 --
 -- former is 0 for the record a number is the key of. When another patient is fed under
 -- the number, the record keeps its number, its versions and its link, former becomes its
--- place among those that had the number before, from 1, and a new record gets the 0. No specification governs
--- this: our own design.
+-- place among those that had the number before, from 1, and a new record gets the 0 and is
+-- reissued: whose record a later message under the number means is asked. No specification
+-- governs this: our own design.
 
 ALTER TABLE pix.source_record
     ADD COLUMN IF NOT EXISTS own_period text,
     ADD COLUMN IF NOT EXISTS own_doubt_at timestamptz,
     ADD COLUMN IF NOT EXISTS own_over_at timestamptz,
     ADD COLUMN IF NOT EXISTS former integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS reissued boolean,
     ADD CONSTRAINT source_record_former_check
         CHECK (former = 0 OR (former > 0 AND own_over_at IS NOT NULL));
 

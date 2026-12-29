@@ -9,12 +9,12 @@
 //! design. An identifier is named by its place in the message, never its value.
 
 use fhir_types::r4::patient::Patient;
-use jiff::tz::{Offset, TimeZone};
+use jiff::tz::Offset;
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::gained::Declined;
 use crate::feed::{Action, Applied};
-use crate::store::identifier::{Rule, early, retired};
+use crate::store::identifier::{Rule, Zone, early, retired};
 use crate::store::record::{Domain, Domains, in_use};
 use crate::store::seal::Sealer;
 
@@ -69,6 +69,9 @@ pub enum Why {
     Over,
     /// It is the one the message feeds, and its Source says it is no longer valid.
     Ended,
+    /// It is the one the message feeds, another patient had it before, and the message
+    /// began a new patient.
+    PassedOn,
     /// Its Source says it is not valid yet, and a merge gives none that is not.
     Early,
     /// The surviving patient of a merge did not take it.
@@ -106,7 +109,7 @@ pub fn listed<'a>(patient: &'a Patient, applied: &Applied) -> impl Iterator<Item
 /// Returns the zone the dates of an identifier of `system` were read in, `sent` being
 /// the offset the message names.
 #[must_use]
-pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<TimeZone> {
+pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<Zone> {
     let domains = applied.domains.as_ref()?;
     in_use(&domains.list, system?)?.zone(sent)
 }
@@ -126,7 +129,12 @@ pub fn untaken<'a>(
     let merge = applied.action == Action::ResolveDuplicate;
     let mut unlisted = applied.declined.clone();
     let mut untaken = Vec::new();
+    let (mut own, mut valid) = (None, false);
     for (place, identifier) in listed.enumerate() {
+        if identifier.is_fed_by(fed) {
+            own = own.or(Some(place));
+            valid |= !identifier.over;
+        }
         let declined = !applied.declined.is_empty()
             && key(domains, keys, &identifier).is_some_and(|key| {
                 unlisted.retain(|other| *other != key);
@@ -139,6 +147,16 @@ pub fn untaken<'a>(
             });
         }
     }
+    if valid {
+        // A renewed identifier is listed with the period it had too.
+        untaken.retain(|untaken| untaken.why != Why::Ended);
+    }
+    if applied.passed_on {
+        untaken.push(Untaken {
+            place: own,
+            why: Why::PassedOn,
+        });
+    }
     if !unlisted.is_empty() {
         untaken.push(Untaken {
             place: None,
@@ -146,6 +164,16 @@ pub fn untaken<'a>(
         });
     }
     untaken
+}
+
+impl Listed<'_> {
+    /// Whether it is one the message `fed`.
+    fn is_fed_by(&self, fed: &Fed<'_>) -> bool {
+        self.system == Some(fed.system)
+            && self
+                .value
+                .is_some_and(|value| fed.values.iter().any(|own| same(fed.system, own, value)))
+    }
 }
 
 /// Returns why `identifier` does not find the patient, `None` when it does or
@@ -158,7 +186,7 @@ fn judged(
     merge: bool,
     declined: bool,
 ) -> Option<Why> {
-    let (Some(system), Some(value)) = (identifier.system, identifier.value) else {
+    let (Some(system), Some(_)) = (identifier.system, identifier.value) else {
         return Some(Why::Unnamed);
     };
     let Some(domain) = in_use(&domains.list, system) else {
@@ -166,7 +194,7 @@ fn judged(
     };
     let found = domain.kind == DomainKind::Authoritative;
     if system == fed.system {
-        if fed.values.iter().any(|own| same(system, own, value)) {
+        if identifier.is_fed_by(fed) {
             return (found && identifier.over).then_some(Why::Ended);
         }
         if merge || !found {

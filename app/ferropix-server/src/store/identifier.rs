@@ -84,10 +84,20 @@ pub enum Refused {
     Empty,
 }
 
+/// Where a date a Source states of a number is a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Zone {
+    /// In the time zone somebody named for the domain of the number.
+    Named(TimeZone),
+    /// At the offset from UTC its message was sent at. The clocks may change between the
+    /// message and the day, so midnight may be an hour off there.
+    Sent(Offset),
+}
+
 /// Returns whether its Source says `identifier` is no longer valid at `now`:
 /// its `use` is `old`, or its `period`, whose dates are days in `zone`, ended.
 #[must_use]
-pub fn retired(identifier: &Identifier, now: Timestamp, zone: Option<&TimeZone>) -> bool {
+pub fn retired(identifier: &Identifier, now: Timestamp, zone: Option<&Zone>) -> bool {
     let end = identifier
         .period
         .as_ref()
@@ -107,7 +117,7 @@ pub fn old(identifier: &Identifier) -> bool {
 /// Returns whether a period whose end is the FHIR `dateTime` `end` is over
 /// at `now`.
 #[must_use]
-pub fn ended(end: &str, now: Timestamp, zone: Option<&TimeZone>) -> bool {
+pub fn ended(end: &str, now: Timestamp, zone: Option<&Zone>) -> bool {
     over_from(end, zone, LATEST).is_some_and(|over| over <= now)
 }
 
@@ -123,22 +133,38 @@ pub fn time_zone(name: &str) -> Option<TimeZone> {
     (zone.iana_name() == Some(name)).then_some(zone)
 }
 
-/// The offset from UTC of the place where a day begins first on earth.
-const EARLIEST: Offset = tz::offset(14);
+/// How a first or a last day is read where it is not known when it begins or ends.
+#[derive(Debug, Clone, Copy)]
+struct Doubt {
+    /// The offset from UTC of the place that decides when no zone is known.
+    anywhere: Offset,
+    /// What a change of the clocks may move midnight by, when only the offset of a
+    /// message is known.
+    clocks: SignedDuration,
+}
 
-/// The offset from UTC of the place where a day ends last on earth.
-const LATEST: Offset = tz::offset(-12);
+/// A day begins no earlier than where it begins first on earth.
+const EARLIEST: Doubt = Doubt {
+    anywhere: tz::offset(14),
+    clocks: SignedDuration::from_hours(-1),
+};
+
+/// A day ends no later than where it ends last on earth.
+const LATEST: Doubt = Doubt {
+    anywhere: tz::offset(-12),
+    clocks: SignedDuration::from_hours(1),
+};
 
 /// Returns the first moment at which a period whose end is the FHIR `dateTime`
 /// `end` is over, `None` for an end that is no date.
 ///
 /// The end is inclusive to the precision it states (FHIR R4 `Period.end`). A date
-/// is a day in `zone`, and without one at the offset `unknown`. It is over when that
-/// day has ended everywhere, at [`LATEST`]: until then nobody can say that it is, so the
-/// number goes on finding its holder. It may be over from [`EARLIEST`] on.
-/// No specification governs this: our own design. A day its month does not have is
+/// is a day in `zone`. At the offset of a message, and without a zone, it is over when
+/// that day has ended wherever it may be read, at [`LATEST`]: until then nobody can say
+/// that it is, so the number goes on finding its holder. It may be over from [`EARLIEST`]
+/// on. No specification governs this: our own design. A day its month does not have is
 /// read as the month.
-fn over_from(end: &str, zone: Option<&TimeZone>, unknown: Offset) -> Option<Timestamp> {
+fn over_from(end: &str, zone: Option<&Zone>, doubt: Doubt) -> Option<Timestamp> {
     if let Ok(instant) = end.parse::<Timestamp>() {
         return instant.checked_add(SignedDuration::from_micros(1)).ok();
     }
@@ -150,7 +176,7 @@ fn over_from(end: &str, zone: Option<&TimeZone>, unknown: Offset) -> Option<Time
             _ => return None,
         };
         let after = first_day(end.get(..length)?)?.checked_add(step).ok()?;
-        midnight(after, zone, unknown)
+        midnight(after, zone, doubt)
     })
 }
 
@@ -165,19 +191,23 @@ fn first_day(date: &str) -> Option<Date> {
     format!("{date}{rest}").parse().ok()
 }
 
-/// Returns the first moment of `day` in `zone`, and at the offset `unknown` without
-/// one.
-fn midnight(day: Date, zone: Option<&TimeZone>, unknown: Offset) -> Option<Timestamp> {
-    let zone = zone.map_or_else(|| TimeZone::fixed(unknown), Clone::clone);
-    day.to_zoned_datetime(zone)
-        .ok()
-        .map(|first| first.timestamp())
+/// Returns the first moment of `day` in `zone`, as far off as `doubt` reaches when that
+/// is no [`Zone::Named`].
+fn midnight(day: Date, zone: Option<&Zone>, doubt: Doubt) -> Option<Timestamp> {
+    let first = |zone: TimeZone| Some(day.to_zoned_datetime(zone).ok()?.timestamp());
+    match zone {
+        None => first(TimeZone::fixed(doubt.anywhere)),
+        Some(Zone::Named(named)) => first(named.clone()),
+        Some(Zone::Sent(offset)) => first(TimeZone::fixed(*offset))?
+            .checked_add(doubt.clocks)
+            .ok(),
+    }
 }
 
 /// Returns whether its Source says `identifier` is not valid yet at `now`: its
 /// `period` [`begins_later`].
 #[must_use]
-pub fn early(identifier: &Identifier, now: Timestamp, zone: Option<&TimeZone>) -> bool {
+pub fn early(identifier: &Identifier, now: Timestamp, zone: Option<&Zone>) -> bool {
     identifier
         .period
         .as_ref()
@@ -189,16 +219,17 @@ pub fn early(identifier: &Identifier, now: Timestamp, zone: Option<&TimeZone>) -
 /// Returns whether a period whose start is the FHIR `dateTime` `start` has not
 /// begun at `now`.
 #[must_use]
-pub fn begins_later(start: &str, now: Timestamp, zone: Option<&TimeZone>) -> bool {
+pub fn begins_later(start: &str, now: Timestamp, zone: Option<&Zone>) -> bool {
     begins_from(start, zone).is_some_and(|begins| begins > now)
 }
 
 /// Returns the first moment of a period whose start is the FHIR `dateTime`
 /// `start`, `None` for a start that is no date.
 ///
-/// A date is a day in `zone`, and without one it begins as soon as that day begins
+/// A date is a day in `zone`. At the offset of a message it begins as soon as that day
+/// begins there in summer or in winter time, and without a zone as soon as it begins
 /// anywhere: from then on it may be that the number is valid.
-fn begins_from(start: &str, zone: Option<&TimeZone>) -> Option<Timestamp> {
+fn begins_from(start: &str, zone: Option<&Zone>) -> Option<Timestamp> {
     start
         .parse()
         .ok()
@@ -220,7 +251,7 @@ impl Validity {
     /// Returns the validity `identifier` states, `None` when it states no start
     /// and no end. Its dates are days in `zone`.
     #[must_use]
-    pub fn of(identifier: &Identifier, zone: Option<&TimeZone>) -> Option<Self> {
+    pub fn of(identifier: &Identifier, zone: Option<&Zone>) -> Option<Self> {
         let period = identifier.period.as_ref()?;
         let stated = |value: Option<&'_ DateTime>| {
             value
@@ -242,6 +273,8 @@ impl Validity {
 pub struct Ending {
     /// Its start and its end as they were stated, with a slash between them.
     pub period: String,
+    /// The first moment at which it may be valid, `None` when it states no start.
+    pub begins_from: Option<Timestamp>,
     /// The first moment at which it may be over.
     pub doubt_from: Option<Timestamp>,
     /// The first moment at which it is over.
@@ -252,11 +285,12 @@ impl Ending {
     /// Returns what `identifier` states at `now`, its dates days in `zone`, `None` when
     /// it states no period and is not `old`.
     #[must_use]
-    pub fn of(identifier: &Identifier, now: Timestamp, zone: Option<&TimeZone>) -> Option<Self> {
+    pub fn of(identifier: &Identifier, now: Timestamp, zone: Option<&Zone>) -> Option<Self> {
         let old = old(identifier);
         let Some(validity) = Validity::of(identifier, zone) else {
             return old.then(|| Self {
                 period: String::from("/"),
+                begins_from: None,
                 doubt_from: Some(now),
                 over_from: Some(now),
             });
@@ -270,6 +304,7 @@ impl Ending {
         Some(Self {
             doubt_from: earlier(over_from(end, zone, EARLIEST)),
             over_from: earlier(validity.over_from),
+            begins_from: validity.begins_from,
             period: validity.period,
         })
     }
@@ -300,13 +335,13 @@ mod tests {
     use fhir_types::r4::period::Period;
     use jiff::tz::{self, TimeZone};
 
-    use super::{Refused, Rule, Validity, early, period, retired, time_zone};
+    use super::{Refused, Rule, Validity, Zone, early, period, retired, time_zone};
 
     const BSN: &str = "http://fhir.nl/fhir/NamingSystem/bsn";
 
     /// The zone of the cases that are about no zone.
-    const UTC: Option<&TimeZone> = Some(&UTC_ZONE);
-    static UTC_ZONE: TimeZone = TimeZone::UTC;
+    const UTC: Option<&Zone> = Some(&UTC_ZONE);
+    static UTC_ZONE: Zone = Zone::Named(TimeZone::UTC);
 
     #[test]
     fn a_bsn_with_separators_reads_as_its_nine_digits() {
@@ -411,15 +446,15 @@ mod tests {
     }
 
     #[test]
-    fn a_date_is_a_day_in_the_zone_its_message_names() {
-        let amsterdam = TimeZone::fixed(tz::offset(1));
-        let amsterdam = Some(&amsterdam);
+    fn a_date_is_a_day_at_the_offset_of_its_message_with_an_hour_for_the_clocks() {
+        let summer = Zone::Sent(tz::offset(2));
+        let summer = Some(&summer);
         let last = ending("2026-12-31");
-        assert!(!retired(&last, at("2026-12-31T22:59:59Z"), amsterdam));
-        assert!(retired(&last, at("2026-12-31T23:00:00Z"), amsterdam));
+        assert!(!retired(&last, at("2026-12-31T22:59:59Z"), summer));
+        assert!(retired(&last, at("2026-12-31T23:00:00Z"), summer));
         let first = beginning("2027-01-01");
-        assert!(early(&first, at("2026-12-31T22:59:59Z"), amsterdam));
-        assert!(!early(&first, at("2026-12-31T23:00:00Z"), amsterdam));
+        assert!(early(&first, at("2026-12-31T20:59:59Z"), summer));
+        assert!(!early(&first, at("2026-12-31T21:00:00Z"), summer));
     }
 
     #[test]
@@ -434,8 +469,12 @@ mod tests {
 
     #[test]
     fn in_a_named_zone_two_numbers_change_at_one_moment_in_summer_and_in_winter() {
-        let amsterdam = time_zone("Europe/Amsterdam").expect("a zone");
-        let sao_paulo = time_zone("America/Sao_Paulo").expect("a zone");
+        let amsterdam = time_zone("Europe/Amsterdam")
+            .map(Zone::Named)
+            .expect("a zone");
+        let sao_paulo = time_zone("America/Sao_Paulo")
+            .map(Zone::Named)
+            .expect("a zone");
         for (zone, last, first, change) in [
             (
                 &amsterdam,

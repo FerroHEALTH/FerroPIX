@@ -27,7 +27,7 @@ use crate::matching::features::{self, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::StoreError;
 use crate::store::blocking::unpacked_keys;
-use crate::store::identifier;
+use crate::store::identifier::{self, Zone};
 use crate::store::seal::{IdentifierValue, Sealer};
 use crate::store::shared_number::Numbers;
 
@@ -114,8 +114,9 @@ impl Domain {
     /// and the clocks may change before the date. No specification governs this: our
     /// own design.
     #[must_use]
-    pub fn zone(&self, sent: Option<Offset>) -> Option<TimeZone> {
-        self.time_zone.clone().or_else(|| sent.map(TimeZone::fixed))
+    pub fn zone(&self, sent: Option<Offset>) -> Option<Zone> {
+        let named = self.time_zone.clone().map(Zone::Named);
+        named.or_else(|| sent.map(Zone::Sent))
     }
 }
 

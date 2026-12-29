@@ -209,7 +209,7 @@ async fn surviving(
 
 /// Scores `me` against `other`, held apart by `conflicts`: graded at least
 /// `possible`, so a steward sees the pair whatever it scores.
-fn held_for_review(
+pub(super) fn held_for_review(
     feeder: &Feeder,
     me: &Me<'_>,
     other: &Other,

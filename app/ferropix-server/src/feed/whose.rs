@@ -1,0 +1,392 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Whose record a message means that is fed under an identifier of an `authoritative`
+//! domain (#1374).
+//!
+//! Such an identifier can pass from one patient to another. A message then names a
+//! number that two patients had, and nothing in ITI-104 or ITI-8 says which of them it is
+//! about. So it is asked, when the identifier may be over, when it had another holder and
+//! when the message states a period that is not now. Two records can be joined and
+//! one written over is lost: when it cannot be told, no record is written over and the
+//! Source is told. No specification governs this: our own design.
+
+use std::collections::BTreeSet;
+
+use fhir_types::r4::patient::Patient;
+use jiff::Timestamp;
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::feed::write::{self, Head, Locked};
+use crate::feed::{FeedError, Feeder, attempt, ended, store};
+use crate::matching::conflict;
+use crate::matching::subject::Subject;
+
+use crate::store::demographics;
+use crate::store::identifier::Ending;
+use crate::store::record::{Domain, RecordId};
+
+/// What a message states of the periods of the identifier it is fed under.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Periods {
+    /// The one that lasts longest, `None` when it states none.
+    pub longest: Option<Ending>,
+    /// When the identifier is the patient's.
+    when: When,
+    /// Every one that has an end, as it was stated.
+    ended: BTreeSet<String>,
+}
+
+impl Periods {
+    /// Returns the periods `stated`, one for each time the message lists the identifier,
+    /// at `now`.
+    pub(super) fn of(stated: impl Iterator<Item = Option<Ending>>, now: Timestamp) -> Self {
+        let mut periods = Self::default();
+        let (mut without, mut valid) = (false, false);
+        for ending in stated {
+            let Some(ending) = ending else {
+                without = true;
+                continue;
+            };
+            valid |= when(&ending, now) == When::Now;
+            if ending.over_from.is_some() && ending.period != "/" {
+                periods.ended.insert(ending.period.clone());
+            }
+            let lasts = |one: &Ending| one.over_from.unwrap_or(Timestamp::MAX);
+            if periods
+                .longest
+                .as_ref()
+                .is_none_or(|longest| lasts(longest) < lasts(&ending))
+            {
+                periods.longest = Some(ending);
+            }
+        }
+        // One without a period lasts longer than one with an end.
+        if without {
+            periods.longest = periods.longest.filter(|one| one.over_from.is_none());
+        }
+        periods.when = match &periods.longest {
+            _ if valid => When::Now,
+            Some(longest) if !without => when(longest, now),
+            _ => When::Unsaid,
+        };
+        periods
+    }
+
+    /// Whether the message states the identifier for another time than now.
+    pub(super) const fn elsewhen(&self) -> bool {
+        matches!(self.when, When::Before | When::Later)
+    }
+}
+
+/// Returns when the period `stated` is, at `now`.
+fn when(stated: &Ending, now: Timestamp) -> When {
+    if stated.begins_from.is_some_and(|begins| begins > now) {
+        When::Later
+    } else if stated.over_from.is_some_and(|over| over <= now) {
+        When::Before
+    } else {
+        When::Now
+    }
+}
+
+/// When the identifier is the patient's, as the message states it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum When {
+    /// It states no period.
+    #[default]
+    Unsaid,
+    /// Its period is over.
+    Before,
+    /// Its period is now.
+    Now,
+    /// Its period has not begun.
+    Later,
+}
+
+/// What the message has in common with a holder of the identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Holder {
+    /// Whether it states the period that is held of them, which has an end.
+    period: bool,
+    /// Whether they agree on what a shared number asks before it joins two records
+    /// ([`conflict::may_link_alone`]).
+    agrees: bool,
+}
+
+/// Whose record a message means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// That of the present holder.
+    Present,
+    /// That of the former holder at this place.
+    Former(usize),
+    /// That of a patient who has none yet.
+    New,
+    /// It cannot be told.
+    Unclear,
+}
+
+/// Returns whose record a message means that states the identifier for `when`, by what
+/// it has in common with the `present` holder and with the `former` ones. `over` says
+/// that the identifier of the present holder may be over.
+fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whose {
+    let agrees = former.iter().any(|holder| holder.agrees);
+    let mut stated = former.iter().enumerate().filter(|(_, one)| one.period);
+    let stated = match (stated.next(), stated.next()) {
+        (Some((place, _)), None) => Some(place),
+        (Some(_), Some(_)) => return Whose::Unclear,
+        (None, _) => None,
+    };
+    match (stated, when) {
+        _ if present.period && stated.is_some() => Whose::Unclear,
+        _ if present.period => Whose::Present,
+        (Some(place), When::Before)
+            if !present.agrees || former.get(place).is_some_and(|one| one.agrees) =>
+        {
+            Whose::Former(place)
+        }
+        (Some(_), When::Before) => Whose::Unclear,
+        _ if present.agrees => Whose::Present,
+        (_, When::Now) if over => Whose::New,
+        (None, When::Now) => Whose::Present,
+        (None, When::Unsaid | When::Before) if over && !agrees => Whose::New,
+        _ => Whose::Unclear,
+    }
+}
+
+/// The record a message is written on, with its head when the message states only what
+/// changed, and the record that passed the identifier on to a new one.
+#[derive(Default)]
+pub(super) struct Target {
+    /// The record, `None` when the message begins one.
+    pub locked: Option<Locked>,
+    /// Its head.
+    pub head: Option<Head>,
+    /// The record whose identifier the new one has.
+    pub from: Option<RecordId>,
+}
+
+/// A former holder: the record, its head version, its person, the period held of it and
+/// its demographics.
+type FormerRow = (Uuid, i32, Option<Uuid>, Option<String>, String);
+
+impl Feeder {
+    /// Returns the record `patient` is a version of, of those that have or had the
+    /// identifier the locked record `present` is fed under in `domain`, for which it
+    /// states `periods`. The present holder's `head` is given when the message states only
+    /// what changed.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] when it cannot be told.
+    pub(super) async fn whose(
+        &self,
+        transaction: &mut PgConnection,
+        (present, head): (Locked, Option<Head>),
+        (domain, own): (&Domain, &[u8; 32]),
+        (patient, periods): (&Patient, &Periods),
+    ) -> Result<Target, FeedError> {
+        let fed = Subject::from_patient(patient, BTreeSet::new());
+        let common = |demographics: &str, period: Option<&String>| -> Result<_, FeedError> {
+            let theirs = demographics::patient(demographics)?;
+            let theirs = Subject::from_patient(&theirs, BTreeSet::new());
+            Ok(Holder {
+                period: period.is_some_and(|period| periods.ended.contains(period)),
+                agrees: conflict::may_link_alone(&theirs, &fed),
+            })
+        };
+        let (period, over, text): (Option<String>, bool, String) = sqlx::query_as(
+            "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text
+             FROM pix.source_record r
+             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+             WHERE r.id = $1",
+        )
+        .bind(present.id.uuid())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(store)?;
+        let rows: Vec<FormerRow> = sqlx::query_as(
+            "SELECT r.id, r.head_version,
+                    (SELECT l.person_id FROM pix.link l
+                     WHERE l.record_id = r.id AND upper_inf(l.valid)),
+                    r.own_period, v.demographics::text
+             FROM pix.source_record r
+             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+             WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
+               AND r.active AND r.removed_at IS NULL
+             ORDER BY r.former
+             FOR UPDATE OF r",
+        )
+        .bind(domain.id.uuid())
+        .bind(own.as_slice())
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(store)?;
+        let holder = if present.removed {
+            Holder {
+                period: false,
+                agrees: false,
+            }
+        } else {
+            common(&text, period.as_ref())?
+        };
+        let former = rows
+            .iter()
+            .map(|(_, _, _, period, text)| common(text, period.as_ref()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let present_holder = (holder, over && !present.removed);
+        match whose(periods.when, present_holder, &former) {
+            Whose::Present => Ok(Target {
+                locked: Some(present),
+                head,
+                from: None,
+            }),
+            Whose::Former(place) => {
+                let (id, version, person, ..) = rows.get(place).ok_or(FeedError::HolderUnclear)?;
+                let locked = Locked::former(*id, *version, *person);
+                let head = match head {
+                    Some(_) => write::head(&mut *transaction, &locked).await?,
+                    None => None,
+                };
+                Ok(Target {
+                    locked: Some(locked),
+                    head,
+                    from: None,
+                })
+            }
+            Whose::New => {
+                ended::pass_on(transaction, &self.store, present.id).await?;
+                Ok(Target {
+                    from: Some(present.id),
+                    ..Target::default()
+                })
+            }
+            Whose::Unclear => Err(FeedError::HolderUnclear),
+        }
+    }
+
+    /// Holds that the locked records `subsumed`, of which the message states `patient`,
+    /// and `kept` are one patient, when the identifier of one of them may be another's by
+    /// now.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] when they do not agree.
+    pub(super) async fn one_patient(
+        &self,
+        transaction: &mut PgConnection,
+        (subsumed, patient): (&Locked, &Patient),
+        kept: &Locked,
+        domains: &[Domain],
+    ) -> Result<(), FeedError> {
+        let now = Timestamp::now();
+        if ![subsumed, kept].iter().any(|one| one.unsure(now)) {
+            return Ok(());
+        }
+        let keys = self.store.sealer();
+        let merged = if subsumed.created {
+            Subject::from_patient(patient, BTreeSet::new())
+        } else {
+            let read = attempt::current(&mut *transaction, keys, subsumed.id, domains);
+            Box::pin(read).await?.0
+        };
+        let read = attempt::current(&mut *transaction, keys, kept.id, domains);
+        let survivor = Box::pin(read).await?.0;
+        if conflict::may_link_alone(&merged, &survivor) {
+            Ok(())
+        } else {
+            Err(FeedError::HolderUnclear)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Holder, When, Whose, whose};
+
+    const NOTHING: Holder = Holder {
+        period: false,
+        agrees: false,
+    };
+    const PERIOD: Holder = Holder {
+        period: true,
+        agrees: false,
+    };
+    const AGREES: Holder = Holder {
+        period: false,
+        agrees: true,
+    };
+    const ALL: [When; 4] = [When::Unsaid, When::Before, When::Now, When::Later];
+
+    #[test]
+    fn a_message_that_agrees_or_states_the_period_held_is_of_the_present_holder() {
+        for when in ALL {
+            for over in [false, true] {
+                for present in [PERIOD, AGREES] {
+                    assert_eq!(
+                        Whose::Present,
+                        whose(when, (present, over), &[]),
+                        "{when:?}"
+                    );
+                    let former = [NOTHING, AGREES];
+                    assert_eq!(Whose::Present, whose(when, (present, over), &former));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn when_the_number_may_be_over_another_patient_is_a_new_one() {
+        for when in [When::Unsaid, When::Before, When::Now] {
+            assert_eq!(Whose::New, whose(when, (NOTHING, true), &[]), "{when:?}");
+            let former = [NOTHING, NOTHING];
+            assert_eq!(
+                Whose::New,
+                whose(when, (NOTHING, true), &former),
+                "{when:?}"
+            );
+        }
+        assert_eq!(Whose::New, whose(When::Now, (NOTHING, true), &[AGREES]));
+        for when in [When::Unsaid, When::Before] {
+            assert_eq!(Whose::Unclear, whose(when, (NOTHING, true), &[AGREES]));
+        }
+    }
+
+    #[test]
+    fn a_patient_whose_period_has_not_begun_is_never_written_on_another() {
+        for over in [false, true] {
+            assert_eq!(Whose::Unclear, whose(When::Later, (NOTHING, over), &[]));
+        }
+    }
+
+    #[test]
+    fn after_the_number_passed_on_a_message_says_whose_it_is_by_its_period() {
+        let before = [NOTHING, PERIOD];
+        for over in [false, true] {
+            let present = (NOTHING, over);
+            assert_eq!(Whose::Former(1), whose(When::Before, present, &before));
+        }
+        let present = (NOTHING, false);
+        assert_eq!(
+            Whose::Unclear,
+            whose(When::Before, present, &[PERIOD, PERIOD])
+        );
+        let both = Holder {
+            period: true,
+            agrees: true,
+        };
+        assert_eq!(
+            Whose::Unclear,
+            whose(When::Before, (AGREES, false), &[PERIOD])
+        );
+        assert_eq!(
+            Whose::Former(0),
+            whose(When::Before, (AGREES, false), &[both])
+        );
+        assert_eq!(Whose::Unclear, whose(When::Unsaid, present, &[NOTHING]));
+        assert_eq!(Whose::Unclear, whose(When::Unsaid, present, &[AGREES]));
+        assert_eq!(Whose::Unclear, whose(When::Before, present, &[NOTHING]));
+        assert_eq!(Whose::Present, whose(When::Now, present, &[NOTHING]));
+        assert_eq!(Whose::Unclear, whose(When::Now, present, &[PERIOD]));
+    }
+}

@@ -190,6 +190,8 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA` | The message is applied. |
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
+| `AA`, ERR `PID^1^3^n` code `0`, `W` | The number you feed the patient under was another patient's before: this message began a new patient, and a steward sees the two. If it is one person, [this is how to send it](../operate/matching.md#the-number-a-record-is-fed-under). |
+| `AE`, ERR `PID^1^3^1^1` code `207` | The number you feed the patient under is or was another patient's, and the message does not say which of them it means. Nothing is stored. Send it with the first and the last day on which it is this patient's in CX-7 and CX-8, not before the first ([the rules](../operate/matching.md#the-number-a-record-is-fed-under)). |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. It is not stored, and when it is the number you feed the patient under, the patient stays and is not found by it. |
 | `AA`, ERR `PID^1^3^n^7` code `0`, `W` | Only for a merge: the first valid day of repetition `n` has not begun, and the surviving patient does not get the number. Send an A08 of that patient with it. |
 | `AA`, ERR `PID^1^3^n^7` or `PID^1^3^n^8` code `102`, `W` | The first or the last valid day of repetition `n` is no date. The number is stored as one without that limit. Send `YYYYMMDD`. |
@@ -286,6 +288,11 @@ authority in that period and a registration changed on the server is in
 force within it; a refused search is never held.
 
 ## ITI-9, the PIX query
+
+**A query by a number, here and in ITI-21, can find its former holder** for up to 26 hours
+around its last day, and without a limit when another Source states the number without an
+end. Compare the name and the birth date
+([why, and how the operator ends it](pixm-manager.md#a-number-that-passes-to-another-patient)).
 
 QBP^Q23 names one identifier in QPD-3 and, in QPD-4, the domains whose
 identifiers it wants. The answer, RSP^K23, holds what ITI-83 answers for the

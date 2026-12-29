@@ -3,7 +3,7 @@
 
 import { expect, test } from '@playwright/test';
 
-import { capture, signIn } from './capture';
+import { capture, inDutch, signIn } from './capture';
 
 test('the sign-in page', async ({ page }) => {
     await page.goto('/sign-in');
@@ -239,12 +239,26 @@ test('a pair that may be twins says so, with what each record states of the birt
     const panel = page.getByRole('dialog');
     await expect(panel.getByRole('alert')).toContainText('May be twins');
     await expect(panel.getByRole('alert')).toContainText('May be a multiple birth: not said which child');
-    await expect(panel.getByRole('row', { name: 'Birth order' })).toContainText('2Not stated');
+    await expect(panel.getByRole('row', { name: 'Birth order' })).toContainText('2One of several, not said which');
     await expect(panel.getByRole('row', { name: 'Known since' })).toHaveCount(1);
     await capture(page, 'queue-pair-maybe-twins');
     await page.goto(`/pairs/${NEWBORNS}`);
     await expect(page.getByRole('alert')).toContainText('May be twins');
     await capture(page, 'pair-maybe-twins');
+});
+
+test('a pair that may be twins reads whole in Dutch, down to the button that links', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto(`/queue?pair=${NEWBORNS}`);
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByRole('alert')).toContainText('Misschien een tweeling');
+    await expect(panel.getByRole('row', { name: 'Geboortevolgorde' })).toContainText('niet gezegd welk kind');
+    await capture(page, 'queue-pair-maybe-twins-nl');
+    const link = panel.getByRole('button', { name: 'Records koppelen' });
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport();
+    await capture(page, 'queue-pair-maybe-twins-nl-end');
 });
 
 test('a deferred pair that is back, changed meanwhile, can be decided and not linked', async ({ page }) => {

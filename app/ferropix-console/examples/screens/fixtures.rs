@@ -384,17 +384,40 @@ fn with(
     document
 }
 
-/// A pair that waits because one record states a second child and the other says nothing.
+/// A pair with long names that waits because one record states a second child and the
+/// other only that there were several.
 pub(super) fn newborns() -> serde_json::Value {
+    let changes = [
+        ("/id", json!(NEWBORNS)),
+        ("/evidence/conflicts", json!(["birth_order_unsaid"])),
+        ("/a/birth", json!({ "order": 2 })),
+        ("/b/birth", json!("several")),
+    ]
+    .map(|(at, value)| (at.to_owned(), value));
     with(
         candidate(),
-        [
-            ("/id", json!(NEWBORNS)),
-            ("/evidence/conflicts", json!(["birth_order_unsaid"])),
-            ("/a/birth", json!({ "order": 2 })),
-        ]
-        .map(|(at, value)| (at.to_owned(), value)),
+        changes
+            .into_iter()
+            .chain(long_names("Wilhelmina Alexandra", "Wilhelmina Alexandra")),
     )
+}
+
+/// The changes that give the records of a pair one long family name, the first the given
+/// name `a` and the second `b`.
+fn long_names(a: &str, b: &str) -> impl Iterator<Item = (String, serde_json::Value)> {
+    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
+    [("a", json!(a)), ("b", json!(b))]
+        .into_iter()
+        .flat_map(move |(side, given)| {
+            [
+                (
+                    format!("/{side}/demographics/names"),
+                    json!([{ "family": family, "given": [given.clone()] }]),
+                ),
+                (format!("/evidence/fields/0/{side}"), json!(family)),
+                (format!("/evidence/fields/1/{side}"), given),
+            ]
+        })
 }
 
 /// A pair of twins with long names, who hold two national numbers that end
@@ -412,7 +435,6 @@ pub(super) fn twins() -> serde_json::Value {
         "GP network",
         "local",
     );
-    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
     let national = json!({ "domain": bsn, "last": "123" });
     let mut changes = vec![
         ("/id", json!(TWINS)),
@@ -440,16 +462,7 @@ pub(super) fn twins() -> serde_json::Value {
     .into_iter()
     .map(|(pointer, value)| (pointer.to_owned(), value))
     .collect::<Vec<_>>();
-    for (side, given) in [("a", "Wilhelmina Alexandra"), ("b", "Wilhelmina Anastasia")] {
-        changes.extend([
-            (
-                format!("/{side}/demographics/names"),
-                json!([{ "family": family, "given": [given] }]),
-            ),
-            (format!("/evidence/fields/0/{side}"), json!(family)),
-            (format!("/evidence/fields/1/{side}"), json!(given)),
-        ]);
-    }
+    changes.extend(long_names("Wilhelmina Alexandra", "Wilhelmina Anastasia"));
     with(candidate(), changes)
 }
 

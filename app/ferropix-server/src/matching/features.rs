@@ -256,6 +256,45 @@ pub fn decode_into(
     }
 }
 
+/// Returns whether `features`, those of a record's head, are of another patient than `fed`.
+///
+/// They are when the birth years differ and no given name of one is a given name of the
+/// other or its beginning, as an initial is: no one correction changes both.
+/// Each of the two alone may be corrected, and a family name says nothing, since a number
+/// can pass to a relative and a marriage changes one. A sex both state alike says nothing
+/// either. Nothing is found where one states no given name or no birth date. No
+/// specification governs the rule: our own design.
+///
+/// It copies nothing, so a revision allocates nothing for it.
+///
+/// # Errors
+/// Returns [`FeaturesError::Malformed`] when the features do not read whole.
+pub fn another_patient(features: &[u8], fed: &Subject) -> Result<bool, FeaturesError> {
+    let mut reader = Reader(features);
+    reader.multiple_birth()?;
+    let given = || fed.names.iter().flat_map(|name| &name.given);
+    let (mut named, mut shared) = (false, false);
+    for _ in 0..reader.byte()? {
+        if reader.byte()? != 0 {
+            reader.text()?;
+        }
+        for _ in 0..reader.byte()? {
+            let held = reader.text()?;
+            named = true;
+            shared |=
+                given().any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
+        }
+    }
+    let year = match reader.byte()? {
+        NO_BIRTH => None,
+        BIRTH_YEAR | BIRTH_DAY => Some(reader.short()?),
+        _ => return Err(FeaturesError::Malformed),
+    };
+    let years = year.zip(fed.birth.map(|birth| birth.year));
+    let other_year = years.is_some_and(|(held, fed)| held != fed);
+    Ok(other_year && named && !shared && given().next().is_some())
+}
+
 /// The features not read yet.
 struct Reader<'a>(&'a [u8]);
 

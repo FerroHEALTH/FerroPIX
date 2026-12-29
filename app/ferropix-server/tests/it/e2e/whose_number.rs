@@ -204,6 +204,65 @@ async fn the_next_holder_sent_before_the_first_day_is_refused() {
     assert_eq!(1, records(&harness).await, "her own next period is hers");
 }
 
+/// The number at `0` without a period.
+fn undated() -> Value {
+    json!([{"system": BSN_SYSTEM, "value": bsn(0).expose()}])
+}
+
+#[tokio::test]
+async fn the_next_holder_is_not_written_over_one_who_was_sent_without_a_last_day() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let present = with(&mira(&[]), &json!({"identifier": undated()}));
+    taken(&harness, &present).await;
+    let unsaid = with(&ilse(&[]), &json!({"identifier": undated()}));
+    for next in [ilse(&[next()]), unsaid] {
+        refused(&sent_under(&harness, 0, &next).await, Unclear::Another);
+        assert_eq!(1, records(&harness).await);
+        let found = named(&harness, "Mira").await;
+        assert_eq!("1950-01-02", found["birthDate"]);
+        assert_eq!(
+            reference(&found),
+            owner(&harness, BSN_SYSTEM, bsn(0).expose()).await
+        );
+    }
+
+    taken(&harness, &mira(&[ended()])).await;
+    assert_eq!(
+        vec!["business-rule"],
+        taken(&harness, &ilse(&[next()])).await
+    );
+    ilse_stands(&harness).await;
+    assert_eq!("1950-01-02", named(&harness, "Mira").await["birthDate"]);
+    assert_eq!(1, queue(&harness, "").await.total, "the steward sees both");
+}
+
+#[tokio::test]
+async fn a_correction_of_one_patient_is_taken_and_of_name_and_birth_year_in_two_requests() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let present = with(&mira(&[]), &json!({"identifier": undated()}));
+    taken(&harness, &present).await;
+    for (what, change) in changes() {
+        assert!(
+            taken(&harness, &with(&present, &change)).await.is_empty(),
+            "{what}"
+        );
+        taken(&harness, &present).await;
+    }
+
+    let right = with(&ilse(&[]), &json!({"identifier": undated()}));
+    refused(&sent_under(&harness, 0, &right).await, Unclear::Another);
+    taken(&harness, &with(&right, &json!({"birthDate": "1950-01-02"}))).await;
+    taken(&harness, &right).await;
+    assert_eq!(1, records(&harness).await);
+    ilse_stands(&harness).await;
+}
+
 #[tokio::test]
 async fn a_merge_into_an_ended_number_joins_no_other_patient_to_its_former_holder() {
     if !e2e_enabled() {
@@ -402,6 +461,27 @@ async fn in_iti_8_an_event_before_the_end_and_what_was_known_of_the_former_holde
         assert_eq!(1, told(&answer).len(), "the Source is told: {answer}");
         assert_eq!(1, queue(&v2.pix, "").await.total);
     }
+}
+
+#[tokio::test]
+async fn in_iti_8_another_patient_under_a_number_without_a_last_day_is_refused() {
+    if !e2e_enabled() {
+        return;
+    }
+    let registry = |message: &str| message.replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1);
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let sent =
+        |control: &str, name, born: &str| registry(&adt("A08", control, &bsn_cx(0), name, born));
+    assert_eq!("AA", code(&v2.send(&sent("N-1", 0, "19800229")).await));
+    let answer = v2.send(&sent("N-2", 3, "19700101")).await;
+    assert_eq!("AE", code(&answer), "{answer}");
+    let fault = ["PID^1^3^1^1", "207", "E"].map(str::to_owned);
+    assert_eq!(vec![fault], told(&answer));
+    for (control, born) in [("N-3", "19800229"), ("N-4", "19700101")] {
+        let answer = v2.send(&sent(control, 3, born)).await;
+        assert_eq!("AA", code(&answer), "one change at a time: {answer}");
+    }
+    assert_eq!(1, records(&v2.pix).await);
 }
 
 #[tokio::test]

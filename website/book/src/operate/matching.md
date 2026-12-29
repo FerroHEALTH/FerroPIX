@@ -290,13 +290,20 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 | Refused | What to send |
 |---|---|
 | a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today. For a former one: the period you sent for them before, with the same dates, and no other |
+| a patient with another given name and another birth year than the patient who has the number, who was sent without a last day | Check the number first. Did it pass on: the patient who has it, with the last day, then the next holder. Is it one patient to correct: the new name in one message and the new birth date in the next |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
 | a removal (ITI-104 only) | The patient, with the last day of the number |
 | a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
 
-- **The last day of the present patient comes first.** FerroPIX compares two patients only
-  when it knows that the number ends. When the patient who has it was sent without a last day,
-  the next holder is read as a correction of that patient and takes their place.
+- **The last day of the present patient comes first.** Without it FerroPIX does not know that
+  the number ends, and reads the next holder as a correction of the patient who has it. It
+  refuses the message only when no given name is the same and the birth years differ. **A next
+  holder who shares a given name or the birth year, or whose message leaves one of them out,
+  still takes the place of the patient before them.** The sex is not compared here: many next
+  holders have the same one.
+- **Registered under the wrong person's name?** The correction changes the name and the birth
+  year at once, so it is refused as well. Send it in two messages, as the table says. In
+  ITI-104 you can also remove the number and send the right patient under it.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

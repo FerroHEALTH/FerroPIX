@@ -20,7 +20,8 @@ use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
-use crate::matching::features::FEATURES_VERSION;
+use crate::matching::features::{self, FEATURES_VERSION};
+use crate::matching::subject::Subject;
 use crate::store::blocking;
 use crate::store::identifier::{Ending, Rule, Validity, early, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
@@ -598,8 +599,10 @@ macro_rules! version_written {
          SELECT -1 AS tier, NULL::uuid AS id,
                 CASE WHEN $23::boolean IS NULL THEN (SELECT partial FROM before) END AS head,
                 NULL::uuid AS person_id,
-                NULL::bytea AS features, NULL::smallint AS features_version,
-                NULL::bytea AS carried,
+                CASE WHEN $24 THEN (SELECT b.features FROM pix.record_block b
+                                    WHERE b.record_id = $1 AND b.features_version = $11)
+                END AS features,
+                NULL::smallint AS features_version, NULL::bytea AS carried,
                 coalesce($23::boolean, (SELECT same FROM before)) AS unchanged"
     };
 }
@@ -609,14 +612,14 @@ const ADD_VERSION: &str = version_written!();
 
 /// [`add_version`]'s statement that also reads the other records, in the
 /// rows after its first, as [`blocking::FEED_OTHERS`] reads them with its
-/// values bound from `$24`. The read sees the store as the statement
+/// values bound from `$25`. The read sees the store as the statement
 /// starts, so its rows are the ones a read after the version would give
 /// for every record but the version's own, which it leaves out (#1078).
 const ADD_VERSION_READING: &str = concat!(
     version_written!(),
     " UNION ALL SELECT o.*, NULL FROM (",
     blocking::feed_others!(
-        "$24", "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32", "$33", "$34"
+        "$25", "$26", "$27", "$28", "$29", "$30", "$31", "$32", "$33", "$34", "$35"
     ),
     ") o ORDER BY tier, id"
 );
@@ -646,6 +649,7 @@ pub(super) async fn add_version(
         action,
         stated,
         unchanged,
+        holder,
     } = written;
     let version = record
         .head
@@ -697,7 +701,8 @@ pub(super) async fn add_version(
         .bind(blocks.phonetic.as_ref().and_then(Phonetic::month))
         .bind(blocks.phonetic.as_ref().and_then(Phonetic::initial))
         .bind(stated.map(|stated| stated.pack()))
-        .bind(unchanged);
+        .bind(unchanged)
+        .bind(holder.is_some());
     let mut rows = match reading {
         Some(binds) => binds.bind(query),
         None => query,
@@ -708,11 +713,16 @@ pub(super) async fn add_version(
     let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
     let unchanged: Option<bool> = first.try_get("unchanged")?;
     let partial: Option<i64> = first.try_get("head")?;
+    let another = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
+        (Some(fed), Some(before)) => features::another_patient(before, fed)?,
+        _ => false,
+    };
     mark(connection, record.id, version, carried).await?;
     // A created record has no head before it, so its demographics are new.
     Ok(Written {
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
+        another,
         rows: rows.collect(),
     })
 }
@@ -847,6 +857,9 @@ pub(super) struct Version<'a> {
     /// Whether it states the demographics of the head before it, `None` when
     /// the statement is to compare them.
     pub unchanged: Option<bool>,
+    /// The patient it states, when the head before it is to be asked whether it is of
+    /// another one.
+    pub holder: Option<&'a Subject>,
 }
 
 /// What [`add_version`] wrote and read.
@@ -858,6 +871,9 @@ pub(super) struct Written {
     /// does that holds an identifier a merge gave. Read with the demographics,
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
+    /// Whether the head before it was of another patient
+    /// ([`features::another_patient`]), `false` when that was not asked.
+    pub another: bool,
     /// The rows of the other records read.
     pub rows: Vec<PgRow>,
 }

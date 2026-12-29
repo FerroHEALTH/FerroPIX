@@ -135,7 +135,7 @@ A feed that is refused changes nothing:
 | a message that would create or merge a record whose identifier was erased | `422`, `business-rule`; a new identifier of the same patient is taken, also with the same national number. Find out whether the identifier is in use before you drop the message: a patient who is in care again, or a new patient who was given it, is sent under a new one |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
-| an identifier that is or was another patient's, when the message does not say whose it is, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
+| an identifier that is or was another patient's, when the message does not say whose it is, states another given name and another birth year, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
 
 A `422` does not pass by itself: the same request gets it again. Put the request aside, go
 on with the next patient, and let a person correct it. FerroPIX takes requests in the order in

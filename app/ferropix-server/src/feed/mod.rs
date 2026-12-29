@@ -488,6 +488,9 @@ impl Feeder {
     /// keys, the identifiers it carries and the system action of kind
     /// `action` when one is given, reading the other records `reading`
     /// binds in the same statement.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] when the record is asked and is another patient's.
     async fn write_version(
         &self,
         connection: &mut PgConnection,
@@ -505,8 +508,14 @@ impl Feeder {
             action,
             stated: fed.stated,
             unchanged: fed.unchanged,
+            holder: fed.asked.then_some(&fed.subject),
         };
-        Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
+        let written =
+            write::add_version(connection, self.store.sealer(), written, context, reading).await?;
+        if written.another {
+            return Err(FeedError::HolderUnclear(Unclear::Another));
+        }
+        Ok(written)
     }
 }
 
@@ -522,6 +531,8 @@ struct Fed<'a> {
     stated: Option<Stated>,
     /// Whether that left the demographics as they were.
     unchanged: Option<bool>,
+    /// Whether the record is asked if it is another patient's.
+    asked: bool,
 }
 
 impl<'a> Fed<'a> {
@@ -542,12 +553,19 @@ impl<'a> Fed<'a> {
             blocks,
             stated: None,
             unchanged: None,
+            asked: false,
         })
     }
 
     /// Adds what the version keeps of its message: of `completed` when it was
-    /// made of the version before it, and else of `stated`.
-    fn stating(mut self, completed: Option<&Completed>, stated: Option<Stated>) -> Self {
+    /// made of the version before it, and else of `stated`, and whether the record
+    /// is `asked` if it is another patient's.
+    fn stating(
+        mut self,
+        completed: Option<&Completed>,
+        (stated, asked): (Option<Stated>, bool),
+    ) -> Self {
+        self.asked = asked;
         self.stated = completed.map(|made| made.stated).or(stated);
         self.unchanged = completed.map(|made| made.unchanged);
         self

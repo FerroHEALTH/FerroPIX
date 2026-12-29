@@ -172,6 +172,9 @@ pub(super) struct Target {
     pub head: Option<Head>,
     /// The record whose identifier the new one has.
     pub from: Option<RecordId>,
+    /// Whether the record is still to be asked if it is another patient's
+    /// ([`Unclear::Another`]): the message states no period that is held of one.
+    pub asked: bool,
 }
 
 /// A former holder: the record, its head version, its person, when it began, the period
@@ -249,6 +252,7 @@ impl Feeder {
                 locked: Some(present),
                 head,
                 from: None,
+                asked: !present.removed && !present_holder.0.period,
             }),
             Whose::Former(place) => {
                 let (id, version, person, began, ..) = rows
@@ -263,6 +267,7 @@ impl Feeder {
                     locked: Some(locked),
                     head,
                     from: None,
+                    asked: false,
                 })
             }
             Whose::New => {

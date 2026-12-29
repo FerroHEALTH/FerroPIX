@@ -694,7 +694,13 @@ another holder (`reissued`), and when the message states a period that is not no
 4. The present holder has it still, and it had others or the period is not now: the message
    is refused, unless it states a period of now, which is the present holder's.
 
-So no record is written over when it cannot be told whose it is. A merge into or out of such
+A present holder without a stated end is asked one thing: a message is refused when the birth
+years differ and no given name is the same, unless it states the period held. The statement
+that writes the version reads the features of the head before it for that, so it costs no
+further statement. One change alone is a correction, and the sex is not weighed. A next holder
+who shares either is still written over the one before.
+
+Otherwise no record is written over when it cannot be told whose it is. A merge into or out of such
 an identifier needs two patients who agree, and a removal of one that had another holder is
 refused.
 The record joins the person that survives the others its identifiers name,

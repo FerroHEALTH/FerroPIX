@@ -178,6 +178,8 @@ impl Feeder {
                 locked,
                 head,
                 from: None,
+                asked: locked.is_some_and(|locked| !locked.removed)
+                    && identity.domain.kind == DomainKind::Authoritative,
             });
         };
         // Boxed, so the other messages do not carry its size.
@@ -230,14 +232,14 @@ impl Feeder {
         let under = opened.then_some(domains.fingerprint.as_str());
         let periods = own_periods(&identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
-        let Target { locked, head, from } =
-            self.held(&mut *transaction, fed, &identity, under).await?;
+        let target = self.held(&mut *transaction, fed, &identity, under).await?;
+        let (locked, from) = (target.locked, target.from);
         let ending = periods.as_ref().and_then(|all| all.longest.as_ref());
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
                 &mut *transaction,
-                (locked, head),
+                (locked, target.head),
                 (revising, patient),
                 &domains.list,
                 (&mut identity.carried, &mut lost),
@@ -252,7 +254,8 @@ impl Feeder {
             own,
         } = identity;
         let domain = &domain;
-        let fed = Fed::new(patient, &carried, locked)?.stating(completed.as_ref(), revising.stated);
+        let fed = Fed::new(patient, &carried, locked)?;
+        let fed = fed.stating(completed.as_ref(), (revising.stated, target.asked));
         let locked = match locked {
             Some(locked) => locked,
             None => write::insert(&mut *transaction, &self.store, domain, &value, &fed).await?,

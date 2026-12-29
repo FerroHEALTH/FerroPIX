@@ -7,6 +7,8 @@
 //! the test-scoped relaxations of `clippy.toml` reach their helpers too.
 
 #[cfg(test)]
+mod another_patient;
+#[cfg(test)]
 mod audit;
 #[cfg(test)]
 mod auth;

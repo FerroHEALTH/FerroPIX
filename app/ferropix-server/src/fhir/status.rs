@@ -105,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -120,6 +120,7 @@ impl Case {
         Self::FeedSubsumed,
         Self::FeedErased,
         Self::FeedSurvivorNotFound,
+        Self::FeedHolderUnclear(Unclear::Another),
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Early),
         Self::FeedHolderUnclear(Unclear::Removal),
@@ -248,7 +249,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 26] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 27] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -352,6 +353,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "the surviving identifier names no active record of the domain",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Another),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: the patient who has this identifier has another given name and another birth year; check the identifier; if it passed on, send that patient first with the end of Patient.identifier.period; if one patient is to be corrected, send the name and the birth date in two requests",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

@@ -415,7 +415,9 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
     }
     let read = read_patient(&harness, SECOND).await.json();
     assert_eq!(true, read["active"], "the identity stands again");
-    assert!(read["link"].is_null(), "replaced by none");
+    let links = read["link"].as_array().expect("the links it stated");
+    let kinds: Vec<_> = links.iter().map(|link| link["type"].as_str()).collect();
+    assert_eq!(vec![Some("seealso")], kinds, "replaced by none");
     let update = bundle("Update", &[("ex-patient-update", SECOND)]);
     applied(&feed(&harness, &update, FHIR_JSON).await);
 }

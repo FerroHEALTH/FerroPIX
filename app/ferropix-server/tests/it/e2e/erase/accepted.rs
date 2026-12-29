@@ -150,3 +150,65 @@ async fn an_acceptance_of_another_key_is_a_persons() {
         .await
         .expect("the store is served");
 }
+
+#[tokio::test]
+async fn an_acceptance_erases_the_record_that_was_left_and_takes_the_number_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    journal_of(site.store()).await;
+    let later = site.night_as("later").await;
+    let (night, journal) = restored_with_the_patient(&site, true).await;
+    let (owed, said) = replayed((&night, &journal), true, &[], &[1]).await;
+    assert_eq!(1, owed, "{said:?}");
+    let last = said.last().expect("an answer");
+    assert!(last.contains("by hand") && last.contains("--do"), "{last}");
+    let (owed, said) = replayed((&night, &journal), true, &[2], &[]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert!(said[1].contains("erased: 1 record(s)"), "{said:?}");
+    assert_eq!(0, count(&night, "source_record").await);
+    assert_eq!(0, count(&night, "erased_number").await, "it is taken again");
+    standing::admitted(&night, Some(&journal))
+        .await
+        .expect("the store is served");
+    let (owed, said) = replayed((&later, &journal), true, &[], &[]).await;
+    assert_eq!(0, owed, "a second restore asks nobody: {said:?}");
+    assert_eq!(0, count(&later, "source_record").await);
+    assert_eq!(0, count(&later, "erased_number").await);
+}
+
+#[tokio::test]
+async fn a_record_that_no_erasure_names_is_said_to_be_the_new_persons() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let theirs = (HOSPITAL.0, "HX-7703", "Quastorix");
+    feed(&site.harness, theirs, None, None).await;
+    let (night, journal) = restored_with_the_patient(&site, true).await;
+    // The store was in use after the restore, and the new person got the number there.
+    sqlx::query("UPDATE pix.source_record SET identifier_value = $1 WHERE identifier_value = $2")
+        .bind(HOSPITAL.1)
+        .bind(theirs.1)
+        .execute(night.pool())
+        .await
+        .expect("the record has the number");
+    let (owed, said) = replayed((&night, &journal), true, &[1], &[]).await;
+    assert_eq!(1, owed, "{said:?}");
+    let last = said.last().expect("an answer");
+    assert!(
+        last.contains("by hand") && last.contains("--leave"),
+        "{last}"
+    );
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let again = BTreeSet::from([2]);
+    let order = Order::new("a", true, again, BTreeSet::new(), None).expect("an order");
+    let refused = replay::run(&night, &journal, &base, &order, &mut |_line| {}).await;
+    assert!(refused.is_err(), "no line would cover that erasure");
+    let (owed, said) = replayed((&night, &journal), true, &[], &[2]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert_eq!(1, count(&night, "source_record").await, "nothing is erased");
+    assert_eq!(0, count(&night, "erased_number").await, "it is taken again");
+}

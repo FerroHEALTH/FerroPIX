@@ -71,13 +71,19 @@ impl Site {
 
     /// Backs the store up, restores the backup beside it and opens that one.
     pub(super) async fn night(&self) -> Store {
+        self.night_as("night").await
+    }
+
+    /// As [`Self::night`], restored to the database `name`.
+    pub(super) async fn night_as(&self, name: &str) -> Store {
         let script = r#"
-            psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE night'
+            psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE NIGHT'
             pg_dump --format=custom "${ADMIN_URL%/postgres}/ferropix" |
-              pg_restore --single-transaction --dbname="${ADMIN_URL%/postgres}/night""#;
-        let (code, said) = shell(self.harness.postgres(), script).await;
+              pg_restore --single-transaction --dbname="${ADMIN_URL%/postgres}/NIGHT""#
+            .replace("NIGHT", name);
+        let (code, said) = shell(self.harness.postgres(), &script).await;
         assert_eq!(Some(0), code, "the backup restores: {said}");
-        let url = self.url.replacen("/ferropix?", "/night?", 1);
+        let url = self.url.replacen("/ferropix?", &format!("/{name}?"), 1);
         Store::connect(&settings(&url, &self.key, true))
             .await
             .expect("the restored store opens")

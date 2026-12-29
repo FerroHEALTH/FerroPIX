@@ -781,13 +781,22 @@ fn a_journal_of_erasures_has_its_key_and_its_time_beside_it() {
         .get("FERROPIX__DB__DATA_KEY_FILE")
         .expect("a key file");
     let dir = tempfile::tempdir().expect("a directory");
-    let numbers = dir.path().join("numbers.key");
+    let (lines, numbers) = (dir.path().join("lines.key"), dir.path().join("numbers.key"));
+    std::fs::write(&lines, "Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA=\n").expect("a key");
     std::fs::write(&numbers, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\n").expect("a key");
+    let (lines, numbers) = (lines.display().to_string(), numbers.display().to_string());
     let whole = format!(
-        "{FULL}\n[erasure]\njournal = \"/journal\"\nkey_file = \"{key}\"\nnumber_key_file = \"{}\"\nkeep_numbers = \"400d\"\n",
-        numbers.display()
+        "{FULL}\n[erasure]\njournal = \"/journal\"\nkey_file = \"{lines}\"\nnumber_key_file = \"{numbers}\"\nkeep_numbers = \"400d\"\n"
     );
-    let one_key = whole.replacen(&numbers.display().to_string(), key, 1);
+    for (own, name) in [
+        (&lines, "erasure.key_file"),
+        (&numbers, "erasure.number_key_file"),
+    ] {
+        let refused = resolve(&whole.replacen(own, key, 1), &secrets)
+            .expect_err("the key of the database is refused");
+        assert!(refused.to_string().contains(name), "{refused}");
+    }
+    let one_key = whole.replacen(&numbers, &lines, 1);
     let refused = resolve(&one_key, &secrets).expect_err("one key for both is refused");
     assert!(
         refused.to_string().contains("erasure.number_key_file"),

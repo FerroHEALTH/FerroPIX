@@ -31,6 +31,7 @@ use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::pixm::server::feed::Feed;
+use jiff::tz::Offset;
 use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::audit::records::{self, Call, Identifier};
@@ -39,14 +40,14 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
 use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
-use crate::feed::untaken::{Fed, Listed, Why, untaken};
+use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
-use crate::store::identifier::ended;
+use crate::store::identifier::{begins_later, ended};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
-use crate::v2::stamped::{Stamped, event_at, sent_at};
+use crate::v2::stamped::{Stamped, event_at, offset, sent_at};
 use crate::v2::stated::{stated, unread};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
@@ -190,6 +191,7 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
         actor: sender_key(sender),
         channel: Channel::V2,
         request_id: message.control_id().map(str::to_owned),
+        zone: read.zone,
     };
     let audited = |outcome: Result<&Applied, &FeedError>| records(call, &read, outcome);
     let recording = Recording::new(&face.audit, &audited);
@@ -235,6 +237,11 @@ struct Read {
     stated: Option<Stated>,
     /// The identifiers of PID-3.
     carried: Vec<Cx>,
+    /// The offset from UTC MSH-7 names, which the dates of a domain without a time zone
+    /// are days in.
+    // NOTE: HL7 v2.5.1 §2.15.9.7, MSH-7: its time zone is the default of the whole message, and
+    // without one a time is the sender's local time.
+    zone: Option<Offset>,
     /// What a merge states of the patient who survives.
     states: Option<Survivor>,
     /// A warning for each identifier of MRG-1 beside the one merged, and for each
@@ -324,12 +331,17 @@ async fn read(
         ),
         _ => (None, aside),
     };
+    let zone = message
+        .header()
+        .and_then(|header| header.text(7))
+        .and_then(offset);
     Ok(Read {
         feed,
         stated,
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
         carried,
+        zone,
         states: survivor,
         aside,
     })
@@ -420,10 +432,16 @@ fn pair(
 /// PID-3, and then those a merge named that PID-3 does not hold.
 fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Error> {
     let now = jiff::Timestamp::now();
-    let listed = read.carried.iter().map(|cx| Listed {
-        system: cx.system.as_deref(),
-        value: Some(&cx.value),
-        over: cx.expires.as_deref().is_some_and(|end| ended(end, now)),
+    let listed = read.carried.iter().map(|cx| {
+        let system = cx.system.as_deref();
+        let zone = zone(applied, system, read.zone);
+        let (begins, expires) = (cx.begins.as_deref(), cx.expires.as_deref());
+        Listed {
+            system,
+            value: Some(&cx.value),
+            over: expires.is_some_and(|end| ended(end, now, zone.as_ref())),
+            early: begins.is_some_and(|start| begins_later(start, now, zone.as_ref())),
+        }
     });
     let fed = Fed {
         system: domain,
@@ -450,6 +468,11 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the identifier is not stored: its last valid day is over",
                 ),
+                Why::Early => (
+                    at(Some(7)),
+                    ErrorCode::Accepted,
+                    "the identifier is not given to the surviving patient: its first valid day has not begun; send an A08 of that patient with it",
+                ),
                 Why::Declined if cx.is_some() => (
                     at(None),
                     ErrorCode::Accepted,
@@ -468,7 +491,22 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
             };
             warning_at(at, code, text)
         })
+        .chain(read.carried.iter().flat_map(undated))
         .collect()
+}
+
+/// The warnings for the dates of `cx` that are not read, so the number is valid
+/// without that limit.
+// NOTE: HL7 v2.5.1 §2.A.14.7 and §2.A.14.8: CX-7 and CX-8 are a DT, the first and the last
+// date on which the identifier is valid.
+fn undated(cx: &Cx) -> impl Iterator<Item = Error> + '_ {
+    cx.unread.iter().map(|component| {
+        warning_at(
+            location("PID", 1, 3, Some(cx.repetition), Some(*component)),
+            ErrorCode::DataType,
+            "the date is not read: the identifier is taken as one valid without this limit; send a date as YYYYMMDD",
+        )
+    })
 }
 
 /// The warning for `field` of PID, whose value is not read ([`unread`]).

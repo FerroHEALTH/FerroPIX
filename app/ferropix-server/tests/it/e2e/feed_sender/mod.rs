@@ -80,6 +80,7 @@ pub(super) fn with_master() -> Vec<DomainSeed> {
         identifier_type: IdentifierType::Pi,
         source_client_id: SOURCE.to_owned(),
         sensitive: false,
+        time_zone: None,
     });
     seeds
 }
@@ -101,6 +102,7 @@ pub(super) fn context() -> Context {
         actor: SOURCE.to_owned(),
         channel: Channel::Pmir,
         request_id: None,
+        zone: None,
     }
 }
 

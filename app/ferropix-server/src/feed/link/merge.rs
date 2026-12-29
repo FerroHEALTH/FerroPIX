@@ -8,6 +8,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::apart::held_records;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError};
 use crate::matching::scorer::Scored;
@@ -195,21 +196,24 @@ pub(super) async fn merge_moving(
 
 /// Closes as linked every open or deferred candidate whose two records are
 /// both in `survivor`, decided by `actor`.
-pub(super) async fn close_candidates(
+///
+/// A record its Source replaced is where the one that replaced it is, so the Source's
+/// merge closes the pair of the two, and a pair of the replaced record with a third one
+/// closes once the third is one patient with the survivor (#1385).
+pub(in crate::feed) async fn close_candidates(
     connection: &mut PgConnection,
     survivor: PersonId,
     actor: &str,
 ) -> Result<(), FeedError> {
-    sqlx::query(
-        "UPDATE pix.candidate c
+    sqlx::query(concat!(
+        "WITH RECURSIVE ",
+        held_records!(),
+        " UPDATE pix.candidate c
          SET status = 'linked', decided_by = $2, decided_at = now(), deferred_until = NULL
-         WHERE c.status IN ('open', 'deferred')
-           AND EXISTS (SELECT 1 FROM pix.link l
-                       WHERE l.record_id = c.record_a AND upper_inf(l.valid) AND l.person_id = $1)
-           AND EXISTS (SELECT 1 FROM pix.link l
-                       WHERE l.record_id = c.record_b AND upper_inf(l.valid) AND l.person_id = $1)",
-    )
-    .bind(survivor.uuid())
+         FROM held a, held b
+         WHERE c.status IN ('open', 'deferred') AND c.record_a = a.id AND c.record_b = b.id"
+    ))
+    .bind([survivor.uuid()])
     .bind(actor)
     .execute(&mut *connection)
     .await

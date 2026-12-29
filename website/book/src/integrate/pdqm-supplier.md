@@ -97,6 +97,11 @@ that are not of normal confidentiality again after the upgrade.
 
 ## Search (ITI-78)
 
+**A search by a number can find its former holder,** alone or beside the next one, for up
+to 26 hours around its last day, and without a limit when another Source states the number
+without an end. Compare the name and the birth date
+([why, and how the operator ends it](pixm-manager.md#a-number-that-passes-to-another-patient)).
+
 `GET {base}/fhir/Patient?…` and `POST {base}/fhir/Patient/_search` answer
 alike (§2:3.78.4.1.2). A `POST` sends the parameters as an
 `application/x-www-form-urlencoded` body, which keeps them out of the URL;

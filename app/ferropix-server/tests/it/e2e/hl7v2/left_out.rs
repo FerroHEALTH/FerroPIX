@@ -16,7 +16,7 @@ use super::super::undone::{merge_of, owner, undo};
 use super::{Capture, V2, adt, bsn, bsn_cx, code, segments};
 
 /// ERR-2, ERR-3.1 and ERR-4 of every ERR of `answer`.
-pub(super) fn told(answer: &str) -> Vec<[String; 3]> {
+pub(crate) fn told(answer: &str) -> Vec<[String; 3]> {
     segments(answer)
         .iter()
         .filter(|segment| segment.starts_with("ERR|"))
@@ -35,7 +35,7 @@ pub(super) fn told(answer: &str) -> Vec<[String; 3]> {
 }
 
 /// A warning at `place` with `code`.
-pub(super) fn warning(place: &str, code: &str) -> [String; 3] {
+pub(crate) fn warning(place: &str, code: &str) -> [String; 3] {
     [place, code, "W"].map(str::to_owned)
 }
 
@@ -191,7 +191,7 @@ async fn an_identifier_left_out_reaches_no_log_line() {
 }
 
 /// The A40 `control` that merges `subsumed` into the first of `pid3`.
-pub(super) fn a40(control: &str, pid3: &str, subsumed: &str) -> String {
+pub(crate) fn a40(control: &str, pid3: &str, subsumed: &str) -> String {
     adt("A40", control, pid3, 0, "19800229")
         .replace("PV1|1|O\r", &format!("MRG|{subsumed}\rPV1|1|O\r"))
 }

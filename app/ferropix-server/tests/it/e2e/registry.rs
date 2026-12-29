@@ -61,6 +61,7 @@ pub(super) fn with_master() -> Vec<DomainSeed> {
         identifier_type: IdentifierType::Pi,
         source_client_id: SOURCE.to_owned(),
         sensitive: false,
+        time_zone: None,
     });
     seeds
 }

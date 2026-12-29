@@ -9,11 +9,12 @@
 //! design. An identifier is named by its place in the message, never its value.
 
 use fhir_types::r4::patient::Patient;
+use jiff::tz::Offset;
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::gained::Declined;
 use crate::feed::{Action, Applied};
-use crate::store::identifier::{Rule, retired};
+use crate::store::identifier::{Rule, Zone, early, retired};
 use crate::store::record::{Domain, Domains, in_use};
 use crate::store::seal::Sealer;
 
@@ -26,12 +27,15 @@ pub struct Listed<'a> {
     pub value: Option<&'a str>,
     /// Whether its Source says it is no longer valid.
     pub over: bool,
+    /// Whether its Source says it is not valid yet.
+    pub early: bool,
 }
 
 impl std::fmt::Debug for Listed<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Listed")
             .field("over", &self.over)
+            .field("early", &self.early)
             .finish_non_exhaustive()
     }
 }
@@ -63,6 +67,8 @@ pub enum Why {
     NotFed,
     /// Its Source says it is no longer valid.
     Over,
+    /// Its Source says it is not valid yet, and a merge gives none that is not.
+    Early,
     /// The surviving patient of a merge did not take it.
     Declined,
     /// A merge gave it to the patient, and the message leaves it out.
@@ -79,14 +85,28 @@ pub struct Untaken {
     pub why: Why,
 }
 
-/// Returns the identifiers of `patient` as its message lists them.
-pub fn listed(patient: &Patient) -> impl Iterator<Item = Listed<'_>> {
+/// Returns the identifiers of `patient` as its message, which did `applied`, lists
+/// them.
+pub fn listed<'a>(patient: &'a Patient, applied: &Applied) -> impl Iterator<Item = Listed<'a>> {
     let now = jiff::Timestamp::now();
-    patient.identifier.iter().map(move |identifier| Listed {
-        system: identifier.system.as_ref().and_then(|s| s.value.as_deref()),
-        value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
-        over: retired(identifier, now),
+    patient.identifier.iter().map(move |identifier| {
+        let system = identifier.system.as_ref().and_then(|s| s.value.as_deref());
+        let zone = zone(applied, system, None);
+        Listed {
+            system,
+            value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
+            over: retired(identifier, now, zone.as_ref()),
+            early: early(identifier, now, zone.as_ref()),
+        }
     })
+}
+
+/// Returns the zone the dates of an identifier of `system` were read in, `sent` being
+/// the offset the message names.
+#[must_use]
+pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<Zone> {
+    let domains = applied.domains.as_ref()?;
+    in_use(&domains.list, system?)?.zone(sent)
 }
 
 /// Returns those of `listed`, the identifiers of a message that fed `fed` and
@@ -153,6 +173,9 @@ fn judged(
     }
     if found && identifier.over {
         return Some(Why::Over);
+    }
+    if merge && found && identifier.early {
+        return Some(Why::Early);
     }
     declined.then_some(Why::Declined)
 }

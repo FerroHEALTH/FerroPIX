@@ -6,8 +6,9 @@
 //! The lines of the journal are done in the order of their numbers, each in its own
 //! transaction with its audit record, so a replay that is cut off goes on where it
 //! stopped. A line names records, so a merge that was made after the backup is not
-//! needed, and the person keeps the records it does not name. Nobody who was told of the
-//! erasure when it was done is told again.
+//! needed, and the person keeps the records it does not name. Every subscriber and consumer
+//! is told again (GDPR Art. 19): one that was off at the erasure lost its message with the
+//! restore, and a second one does no harm.
 //!
 //! What the journal cannot decide is left to a person in every run, until they answer
 //! with `--do` or `--leave`: a record that a source sent again after the restore, a
@@ -23,7 +24,7 @@ use uuid::Uuid;
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
 use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line};
-use crate::feed::erase::{self, EraseError, News, reach, standing, trace};
+use crate::feed::erase::{self, EraseError, Told, reach, standing, told, trace};
 use crate::store::record::{Channel, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -137,8 +138,8 @@ enum Came {
     Erased {
         /// How many records.
         records: usize,
-        /// The recipients whose waiting messages went with them.
-        waiting: BTreeSet<String>,
+        /// Whom it concerned.
+        told: Told,
     },
     /// The store has none of its records.
     Absent,
@@ -292,12 +293,15 @@ impl Replay<'_> {
             } else {
                 details.push(("outcome", String::from("replayed")));
             }
-            let exchange = records::erasure_journal(&call, &details);
+            let mut exchanges = vec![records::erasure_journal(&call, &details)];
+            if let Came::Erased { told, .. } = &came {
+                exchanges.extend(told.records(&call));
+            }
             audit::enlist_for(
                 &mut transaction,
                 self.store,
                 self.public_base_url,
-                &[exchange],
+                &exchanges,
             )
             .await
             .map_err(|source| ReplayError::Audit {
@@ -407,7 +411,7 @@ impl Replay<'_> {
             request_id: None,
         };
         erase::tells_of(connection, content.act.id).await?;
-        let mut withdrawn = Vec::new();
+        let (mut withdrawn, mut ended) = (Vec::new(), Vec::new());
         for (record, replaced_by) in &present {
             // A record that was replaced goes with the one that replaced it.
             if replaced_by.is_some_and(|one| present.contains_key(&one)) {
@@ -432,18 +436,15 @@ impl Replay<'_> {
             if !again && !settled {
                 return Err(EraseError::Pseudonyms(domains.into_iter().collect()));
             }
-            let messages = erase::remove(connection, self.store, &reach, &by, News::Known).await?;
-            withdrawn.extend(messages);
+            let gone = erase::remove(connection, self.store, &reach, &by).await?;
+            withdrawn.extend(gone.0);
+            ended.extend(gone.1);
         }
-        let waiting: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT destination FROM pix.outbox WHERE id = ANY($1) ORDER BY destination",
-        )
-        .bind(&withdrawn)
-        .fetch_all(connection)
-        .await?;
+        let act = content.act.id;
+        let recipients = told::recipients(connection, self.store, act, &withdrawn, &ended).await?;
         Ok(Came::Erased {
             records: present.len(),
-            waiting: waiting.into_iter().collect(),
+            told: Told { recipients, ended },
         })
     }
 
@@ -468,17 +469,25 @@ impl Replay<'_> {
 /// administrator tells and for the ones they look up.
 fn answer(owed: &Owed, came: &Came, apply: bool) -> String {
     let outcome = match came {
-        Came::Erased { records, waiting } => {
+        Came::Erased { records, told } => {
             let done = if apply { "erased" } else { "would be erased" };
             let mut said = format!("{done}: {records} record(s)");
-            if !waiting.is_empty() {
-                let waiting: Vec<&str> = waiting.iter().map(String::as_str).collect();
-                said.push_str("; tell yourself, their messages waited: ");
-                said.push_str(&waiting.join(", "));
+            let recipients = &told.recipients;
+            for (what, whom) in [
+                ("; a message waits for: ", &recipients.waiting),
+                ("; tell yourself: ", &recipients.untold),
+            ] {
+                if !whom.is_empty() {
+                    let whom: Vec<&str> = whom.iter().map(String::as_str).collect();
+                    said.push_str(what);
+                    said.push_str(&whom.join(", "));
+                }
             }
             said
         }
-        Came::Absent => String::from("nothing to do: the store has none of its records"),
+        Came::Absent => String::from(
+            "nothing to do: the store has none of its records, so nobody can be told from here",
+        ),
         Came::Left if apply => String::from("left: its records stay"),
         Came::Left => String::from("would be left: its records stay"),
         Came::ByHand(why) => format!("by hand: {why}"),

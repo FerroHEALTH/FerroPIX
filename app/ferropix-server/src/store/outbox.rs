@@ -193,8 +193,9 @@ impl fmt::Debug for Claimed {
 
 /// The rows a sender may claim once due.
 ///
-/// They are every waiting XCPD answer, and the first waiting row of each
-/// subscription that is sent to and of each consumer, so a recipient receives its messages one at a time and in order.
+/// They are every waiting XCPD answer, and the first waiting row of each subscription
+/// that is sent to or ending ([`crate::store::ending`]) and of each consumer, so a
+/// recipient receives its messages one at a time and in order.
 ///
 /// Each recipient costs one index probe, however many rows wait behind its
 /// first.
@@ -207,7 +208,8 @@ const PENDING: &str = "(
         SELECT w.id, w.next_at FROM pix.outbox w
         WHERE w.subscription_id = s.id AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
         ORDER BY w.id LIMIT 1) f
-    WHERE s.status IN ('active', 'error') AND s.deleted_at IS NULL
+    WHERE (s.status IN ('active', 'error') AND s.deleted_at IS NULL)
+       OR s.ending_until > now()
     UNION ALL
     SELECT f.id, f.next_at FROM (
         WITH RECURSIVE waiting(consumer) AS (

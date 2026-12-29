@@ -128,9 +128,11 @@ and names no patient:
 
 **2. Do it** with `--apply`. The lines are done in their order, up to the first
 that is `by hand`. Run it again as often as you like: it goes on where it
-stopped. Nobody who was told of an erasure is told again. When a message was
-still waiting in the backup, the answer names its recipient, and you tell them
-yourself (GDPR Art. 19).
+stopped. Every subscriber and consumer is told again, since one that was away at the
+erasure lost its message with the restore (GDPR Art. 19); a second one does no harm. The
+answer names those a message waits for and those you tell yourself. A subscription that
+names the patient is ended. When the store has none of the records, nobody can be told
+from here: look the case number up.
 
 **3. Answer each line that is `by hand`.** Look the case up. `--do 7` erases line
 7 although a source sent the patient again since the restore, or the patient has

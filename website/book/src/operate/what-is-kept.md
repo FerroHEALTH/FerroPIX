@@ -25,8 +25,10 @@ ends ([#1349](https://github.com/FerroHEALTH/FerroPIX/issues/1349)).
    `case_number` that names no patient, and `pseudonyms_settled` when there are any.
 
 It cannot be undone, so have a second person check it. Read the answer: `tell_yourself`
-names the HL7 v2 consumers no message tells (Art. 19), `waiting_for` those a message
-waits for and who may not have it yet. While `line_safe` is false, restore no backup.
+names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `waiting_for`
+those a message waits for and who may not have it yet. `subscriptions_ended` names each
+PMIR subscription whose criteria named the patient: it is ended, and takes the message of
+this erasure first. While `line_safe` is false, restore no backup.
 When the answer is `503` [`outcome-unknown`](problems.md#outcome-unknown), ask for the
 preview again: it finds the record when nothing was erased.
 

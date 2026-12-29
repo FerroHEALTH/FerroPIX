@@ -32,7 +32,7 @@ use crate::pdqm::PdqError;
 use crate::pdqm::patient;
 use crate::store::outbox::{self, Carrying, Channel, Message};
 use crate::store::record::PersonId;
-use crate::store::subscription::{self, Carries, Fed, FeedSettings};
+use crate::store::subscription::{self, Audience, Carries, Fed, FeedSettings};
 use crate::store::{Store, pseudonym, xref};
 
 /// One change a transaction made to a person, as the feed reports it.
@@ -75,17 +75,17 @@ pub async fn announce(
     changes: &[Change],
 ) -> Result<usize, FeedError> {
     let notified = crate::feed::notify::notify(&mut *connection, store, changes).await?;
-    let announced = feed(connection, store, changes, &subscription::SENT).await?;
+    let announced = feed(connection, store, changes, Audience::Sent).await?;
     Ok(announced.saturating_add(notified))
 }
 
-/// Writes the ITI-93 message of `changes` for each live subscription of `store` that
-/// has one of `statuses` and matches them, and returns how many it wrote.
+/// Writes the ITI-93 message of `changes` for each subscription of `store` that is of
+/// `audience` and matches them, and returns how many it wrote.
 pub(super) async fn feed(
     connection: &mut PgConnection,
     store: &Store,
     changes: &[Change],
-    statuses: &[&str],
+    audience: Audience,
 ) -> Result<usize, FeedError> {
     let Some(settings) = store.feed() else {
         return Ok(0);
@@ -93,7 +93,7 @@ pub(super) async fn feed(
     if changes.is_empty() {
         return Ok(0);
     }
-    let subscriptions = subscription::fed_in(&mut *connection, statuses).await?;
+    let subscriptions = subscription::fed_in(&mut *connection, audience).await?;
     if subscriptions.is_empty() {
         return Ok(0);
     }
@@ -152,7 +152,7 @@ pub async fn minted(
     if store.feed().is_none() {
         return Ok(0);
     }
-    let mut subscriptions = subscription::fed_in(&mut *connection, &subscription::SENT).await?;
+    let mut subscriptions = subscription::fed_in(&mut *connection, Audience::Sent).await?;
     subscriptions.retain(|fed| {
         fed.carries
             .as_ref()

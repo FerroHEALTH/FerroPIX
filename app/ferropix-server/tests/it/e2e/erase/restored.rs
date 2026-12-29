@@ -350,7 +350,7 @@ async fn a_pseudonym_nobody_said_was_dealt_with_is_a_persons() {
 }
 
 #[tokio::test]
-async fn a_replay_tells_no_subscriber_again() {
+async fn a_replay_tells_every_subscriber_again() {
     if !e2e_enabled() {
         return;
     }
@@ -372,7 +372,21 @@ async fn a_replay_tells_no_subscriber_again() {
     let night = night.with_feed(settings);
     let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
     assert_eq!(0, owed, "{said:?}");
-    assert_eq!(0, count(&night, "outbox").await, "and not a second time");
+    let told = "a message waits for: https://subscriber.example.org/pmir";
+    assert!(said[1].contains(told), "{said:?}");
+    let acts: Vec<Uuid> = sqlx::query_scalar("SELECT erasure FROM pix.outbox")
+        .fetch_all(night.pool())
+        .await
+        .expect("the outbox reads");
+    let act: Uuid = sqlx::query_scalar("SELECT id FROM pix.erasure")
+        .fetch_one(night.pool())
+        .await
+        .expect("the act reads");
+    assert_eq!(
+        vec![act],
+        acts,
+        "it may have lost the message with the restore"
+    );
 }
 
 #[tokio::test]

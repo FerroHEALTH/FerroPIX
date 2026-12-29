@@ -29,6 +29,7 @@
 //! certificate (PMIR 1.6.0 §2:3.93.5). No specification governs the sender:
 //! our own design.
 
+mod ending;
 mod feed;
 
 use std::sync::Arc;
@@ -115,6 +116,10 @@ pub struct PmirChannel {
     pub consumers: Arc<[FeedConsumer]>,
     /// The retry waits.
     pub backoff: Backoff,
+    /// The audit trail that names an ended subscriber who is not told of an erasure.
+    pub audit: Audit,
+    /// The base URL of the server, which that record names.
+    pub registry: url::Url,
 }
 
 /// The MLLP delivery of the ITI-10 notifications.
@@ -173,6 +178,9 @@ async fn run(
             prune(&store, retention).await;
             settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
+        }
+        if let Some(channel) = &channels.pmir {
+            ending::end(&store, channel).await;
         }
         let mut progressed = false;
         match outbox::claim(&store, BATCH, LEASE).await {

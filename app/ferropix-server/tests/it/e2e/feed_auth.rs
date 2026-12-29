@@ -28,6 +28,7 @@ use ferrohealth_smart::client::outbound::OutboundClient;
 use ferrohealth_smart::config::ServerTls;
 use ferrohealth_smart::config::credentials::{CredentialsSection, OauthSection};
 use ferrohealth_smart::config::endpoint::{EndpointSection, RetrySection};
+use ferropix_server::audit::Audit;
 use ferropix_server::config::section::outbox::Outbox;
 use ferropix_server::config::section::profiles::FeedConsumer;
 use ferropix_server::feed::Feeder;
@@ -133,6 +134,7 @@ async fn authorization_server() -> MockServer {
 fn sender(
     store: &Store,
     wake: &Wake,
+    audit: &Audit,
     consumers: Vec<FeedConsumer>,
 ) -> tokio::sync::watch::Sender<bool> {
     let channels = Channels {
@@ -144,6 +146,8 @@ fn sender(
                 initial: Duration::from_millis(20),
                 max: Duration::from_millis(40),
             },
+            audit: audit.clone(),
+            registry: url::Url::parse(MASTER).expect("a URL"),
         }),
         hl7v2: None,
     };
@@ -220,7 +224,7 @@ async fn a_consumer_gets_its_iua_token_renewed_once_and_an_endpoint_under_no_pre
     let consumers = vec![consumer(&format!("{}/pmir", stub.uri()), |table| {
         table.credentials = grant(&tokens);
     })];
-    let _stop = sender(&store, &wake, consumers);
+    let _stop = sender(&store, &wake, &harness.audit, consumers);
     until(&store, |rows| {
         rows.len() == 2 && rows.iter().all(|row| row.2)
     })
@@ -261,7 +265,7 @@ async fn a_consumer_refusing_the_credential_is_set_to_error_and_its_message_wait
     let consumers = vec![consumer(&format!("{}/pmir", stub.uri()), |table| {
         table.credentials = grant(&tokens);
     })];
-    let _stop = sender(&store, &wake, consumers);
+    let _stop = sender(&store, &wake, &harness.audit, consumers);
     in_error(&store).await;
     assert!(
         authorizations(&stub, "/pmir").await.len() >= 2,
@@ -319,6 +323,7 @@ async fn a_consumer_that_requires_a_client_certificate_takes_the_message_only_wi
         let _stop = sender(
             &store,
             &wake,
+            &harness.audit,
             vec![tls_consumer(&base, &pki, &dir, identity)],
         );
         let (handshakes, requests) = connections(&seen, 1).await;

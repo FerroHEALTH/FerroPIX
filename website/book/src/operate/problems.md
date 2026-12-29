@@ -173,7 +173,7 @@ before, undo that merge first
 
 Nothing was erased. The detail says why: another body answers for the domain, the
 record was replaced, the person has a pseudonym you did not say is dealt with, or a
-live subscription names the patient. End that subscription first.
+waiting message cannot be read.
 
 ### `unknown-domain`
 

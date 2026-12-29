@@ -110,7 +110,7 @@ async fn a_resolve_duplicate_and_a_delete_carry_the_identifiers_their_records_he
         .await
         .expect("deleted");
 
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| {
         rows.len() == 2 && rows.iter().all(|row| row.2)
     })
@@ -181,7 +181,7 @@ async fn a_message_carries_the_related_person_of_a_master_identity() {
         )
         .await
         .expect("created");
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| {
         rows.len() == 1 && rows.iter().all(|row| row.2)
     })

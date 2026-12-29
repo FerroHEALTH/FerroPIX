@@ -29,7 +29,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `POST /operator/deliveries/{id}/skip` | administrator | Passes over that message for good, with a `reason`: the recipient never learns of the change it tells of, such as a merge undone, and the next message goes out. The action trail keeps who did it and why. |
 | `GET /operator/subscriptions` | administrator | The PMIR subscriptions: the client each belongs to, its address, its `status` and the names of its headers. |
 | `POST /operator/subscriptions/{id}/client` | administrator | Gives the subscription to the client `client_id`, with a `reason`. `204`. |
-| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. |
+| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. When the message of an [erasure](what-is-kept.md) waited: `200` with the `erasures`, and `sent_until`, the time until which that message alone is still sent, 7 days at most. Without `sent_until` the subscription was `off`: tell the subscriber yourself (GDPR Art. 19). |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |
 | `GET /operator/persons/{id}` | steward | One person: `conflicts`, the domains that give a person one number in which it holds several, each number masked with the domains whose records state it; the identifiers per domain, masked; the source records with their demographics; the history; the pseudonyms, masked. |
@@ -249,7 +249,7 @@ formula starts with `'`.
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
 | `POST /operator/erasures/preview` | none | a Read of the erasure, with the id of the record |
-| `POST /operator/erasures` | `erase`, which names nobody | a Delete with the ids of the records, the act, the number of its line, the ground, the case number and who was not told |
+| `POST /operator/erasures` | `erase`, which names nobody | a Delete with the ids of the records, the act, the number of its line, the ground, the case number and who was not told, and a Delete of each subscription it ended |
 | `POST /operator/persons/{id}/separate` | `separate`, with your reason | a Patient Update of each of the two persons |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
 | `POST` and `PATCH /operator/pseudonym-domains`, `POST …/send` | `pseudonym-domain-create`, `pseudonym-domain-update`, `pseudonym-domain-send` | a create or update of the domain, naming no patient |

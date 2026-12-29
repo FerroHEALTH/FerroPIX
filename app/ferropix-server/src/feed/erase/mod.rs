@@ -25,15 +25,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ihe_atna::balp::Exchange;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::audit::records::{self, Call};
 use crate::feed::announce::Change;
 use crate::feed::erase::journal::{Act, Content, Journal, JournalError};
 use crate::feed::erase::reach::{Goes, Reach};
 use crate::feed::erase::trace::Left;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, link};
+use crate::store::ending::Ended;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, SealError};
 use crate::store::{Store, StoreError};
@@ -47,6 +50,9 @@ pub mod trace;
 
 /// The kind of the steward action an erasure leaves, which names nobody.
 pub const ERASE: &str = "erase";
+
+/// Why an erasure ends a subscription, as its audit record says it.
+const NAMED_THE_ERASED: &str = "its criteria named an erased record";
 
 /// The ground of an erasure, a point of GDPR Art. 17(1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +118,33 @@ pub struct Erased {
     pub messages: usize,
 }
 
+/// The recipients of what an erasure took away (GDPR Art. 19), each endpoint without the
+/// credentials it can hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recipients {
+    /// The endpoints and the consumers a message of the erasure waits for.
+    pub waiting: BTreeSet<String>,
+    /// Those no message tells, whom the administrator tells.
+    pub untold: BTreeSet<String>,
+}
+
+/// Whom an erasure concerned beside the person.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Told {
+    /// Who is told and who is not.
+    pub recipients: Recipients,
+    /// The subscriptions it ended, since their criteria named what was erased.
+    pub ended: Vec<Ended>,
+}
+
+impl Told {
+    /// Returns the audit record of each subscription the erasure of `call` ended.
+    pub fn records<'a>(&'a self, call: &'a Call) -> impl Iterator<Item = Exchange> + 'a {
+        let ended = self.ended.iter();
+        ended.map(|one| records::operator::subscription_end(call, one, NAMED_THE_ERASED))
+    }
+}
+
 /// An erasure that is done in the store and not committed.
 ///
 /// Its one way to be committed gives it its line in the journal ([`Erasing::lined`]).
@@ -127,6 +160,8 @@ pub struct Erasing {
     numbers: Vec<IdentifierValue>,
     /// The pseudonyms of the persons, which leave theirs.
     pseudonyms: BTreeSet<Pseudonym>,
+    /// Whom it concerned.
+    told: Told,
 }
 
 impl std::fmt::Debug for Erasing {
@@ -170,6 +205,7 @@ impl Erasing {
         Ok(Lined {
             transaction: self.transaction,
             done: self.done,
+            told: self.told,
             line,
             journal: journal.clone(),
             of,
@@ -185,6 +221,8 @@ pub struct Lined {
     transaction: Transaction<'static, Postgres>,
     /// What it did.
     done: Erased,
+    /// Whom it concerned.
+    told: Told,
     /// Its line.
     line: Content,
     /// The journal the line goes to.
@@ -202,9 +240,21 @@ impl std::fmt::Debug for Lined {
 }
 
 impl Lined {
-    /// What it did and the number of its line, with the connection for its audit record.
-    pub fn done(&mut self) -> (Erased, u64, &mut PgConnection) {
-        (self.done, self.line.number, &mut self.transaction)
+    /// What it did and the number of its line.
+    #[must_use]
+    pub const fn done(&self) -> (Erased, u64) {
+        (self.done, self.line.number)
+    }
+
+    /// Whom it concerned.
+    #[must_use]
+    pub const fn told(&self) -> &Told {
+        &self.told
+    }
+
+    /// The connection of the erasure, for its audit records.
+    pub fn connection(&mut self) -> &mut PgConnection {
+        &mut self.transaction
     }
 
     /// Commits the erasure with its line, and returns whether the line is safe.
@@ -351,7 +401,8 @@ pub async fn erase(
     for record in reach.goes.records.keys() {
         numbers.push(record::identifier(&mut *transaction, store.sealer(), *record).await?);
     }
-    let messages = remove(&mut transaction, store, &reach, context, News::Told).await?;
+    let (messages, ended) = remove(&mut transaction, store, &reach, context).await?;
+    let recipients = told::recipients(&mut transaction, store, id, &messages, &ended).await?;
     let done = Erased {
         act: id,
         records: records.len(),
@@ -382,6 +433,7 @@ pub async fn erase(
         line,
         numbers,
         pseudonyms,
+        told: Told { recipients, ended },
     })
 }
 
@@ -394,27 +446,18 @@ async fn tells_of(connection: &mut PgConnection, act: Uuid) -> Result<(), EraseE
     Ok(())
 }
 
-/// Whether the others are told of an erasure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum News {
-    /// The subscribers and the consumers are told, as of any change (GDPR Art. 19).
-    Told,
-    /// They were told when it was first done.
-    Known,
-}
-
-/// Takes all that `reach` says goes out of the store, and returns the waiting messages
-/// it withdrew.
+/// Takes all that `reach` says goes out of the store, tells the subscribers and the
+/// consumers, and returns the waiting messages it withdrew and the subscriptions it ended.
 async fn remove(
     connection: &mut PgConnection,
     store: &Store,
     reach: &Reach,
     context: &Context,
-    news: News,
-) -> Result<Vec<Uuid>, EraseError> {
+) -> Result<(Vec<Uuid>, Vec<Ended>), EraseError> {
     let records: Vec<Uuid> = reach.goes.records.keys().map(|one| one.uuid()).collect();
     let gone: Vec<Uuid> = reach.goes.persons.iter().map(|one| one.uuid()).collect();
     let touched = reach.touched();
+    told::hold(connection).await?;
     let numbers = told::numbers(connection, store, &records).await?;
     let (messages, mut again) = told::withdraw(connection, store, &touched, &numbers).await?;
 
@@ -424,13 +467,8 @@ async fn remove(
         let left = link::close_link(connection, *record, action).await?;
         again.extend(left.map(PersonId::uuid));
     }
-    match news {
-        News::Told => {
-            let deleted: Vec<Change> = reach.ended.iter().copied().map(Change::Deleted).collect();
-            told::tell(connection, store, &deleted).await?;
-        }
-        News::Known => again.retain(|person| !touched.contains(person)),
-    }
+    let deleted: Vec<Change> = reach.ended.iter().copied().map(Change::Deleted).collect();
+    told::tell(connection, store, &deleted).await?;
 
     // Each value is read before its rows go, and looked for afterwards.
     let keys: Vec<String> = sqlx::query_scalar(
@@ -451,13 +489,13 @@ async fn remove(
     let changes = told::standing(connection, &again).await?;
     told::tell(connection, store, &changes).await?;
 
-    let asked_for = told::asked_for(connection, &reach.goes.persons, &numbers).await?;
+    let ended = told::unasked(connection, &reach.goes.persons, &numbers).await?;
     let erased: Vec<Uuid> = records.iter().chain(&gone).copied().collect();
     let hmacs: Vec<&[u8]> = numbers
         .iter()
         .map(|number| number.hmac.as_slice())
         .collect();
-    let mut named: BTreeSet<String> = sqlx::query_scalar("SELECT * FROM pix.naming($1, $2, $3)")
+    let named: BTreeSet<String> = sqlx::query_scalar("SELECT * FROM pix.naming($1, $2, $3)")
         .bind(&erased)
         .bind(&hmacs)
         .bind(&keys)
@@ -465,11 +503,8 @@ async fn remove(
         .await?
         .into_iter()
         .collect();
-    if asked_for {
-        named.insert(String::from("subscription"));
-    }
     if named.is_empty() {
-        Ok(messages)
+        Ok((messages, ended))
     } else {
         Err(EraseError::Named(named.into_iter().collect()))
     }
@@ -572,39 +607,6 @@ pub async fn answers(
     } else {
         Err(EraseError::NotAnswered)
     }
-}
-
-/// The recipients an erasure has to tell (GDPR Art. 19).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Recipients {
-    /// The endpoints and the consumers a message of the erasure waits for.
-    pub waiting: BTreeSet<String>,
-    /// The HL7 v2 consumers no message tells: ITI-10 names the numbers that are left alone.
-    pub untold: BTreeSet<String>,
-}
-
-/// Returns whom the act `act` told, before it is committed.
-///
-/// # Errors
-/// Returns [`EraseError::Feed`] when the store refuses the statement.
-pub async fn recipients(
-    connection: &mut PgConnection,
-    store: &Store,
-    act: Uuid,
-) -> Result<Recipients, EraseError> {
-    let waiting: Vec<String> =
-        sqlx::query_scalar("SELECT DISTINCT destination FROM pix.outbox WHERE erasure = $1")
-            .bind(act)
-            .fetch_all(connection)
-            .await?;
-    let waiting: BTreeSet<String> = waiting.into_iter().collect();
-    let consumers = store.consumers().into_iter();
-    let untold = consumers
-        .flat_map(|settings| settings.consumers.iter())
-        .map(|consumer| consumer.name.clone())
-        .filter(|name| !waiting.contains(name))
-        .collect();
-    Ok(Recipients { waiting, untold })
 }
 
 /// Locks all that the erasure `asked` for reaches and returns it, when it is what the

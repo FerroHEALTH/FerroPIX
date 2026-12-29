@@ -98,10 +98,25 @@ pub struct ErasureDone {
     pub waiting_for: Vec<String>,
     /// The recipients no message tells, whom the administrator tells.
     pub tell_yourself: Vec<String>,
+    /// The subscriptions it ended, since their criteria named the patient.
+    pub subscriptions_ended: Vec<SubscriptionEnded>,
     /// What stays, and why.
     pub stays: Vec<Stays>,
     /// What the administrator has to check or do themselves.
     pub warnings: Vec<String>,
+}
+
+/// A subscription an erasure ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriptionEnded {
+    /// Its id.
+    pub id: String,
+    /// The client it belonged to; absent when none was on record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// The address its messages went to, without a user, a password or a query.
+    pub endpoint: String,
 }
 
 /// Something an erasure leaves.

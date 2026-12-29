@@ -23,6 +23,7 @@
 pub mod blocking;
 pub mod channel_header;
 pub mod demographics;
+pub mod ending;
 pub mod estimate;
 pub mod evidence;
 pub mod features;

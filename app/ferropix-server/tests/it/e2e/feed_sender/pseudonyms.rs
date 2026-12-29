@@ -142,7 +142,7 @@ async fn minted(harness: &Harness, id: &str) -> String {
 /// Sends what waits until `count` rows are settled.
 async fn settled(harness: &Harness, count: usize) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
-    let _stop = sender(&harness.store, wake);
+    let _stop = sender(&harness.store, wake, &harness.audit);
     until(&harness.store, |rows| {
         rows.len() == count && rows.iter().all(|row| row.2 || row.3)
     })

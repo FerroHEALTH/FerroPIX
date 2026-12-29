@@ -194,6 +194,15 @@ impl Call {
         }
     }
 
+    /// Returns the call of what the server of the FHIR base `endpoint` does by itself.
+    #[must_use]
+    pub fn of_server(endpoint: &url::Url) -> Self {
+        Self {
+            on_behalf: OnBehalfOf::System,
+            ..Self::of_command("", endpoint)
+        }
+    }
+
     /// Returns the call of a command `steward` ran beside the server of the
     /// FHIR base `endpoint`: the client is the `ferropix` binary, and the user
     /// is who the command says ran it, which nothing checked.

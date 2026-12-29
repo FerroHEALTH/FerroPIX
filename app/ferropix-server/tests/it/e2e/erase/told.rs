@@ -184,7 +184,7 @@ async fn a_waiting_message_that_does_not_open_refuses_the_erasure_and_is_named()
 }
 
 #[tokio::test]
-async fn a_subscription_that_names_the_number_in_any_form_refuses_the_erasure() {
+async fn a_subscription_that_names_the_patient_in_any_form_is_told_and_ended() {
     if !e2e_enabled() {
         return;
     }
@@ -193,29 +193,22 @@ async fn a_subscription_that_names_the_number_in_any_form_refuses_the_erasure() 
     let store = feeding(&harness, 3, &Wake::default());
     let asked = asked(&store, HOSPITAL).await;
     let person = person_of(&harness, HOSPITAL).await;
-    for criteria in [
+    let forms = [
         format!("Patient?identifier={}|{}", HOSPITAL.0, HOSPITAL.1),
         format!("Patient?identifier={}", HOSPITAL.1),
         format!("Patient?_id={person}"),
-    ] {
-        let id = subscribe(&store, &criteria, SUBSCRIBER).await;
-        let refused = erased(&store, &asked).await;
-        assert!(
-            matches!(&refused, Err(EraseError::Named(tables)) if tables == &["subscription"]),
-            "{refused:?}"
-        );
-        assert_eq!(1, count(&store, "source_record").await, "nothing went");
-        sqlx::query("UPDATE pix.subscription SET deleted_at = now(), status = 'off' WHERE id = $1")
-            .bind(id)
-            .execute(store.pool())
-            .await
-            .expect("the subscription ends");
+    ];
+    for criteria in &forms {
+        subscribe(&store, criteria, SUBSCRIBER).await;
     }
-    erased(&store, &asked)
-        .await
-        .expect("an ended one refuses nothing");
+    erased(&store, &asked).await.expect("none refuses it");
+    let live = "subscription WHERE deleted_at IS NULL";
+    assert_eq!(0, count(&store, live).await, "each is ended");
     let left = holding(&harness, &[HOSPITAL.1, &person]).await;
-    assert_eq!(Vec::<String>::new(), left, "an ended one is emptied");
+    assert_eq!(Vec::<String>::new(), left, "and emptied");
+    let waiting = waits(&store).await;
+    assert_eq!(forms.len(), waiting.len(), "each is told first");
+    assert!(waiting.iter().all(|payload| payload.contains("DELETE")));
 }
 
 #[tokio::test]

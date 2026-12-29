@@ -27,6 +27,7 @@ use ferropix_operator_api::patient::IdentifierType;
 
 use std::time::Duration;
 
+use ferropix_server::audit::Audit;
 use ferropix_server::config::section::domain::{DomainKind, DomainSeed};
 use ferropix_server::config::section::outbox::Outbox;
 use ferropix_server::feed::Context;
@@ -193,7 +194,11 @@ pub(super) async fn in_error(store: &Store) {
 }
 
 /// Starts the sender over `store` delivering ITI-93 with short waits.
-fn sender(store: &Store, wake: &Wake) -> tokio::sync::watch::Sender<bool> {
+pub(super) fn sender(
+    store: &Store,
+    wake: &Wake,
+    audit: &Audit,
+) -> tokio::sync::watch::Sender<bool> {
     let channels = Channels {
         xcpd: None,
         pmir: Some(PmirChannel {
@@ -203,6 +208,8 @@ fn sender(store: &Store, wake: &Wake) -> tokio::sync::watch::Sender<bool> {
                 initial: Duration::from_millis(20),
                 max: Duration::from_millis(40),
             },
+            audit: audit.clone(),
+            registry: url::Url::parse(MASTER).expect("a URL"),
         }),
         hl7v2: None,
     };

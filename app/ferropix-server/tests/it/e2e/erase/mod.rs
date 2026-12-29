@@ -29,6 +29,7 @@ use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
 
 mod asked;
+mod ending;
 mod raced;
 mod refused;
 mod restored;

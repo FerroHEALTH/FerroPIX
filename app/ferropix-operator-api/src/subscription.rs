@@ -8,6 +8,8 @@
 //! `POST {base}/operator/subscriptions/{id}/end` ends one. The client a
 //! subscription belongs to is the only one that reads and changes it over ITI-94.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// One live subscription.
@@ -60,4 +62,17 @@ pub struct Assign {
 pub struct End {
     /// Why it ends.
     pub reason: String,
+}
+
+/// What `POST {base}/operator/subscriptions/{id}/end` answers with when a message of an
+/// erasure waited for the subscriber (GDPR Art. 19).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ended {
+    /// The act of each of those erasures.
+    pub erasures: BTreeSet<String>,
+    /// Until when their messages are still sent, RFC 3339 UTC; absent when they are not
+    /// sent, so that you tell the subscriber yourself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_until: Option<String>,
 }

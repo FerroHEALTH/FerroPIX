@@ -348,7 +348,7 @@ async fn a_number_lapses_also_beside_a_journal_that_is_not_whole() {
     let journal = Journal::open(&journal_settings(lost.path())).expect("the journal opens");
     let refused = standing::admitted(store, Some(&journal)).await;
     assert!(
-        matches!(&refused, Err(JournalError::Behind(0))),
+        matches!(&refused, Err(JournalError::Behind(1))),
         "{refused:?}"
     );
     let watching = tokio::spawn(standing::watch(store.clone(), journal));

@@ -580,6 +580,7 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let version = |id: Uuid| {
         let store = harness.store.clone();

@@ -5,22 +5,26 @@
 //! #1232, #1233, #1234), behind `FERROPIX_E2E`: an open and a deferred pair
 //! whose record changed are shown and scored on what the records state now
 //! and decided on it, a removed record is never linked, the overview counts
-//! a deferred pair that is back, and a page past the end of the queue still
-//! answers its total.
+//! a deferred pair that is back, a page past the end of the queue still
+//! answers its total, and a pair whose two records a Source merged leaves the
+//! queue (#1385).
 //!
 //! Every name, date and identifier is synthetic.
 
 use ferropix_operator_api::candidate::{Candidate, CandidateRecord, Decided, Status};
+use ferropix_operator_api::merge::MergeRecord;
 use ferropix_operator_api::overview::Overview;
 use ferropix_operator_api::patient::Grade;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::LABORATORY_DOMAIN;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode};
 
 use super::decisions::{body, candidate, decide, fed, pair, patient, queue};
 use super::feeds::condition;
 use super::operator::{document, get};
-use super::pixm::{Harness, synthetic_seeds};
+use super::pixm::{Harness, carrying, synthetic_seeds};
+use super::undone::{merge_of, owner, resolved, undo};
+use super::{BSN_SYSTEM, bsn};
 
 /// Puts the pair `id` off to a day that has come already.
 async fn deferred_and_back(harness: &Harness, id: &str) {
@@ -217,4 +221,98 @@ async fn a_page_past_the_end_of_the_queue_answers_the_total() {
     assert_eq!(0, past.rows.len(), "no pair on the page");
     assert_eq!(1, past.total, "a pair waits on the first page");
     assert_eq!(None, past.next);
+}
+
+/// The birth date of the patients who carry one number.
+const BORN: &str = "1971-03-05";
+
+/// Feeds `value` of `system` as Ada `family`, who carries the one number typed for all.
+async fn numbered(harness: &Harness, system: &str, value: &str, family: &str) {
+    let ada = patient(system, value, family, "Ada", BORN);
+    let ada = carrying(&ada, BSN_SYSTEM, bsn(0).expose());
+    fed(harness, system, value, &ada).await;
+}
+
+/// A harness in which the hospital's H-1 and `other` share a number under two family
+/// names, with the pair that waits.
+async fn waiting(other: (&str, &str)) -> (Harness, String) {
+    let harness = Harness::start(synthetic_seeds()).await;
+    numbered(&harness, HOSPITAL_DOMAIN, "H-1", "Vosterdijk").await;
+    numbered(&harness, other.0, other.1, "Wolderink").await;
+    let listed = queue(&harness, "").await;
+    assert_eq!(1, listed.total, "the pair waits");
+    let id = listed.rows[0].id.clone();
+    (harness, id)
+}
+
+/// The latest merge that took the person `owner` answered for a number.
+async fn merge_that_took(harness: &Harness, person: &[String]) -> String {
+    let id = person[0].strip_prefix("Patient/").expect("a reference");
+    merge_of(harness, id).await
+}
+
+/// The pairs the page of `merge` names as closed by it.
+async fn closed_by(harness: &Harness, merge: &str) -> Vec<String> {
+    let read = get(harness, &format!("/operator/merges/{merge}")).await;
+    document::<MergeRecord>(&read, "the merge").closed
+}
+
+#[tokio::test]
+async fn the_merge_a_source_sends_closes_the_pair_of_its_two_records() {
+    if !e2e_enabled() {
+        return;
+    }
+    for deferred in [false, true] {
+        let (harness, id) = waiting((HOSPITAL_DOMAIN, "H-2")).await;
+        if deferred {
+            deferred_and_back(&harness, &id).await;
+        }
+        let former = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        resolved(&harness, "H-1", "H-2", "Vosterdijk", BORN).await;
+        assert_eq!(0, queue(&harness, "").await.total, "deferred: {deferred}");
+        assert_eq!(Status::Linked, candidate(&harness, &id).await.status);
+        let merge = merge_that_took(&harness, &former).await;
+        assert_eq!(vec![id], closed_by(&harness, &merge).await);
+    }
+}
+
+#[tokio::test]
+async fn a_pair_of_a_replaced_record_waits_until_its_survivor_is_linked() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, id) = waiting((LABORATORY_DOMAIN, "L-1")).await;
+    let other = patient(HOSPITAL_DOMAIN, "H-2", "Quaadvliet", "Mira", "1962-05-06");
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &other).await;
+    resolved(&harness, "H-1", "H-2", "Vosterdijk", BORN).await;
+    let listed = queue(&harness, "").await;
+    assert_eq!(2, listed.total, "the survivor is asked about beside it");
+    assert_eq!(Status::Open, candidate(&harness, &id).await.status);
+    let survivor = listed.rows.iter().find(|row| row.id != id).expect("a pair");
+    let read = candidate(&harness, &survivor.id).await;
+    let answer = decide(&harness, &survivor.id, &body("link", &read, "")).await;
+    let decided: Decided = document(&answer, "the link");
+    assert_eq!(0, queue(&harness, "").await.total, "one answer for both");
+    assert_eq!(Status::Linked, candidate(&harness, &id).await.status);
+    let merge = decided.merge.expect("two persons merged");
+    assert_eq!(vec![id], closed_by(&harness, &merge).await);
+}
+
+#[tokio::test]
+async fn the_undo_of_a_source_s_merge_asks_again_once_the_source_sends_the_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, id) = waiting((HOSPITAL_DOMAIN, "H-2")).await;
+    let former = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    resolved(&harness, "H-1", "H-2", "Vosterdijk", BORN).await;
+    let merge = merge_that_took(&harness, &former).await;
+    undo(&harness, &merge).await;
+    assert_eq!(former, owner(&harness, HOSPITAL_DOMAIN, "H-1").await);
+    assert_eq!(0, queue(&harness, "").await.total, "the steward said it");
+    numbered(&harness, HOSPITAL_DOMAIN, "H-1", "Vosterdijks").await;
+    let again = queue(&harness, "").await;
+    assert_eq!(1, again.total, "a new pair waits");
+    assert_ne!(id, again.rows[0].id);
+    assert_eq!(former, owner(&harness, HOSPITAL_DOMAIN, "H-1").await);
 }

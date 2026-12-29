@@ -333,6 +333,7 @@ async fn a_steward_merge_notifies_each_matching_consumer_once_with_the_survivor(
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let (transaction, _change) = merging::merge(&store, &request, &steward)
         .await

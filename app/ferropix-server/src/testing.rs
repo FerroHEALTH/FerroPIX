@@ -102,6 +102,7 @@ pub(crate) async fn start() -> Started {
         },
         source_client_id: SOURCE.to_owned(),
         sensitive,
+        time_zone: None,
     };
     let seeds = vec![
         seed(BSN, DomainKind::Authoritative, true),
@@ -154,6 +155,7 @@ pub(crate) fn context() -> Context {
         actor: SOURCE.to_owned(),
         channel: Channel::Fhir,
         request_id: Some(String::from("e2e")),
+        zone: None,
     }
 }
 

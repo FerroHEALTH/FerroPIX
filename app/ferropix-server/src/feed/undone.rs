@@ -122,6 +122,7 @@ pub(super) async fn keep_announced(
     .await
     .map_err(StoreError::from)?;
     one(&written)?;
+    link::merge::close_candidates(connection, held, &context.actor).await?;
     Ok((Some(merge), merged))
 }
 
@@ -415,6 +416,20 @@ async fn reinstate(
                ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id
               AND o.identifier_hmac = n.identifier_hmac
              JOIN pix.identifier_given g ON g.carried_id = o.id
+         ), dated AS (
+             INSERT INTO pix.identifier_period
+                 (carried_id, record_id, version, period, over_at, due_at)
+             SELECT n.id, n.record_id, n.version, p.period, p.over_at, p.over_at
+             FROM carried n
+             JOIN pix.carried_identifier o
+               ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id
+              AND o.identifier_hmac = n.identifier_hmac
+             JOIN pix.identifier_period p ON p.carried_id = o.id
+         ), ahead AS (
+             UPDATE pix.identifier_ahead a SET version = w.version, due_at = a.from_at
+             FROM written w
+             WHERE a.record_id = w.record_id AND a.version <= $2
+               AND pix.still_ahead(a.record_id, a.version, $2)
          )
          UPDATE pix.source_record r
          SET head_version = w.version, active = true, replaced_by = NULL
@@ -510,6 +525,7 @@ async fn complete_one(
         actor: SERVER.to_owned(),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
     let records = taken(&mut transaction, merge)

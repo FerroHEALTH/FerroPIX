@@ -71,6 +71,7 @@ async fn conformance_every_served_identifier_carries_its_domain_type() {
             identifier_type: kind,
             source_client_id: SOURCE.to_owned(),
             sensitive: false,
+            time_zone: None,
         })
         .collect();
     let postgres = postgres().await.expect("PostgreSQL starts");

@@ -224,6 +224,7 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
     let context = Context {
         actor: actor.to_owned(),
         channel: Channel::Pmir,
+        zone: None,
         request_id: parts
             .extensions
             .get::<RequestId>()
@@ -350,7 +351,7 @@ async fn warnings(
             system,
             values: &own.each_ref().map(String::as_str),
         };
-        let missed = untaken(applied, store.sealer(), &fed, listed(patient));
+        let missed = untaken(applied, store.sealer(), &fed, listed(patient, applied));
         warnings.extend(missed.into_iter().map(|untaken| {
             let (issue, diagnostics) = left_out::words(untaken.why);
             Warning {

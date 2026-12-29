@@ -19,6 +19,7 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::ahead;
 use crate::feed::attempt::{current, local_keys};
 use crate::feed::change::{Part, Parts, Stated, complete};
 use crate::feed::write::{self, Carried, Given, Locked, Version};
@@ -350,6 +351,7 @@ pub(super) async fn take_back(
         });
         let version = (&patient, stated);
         relist(&mut *connection, keys, &kept, version, numbers, context).await?;
+        ahead::follow(&mut *connection, kept.id, kept.head).await?;
     }
     Ok(())
 }

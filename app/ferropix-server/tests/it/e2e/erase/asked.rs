@@ -22,13 +22,18 @@ use super::{
     BODY, HOSPITAL, Harness, asked, both, count, erase, feed, journal_of, kept_by, person_of,
     record, standing, synthetic_seeds,
 };
-use crate::e2e::feed_sender::context;
+use crate::e2e::feed_sender::{context, subscribe};
 use crate::e2e::operator::document;
 use crate::e2e::pixm::Answer;
 use crate::e2e::{app_role, fresh_key, settings};
 
 /// A server that keeps a journal of erasures, whose hospital answers for its records.
 async fn erasing(seeds: Vec<DomainSeed>) -> Harness {
+    keeping(seeds, false).await
+}
+
+/// Such a server, which announces its changes over PMIR when it `feeds`.
+async fn keeping(seeds: Vec<DomainSeed>, feeds: bool) -> Harness {
     let postgres = postgres().await.expect("PostgreSQL starts");
     let url = app_role(&postgres).await;
     let store = Store::start(&settings(&url, &fresh_key(), true), &seeds, Job::Migrate)
@@ -37,7 +42,7 @@ async fn erasing(seeds: Vec<DomainSeed>) -> Harness {
     let journal = journal_of(&store).await;
     let harness = Box::pin(Harness::serving(
         (postgres, None),
-        (store.with_journal(journal), false),
+        (store.with_journal(journal), feeds),
         seeds,
         |_settings| {},
     ))
@@ -502,4 +507,31 @@ async fn a_steward_has_an_erased_number_taken_again_for_another_person() {
     let newest = standing::admitted(store, Some(&journal)).await;
     let newest: Result<_, JournalError> = newest;
     assert_eq!(2, newest.expect("it is whole").expect("a line").number);
+}
+
+#[tokio::test]
+async fn the_audit_record_names_whom_a_message_waits_for() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = keeping(synthetic_seeds(), true).await;
+    subscribe(
+        &harness.store,
+        "Patient",
+        "https://subscriber.example.org/pmir",
+    )
+    .await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let erasure = stated(&harness).await;
+    let done: ErasureDone = document(&ordered(&harness, &erasure).await, "the erasure");
+    assert_eq!(1, done.waiting_for.len(), "{:?}", done.waiting_for);
+    let trail = harness.audit_texts().await;
+    let of_the_act = trail
+        .iter()
+        .find(|record| record.contains(&done.act) && record.contains("case-1"))
+        .expect("the erasure has its record");
+    assert!(
+        of_the_act.contains("waiting-for") && of_the_act.contains(&done.waiting_for[0]),
+        "whoever lost the answer finds the recipients there (GDPR Art. 19)"
+    );
 }

@@ -460,3 +460,25 @@ async fn a_message_about_somebody_else_tells_nobody_of_the_erasure() {
     assert!(!recipients.waiting.contains(theirs), "{recipients:?}");
     assert_eq!(StatusCode::NO_CONTENT, ended(&harness, id).await.status);
 }
+
+#[tokio::test]
+async fn a_live_subscriber_is_named_while_pmir_is_off() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let store = &harness.store;
+    assert!(store.feed().is_none(), "PMIR is off");
+    let other = "https://other.example.org/pmir";
+    subscribe(store, "Patient", ENDPOINT).await;
+    let criteria = format!("Patient?identifier={}|{}", OTHER.0, OTHER.1);
+    subscribe(store, &criteria, other).await;
+    let recipients = concerned(store).await.recipients;
+    assert!(recipients.waiting.is_empty(), "{recipients:?}");
+    assert!(recipients.untold.contains(ENDPOINT), "{recipients:?}");
+    assert!(
+        !recipients.untold.contains(other),
+        "it asked for one other patient: {recipients:?}"
+    );
+}

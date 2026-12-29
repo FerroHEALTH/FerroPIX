@@ -35,6 +35,7 @@ use crate::operator::{
 };
 use crate::pdqm::patient::SERVED;
 use crate::problem::{self, Kind};
+use crate::store::pseudonym::returned;
 use crate::store::record::PersonId;
 use crate::store::seal::Sealer;
 
@@ -449,14 +450,16 @@ async fn pseudonyms(
     connection: &mut PgConnection,
     person: Uuid,
 ) -> Result<Vec<PseudonymRow>, OperatorError> {
-    let rows: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
-        "SELECT d.id, d.namespace, d.name, p.value
+    let rows: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(concat!(
+        "SELECT d.id, d.namespace, d.name, coalesce(p.value, ",
+        returned!("$1", "d.id"),
+        ")
          FROM pix.pseudonym_domain d
          LEFT JOIN pix.pseudonym p ON p.domain_id = d.id AND p.person_id = $1
          WHERE d.retired_at IS NULL
          ORDER BY d.namespace
          LIMIT $2",
-    )
+    ))
     .bind(person)
     .bind(PSEUDONYM_DOMAINS)
     .fetch_all(&mut *connection)

@@ -17,6 +17,7 @@ pub mod cli;
 pub mod config;
 pub mod feed;
 pub mod fhir;
+pub mod give_back;
 pub mod hl7v2;
 pub mod http;
 pub mod matching;
@@ -47,7 +48,7 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, DbCommand, MatchingCommand};
+use crate::cli::{Cli, Command, DbCommand, MatchingCommand, PseudonymCommand};
 use crate::config::Config;
 use crate::config::settings::Settings;
 
@@ -74,7 +75,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Db { .. } | Command::Matching { .. } => Failure::refused_configuration(error),
+        Command::Db { .. } | Command::Matching { .. } | Command::Pseudonym { .. } => {
+            Failure::refused_configuration(error)
+        }
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -89,6 +92,20 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Matching {
             command: MatchingCommand::Unconfirmed,
         } => unconfirmed(settings).await,
+        Command::Pseudonym {
+            command:
+                PseudonymCommand::Return {
+                    file,
+                    steward,
+                    reason,
+                    apply,
+                },
+        } => {
+            let order = give_back::Order::new(&steward, &reason, apply)
+                .and_then(|order| Ok((give_back::List::read(&file)?, order)))
+                .map_err(Failure::from)?;
+            Box::pin(pseudonym_return(settings, order)).await
+        }
     }
 }
 
@@ -122,13 +139,45 @@ async fn unconfirmed(settings: Settings) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Runs `pseudonym return`: one line for each of the list, by its place in it
+/// and the person's id, and exit 1 when one was refused.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job prints what it did with each line on standard output"
+)]
+async fn pseudonym_return(
+    settings: Settings,
+    (list, order): (give_back::List, give_back::Order),
+) -> Result<ExitCode, Failure> {
+    let refused = over_store(&settings, "the return stopped", async |store| {
+        let store = serve::announcing(store.clone(), &settings, &store::outbox::Wake::default());
+        give_back::run(
+            &store,
+            &settings.public_base_url,
+            list,
+            &order,
+            &mut |line| println!("{line}"),
+        )
+        .await
+    })
+    .await?;
+    Ok(if refused == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 /// Runs `job` over the store of `settings`, with its telemetry installed and
 /// its key checked, and names a failure `failed`.
-async fn over_store<T>(
+async fn over_store<T, E>(
     settings: &Settings,
     failed: &'static str,
-    job: impl AsyncFnOnce(&store::Store) -> Result<T, store::StoreError>,
-) -> Result<T, Failure> {
+    job: impl AsyncFnOnce(&store::Store) -> Result<T, E>,
+) -> Result<T, Failure>
+where
+    E: From<store::StoreError> + std::error::Error + Send + Sync + 'static,
+{
     let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
     let outcome = async {
         let store = store::Store::connect(&settings.db).await?;

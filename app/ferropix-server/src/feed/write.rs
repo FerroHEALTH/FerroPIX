@@ -661,6 +661,8 @@ pub(super) struct Subjects {
     pub candidate: Option<Uuid>,
     /// The merge the action made.
     pub merge: Option<Uuid>,
+    /// The pseudonymisation domain of the pseudonym the action concerns.
+    pub pseudonym_domain: Option<Uuid>,
 }
 
 /// Inserts the steward action row of kind `kind`, with the `reason` a
@@ -675,8 +677,8 @@ pub(super) async fn recorded(
     let id = sqlx::query_scalar(
         "INSERT INTO pix.steward_action
              (kind, actor, person_id, record_id, candidate_id, merge_id, request_id, reason,
-              second_person_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+              second_person_id, pseudonym_domain_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING id",
     )
     .bind(kind)
@@ -688,6 +690,7 @@ pub(super) async fn recorded(
     .bind(context.request_id.as_deref())
     .bind(reason)
     .bind(subjects.second_person.map(PersonId::uuid))
+    .bind(subjects.pseudonym_domain)
     .fetch_one(&mut *connection)
     .await?;
     Ok(id)

@@ -289,11 +289,21 @@ async fn start_store(
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;
-    let store = with_consumers(with_feed(store, settings, wake), settings, wake);
+    let store = announcing(store, settings, wake);
     feed::undone::complete(&store)
         .await
         .map_err(ServeError::Store)?;
     Ok(store)
+}
+
+/// Returns `store` telling subscribers and HL7 v2 consumers of every change,
+/// as `settings` names them, waking `wake`.
+pub(crate) fn announcing(
+    store: store::Store,
+    settings: &Settings,
+    wake: &store::outbox::Wake,
+) -> store::Store {
+    with_consumers(with_feed(store, settings, wake), settings, wake)
 }
 
 /// Returns `store` notifying every cross-reference change as an ITI-10

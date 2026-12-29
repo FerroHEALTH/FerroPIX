@@ -44,6 +44,7 @@ pub mod configuration;
 pub mod deliveries;
 pub mod demographics;
 pub mod domains;
+pub mod given_back;
 pub mod listing;
 pub mod matching;
 pub mod merged;

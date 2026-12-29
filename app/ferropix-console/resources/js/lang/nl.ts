@@ -894,6 +894,7 @@ export const nl: ConsoleMessages = {
         'pseudonym-domain-send': 'Pseudoniemen van een domein opnieuw verstuurd',
         'pseudonym-mint': 'Pseudoniem uitgegeven',
         'pseudonym-resolve': 'Pseudoniem herleid',
+        'pseudonym-return': 'Pseudoniem teruggegeven',
     } as Record<string, string>,
     audit: {
         title: 'Auditspoor',

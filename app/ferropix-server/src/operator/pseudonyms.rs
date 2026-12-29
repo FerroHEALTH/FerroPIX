@@ -21,6 +21,8 @@
 //! - `POST {base}/operator/pseudonyms` mints a person's pseudonym in a
 //!   domain when its survivor has none: a `pseudonym-mint` action and a BALP
 //!   Create record, and the answer says whether it minted, never the value.
+//! - `POST {base}/operator/pseudonyms/return` gives a patient a pseudonym
+//!   back that a restored store no longer holds ([`given_back`]).
 //! - `POST {base}/operator/pseudonyms/resolve` answers the person a
 //!   pseudonym resolves to, through the merge chain, with the steward's
 //!   reason: a `pseudonym-resolve` action and a BALP disclosure record
@@ -39,6 +41,7 @@ use ferropix_operator_api::pseudonym::{
     LATEST, MAX_REASON, Mint, Minted, NewPseudonymDomain, PseudonymDomain, PseudonymDomainChange,
     PseudonymDomainPage, PseudonymDomains, Resolution, ResolutionEntry, Resolve, SendPseudonyms,
 };
+use http::request::Parts;
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
 use sqlx::{Postgres, Transaction};
@@ -50,7 +53,7 @@ use crate::config::section::domain::is_system;
 use crate::config::section::pseudonym::Clients;
 use crate::feed::{announce, load};
 use crate::operator::{
-    Operator, OperatorError, Recorded, change, count, record_action, snapshot, wire,
+    Operator, OperatorError, Recorded, change, count, given_back, record_action, snapshot, wire,
 };
 use crate::problem::{self, Kind};
 use crate::store::pseudonym;
@@ -170,6 +173,10 @@ pub fn handler(
             let operator = Arc::clone(&operator);
             async move { mint(&operator, request).await }
         }),
+        (Method::POST, "/operator/pseudonyms/return") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { given_back::give_back(&operator, request).await }
+        }),
         (Method::POST, "/operator/pseudonyms/resolve") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { resolve(&operator, request).await }
@@ -234,7 +241,7 @@ async fn read_page(
               WHERE domain_id = $1
                 AND minted_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),
              (SELECT count(*) FROM pix.pseudonym p JOIN pix.merge m ON m.merged_id = p.person_id
-              WHERE p.domain_id = $1 AND m.reverted_at IS NULL
+              WHERE p.domain_id = $1 AND NOT p.returned AND m.reverted_at IS NULL
                 AND m.made_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
     )
     .bind(id)
@@ -280,7 +287,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<PseudonymDomai
 }
 
 /// Returns whether `text` is a written reason within the bound.
-fn reasoned(text: &str) -> bool {
+pub(super) fn reasoned(text: &str) -> bool {
     let text = text.trim();
     !text.is_empty() && text.chars().count() <= MAX_REASON
 }
@@ -480,7 +487,7 @@ const SENT: change::Domains = change::Domains {
 /// `transaction`, commits it and reads the domain back.
 async fn finish(
     operator: &Operator,
-    parts: &http::request::Parts,
+    parts: &Parts,
     domains: &change::Domains,
     written: change::Written<'_>,
 ) -> Result<PseudonymDomain, Box<Response>> {
@@ -663,39 +670,21 @@ pub async fn resolve(operator: &Operator, request: Request) -> Response {
         Ok::<_, OperatorError>((transaction, found, domain))
     }
     .await;
-    let (mut transaction, person, domain) = match outcome {
+    let (transaction, person, domain) = match outcome {
         Ok((transaction, Some(person), domain)) => (transaction, person, domain),
         Ok((_, None, _)) => return problem::refuse(Kind::NotFound, NOT_RESOLVED),
         Err(error) => return wire::failed(&error),
     };
-    let reason = asked.reason.trim();
-    let recorded = Recorded {
-        kind: "pseudonym-resolve",
-        actor: wire::actor(&parts),
-        person: Some(person.uuid()),
-        pseudonym_domain: domain,
-        reason: Some(reason.to_owned()),
-        request_id: wire::request_id(&parts),
-        ..Recorded::default()
+    let learnt = Learnt {
+        person,
+        domain,
+        namespace: &asked.namespace,
+        reason: asked.reason.trim(),
     };
-    let action = match record_action(&mut *transaction, &recorded).await {
+    let action = match disclose(operator, &parts, transaction, &learnt).await {
         Ok(action) => action,
-        Err(error) => return wire::failed(&error),
+        Err(refused) => return *refused,
     };
-    let call = records::Call::of_request(&parts, &operator.endpoint);
-    let exchange = records::operator::disclosure(
-        &call,
-        &format!("Patient/{}", person.uuid()),
-        Disclosed {
-            kind: "pseudonym-resolution",
-            system: &asked.namespace,
-            reason,
-        },
-        Outcome::Success,
-    );
-    if let Err(refused) = wire::commit(operator, transaction, &[exchange]).await {
-        return *refused;
-    }
     outcome::body(
         StatusCode::OK,
         &Resolution {
@@ -704,4 +693,51 @@ pub async fn resolve(operator: &Operator, request: Request) -> Response {
         },
         wire::JSON,
     )
+}
+
+/// What an answer says of a pseudonym: whether it is this person's.
+pub(super) struct Learnt<'a> {
+    /// The person the answer is about.
+    pub(super) person: PersonId,
+    /// The pseudonymisation domain.
+    pub(super) domain: Option<Uuid>,
+    /// The domain's namespace.
+    pub(super) namespace: &'a str,
+    /// The steward's reason.
+    pub(super) reason: &'a str,
+}
+
+/// Records that the steward of `parts` was told `learnt`, as a steward action
+/// and a BALP disclosure record (BALP 1.1.4 §3:5.7.7), commits `transaction`
+/// and returns the action: the caller answers only then.
+pub(super) async fn disclose(
+    operator: &Operator,
+    parts: &Parts,
+    mut transaction: Transaction<'static, Postgres>,
+    learnt: &Learnt<'_>,
+) -> Result<Uuid, Box<Response>> {
+    let recorded = Recorded {
+        kind: "pseudonym-resolve",
+        actor: wire::actor(parts),
+        person: Some(learnt.person.uuid()),
+        pseudonym_domain: learnt.domain,
+        reason: Some(learnt.reason.to_owned()),
+        request_id: wire::request_id(parts),
+        ..Recorded::default()
+    };
+    let action = record_action(&mut *transaction, &recorded)
+        .await
+        .map_err(|error| Box::new(wire::failed(&error)))?;
+    let exchange = records::operator::disclosure(
+        &records::Call::of_request(parts, &operator.endpoint),
+        &format!("Patient/{}", learnt.person.uuid()),
+        Disclosed {
+            kind: "pseudonym-resolution",
+            system: learnt.namespace,
+            reason: learnt.reason,
+        },
+        Outcome::Success,
+    );
+    wire::commit(operator, transaction, &[exchange]).await?;
+    Ok(action)
 }

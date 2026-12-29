@@ -55,6 +55,10 @@ pub enum Kind {
     Retired,
     /// `409`: another domain holds the system or the namespace.
     AlreadyHeld,
+    /// `409`: more than one person carries the identifier.
+    SeveralPersons,
+    /// `409`: another person has the pseudonym.
+    PseudonymHeld,
     /// `422`: the identifier domain is unknown or retired.
     UnknownDomain,
     /// `422`: no issuer lists the Source among its clients.
@@ -69,7 +73,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::TooFewFields,
@@ -81,6 +85,8 @@ impl Kind {
         Self::IdentifierConflict,
         Self::Retired,
         Self::AlreadyHeld,
+        Self::SeveralPersons,
+        Self::PseudonymHeld,
         Self::UnknownDomain,
         Self::SourceNotAdmitted,
         Self::StoreUnavailable,
@@ -142,6 +148,16 @@ impl Kind {
             Self::AlreadyHeld => (
                 "already-held",
                 "Another domain holds this system or namespace",
+                StatusCode::CONFLICT,
+            ),
+            Self::SeveralPersons => (
+                "several-persons",
+                "More than one person carries this identifier",
+                StatusCode::CONFLICT,
+            ),
+            Self::PseudonymHeld => (
+                "pseudonym-held",
+                "Another person has this pseudonym",
                 StatusCode::CONFLICT,
             ),
             Self::UnknownDomain => (

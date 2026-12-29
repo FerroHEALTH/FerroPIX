@@ -14,6 +14,8 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use clap::Parser;
+use ferropix_server::cli::{Cli, Command, PseudonymCommand};
 use ferropix_server::config::section::db::SealingKey;
 use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::store::{Job, Store, pseudonym};
@@ -34,26 +36,49 @@ struct Page {
     shared: String,
     create: String,
     restore: String,
+    give_back: String,
     older: String,
 }
 
-/// Reads the page's five `sh` blocks.
+/// Reads the page's six `sh` blocks.
 fn page() -> Page {
     let mut blocks = book::blocks("sh")
         .expect("the book is read")
         .into_iter()
         .filter(|block| block.page.ends_with("operate/backup.md"))
         .map(|block| block.body);
-    let mut next = || blocks.next().expect("the page has five commands");
+    let mut next = || blocks.next().expect("the page has six commands");
     let page = Page {
         whole: next(),
         shared: next(),
         create: next(),
         restore: next(),
+        give_back: next(),
         older: next(),
     };
     assert_eq!(None, blocks.next(), "a new command needs a case");
     page
+}
+
+#[test]
+fn the_book_s_command_that_gives_pseudonyms_back_only_checks() {
+    let command = page().give_back.replace("\\\n", " ");
+    let mut words = Vec::new();
+    for (place, part) in command.trim().split('\'').enumerate() {
+        if place % 2 == 0 {
+            words.extend(part.split_whitespace().map(str::to_owned));
+        } else {
+            words.push(part.to_owned());
+        }
+    }
+    let parsed = Cli::try_parse_from(words).expect("the command line reads");
+    let Command::Pseudonym {
+        command: PseudonymCommand::Return { apply, .. },
+    } = parsed.command
+    else {
+        panic!("the page names the return");
+    };
+    assert!(!apply, "the page checks before it writes");
 }
 
 /// The value of the patient at the hospital.

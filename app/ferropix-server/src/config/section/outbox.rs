@@ -5,7 +5,9 @@
 //!
 //! It sets how long a delivered or abandoned message is kept before the
 //! sender prunes it, and how many it deletes at a time. A pending message is
-//! never pruned. No specification governs retention: our own design.
+//! never pruned. What is kept of a settled one names no patient
+//! (`docs/architecture.md` §4.2). No specification governs retention: our own
+//! design.
 
 use std::time::Duration;
 

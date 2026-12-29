@@ -15,7 +15,9 @@
 //! the row's id as the associated data. A claim moves the row's `next_at`
 //! ahead by a lease, so two senders on one store never deliver one row at
 //! once, and a sender that stops mid-delivery leaves the row due again when
-//! the lease runs out. No specification governs the outbox: our own design.
+//! the lease runs out. A settled row holds no payload: the store empties it
+//! with the statement that settles it, so what is kept names no patient. No
+//! specification governs the outbox: our own design.
 
 use std::fmt;
 use std::sync::Arc;

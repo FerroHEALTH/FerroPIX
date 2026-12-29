@@ -1,0 +1,1 @@
+- An outbound message (ITI-93, ITI-10 or an XCPD answer) no longer keeps what it says of a patient after it was delivered or given up. That stayed in the database for 30 days, sealed. The row still says when it went, to whom and with what outcome for `outbox.retention`. The upgrade empties the messages settled before it. A backup made earlier still holds them.

@@ -1,0 +1,30 @@
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+
+# What is kept, and erasing a person
+
+**FerroPIX cannot erase a person today.** A patient whose data you have to
+destroy, because they asked for it or because your retention period ended,
+stays in the database with every version of their name, birth date, address
+and numbers. The design and the work are in
+[#1349](https://github.com/FerroHEALTH/FerroPIX/issues/1349).
+
+A message by which a source deletes a patient is no erasure. After an ITI-104
+Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.
+The versions stay, and the next message of the source brings the patient back.
+
+| What | How long it stays |
+|---|---|
+| Records with all their versions and numbers, removed ones too | without an end |
+| Persons, links, waiting and decided pairs, merges, pseudonyms | without an end |
+| The actions of stewards and administrators, with their reasons | without an end |
+| What an outbound message says of a patient (ITI-93, ITI-10, XCPD) | until it is delivered or given up; a message that a recipient does not take waits until it does, or until you pass over it |
+| The row of a delivered or abandoned message: when, to whom, the outcome | [`outbox.retention`](configuration.md#outbox), 30 days by default |
+| The receipt of an HL7 v2 message | 30 days |
+| An audit record | until your audit repository took it; the period there is the repository's |
+
+A backup holds what the database held when you made it, for as long as you
+keep the backup.
+
+Name these periods in your record of processing activities (GDPR
+Art. 30(1)(f)).

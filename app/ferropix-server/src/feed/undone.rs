@@ -122,6 +122,7 @@ pub(super) async fn keep_announced(
     .await
     .map_err(StoreError::from)?;
     one(&written)?;
+    link::merge::close_candidates(connection, held, &context.actor).await?;
     Ok((Some(merge), merged))
 }
 

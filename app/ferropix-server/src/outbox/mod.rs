@@ -17,8 +17,8 @@
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
 //! delivered and abandoned messages older than the `[outbox]` retention,
 //! never a pending one, and takes out each number that no longer has too many
-//! holders ([`shared_number::settle`]). Between its claims it takes out the
-//! identifiers whose period ended ([`ended::step`]). On `SIGTERM` it finishes the message in
+//! holders ([`shared_number::settle`]). When the next one is due, and at least every
+//! [`IDLE`], it takes out the identifiers whose period ended ([`ended::step`]). On `SIGTERM` it finishes the message in
 //! flight and claims no other; the server waits for it within its drain
 //! timeout, and a message it never reached stays in the outbox for the next
 //! start. [`Backlog`] is its readiness indicator, and [`Behind`] names the
@@ -166,6 +166,7 @@ async fn run(
     mut stopped: watch::Receiver<bool>,
 ) {
     let mut pruned: Option<tokio::time::Instant> = None;
+    let mut ends = tokio::time::Instant::now();
     loop {
         if *stopped.borrow() {
             return;
@@ -175,10 +176,14 @@ async fn run(
             settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
         }
-        let ends = ended::step(&store).await.unwrap_or_else(|error| {
-            tracing::error!(error = %ferrohealth_server::run::chain(&error), "the identifiers whose period ended could not be read");
-            None
-        });
+        // Read when it may be due alone, so that a feed that wakes the sender costs none.
+        if ends <= tokio::time::Instant::now() {
+            let next = ended::step(&store).await.unwrap_or_else(|error| {
+                tracing::error!(error = %ferrohealth_server::run::chain(&error), "the identifiers whose period ended could not be read");
+                None
+            });
+            ends = tokio::time::Instant::now() + next.unwrap_or(IDLE).min(IDLE);
+        }
         let mut progressed = false;
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
@@ -211,10 +216,8 @@ async fn run(
                 }
             }
         }
-        if ends.is_some_and(|wait| wait.is_zero()) {
-            continue;
-        }
-        let wait = wait_after(progressed, next.due.into_iter().chain(ends).min());
+        let until = ends.saturating_duration_since(tokio::time::Instant::now());
+        let wait = wait_after(progressed, next.due).min(until);
         if wait.is_zero() {
             continue;
         }

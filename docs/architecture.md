@@ -488,7 +488,9 @@ children"). A record that states no order may be of either child, so a child of 
 multiple birth joins nobody without a steward until both sides state the same order;
 such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
-a link the order is compared over every record of both persons. `ferropix matching
+a link the order is compared over every record of both persons, and ITI-119 compares
+the input's with every current record of a person (#1308): one record that states the
+input's order settles it, and without one the person is graded as such a pair is. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
 which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit

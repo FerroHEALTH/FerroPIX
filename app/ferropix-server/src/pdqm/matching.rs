@@ -12,8 +12,10 @@
 //! person has one, scores and grades at most `possible` whatever else
 //! agrees: the `match-grade` code `certain` lets a consumer take the record
 //! as a full match with nobody looking, and `possible` asks for a review
-//! (FHIR R4 `match-grade`). A person whose best score grades `certainly-not` is no match and
-//! is left out. A merged person holds no record, so the match finds its
+//! (FHIR R4 `match-grade`). The birth order is compared with the whole person
+//! too: an input that does not say which child it is grades at most `probable`
+//! for a person of whom any record tells of a multiple birth. A person whose
+//! best score grades `certainly-not` is no match and is left out. A merged person holds no record, so the match finds its
 //! survivor (PDQm 3.2.0 §2:3.119.4.1.3, Case 8, the second option). PDQm
 //! leaves the matching to the Supplier (§2:3.119.4.1.3): our own design.
 
@@ -27,9 +29,10 @@ use uuid::Uuid;
 use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::BlockingKey;
 use crate::matching::blocking;
+use crate::matching::conflict::{self, Conflict};
 use crate::matching::features;
 use crate::matching::scorer::{Grade, Scorer};
-use crate::matching::subject::{IdentifierKey, Subject};
+use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::pdqm::PdqError;
 use crate::store::StoreError;
 use crate::store::blocking::{
@@ -82,6 +85,18 @@ pub struct Matched {
 /// A candidate record: id, person, scoring features and their version, and
 /// the keys of every identifier its head carries.
 type CandidateRow = (Uuid, Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
+
+/// A record the match read: its id, its person and what it states of a multiple
+/// birth.
+type Read = (Uuid, Uuid, Option<MultipleBirth>);
+
+/// The person and the front of the features, which holds what it states of a
+/// multiple birth, of each current record of the persons `$1` other than the
+/// records `$2`.
+const OTHER_BIRTHS: &str = "SELECT l.person_id, substring(b.features FROM 1 FOR 3)
+     FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
+     WHERE l.person_id = ANY($1) AND upper_inf(l.valid) AND l.record_id <> ALL($2)
+       AND b.features IS NOT NULL";
 
 /// Matches `input` against the store with `scorer`, over the blocking keys
 /// `keys`, with `sealer` giving the HMAC of the input's identifiers.
@@ -158,16 +173,18 @@ pub async fn run(
     let domains: BTreeSet<Uuid> = local.iter().map(IdentifierKey::domain).collect();
     let mut best = Best::default();
     let mut other = Subject::default();
-    for (_, person, stored, version, keys) in candidates.into_values() {
+    let mut read: Vec<Read> = Vec::with_capacity(candidates.len());
+    for (record, person, stored, version, keys) in candidates.into_values() {
         carried_keys(keys.as_deref(), &domains, &mut other.local_identifiers)
             .map_err(StoreError::Seal)?;
         features::decode_into(&mut other, stored.as_deref(), version).map_err(StoreError::from)?;
         best.keep(person, scorer.rate(&subject, &other));
+        read.push((record, person, other.multiple_birth));
     }
     let mut found = best.found();
     if !held.is_empty() && !found.is_empty() {
         let persons: Vec<Uuid> = found.iter().map(|found| found.person).collect();
-        let theirs = held::of_persons(connection, &persons, &numbers).await?;
+        let theirs = held::of_persons(&mut *connection, &persons, &numbers).await?;
         for one in &mut found {
             if theirs
                 .get(&one.person)
@@ -178,11 +195,67 @@ pub async fn run(
         }
         likeliest_first(&mut found);
     }
+    hold_by_births(connection, scorer, subject.births(), &read, &mut found).await?;
     Ok(Matched {
         found,
         few_fields,
         looked,
     })
+}
+
+/// Holds each of `found` by what all the current records of the person state of
+/// a multiple birth, beside `mine`, what the input states; `read` are the records
+/// the match read.
+///
+/// It reads the store only for the persons whose score a record not read could
+/// lower: with nothing stated in the input, those that grade `certain`.
+async fn hold_by_births(
+    connection: &mut PgConnection,
+    scorer: &Scorer,
+    mine: &[MultipleBirth],
+    read: &[Read],
+    found: &mut [Found],
+) -> Result<(), PdqError> {
+    let worst = if mine.is_empty() {
+        Conflict::BirthOrderUnsaid
+    } else {
+        Conflict::BirthOrder
+    };
+    let mut births: BTreeMap<Uuid, Vec<MultipleBirth>> = found
+        .iter()
+        .filter(|one| scorer.held_by_births(one.score, Some(worst)).0 < one.score)
+        .map(|one| (one.person, Vec::new()))
+        .collect();
+    if births.is_empty() {
+        return Ok(());
+    }
+    let mut records: Vec<Uuid> = Vec::with_capacity(read.len());
+    for (record, person, birth) in read {
+        if let Some(stated) = births.get_mut(person) {
+            records.push(*record);
+            stated.extend(*birth);
+        }
+    }
+    let persons: Vec<Uuid> = births.keys().copied().collect();
+    let others: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(OTHER_BIRTHS)
+        .bind(&persons)
+        .bind(&records)
+        .fetch_all(connection)
+        .await
+        .map_err(store)?;
+    for (person, front) in others {
+        if let Some(stated) = births.get_mut(&person) {
+            stated.extend(features::multiple_births(&front).map_err(StoreError::from)?);
+        }
+    }
+    for one in &mut *found {
+        if let Some(stated) = births.get(&one.person) {
+            let conflict = conflict::births_of_person(mine, stated);
+            (one.score, one.grade) = scorer.held_by_births(one.score, conflict);
+        }
+    }
+    likeliest_first(found);
+    Ok(())
 }
 
 /// Orders `found` from the highest score to the lowest, ties by id.

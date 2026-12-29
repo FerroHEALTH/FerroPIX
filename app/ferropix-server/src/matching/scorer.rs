@@ -231,13 +231,19 @@ impl Scorer {
     }
 
     /// Returns the score and the grade of the total `total` of `a` and `b`.
+    fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
+        self.held_by_births(probability(total), conflict::births(a.births(), b.births()))
+    }
+
+    /// Returns the score and the grade of a pair that scored `score`, with
+    /// `conflict` what the two state of a multiple birth.
     ///
     /// Two children of one birth are held for a person's review whatever they
     /// share. Two records that may be of two ([`conflict::births`]) score just
     /// below `certain` at most.
-    fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
-        let score = probability(total);
-        match conflict::births(a.births(), b.births()) {
+    #[must_use]
+    pub fn held_by_births(&self, score: f64, conflict: Option<Conflict>) -> (f64, Grade) {
+        match conflict {
             Some(Conflict::BirthOrder) => self.held_for_review(score),
             Some(_) => {
                 let score = score.min(self.link_at.next_down());
@@ -478,6 +484,54 @@ mod tests {
             (Some(Single), Some(Single)),
         ] {
             assert_eq!(today, scorer.rate(&newborn(one), &newborn(other)));
+        }
+    }
+
+    #[test]
+    fn a_birth_conflict_lowers_a_score_to_its_border_and_no_further() {
+        let scorer = Scorer::new(&Matching::default());
+        let (below, above) = (0.95_f64.next_down(), 0.60_f64.next_up());
+        for (score, conflict, held) in [
+            (0.95, None, (0.95, Grade::Certain)),
+            (
+                1.0,
+                Some(Conflict::BirthOrderUnsaid),
+                (below, Grade::Probable),
+            ),
+            (
+                0.95,
+                Some(Conflict::BirthOrderUnsaid),
+                (below, Grade::Probable),
+            ),
+            (
+                below,
+                Some(Conflict::BirthOrderUnsaid),
+                (below, Grade::Probable),
+            ),
+            (
+                0.80,
+                Some(Conflict::BirthOrderUnsaid),
+                (0.80, Grade::Probable),
+            ),
+            (
+                0.60,
+                Some(Conflict::BirthOrderUnsaid),
+                (0.60, Grade::Possible),
+            ),
+            (1.0, Some(Conflict::BirthOrder), (0.60, Grade::Possible)),
+            (above, Some(Conflict::BirthOrder), (0.60, Grade::Possible)),
+            (0.60, Some(Conflict::BirthOrder), (0.60, Grade::Possible)),
+            (
+                0.599,
+                Some(Conflict::BirthOrder),
+                (0.599, Grade::CertainlyNot),
+            ),
+        ] {
+            assert_eq!(
+                held,
+                scorer.held_by_births(score, conflict),
+                "{score} {conflict:?}"
+            );
         }
     }
 

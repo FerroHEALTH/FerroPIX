@@ -104,6 +104,21 @@ pub fn births(a: &[MultipleBirth], b: &[MultipleBirth]) -> Option<Conflict> {
     (several && !either(MultipleBirth::settles)).then_some(Conflict::BirthOrderUnsaid)
 }
 
+/// Returns what keeps a record that states `one` of a multiple birth from being
+/// taken for a person whose records state `person`.
+///
+/// One record of the person that settles which child it is says so for the whole
+/// person, so a record of the person that states nothing, or that a steward
+/// linked against its order, takes nothing back. Without one, the person is
+/// compared as [`births`] compares two.
+#[must_use]
+pub fn births_of_person(one: &[MultipleBirth], person: &[MultipleBirth]) -> Option<Conflict> {
+    let settled = one
+        .iter()
+        .any(|one| person.iter().any(|theirs| one.settles(*theirs)));
+    if settled { None } else { births(one, person) }
+}
+
 /// Returns whether `a` and `b` agree on enough to be linked with no steward,
 /// once they share a number or grade `certain`.
 ///
@@ -130,7 +145,7 @@ pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conflict, births, conflicts, may_link_alone};
+    use super::{Conflict, births, births_of_person, conflicts, may_link_alone};
     use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     fn subject(year: Option<u16>, gender: Option<&str>) -> Subject {
@@ -231,6 +246,29 @@ mod tests {
         for (a, b, kept) in cases {
             assert_eq!(kept, births(a, b), "{a:?} {b:?}");
             assert_eq!(kept, births(b, a), "{b:?} {a:?}");
+        }
+    }
+
+    #[test]
+    fn one_record_that_says_which_child_it_is_settles_it_for_the_person() {
+        use MultipleBirth::{Order, Several, Single};
+        let (two, unsaid) = (Some(Conflict::BirthOrder), Some(Conflict::BirthOrderUnsaid));
+        let cases: [(&[MultipleBirth], &[MultipleBirth], Option<Conflict>); 12] = [
+            (&[], &[], None),
+            (&[], &[Single], None),
+            (&[], &[Order(1)], unsaid),
+            (&[], &[Order(2)], unsaid),
+            (&[], &[Several], unsaid),
+            (&[Order(2)], &[Order(2)], None),
+            (&[Order(2)], &[Several, Order(2)], None),
+            (&[Order(2)], &[Order(1), Order(2)], None),
+            (&[Order(2)], &[Several], unsaid),
+            (&[Order(2)], &[Order(1), Several], two),
+            (&[Several], &[Order(2)], unsaid),
+            (&[Single], &[Order(2)], two),
+        ];
+        for (one, person, kept) in cases {
+            assert_eq!(kept, births_of_person(one, person), "{one:?} {person:?}");
         }
     }
 

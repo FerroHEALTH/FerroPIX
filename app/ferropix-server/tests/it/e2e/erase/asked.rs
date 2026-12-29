@@ -77,10 +77,16 @@ async fn sent<T: serde::Serialize + Sync>(
 
 /// Asks what goes with the hospital's record.
 async fn previewed(harness: &Harness) -> Answer {
+    previewed_by(harness, HOSPITAL.1).await
+}
+
+/// Asks what goes with the hospital's record, as the one with the number `number`.
+async fn previewed_by(harness: &Harness, number: &str) -> Answer {
     let question = ErasureQuestion {
         body: BODY.to_owned(),
         system: HOSPITAL.0.to_owned(),
         record: record(&harness.store, HOSPITAL.1).await.0.to_string(),
+        number: number.to_owned(),
     };
     let uri = "/operator/erasures/preview";
     sent(harness, (Method::POST, uri), &harness.eraser(), &question).await
@@ -102,11 +108,13 @@ async fn unread(harness: &Harness) -> NewErasure {
         body: BODY.to_owned(),
         system: HOSPITAL.0.to_owned(),
         record: record(&harness.store, HOSPITAL.1).await.0.to_string(),
+        number: HOSPITAL.1.to_owned(),
         records: BTreeMap::new(),
         persons: BTreeSet::new(),
         ground: ErasureGround::Unlawful,
         case_number: String::from("case-1"),
-        pseudonyms_settled: false,
+        pseudonym_domains: BTreeSet::new(),
+        exceptions_checked: true,
     }
 }
 
@@ -278,27 +286,127 @@ async fn what_changed_since_the_preview_and_a_blank_case_erase_nothing() {
 }
 
 #[tokio::test]
+async fn a_record_that_does_not_have_the_number_the_request_says_is_not_there() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    let mut erasure = stated(&harness).await;
+    // The national number is the patient's too, and not the one the record is fed under.
+    for number in ["HX-7709", crate::e2e::bsn(81).expose()] {
+        let preview = previewed_by(&harness, number).await;
+        assert_refused(&harness, &preview, StatusCode::NOT_FOUND, "not-found").await;
+        erasure.number = number.to_owned();
+        let refused = ordered(&harness, &erasure).await;
+        assert_refused(&harness, &refused, StatusCode::NOT_FOUND, "not-found").await;
+    }
+}
+
+#[tokio::test]
+async fn what_stays_after_the_erasure_holds_no_number_of_the_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    let mut erasure = stated(&harness).await;
+    let national = crate::e2e::bsn(81).expose().to_owned();
+    for case in [
+        format!("case {}", HOSPITAL.1),
+        String::from("2027/hx7701"),
+        national.split("").collect::<Vec<_>>().join("."),
+    ] {
+        erasure.case_number = case;
+        let refused = ordered(&harness, &erasure).await;
+        assert_refused(
+            &harness,
+            &refused,
+            StatusCode::BAD_REQUEST,
+            "invalid-request",
+        )
+        .await;
+        assert!(!refused.body.contains(&national), "nor does the answer");
+    }
+    erasure.case_number = String::from("2027/7702");
+    let done = ordered(&harness, &erasure).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    let asked = AcceptNumber {
+        system: HOSPITAL.0.to_owned(),
+        value: HOSPITAL.1.to_owned(),
+        taken_for: NumberFor::SamePatient,
+        reason: format!("{} came back", HOSPITAL.1),
+    };
+    let uri = "/operator/erased-numbers/accept";
+    let refused = sent(&harness, (Method::POST, uri), &harness.steward(), &asked).await;
+    assert_eq!(StatusCode::BAD_REQUEST, refused.status, "{}", refused.body);
+    assert_eq!(1, count(&harness.store, "erased_number").await);
+}
+
+#[tokio::test]
+async fn an_erasure_whose_exceptions_nobody_checked_is_refused() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let mut erasure = stated(&harness).await;
+    erasure.exceptions_checked = false;
+    let refused = ordered(&harness, &erasure).await;
+    assert_refused(
+        &harness,
+        &refused,
+        StatusCode::BAD_REQUEST,
+        "invalid-request",
+    )
+    .await;
+    erasure.exceptions_checked = true;
+    let done = ordered(&harness, &erasure).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    let trail = harness.audit_texts().await;
+    let said = |text: &&String| text.contains("exceptions-checked");
+    assert_eq!(1, trail.iter().filter(said).count(), "the record keeps it");
+}
+
+/// The namespace of a pseudonymisation domain.
+const RESEARCH: &str = "urn:oid:2.999.77";
+
+/// Gives every person a pseudonym in a domain `namespace` of the name Research.
+async fn pseudonym(harness: &Harness, namespace: &str) {
+    sqlx::query(
+        "WITH d AS (INSERT INTO pix.pseudonym_domain (namespace, name)
+                    VALUES ($1, 'Research') RETURNING id)
+         INSERT INTO pix.pseudonym (person_id, domain_id, value)
+         SELECT p.id, d.id, uuidv4() FROM pix.person p, d",
+    )
+    .bind(namespace)
+    .execute(harness.store.pool())
+    .await
+    .expect("a pseudonym");
+}
+
+#[tokio::test]
 async fn a_person_with_a_pseudonym_is_asked_about_by_the_name_of_its_domain() {
     if !e2e_enabled() {
         return;
     }
     let harness = erasing(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, None, None).await;
-    sqlx::raw_sql(
-        "WITH d AS (INSERT INTO pix.pseudonym_domain (namespace, name)
-                    VALUES ('urn:oid:2.999.77', 'Research') RETURNING id)
-         INSERT INTO pix.pseudonym (person_id, domain_id, value)
-         SELECT p.id, d.id, uuidv4() FROM pix.person p, d",
-    )
-    .execute(harness.store.pool())
-    .await
-    .expect("a pseudonym");
+    pseudonym(&harness, RESEARCH).await;
     let preview: ErasurePreview = document(&previewed(&harness).await, "the preview");
-    assert!(preview.pseudonym_domains.contains("Research"));
+    let named = BTreeMap::from([(RESEARCH.to_owned(), String::from("Research"))]);
+    assert_eq!(named, preview.pseudonym_domains);
     let mut erasure = stated(&harness).await;
     let refused = ordered(&harness, &erasure).await;
     assert_refused(&harness, &refused, StatusCode::CONFLICT, "erasure-refused").await;
-    erasure.pseudonyms_settled = true;
+    erasure.pseudonym_domains = BTreeSet::from([RESEARCH.to_owned()]);
+    // A second domain of the same name got one after the preview.
+    pseudonym(&harness, "urn:oid:2.999.78").await;
+    let since = ordered(&harness, &erasure).await;
+    assert_refused(&harness, &since, StatusCode::CONFLICT, "erasure-refused").await;
+    assert_eq!(2, count(&harness.store, "pseudonym").await);
+    let preview: ErasurePreview = document(&previewed(&harness).await, "the preview");
+    erasure.pseudonym_domains = preview.pseudonym_domains.into_keys().collect();
     let done = ordered(&harness, &erasure).await;
     assert_eq!(StatusCode::OK, done.status, "{}", done.body);
     assert_eq!(0, count(&harness.store, "pseudonym").await);

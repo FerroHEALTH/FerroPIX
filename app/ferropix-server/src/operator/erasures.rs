@@ -197,7 +197,7 @@ fn read(posted: &NewErasure) -> Option<Erasure> {
         },
         ground: posted.ground.into(),
         case_number: case_number.to_owned(),
-        pseudonyms_settled: posted.pseudonyms_settled,
+        pseudonyms_settled: !posted.pseudonym_domains.is_empty(),
     })
 }
 

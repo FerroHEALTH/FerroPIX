@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 /// The body of `POST {base}/operator/erasures/preview`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ErasureQuestion {
     /// The body the erasure is for, as the identifier domain names it (`answered_by`).
@@ -20,6 +20,18 @@ pub struct ErasureQuestion {
     pub system: String,
     /// The id of the record.
     pub record: String,
+    /// The number the record has in that domain now, so that a wrong id is noticed.
+    pub number: String,
+}
+
+impl std::fmt::Debug for ErasureQuestion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasureQuestion")
+            .field("body", &self.body)
+            .field("system", &self.system)
+            .field("record", &self.record)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What `POST {base}/operator/erasures/preview` answers with: what goes with the record.
@@ -30,8 +42,9 @@ pub struct ErasurePreview {
     pub records: BTreeMap<String, u32>,
     /// The ids of the persons who go, none while another record is left.
     pub persons: BTreeSet<String>,
-    /// The names of the pseudonymisation domains in which they have a pseudonym.
-    pub pseudonym_domains: BTreeSet<String>,
+    /// The pseudonymisation domains in which they have a pseudonym, each namespace with
+    /// the name of its domain.
+    pub pseudonym_domains: BTreeMap<String, String>,
     /// What the administrator has to check or do themselves.
     pub warnings: Vec<String>,
 }
@@ -55,7 +68,7 @@ pub enum ErasureGround {
 }
 
 /// The body of `POST {base}/operator/erasures`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewErasure {
     /// The body the erasure is for, as the identifier domain names it (`answered_by`).
@@ -64,18 +77,33 @@ pub struct NewErasure {
     pub system: String,
     /// The id of the record.
     pub record: String,
+    /// The number the record has in that domain now, so that a wrong id is noticed.
+    pub number: String,
     /// What goes, as the preview said it: each record with its version.
     pub records: BTreeMap<String, u32>,
     /// The persons who go, as the preview said them.
     pub persons: BTreeSet<String>,
     /// The ground.
     pub ground: ErasureGround,
-    /// The administrator's own number of the case, which names no patient.
+    /// The administrator's own number of the case, which holds no number of the patient.
     pub case_number: String,
-    /// Whether the records under the persons' pseudonyms are dealt with; a person with a
-    /// pseudonym is not erased without it.
-    #[serde(default)]
-    pub pseudonyms_settled: bool,
+    /// The namespaces of the pseudonymisation domains whose records of the persons are
+    /// dealt with: all the preview gave.
+    pub pseudonym_domains: BTreeSet<String>,
+    /// That somebody checked that no exception of GDPR Art. 17(3) and no restriction of
+    /// Art. 18(1) keeps the record. Nothing is erased while it is false.
+    pub exceptions_checked: bool,
+}
+
+impl std::fmt::Debug for NewErasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewErasure")
+            .field("body", &self.body)
+            .field("system", &self.system)
+            .field("record", &self.record)
+            .field("ground", &self.ground)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What `POST {base}/operator/erasures` answers with.

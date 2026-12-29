@@ -63,7 +63,8 @@ pub async fn goes(store: &Store, system: &str, record: RecordId) -> Result<Goes,
 }
 
 /// Returns what goes with `record` of the domain `system`, for whose records `body` has to
-/// answer, and the names of the domains in which a person who goes has a pseudonym.
+/// answer, and the domains in which a person who goes has a pseudonym, each namespace with its
+/// name.
 ///
 /// # Errors
 /// Returns [`EraseError::NotAnswered`] when it does not, and the errors of [`goes`].
@@ -71,12 +72,13 @@ pub async fn asked(
     store: &Store,
     (body, system): (&str, &str),
     record: RecordId,
-) -> Result<(Goes, BTreeSet<String>), EraseError> {
+) -> Result<(Goes, BTreeMap<String, String>), EraseError> {
     let mut connection = store.pool().acquire().await?;
     erase::answers(&mut connection, system, body).await?;
     let goes = read(&mut connection, system, record).await?.goes;
     let pseudonyms = erase::pseudonyms(&mut connection, &goes.persons).await?;
-    Ok((goes, pseudonyms.into_iter().map(|one| one.name).collect()))
+    let domains = pseudonyms.into_iter().map(|one| (one.namespace, one.name));
+    Ok((goes, domains.collect()))
 }
 
 /// Reads what the erasure of `record` of the domain `system` reaches, without a lock.

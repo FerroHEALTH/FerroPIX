@@ -251,7 +251,14 @@ be one of several beside a record that does not state the same order.
 
 There is one limit. When you load the records of older children, FerroPIX first hears of
 each one then, so it takes a stand-in that was never replaced for a name. Look at such
-records in your source before you load them.
+records in your source before you load them:
+
+- children of one family name and birth date who share a national number;
+- children whose given name is a stand-in, such as the word your maternity ward uses;
+- children who were registered under the number of their mother. FerroPIX takes that number
+  for the child's own, so a laboratory that sends it for a twin names the first child.
+
+Correct them in the source first. After the load run `ferropix matching unconfirmed`.
 
 When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or

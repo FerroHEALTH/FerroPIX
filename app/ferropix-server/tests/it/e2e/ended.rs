@@ -16,7 +16,7 @@ use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::outbox::Wake;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
-use http::StatusCode;
+use http::{Method, StatusCode};
 use serde_json::json;
 
 use super::feed_sender::{feeding, rows, subscribe};
@@ -370,4 +370,37 @@ async fn a_late_iti_8_message_changes_no_number_a_newer_one_dated() {
         "a message from before the change brings the old number not back"
     );
     assert_eq!(person, owner(&v2.pix, BSN_SYSTEM, bsn(1).expose()).await);
+}
+
+/// A page of several patients is read by other statements than a page of one
+/// (`store::xref::by_count`): each patient is the same in both.
+#[tokio::test]
+async fn a_patient_on_a_page_of_several_is_the_patient_read_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    renumbered(&harness).await;
+    over(&harness).await;
+    assert_eq!(1, begun(&harness).await, "one number waits");
+    let plain = [json!({"system": BSN_SYSTEM, "value": bsn(2).expose()})];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &plain).await;
+    let read = async |uri: &str| {
+        let answer = harness
+            .send(Method::GET, uri, Some(&harness.consumer()), &[], None)
+            .await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        answer.json()
+    };
+    let page = read("/fhir/Patient?family=Zandvliet").await;
+    let entries = page["entry"].as_array().expect("entries");
+    assert_eq!(2, entries.len(), "{page}");
+    for entry in entries {
+        let id = entry["resource"]["id"].as_str().expect("an id");
+        assert_eq!(read(&format!("/fhir/Patient/{id}")).await, entry["resource"]);
+    }
+    let text = page.to_string();
+    assert!(!text.contains(bsn(0).expose()), "the first number is over");
+    assert!(text.contains(bsn(1).expose()), "the second has begun");
+    assert!(text.contains(bsn(2).expose()));
 }

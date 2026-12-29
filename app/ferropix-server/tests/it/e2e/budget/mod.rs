@@ -41,6 +41,7 @@
 
 mod block;
 mod iti8;
+mod planned;
 
 use std::fmt::Write as _;
 use std::future::Future;

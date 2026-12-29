@@ -139,9 +139,10 @@ another one, in a domain that gives a person one
 ([Hard conflicts](../operate/matching.md#hard-conflicts)), is graded at most
 `possible`, whatever else agrees, so `onlyCertainMatches` never answers it. A
 number you mark as retired (`use` is `old`) is not compared. Send
-`multipleBirthInteger` for a twin: when your `Patient` or the record it is
-compared with is of a multiple birth and the two do not both state the birth
-order, that record grades at most `probable`. The answer is the PDQm Match Output
+`multipleBirthInteger` for a twin: when your `Patient` or any record of the
+person is of a multiple birth, and no record of the person states the same birth
+order as your `Patient`, that person grades at most `probable`, and at most
+`possible` when the orders differ. The answer is the PDQm Match Output
 Bundle:
 
 - one entry per person, ordered from the most to the least likely, each with

@@ -285,11 +285,15 @@ impl Supplier {
         if !matched.looked {
             return Err(PdqError::NothingToFindBy);
         }
-        let ids: Vec<Uuid> = matched.found.iter().map(|found| found.person).collect();
-        let persons = patient::persons(&mut snapshot, &ids).await?;
-        let wanted: Vec<Person> = ids
+        // NOTE: no specification governs this: our own design; a merged person
+        // holds no record, so every person a match finds is an active one.
+        let wanted: Vec<Person> = matched
+            .found
             .iter()
-            .filter_map(|id| persons.get(id).copied())
+            .map(|found| Person {
+                id: found.person,
+                survivor: None,
+            })
             .collect();
         let mut patients =
             patient::patients(&mut snapshot, self.store.sealer(), &self.master, &wanted).await?;

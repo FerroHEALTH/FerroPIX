@@ -8,7 +8,8 @@
 //! shared number, on a score with `auto_link` on and in ITI-119; a record that
 //! does not say which child it is about joins none of them; a steward may still
 //! link them; and two who were joined before are listed. Two records that do not
-//! both say which child they are about never grade `certain` (#1305). Every name,
+//! both say which child they are about never grade `certain` (#1305), nor does a
+//! person of whom another record tells of a multiple birth (#1308). Every name,
 //! date and identifier is synthetic.
 
 use ferropix_operator_api::patient::Grade;
@@ -383,4 +384,114 @@ async fn a_match_on_a_record_with_no_order_is_certain_only_without_one() {
         Vec::<String>::new(),
         answered(&harness, &born(1), true).await
     );
+}
+
+/// Starts a server with one person of two records a steward linked: the
+/// hospital's states `birth`, the laboratory's says nothing of it.
+async fn linked_to_a_silent_record(birth: &str) -> Harness {
+    let harness = started(false).await;
+    newborn(&harness, FIRST, birth, false).await;
+    newborn(&harness, SECOND, "", false).await;
+    let queued = queue(&harness, "").await;
+    let read = candidate(&harness, &queued.rows[0].id).await;
+    let answer = decide(&harness, &read.id, &body("link", &read, "")).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await
+    );
+    harness
+}
+
+/// Asserts the grade ITI-119 answers for each input, by what it states.
+async fn assert_answered(harness: &Harness, cases: [(String, &str); 4]) {
+    for (birth, grade) in cases {
+        assert_eq!(
+            vec![grade],
+            answered(harness, &birth, false).await,
+            "{birth}"
+        );
+        let certain = answered(harness, &birth, true).await;
+        assert_eq!(grade == "certain", !certain.is_empty(), "{birth}");
+    }
+}
+
+/// What a record says that tells only that there was a multiple birth.
+const SEVERAL: &str = r#""multipleBirthBoolean":true"#;
+
+#[tokio::test]
+async fn a_match_compares_the_order_with_every_record_of_the_person() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = linked_to_a_silent_record(&born(2)).await;
+    let cases = [
+        (born(2), "certain"),
+        (String::new(), "probable"),
+        (SEVERAL.to_owned(), "probable"),
+        (born(1), "possible"),
+    ];
+    assert_answered(&harness, cases).await;
+}
+
+#[tokio::test]
+async fn a_person_only_said_to_be_one_of_several_is_never_a_certain_match() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = linked_to_a_silent_record(SEVERAL).await;
+    let cases = [
+        (born(2), "probable"),
+        (String::new(), "probable"),
+        (SEVERAL.to_owned(), "probable"),
+        (r#""multipleBirthBoolean":false"#.to_owned(), "possible"),
+    ];
+    assert_answered(&harness, cases).await;
+}
+
+#[tokio::test]
+async fn an_order_on_a_record_the_input_shares_no_key_with_counts_too() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = linked_to_a_silent_record(&born(2)).await;
+    let renamed = girl(FIRST, &born(2), false)
+        .replace("Wolderink", "Kapsenberg")
+        .replace("1234 AB", "9876 XY");
+    let renamed: Document = serde_json::from_str(&renamed).expect("a patient");
+    fed(&harness, FIRST.0, FIRST.1, &renamed).await;
+    assert_eq!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await,
+        "a revision leaves the steward's link"
+    );
+    let cases = [
+        (born(2), "probable"),
+        (String::new(), "probable"),
+        (SEVERAL.to_owned(), "probable"),
+        (born(1), "possible"),
+    ];
+    assert_answered(&harness, cases).await;
+}
+
+#[tokio::test]
+async fn a_person_of_no_multiple_birth_stays_a_certain_match() {
+    if !e2e_enabled() {
+        return;
+    }
+    for first in ["", r#""multipleBirthBoolean":false"#] {
+        let harness = started(true).await;
+        newborn(&harness, FIRST, first, false).await;
+        newborn(&harness, SECOND, "", false).await;
+        assert_eq!(
+            person_of(&harness, "H-1").await,
+            person_of(&harness, "L-1").await,
+            "they are joined: {first}"
+        );
+        assert_eq!(
+            vec!["certain"],
+            answered(&harness, "", true).await,
+            "{first}"
+        );
+    }
 }

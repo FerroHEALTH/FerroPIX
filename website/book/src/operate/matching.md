@@ -139,7 +139,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   patient is one of twins and the other does not say which child it is about, it may
   be the record of either. FerroPIX links the two by itself only when both state the
   same order. Until then the pair is graded at most `probable`, also in ITI-119, and
-  waits in the review queue with the `birth_order_unsaid` conflict. This holds for a
+  waits in the review queue with the `birth_order_unsaid` conflict. ITI-119
+  compares your order with every record of a person, so one record that states it is
+  enough. This holds for a
   grown twin too, so have every source send the order. When no record says
   that there was a multiple birth, FerroPIX has nothing to go by.
 - **Two master identities**, which only their Source merges.

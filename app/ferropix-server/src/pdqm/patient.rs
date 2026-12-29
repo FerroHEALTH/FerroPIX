@@ -234,7 +234,7 @@ pub(crate) fn held_identifier(held: &xref::Held) -> Identifier {
     Identifier {
         // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
         r#use: held.over.then(|| "old".into()),
-        period: held.period.clone(),
+        period: held.period.as_deref().map(crate::store::identifier::period),
         ..identifier(&held.system, held.kind, held.value.expose())
     }
 }

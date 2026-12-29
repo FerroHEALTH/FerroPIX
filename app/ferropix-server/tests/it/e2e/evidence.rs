@@ -131,6 +131,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "CREATE INDEX outbox_consumer_pending_idx ON pix.outbox (consumer)",
         "DROP INDEX pix.merge_effect_record_idx, pix.person_merged_into_idx",
         "ALTER TABLE pix.source_record DROP CONSTRAINT source_record_confidentiality_check",
+        "DROP TABLE pix.record_confidentiality",
         "DROP TABLE pix.pseudonym_load",
         "ALTER TABLE pix.outbox DROP COLUMN pseudonym_domain_id, DROP COLUMN without_sealed",
         "ALTER TABLE pix.pseudonym_domain DROP COLUMN subscriber_client_ids",

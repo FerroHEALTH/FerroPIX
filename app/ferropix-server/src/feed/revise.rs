@@ -169,8 +169,7 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        let confidentiality = label::stated(patient);
-        let mut lost = Vec::new();
+        let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
                 &mut *transaction,
@@ -188,9 +187,7 @@ impl Feeder {
             own,
         } = identity;
         let domain = &domain;
-        let fed = Fed::new(patient, &carried)?
-            .stating(completed.as_ref(), revising.stated)
-            .labelled(confidentiality);
+        let fed = Fed::new(patient, &carried)?.stating(completed.as_ref(), revising.stated);
         let locked = match locked {
             Some(locked) => locked,
             None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,
@@ -225,6 +222,7 @@ impl Feeder {
                 context,
             )
             .await?;
+        label::state(&mut *transaction, locked.id, confidentiality).await?;
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);

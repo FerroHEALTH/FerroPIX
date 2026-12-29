@@ -58,7 +58,7 @@ pub(crate) const SERVED: &str = "SELECT s.person_id, v.demographics::text, s.con
      JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version";
 
 /// A row of [`SERVED`].
-pub(crate) type ServedRow = (Uuid, String, Option<String>);
+pub(crate) type ServedRow = (Uuid, String, Option<i16>);
 
 /// One person as the store holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,9 +135,9 @@ pub async fn patients(
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    let mut served: BTreeMap<Uuid, (String, Option<String>)> = served
+    let mut served: BTreeMap<Uuid, (String, Option<i16>)> = served
         .into_iter()
-        .map(|(person, demographics, code)| (person, (demographics, code)))
+        .map(|(person, demographics, place)| (person, (demographics, place)))
         .collect();
     let mut held = xref::identifiers_of(&mut *connection, keys, &ids).await?;
     let mut identifiers: BTreeMap<Uuid, Vec<Identifier>> = BTreeMap::new();
@@ -156,9 +156,9 @@ pub async fn patients(
     let mut patients = BTreeMap::new();
     for person in persons {
         let (mut patient, security) = match served.remove(&person.id) {
-            Some((text, code)) => (
+            Some((text, place)) => (
                 demographics::patient(&text)?,
-                code.as_deref().map(label::served).transpose()?,
+                place.map(label::served).transpose()?,
             ),
             None => (Patient::default(), None),
         };

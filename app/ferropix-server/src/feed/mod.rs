@@ -68,7 +68,6 @@ use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::identifier::Refused;
-use crate::store::label::Confidentiality;
 use crate::store::record::{self, Blocks, Channel, Domains, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -483,7 +482,6 @@ impl Feeder {
             action,
             stated: fed.stated,
             unchanged: fed.unchanged,
-            confidentiality: fed.confidentiality,
         };
         Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
     }
@@ -501,8 +499,6 @@ struct Fed<'a> {
     stated: Option<Stated>,
     /// Whether that left the demographics as they were.
     unchanged: Option<bool>,
-    /// The confidentiality its Source states of the record.
-    confidentiality: Option<Confidentiality>,
 }
 
 impl<'a> Fed<'a> {
@@ -517,14 +513,7 @@ impl<'a> Fed<'a> {
             blocks,
             stated: None,
             unchanged: None,
-            confidentiality: None,
         })
-    }
-
-    /// Adds the confidentiality the message states of the record.
-    fn labelled(mut self, confidentiality: Option<Confidentiality>) -> Self {
-        self.confidentiality = confidentiality;
-        self
     }
 
     /// Adds what the version keeps of its message: of `completed` when it was

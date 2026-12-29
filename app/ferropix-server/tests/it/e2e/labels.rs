@@ -508,3 +508,37 @@ async fn a_search_answers_the_patient_with_its_label() {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     assert_eq!(vec!["R"], codes(&answer.json()["entry"][0]["resource"]));
 }
+
+#[tokio::test]
+async fn an_undo_leaves_the_code_the_survivors_source_stated_since() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    own(&harness, "H-1", &[], None).await;
+    own(&harness, "H-2", &["V"], None).await;
+    let subsumed = person_of(&harness, "H-2").await;
+    own(&harness, "H-2", &[], Some("H-1")).await;
+    own(&harness, "H-1", &["R"], None).await;
+    undo(&harness, &merge_of(&harness, &subsumed).await).await;
+    assert_eq!(vec!["R"], served(&harness).await);
+    assert_eq!(vec!["V"], read(&harness, "H-2").await);
+}
+
+#[tokio::test]
+async fn sources_that_state_no_code_write_none() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    own(&harness, "H-1", &[], None).await;
+    own(&harness, "H-2", &[], None).await;
+    let subsumed = person_of(&harness, "H-2").await;
+    own(&harness, "H-2", &[], Some("H-1")).await;
+    undo(&harness, &merge_of(&harness, &subsumed).await).await;
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.record_confidentiality")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the table reads");
+    assert_eq!(0, held);
+}

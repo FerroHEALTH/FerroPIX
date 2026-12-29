@@ -2,29 +2,34 @@
 -- SPDX-License-Identifier: BUSL-1.1
 
 -- The confidentiality a person is served with (#1341): the strictest code of
--- HL7 v3 Confidentiality any of the records it is served from has. A record
--- keeps the one its Source stated last, apart from its versions, so a message
--- that states none leaves it. confidentiality_given holds what the Source's own
--- merges brought (#1356), by the record that is replaced, so an undo takes back
--- what its merge gave; the next statement of the Source on the survivor clears
--- it. FHIR R4 has a server preserve the labels of a write (Resource,
--- meta.security); keeping one kind and joining Sources by the strictest is our
--- own design. A record stored before this file has none.
+-- HL7 v3 Confidentiality any of the records it is served from has, as its place
+-- from 0, U, over L, M, N and R to 5, V. FHIR R4 has a server preserve the labels
+-- of a write (Resource, meta.security); keeping one kind and joining Sources by
+-- the strictest is our own design. A record stored before this file has none.
+--
+-- pix.source_record holds the code of the record alone, in two bytes: its lookup by
+-- an identifier in a store without statistics rests on the width of its row, from
+-- which PostgreSQL estimates how many records a domain has. What the code is made of
+-- stands in pix.record_confidentiality, which holds a row only for a record with a
+-- code, so a feed that states none pays nothing for it: stated is what its Source
+-- stated last, and given what the Source's own merges brought (#1356), by the record
+-- that was replaced, so an undo takes back what its merge gave. No foreign key names
+-- the record, as in 0089_identifier_given.sql.
 --
 -- The check stays NOT VALID, as in 0044: PostgreSQL enforces it on every row
 -- written, and validating it would read every record while feeds wait.
 
-ALTER TABLE pix.source_record
-    ADD COLUMN IF NOT EXISTS confidentiality text,
-    ADD COLUMN IF NOT EXISTS confidentiality_given jsonb;
+ALTER TABLE pix.source_record ADD COLUMN IF NOT EXISTS confidentiality smallint;
 ALTER TABLE pix.source_record ADD CONSTRAINT source_record_confidentiality_check
-    CHECK (confidentiality IN ('U', 'L', 'M', 'N', 'R', 'V')) NOT VALID;
-ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS confidentiality text;
+    CHECK (confidentiality BETWEEN 0 AND 5) NOT VALID;
+ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS confidentiality smallint;
 
--- The place of a code from the least strict to the strictest.
-CREATE OR REPLACE FUNCTION pix.confidentiality_rank(text) RETURNS integer
-    LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    RETURN array_position(ARRAY['U', 'L', 'M', 'N', 'R', 'V'], $1);
+CREATE TABLE pix.record_confidentiality (
+    record_id uuid PRIMARY KEY,
+    stated smallint,
+    given jsonb NOT NULL DEFAULT '{}',
+    CONSTRAINT record_confidentiality_stated_check CHECK (stated BETWEEN 0 AND 5)
+);
 
 -- As 0063_person_changed.sql made it, with the confidentiality among what a
 -- revision can change of its person.
@@ -45,14 +50,13 @@ BEGIN
             ON ov.record_id = o.id AND ov.version = o.head_version
         LEFT JOIN pix.source_record_version nv
             ON nv.record_id = n.id AND nv.version = n.head_version
-        WHERE (o.head_version, o.active, o.removed_at, o.confidentiality, o.confidentiality_given)
+        WHERE (o.head_version, o.active, o.removed_at, o.confidentiality)
               IS DISTINCT FROM
-              (n.head_version, n.active, n.removed_at, n.confidentiality, n.confidentiality_given)
+              (n.head_version, n.active, n.removed_at, n.confidentiality)
           AND NOT coalesce(
               s.record_id = n.id
               AND o.active = n.active AND o.removed_at IS NOT DISTINCT FROM n.removed_at
-              AND (o.confidentiality, o.confidentiality_given)
-                  IS NOT DISTINCT FROM (n.confidentiality, n.confidentiality_given)
+              AND o.confidentiality IS NOT DISTINCT FROM n.confidentiality
               AND pix.searched(ov.demographics) = pix.searched(nv.demographics),
               false
           )
@@ -73,19 +77,11 @@ CREATE OR REPLACE FUNCTION pix.serve(persons uuid[]) RETURNS void
 AS $$
     WITH chosen AS (
         SELECT DISTINCT ON (l.person_id) l.person_id, r.id AS record_id, v.demographics,
-               (ARRAY['U', 'L', 'M', 'N', 'R', 'V'])[
-                   max(greatest(
-                       pix.confidentiality_rank(r.confidentiality),
-                       CASE WHEN r.confidentiality_given IS NOT NULL THEN
-                           (SELECT max(pix.confidentiality_rank(g.value))
-                            FROM jsonb_each_text(r.confidentiality_given) g)
-                       END
-                   )) OVER (
-                       PARTITION BY l.person_id
-                       ORDER BY (d.kind = 'authoritative') DESC, v.received_at DESC, r.id
-                       ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
-                   )
-               ] AS confidentiality
+               max(r.confidentiality) OVER (
+                   PARTITION BY l.person_id
+                   ORDER BY (d.kind = 'authoritative') DESC, v.received_at DESC, r.id
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+               ) AS confidentiality
         FROM unnest(persons) AS asked (id)
         JOIN pix.link l ON l.person_id = asked.id AND upper_inf(l.valid)
         JOIN pix.source_record r ON r.id = l.record_id

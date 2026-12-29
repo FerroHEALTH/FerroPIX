@@ -147,6 +147,11 @@ export default function DomainShow({ page, sources }: Readonly<{ page: DomainPag
                                     value: domain.sensitive ? d.sensitiveYes : d.sensitiveNo,
                                 },
                                 {
+                                    id: 'unread',
+                                    label: d.unread,
+                                    value: d.unreadCounts(n(page.unread.births), n(page.unread.genders)),
+                                },
+                                {
                                     id: 'source',
                                     label: d.source,
                                     value:

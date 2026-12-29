@@ -583,9 +583,41 @@ such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
 a link the order is compared over every record of both persons, and ITI-119 compares
 the input's with every current record of a person (#1308): one record that states the
-input's order settles it, and without one the person is graded as such a pair is. `ferropix matching
+input's order settles it, and without one the person is graded as such a pair is.
+**When the name tells.** The children of one birth who are named seldom share a first
+given name; a stand-in such as "Baby girl" they do. So a birth or a sex that is not
+read (below) holds a pair only where no name of the patient's own agrees: two records
+of one family name, one first given name and one full birth date are of one child when
+one of the two bears that name as its own. A record does when the name is the one it
+leads with, its Source does not call it temporary (R4 `name-use` `temp`), and the
+record began more than 180 days after the birth. The number is our own design: a birth
+may be registered weeks later (within 42 days in England,
+<https://www.gov.uk/register-birth>), and twins born early move to another hospital
+late. A record that began
+earlier may still show the stand-in, however often it was sent since, and no list of
+such words is kept: FerroPIX knows none of any language. Two second given names of
+which neither begins the other settle nothing, since twins may share a first name and
+differ in the second. A name never outweighs what is known: not two orders that
+differ, and not an order or "one of several" beside a record that does not state the
+same order, whose twin that record may be about. The bit is kept
+with the scoring features, so a feed reads nothing more for it. A record loaded long
+after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
+told from a name.
+A birth order or a sex that is stated and not read is not the same as none
+(#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
+below 1, an element without a value unless its `data-absent-reason` says that the
+Source knows none (`masked` and `as-text` say that there is a value). The version keeps such an element without its value, with the reason
+`error` when FerroPIX could not read it, so ITI-78 shows it too, and the sender
+is told by a warning. A sex or a multiple birth known before stays, but not a
+single birth, which the new value may correct, nor an order beside a PID-25 that is not
+read: the patient is then one of several, since the order of the wrong child would join
+the two. Where no name tells, such a birth joins no other without a steward, with the
+`birth_order_unsaid` conflict, and such a sex no record that states one, with the
+`gender_unread` conflict. The operator API counts such records by domain.
+Both grade `probable` at most. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
+which a release up to v0.0.70 could make, and those a record with such a birth or
+sex is in; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is

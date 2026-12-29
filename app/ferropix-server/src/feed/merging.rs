@@ -248,7 +248,7 @@ pub async fn revert(
     let persons: Vec<PersonId> = std::iter::once(survivor).chain(merged).collect();
     let mut taken = undone::taken(&mut transaction, merge).await?;
     let holders = gained::holders(&mut transaction, merge).await?;
-    taken.extend(holders.into_iter().map(|(record, _head)| record));
+    taken.extend(holders.into_iter().map(|(record, _, _)| record));
     hold(&mut transaction, &persons, taken)
         .await
         .map_err(DecideError::from)?;

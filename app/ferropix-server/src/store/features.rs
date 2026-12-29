@@ -120,8 +120,8 @@ async fn pass(
         .flatten()
         .copied()
         .collect();
-    let heads: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT r.id, v.demographics::text
+    let heads: Vec<(Uuid, String, i64)> = sqlx::query_as(
+        "SELECT r.id, v.demographics::text, extract(epoch FROM r.created_at)::bigint
          FROM pix.source_record r
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.id = ANY($1)",
@@ -135,9 +135,10 @@ async fn pass(
     let mut initial = Vec::with_capacity(heads.len());
     let mut postal = Vec::with_capacity(heads.len());
     let mut features = Vec::with_capacity(heads.len());
-    for (id, text) in heads {
+    for (id, text, began) in heads {
         let patient = demographics::patient(&text)?;
-        let blocks = Blocks::of(&Subject::from_patient(&patient, BTreeSet::new()))?;
+        let began = record::began(began)?;
+        let blocks = Blocks::of(&Subject::from_patient(&patient, BTreeSet::new()).begun(began))?;
         records.push(id);
         month.push(blocks.phonetic.as_ref().and_then(Phonetic::month));
         initial.push(blocks.phonetic.as_ref().and_then(Phonetic::initial));

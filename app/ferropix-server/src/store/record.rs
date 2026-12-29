@@ -398,6 +398,16 @@ impl fmt::Debug for Blocks {
     }
 }
 
+/// Returns the time a record began, when its Source first told of the patient, which a
+/// statement reads as `seconds` of the Unix epoch.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] for a time no timestamp holds.
+pub fn began(seconds: i64) -> Result<jiff::Timestamp, StoreError> {
+    jiff::Timestamp::from_second(seconds)
+        .map_err(|range| StoreError::from(sqlx::Error::Decode(Box::new(range))))
+}
+
 /// Returns the advisory lock key of the identifier whose HMAC is `hmac`:
 /// its first eight bytes, which the HMAC's domain id already scopes.
 ///

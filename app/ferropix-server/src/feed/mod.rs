@@ -503,9 +503,15 @@ struct Fed<'a> {
 }
 
 impl<'a> Fed<'a> {
-    /// Reads `patient` with the identifiers it carries.
-    fn new(patient: &'a Patient, carried: &'a [Carried]) -> Result<Self, StoreError> {
-        let subject = Subject::from_patient(patient, local_keys(carried));
+    /// Reads `patient` with the identifiers it carries, of the record `locked`, or of one
+    /// that begins now.
+    fn new(
+        patient: &'a Patient,
+        carried: &'a [Carried],
+        locked: Option<write::Locked>,
+    ) -> Result<Self, StoreError> {
+        let began = locked.map_or_else(jiff::Timestamp::now, |locked| locked.began);
+        let subject = Subject::from_patient(patient, local_keys(carried)).begun(began);
         let blocks = Blocks::of(&subject)?;
         Ok(Self {
             patient,

@@ -99,6 +99,9 @@ security label of it is not kept, and never which. FerroPIX keeps the code of HL
 Confidentiality alone, and limits nobody by it
 ([Security labels](pdqm-supplier.md#security-labels)).
 
+One with the code `value` on the `Patient` says that its `multipleBirth[x]` or its
+`gender` is not read, as for ITI-104.
+
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,
 the whole message is rolled back and answered `503`, and the Source sends it

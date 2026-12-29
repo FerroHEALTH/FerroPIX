@@ -244,7 +244,8 @@ test('a pair that may be twins says so, with what each record states of the birt
     await signIn(page);
     await page.goto(`/queue?pair=${NEWBORNS}`);
     const panel = page.getByRole('dialog');
-    await expect(panel.getByRole('alert')).toContainText('May be twins');
+    await expect(panel.getByRole('heading', { name: 'Pair' })).toBeFocused();
+    await expect(panel.getByText('May be twins')).toBeInViewport();
     await expect(panel.getByRole('alert')).toContainText('May be a multiple birth: not said which child');
     await expect(panel.getByRole('row', { name: 'Birth order' })).toContainText('2One of several, not said which');
     await expect(panel.getByRole('row', { name: 'Known since' })).toHaveCount(1);
@@ -260,7 +261,8 @@ test('a pair that may be twins reads whole in Dutch, down to the button that lin
     await inDutch(page);
     await page.goto(`/queue?pair=${NEWBORNS}`);
     const panel = page.getByRole('dialog');
-    await expect(panel.getByRole('alert')).toContainText('Misschien een tweeling');
+    await expect(panel.getByRole('heading', { name: 'Paar' })).toBeFocused();
+    await expect(panel.getByText('Misschien een tweeling')).toBeInViewport();
     await expect(panel.getByRole('row', { name: 'Geboortevolgorde' })).toContainText('niet gezegd welk kind');
     expect(await cutOff(panel), 'both records are read without scrolling aside').toBe(0);
     await capture(page, 'queue-pair-maybe-twins-nl');

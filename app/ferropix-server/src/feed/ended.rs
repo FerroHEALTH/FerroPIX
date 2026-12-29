@@ -8,7 +8,7 @@
 //! first and the last date on which one is valid. After its last moment an identifier
 //! of an `authoritative` domain is what a retired one is in a message: it links to
 //! nobody, conflicts with nothing and is answered to nobody. Before its first one it
-//! waits beside its record ([`crate::feed::ahead`]).
+//! waits beside its record (`pix.identifier_ahead`).
 //!
 //! The answers compare the end themselves ([`crate::store::xref`]). [`step`]
 //! then writes the record without it, or with one that begins, in a version that is

@@ -376,6 +376,7 @@ mod tests {
 
     use super::{FIELDS, Grade, Scorer, default_weights, mask};
     use crate::config::section::matching::{Field, Matching, Weights};
+    use crate::matching::conflict::Conflict;
     use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
 
     #[test]

@@ -100,7 +100,7 @@ pub enum JournalError {
     Behind(u64),
     /// The directory holds the journal of another store or of another history.
     #[error(
-        "line {0} of the journal of erasures is not the one this store wrote: the directory is another store's, or [erasure] key_file is another key"
+        "line {0} of the journal of erasures is not the one this store wrote: the directory is another store's, or holds another history of it"
     )]
     Another(u64),
     /// A new journal was asked for in a directory that holds one.
@@ -430,6 +430,8 @@ impl Files {
             if line.journal != journal || line.name != *name {
                 return Err(JournalError::Another(head.number));
             }
+            // Another key is found here, and not at the replay that needs the right one.
+            self.content(&line)?;
         }
         let newest = self.newest()?;
         if newest > head.number {
@@ -591,7 +593,7 @@ mod tests {
         ));
         assert!(matches!(
             other.against(&head(1)),
-            Err(JournalError::Another(1))
+            Err(JournalError::Damaged { line: 1, .. })
         ));
     }
 

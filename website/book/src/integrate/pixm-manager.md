@@ -117,6 +117,7 @@ A feed that is refused changes nothing:
 | the condition's domain is unknown or retired | `400`, `code-invalid`, "identifier Assigning Authority not found" |
 | an identifier with an empty value | `422`, `business-rule` |
 | a `gender` other than `male`, `female`, `other` or `unknown` | `422`, `code-invalid`; the known one stays |
+| a message that would create or merge a record whose identifier was erased | `422`, `business-rule`; a new identifier of the same patient is taken, also with the same national number |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
 

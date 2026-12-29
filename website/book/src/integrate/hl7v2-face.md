@@ -207,6 +207,7 @@ also when MSH-15 or MSH-16 asks for another:
 | `AE`, ERR `PID^1^7` code `102` | PID-7 is no date. |
 | `AE`, ERR `PID^1^29` code `102` | PID-29 is no date. |
 | `AE`, ERR code `204` | An A40 names a survivor FerroPIX does not hold. |
+| `AE`, ERR `PID^1^3^1^1` code `207`, "the record of this identifier was erased" | The hospital had the record of this number erased. Take the message out of your queue: it is refused each time. |
 | `AR`, ERR code `200` | Any other message type or trigger event. |
 | `AR`, ERR `MSH^1^12` code `203` | MSH-12 names a version FerroPIX has no tables of. It reads 2.3, 2.3.1, 2.4, 2.5, 2.5.1, 2.6, 2.7, 2.7.1, 2.8, 2.8.1, 2.8.2 and later. |
 | `AR`, ERR code `207` | The store, the audit spool or the terminology server cannot take the message; send it again. |

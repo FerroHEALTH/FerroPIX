@@ -690,9 +690,10 @@ would see it.
 |---|---|---|
 | `erasure.journal` | none | The directory of the journal. It must exist, and lie on a volume that shares neither a disk nor a snapshot with the database. Several replicas need one directory they all reach. |
 | `erasure.key_file` | none | The file holding the base64 of the 32-byte key its lines are sealed under (`openssl rand -base64 32`). Use a key of its own: `db reseal` does not reach the journal. |
-| `erasure.keep_numbers` | none | How long a line keeps what it says, such as `"400d"`. Set it above the age of your oldest backup. After it the line keeps what it shows in the open: its number, its date, the id of the journal and an HMAC that names the act. |
+| `erasure.number_key_file` | none | The file holding the base64 of the 32-byte key the [erased numbers](what-is-kept.md) are remembered under. It must be another key than `erasure.key_file`. It cannot be changed while the store remembers a number: `serve` refuses to start under another one. |
+| `erasure.keep_numbers` | none | How long a line keeps what it says, and how long an erased number is refused after a source last sent it, such as `"400d"`. Set it above the age of your oldest backup. After it the line keeps what it shows in the open: its number, its date, the id of the journal and an HMAC that names the act. |
 
-Set all three or none. A store that keeps a journal is not served when the
+Set all four or none. A store that keeps a journal is not served when the
 table is missing. See
 [Erase again what the backup brought back](backup.md#erase-again-what-the-backup-brought-back).
 

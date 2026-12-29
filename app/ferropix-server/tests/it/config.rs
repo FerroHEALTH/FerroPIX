@@ -780,8 +780,18 @@ fn a_journal_of_erasures_has_its_key_and_its_time_beside_it() {
     let key = environment
         .get("FERROPIX__DB__DATA_KEY_FILE")
         .expect("a key file");
+    let dir = tempfile::tempdir().expect("a directory");
+    let numbers = dir.path().join("numbers.key");
+    std::fs::write(&numbers, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\n").expect("a key");
     let whole = format!(
-        "{FULL}\n[erasure]\njournal = \"/journal\"\nkey_file = \"{key}\"\nkeep_numbers = \"400d\"\n"
+        "{FULL}\n[erasure]\njournal = \"/journal\"\nkey_file = \"{key}\"\nnumber_key_file = \"{}\"\nkeep_numbers = \"400d\"\n",
+        numbers.display()
+    );
+    let one_key = whole.replacen(&numbers.display().to_string(), key, 1);
+    let refused = resolve(&one_key, &secrets).expect_err("one key for both is refused");
+    assert!(
+        refused.to_string().contains("erasure.number_key_file"),
+        "{refused}"
     );
     let settings = resolve(&whole, &secrets).expect("the section resolves");
     let erasure = settings.erasure.expect("a journal of erasures");

@@ -16,6 +16,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -47,9 +49,9 @@ pub struct Traces(Arc<Sealer>);
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Left {
-    /// The id of the key they are made with, as hex.
+    /// The id of the key they are made with, as base64.
     pub key: String,
-    /// The traces, as hex.
+    /// The traces, as base64.
     pub traces: BTreeSet<String>,
 }
 
@@ -103,9 +105,9 @@ impl Traces {
         system: &str,
         numbers: &[IdentifierValue],
     ) -> Result<Left, SealError> {
-        let trace = |value| Ok(hex(&self.of(system, value)?.0));
+        let trace = |value| Ok(STANDARD.encode(self.of(system, value)?.0));
         Ok(Left {
-            key: hex(self.0.key_id().as_bytes()),
+            key: STANDARD.encode(self.0.key_id().as_bytes()),
             traces: numbers
                 .iter()
                 .map(trace)
@@ -141,7 +143,7 @@ pub(super) async fn keep(
     let traces: Vec<&str> = left.traces.iter().map(String::as_str).collect();
     sqlx::query(
         "INSERT INTO pix.erased_number (trace, key_id, system)
-         SELECT decode(t, 'hex'), decode($2, 'hex'), $3 FROM unnest($1::text[]) t
+         SELECT decode(t, 'base64'), decode($2, 'base64'), $3 FROM unnest($1::text[]) t
          ON CONFLICT (trace) DO UPDATE SET erased_at = now()",
     )
     .bind(&traces)
@@ -192,11 +194,6 @@ pub(super) async fn drop_strange(
         .execute(connection)
         .await?;
     Ok(())
-}
-
-/// `bytes` as hex.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

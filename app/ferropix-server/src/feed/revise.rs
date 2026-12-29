@@ -147,7 +147,6 @@ impl Feeder {
         if revising.stated.is_none() && sent && !Part::Gender.read_in(patient) {
             return Err(FeedError::Gender);
         }
-        let keys = self.store.sealer();
         let opened = foreseen.is_some();
         let (domains, mut identity) = match foreseen {
             Some(foreseen) => foreseen,

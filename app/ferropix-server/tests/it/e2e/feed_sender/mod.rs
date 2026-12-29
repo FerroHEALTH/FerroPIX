@@ -50,6 +50,7 @@ mod delivery;
 mod identifiers;
 mod pseudonyms;
 mod steward;
+mod under_way;
 
 /// The master domain: the harness's public base URL.
 pub(super) const MASTER: &str = "http://localhost:8080";

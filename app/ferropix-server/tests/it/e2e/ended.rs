@@ -37,7 +37,7 @@ async fn limited(harness: &Harness) {
 }
 
 /// Sets every noted end to yesterday.
-async fn over(harness: &Harness) {
+pub(super) async fn over(harness: &Harness) {
     let set = sqlx::query(
         "UPDATE pix.identifier_period
          SET over_at = now() - interval '1 day', due_at = now() - interval '1 day'
@@ -137,7 +137,7 @@ async fn an_ended_number_is_told_to_a_subscriber_once() {
 
 /// Sets the start of every number that waits for one to yesterday, and returns how
 /// many there are.
-async fn begun(harness: &Harness) -> u64 {
+pub(super) async fn begun(harness: &Harness) -> u64 {
     sqlx::query(
         "UPDATE pix.identifier_ahead
          SET from_at = now() - interval '1 day', due_at = now() - interval '1 day'",

@@ -28,6 +28,7 @@ use super::{
 use crate::auth::Issuer;
 use crate::e2e::backup::{Kept, NUMBER, page, shell};
 use crate::e2e::feed_sender::{feeding, subscribe};
+use crate::e2e::leak::Capture;
 use crate::e2e::{app_role, fresh_key, settings};
 use crate::support::Secrets;
 
@@ -635,4 +636,103 @@ async fn a_store_from_before_the_journal_goes_on_with_the_one_that_was_begun() {
         matches!(&whole, Err(AnewError::Journal(JournalError::NotEmpty))),
         "the journal it keeps is there: {whole:?}"
     );
+}
+
+#[tokio::test]
+async fn a_server_that_runs_goes_on_beside_a_stray_file() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let store = site.store();
+    let journal = journal_of(store).await;
+    let stray = line_of(store, 99).await;
+    std::fs::write(&stray, "").expect("it is written");
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let watching = tokio::spawn(standing::watch(store.clone(), journal));
+    // The line is logged after the look decided, so no clock is needed.
+    let told = || capture.text().contains("no record can be erased");
+    while !told() && !watching.is_finished() {
+        count(store, "erasure").await;
+    }
+    assert!(!watching.is_finished(), "it ended: {}", capture.text());
+    assert!(capture.text().contains("line 99"), "{}", capture.text());
+    watching.abort();
+}
+
+#[tokio::test]
+async fn two_replicas_that_begin_at_once_keep_one_journal() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let store = site.store();
+    let dir = tempfile::tempdir().expect("a directory");
+    let open = || Journal::open(&journal_settings(dir.path())).expect("the journal opens");
+    let (one, other) = (open(), open());
+    let (first, second) = tokio::join!(
+        standing::admitted(store, Some(&one)),
+        standing::admitted(store, Some(&other)),
+    );
+    let first = first.expect("the first is served");
+    assert_eq!(first, second.expect("and so is the second"));
+    assert_begun(store, dir.path()).await;
+}
+
+#[tokio::test]
+async fn a_beginning_that_was_cut_off_is_taken_up_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let store = site.store();
+    let dir = tempfile::tempdir().expect("a directory");
+    let journal = Journal::open(&journal_settings(dir.path())).expect("the journal opens");
+    standing::admitted(store, Some(&journal))
+        .await
+        .expect("an empty store begins one");
+    let begun = kept_by(store).await;
+    cut_off(store).await;
+    standing::admitted(store, Some(&journal))
+        .await
+        .expect("an empty store takes it up by itself");
+    assert_eq!(begun, kept_by(store).await);
+
+    feed(&site.harness, HOSPITAL, None, None).await;
+    cut_off(store).await;
+    let refused = standing::admitted(store, Some(&journal)).await;
+    assert!(
+        matches!(&refused, Err(JournalError::NotBegun)),
+        "one with patients asks: {refused:?}"
+    );
+    anew(store, Some(&journal)).await.expect("a person says so");
+    standing::admitted(store, Some(&journal))
+        .await
+        .expect("it is served");
+    assert_eq!(begun, kept_by(store).await);
+    assert_begun(store, dir.path()).await;
+}
+
+/// Leaves `store` as a server does that ended after it wrote line 0 and before it
+/// committed the row.
+async fn cut_off(store: &Store) {
+    sqlx::query("UPDATE pix.erasure_journal SET journal = NULL")
+        .execute(store.pool())
+        .await
+        .expect("the row is as before");
+}
+
+/// Holds that `dir` has line 0 alone, of the journal `store` keeps.
+async fn assert_begun(store: &Store, dir: &std::path::Path) {
+    let files: Vec<_> = std::fs::read_dir(dir)
+        .expect("it reads")
+        .map(|entry| entry.expect("a file").path())
+        .collect();
+    let [line] = files.as_slice() else {
+        panic!("line 0 alone: {files:?}");
+    };
+    let text = std::fs::read_to_string(line).expect("it reads");
+    let kept = kept_by(store).await.expect("the store keeps a journal");
+    assert!(text.contains(&kept.to_string()), "{text} is not of {kept}");
 }

@@ -137,14 +137,22 @@ pub async fn admitted(
     .fetch_one(&mut *transaction)
     .await
     .map_err(StoreError::from)?;
-    if head.journal.is_none() && unused && journal.work(Files::begun).await?.is_none() {
-        begin(&mut transaction, Some(journal), Some(Uuid::now_v7())).await?;
+    if head.journal.is_none() && unused {
+        let next = beginning(journal).await?;
+        begin(&mut transaction, Some(journal), Some(next)).await?;
         tracing::info!("the store is empty and begins a journal of erasures");
     }
     let head = read(&mut transaction).await?;
     let newest = whole(journal, &head).await?;
     transaction.commit().await.map_err(StoreError::from)?;
     Ok(Some(newest))
+}
+
+/// The id a store that keeps no journal begins one under: the one of line 0 when that is
+/// there, since a beginning that was cut off leaves it without the row.
+async fn beginning(journal: &Journal) -> Result<Uuid, JournalError> {
+    let begun = journal.work(Files::begun).await?;
+    Ok(begun.map_or_else(Uuid::now_v7, |line| line.journal))
 }
 
 /// Has the store keep `next`, whose line 0 is in the directory of `journal` first, or no
@@ -273,11 +281,11 @@ pub async fn anew(
     let head = read_for_change(&mut transaction).await?;
     let mut next = None;
     if let Some(journal) = journal {
-        let begun = journal.work(Files::begun).await?;
-        if journal.work(Files::newest).await? > 0 || (begun.is_some() && head.journal.is_some()) {
+        let begun = journal.work(Files::begun).await?.is_some();
+        if journal.work(Files::newest).await? > 0 || (begun && head.journal.is_some()) {
             return Err(JournalError::NotEmpty.into());
         }
-        next = Some(begun.map_or_else(Uuid::now_v7, |line| line.journal));
+        next = Some(beginning(journal).await?);
     }
     let last: Option<String> = sqlx::query_scalar(
         "SELECT to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM pix.erasure",

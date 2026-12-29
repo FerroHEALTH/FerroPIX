@@ -282,7 +282,7 @@ fn errors(answer: &str) -> Vec<(String, String)> {
 }
 
 /// The identifiers of every PID-3 of `answer`, as `system|value`.
-fn pid_identifiers(answer: &str) -> Vec<BTreeSet<String>> {
+pub(crate) fn pid_identifiers(answer: &str) -> Vec<BTreeSet<String>> {
     let systems: BTreeMap<&str, &str> = NAMESPACES
         .iter()
         .map(|(system, namespace)| (*namespace, *system))
@@ -323,7 +323,7 @@ fn pid_identifiers(answer: &str) -> Vec<BTreeSet<String>> {
 }
 
 /// A PIX query from the portal for `qpd3`, wanting `qpd4`.
-fn pix_query(control: &str, qpd3: &str, qpd4: &str) -> String {
+pub(crate) fn pix_query(control: &str, qpd3: &str, qpd4: &str) -> String {
     format!(
         "{}\rQPD|IHE PIX Query|T-{control}|{qpd3}|{qpd4}\rRCP|I\r",
         msh("PORTAL", "NORTH", "QBP^Q23^QBP_Q21", control)
@@ -332,7 +332,7 @@ fn pix_query(control: &str, qpd3: &str, qpd4: &str) -> String {
 
 /// A demographics query from the portal with `qpd3`, `qpd8`, the RCP-2
 /// `increment` and a DSC naming `pointer`.
-fn pdq_query(
+pub(crate) fn pdq_query(
     control: &str,
     tag: &str,
     qpd3: &str,

@@ -10,7 +10,7 @@
 //! nobody, conflicts with nothing and is answered to nobody. Before its first one it
 //! waits beside its record (`pix.identifier_ahead`).
 //!
-//! The answers compare the end themselves ([`crate::store::xref`]). [`step`]
+//! The answers compare the end and the start themselves ([`crate::store::xref`]). [`step`]
 //! then writes the record without it, or with one that begins, in a version that is
 //! the one before it with that one change, received when that was: its Source sent
 //! nothing. The version before keeps what it held. The record stays in its person, and
@@ -26,6 +26,7 @@ use crate::feed::FeedError;
 use crate::feed::announce::{self, Change};
 use crate::feed::{ahead, write};
 use crate::store::record::{PersonId, RecordId};
+use crate::store::xref::begun;
 use crate::store::{Store, StoreError};
 
 /// The records one step takes.
@@ -33,16 +34,6 @@ const STEP: i64 = 64;
 
 /// How long a record that failed waits for its next try, so that it holds up no other.
 const RETRY: &str = "15 minutes";
-
-/// The condition that `a` of `pix.identifier_ahead` is an identifier the record `r`
-/// holds from now on.
-macro_rules! begun {
-    () => {
-        "a.record_id = r.id AND a.due_at IS NOT NULL AND a.from_at <= now()
-           AND (a.over_at IS NULL OR a.over_at > now())
-           AND pix.still_ahead(a.record_id, a.version, r.head_version)"
-    };
-}
 
 /// The head version of `$1` and its person, when that version carries an identifier that
 /// is over, or one begins that it does not carry, or carries for less long: a renewed
@@ -60,7 +51,7 @@ const HOLDING: &str = concat!(
      ) OR EXISTS (
          SELECT 1 FROM pix.identifier_ahead a
          WHERE ",
-    begun!(),
+    begun!("r.id", "r.head_version"),
     " AND NOT EXISTS (
              SELECT 1 FROM pix.carried_identifier c
              LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
@@ -96,7 +87,7 @@ const CHANGED: &str = concat!(
              SELECT NULL, a.domain_id, a.identifier_hmac, a.identifier_sealed,
                     a.identifier_value, a.key_id, a.period, a.over_at
              FROM pix.source_record r JOIN pix.identifier_ahead a ON ",
-    begun!(),
+    begun!("r.id", "r.head_version"),
     "
              WHERE r.id = $1
          ) h

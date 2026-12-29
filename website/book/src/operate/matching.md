@@ -161,10 +161,22 @@ your sources send the patients again whose numbers have one.
 A number whose period begins later is kept and finds nobody until then, and its Source
 gets no warning. So one message in December can state the old insurance number until 31
 December and the new one from 1 January. A number that is renewed can stand in it twice,
-once for each period, and finds the patient all the time. On its first moment the number finds the patient,
-within half a minute. It joins no two patients by itself: when another patient has the
+once for each period, and finds the patient all the time. From its first moment on the number
+finds the patient, in ITI-83, ITI-9, ITI-78 and ITI-21, however many numbers begin at that
+moment. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
+
+**After a change of many numbers, such as at New Year, some things follow later.** FerroPIX
+writes the change to the patients' records one patient at a time, at most 128 in a row, and
+sends waiting messages in between. Feeds and queries go on meanwhile. How long it takes
+grows with the number of patients and with how slowly the subscribers answer. Until a
+patient's record is written:
+
+- subscribers and ITI-10 consumers have no message of the change yet;
+- a message of another source with the new number is not matched on it, so that patient can
+  be there twice until the next message of either;
+- ITI-119 can grade the patient `possible` where it would say `certain`.
 
 ### A date without a time zone
 

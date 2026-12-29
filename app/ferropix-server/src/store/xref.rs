@@ -19,6 +19,10 @@
 //! [`Lookup::Ambiguous`]. No specification governs these rules: our own
 //! design.
 //!
+//! An identifier whose period has begun and that the pass of [`crate::feed::ended`] has
+//! not written to its record yet is read where it waits ([`begun`]), so a number
+//! begins at its first moment however many begin with it (#1346).
+//!
 //! [`query`] reads all of it in one statement under one snapshot, with the
 //! target domains a query names and the person's pseudonyms (#715). The
 //! HMAC is keyed by the domain's id, so the id is known before the statement
@@ -45,11 +49,30 @@ use crate::store::{Store, StoreError};
 /// The hops a chain of subsumed records or merged persons is followed.
 const MAX_HOPS: i32 = 64;
 
+/// The condition that `a` of `pix.identifier_ahead` is an identifier the record in the
+/// row `$record`, whose head version is `$head`, holds from now on, and that is not
+/// written to it yet.
+macro_rules! begun {
+    ($record:literal, $head:literal) => {
+        concat!(
+            "a.record_id = ",
+            $record,
+            " AND a.due_at IS NOT NULL AND a.from_at <= now()
+               AND (a.over_at IS NULL OR a.over_at > now())
+               AND pix.still_ahead(a.record_id, a.version, ",
+            $head,
+            ")"
+        )
+    };
+}
+
+pub(crate) use begun;
+
 /// The persons an identifier is cross-referenced to, as the CTEs ending in
 /// `found`, over `$1` (the domain), `$2` (the HMAC) and `$3` (the hops).
 macro_rules! persons_ctes {
     () => {
-        "WITH RECURSIVE chain (id, replaced_by, removed, hops) AS (
+        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops) AS (
              SELECT id, replaced_by, removed_at IS NOT NULL, 0
              FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
              UNION ALL
@@ -75,6 +98,14 @@ macro_rules! persons_ctes {
                    SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
                ) END, false)
                AND NOT EXISTS (SELECT 1 FROM chain)
+             UNION ALL
+             SELECT l.person_id
+             FROM pix.identifier_ahead a
+             JOIN pix.source_record r ON ", begun!("r.id", "r.head_version"), "
+             JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+             WHERE a.domain_id = $1 AND a.identifier_hmac = $2
+               AND r.active AND r.removed_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM chain)
          ),
          people (id, merged_into, hops) AS (
              SELECT p.id, p.merged_into, 0
@@ -86,7 +117,7 @@ macro_rules! persons_ctes {
          ),
          found (id) AS (
              SELECT DISTINCT id FROM people WHERE merged_into IS NULL
-         )"
+         )")
     };
 }
 
@@ -97,8 +128,9 @@ macro_rules! persons_ctes {
 /// the records whose links to it the last action that ended one of them
 /// closed, a removed record among them.
 ///
-/// An authoritative identifier whose period is over is none of them, and a number two
-/// records carry has the period that lasts longest. Only a record that is `dated`
+/// An authoritative identifier whose period is over is none of them, one that has begun
+/// and waits beside its record is ([`begun`]), and a number held twice has the period
+/// that lasts longest. Only a record that is `dated`
 /// has its periods read.
 macro_rules! identified_cte {
     () => {
@@ -163,12 +195,17 @@ macro_rules! identified_cte {
              WHERE d.retired_at IS NULL
              UNION ALL
              SELECT * FROM (
-                 SELECT DISTINCT ON (h.person_id, d.system, c.identifier_hmac)
-                        h.person_id, c.domain_id, d.system, c.identifier_sealed,
-                        c.identifier_value,
-                        1, NULL::uuid, c.identifier_hmac, d.identifier_type,
+                 SELECT DISTINCT ON (n.person_id, n.system, n.hmac)
+                        n.person_id, n.domain_id, n.system, n.sealed, n.plain,
+                        1, NULL::uuid, n.hmac, n.itype, n.period
+                 FROM (
+                 SELECT h.person_id, c.domain_id, d.system, c.identifier_sealed,
+                        c.identifier_value, c.identifier_hmac, d.identifier_type,
                         CASE WHEN h.dated THEN (
                             SELECT i.period FROM pix.identifier_period i WHERE i.carried_id = c.id
+                        ) END,
+                        CASE WHEN h.dated THEN (
+                            SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id
                         ) END
                  FROM held h
                  JOIN pix.carried_identifier c
@@ -183,11 +220,26 @@ macro_rules! identified_cte {
                        WHERE o.domain_id = c.domain_id
                          AND o.identifier_hmac = c.identifier_hmac
                    )
-                 ORDER BY h.person_id, d.system, c.identifier_hmac,
-                          CASE WHEN h.dated THEN (
-                              SELECT i.over_at FROM pix.identifier_period i
-                              WHERE i.carried_id = c.id
-                          ) END DESC NULLS FIRST
+                 UNION ALL
+                 SELECT h.person_id, w.*
+                 FROM held h CROSS JOIN LATERAL (
+                     SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value,
+                            a.identifier_hmac, d.identifier_type, a.period, a.over_at
+                     FROM pix.identifier_ahead a
+                     JOIN pix.identifier_domain d ON d.id = a.domain_id
+                     WHERE h.dated AND ",
+            begun!("h.id", "h.head_version"),
+            "
+                       AND d.kind = 'authoritative' AND d.retired_at IS NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pix.source_record o
+                           WHERE o.domain_id = a.domain_id
+                             AND o.identifier_hmac = a.identifier_hmac
+                       )
+                     OFFSET 0
+                 ) w
+                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at)
+                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST
              ) carried
          )"
         )

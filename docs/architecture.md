@@ -606,8 +606,11 @@ An identifier of an `authoritative` domain its Source says is retired, its
 links to nobody, conflicts with nothing and is answered to nobody. Neither is
 one whose period has not begun (CX-7): it waits apart (`identifier_ahead`).
 A period that ends later is kept with the identifier (`identifier_period`). The
-answers compare its end with the clock, and the outbox's sender takes the
-identifier out, and adds the one that begins, within half a minute, in a version with
+answers compare its end with the clock, and read one that has begun where it waits
+(`store/xref.rs`, one probe of an index of the waiting ones), so both hold at their first
+moment however many change with them. The outbox's sender then takes the identifier out,
+or adds the one that begins, a transaction a record and at most 128 records between
+deliveries, in a version with
 the receipt time of the one before, so the record a person shows stays the same.
 Nobody is joined by the clock: the next message is matched on a number that began.
 A date is a day in the `time_zone` of the number's domain, else at the offset MSH-7

@@ -25,7 +25,7 @@ use http::{Method, StatusCode, header};
 use jiff::{Timestamp, ToSpan as _};
 use serde_json::{Value, json};
 
-use super::hl7v2::{V2, adt, bsn_cx, code};
+use super::hl7v2::{V2, adt, bsn_cx, code, pdq_query, pid_identifiers, pix_query};
 use super::match_identifiers::{graded, matched};
 use super::periods::{fed, valid};
 use super::pixm::{Answer, Harness, synthetic_seeds};
@@ -49,6 +49,12 @@ impl<'h> Clock<'h> {
 
     /// Moves it to `moment`, and lets the pass do what is due by then.
     async fn to(&mut self, moment: Timestamp) {
+        self.before_the_pass(moment).await;
+        ended::step(&self.harness.store).await.expect("a step");
+    }
+
+    /// Moves it to `moment`, at which the pass has not run yet.
+    async fn before_the_pass(&mut self, moment: Timestamp) {
         let seconds = moment.duration_since(self.now).as_secs();
         for statement in [
             "UPDATE pix.identifier_period
@@ -66,7 +72,6 @@ impl<'h> Clock<'h> {
                 .expect("the clock moves");
         }
         self.now = moment;
-        ended::step(&self.harness.store).await.expect("a step");
     }
 }
 
@@ -501,4 +506,156 @@ async fn zoned_of(harness: &Harness) -> Value {
         .find(|domain| domain["system"] == BSN_SYSTEM)
         .expect("the domain is listed")["time_zone"]
         .clone()
+}
+
+/// The patients whose numbers change at one midnight, more than one step of the pass takes.
+const MANY: usize = 70;
+
+/// Half an hour after the year began in Amsterdam.
+const BEGUN: &str = "2999-12-31T23:30:00Z";
+
+/// The BSNs ITI-83 answers for the hospital's `value`.
+async fn numbers_of(harness: &Harness, value: &str) -> Vec<String> {
+    let answer = harness.pix_get(HOSPITAL_DOMAIN, value, &[BSN_SYSTEM]).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    answer.json()["parameter"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|parameter| parameter["name"] == "targetIdentifier")
+        .filter_map(|parameter| {
+            let value = parameter["valueIdentifier"]["value"].as_str()?;
+            Some(value.to_owned())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn many_numbers_that_begin_at_one_midnight_find_their_patients_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let named = zoned(&harness, "Europe/Amsterdam").await;
+    assert_eq!(StatusCode::OK, named.status, "{}", named.body);
+    let mut persons = Vec::new();
+    for patient in 0..MANY {
+        // Every other number is renewed, and the rest are changed.
+        let next = if patient % 2 == 0 {
+            patient
+        } else {
+            MANY + patient
+        };
+        let numbers = [
+            valid(
+                BSN_SYSTEM,
+                bsn(patient).expose(),
+                &json!({"end": "2999-12-31"}),
+            ),
+            valid(
+                BSN_SYSTEM,
+                bsn(next).expose(),
+                &json!({"start": "3000-01-01"}),
+            ),
+        ];
+        let own = format!("H-{patient}");
+        let given = format!("Mira{patient}");
+        fed(&harness, (HOSPITAL_DOMAIN, &own, &given), &numbers).await;
+        persons.push((
+            own.clone(),
+            next,
+            owner(&harness, HOSPITAL_DOMAIN, &own).await,
+        ));
+    }
+    let mut clock = Clock::of(&harness);
+    clock.before_the_pass(at(BEGUN)).await;
+    for passed in [false, true] {
+        for (patient, (own, next, person)) in persons.iter().enumerate() {
+            assert_finds(&harness, *next, person, true, at(BEGUN)).await;
+            if *next != patient {
+                assert_finds(&harness, patient, person, false, at(BEGUN)).await;
+            }
+            assert_eq!(
+                vec![bsn(*next).expose().to_owned()],
+                numbers_of(&harness, own).await,
+                "{own}: the number of today, the pass has run: {passed}"
+            );
+        }
+        while ended::step(&harness.store)
+            .await
+            .expect("a step")
+            .is_some_and(|wait| wait.is_zero())
+        {}
+    }
+    assert_blocks_mirror(harness.store.pool(), "many numbers that began").await;
+}
+
+#[tokio::test]
+async fn a_number_that_begins_for_another_patient_finds_that_one_alone_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let named = zoned(&harness, "Europe/Amsterdam").await;
+    assert_eq!(StatusCode::OK, named.status, "{}", named.body);
+    for (domain, own, given, period) in [
+        (HOSPITAL_DOMAIN, "H-1", "Mira", json!({"end": "2999-12-31"})),
+        (
+            LABORATORY_DOMAIN,
+            "L-1",
+            "Ilse",
+            json!({"start": "3000-01-01"}),
+        ),
+    ] {
+        let number = [valid(BSN_SYSTEM, bsn(0).expose(), &period)];
+        fed(&harness, (domain, own, given), &number).await;
+    }
+    let before = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let after = owner(&harness, LABORATORY_DOMAIN, "L-1").await;
+    assert_ne!(before, after, "two patients");
+    let mut clock = Clock::of(&harness);
+    let last = at("2999-12-31T22:30:00Z");
+    clock.before_the_pass(last).await;
+    assert_finds(&harness, 0, &before, true, last).await;
+    clock.before_the_pass(at(BEGUN)).await;
+    assert_finds(&harness, 0, &after, true, at(BEGUN)).await;
+    assert_eq!(Vec::<String>::new(), numbers_of(&harness, "H-1").await);
+}
+
+#[tokio::test]
+async fn in_hl7_v2_a_number_that_begins_finds_its_patient_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let named = zoned(&v2.pix, "Europe/Amsterdam").await;
+    assert_eq!(StatusCode::OK, named.status, "{}", named.body);
+    let pid3 = format!(
+        "H-1^^^HOSP~{}^^^^29991231~{}^^^30000101",
+        bsn_cx(0),
+        bsn_cx(1)
+    );
+    let answer = v2.send(&adt("A01", "B-1", &pid3, 0, "19800229")).await;
+    assert_eq!("AA", code(&answer), "{answer}");
+    let mut clock = Clock::of(&v2.pix);
+    clock.before_the_pass(at(BEGUN)).await;
+    let hospital = format!("{HOSPITAL_DOMAIN}|H-1");
+    let begun = format!("{BSN_SYSTEM}|{}", bsn(1).expose());
+    let iti_9 = v2.send(&pix_query("B-2", &bsn_cx(1), "")).await;
+    let iti_21 = format!("@PID.3.1^{}", bsn(1).expose());
+    let iti_21 = v2
+        .send(&pdq_query("B-3", "T-3", &iti_21, "", "", None))
+        .await;
+    for answer in [iti_9, iti_21] {
+        assert_eq!("AA", code(&answer), "{answer}");
+        let found = pid_identifiers(&answer);
+        assert_eq!(1, found.len(), "one patient: {answer}");
+        assert!(found[0].contains(&hospital), "{answer}");
+        assert!(
+            !found[0].contains(&format!("{BSN_SYSTEM}|{}", bsn(0).expose())),
+            "the old number is over: {answer}"
+        );
+        // ITI-9 may leave out the number asked by.
+        assert!(found[0].contains(&begun) || found[0].len() == 1, "{answer}");
+    }
 }

@@ -40,4 +40,5 @@ export interface DomainPage {
     domain: Domain;
     feeds: Feed[];
     fed_per_day: { day: string; versions: number }[];
+    unread: { births: number; genders: number };
 }

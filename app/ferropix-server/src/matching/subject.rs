@@ -21,7 +21,14 @@ use fhir_types::r4::patient::{Patient, PatientMultipleBirth};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::matching::normalise;
+use crate::matching::{normalise, unread};
+
+/// How many days after its birth a child may still have a stand-in for a name.
+///
+/// No specification governs it: our own design. A birth may be registered weeks later, within
+/// 42 days in England (<https://www.gov.uk/register-birth>), and twins born early move to
+/// another hospital late. Six months leave room for both.
+const UNNAMED_DAYS: i64 = 180;
 
 /// The extension that carries the mother's maiden name, which PDQm searches
 /// on (PDQm 3.2.0 §2:3.78.4.1.2.1, `mothersMaidenName`).
@@ -100,6 +107,20 @@ impl Birth {
             _ => None,
         };
         Some(Self { year, day })
+    }
+
+    /// Returns whether a child born then may have no name yet at `at`, or is not born yet. A
+    /// date without a day is taken as the last day of its year.
+    #[must_use]
+    pub fn unnamed_at(self, at: jiff::Timestamp) -> bool {
+        let (month, day) = self.day.unwrap_or((12, 31));
+        let at = jiff::tz::Offset::UTC.to_datetime(at).date();
+        i16::try_from(self.year)
+            .ok()
+            .zip(i8::try_from(month).ok().zip(i8::try_from(day).ok()))
+            .and_then(|(year, (month, day))| jiff::civil::Date::new(year, month, day).ok())
+            .and_then(|born| at.since(born).ok())
+            .is_some_and(|age| i64::from(age.get_days()) <= UNNAMED_DAYS)
     }
 
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
@@ -182,22 +203,25 @@ pub enum MultipleBirth {
     Several,
     /// The place in the order of birth, from one.
     Order(u16),
+    /// Something its Source stated that is not read ([`unread`]).
+    Unread,
 }
 
 impl MultipleBirth {
-    /// Reads what `patient` states; an order R4 has no place for reads as
-    /// absent.
+    /// Reads what `patient` states.
     fn read(patient: &Patient) -> Option<Self> {
+        if unread::birth_in(patient) {
+            return Some(Self::Unread);
+        }
         match patient.multiple_birth.as_ref()? {
             PatientMultipleBirth::Boolean(several) => Some(if several.value? {
                 Self::Several
             } else {
                 Self::Single
             }),
-            PatientMultipleBirth::Integer(order) => u16::try_from(order.value?)
-                .ok()
-                .filter(|order| *order > 0)
-                .map(Self::Order),
+            PatientMultipleBirth::Integer(order) => {
+                Some(u16::try_from(order.value?).map_or(Self::Unread, Self::Order))
+            }
         }
     }
 
@@ -212,7 +236,9 @@ impl MultipleBirth {
             (Self::Single, Self::Several) | (Self::Several, Self::Single) => true,
             (Self::Single, Self::Single)
             | (Self::Several, Self::Several | Self::Order(_))
-            | (Self::Order(_), Self::Several) => false,
+            | (Self::Order(_), Self::Several)
+            | (Self::Unread, _)
+            | (_, Self::Unread) => false,
         }
     }
 
@@ -224,7 +250,7 @@ impl MultipleBirth {
             (Self::Order(one), Self::Order(two)) => one == two,
             (Self::Single, Self::Order(order)) | (Self::Order(order), Self::Single) => order == 1,
             (Self::Single, Self::Single) => true,
-            (Self::Several, _) | (_, Self::Several) => false,
+            (Self::Several | Self::Unread, _) | (_, Self::Several | Self::Unread) => false,
         }
     }
 }
@@ -265,15 +291,25 @@ pub struct Subject {
     /// keeps two children of one birth apart.
     #[serde(rename = "o", skip_serializing_if = "Option::is_none")]
     pub multiple_birth: Option<MultipleBirth>,
-    /// The names, the official and usual ones first.
+    /// The names, the official and usual ones first and the temporary ones last.
     #[serde(rename = "n", skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<Name>,
+    /// Whether its first given name may be the stand-in a newborn has until it is named,
+    /// such as "Baby girl", which two children of one birth can share: the record began
+    /// while the child may have had no name ([`Subject::begun`]), or its Source says that the name
+    /// is temporary (FHIR R4 `name-use`, `temp`).
+    #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in: bool,
     /// The birth date.
     #[serde(rename = "b", skip_serializing_if = "Option::is_none")]
     pub birth: Option<Birth>,
     /// The administrative gender, `unknown` read as absent.
     #[serde(rename = "s", skip_serializing_if = "Option::is_none")]
     pub gender: Option<String>,
+    /// Whether its Source stated an administrative gender that is not read
+    /// ([`unread`]); there is no `gender` then.
+    #[serde(rename = "u", skip_serializing_if = "std::ops::Not::not")]
+    pub gender_unread: bool,
     /// The postal codes, the home address first.
     #[serde(rename = "p", skip_serializing_if = "Vec::is_empty")]
     pub postal_codes: Vec<String>,
@@ -316,6 +352,10 @@ impl Subject {
             .filter_map(|name| Some((name_rank(name), read_name(name)?)))
             .collect();
         names.sort_by_key(|(rank, _)| *rank);
+        let stand_in = names
+            .iter()
+            .find(|(_, name)| !name.given.is_empty())
+            .is_some_and(|(rank, _)| *rank == TEMPORARY);
         let mut addresses: Vec<_> = patient
             .address
             .iter()
@@ -362,6 +402,7 @@ impl Subject {
             });
         Self {
             multiple_birth: MultipleBirth::read(patient),
+            stand_in,
             names: names.into_iter().map(|(_, name)| name).collect(),
             birth: patient
                 .birth_date
@@ -371,6 +412,7 @@ impl Subject {
             gender: code(patient.gender.as_ref())
                 .filter(|gender| *gender != "unknown")
                 .map(str::to_owned),
+            gender_unread: unread::sex_in(patient),
             postal_codes,
             addresses,
             telephones: telecom("phone", normalise::telephone),
@@ -378,6 +420,29 @@ impl Subject {
             mothers_maiden_name,
             local_identifiers,
         }
+    }
+
+    /// Returns the subject of a record that began at `at`, when its Source first told of
+    /// the patient.
+    ///
+    /// A name a Source gave a newborn may be a stand-in, and nothing of the `Patient` says
+    /// so. One a Source first gave an older patient is the patient's own.
+    #[must_use]
+    pub fn begun(mut self, at: jiff::Timestamp) -> Self {
+        self.stand_in |= self.birth.is_some_and(|birth| birth.unnamed_at(at));
+        self
+    }
+
+    /// Returns whether `given` is the patient's own first given name by this record: the
+    /// name it leads with, and no stand-in.
+    #[must_use]
+    pub fn is_named(&self, given: &str) -> bool {
+        !self.stand_in
+            && self
+                .names
+                .iter()
+                .find_map(|name| name.given.first())
+                .is_some_and(|own| own == given)
     }
 
     /// Returns the first family name, the one the blocking key is made of.
@@ -413,8 +478,10 @@ impl fmt::Debug for Subject {
         f.debug_struct("Subject")
             .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
+            .field("stand_in", &self.stand_in)
             .field("birth", &self.birth.is_some())
             .field("gender", &self.gender.is_some())
+            .field("gender_unread", &self.gender_unread)
             .field("postal_codes", &self.postal_codes.len())
             .field("addresses", &self.addresses.len())
             .field("telephones", &self.telephones.len())
@@ -425,23 +492,33 @@ impl fmt::Debug for Subject {
     }
 }
 
-/// The order a name is compared in: official, usual, then the rest.
+/// The place of a temporary name in the order of [`name_rank`].
+const TEMPORARY: u8 = 3;
+
+/// The order a name is compared in: official, usual, the rest, and a temporary one last.
 fn name_rank(name: &HumanName) -> u8 {
     match code(name.r#use.as_ref()) {
         Some("official") => 0,
         Some("usual") => 1,
+        Some("temp") => TEMPORARY,
         _ => 2,
     }
 }
 
 /// Reads one name, or `None` when it holds neither a family nor a given name.
+///
+/// Without a first given name that is read, the name has none: a second one in its
+/// place would be compared as the first, and two children may share it.
 fn read_name(name: &HumanName) -> Option<Name> {
     let family = string(name.family.as_ref()).and_then(normalise::text);
-    let given: Vec<String> = name
+    let mut given = name
         .given
         .iter()
-        .filter_map(|given| normalise::text(given.value.as_deref()?))
-        .collect();
+        .map(|given| normalise::text(given.value.as_deref()?));
+    let given: Vec<String> = match given.next().flatten() {
+        Some(first) => std::iter::once(first).chain(given.flatten()).collect(),
+        None => Vec::new(),
+    };
     (family.is_some() || !given.is_empty()).then_some(Name { family, given })
 }
 
@@ -471,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn a_multiple_birth_reads_as_stated_and_an_order_below_one_does_not() {
+    fn a_multiple_birth_reads_as_stated_and_an_order_that_is_none_as_unread() {
         for (stated, read) in [
             (
                 r#""multipleBirthBoolean":false"#,
@@ -482,14 +559,33 @@ mod tests {
                 Some(MultipleBirth::Several),
             ),
             (r#""multipleBirthInteger":2"#, Some(MultipleBirth::Order(2))),
-            (r#""multipleBirthInteger":0"#, None),
-            (r#""multipleBirthInteger":-1"#, None),
+            (r#""multipleBirthInteger":0"#, Some(MultipleBirth::Unread)),
+            (r#""multipleBirthInteger":-1"#, Some(MultipleBirth::Unread)),
+            (
+                r#""multipleBirthInteger":70000"#,
+                Some(MultipleBirth::Unread),
+            ),
             (r#""active":true"#, None),
         ] {
             let patient = patient(&format!(r#"{{"resourceType":"Patient",{stated}}}"#));
             let subject = Subject::from_patient(&patient, BTreeSet::new());
             assert_eq!(read, subject.multiple_birth, "{stated}");
         }
+    }
+
+    #[test]
+    fn a_second_given_name_is_not_compared_as_the_first() {
+        let read = |given: &str| {
+            let patient = patient(&format!(
+                r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma","given":[{given}]}}]}}"#
+            ));
+            Subject::from_patient(&patient, BTreeSet::new()).names[0]
+                .given
+                .clone()
+        };
+        assert_eq!(vec!["ada", "maria"], read(r#""Ada","Maria""#));
+        assert_eq!(vec!["ada", "maria"], read(r#""Ada","-","Maria""#));
+        assert_eq!(Vec::<String>::new(), read(r#""?","Maria""#));
     }
 
     #[test]
@@ -599,6 +695,48 @@ mod tests {
             subject.birth
         );
         assert_eq!(None, subject.birth.and_then(Birth::digits));
+    }
+
+    /// The instant 10:00 UTC on `day`.
+    fn at(day: &str) -> jiff::Timestamp {
+        format!("{day}T10:00:00Z").parse().unwrap()
+    }
+
+    #[test]
+    fn a_child_may_have_no_name_for_its_first_180_days() {
+        let born = |date: &str| Birth::parse(date).unwrap();
+        for (date, day, unnamed) in [
+            ("2026-10-25", "2026-10-25", true),
+            ("2026-10-25", "2026-10-24", true),
+            ("2026-10-25", "2027-04-23", true),
+            ("2026-10-25", "2027-04-24", false),
+            ("2026-10-25", "2027-10-26", false),
+            ("2026", "2026-12-01", true),
+            ("2026", "2027-06-29", true),
+            ("2026", "2027-06-30", false),
+            ("1958-03-14", "2026-10-25", false),
+        ] {
+            assert_eq!(unnamed, born(date).unnamed_at(at(day)), "{date} on {day}");
+        }
+    }
+
+    #[test]
+    fn a_name_given_to_a_newborn_or_called_temporary_may_be_a_stand_in() {
+        let read = |names: &str| {
+            let text = format!(
+                r#"{{"resourceType":"Patient","birthDate":"2026-10-25","name":[{names}]}}"#
+            );
+            Subject::from_patient(&patient(&text), BTreeSet::new())
+        };
+        let plain = r#"{"family":"Proefsma","given":["Ada"]}"#;
+        let temporary = r#"{"use":"temp","family":"Proefsma","given":["Baby"]}"#;
+        assert!(read(plain).begun(at("2026-10-26")).stand_in);
+        let older = read(plain).begun(at("2027-05-01"));
+        assert!(older.is_named("ada") && !older.is_named("baby"));
+        assert!(read(temporary).begun(at("2036-10-26")).stand_in);
+        let both = read(&format!("{temporary},{plain}")).begun(at("2027-05-01"));
+        assert!(both.is_named("ada"), "the temporary name comes last");
+        assert!(!both.is_named("baby"));
     }
 
     #[test]

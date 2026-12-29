@@ -312,8 +312,8 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
 
 /// Returns a warning for each identifier of a change applied to the master
 /// domain `system` that does not find its patient, one for the security labels of a
-/// change that are not kept, and one for each link whose statement the store does not
-/// hold.
+/// change that are not kept, one for each element whose value is not read, and one for
+/// each link whose statement the store does not hold.
 async fn warnings(
     registry: &Registry,
     system: &str,
@@ -351,24 +351,21 @@ async fn warnings(
                 diagnostics,
             }
         }));
-        if label::left_out(patient).next().is_some() {
-            let (issue, diagnostics) = left_out::LABEL;
-            warnings.push(Warning {
+        let labels = label::left_out(patient)
+            .next()
+            .map(|_place| left_out::LABEL);
+        let unread = left_out::not_read(patient).map(|(_place, words)| words);
+        let active = left_out::still_active(store, applied, patient)
+            .await
+            .then_some(left_out::STILL_ACTIVE);
+        warnings.extend(labels.into_iter().chain(unread).chain(active).map(
+            |(issue, diagnostics)| Warning {
                 change,
                 identifier: None,
                 issue,
                 diagnostics,
-            });
-        }
-        if left_out::still_active(store, applied, patient).await {
-            let (issue, diagnostics) = left_out::STILL_ACTIVE;
-            warnings.push(Warning {
-                change,
-                identifier: None,
-                issue,
-                diagnostics,
-            });
-        }
+            },
+        ));
         let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
         links.extend(
             unused

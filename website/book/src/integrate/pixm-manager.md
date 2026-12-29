@@ -80,11 +80,11 @@ A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
 success, or one `error` issue.
 
-Beside a success stands one `warning` issue for each identifier, link or label in this table.
+Beside a success stands one `warning` issue for each identifier, link, label or element in this table.
 Its `expression` is the place, `Patient.identifier[1]` for the second identifier, and
 its `diagnostics` the reason. It never holds the value, the reference or the label. The feed is applied, so do not read a warning as a refusal:
 
-| Identifier, link or label | Issue |
+| Identifier, link, label or element | Issue |
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored |
@@ -95,6 +95,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
 | a `seealso` link to a `RelatedPerson` with an identifier or a name beside its reference | `not-supported`: stored with [its reference alone](pmir-registry.md#the-feed-a-source-sends-iti-93) |
+| a `multipleBirthInteger` below 1, or a `multipleBirth[x]` or `gender` without a value, unless its `data-absent-reason` says that you know none, such as `unknown` (`masked` and `as-text` say that there is a value) | `value`: the record of a newborn may wait for a data steward instead of joining another ([Hard conflicts](../operate/matching.md#hard-conflicts)) |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient

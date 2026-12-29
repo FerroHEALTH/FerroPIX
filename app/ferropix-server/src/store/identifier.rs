@@ -15,6 +15,11 @@
 //! specification governs the rules: our own design.
 
 use fhir_types::r4::identifier::Identifier;
+use fhir_types::r4::period::Period;
+use fhir_types::r4::primitives::DateTime;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, ToSpan as _};
 use nl_generic_functions::identification::is_bsn_system;
 
 use crate::store::seal::IdentifierValue;
@@ -80,7 +85,7 @@ pub enum Refused {
 /// Returns whether its Source says `identifier` is no longer valid at `now`:
 /// its `use` is `old`, or its `period` ended.
 #[must_use]
-pub fn retired(identifier: &Identifier, now: jiff::Timestamp) -> bool {
+pub fn retired(identifier: &Identifier, now: Timestamp) -> bool {
     // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
     let old = identifier
         .r#use
@@ -96,18 +101,117 @@ pub fn retired(identifier: &Identifier, now: jiff::Timestamp) -> bool {
 
 /// Returns whether a period whose end is the FHIR `dateTime` `end` is over
 /// at `now`.
+#[must_use]
+pub fn ended(end: &str, now: Timestamp) -> bool {
+    over_from(end).is_some_and(|over| over <= now)
+}
+
+/// Returns the first moment at which a period whose end is the FHIR `dateTime`
+/// `end` is over, `None` for an end that is no date.
 ///
 /// The end is inclusive to the precision it states (FHIR R4
-/// `Period.end`), and a date is read in UTC, since it states no zone.
-#[must_use]
-pub fn ended(end: &str, now: jiff::Timestamp) -> bool {
-    if let Ok(instant) = end.parse::<jiff::Timestamp>() {
-        return instant < now;
+/// `Period.end`), and a date is read in UTC, since it states no zone. A day
+/// its month does not have is read as the month.
+fn over_from(end: &str) -> Option<Timestamp> {
+    if let Ok(instant) = end.parse::<Timestamp>() {
+        return instant.checked_add(SignedDuration::from_micros(1)).ok();
     }
-    let today = jiff::ZonedDateTime::new(now, jiff::tz::TimeZone::UTC)
-        .date()
-        .to_string();
-    today.get(..end.len()).is_some_and(|today| today > end)
+    [end.len(), 7, 4].into_iter().find_map(|length| {
+        let step = match length {
+            4 => 1.year(),
+            7 => 1.month(),
+            10 => 1.day(),
+            _ => return None,
+        };
+        midnight(first_day(end.get(..length)?)?.checked_add(step).ok()?)
+    })
+}
+
+/// Returns the first day of the FHIR `date` `date`, of a year, a month or a day.
+fn first_day(date: &str) -> Option<Date> {
+    let rest = match date.len() {
+        4 => "-01-01",
+        7 => "-01",
+        10 => "",
+        _ => return None,
+    };
+    format!("{date}{rest}").parse().ok()
+}
+
+/// Returns the moment `day` begins in UTC.
+fn midnight(day: Date) -> Option<Timestamp> {
+    TimeZone::UTC.to_timestamp(day.at(0, 0, 0, 0)).ok()
+}
+
+/// How long before UTC a day begins where it begins first.
+///
+/// A start that states no zone may be meant there, and a number given out in the
+/// first hours of its first day is not to be lost.
+const FIRST_ZONE: SignedDuration = SignedDuration::from_hours(14);
+
+/// Returns whether its Source says `identifier` is not valid yet at `now`: its
+/// `period` [`begins_later`].
+#[must_use]
+pub fn early(identifier: &Identifier, now: Timestamp) -> bool {
+    identifier
+        .period
+        .as_ref()
+        .and_then(|period| period.start.as_ref())
+        .and_then(|start| start.value.as_deref())
+        .is_some_and(|start| begins_later(start, now))
+}
+
+/// Returns whether a period whose start is the FHIR `dateTime` `start` has begun
+/// nowhere on earth at `now`.
+#[must_use]
+pub fn begins_later(start: &str, now: Timestamp) -> bool {
+    let begins = start
+        .parse::<Timestamp>()
+        .ok()
+        .or_else(|| midnight(first_day(start)?));
+    let begun = now.checked_add(FIRST_ZONE).unwrap_or(now);
+    begins.is_some_and(|begins| begins > begun)
+}
+
+/// The period a Source states an identifier is valid for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Validity {
+    /// Its start and its end as they were stated, with a slash between them.
+    pub period: String,
+    /// The first moment at which it is over, `None` when it states no end.
+    pub over_from: Option<Timestamp>,
+}
+
+impl Validity {
+    /// Returns the validity `identifier` states, `None` when it states no start
+    /// and no end.
+    #[must_use]
+    pub fn of(identifier: &Identifier) -> Option<Self> {
+        let period = identifier.period.as_ref()?;
+        let stated = |value: Option<&'_ DateTime>| {
+            value
+                .and_then(|value| value.value.clone())
+                .filter(|text| !text.contains('/'))
+                .unwrap_or_default()
+        };
+        let (start, end) = (stated(period.start.as_ref()), stated(period.end.as_ref()));
+        (!start.is_empty() || !end.is_empty()).then(|| Self {
+            period: format!("{start}/{end}"),
+            over_from: over_from(&end),
+        })
+    }
+}
+
+/// Returns the FHIR `Period` of the stored `period` of a [`Validity`].
+#[must_use]
+pub fn period(period: &str) -> Period {
+    let (start, end) = period.split_once('/').unwrap_or_default();
+    let stated = |text: &str| (!text.is_empty()).then(|| text.into());
+    Period {
+        start: stated(start),
+        end: stated(end),
+        ..Period::default()
+    }
 }
 
 #[cfg(test)]
@@ -116,7 +220,7 @@ mod tests {
     use fhir_types::r4::identifier::Identifier;
     use fhir_types::r4::period::Period;
 
-    use super::{Refused, Rule, retired};
+    use super::{Refused, Rule, Validity, early, period, retired};
 
     const BSN: &str = "http://fhir.nl/fhir/NamingSystem/bsn";
 
@@ -198,6 +302,46 @@ mod tests {
         assert!(retired(&used("old"), now));
         assert!(!retired(&used("official"), now));
         assert!(!retired(&Identifier::default(), now));
+    }
+
+    #[test]
+    fn a_number_that_begins_nowhere_yet_is_early() {
+        let now = at("2026-12-24T12:00:00Z");
+        let beginning = |start: &str| Identifier {
+            period: Some(Period {
+                start: Some(start.to_owned().into()),
+                ..Period::default()
+            }),
+            ..Identifier::default()
+        };
+        for later in ["2027", "2027-01", "2026-12-26", "2026-12-25T02:00:01Z"] {
+            assert!(early(&beginning(later), now), "{later} has not begun");
+        }
+        for begun in ["2026", "2026-12-24", "2026-12-25", "2026-12-24T12:00:05Z"] {
+            assert!(
+                !early(&beginning(begun), now),
+                "{begun} has begun somewhere"
+            );
+        }
+        assert!(!early(&Identifier::default(), now));
+    }
+
+    #[test]
+    fn a_validity_keeps_the_period_as_it_was_stated() {
+        let stated = ending("2026-12-31");
+        let validity = Validity::of(&stated).unwrap();
+        assert_eq!(Some(at("2027-01-01T00:00:00Z")), validity.over_from);
+        assert_eq!(stated.period, Some(period(&validity.period)));
+        assert_eq!(None, Validity::of(&Identifier::default()));
+        for (end, over) in [
+            ("2026", Some("2027-01-01T00:00:00Z")),
+            ("2026-02-31", Some("2026-03-01T00:00:00Z")),
+            ("9999-12-31", None),
+            ("later", None),
+        ] {
+            let validity = Validity::of(&ending(end)).unwrap();
+            assert_eq!(over.map(at), validity.over_from, "{end}");
+        }
     }
 
     #[test]

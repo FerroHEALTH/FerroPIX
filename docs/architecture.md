@@ -267,6 +267,7 @@ row reads in order without a sequence.
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `identifier_given` | `carried_id`, `record_id`, `version`, `given_by`, `given_at` | one row per carried identifier a merge gave a record and its Source did not state: the merges, and the time of the last; apart from `carried_identifier`, so a feed that merges nothing pays nothing for it |
+| `identifier_period` | `carried_id`, `record_id`, `version`, `period`, `over_at`, `settled` | one row per carried identifier whose Source states a period: the start and the end as stated, and for an `authoritative` domain the moment it is over; `source_record.dated` says that a record has any, so one that has none pays nothing for it |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes |
@@ -601,7 +602,14 @@ holders.
 An identifier of an `authoritative` domain its Source says is retired, its
 `use` `old` (FHIR R4 `identifier-use`: "no longer considered valid") or its
 `period` ended (CX-8 of a v2 PID-3), is not among those a version carries: it
-links to nobody, conflicts with nothing and is answered to nobody.
+links to nobody, conflicts with nothing and is answered to nobody. Neither is
+one whose period has begun nowhere on earth yet (CX-7): it is not kept for its
+day, since nobody is joined by a clock, and its Source is told to send it then.
+A period that ends later is kept with the identifier (`identifier_period`). The
+answers compare its end with the clock, and the outbox's sender takes the
+identifier out within half a minute of it, in a version with the receipt time of
+the one before, so the record a person shows stays the same. The links stand,
+and so does the identifier the record is fed under.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created

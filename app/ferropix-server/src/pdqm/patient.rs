@@ -149,7 +149,7 @@ pub async fn patients(
             person.id,
             held.iter()
                 .filter(|held| !(held.system == master && held.value.expose() == id))
-                .map(|held| identifier(&held.system, held.kind, held.value.expose()))
+                .map(held_identifier)
                 .collect(),
         );
     }
@@ -198,6 +198,14 @@ pub(crate) fn identifier(system: &str, kind: IdentifierType, value: &str) -> Ide
         system: Some(system.into()),
         value: Some(value.into()),
         ..Identifier::default()
+    }
+}
+
+/// Returns the identifier `held` with the period its Source states.
+pub(crate) fn held_identifier(held: &xref::Held) -> Identifier {
+    Identifier {
+        period: held.period.clone(),
+        ..identifier(&held.system, held.kind, held.value.expose())
     }
 }
 

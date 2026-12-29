@@ -379,11 +379,7 @@ fn add_held(served: &mut Patient, held: &[xref::Held]) {
                     == Some(one.value.expose())
         });
         if !carried {
-            served.identifier.push(patient::identifier(
-                &one.system,
-                one.kind,
-                one.value.expose(),
-            ));
+            served.identifier.push(patient::held_identifier(one));
         }
     }
 }

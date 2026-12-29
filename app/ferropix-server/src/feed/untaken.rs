@@ -13,7 +13,7 @@ use fhir_types::r4::patient::Patient;
 use crate::config::section::domain::DomainKind;
 use crate::feed::gained::Declined;
 use crate::feed::{Action, Applied};
-use crate::store::identifier::{Rule, retired};
+use crate::store::identifier::{Rule, early, retired};
 use crate::store::record::{Domain, Domains, in_use};
 use crate::store::seal::Sealer;
 
@@ -26,12 +26,15 @@ pub struct Listed<'a> {
     pub value: Option<&'a str>,
     /// Whether its Source says it is no longer valid.
     pub over: bool,
+    /// Whether its Source says it is not valid yet.
+    pub early: bool,
 }
 
 impl std::fmt::Debug for Listed<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Listed")
             .field("over", &self.over)
+            .field("early", &self.early)
             .finish_non_exhaustive()
     }
 }
@@ -63,6 +66,8 @@ pub enum Why {
     NotFed,
     /// Its Source says it is no longer valid.
     Over,
+    /// Its Source says it is not valid yet.
+    Early,
     /// The surviving patient of a merge did not take it.
     Declined,
     /// A merge gave it to the patient, and the message leaves it out.
@@ -86,6 +91,7 @@ pub fn listed(patient: &Patient) -> impl Iterator<Item = Listed<'_>> {
         system: identifier.system.as_ref().and_then(|s| s.value.as_deref()),
         value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
         over: retired(identifier, now),
+        early: early(identifier, now),
     })
 }
 
@@ -153,6 +159,9 @@ fn judged(
     }
     if found && identifier.over {
         return Some(Why::Over);
+    }
+    if found && identifier.early {
+        return Some(Why::Early);
     }
     declined.then_some(Why::Declined)
 }

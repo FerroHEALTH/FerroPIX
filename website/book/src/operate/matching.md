@@ -150,7 +150,14 @@ When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or
 `Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of
 PID-3). A retired number in an `authoritative` domain links nothing, conflicts
-with nothing and is not answered by ITI-83. A Source's own `replaced-by`, A40
+with nothing and is not answered by ITI-83. A number that is sent with an end
+in the future stops by itself: from that moment it finds nobody, and may be
+given to another patient. A date ends at midnight UTC. The records it joined
+before stay one patient. Before v0.0.75 the end was not kept, so have
+your sources send the patients again whose numbers have one. A number whose
+period begins later is not stored and its Source is told: send it again on its
+first day. The number a Source feeds a record under finds the patient until the
+Source removes the record, whatever its period says. A Source's own `replaced-by`, A40
 or ITI-93 merge joins two patients whatever they hold.
 
 ## How a pair is scored

@@ -337,6 +337,9 @@ pub(super) fn push_identifiers(
     query.push_bind(hmacs);
     query.push(
         "::bytea[])) AND d.kind = 'authoritative' AND r.active AND r.removed_at IS NULL
+               AND NOT coalesce(CASE WHEN r.dated THEN (
+                   SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
+               ) END, false)
                AND NOT EXISTS (
                    SELECT 1 FROM pix.source_record o
                    WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac

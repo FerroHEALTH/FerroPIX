@@ -415,6 +415,14 @@ async fn reinstate(
                ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id
               AND o.identifier_hmac = n.identifier_hmac
              JOIN pix.identifier_given g ON g.carried_id = o.id
+         ), dated AS (
+             INSERT INTO pix.identifier_period (carried_id, record_id, version, period, over_at)
+             SELECT n.id, n.record_id, n.version, p.period, p.over_at
+             FROM carried n
+             JOIN pix.carried_identifier o
+               ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id
+              AND o.identifier_hmac = n.identifier_hmac
+             JOIN pix.identifier_period p ON p.carried_id = o.id
          )
          UPDATE pix.source_record r
          SET head_version = w.version, active = true, replaced_by = NULL

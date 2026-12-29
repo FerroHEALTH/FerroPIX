@@ -42,6 +42,10 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
             IssueType::BusinessRule,
             "the identifier is not stored: its use is old or its period is over",
         ),
+        Why::Early => (
+            IssueType::BusinessRule,
+            "the identifier is not stored: its period has not begun; send the patient again once it has",
+        ),
         Why::Declined => (
             IssueType::BusinessRule,
             "an identifier of the subsumed patient is not given to the surviving record: a person has one of its domain, and the surviving patient has another or the message names two",

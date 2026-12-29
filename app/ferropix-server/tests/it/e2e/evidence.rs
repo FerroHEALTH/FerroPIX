@@ -140,7 +140,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DROP TABLE pix.shared_number",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
-        "DROP TABLE pix.identifier_given",
+        "DROP TABLE pix.identifier_given, pix.identifier_period",
         "DROP TRIGGER outbox_settled_empty ON pix.outbox",
         "DROP FUNCTION pix.empty_settled()",
         "ALTER TABLE pix.outbox DROP CONSTRAINT outbox_payload_check,

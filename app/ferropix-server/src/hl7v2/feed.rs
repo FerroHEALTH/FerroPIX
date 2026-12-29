@@ -42,7 +42,7 @@ use crate::feed::untaken::{Fed, Listed, Why, untaken};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
-use crate::store::identifier::ended;
+use crate::store::identifier::{begins_later, ended};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
@@ -423,6 +423,10 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         system: cx.system.as_deref(),
         value: Some(&cx.value),
         over: cx.expires.as_deref().is_some_and(|end| ended(end, now)),
+        early: cx
+            .begins
+            .as_deref()
+            .is_some_and(|start| begins_later(start, now)),
     });
     let fed = Fed {
         system: domain,
@@ -449,6 +453,11 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the identifier is not stored: its last valid day is over",
                 ),
+                Why::Early => (
+                    at(Some(7)),
+                    ErrorCode::Accepted,
+                    "the identifier is not stored: its first valid day has not begun; send an A08 with it once it has",
+                ),
                 Why::Declined if cx.is_some() => (
                     at(None),
                     ErrorCode::Accepted,
@@ -467,7 +476,22 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
             };
             warning_at(at, code, text)
         })
+        .chain(read.carried.iter().flat_map(undated))
         .collect()
+}
+
+/// The warnings for the dates of `cx` that are not read, so the number is valid
+/// without that limit.
+// NOTE: HL7 v2.5.1 §2.A.14.7 and §2.A.14.8: CX-7 and CX-8 are a DT, the first and the last
+// date on which the identifier is valid.
+fn undated(cx: &Cx) -> impl Iterator<Item = Error> + '_ {
+    cx.unread.iter().map(|component| {
+        warning_at(
+            location("PID", 1, 3, Some(cx.repetition), Some(*component)),
+            ErrorCode::DataType,
+            "the date is not read: the identifier is taken as one valid without this limit; send a date as YYYYMMDD",
+        )
+    })
 }
 
 /// The warning for `field` of PID, whose value is not read ([`unread`]).

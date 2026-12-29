@@ -45,6 +45,7 @@ use crate::store::identifier::{Rule, retired};
 use crate::store::record;
 use crate::store::seal::Sealer;
 use crate::store::shared_number::Numbers;
+use crate::store::xref::{asked, by_count};
 
 /// The fewest of the scorer's fields an input states before the answer
 /// warns that the match rests on too little (PDQm 3.2.0 §2:3.119.4.1.3,
@@ -94,11 +95,19 @@ type Read = (Uuid, Uuid, Option<MultipleBirth>, bool);
 
 /// The person and the front of the features, which holds what it states of a
 /// multiple birth, of each current record of the persons `$1` other than the
-/// records `$2`.
-const OTHER_BIRTHS: &str = "SELECT l.person_id, substring(b.features FROM 1 FOR 3)
+/// records `$2`, the persons as `asked!` names them.
+macro_rules! other_births {
+    ($count:ident) => {
+        concat!(
+            "SELECT l.person_id, substring(b.features FROM 1 FOR 3)
      FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
-     WHERE l.person_id = ANY($1) AND upper_inf(l.valid) AND l.record_id <> ALL($2)
-       AND b.features IS NOT NULL";
+     WHERE l.person_id ",
+            asked!($count),
+            " AND upper_inf(l.valid) AND l.record_id <> ALL($2)
+       AND b.features IS NOT NULL"
+        )
+    };
+}
 
 /// Matches `input` against the store with `scorer`, over the blocking keys
 /// `keys`, with `sealer` giving the HMAC of the input's identifiers.
@@ -283,12 +292,13 @@ async fn hold_by_births(
         }
     }
     let persons: Vec<Uuid> = births.keys().copied().collect();
-    let others: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(OTHER_BIRTHS)
-        .bind(&persons)
-        .bind(&records)
-        .fetch_all(connection)
-        .await
-        .map_err(store)?;
+    let others: Vec<(Uuid, Vec<u8>)> =
+        sqlx::query_as(by_count(&persons, other_births!(one), other_births!(many)))
+            .bind(&persons)
+            .bind(&records)
+            .fetch_all(connection)
+            .await
+            .map_err(store)?;
     for (person, front) in others {
         if let Some(stated) = births.get_mut(&person) {
             stated.extend(features::multiple_births(&front).map_err(StoreError::from)?);

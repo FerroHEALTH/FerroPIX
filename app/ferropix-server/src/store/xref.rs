@@ -68,6 +68,33 @@ macro_rules! begun {
 
 pub(crate) use begun;
 
+/// The condition of a read of the persons `$1`, an array of ids: `one` for an array of one
+/// id, `many` for any other. [`by_count`] picks the statement.
+///
+/// PostgreSQL plans a statement over an array on each request, since it knows how many ids
+/// the array holds and a plan it keeps is made for any number, and for one person the
+/// planning costs many times what the read does. A plan for one id is as good for the next,
+/// so it is kept. No specification governs this: our own design.
+// NOTE: PostgreSQL 19, PREPARE, Notes: the generic plan is used when its cost "is not so much higher
+// than the average custom-plan cost as to make repeated replanning seem preferable".
+macro_rules! asked {
+    (one) => {
+        "= ($1::uuid[])[1]"
+    };
+    (many) => {
+        "= ANY($1)"
+    };
+}
+
+pub(crate) use asked;
+
+/// Returns `one`, the statement written with `asked!(one)`, when `ids` is one id, and `many`
+/// otherwise.
+#[must_use]
+pub(crate) const fn by_count(ids: &[Uuid], one: &'static str, many: &'static str) -> &'static str {
+    if ids.len() == 1 { one } else { many }
+}
+
 /// The persons an identifier is cross-referenced to, as the CTEs ending in
 /// `found`, over `$1` (the domain), `$2` (the HMAC) and `$3` (the hops).
 ///
@@ -681,7 +708,15 @@ pub async fn identifiers(
     .await
 }
 
-/// The statement of [`identifiers_of`], `$1` the persons.
+/// The statement of [`identifiers_of`] for one person, `$1` an array of its id (`asked!`).
+const IDENTIFIERS_OF_ONE: &str = concat!(
+    "WITH pick (id) AS (SELECT ($1::uuid[])[1]), ",
+    identified_cte!(),
+    " SELECT person_id, domain_id, system, sealed, plain, itype, period, over FROM identified \
+     ORDER BY person_id, part, rid, hmac"
+);
+
+/// The statement of [`identifiers_of`] for any other number of persons, `$1` their ids.
 const IDENTIFIERS_OF: &str = concat!(
     "WITH ",
     identified_cte!(many),
@@ -702,7 +737,7 @@ pub async fn identifiers_of(
 ) -> Result<BTreeMap<Uuid, Vec<Held>>, StoreError> {
     let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
     // Each row goes to its person as it comes, so no list of all of them is kept.
-    sqlx::query(IDENTIFIERS_OF)
+    sqlx::query(by_count(persons, IDENTIFIERS_OF_ONE, IDENTIFIERS_OF))
         .bind(persons)
         .try_map(|row: PgRow| {
             let (person, domain, system, sealed, plain, kind, period, over) =

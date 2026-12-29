@@ -10,19 +10,20 @@ use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::gained::Survivor;
 use crate::feed::link::{Current, Me};
-use crate::feed::write::{Carried, Given};
+use crate::feed::write::{self, Carried, Given, Valid};
 use crate::feed::{FeedError, announce, master, store};
 use crate::matching::blocking;
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::Store;
 use crate::store::StoreError;
 use crate::store::demographics;
-use crate::store::identifier::Rule;
+use crate::store::identifier::{Rule, Validity};
 use crate::store::record::{self, Domain, Domains, PersonId, RecordId};
 use crate::store::seal::Sealer;
 use crate::store::shared_number::Numbers;
 use fhir_types::r4::patient::Patient;
 use ihe_iti::pixm::server::feed::Revision;
+use jiff::tz::Offset;
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
@@ -127,11 +128,11 @@ pub(super) struct Identity {
 fn identify(
     domains: &[Domain],
     (system, value): (&str, &str),
-    patient: &Patient,
+    (patient, zone): (&Patient, Option<Offset>),
     keys: &Sealer,
 ) -> Result<Identity, FeedError> {
     let (domain, value) = condition(domains, system, value)?;
-    let carried = crate::feed::write::carried(patient, domains, keys)?;
+    let carried = write::carried(patient, domains, keys, (Valid::Now, zone))?;
     let own = keys.hmac(domain.id.uuid(), &value);
     Ok(Identity {
         domain: domain.clone(),
@@ -151,7 +152,7 @@ fn identify(
 pub(super) fn foreseen(
     store: &Store,
     revised: (&str, &str),
-    patient: &Patient,
+    patient: (&Patient, Option<Offset>),
 ) -> Option<(Arc<Domains>, Identity)> {
     let cached = store.domains().cached()?;
     let found = identify(&cached.list, revised, patient, store.sealer()).ok()?;
@@ -171,7 +172,7 @@ pub(super) async fn identified(
     connection: &mut PgConnection,
     store: &Store,
     revised: (&str, &str),
-    patient: &Patient,
+    patient: (&Patient, Option<Offset>),
 ) -> Result<(Arc<Domains>, Identity), FeedError> {
     let keys = store.sealer();
     let cache = store.domains();
@@ -183,15 +184,14 @@ pub(super) async fn identified(
             |_refused| Vec::new(),
             |found| identity_keys(&found.own, &found.carried),
         );
-        let seen = crate::feed::write::advisory_seeing_domains(&mut *connection, locks).await?;
+        let seen = write::advisory_seeing_domains(&mut *connection, locks).await?;
         if seen == cached.fingerprint {
             return attempt.map(|found| (cached, found));
         }
     }
     let fresh = cache.read(&mut *connection).await?;
     let found = identify(&fresh.list, revised, patient, keys)?;
-    crate::feed::write::advisory(&mut *connection, identity_keys(&found.own, &found.carried))
-        .await?;
+    write::advisory(&mut *connection, identity_keys(&found.own, &found.carried)).await?;
     Ok((fresh, found))
 }
 
@@ -256,13 +256,15 @@ pub(super) fn me<'s>(
 }
 
 /// A carried identifier as stored: domain, HMAC, sealed value, plain value, the
-/// merges that gave it, and when.
+/// merges that gave it, and when, the period it is valid for, and when that is over.
 type CarriedRow = (
     Uuid,
     Vec<u8>,
     Option<Vec<u8>>,
     Option<String>,
     Option<Vec<Uuid>>,
+    Option<i64>,
+    Option<String>,
     Option<i64>,
 );
 
@@ -286,9 +288,11 @@ pub(super) async fn current(
     .map_err(store)?;
     let rows: Vec<CarriedRow> = sqlx::query_as(
         "SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value,
-                g.given_by, g.given_at
+                g.given_by, g.given_at, p.period,
+                (extract(epoch FROM p.over_at) * 1000000)::bigint
          FROM pix.carried_identifier c
          LEFT JOIN pix.identifier_given g ON g.carried_id = c.id
+         LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
          WHERE c.record_id = $1 AND c.version = $2
          ORDER BY c.domain_id, c.identifier_hmac",
     )
@@ -299,7 +303,7 @@ pub(super) async fn current(
     .map_err(store)?;
     let malformed = || FeedError::Store(StoreError::Seal(crate::store::seal::SealError::Malformed));
     let mut carried = Vec::with_capacity(rows.len());
-    for (domain_id, hmac, sealed, plain, given_by, given_at) in rows {
+    for (domain_id, hmac, sealed, plain, given_by, given_at, period, over_at) in rows {
         let Some(domain) = domains.iter().find(|d| d.id.uuid() == domain_id) else {
             return Err(malformed());
         };
@@ -310,10 +314,12 @@ pub(super) async fn current(
             }
             (None, None) => return Err(malformed()),
         };
-        let at = given_at
-            .map(jiff::Timestamp::from_microsecond)
-            .transpose()
-            .map_err(|_range| malformed())?;
+        let moment = |at: Option<i64>| {
+            at.map(jiff::Timestamp::from_microsecond)
+                .transpose()
+                .map_err(|_range| malformed())
+        };
+        let (at, over_from) = (moment(given_at)?, moment(over_at)?);
         carried.push(Carried {
             domain: domain.id,
             kind: domain.kind,
@@ -321,6 +327,13 @@ pub(super) async fn current(
             value,
             hmac: hmac.try_into().map_err(|_short| malformed())?,
             given: given_by.map(|merges| Given { merges, at }),
+            validity: period.map(|period| {
+                Box::new(Validity {
+                    period,
+                    begins_from: None,
+                    over_from,
+                })
+            }),
         });
     }
     let patient = demographics::patient(&text)?;

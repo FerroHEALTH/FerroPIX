@@ -62,6 +62,12 @@ found; the page scores it again on that. When a source removed one of the
 records, the pair can no longer be linked: choose **Not a match** to take it out
 of the queue.
 
+When a source merges the two records of a pair itself, the pair leaves the queue, and
+**Merges** names it with that merge. A pair of the replaced record with a record of
+another patient stays, because the source said nothing of the two. Decide the pair of the
+record that took its place, when there is one: **Link records** there closes both.
+**Not a match** on the old pair holds for the record that took its place.
+
 Previous and Next lead to the neighbouring pairs. After a decision the next
 pair opens. If another steward decided the
 pair first, or a source changed a record's demographics after you opened

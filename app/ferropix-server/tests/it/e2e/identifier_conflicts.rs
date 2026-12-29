@@ -49,6 +49,7 @@ fn seeds() -> Vec<DomainSeed> {
         identifier_type,
         source_client_id: SOURCE.to_owned(),
         sensitive: true,
+        time_zone: None,
     };
     let mut seeds = synthetic_seeds();
     seeds.push(authoritative(

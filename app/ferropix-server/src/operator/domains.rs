@@ -12,7 +12,7 @@
 //!
 //! Behind the administrator scope, `POST {base}/operator/domains` adds a
 //! local or authoritative domain and `PATCH {base}/operator/domains/{id}`
-//! renames one, gives it another Source or retires it. A Source must be a
+//! renames one, gives it another Source, names its time zone or retires it. A Source must be a
 //! client an issuer lists; a retired domain stays retired. Each write is one
 //! transaction with its `domain-create` or `domain-update` steward action and
 //! its BALP record, and the guard takes the store's Sources the moment it
@@ -38,6 +38,7 @@ use crate::operator::{
     Operator, OperatorError, change, channel, count, domain_kind, snapshot, wire,
 };
 use crate::problem::{self, Kind};
+use crate::store::identifier::time_zone;
 use crate::store::seed;
 
 /// The detail of an id that names no domain.
@@ -45,7 +46,8 @@ pub const NO_SUCH_DOMAIN: &str = "no identifier domain has this id";
 
 /// The columns of one domain row, each timestamp RFC 3339 UTC.
 const COLUMNS: &str =
-    "d.id, d.system, d.name, d.kind, d.identifier_type, d.sensitive, d.source_client_id, d.answered_by,
+    "d.id, d.system, d.name, d.kind, d.identifier_type, d.sensitive, d.source_client_id,
+     d.time_zone, d.answered_by,
      to_char(d.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at,
      to_char(d.retired_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS retired_at,
      (SELECT count(*) FROM pix.source_record r WHERE r.domain_id = d.id) AS records,
@@ -66,6 +68,7 @@ struct DomainRow {
     identifier_type: String,
     sensitive: bool,
     source_client_id: String,
+    time_zone: Option<String>,
     answered_by: Option<String>,
     created_at: String,
     retired_at: Option<String>,
@@ -87,6 +90,7 @@ impl DomainRow {
                 .ok_or(OperatorError::Unadmitted("identifier type"))?,
             sensitive: self.sensitive,
             source_client_id: self.source_client_id,
+            time_zone: self.time_zone,
             answered_by: self.answered_by,
             created_at: self.created_at,
             created_by: self.created_by,
@@ -94,6 +98,7 @@ impl DomainRow {
             retired_at: self.retired_at,
             records: count(self.records),
             last_fed: self.last_fed,
+            moments_kept: None,
         })
     }
 }
@@ -286,6 +291,15 @@ pub const RETIRED: &str = "a retired identifier domain stays as it was retired";
 /// The detail of a change without a reason.
 pub const NO_REASON: &str = "a change of an identifier domain states its reason";
 
+/// The detail of a time zone that is no IANA name.
+pub const NO_SUCH_TIME_ZONE: &str =
+    "the time zone of a domain is an IANA name, such as Europe/Amsterdam";
+
+/// Whether `name` is given and names no time zone.
+fn unknown_zone(name: Option<&str>) -> bool {
+    name.is_some_and(|name| time_zone(name).is_none())
+}
+
 /// Answers `POST {base}/operator/domains`: a new domain, its Source admitted
 /// at once.
 pub async fn create(operator: &Operator, request: Request) -> Response {
@@ -308,6 +322,9 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
     {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
+    if unknown_zone(new.time_zone.as_deref()) {
+        return problem::refuse(Kind::InvalidRequest, NO_SUCH_TIME_ZONE);
+    }
     if !operator.sources.admits(new.source_client_id.trim()) {
         return problem::refuse(Kind::SourceNotAdmitted, SOURCE_NOT_ADMITTED);
     }
@@ -316,8 +333,9 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         &IDENTIFIER_DOMAINS,
         sqlx::query_scalar(
             "INSERT INTO pix.identifier_domain
-                 (system, name, kind, source_client_id, sensitive, identifier_type, answered_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 (system, name, kind, source_client_id, sensitive, identifier_type, time_zone,
+                  answered_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (system) DO NOTHING
              RETURNING id",
         )
@@ -327,6 +345,7 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         .bind(new.source_client_id.trim())
         .bind(new.sensitive.unwrap_or(true))
         .bind(new.identifier_type.code())
+        .bind(new.time_zone.as_deref())
         .bind(new.answered_by.as_deref().map(str::trim)),
         (&new.system, new.reason.as_deref()),
     )
@@ -337,8 +356,8 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
     }
 }
 
-/// Answers `PATCH {base}/operator/domains/{id}`: a new name, a new Source or
-/// the domain retired.
+/// Answers `PATCH {base}/operator/domains/{id}`: a new name, a new Source, its
+/// time zone or the domain retired.
 pub async fn update(operator: &Operator, request: Request) -> Response {
     let (parts, id, change) = match change::requested::<DomainChange>(request, NO_SUCH_DOMAIN).await
     {
@@ -354,6 +373,9 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
     {
         return problem::refuse(Kind::InvalidRequest, NOT_A_DOMAIN);
     }
+    if unknown_zone(change.time_zone.name()) {
+        return problem::refuse(Kind::InvalidRequest, NO_SUCH_TIME_ZONE);
+    }
     if let Some(source) = &change.source_client_id
         && !operator.sources.admits(source.trim())
     {
@@ -364,13 +386,16 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
          SET name = coalesce($2, name),
              source_client_id = coalesce($3, source_client_id),
              retired_at = CASE WHEN $4 THEN now() ELSE retired_at END,
-             answered_by = coalesce($5, answered_by)
+             time_zone = CASE WHEN $5 THEN time_zone ELSE $6 END,
+             answered_by = coalesce($7, answered_by)
          WHERE id = $1",
     )
     .bind(id)
     .bind(change.name.as_deref().map(str::trim))
     .bind(change.source_client_id.as_deref().map(str::trim))
     .bind(change.retire)
+    .bind(change.time_zone.kept())
+    .bind(change.time_zone.name())
     .bind(change.answered_by.as_deref().map(str::trim));
     let written = change::change(
         operator,
@@ -379,10 +404,36 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    match finish(operator, &parts, written).await {
-        Ok(page) => outcome::body(StatusCode::OK, &page.domain, wire::JSON),
-        Err(refused) => *refused,
+    let mut domain = match finish(operator, &parts, written).await {
+        Ok(page) => page.domain,
+        Err(refused) => return *refused,
+    };
+    if !change.time_zone.kept() {
+        match moments_kept(operator, id).await {
+            Ok(kept) => domain.moments_kept = Some(kept),
+            Err(error) => return wire::failed(&error),
+        }
     }
+    outcome::body(StatusCode::OK, &domain, wire::JSON)
+}
+
+/// Reads how many numbers of the domain `id` have a first or a last day to come, whose
+/// moment a change of the time zone leaves as it was read.
+async fn moments_kept(operator: &Operator, id: Uuid) -> Result<u64, OperatorError> {
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM pix.identifier_period p
+                 JOIN pix.carried_identifier c ON c.id = p.carried_id
+                 JOIN pix.source_record r ON r.id = p.record_id AND r.head_version = p.version
+                 WHERE p.due_at IS NOT NULL AND p.over_at > now() AND c.domain_id = $1)
+              + (SELECT count(*) FROM pix.identifier_ahead a
+                 JOIN pix.source_record r ON r.id = a.record_id
+                 WHERE a.due_at IS NOT NULL AND a.domain_id = $1
+                   AND pix.still_ahead(a.record_id, a.version, r.head_version))",
+    )
+    .bind(id)
+    .fetch_one(operator.store.pool())
+    .await?;
+    Ok(count(kept))
 }
 
 /// The statements and the refusals of a write of an identifier domain.

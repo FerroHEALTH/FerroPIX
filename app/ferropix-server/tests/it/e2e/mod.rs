@@ -17,6 +17,7 @@ mod book_tutorial;
 mod budget;
 mod cli;
 mod decisions;
+mod ended;
 mod erase;
 mod evidence;
 mod feed;
@@ -33,12 +34,14 @@ mod leak;
 mod lists;
 mod match_identifiers;
 mod merges;
+mod new_year;
 mod notify;
 mod operator;
 mod operator_writes;
 mod outbox;
 mod pdqm_match;
 mod pdqm_search;
+mod periods;
 mod person_page;
 mod pixm;
 mod pseudo_bsn;
@@ -228,6 +231,7 @@ pub(crate) fn seeds() -> Vec<DomainSeed> {
             identifier_type: IdentifierType::Ni,
             source_client_id: String::from("synthetic-source"),
             sensitive: true,
+            time_zone: None,
         },
         DomainSeed {
             system: HOSPITAL_DOMAIN.to_owned(),
@@ -236,6 +240,7 @@ pub(crate) fn seeds() -> Vec<DomainSeed> {
             identifier_type: IdentifierType::Pi,
             source_client_id: String::from("synthetic-source"),
             sensitive: false,
+            time_zone: None,
         },
     ]
 }

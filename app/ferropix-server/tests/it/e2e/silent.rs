@@ -416,6 +416,25 @@ async fn a_pair_of_the_past_the_rules_would_hold_is_listed_with_the_reason() {
 }
 
 #[tokio::test]
+async fn a_child_joined_on_a_stand_in_one_source_replaced_since_is_listed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let baby = of(&ago(400), &["Baby"], json!({}));
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &baby).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &baby).await;
+    assert!(joined(&harness).await, "both began late");
+    let listed = unconfirmed(&harness.store).await.expect("the list reads");
+    assert_eq!(0, listed.len(), "nothing speaks against it yet");
+    let emma = of(&ago(400), &["Emma"], json!({}));
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &emma).await;
+    let listed = unconfirmed(&harness.store).await.expect("the list reads");
+    let reasons: Vec<_> = listed.iter().flat_map(|one| &one.reasons).collect();
+    assert_eq!(vec![&Reason::NumberAlone], reasons);
+}
+
+#[tokio::test]
 async fn the_number_two_waiting_newborns_share_answers_that_it_names_two() {
     if !e2e_enabled() {
         return;

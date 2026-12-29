@@ -42,6 +42,10 @@ pub struct Domain {
     pub sensitive: bool,
     /// The client id of its one Patient Identity Source.
     pub source_client_id: String,
+    /// The IANA name of the time zone the dates of its numbers are days in; `None`
+    /// when nobody named it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// The body that answers for its records (GDPR Art. 4(7)), for which alone they are
     /// erased; `None` until an administrator names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +69,10 @@ pub struct Domain {
     /// When a record of the domain was last fed, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_fed: Option<String>,
+    /// In the answer to a change of its time zone alone: the numbers with a first or a
+    /// last day to come whose moment was read before the change and stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moments_kept: Option<u64>,
 }
 
 /// What `GET {base}/operator/domains` answers with: one page of domains,
@@ -171,12 +179,60 @@ pub struct NewDomain {
     /// Whether its identifier values are sealed at rest; `true` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitive: Option<bool>,
+    /// The IANA name of the time zone the dates of its numbers are days in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// The body that answers for its records (GDPR Art. 4(7)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
     /// Why the domain is added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// What a change of a domain does to its time zone.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(from = "Option<String>", into = "Option<String>")]
+pub enum ZoneChange {
+    /// It stays, since the change does not name it.
+    #[default]
+    Kept,
+    /// The domain has none from now on: the change names it `null`.
+    Cleared,
+    /// It is the zone of this IANA name.
+    Named(String),
+}
+
+impl ZoneChange {
+    /// Returns whether the time zone stays.
+    #[must_use]
+    pub const fn kept(&self) -> bool {
+        matches!(self, Self::Kept)
+    }
+
+    /// Returns the name of the new zone, `None` when none is named.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named(name) => Some(name),
+            Self::Kept | Self::Cleared => None,
+        }
+    }
+}
+
+impl From<Option<String>> for ZoneChange {
+    fn from(name: Option<String>) -> Self {
+        name.map_or(Self::Cleared, Self::Named)
+    }
+}
+
+impl From<ZoneChange> for Option<String> {
+    fn from(change: ZoneChange) -> Self {
+        match change {
+            ZoneChange::Named(name) => Some(name),
+            ZoneChange::Kept | ZoneChange::Cleared => None,
+        }
+    }
 }
 
 /// The body of `PATCH {base}/operator/domains/{id}`, behind the
@@ -190,6 +246,10 @@ pub struct DomainChange {
     /// The client id of the new Patient Identity Source.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_client_id: Option<String>,
+    /// The time zone the dates of its numbers are days in, for the messages after the
+    /// change.
+    #[serde(skip_serializing_if = "ZoneChange::kept")]
+    pub time_zone: ZoneChange,
     /// The body that answers for its records from now on (GDPR Art. 4(7)).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,

@@ -57,6 +57,7 @@ async fn ihes_example_request_finds_the_patient_its_identifier_names() {
         identifier_type: IdentifierType::Pi,
         source_client_id: SOURCE.to_owned(),
         sensitive: true,
+        time_zone: None,
     }])
     .await;
     let patient = serde_json::json!({

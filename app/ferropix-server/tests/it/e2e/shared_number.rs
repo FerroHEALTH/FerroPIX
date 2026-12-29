@@ -99,6 +99,7 @@ async fn started() -> Harness {
         identifier_type: IdentifierType::Ppn,
         source_client_id: SOURCE.to_owned(),
         sensitive: true,
+        time_zone: None,
     });
     Harness::start(seeds).await
 }

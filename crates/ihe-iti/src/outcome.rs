@@ -274,19 +274,18 @@ pub(crate) fn failure_object(media: Option<&str>, body: &[u8]) -> Option<Object>
 /// The issue types of a failure answer's `OperationOutcome`, or none when the
 /// body is not one.
 pub(crate) fn issues(media: Option<&str>, body: &[u8]) -> Vec<IssueType> {
-    let Some(object) = failure_object(media, body) else {
-        return Vec::new();
-    };
+    read(media, body).map_or_else(Vec::new, |outcome| of(&outcome))
+}
+
+/// The `OperationOutcome` an answer holds, or none when the body is not one.
+pub(crate) fn read(media: Option<&str>, body: &[u8]) -> Option<OperationOutcome> {
+    let object = failure_object(media, body)?;
     if object.get("resourceType").and_then(Value::as_str) != Some("OperationOutcome") {
-        return Vec::new();
+        return None;
     }
-    // NOTE: FHIR R4 http.html, a failure body that is no `OperationOutcome` is a
-    // status alone; the status decides, and an undecodable outcome adds nothing.
-    let Ok(outcome) = OperationOutcome::from_json(&object, &mut Path::root("OperationOutcome"))
-    else {
-        return Vec::new();
-    };
-    of(&outcome)
+    // NOTE: FHIR R4 http.html, a body that is no `OperationOutcome` is a status
+    // alone; the status decides, and an undecodable outcome adds nothing.
+    OperationOutcome::from_json(&object, &mut Path::root("OperationOutcome")).ok()
 }
 
 #[cfg(test)]

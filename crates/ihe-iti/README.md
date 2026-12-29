@@ -92,7 +92,9 @@ the identifier the message names is refused before anything is sent.
 
 The answers are FHIR R4's conditional update and delete: `Fed::Created` for
 a `201`, `Fed::Updated` for a `200`, each with the `Location` the Manager
-named, `Removed::Deleted` for a `200` or `204` and `Removed::Accepted` for a
+named and the warnings it answered beside the success (`Receipt::warnings`: the
+issue type and the place of the identifier it did not store, never its value),
+`Removed::Deleted` for a `200` or `204` and `Removed::Accepted` for a
 `202`. A `412` is `SourceError::NotSelective`, every other answer
 `SourceError::Rejected` with its status and the issue types of its
 `OperationOutcome`, so a refusal or an outage never reads as an applied

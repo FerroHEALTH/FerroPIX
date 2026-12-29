@@ -178,6 +178,71 @@ async fn a_created_and_an_updated_answer_are_each_their_outcome() {
     assert!(fed.receipt().location().is_none());
 }
 
+/// The warnings a Source reads from the answer `status` with `body`, and what
+/// `Debug` shows of the outcome.
+async fn warned(status: u16, body: &str) -> (Option<Vec<(IssueType, Option<usize>)>>, String) {
+    let answer = ResponseTemplate::new(status).set_body_raw(body, FHIR_JSON);
+    let server = manager("PUT", answer).await;
+    let fed = source(&server)
+        .feed(&red(RED_VALUE), &alissa(), &OnBehalfOf::System, PROMPT)
+        .await
+        .expect("applied");
+    let warnings = fed.receipt().warnings().map(|warnings| {
+        warnings
+            .iter()
+            .map(|warning| (warning.issue(), warning.identifier()))
+            .collect()
+    });
+    (warnings, format!("{fed:?}"))
+}
+
+#[tokio::test]
+async fn the_warnings_beside_a_success_name_their_place_and_no_value() {
+    let issue = |severity: &str, code: &str, expression: &str| {
+        serde_json::json!({
+            "severity": severity,
+            "code": code,
+            "diagnostics": MANAGER_TEXT,
+            "expression": [expression]
+        })
+    };
+    let quoting = format!("Patient.identifier.where(value='{RED_VALUE}')");
+    let body = serde_json::json!({"resourceType": "OperationOutcome", "issue": [
+        issue("information", "informational", "Patient"),
+        issue("warning", "code-invalid", "Patient.identifier[0]"),
+        issue("warning", "business-rule", &quoting),
+        issue("warning", "business-rule", "Patient.identifier[999999990]"),
+        issue("warning", RED_VALUE, "Patient"),
+    ]})
+    .to_string();
+    for status in [200, 201] {
+        let (warnings, shown) = warned(status, &body).await;
+        assert_eq!(
+            Some(vec![
+                (IssueType::CodeInvalid, Some(0)),
+                (IssueType::BusinessRule, None),
+                (IssueType::BusinessRule, None),
+                (IssueType::Unrecognized, None),
+            ]),
+            warnings,
+            "{status}"
+        );
+        for value in [RED_VALUE, MANAGER_TEXT, "999999990"] {
+            assert!(!shown.contains(value), "{shown}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_success_with_no_outcome_to_read_stays_a_success() {
+    let none = Some(Vec::new());
+    for body in ["", "{", r#"{"resourceType":"Patient"}"#] {
+        assert_eq!(none, warned(200, body).await.0, "{body}");
+    }
+    let long = " ".repeat((1 << 16) + 1);
+    assert_eq!(None, warned(201, &long).await.0, "too long to read");
+}
+
 #[tokio::test]
 async fn a_criterion_matching_several_resources_is_not_selective() {
     let server = manager(

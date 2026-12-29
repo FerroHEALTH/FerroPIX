@@ -10,25 +10,26 @@ use http::header::LOCATION;
 use secrecy::SecretString;
 
 use super::error::SourceError;
-use super::{Fed, Receipt, Removed};
+use super::{Fed, Receipt, Removed, Warning};
 use crate::exchange;
-use crate::outcome;
+use crate::outcome::{self, IssueType};
 use crate::pixm::identifier::PatientReference;
 
-/// The longest failure answer the client reads for its issues. An
+/// The longest answer the client reads for its issues. An
 /// `OperationOutcome` is a few kilobytes at most.
 const LIMIT: usize = 1 << 16;
 
-/// What the answer `response` to a conditional update means.
-pub(super) async fn update(response: reqwest::Response) -> Result<Fed, SourceError> {
+/// What the answer `response` to a conditional update means, whose Patient
+/// carried `listed` identifiers.
+pub(super) async fn update(response: reqwest::Response, listed: usize) -> Result<Fed, SourceError> {
     let status = response.status();
     // NOTE: FHIR R4 http.html §3.1.0.4, a successful update answers 200 OK, or 201
     // Created when the interaction created the resource.
     if status == StatusCode::CREATED {
-        return Ok(Fed::Created(receipt(&response)));
+        return Ok(Fed::Created(receipt(response, listed).await));
     }
     if status == StatusCode::OK {
-        return Ok(Fed::Updated(receipt(&response)));
+        return Ok(Fed::Updated(receipt(response, listed).await));
     }
     Err(refusal(response).await)
 }
@@ -47,15 +48,58 @@ pub(super) async fn delete(response: reqwest::Response) -> Result<Removed, Sourc
     Err(refusal(response).await)
 }
 
-/// The `Location` of a successful update, when the Manager names one.
-fn receipt(response: &reqwest::Response) -> Receipt {
+/// The `Location` of a successful update, when the Manager names one, and the
+/// warnings of its `OperationOutcome`.
+async fn receipt(response: reqwest::Response, listed: usize) -> Receipt {
     let location = response
         .headers()
         .get(LOCATION)
         .and_then(|value| value.to_str().ok())
         .filter(|location| !location.is_empty())
         .map(|location| PatientReference::read(SecretString::from(location)));
-    Receipt { location }
+    // NOTE: FHIR R4 http.html §3.1.0.4, the status says that the update is applied,
+    // so an answer too long or cut off leaves only its warnings unread.
+    let warnings = exchange::read(response, LIMIT, |_status| SourceError::Timeout)
+        .await
+        .ok()
+        .map(|answer| warnings(answer.media.as_deref(), &answer.body, listed));
+    Receipt { location, warnings }
+}
+
+/// The issues of severity `warning` of an answer's `OperationOutcome`, none when
+/// the body is not one.
+fn warnings(media: Option<&str>, body: &[u8], listed: usize) -> Vec<Warning> {
+    let Some(outcome) = outcome::read(media, body) else {
+        return Vec::new();
+    };
+    outcome
+        .issue
+        .iter()
+        .filter(|issue| issue.severity.value.as_deref() == Some("warning"))
+        .map(|issue| Warning {
+            issue: issue
+                .code
+                .value
+                .as_deref()
+                .map_or(IssueType::Unrecognized, IssueType::from_code),
+            identifier: issue
+                .expression
+                .iter()
+                .filter_map(|expression| expression.value.as_deref())
+                .find_map(|expression| place(expression, listed)),
+        })
+        .collect()
+}
+
+/// The place `expression` names among the `listed` identifiers of the Patient
+/// sent, `None` for any other expression, whose text may quote a value.
+fn place(expression: &str, listed: usize) -> Option<usize> {
+    expression
+        .strip_prefix("Patient.identifier[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+        .filter(|place| *place < listed)
 }
 
 /// The error of a failure answer, read for its `OperationOutcome`'s issue

@@ -374,7 +374,8 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<MergeRecord>, 
          JOIN pix.candidate c ON c.status = 'linked' AND c.decided_at = m.made_at
          WHERE m.id = $1 AND c.id IS DISTINCT FROM $2
            AND EXISTS (SELECT 1 FROM pix.merge_effect e
-                       WHERE e.merge_id = m.id AND e.record_id IN (c.record_a, c.record_b))
+                       JOIN pix.source_record r ON e.record_id IN (r.id, r.replaced_by)
+                       WHERE e.merge_id = m.id AND r.id IN (c.record_a, c.record_b))
          ORDER BY c.id",
     )
     .bind(id)

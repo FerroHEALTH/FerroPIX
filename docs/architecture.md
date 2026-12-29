@@ -532,7 +532,10 @@ boundaries: our own design.
   gets `status = merged` and `merged_into`; every open link of the merged
   person is closed and reopened on the survivor, each move a `merge_effect`
   row; the candidates between the two persons' records are closed as
-  `linked`; a PMIR merge message goes to the `outbox` (section 6.3); the
+  `linked`, those of a record its Source replaced among them, which is where the
+  record that replaced it is (#1385), so a Source's merge closes the pair of its two
+  records, and a pair with a third record waits until the third is one patient with
+  the survivor; a PMIR merge message goes to the `outbox` (section 6.3); the
   action is recorded; commit.
 - **An unmerge**: only the latest merge the survivor is in can be
   reverted, into it or of it into another person, so reverts unwind in

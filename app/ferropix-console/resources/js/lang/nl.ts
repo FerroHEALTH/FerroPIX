@@ -399,7 +399,7 @@ export const nl: ConsoleMessages = {
         found: 'Gevonden',
         changedTitle: 'Een record is gewijzigd sinds dit paar is gevonden',
         changed: 'U ziet wat de records nu zeggen, daarop opnieuw gescoord.',
-        goneTitle: 'Een bron heeft een van de records verwijderd',
+        goneTitle: 'Een bron heeft een van de records verwijderd of vervangen',
         gone: 'Het paar kan niet meer worden gekoppeld. Kies “Geen match” om het uit de rij te halen.',
         deferredUntil: (by: string, day: string) => `Uitgesteld door ${by} tot ${day}.`,
         thisPair: 'Dit paar',

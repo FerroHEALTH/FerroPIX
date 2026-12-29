@@ -395,7 +395,7 @@ export const en = {
         found: 'Found',
         changedTitle: 'A record changed since this pair was found',
         changed: 'You see what the records state now, scored again on that.',
-        goneTitle: 'A source removed one of the records',
+        goneTitle: 'A source removed or replaced one of the records',
         gone: 'The pair can no longer be linked. Choose “Not a match” to take it out of the queue.',
         deferredUntil: (by: string, day: string) => `Deferred by ${by} until ${day}.`,
         thisPair: 'This pair',

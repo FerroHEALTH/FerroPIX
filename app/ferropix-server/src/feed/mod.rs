@@ -378,7 +378,8 @@ impl Feeder {
             }
             (step, _) => {
                 let mut transaction = self.store.pool().begin().await.map_err(store)?;
-                let applied = self.step_in(&mut transaction, step, context).await?;
+                // Boxed, so a revision, which is nearly every message, does not carry its size.
+                let applied = Box::pin(self.step_in(&mut transaction, step, context)).await?;
                 (transaction, applied)
             }
         };

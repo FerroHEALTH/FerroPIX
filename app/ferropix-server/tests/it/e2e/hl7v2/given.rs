@@ -8,10 +8,13 @@
 
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::StatusCode;
 
 use super::super::BSN_SYSTEM;
+use super::super::apart::{LABORATORY, called_two_patients, feed};
+use super::super::decisions::{fed, patient};
+use super::super::pixm::carrying;
 use super::super::undone::{merge_of, owner, undo};
 use super::left_out::{a40, has_bsn, told, two, warning};
 use super::{V2, adt, bsn, bsn_cx, code};
@@ -270,4 +273,70 @@ async fn the_number_an_a40_states_is_believed_before_the_merged_patient_s() {
     undone(&v2, &other).await;
     assert_eq!(Vec::<String>::new(), who(&v2, 5).await);
     assert_eq!(other, who(&v2, 6).await);
+}
+
+#[tokio::test]
+async fn a_merge_back_is_refused_until_the_first_is_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let [one, other, _] = three(&v2, &format!("~{}", bsn_cx(5))).await;
+    taken(&v2, &a40("O-1", "H-1^^^HOSP", "H-2^^^HOSP")).await;
+    let back = v2.send(&a40("O-2", "H-2^^^HOSP", "H-1^^^HOSP")).await;
+    assert_eq!(code(&back), "AE", "{back}");
+    assert_eq!(one, who(&v2, 5).await, "nothing moved");
+    undone(&v2, &other).await;
+    taken(&v2, &a40("O-3", "H-2^^^HOSP", "H-1^^^HOSP")).await;
+    assert_eq!(other, owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await);
+    assert_eq!(other, who(&v2, 5).await);
+}
+
+#[tokio::test]
+async fn a_second_number_where_another_record_of_the_patient_has_one_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let whole = format!("H-1^^^HOSP~{}", bsn_cx(5));
+    taken(&v2, &adt("A01", "P-1", &whole, 0, "19800229")).await;
+    let laboratory = patient(
+        LABORATORY_DOMAIN,
+        "L-1",
+        FAMILY_NAMES[0],
+        GIVEN_NAMES[0],
+        "1980-02-29",
+    );
+    let laboratory = carrying(&laboratory, BSN_SYSTEM, &bsn(5));
+    fed(&v2.pix, LABORATORY_DOMAIN, "L-1", &laboratory).await;
+    let one = owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await;
+    assert_eq!(one, owner(&v2.pix, LABORATORY_DOMAIN, "L-1").await);
+    taken(&v2, &adt("A08", "P-2", "H-1^^^HOSP", 0, "19800229")).await;
+    let second = format!("H-2^^^HOSP~{}", bsn_cx(6));
+    taken(&v2, &adt("A01", "P-3", &second, 3, "19700101")).await;
+    let other = owner(&v2.pix, HOSPITAL_DOMAIN, "H-2").await;
+    assert_eq!(
+        vec![warning("MRG^1^1", "0")],
+        taken(&v2, &a40("P-4", "H-1^^^HOSP", "H-2^^^HOSP")).await
+    );
+    assert!(has_bsn(&v2, "H-1", 5).await);
+    assert!(!has_bsn(&v2, "H-1", 6).await);
+    undone(&v2, &other).await;
+    assert_eq!(other, who(&v2, 6).await);
+}
+
+#[tokio::test]
+async fn an_a40_joins_no_third_patient_a_steward_called_another() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    called_two_patients(&v2.pix).await;
+    feed(&v2.pix, (HOSPITAL_DOMAIN, "H-9"), "Ada", None).await;
+    taken(&v2, &a40("R-1", "H-9^^^HOSP", "H-1^^^HOSP")).await;
+    assert!(has_bsn(&v2, "H-9", 0).await, "the number went along");
+    let third = owner(&v2.pix, LABORATORY_DOMAIN, "L-1").await;
+    assert_ne!(third, owner(&v2.pix, HOSPITAL_DOMAIN, "H-9").await);
+    feed(&v2.pix, LABORATORY, "Ada", Some(0)).await;
+    assert_ne!(third, owner(&v2.pix, HOSPITAL_DOMAIN, "H-9").await);
 }

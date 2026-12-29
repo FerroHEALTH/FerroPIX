@@ -363,8 +363,9 @@ boundaries: our own design.
   survivor's record takes the identifiers it lacks, in a version of its own:
   those an ADT^A40 states beside the pair (ITI TF-2 §3.8.4.2.2.4), and then
   those of the subsumed record, whose references become the survivor's
-  (§3.8.4.2.3), except a second one where a person has one, both of two such in
-  one message, and any when a newer message stated the list; each has a
+  (§3.8.4.2.3), except a second one where a person has one (one of the
+  subsumed record is held against every open record of the survivor's person),
+  both of two such in one message, and any when a newer message stated the list; each has a
   row in `identifier_given` with the merges that gave it (`feed::gained`, our
   own design); the
   subsumed record gets `active = false`
@@ -527,7 +528,9 @@ definition (section 4.3).
 by calling a pair two patients and by taking one record out of a person
 (`POST /operator/persons/{id}/separate`), which gives it a person of its own when
 no merge put it there. Neither tier joins such a pair again, whatever it shares
-and scores, also after either person was merged into a third; it is a candidate
+and scores, also after either person was merged into a third, and after a Source
+merged a record the decision names, which then holds for the record that replaced
+it; it is a candidate
 with the `kept_apart` conflict, unless a not-a-match stands on it. A steward's link
 and a Source's own merge still join them. The decisions are read only when a
 message would join two persons, so a feed that joins nobody spends no statement

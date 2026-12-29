@@ -333,6 +333,35 @@ async fn an_iti_104_merge_of_two_national_numbers_warns_that_one_finds_nobody() 
 }
 
 #[tokio::test]
+async fn an_iti_104_merge_gives_no_second_national_number_to_a_patient_another_record_gives_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let plain = |system, value| patient(system, value, "Ostendorp", "Mira", "1950-01-02");
+    for (system, value) in [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")] {
+        let whole = carrying(&plain(system, value), BSN_SYSTEM, bsn(57).expose());
+        fed(&harness, system, value, &whole).await;
+    }
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        &plain(HOSPITAL_DOMAIN, "H-1"),
+    )
+    .await;
+    let subsumed = patient(HOSPITAL_DOMAIN, "H-2", "Quaadvliet", "Mira", "1962-05-06");
+    let subsumed = carrying(&subsumed, BSN_SYSTEM, bsn(58).expose());
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &subsumed).await;
+    let body = replacing("H-2", "H-1", "Quaadvliet", "1962-05-06");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-2", &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!("warning", answer.json()["issue"][1]["severity"]);
+    assert!(carried_by(&harness, "H-1", bsn(57).expose()).await);
+    assert!(!carried_by(&harness, "H-1", bsn(58).expose()).await);
+}
+
+#[tokio::test]
 async fn a_number_that_joined_the_survivor_since_is_named_and_stays() {
     if !e2e_enabled() {
         return;

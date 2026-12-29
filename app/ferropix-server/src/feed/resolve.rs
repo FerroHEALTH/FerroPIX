@@ -19,6 +19,7 @@ use crate::feed::write::{Carried, Locked, Subjects};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
+use crate::store::held::{self, Held};
 use crate::store::record::{self, PersonId};
 
 impl Feeder {
@@ -73,11 +74,18 @@ impl Feeder {
             .await?;
         let (action, former) = replace(&mut *transaction, &locked, &kept, context).await?;
         let named = beside(carried.clone());
-        let (mut subject, mut held, mut version) =
+        let (mut subject, mut numbers, mut version) =
             current(&mut *transaction, keys, kept.id, &domains.list).await?;
-        let locks = [&held, &named, &before].map(|numbers| authoritative_keys(numbers));
+        let locks = [&numbers, &named, &before].map(|list| authoritative_keys(list));
         write::advisory(&mut *transaction, locks.concat()).await?;
         let person = link::open_person(&mut *transaction, kept.id).await?;
+        let known = match person {
+            Some(person) => held::of_persons(&mut *transaction, &[person.uuid()], &domains.numbers)
+                .await?
+                .remove(&person.uuid())
+                .unwrap_or_default(),
+            None => Held::default(),
+        };
         let (merge, joined) = undone::keep_announced(
             &mut *transaction,
             (&locked, action, former),
@@ -88,13 +96,15 @@ impl Feeder {
         let gift = Gift {
             merge,
             at: resolving.states.and_then(|states| states.at),
-            lists: &[&stated, &named, &before],
+            stated: &stated,
+            subsumed: [&named, &before],
+            person: &known,
         };
-        let holds = (&kept, held.clone());
+        let holds = (&kept, numbers.clone());
         let (given, declined) =
             gained::give(&mut *transaction, keys, holds, gift, &domains.list, context).await?;
         if given {
-            (subject, held, version) =
+            (subject, numbers, version) =
                 current(&mut *transaction, keys, kept.id, &domains.list).await?;
         }
         let mut merged: Vec<PersonId> = joined.into_iter().collect();
@@ -102,7 +112,7 @@ impl Feeder {
             kept.id,
             version,
             &subject,
-            &held,
+            &numbers,
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );

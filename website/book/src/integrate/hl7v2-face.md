@@ -103,7 +103,8 @@ are added too, also when the message does not repeat them (§3.8.4.2.3). Nothing
 else of the survivor changes; send an A08 for that.
 
 - A second number where a person has one, such as a second BSN, is not added, and
-  the `AA` says so. Of two such numbers in one PID-3 neither is added, since
+  the `AA` says so. For a number of the merged patient, one that another source
+  gave the survivor counts too. Of two such numbers in one PID-3 neither is added, since
   nothing tells which is the patient's.
 - A list of numbers in a newer message replaces the added ones. When an A08 of the
   survivor leaves one out, the `AA` says that it no longer finds the patient.

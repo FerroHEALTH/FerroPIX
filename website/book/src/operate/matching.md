@@ -110,7 +110,8 @@ a person can judge.
 
 Such a pair waits in the review queue with the `kept_apart` conflict, so a steward
 can still link it. A pair called two patients is asked again only once one of the
-two records changes. A source's own merge joins them too, since the source states
+two records changes. The decision also stands when a source merges one of the two
+into another number of its own. A source's own merge joins them too, since the source states
 that they are one.
 
 ## Hard conflicts

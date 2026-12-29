@@ -23,7 +23,8 @@ use crate::feed::attempt::{current, local_keys};
 use crate::feed::change::{Part, Parts, Stated, complete};
 use crate::feed::write::{self, Carried, Given, Locked, Version};
 use crate::feed::{Context, FeedError};
-use crate::matching::subject::Subject;
+use crate::matching::subject::{IdentifierKey, Subject};
+use crate::store::held::Held;
 use crate::store::record::{Blocks, Domain, DomainId, RecordId};
 use crate::store::seal::Sealer;
 use crate::store::{Store, StoreError, demographics};
@@ -49,9 +50,12 @@ pub(super) struct Gift<'a> {
     pub merge: Option<Uuid>,
     /// When the event was, as the message says.
     pub at: Option<jiff::Timestamp>,
-    /// The identifiers, in lists of which an earlier one is believed before a
-    /// later one.
-    pub lists: &'a [&'a [Carried]],
+    /// The identifiers the message states of the survivor.
+    pub stated: &'a [Carried],
+    /// Those of the subsumed record, the ones the message names first.
+    pub subsumed: [&'a [Carried]; 2],
+    /// What the survivor's person held before the merge.
+    pub person: &'a Held,
 }
 
 /// What becomes of each identifier a merge offers a record.
@@ -65,13 +69,17 @@ struct Chosen {
     declined: Vec<Declined>,
 }
 
-/// Returns what becomes of each identifier of `lists` at a record that holds
+/// Returns what becomes of each identifier of `gift` at a record that holds
 /// `held`.
 ///
 /// In a domain that gives a person one identifier the record takes the one the
 /// first list with any names, when it holds none and the list names no two:
-/// nothing tells which of two is the patient's.
-fn choose(held: &[Carried], lists: &[&[Carried]], domains: &[Domain]) -> Chosen {
+/// nothing tells which of two is the patient's. One of the subsumed record is not
+/// taken either when another record of the survivor's person holds a different
+/// one, where the Source's word on the survivor stands as it does in a feed.
+fn choose(held: &[Carried], gift: &Gift<'_>, domains: &[Domain]) -> Chosen {
+    let [named, before] = gift.subsumed;
+    let lists = [gift.stated, named, before];
     let mut chosen = Chosen::default();
     let mut seen: Vec<Declined> = Vec::new();
     for number in lists.iter().copied().flatten() {
@@ -87,8 +95,14 @@ fn choose(held: &[Carried], lists: &[&[Carried]], domains: &[Domain]) -> Chosen 
             continue;
         }
         let beside = |other: &&Carried| other.domain == number.domain;
+        let states = |list: &[Carried]| list.iter().any(|other| other.is(number));
+        let elsewhere = !states(gift.stated)
+            && gift
+                .person
+                .differs(&IdentifierKey::new(number.domain.uuid(), number.hmac));
         let one = !single(domains, number.domain)
-            || (!held.iter().any(|other| beside(&other))
+            || (!elsewhere
+                && !held.iter().any(|other| beside(&other))
                 && lists
                     .iter()
                     .find(|list| list.iter().any(|other| beside(&other)))
@@ -118,7 +132,7 @@ pub(super) async fn give(
     domains: &[Domain],
     context: &Context,
 ) -> Result<(bool, Vec<Declined>), FeedError> {
-    let mut chosen = choose(&numbers, gift.lists, domains);
+    let mut chosen = choose(&numbers, &gift, domains);
     if chosen.taken.is_empty() && chosen.held.is_empty() {
         return Ok((false, chosen.declined));
     }

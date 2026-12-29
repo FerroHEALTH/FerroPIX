@@ -23,3 +23,8 @@ CREATE TABLE pix.identifier_given (
 );
 
 CREATE INDEX identifier_given_by_idx ON pix.identifier_given USING gin (given_by);
+
+-- The records a surviving record replaced, which the decisions of a steward to
+-- keep two patients apart are followed through.
+CREATE INDEX merge_effect_replaced_by_idx ON pix.merge_effect (replaced_by)
+    WHERE replaced_by IS NOT NULL;

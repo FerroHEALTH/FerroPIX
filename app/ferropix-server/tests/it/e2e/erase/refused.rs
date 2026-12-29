@@ -62,9 +62,35 @@ fn patient(value: &str, by: Option<&str>) -> super::Document {
     .expect("a patient")
 }
 
+/// Gives the one person of `store` a pseudonym.
+async fn with_pseudonym(store: &Store) -> Uuid {
+    sqlx::query_scalar(
+        "WITH d AS (
+             INSERT INTO pix.pseudonym_domain (namespace, name)
+             VALUES ('urn:oid:2.999.77', 'Research') RETURNING id
+         )
+         INSERT INTO pix.pseudonym (person_id, domain_id, value)
+         SELECT p.id, d.id, uuidv4() FROM pix.person p, d RETURNING value",
+    )
+    .fetch_one(store.pool())
+    .await
+    .expect("a pseudonym")
+}
+
+/// The return of `value` to the patient `number` of `system`.
+fn returned(value: Uuid, system: &str, number: &str) -> Asked {
+    Asked {
+        namespace: String::from("urn:oid:2.999.77"),
+        value,
+        system: system.to_owned(),
+        number: number.to_owned(),
+        reason: String::from("the index was restored"),
+    }
+}
+
 /// Whether the store knows that an erased number was sent again.
 async fn sent_again(store: &Store) -> bool {
-    sqlx::query_scalar("SELECT bool_or(refused_at IS NOT NULL) FROM pix.erased_number")
+    sqlx::query_scalar("SELECT bool_or(refused_on IS NOT NULL) FROM pix.erased_number")
         .fetch_one(store.pool())
         .await
         .expect("the traces read")
@@ -158,7 +184,7 @@ async fn a_number_lapses_once_nobody_sent_it_for_the_whole_time() {
         let asked = asked(store, patient).await;
         erased(store, &asked).await.expect("erased");
     }
-    sqlx::raw_sql("UPDATE pix.erased_number SET erased_at = now() - interval '2 days'")
+    sqlx::raw_sql("UPDATE pix.erased_number SET erased_on = erased_on - 2")
         .execute(store.pool())
         .await
         .expect("two days go by");
@@ -252,31 +278,14 @@ async fn a_returned_pseudonym_brings_no_erased_patient_back() {
     let harness = refusing(synthetic_seeds()).await;
     let store = &harness.store;
     feed(&harness, HOSPITAL, Some(81), None).await;
-    let value: Uuid = sqlx::query_scalar(
-        "WITH d AS (
-             INSERT INTO pix.pseudonym_domain (namespace, name)
-             VALUES ('urn:oid:2.999.77', 'Research') RETURNING id
-         )
-         INSERT INTO pix.pseudonym (person_id, domain_id, value)
-         SELECT p.id, d.id, uuidv4() FROM pix.person p, d RETURNING value",
-    )
-    .fetch_one(store.pool())
-    .await
-    .expect("a pseudonym");
+    let value = with_pseudonym(store).await;
     let mut asked = asked(store, HOSPITAL).await;
     asked.pseudonyms_settled = true;
     erased(store, &asked).await.expect("erased");
 
     let national = bsn(81);
     for (system, number) in [(HOSPITAL.0, HOSPITAL.1), (BSN_SYSTEM, national.expose())] {
-        let asked = Asked {
-            namespace: String::from("urn:oid:2.999.77"),
-            value,
-            system: system.to_owned(),
-            number: number.to_owned(),
-            reason: String::from("the index was restored"),
-        };
-        let refused = give(store, &asked, &context()).await;
+        let refused = give(store, &returned(value, system, number), &context()).await;
         assert!(
             matches!(&refused, Err(ReturnError::NoPatient)),
             "{system}: {refused:?}"
@@ -285,4 +294,86 @@ async fn a_returned_pseudonym_brings_no_erased_patient_back() {
     for table in ["person", "pseudonym", "source_record"] {
         assert_eq!(0, count(store, table).await, "{table}");
     }
+}
+
+#[tokio::test]
+async fn the_pseudonym_of_an_erased_patient_is_given_to_nobody() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = refusing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, None, None).await;
+    let value = with_pseudonym(store).await;
+    let mut asked = asked(store, HOSPITAL).await;
+    asked.pseudonyms_settled = true;
+    erased(store, &asked).await.expect("erased");
+    sqlx::raw_sql("UPDATE pix.erased_number SET erased_on = erased_on - 2")
+        .execute(store.pool())
+        .await
+        .expect("two days go by");
+    let journal = journal_of(store).await;
+    let watching = tokio::spawn(standing::watch(store.clone(), journal));
+    // The number lapses, and the pseudonym does not: the record under it can last.
+    while count(store, "erased_number").await > 1 && !watching.is_finished() {}
+    watching.abort();
+
+    feed(&harness, SECOND, None, None).await;
+    let refused = give(store, &returned(value, SECOND.0, SECOND.1), &context()).await;
+    assert!(matches!(&refused, Err(ReturnError::Erased)), "{refused:?}");
+    assert_eq!(0, count(store, "pseudonym").await);
+    let other = returned(
+        Uuid::from_u128(0x5f0c_2a9e_0000_4000_8000_0000_0000_1352),
+        SECOND.0,
+        SECOND.1,
+    );
+    give(store, &other, &context()).await.expect("another one");
+}
+
+#[tokio::test]
+async fn a_number_lapses_also_beside_a_journal_that_is_not_whole() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = refusing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, None, None).await;
+    let asked = asked(store, HOSPITAL).await;
+    erased(store, &asked).await.expect("erased");
+    sqlx::raw_sql("UPDATE pix.erased_number SET erased_on = erased_on - 2")
+        .execute(store.pool())
+        .await
+        .expect("two days go by");
+    let lost = tempfile::tempdir().expect("an empty directory");
+    let journal = Journal::open(&journal_settings(lost.path())).expect("the journal opens");
+    let refused = standing::admitted(store, Some(&journal)).await;
+    assert!(
+        matches!(&refused, Err(JournalError::Behind(0))),
+        "{refused:?}"
+    );
+    let watching = tokio::spawn(standing::watch(store.clone(), journal));
+    while count(store, "erased_number").await > 0 && !watching.is_finished() {}
+    assert!(!watching.is_finished(), "a server that serves goes on");
+    watching.abort();
+}
+
+#[tokio::test]
+async fn a_trace_does_not_name_the_act_it_comes_from() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = refusing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, None, None).await;
+    let asked = asked(store, HOSPITAL).await;
+    erased(store, &asked).await.expect("erased");
+    let instants: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_schema = 'pix' AND table_name = 'erased_number'
+           AND data_type LIKE 'time%'",
+    )
+    .fetch_all(store.pool())
+    .await
+    .expect("the columns read");
+    assert_eq!(Vec::<String>::new(), instants, "days alone");
 }

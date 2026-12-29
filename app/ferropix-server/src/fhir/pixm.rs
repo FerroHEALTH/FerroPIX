@@ -450,7 +450,14 @@ impl Manager {
             let place = format!("Patient.meta.security[{place}]");
             warning(left_out::LABEL, Some(place))
         });
-        identifiers.chain(links).chain(labels).collect()
+        let active = left_out::still_active(&self.store, applied, patient)
+            .await
+            .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
+        identifiers
+            .chain(links)
+            .chain(labels)
+            .chain(active)
+            .collect()
     }
 
     /// Answers the outcome of a feed, whose record the feed transaction

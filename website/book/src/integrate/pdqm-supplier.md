@@ -34,7 +34,9 @@ PIXm Manager names in `targetId`:
   the answer alone.
 - The demographics are the current version of one of the person's records:
   a record of an `authoritative` domain first, then the most recently
-  received.
+  received. What that record does not state is shown as the person's master
+  identity states it, when a Source fed one over ITI-93: the link to a related
+  person, a contact, an address.
 - `meta.security` holds the strictest confidentiality any of the person's records has
   ([below](#security-labels)).
 - A merged person reads `active = false`, carries no demographics and has a
@@ -96,7 +98,7 @@ parameters in its URL join those of the body.
 | Parameter | Matches |
 |---|---|
 | `_id` | the person's id, exactly |
-| `active` | `true` for an active person, `false` for a merged one |
+| `active` | `true` for an active person, `false` for a merged one and for one whose every record its Source calls inactive |
 | `family`, `given` | a name part that starts with the value |
 | `identifier` | `system\|value` in that domain, or `value` in any domain, found by the value's HMAC; the master domain's value is the person's id |
 | `telecom` | a contact point's value, in the `ContactPoint.system` the token names |

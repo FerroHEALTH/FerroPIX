@@ -1,0 +1,1 @@
+- What only the master identity of a patient states, such as a link to a related person, a contact or a general practitioner, stays in ITI-78, ITI-119 and the ITI-93 messages when another source sends the patient. It was gone from that moment on. What the later record states still leads.

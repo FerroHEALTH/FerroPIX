@@ -360,6 +360,15 @@ async fn warnings(
                 diagnostics,
             });
         }
+        if left_out::still_active(store, applied, patient).await {
+            let (issue, diagnostics) = left_out::STILL_ACTIVE;
+            warnings.push(Warning {
+                change,
+                identifier: None,
+                issue,
+                diagnostics,
+            });
+        }
         let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
         links.extend(
             unused

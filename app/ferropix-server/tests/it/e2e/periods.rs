@@ -197,14 +197,14 @@ async fn an_iti_8_number_has_the_dates_of_cx_7_and_cx_8() {
     }
     let v2 = Box::pin(V2::start(Cursors::default())).await;
     let number = bsn(0);
-    let pid3 = format!("H-1^^^HOSP~{}^^20010203^29990101", bsn_cx(0));
+    let pid3 = format!("H-1^^^HOSP~{}^^^20010203^29990101", bsn_cx(0));
     let answer = v2.send(&adt("A01", "V-1", &pid3, 0, "19800229")).await;
     assert_eq!((code(&answer).as_str(), told(&answer)), ("AA", Vec::new()));
     assert_eq!(
         json!({"start": "2001-02-03", "end": FAR}),
         period_of(&v2.pix, "H-1", (BSN_SYSTEM, number.expose())).await
     );
-    let pid3 = format!("H-2^^^HOSP~{}^^29990101", bsn_cx(1));
+    let pid3 = format!("H-2^^^HOSP~{}^^^29990101", bsn_cx(1));
     let answer = v2.send(&adt("A01", "V-2", &pid3, 1, "19610412")).await;
     assert_eq!((code(&answer).as_str(), told(&answer)), ("AA", Vec::new()));
     let asked = v2.pix.pix_get(BSN_SYSTEM, bsn(1).expose(), &[]).await;
@@ -217,7 +217,7 @@ async fn an_iti_8_end_that_is_no_date_is_named_in_the_aa() {
         return;
     }
     let v2 = Box::pin(V2::start(Cursors::default())).await;
-    let pid3 = format!("H-1^^^HOSP~{}^^\"\"^31-12-2999", bsn_cx(0));
+    let pid3 = format!("H-1^^^HOSP~{}^^^\"\"^31-12-2999", bsn_cx(0));
     let answer = v2.send(&adt("A01", "V-1", &pid3, 0, "19800229")).await;
     assert_eq!(code(&answer), "AA", "{answer}");
     assert_eq!(vec![warning("PID^1^3^2^8", "102")], told(&answer));
@@ -234,7 +234,7 @@ async fn the_days_of_an_iti_8_number_are_in_the_zone_msh_7_names() {
         return;
     }
     let v2 = Box::pin(V2::start(Cursors::default())).await;
-    let pid3 = format!("H-1^^^HOSP~{}^^^29990101", bsn_cx(0));
+    let pid3 = format!("H-1^^^HOSP~{}^^^^29990101", bsn_cx(0));
     let message = adt("A01", "V-1", &pid3, 0, "19800229");
     let zoned = message.replacen("|20261025100000|", "|20261025100000+0100|", 1);
     assert_ne!(message, zoned, "MSH-7 names a zone");

@@ -137,7 +137,11 @@ pub(super) fn carried(
             validity: Validity::of(identifier, zone),
         });
     }
-    carried.sort_by_key(|c| (c.domain, c.hmac, std::cmp::Reverse(c.over_from())));
+    // Of two that last as long the one with a period stays: it says more.
+    carried.sort_by_key(|c| {
+        let lasts = std::cmp::Reverse(c.over_from());
+        (c.domain, c.hmac, lasts, c.validity.is_none())
+    });
     carried.dedup_by(|a, b| a.is(b));
     Ok(carried)
 }

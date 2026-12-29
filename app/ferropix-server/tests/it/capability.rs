@@ -545,7 +545,9 @@ const FIXTURE_ISSUER: &str = "http://localhost:8180";
 async fn the_console_fixtures_serve_the_statement_the_server_declares() {
     let issuer = Issuer::start().await;
     let secrets = Secrets::new();
-    let (app, _, _spool) = application(settings(&issuer, &secrets)).await;
+    let mut release = settings(&issuer, &secrets);
+    release.auth.scopes.erasure = None;
+    let (app, _, _spool) = application(release).await;
     let (status, _, text) = get(&app, "/fhir/metadata", None).await;
     assert_eq!(StatusCode::OK, status);
     let fixture: Value = serde_json::from_str(

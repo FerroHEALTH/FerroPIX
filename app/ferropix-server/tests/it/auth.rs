@@ -25,7 +25,7 @@ use ferrohealth_telemetry::request_log::RequestLog;
 use ferropix_server::audit::Audit;
 use ferropix_server::auth::Smart;
 use ferropix_server::auth::guard::{NOT_A_MACHINE, NOT_PERMITTED, NOT_THE_SOURCE, UNAUTHENTICATED};
-use ferropix_server::auth::table::{Mount, Need, ROUTES, Route, SourceRule};
+use ferropix_server::auth::table::{Need, ROUTES, Route, SourceRule};
 use ferropix_server::config::Config;
 use ferropix_server::config::settings::Settings;
 use ferropix_server::fhir::{self, Mounts};
@@ -512,7 +512,7 @@ impl Answer {
     /// operator API.
     fn refused_as(&self, route: &Route, issue: &str, kind: Kind, diagnostics: &str) {
         let label = format!("{} {}", route.method, route.path);
-        if route.mount == Mount::Operator {
+        if route.mount.is_operator() {
             assert_eq!(
                 (kind.problem_type().uri().to_owned(), diagnostics.to_owned()),
                 self.problem(),

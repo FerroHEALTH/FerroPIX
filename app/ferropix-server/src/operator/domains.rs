@@ -428,7 +428,9 @@ async fn moments_kept(operator: &Operator, id: Uuid) -> Result<u64, OperatorErro
               + (SELECT count(*) FROM pix.identifier_ahead a
                  JOIN pix.source_record r ON r.id = a.record_id
                  WHERE a.due_at IS NOT NULL AND a.domain_id = $1
-                   AND pix.still_ahead(a.record_id, a.version, r.head_version))",
+                   AND pix.still_ahead(a.record_id, a.version, r.head_version))
+              + (SELECT count(*) FROM pix.source_record r
+                 WHERE r.domain_id = $1 AND r.own_over_at > now())",
     )
     .bind(id)
     .fetch_one(operator.store.pool())

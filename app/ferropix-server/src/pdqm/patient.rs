@@ -220,9 +220,12 @@ pub(crate) fn identifier(system: &str, kind: IdentifierType, value: &str) -> Ide
     }
 }
 
-/// Returns the identifier `held` with the period its Source states.
+/// Returns the identifier `held` with the period its Source states, `old` when it is
+/// over.
 pub(crate) fn held_identifier(held: &xref::Held) -> Identifier {
     Identifier {
+        // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
+        r#use: held.over.then(|| "old".into()),
         period: held.period.as_deref().map(crate::store::identifier::period),
         ..identifier(&held.system, held.kind, held.value.expose())
     }

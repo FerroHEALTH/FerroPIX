@@ -44,6 +44,7 @@ use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
+use crate::matching::features::Changed;
 use crate::store::identifier::{begins_later, ended};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
@@ -429,7 +430,8 @@ fn pair(
 
 /// The warnings for the identifiers the patient is not found by after
 /// `applied`, the message `read` of a sender that feeds `domain`: those of
-/// PID-3, and then those a merge named that PID-3 does not hold.
+/// PID-3, and then those a merge named that PID-3 does not hold; and those for a change
+/// of who the patient is.
 fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Error> {
     let now = jiff::Timestamp::now();
     let listed = read.carried.iter().map(|cx| {
@@ -468,6 +470,16 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the identifier is not stored: its last valid day is over",
                 ),
+                Why::Ended => (
+                    at(Some(8)),
+                    ErrorCode::Accepted,
+                    "the patient is not found by this identifier any more: its last valid day is over; the record is kept",
+                ),
+                Why::PassedOn => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "another patient had this identifier, and this message began a new patient; if it is the same person, let a steward join them; to keep one patient from the start, list the identifier twice in PID-3, with the last day it had and with its new first day",
+                ),
                 Why::Early => (
                     at(Some(7)),
                     ErrorCode::Accepted,
@@ -492,7 +504,24 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
             warning_at(at, code, text)
         })
         .chain(read.carried.iter().flat_map(undated))
+        .chain(changes(applied.changed))
         .collect()
+}
+
+/// What a changed given name is told.
+const GIVEN_CHANGED: &str = "the given name of this record was changed; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
+
+/// What a changed birth year is told.
+const YEAR_CHANGED: &str = "the birth year of this record was changed; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
+
+/// The warnings for what a message `changed` of who the patient of its record is.
+fn changes(changed: Changed) -> impl Iterator<Item = Error> {
+    let given = changed.given.then_some((5, GIVEN_CHANGED));
+    let year = changed.year.then_some((7, YEAR_CHANGED));
+    given.into_iter().chain(year).map(|(field, text)| {
+        let at = location("PID", 1, field, None, None);
+        warning_at(at, ErrorCode::Accepted, text)
+    })
 }
 
 /// The warnings for the dates of `cx` that are not read, so the number is valid
@@ -621,7 +650,9 @@ fn records(call: &Call, read: &Read, applied: Result<&Applied, &FeedError>) -> V
                 Action::Create => FeedAction::Create,
                 _ => FeedAction::Update,
             };
-            vec![records::v2_feed(call, action, &read.own, Outcome::Success)]
+            let exchange = records::v2_feed(call, action, &read.own, Outcome::Success);
+            let changes = std::iter::once((applied.person, applied.changed));
+            vec![records::telling(exchange, changes)]
         }
         (Ok(_), Some(subsumed)) => vec![
             records::v2_feed(call, FeedAction::Update, &read.own, Outcome::Success),
@@ -666,6 +697,9 @@ fn refusal(error: &FeedError) -> Settled {
             ErrorCode::UnknownKeyIdentifier,
             "the surviving identifier names no active record of the domain",
         )),
+        FeedError::HolderUnclear(why) => {
+            Settled::refused(fault_at(identifier(), ErrorCode::Application, why.in_v2()))
+        }
         FeedError::Demographics(_)
         | FeedError::Evidence
         | FeedError::Notice

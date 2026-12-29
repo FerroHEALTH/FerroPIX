@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use super::BSN_SYSTEM;
 use super::merges::{revert, revert_preview};
 use super::pixm::{Answer, Harness, SOURCE, STRANGER, pix_uri, synthetic_seeds};
-use super::told::outcome;
+use super::told::{on, outcome};
 use crate::auth::bearer;
 
 /// The master domain: the Registry's public base URL (PMIR 1.6.0
@@ -420,7 +420,14 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
     let kinds: Vec<_> = links.iter().map(|link| link["type"].as_str()).collect();
     assert_eq!(vec![Some("seealso")], kinds, "replaced by none");
     let update = bundle("Update", &[("ex-patient-update", SECOND)]);
-    applied(&feed(&harness, &update, FHIR_JSON).await);
+    assert_eq!(
+        (
+            String::from("ok"),
+            vec![on(0, "", "business-rule"), on(0, "", "business-rule")]
+        ),
+        outcome(&feed(&harness, &update, FHIR_JSON).await),
+        "applied, with a warning for the given name and one for the birth year"
+    );
 }
 
 #[tokio::test]

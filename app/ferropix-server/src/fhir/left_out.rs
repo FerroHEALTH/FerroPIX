@@ -3,8 +3,8 @@
 
 //! What the FHIR face tells a Source of an identifier that does not find its
 //! patient, of a link whose statement the store does not hold, of a security
-//! label it does not keep and of an element whose value is not read, in the answer to
-//! ITI-104 and to ITI-93.
+//! label it does not keep, of an element whose value is not read and of a change of who
+//! the patient is, in the answer to ITI-104 and to ITI-93.
 //!
 //! PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
@@ -18,6 +18,7 @@ use url::Url;
 use crate::feed::Applied;
 use crate::feed::untaken::Why;
 use crate::fhir::registry::{Surviving, surviving_id};
+use crate::matching::features::Changed;
 use crate::matching::unread;
 use crate::pdqm::PdqError;
 use crate::pdqm::patient::persons;
@@ -43,6 +44,14 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
         Why::Over => (
             IssueType::BusinessRule,
             "the identifier is not stored: its use is old or its period is over",
+        ),
+        Why::Ended => (
+            IssueType::BusinessRule,
+            "the patient is not found by this identifier any more: its use is old or its period is over; the record is kept",
+        ),
+        Why::PassedOn => (
+            IssueType::BusinessRule,
+            "another patient had this identifier, and this message began a new patient; if it is the same person, let a steward join the two; to keep one patient from the start, list the identifier twice, with the period it had and with its new one",
         ),
         Why::Early => (
             IssueType::BusinessRule,
@@ -89,6 +98,25 @@ pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     IssueType::BusinessRule,
     "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
+
+/// Returns the place in the `Patient` of each thing that says who the patient is and that
+/// a message `changed`, with what its Source is told of it.
+pub(super) fn changed(
+    changed: Changed,
+) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+    let given = changed.given.then_some((
+        "Patient.name",
+        "the given name of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+    ));
+    let year = changed.year.then_some((
+        "Patient.birthDate",
+        "the birth year of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+    ));
+    given
+        .into_iter()
+        .chain(year)
+        .map(|(place, text)| (place, (IssueType::BusinessRule, text)))
+}
 
 /// Whether `patient`, which its Source calls inactive with no link that replaces it,
 /// is served as active after `applied`.

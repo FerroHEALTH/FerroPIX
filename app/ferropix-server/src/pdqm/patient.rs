@@ -166,19 +166,6 @@ pub async fn patients(
         })
         .collect();
     let mut held = xref::identifiers_of(&mut *connection, keys, &ids).await?;
-    let mut identifiers: BTreeMap<Uuid, Vec<Identifier>> = BTreeMap::new();
-    for person in persons {
-        let held = held.remove(&person.id).unwrap_or_default();
-        let id = person.id.to_string();
-        // NOTE: PMIR 1.6.0 §2:3.93.4.1.3: the master domain is the Registry's base URL, so its record repeats the master identifier.
-        identifiers.insert(
-            person.id,
-            held.iter()
-                .filter(|held| !(held.system == master && held.value.expose() == id))
-                .map(held_identifier)
-                .collect(),
-        );
-    }
     let mut patients = BTreeMap::new();
     for person in persons {
         let (mut patient, security, active) = match served.remove(&person.id) {
@@ -196,8 +183,13 @@ pub async fn patients(
             security: security.into_iter().collect(),
             ..Meta::default()
         });
+        // NOTE: PMIR 1.6.0 §2:3.93.4.1.3: the master domain is the Registry's base URL, so its record repeats the master identifier.
+        let held = held.remove(&person.id).unwrap_or_default();
+        let theirs = held
+            .iter()
+            .filter(|held| !(held.system == master && held.value.expose() == id));
         patient.identifier = std::iter::once(identifier(master, IdentifierType::Pi, &id))
-            .chain(identifiers.remove(&person.id).unwrap_or_default())
+            .chain(theirs.map(held_identifier))
             .collect();
         patient.active = Some((active && !person.merged()).into());
         if let Some(survivor) = person.survivor {

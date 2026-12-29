@@ -180,57 +180,75 @@ fn older(given: &[&str], mut said: Value) -> Value {
     said
 }
 
+/// Holds that a record of the hospital and one of the laboratory, both of [`older`], stay
+/// two and wait for a steward.
+///
 /// One name, one number and one birth date join no record to a child that is known to be
 /// one of several, whenever the records began: a load of old records brings the stand-ins
 /// of its day, and twins may share a first given name.
+async fn wait_beside_a_known_twin(hospital: (&[&str], Value), laboratory: (&[&str], Value)) {
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (system, value, (given, said)) in [
+        (HOSPITAL_DOMAIN, "H-1", hospital),
+        (LABORATORY_DOMAIN, "L-1", laboratory),
+    ] {
+        fed(&harness, system, value, &older(given, said)).await;
+    }
+    assert!(!joined(&harness).await, "two children stay two");
+    assert_eq!(1, queue(&harness, "").await.total, "the pair waits");
+}
+
 #[tokio::test]
-async fn an_older_child_known_to_be_one_of_several_is_joined_by_no_name() {
+async fn an_older_stand_in_that_says_nothing_waits_beside_a_known_second_child() {
     if !e2e_enabled() {
         return;
     }
-    let one: &[&str] = &["Mohammed"];
-    let both: &[&str] = &["Mohammed", "Ali"];
-    let baby: &[&str] = &["Baby girl"];
-    let (second, several) = (
+    let second = json!({"multipleBirthInteger": 2});
+    wait_beside_a_known_twin((&["Baby girl"], second), (&["Baby girl"], json!({}))).await;
+}
+
+#[tokio::test]
+async fn a_shared_first_name_waits_beside_a_child_known_to_be_one_of_several() {
+    if !e2e_enabled() {
+        return;
+    }
+    let several = json!({"multipleBirthBoolean": true});
+    wait_beside_a_known_twin((&["Mohammed", "Ali"], several), (&["Mohammed"], json!({}))).await;
+}
+
+#[tokio::test]
+async fn a_shared_first_name_with_an_order_that_is_not_read_waits_beside_a_known_second_child() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (second, zero) = (
         json!({"multipleBirthInteger": 2}),
-        json!({"multipleBirthBoolean": true}),
+        json!({"multipleBirthInteger": 0}),
     );
-    for ((given, said), (other, beside)) in [
-        ((baby, &second), (baby, json!({}))),
-        ((both, &several), (one, json!({}))),
-        ((both, &second), (one, json!({"multipleBirthInteger": 0}))),
-        ((baby, &second), (baby, json!({"multipleBirthInteger": 1}))),
-    ] {
-        let harness = Harness::start(synthetic_seeds()).await;
-        fed(
-            &harness,
-            HOSPITAL_DOMAIN,
-            "H-1",
-            &older(given, said.clone()),
-        )
-        .await;
-        fed(
-            &harness,
-            LABORATORY_DOMAIN,
-            "L-1",
-            &older(other, beside.clone()),
-        )
-        .await;
-        assert!(
-            !joined(&harness).await,
-            "{given:?} {said}, {other:?} {beside}"
-        );
-        assert_eq!(1, queue(&harness, "").await.total, "the pair waits");
+    wait_beside_a_known_twin((&["Mohammed", "Ali"], second), (&["Mohammed"], zero)).await;
+}
+
+#[tokio::test]
+async fn older_stand_ins_of_two_orders_stay_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (second, first) = (
+        json!({"multipleBirthInteger": 2}),
+        json!({"multipleBirthInteger": 1}),
+    );
+    wait_beside_a_known_twin((&["Baby girl"], second), (&["Baby girl"], first)).await;
+}
+
+#[tokio::test]
+async fn older_stand_ins_of_one_order_are_one_child() {
+    if !e2e_enabled() {
+        return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    fed(
-        &harness,
-        HOSPITAL_DOMAIN,
-        "H-1",
-        &older(baby, second.clone()),
-    )
-    .await;
-    fed(&harness, LABORATORY_DOMAIN, "L-1", &older(baby, second)).await;
+    let second = older(&["Baby girl"], json!({"multipleBirthInteger": 2}));
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &second).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &second).await;
     assert!(joined(&harness).await, "one order is one child");
 }
 

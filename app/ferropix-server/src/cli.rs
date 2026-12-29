@@ -8,9 +8,10 @@
 //! server beside it for its readiness, `db migrate` applies the pending
 //! migrations and the domain seed, `db reseal` rotates the sealing key, and
 //! `matching estimate` estimates each field's `u` from the store, and
-//! `matching unconfirmed` lists the persons a number alone joined, and
-//! `pseudonym return` gives pseudonyms back after a restore. No specification
-//! governs the command line: our own design.
+//! `matching unconfirmed` lists the persons a number alone joined,
+//! `pseudonym return` gives pseudonyms back after a restore, and
+//! `erasure replay` and `erasure new-journal` work on the journal of erasures. No
+//! specification governs the command line: our own design.
 
 use std::path::PathBuf;
 
@@ -58,6 +59,52 @@ pub enum Command {
         /// The job to run.
         #[command(subcommand)]
         command: PseudonymCommand,
+    },
+    /// Works on the journal of erasures.
+    Erasure {
+        /// The job to run.
+        #[command(subcommand)]
+        command: ErasureCommand,
+    },
+}
+
+/// The `erasure` jobs.
+#[derive(Debug, Subcommand, PartialEq, Eq)]
+pub enum ErasureCommand {
+    /// Erases again what a restored store brought back, and only says what it
+    /// would do unless `--apply` is given.
+    Replay {
+        /// The administrator who does it, for the audit trail.
+        #[arg(long, value_name = "NAME")]
+        administrator: String,
+        /// Does it; without it nothing is written.
+        #[arg(long)]
+        apply: bool,
+        /// Erases a line that is `by hand` because something was done since the
+        /// restore; repeatable.
+        #[arg(long = "do", value_name = "LINE")]
+        again: Vec<u64>,
+        /// Leaves the records of a line that is `by hand` in the store;
+        /// repeatable, with `--reason`.
+        #[arg(long, value_name = "LINE")]
+        leave: Vec<u64>,
+        /// Why the lines of `--leave` stay, for the audit trail.
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+    },
+    /// Has the store begin a new journal in the empty directory `[erasure]`
+    /// names, or keep none when there is no such table, and only says what
+    /// that means unless `--apply` is given.
+    NewJournal {
+        /// The administrator who decides it, for the audit trail.
+        #[arg(long, value_name = "NAME")]
+        administrator: String,
+        /// Why, for the audit trail.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+        /// Does it; without it nothing is written.
+        #[arg(long)]
+        apply: bool,
     },
 }
 
@@ -133,6 +180,12 @@ impl Command {
             Self::Pseudonym {
                 command: PseudonymCommand::Return { .. },
             } => "pseudonym return",
+            Self::Erasure {
+                command: ErasureCommand::Replay { .. },
+            } => "erasure replay",
+            Self::Erasure {
+                command: ErasureCommand::NewJournal { .. },
+            } => "erasure new-journal",
         }
     }
 }
@@ -145,7 +198,7 @@ mod tests {
 
     use ferrohealth_server::cli::{Common, ConfigCommand};
 
-    use super::{Cli, Command, DbCommand, MatchingCommand, PseudonymCommand};
+    use super::{Cli, Command, DbCommand, ErasureCommand, MatchingCommand, PseudonymCommand};
 
     #[test]
     fn the_command_line_is_well_formed() {
@@ -207,6 +260,9 @@ mod tests {
             vec!["ferropix", "matching"],
             vec!["ferropix", "pseudonym"],
             vec!["ferropix", "pseudonym", "return", "--file", "list"],
+            vec!["ferropix", "erasure"],
+            vec!["ferropix", "erasure", "replay"],
+            vec!["ferropix", "erasure", "new-journal", "--administrator", "a"],
         ] {
             assert!(Cli::try_parse_from(&args).is_err(), "{args:?}");
         }
@@ -260,6 +316,26 @@ mod tests {
                 parsed.command
             );
         }
+    }
+
+    #[test]
+    fn erasure_replay_takes_an_answer_for_each_line() {
+        let args =
+            "ferropix erasure replay --administrator a --do 3 --leave 4 --leave 6 --reason claim";
+        let parsed = Cli::try_parse_from(args.split(' ')).expect("it parses");
+        assert_eq!("erasure replay", parsed.command.spelling());
+        assert_eq!(
+            Command::Erasure {
+                command: ErasureCommand::Replay {
+                    administrator: String::from("a"),
+                    apply: false,
+                    again: vec![3],
+                    leave: vec![4, 6],
+                    reason: Some(String::from("claim")),
+                }
+            },
+            parsed.command
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ Commands:
   db           Works on the database
   matching     Works on the matching
   pseudonym    Works on the pseudonyms
+  erasure      Works on the journal of erasures
   help         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -302,6 +303,94 @@ Options:
 
       --apply
           Writes the changes; without it nothing is written
+
+  -h, --help
+          Print help
+```
+
+### `ferropix erasure`
+
+```text
+Works on the journal of erasures
+
+Usage: ferropix erasure [OPTIONS] <COMMAND>
+
+Commands:
+  replay       Erases again what a restored store brought back, and only says what it would do
+               unless `--apply` is given
+  new-journal  Has the store begin a new journal in the empty directory `[erasure]` names, or keep
+               none when there is no such table, and only says what that means unless `--apply` is
+               given
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+  -h, --help
+          Print help
+```
+
+### `ferropix erasure replay`
+
+```text
+Erases again what a restored store brought back, and only says what it would do unless `--apply` is
+given
+
+Usage: ferropix erasure replay [OPTIONS] --administrator <NAME>
+
+Options:
+      --administrator <NAME>
+          The administrator who does it, for the audit trail
+
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --apply
+          Does it; without it nothing is written
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --do <LINE>
+          Erases a line that is `by hand` because something was done since the restore; repeatable
+
+      --leave <LINE>
+          Leaves the records of a line that is `by hand` in the store; repeatable, with `--reason`
+
+      --reason <TEXT>
+          Why the lines of `--leave` stay, for the audit trail
+
+  -h, --help
+          Print help
+```
+
+### `ferropix erasure new-journal`
+
+```text
+Has the store begin a new journal in the empty directory `[erasure]` names, or keep none when there
+is no such table, and only says what that means unless `--apply` is given
+
+Usage: ferropix erasure new-journal [OPTIONS] --administrator <NAME> --reason <TEXT>
+
+Options:
+      --administrator <NAME>
+          The administrator who decides it, for the audit trail
+
+      --config <PATH>
+          The TOML configuration file; unset, the product's `_CONFIG` variable names it
+
+      --reason <TEXT>
+          Why, for the audit trail
+
+      --set <KEY=VALUE>
+          One configuration key set over the file and the environment, as `key=value`; repeatable
+
+      --apply
+          Does it; without it nothing is written
 
   -h, --help
           Print help

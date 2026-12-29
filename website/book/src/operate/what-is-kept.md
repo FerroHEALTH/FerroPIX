@@ -21,6 +21,7 @@ The versions stay, and the next message of the source brings the patient back.
 | What an outbound message says of a patient (ITI-93, ITI-10, XCPD) | until it is delivered or given up; a message that a recipient does not take waits until it does, or until you pass over it |
 | The row of a delivered or abandoned message: when, to whom, the outcome | [`outbox.retention`](configuration.md#outbox), 30 days by default |
 | The receipt of an HL7 v2 message | 30 days |
+| A line of the [journal of erasures](configuration.md#erasure), when you keep one: the act and the random ids of the records, sealed | `erasure.keep_numbers`; its number and date stay |
 | An audit record | until your audit repository took it; the period there is the repository's |
 
 "Until" is what a reader of the database sees. On disk a row that is emptied or

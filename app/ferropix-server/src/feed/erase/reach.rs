@@ -125,6 +125,23 @@ pub(super) async fn read(
     Ok(reach)
 }
 
+/// Locks all that the erasure of `record` of the domain `system` reaches and returns it,
+/// or [`EraseError::Stale`] when it changed before the locks were held.
+pub(super) async fn locked(
+    connection: &mut PgConnection,
+    system: &str,
+    record: RecordId,
+) -> Result<Reach, EraseError> {
+    let seen = read(&mut *connection, system, record).await?;
+    seen.hold(&mut *connection).await?;
+    let reach = read(connection, system, record).await?;
+    if reach == seen {
+        Ok(reach)
+    } else {
+        Err(EraseError::Stale)
+    }
+}
+
 /// Returns the persons `records` were ever in, with the survivor each was merged into
 /// and all that were merged into that one: whether each is merged into nobody, and
 /// whether it stays.
@@ -207,7 +224,7 @@ impl Reach {
     /// so the records of the Sources that stay are locked too. Otherwise such a feed
     /// would wait on the served row and then write what it had read of the erased one.
     /// The caller reads the reach again: what came to be before the locks is in it.
-    pub(super) async fn hold(&self, connection: &mut PgConnection) -> Result<(), EraseError> {
+    async fn hold(&self, connection: &mut PgConnection) -> Result<(), EraseError> {
         // A load holds its row while it waits for the persons it tells of.
         sqlx::query("SELECT 1 FROM pix.pseudonym_load ORDER BY subscription_id FOR UPDATE")
             .execute(&mut *connection)

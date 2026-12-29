@@ -28,6 +28,8 @@
 //!   names and its `MessageHeader`.
 //! - A pseudonym minted on an ITI-83 ask, on BALP Create, naming the
 //!   person and the pseudonymisation domain, never the value.
+//! - A line of the journal of erasures done again, and a new journal, on BALP Update,
+//!   naming no patient.
 //! - A steward action, in [`operator`]: a `RESTful` activity on the person (BALP 1.1.4
 //!   §3:5.7.3), a read for a view and an update for a decision; a steward's
 //!   search, a BALP Patient Query record per person found or a Query record
@@ -578,6 +580,38 @@ pub fn pseudonym_minted(call: &Call, person: &str, namespace: &str, outcome: Out
                 security_labels: Vec::new(),
             }),
         ],
+    )
+}
+
+/// Returns the record of a change to what the store holds of the journal of erasures:
+/// a line that was done again after a restore, or a new journal, as `details` say.
+///
+/// The record is BALP Update (BALP 1.1.4 §3:5.7.3). It names no patient, as the line
+/// does not.
+#[must_use]
+pub fn erasure_journal(call: &Call, details: &[(&str, String)]) -> Exchange {
+    call.exchange(
+        EventKind {
+            profile: "https://profiles.ihe.net/ITI/BALP/StructureDefinition/IHE.BasicAudit.Update",
+            event_type: REST,
+            subtypes: vec![UPDATE],
+            action: "U",
+            client: SOURCE_ROLE,
+            server: DESTINATION_ROLE,
+        },
+        Outcome::Success,
+        vec![Entity::Described(Described {
+            what: None,
+            kind: SYSTEM_OBJECT,
+            role: Some(DOMAIN_RESOURCE),
+            name: Some(String::from("erasure-journal")),
+            description: None,
+            details: details
+                .iter()
+                .map(|(name, value)| Detail::new(*name, value.as_str()))
+                .collect(),
+            security_labels: Vec::new(),
+        })],
     )
 }
 

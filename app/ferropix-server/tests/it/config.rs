@@ -772,3 +772,23 @@ fn the_quickstart_configuration_resolves_with_its_two_secret_files() {
         "the hospital, the BSN and the pseudonymised BSN, both sealed and authoritative"
     );
 }
+
+#[test]
+fn a_journal_of_erasures_has_its_key_and_its_time_beside_it() {
+    let secrets = Secrets::new();
+    let environment = secrets.environment();
+    let key = environment
+        .get("FERROPIX__DB__DATA_KEY_FILE")
+        .expect("a key file");
+    let whole = format!(
+        "{FULL}\n[erasure]\njournal = \"/journal\"\nkey_file = \"{key}\"\nkeep_numbers = \"400d\"\n"
+    );
+    let settings = resolve(&whole, &secrets).expect("the section resolves");
+    let erasure = settings.erasure.expect("a journal of erasures");
+    assert_eq!(std::time::Duration::from_hours(400 * 24), erasure.keep);
+    let settings = resolve(FULL, &secrets).expect("the section may be left out");
+    assert!(settings.erasure.is_none());
+    let misspelt = whole.replacen("keep_numbers", "keep_number", 1);
+    let refused = resolve(&misspelt, &secrets).expect_err("an unknown key is refused");
+    assert!(refused.to_string().contains("keep_number"), "{refused}");
+}

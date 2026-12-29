@@ -7,6 +7,12 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use std::path::Path;
+
+use ferropix_server::config::section::db::SealingKey;
+use ferropix_server::config::section::erasure::ErasureSettings;
+use ferropix_server::feed::erase::journal::Journal;
+use ferropix_server::feed::erase::standing::{self, AnewError};
 use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase, reach};
 use ferropix_server::store::Store;
 use ferropix_server::store::record::RecordId;
@@ -23,6 +29,7 @@ use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
 
 mod raced;
+mod restored;
 mod told;
 mod values;
 
@@ -95,22 +102,70 @@ async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure
     }
 }
 
+/// The settings of a journal in `dir`, under the one key of the cases.
+fn journal_settings(dir: &Path) -> ErasureSettings {
+    ErasureSettings {
+        journal: dir.to_owned(),
+        key: SealingKey::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+            .expect("a key"),
+        keep: std::time::Duration::from_hours(24),
+    }
+}
+
+/// The journal of `store`, which begins one now when it keeps none.
+async fn journal_of(store: &Store) -> Journal {
+    let begun = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("erasures-{}", Uuid::now_v7()));
+    if kept_by(store).await.is_none() {
+        std::fs::create_dir_all(&begun).expect("a directory for it");
+        let journal = Journal::open(&journal_settings(&begun)).expect("the journal opens");
+        anew(store, Some(&journal)).await.expect("it begins");
+    }
+    let kept = kept_by(store).await.expect("the store keeps a journal");
+    // Named for the journal, so that a restored store finds the one it kept.
+    let dir = begun.with_file_name(format!("erasures-{kept}"));
+    if begun.exists() {
+        std::fs::rename(&begun, &dir).expect("it gets its name");
+    }
+    Journal::open(&journal_settings(&dir)).expect("the journal opens")
+}
+
+/// The id of the journal `store` keeps.
+async fn kept_by(store: &Store) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT journal FROM pix.erasure_journal")
+        .fetch_one(store.pool())
+        .await
+        .expect("the row reads")
+}
+
+/// Has `store` begin a journal in the directory of `journal`, or keep none.
+async fn anew(store: &Store, journal: Option<&Journal>) -> Result<(), AnewError> {
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let by = ("synthetic-administrator", "a synthetic reason");
+    standing::anew((store, journal), &base, by, true, &mut |_line| {}).await
+}
+
 /// Erases as `asked` and commits.
 async fn erased(store: &Store, asked: &Erasure) -> Result<Erased, EraseError> {
-    let (transaction, done) = erase(store, asked, &context()).await?;
-    transaction.commit().await.expect("the erasure commits");
-    Ok(done)
+    let journal = journal_of(store).await;
+    erase(store, asked, &context())
+        .await?
+        .commit(&journal)
+        .await
 }
 
 /// The tables with a row that holds one of `values`, those of the audit trail left out.
 async fn holding(harness: &Harness, values: &[&str]) -> Vec<String> {
-    let owner = admin(harness.postgres()).await;
+    held_in(&admin(harness.postgres()).await, values).await
+}
+
+/// The tables `owner` reads with a row that holds one of `values`.
+async fn held_in(owner: &sqlx::PgPool, values: &[&str]) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT relname::text FROM pg_class
          WHERE relnamespace = 'pix'::regnamespace AND relkind IN ('r', 'p')
            AND relname NOT IN ('audit_outbox', 'audit_quarantine') ORDER BY relname",
     )
-    .fetch_all(&owner)
+    .fetch_all(owner)
     .await
     .expect("the tables");
     let mut found = Vec::new();
@@ -120,7 +175,7 @@ async fn holding(harness: &Harness, values: &[&str]) -> Vec<String> {
                             WHERE position(lower(v) IN lower(to_jsonb(t)::text)) > 0)"
         )))
         .bind(values)
-        .fetch_one(&owner)
+        .fetch_one(owner)
         .await
         .expect("the table reads");
         if held {

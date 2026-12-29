@@ -48,9 +48,11 @@ use ferrohealth_server::telemetry::{Installed, TelemetryBuildError};
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::Service;
 
-use crate::cli::{Cli, Command, DbCommand, MatchingCommand, PseudonymCommand};
+use crate::cli::{Cli, Command, DbCommand, ErasureCommand, MatchingCommand, PseudonymCommand};
 use crate::config::Config;
 use crate::config::settings::Settings;
+use crate::feed::erase::journal::{Journal, JournalError};
+use crate::feed::erase::{replay, standing};
 
 /// The scope of the meter the request log records
 /// `http.server.request.duration` in.
@@ -75,9 +77,10 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
     });
     let (loaded, settings) = loaded.map_err(|error| match &cli.command {
         Command::Common(common) => common.refused(error),
-        Command::Db { .. } | Command::Matching { .. } | Command::Pseudonym { .. } => {
-            Failure::refused_configuration(error)
-        }
+        Command::Db { .. }
+        | Command::Matching { .. }
+        | Command::Pseudonym { .. }
+        | Command::Erasure { .. } => Failure::refused_configuration(error),
     })?;
     match cli.command {
         Command::Common(Common::Config {
@@ -86,6 +89,7 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Common(Common::Healthcheck) => Ok(healthcheck(settings).await),
         Command::Common(Common::Serve) => Box::pin(serve(settings)).await,
         Command::Db { command } => db(settings, &command).await,
+        Command::Erasure { command } => Box::pin(erasure(settings, command)).await,
         Command::Matching {
             command: MatchingCommand::Estimate,
         } => estimate(settings).await,
@@ -150,6 +154,8 @@ async fn pseudonym_return(
     (list, order): (give_back::List, give_back::Order),
 ) -> Result<ExitCode, Failure> {
     let refused = over_store(&settings, "the return stopped", async |store| {
+        let journal = settings.erasure.as_ref().map(Journal::open).transpose()?;
+        standing::admitted(store, journal.as_ref()).await?;
         let store = serve::announcing(store.clone(), &settings, &store::outbox::Wake::default());
         give_back::run(
             &store,
@@ -166,6 +172,77 @@ async fn pseudonym_return(
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Runs an `erasure` job over the store as `serve` starts it, so that a restored one has
+/// its migrations: one line for each answer, and exit 1 while something is owed.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job prints what it did with each line on standard output"
+)]
+async fn erasure(settings: Settings, command: ErasureCommand) -> Result<ExitCode, Failure> {
+    let installed = telemetry(&settings.telemetry).map_err(Failure::refused_configuration)?;
+    let mut say = |line: String| println!("{line}");
+    let outcome = async {
+        let journal = settings.erasure.as_ref().map(Journal::open).transpose()?;
+        let store = store::Store::start(&settings.db, &settings.domains, store::Job::Serve).await?;
+        let store = serve::announcing(store, &settings, &store::outbox::Wake::default());
+        let base = &settings.public_base_url;
+        let owed = match command {
+            ErasureCommand::Replay {
+                administrator,
+                apply,
+                again,
+                leave,
+                reason,
+            } => {
+                let (again, leave) = (again.into_iter().collect(), leave.into_iter().collect());
+                let order =
+                    replay::Order::new(&administrator, apply, again, leave, reason.as_deref())?;
+                let journal = journal.ok_or(JournalError::NotNamed)?;
+                replay::run(&store, &journal, base, &order, &mut say).await?
+            }
+            ErasureCommand::NewJournal {
+                administrator,
+                reason,
+                apply,
+            } => {
+                let by = (administrator.as_str(), reason.as_str());
+                standing::anew((&store, journal.as_ref()), base, by, apply, &mut say)
+                    .await
+                    .map_err(ErasureError::Anew)?;
+                0
+            }
+        };
+        store.close().await;
+        Ok::<_, ErasureError>(owed)
+    }
+    .await;
+    installed.shutdown();
+    let owed =
+        outcome.map_err(|error| Failure::from(error).with_context("the erasure job stopped"))?;
+    Ok(if owed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Why an `erasure` job stopped.
+#[derive(Debug, thiserror::Error)]
+enum ErasureError {
+    /// The replay stopped.
+    #[error(transparent)]
+    Replay(#[from] replay::ReplayError),
+    /// No new journal was begun.
+    #[error(transparent)]
+    Anew(standing::AnewError),
+    /// The journal cannot be used.
+    #[error(transparent)]
+    Journal(#[from] JournalError),
+    /// The store refused to start.
+    #[error(transparent)]
+    Store(#[from] store::StoreError),
 }
 
 /// Runs `job` over the store of `settings`, with its telemetry installed and

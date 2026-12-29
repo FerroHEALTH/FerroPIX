@@ -6,6 +6,8 @@
 //! when the process is asked to stop.
 
 use crate::config::settings::Settings;
+use crate::feed::erase::journal::{Journal, JournalError};
+use crate::feed::erase::standing;
 use crate::{
     METER, audit, auth, config, feed, fhir, hl7v2, http, operator, outbox, store, usage_report,
     xcpd,
@@ -28,6 +30,9 @@ pub enum ServeError {
     /// The store could not be started.
     #[error("the store could not be started")]
     Store(#[source] store::StoreError),
+    /// The store and the journal of erasures do not hold the same acts.
+    #[error("the store is not served")]
+    Erasures(#[source] JournalError),
     /// The resource server could not start.
     #[error("the resource server could not start")]
     Auth(#[source] auth::SmartError),
@@ -63,6 +68,8 @@ pub enum ServeError {
 ///
 /// # Errors
 /// Returns [`ServeError::Store`] when the store refuses to start,
+/// [`ServeError::Erasures`] when it was restored and not erased again, at the start or
+/// under the running server,
 /// [`ServeError::Auth`] when an authorization server breaks a rule,
 /// [`ServeError::Audit`] when the audit spool or its repository cannot
 /// start, [`ServeError::Xcpd`] when the XCPD gateway's client cannot be
@@ -75,7 +82,7 @@ pub async fn serve_settings(
 ) -> Result<(), ServeError> {
     let started = Instant::now();
     let wake = store::outbox::Wake::default();
-    let store = start_store(&settings, &wake).await?;
+    let (store, journal) = start_store(&settings, &wake).await?;
     let domains = store::seed::stored(&store)
         .await
         .map_err(ServeError::Store)?;
@@ -130,7 +137,7 @@ pub async fn serve_settings(
         ci_run(),
     )
     .await;
-    let (signal, stopped) = stop_signal(lifecycle.clone());
+    let (signal, stopped) = stop_signal(lifecycle.clone(), store.clone(), journal);
     let sender = outbox::start(store.clone(), channels, retention, wake, stopped.clone());
     let mllp = match &hl7v2 {
         Some(settings) => Some(
@@ -157,7 +164,7 @@ pub async fn serve_settings(
     let health = Health::new(health, lifecycle.clone());
     let app = http::router(&server, health, Some(guarded), log, Some(telemetry));
     let served = serve_http(listener, app, &server, lifecycle, stopped).await;
-    signal.abort();
+    let restored = why_stopped(signal).await;
     wound_down(
         mllp,
         sender,
@@ -166,7 +173,7 @@ pub async fn serve_settings(
     )
     .await;
     store.close().await;
-    served
+    restored.map_or(served, |why| Err(ServeError::Erasures(why)))
 }
 
 /// Starts the resource server `auth` names over `domains`, with the task that
@@ -275,17 +282,39 @@ fn with_xcpd(
 ///
 /// The pseudonymisation domains are seeded, the store announces changes when
 /// `[pmir]` is on, waking `wake`, and the undone merges that still hold their
-/// number are completed.
+/// number are completed. Before any of it the store is held against the journal of
+/// erasures, which is returned when the site keeps one.
 ///
 /// # Errors
-/// Returns [`ServeError::Store`] when the store refuses to start or seed.
+/// Returns [`ServeError::Store`] when the store refuses to start or seed, and
+/// [`ServeError::Erasures`] when it may not be served beside its journal.
 async fn start_store(
     settings: &Settings,
     wake: &store::outbox::Wake,
-) -> Result<store::Store, ServeError> {
+) -> Result<(store::Store, Option<Journal>), ServeError> {
     let store = store::Store::start(&settings.db, &settings.domains, store::Job::Serve)
         .await
         .map_err(ServeError::Store)?;
+    let journal = settings
+        .erasure
+        .as_ref()
+        .map(Journal::open)
+        .transpose()
+        .map_err(ServeError::Erasures)?;
+    let newest = standing::admitted(&store, journal.as_ref())
+        .await
+        .map_err(ServeError::Erasures)?;
+    if let Some(newest) = newest {
+        tracing::info!(
+            line = newest.number,
+            written = %newest.at,
+            "the newest line of the journal of erasures; hold it against the newest erasure of the audit repository"
+        );
+    } else {
+        tracing::info!(
+            "the store keeps no journal of erasures, so nobody can tell whether a restore brought an erased patient back"
+        );
+    }
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;
@@ -293,7 +322,7 @@ async fn start_store(
     feed::undone::complete(&store)
         .await
         .map_err(ServeError::Store)?;
-    Ok(store)
+    Ok((store, journal))
 }
 
 /// Returns `store` telling subscribers and HL7 v2 consumers of every change,
@@ -499,23 +528,49 @@ fn services(settings: &Settings) -> Vec<usage_report::Service> {
     .collect()
 }
 
-/// Waits for `SIGTERM` or `SIGINT` in a task of its own and returns the
-/// task and the flag it raises, which every listener drains on; `lifecycle`
-/// turns to draining first, so readiness answers `503` while the requests in
-/// flight finish.
+/// Waits in a task of its own for `SIGTERM`, `SIGINT` or a restore of `store` under the
+/// running server, which `journal` tells, and returns the task and the flag it raises,
+/// which every listener drains on.
+///
+/// `lifecycle` turns to draining first, so readiness answers `503` while the requests in
+/// flight finish. The task ends with why the store may not be served any longer.
 fn stop_signal(
     lifecycle: Lifecycle,
+    store: store::Store,
+    journal: Option<Journal>,
 ) -> (
-    tokio::task::JoinHandle<()>,
+    tokio::task::JoinHandle<Option<JournalError>>,
     tokio::sync::watch::Receiver<bool>,
 ) {
     let (stop, stopped) = tokio::sync::watch::channel(false);
+    let restored = async move {
+        match journal {
+            Some(journal) => standing::watch(store, journal).await,
+            None => std::future::pending().await,
+        }
+    };
     let signal = tokio::spawn(async move {
-        ferrohealth_server::serve::shutdown_signal().await;
+        let why = tokio::select! {
+            () = ferrohealth_server::serve::shutdown_signal() => None,
+            why = restored => Some(why),
+        };
         lifecycle.drain();
         let _sent = stop.send(true);
+        why
     });
     (signal, stopped)
+}
+
+/// Ends the task of [`stop_signal`] and returns why the store may not be served, when
+/// that is what stopped the server.
+async fn why_stopped(
+    signal: tokio::task::JoinHandle<Option<JournalError>>,
+) -> Option<JournalError> {
+    if !signal.is_finished() {
+        signal.abort();
+    }
+    // An aborted task was stopped by no restore.
+    signal.await.unwrap_or(None)
 }
 
 /// Completes once `stopped` is raised.

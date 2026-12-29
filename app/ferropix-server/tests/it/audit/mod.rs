@@ -18,7 +18,7 @@ use std::sync::Arc;
 use ferrohealth_smart::kind::CallerKind;
 use ferrohealth_smart::resource::{Access, Caller};
 use ferropix_server::audit::records::operator::{StewardAction, steward};
-use ferropix_server::audit::records::{Call, raw_request};
+use ferropix_server::audit::records::{Call, erasure_journal, raw_request};
 use ihe_atna::balp::{Exchange, NetworkAddress, Observer, Outcome, SOURCE_APPLICATION_SERVER};
 use ihe_iti::pdqm::audit::{SupplierSearch, supplier_records};
 use ihe_iti::pixm::audit::{FeedAction, manager_feed, manager_query};
@@ -445,6 +445,21 @@ fn every_supplier_and_steward_record_holds_to_its_profile() {
             "{pattern}: the steward is the user agent"
         );
     }
+}
+
+#[test]
+fn a_change_of_the_journal_of_erasures_holds_to_balp_update_and_names_no_patient() {
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let command = Call::of_command("synthetic-administrator", &base);
+    let details = [
+        ("line", String::from("7")),
+        ("outcome", String::from("replayed")),
+    ];
+    let record = written(&erasure_journal(&command, &details));
+    let update = "package/StructureDefinition-IHE.BasicAudit.Update.json";
+    holds_to(&record, &vendored("ihe-balp", update));
+    assert!(entity(&record, "1", "1").is_none(), "no patient is named");
+    assert!(record.to_string().contains("synthetic-administrator"));
 }
 
 #[test]

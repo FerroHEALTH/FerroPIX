@@ -66,7 +66,7 @@ END
 $$;
 
 -- As 0032_person_search.sql made it, with the strictest code of the records it
--- reads.
+-- reads. The window has the order of the DISTINCT ON, so one sort serves both.
 CREATE OR REPLACE FUNCTION pix.serve(persons uuid[]) RETURNS void
     LANGUAGE sql
     SET search_path = pg_catalog
@@ -80,7 +80,11 @@ AS $$
                            (SELECT max(pix.confidentiality_rank(g.value))
                             FROM jsonb_each_text(r.confidentiality_given) g)
                        END
-                   )) OVER (PARTITION BY l.person_id)
+                   )) OVER (
+                       PARTITION BY l.person_id
+                       ORDER BY (d.kind = 'authoritative') DESC, v.received_at DESC, r.id
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+                   )
                ] AS confidentiality
         FROM unnest(persons) AS asked (id)
         JOIN pix.link l ON l.person_id = asked.id AND upper_inf(l.valid)

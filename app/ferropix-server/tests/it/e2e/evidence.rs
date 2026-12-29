@@ -130,6 +130,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "CREATE INDEX outbox_subscription_pending_idx ON pix.outbox (subscription_id)",
         "CREATE INDEX outbox_consumer_pending_idx ON pix.outbox (consumer)",
         "DROP INDEX pix.merge_effect_record_idx, pix.person_merged_into_idx",
+        "ALTER TABLE pix.source_record DROP CONSTRAINT source_record_confidentiality_check",
         "DROP TABLE pix.pseudonym_load",
         "ALTER TABLE pix.outbox DROP COLUMN pseudonym_domain_id, DROP COLUMN without_sealed",
         "ALTER TABLE pix.pseudonym_domain DROP COLUMN subscriber_client_ids",
@@ -139,7 +140,6 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "DROP TABLE pix.shared_number",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",
         "DROP TABLE pix.identifier_given",
-        "ALTER TABLE pix.source_record DROP CONSTRAINT source_record_confidentiality_check",
         "ALTER TABLE pix.pseudonym DROP COLUMN returned",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {
@@ -197,10 +197,14 @@ async fn the_evidence_held_as_json_is_packed_a_batch_at_a_time_and_reads_as_it_w
     assert!(candidates.len() >= 2, "candidates to move");
     assert_eq!(1, links.len(), "one probabilistic link");
     hold_json(&harness, &candidates, &links).await;
+    let since = schema::migrator()
+        .iter()
+        .filter(|file| file.version >= 45)
+        .count();
     assert!(
         matches!(
             schema::check(&harness.store).await,
-            Err(StoreError::MigrationsPending { missing: 44 })
+            Err(StoreError::MigrationsPending { missing }) if missing == since
         ),
         "a server that does not migrate refuses to start"
     );

@@ -325,18 +325,18 @@ mod tests {
             "nothing of the patient is stored: Patient.gender is none of male, female, other and unknown",
         ),
         (
-            Case::FeedErased,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "error",
-            IssueType::BusinessRule,
-            "the record of this identifier was erased, and the identifier is not taken again",
-        ),
-        (
             Case::FeedSubsumed,
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
             "the identifier was subsumed by a resolved duplicate and takes no revision",
+        ),
+        (
+            Case::FeedErased,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "the record of this identifier was erased, and the identifier is not taken again",
         ),
         (
             Case::FeedSurvivorNotFound,

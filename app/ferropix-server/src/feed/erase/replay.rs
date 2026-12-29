@@ -186,6 +186,7 @@ pub async fn run(
 ) -> Result<u64, ReplayError> {
     let mut transaction = store.pool().begin().await?;
     let head = standing::read(&mut transaction).await?;
+    standing::own(&mut transaction, journal, &head).await?;
     let next = head.number.saturating_add(1);
     let (until, newest) = match standing::whole(journal, &head).await {
         Ok(newest) => (head.number, Some(newest)),

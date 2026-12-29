@@ -101,6 +101,11 @@ pub enum JournalError {
         "line {0} of the journal of erasures is not the one this store wrote: the directory is another store's, or holds another history of it"
     )]
     Another(u64),
+    /// The directory holds a journal that a store which keeps none did not begin.
+    #[error(
+        "the journal of erasures in the directory was begun by another store: name a directory of this store's own in [erasure], and begin a journal there"
+    )]
+    Foreign,
     /// A new journal was asked for in a directory that holds one.
     #[error(
         "the directory holds a journal of erasures: if it is whole, run `ferropix erasure replay`; if it is not, move it away and keep it"
@@ -178,6 +183,8 @@ pub(super) struct Head {
     pub number: u64,
     /// The name of that line.
     pub name: Option<String>,
+    /// The id it begins its next journal under.
+    pub next_journal: Uuid,
 }
 
 /// The newest line of a journal, for a person to hold against the newest erasure the
@@ -371,6 +378,7 @@ mod tests {
             journal: Some(JOURNAL),
             number,
             name: (number > 0).then(|| name(number.into())),
+            next_journal: Uuid::from_u128(9),
         }
     }
 
@@ -489,8 +497,7 @@ mod tests {
         let journal = files(dir.path(), 1);
         let none = Head {
             journal: None,
-            number: 0,
-            name: None,
+            ..head(0)
         };
         assert!(matches!(
             journal.against(&none),

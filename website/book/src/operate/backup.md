@@ -148,7 +148,8 @@ Then start FerroPIX. The command exits 1 while something is still owed.
 let its configuration name the original's directory: an erasure in the copy would
 stop the original, and a replay there would erase that patient for real. Give the
 copy an empty directory of its own and begin a new journal in it, with the command
-below.
+below. A new store without patients is refused beside a journal that another store
+began, and the answer says so.
 
 **A file that is no line of the journal** and is named like one stops the
 erasures, and the next start. A server that runs goes on, and logs the number.

@@ -266,14 +266,14 @@ pub(super) async fn cross_reference(
     };
     let noted = noted(connection, me, current, &read).await?;
     if noted.is_empty() {
-        return weigh(connection, feeder, me, (current, &read), context).await;
+        return weigh(connection, feeder, me, (current, read), context).await;
     }
     let numbers = me.numbers.with(noted);
     let mut me: Me<'_> = me.clone();
     me.authoritative.retain(|key| !numbers.is_shared(key));
     me.numbers = &numbers;
     let read = candidates::read(connection, feeder, &me, current).await?;
-    weigh(connection, feeder, &me, (current, &read), context).await
+    weigh(connection, feeder, &me, (current, read), context).await
 }
 
 /// Writes down the numbers of `me`, in the person `current`, that the records
@@ -311,9 +311,10 @@ async fn weigh(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
-    (current, read): (Option<PersonId>, &Read),
+    (current, mut read): (Option<PersonId>, Read),
     context: &Context,
 ) -> Result<Linked, FeedError> {
+    candidates::contradict_now(connection, me, read.deterministic.iter_mut()).await?;
     let mut linked = Linked::default();
     let joined = join(
         connection,
@@ -367,11 +368,13 @@ async fn probabilistic(
     // records into it, so after one it is read with each pair again.
     let mut plain = !joined.master;
     let mut merged_away: BTreeSet<PersonId> = BTreeSet::new();
-    let pairs = graded(feeder, me, blocked, |row| {
+    let mut pairs = graded(feeder, me, blocked, |row| {
         row.person != survivor
             && !linked.merged.contains(&row.person)
             && !joined.recorded.contains(&row.record)
     })?;
+    let scored = pairs.iter_mut().filter_map(|(_, other)| other.as_mut());
+    candidates::contradict_now(connection, me, scored).await?;
     let mut graded: Vec<PersonId> = pairs
         .iter()
         .filter(|(_, other)| other.is_some())

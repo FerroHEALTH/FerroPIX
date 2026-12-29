@@ -221,11 +221,10 @@ score of its records. Your `Patient`'s identifiers in `local` domains are
 compared by their HMAC. Send the national number you know: a person that holds
 another one, in a domain that gives a person one
 ([Hard conflicts](../operate/matching.md#hard-conflicts)), is graded at most
-`possible`, whatever else agrees, so `onlyCertainMatches` never answers it. That
-also holds for a patient whose number has just changed, until FerroPIX has written the new
-one to the record ([when a number changes](../operate/matching.md#when-a-number-changes)): `onlyCertainMatches`
-then answers nobody. A
-number you mark as retired (`use` is `old`) is not compared. Send
+`possible`, whatever else agrees, so `onlyCertainMatches` never answers it. From the moment a
+number changes, the new one is compared and the old one is not
+([when a number changes](../operate/matching.md#when-a-number-changes)). A number you
+mark as retired (`use` is `old`) is not compared. Send
 `multipleBirthInteger` for a twin: when your `Patient` or any record of the
 person is of a multiple birth, and no record of the person states the same birth
 order as your `Patient`, that person grades at most `probable`, and at most

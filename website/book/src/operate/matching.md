@@ -276,6 +276,10 @@ moment. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
 
+Whether two patients have different numbers is asked of the numbers they have at that moment:
+in ITI-119, when a feed or a steward joins two patients, and in the list of patients with two
+numbers. A number that is over contradicts nobody.
+
 **After a change of many numbers, such as at New Year, some things follow later.** FerroPIX
 writes the change to the patients' records one patient at a time, at most 128 in a row, and
 sends waiting messages in between. Feeds and queries go on meanwhile. How long it takes
@@ -284,8 +288,7 @@ patient's record is written:
 
 - subscribers and ITI-10 consumers have no message of the change yet;
 - a message of another source with the new number is not matched on it, so that patient can
-  be there twice until the next message of either;
-- ITI-119 can grade the patient `possible` where it would say `certain`.
+  be there twice until the next message of either.
 
 ### A date without a time zone
 

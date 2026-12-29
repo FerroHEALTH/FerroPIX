@@ -397,7 +397,10 @@ async fn a_patient_on_a_page_of_several_is_the_patient_read_alone() {
     assert_eq!(2, entries.len(), "{page}");
     for entry in entries {
         let id = entry["resource"]["id"].as_str().expect("an id");
-        assert_eq!(read(&format!("/fhir/Patient/{id}")).await, entry["resource"]);
+        assert_eq!(
+            read(&format!("/fhir/Patient/{id}")).await,
+            entry["resource"]
+        );
     }
     let text = page.to_string();
     assert!(!text.contains(bsn(0).expose()), "the first number is over");

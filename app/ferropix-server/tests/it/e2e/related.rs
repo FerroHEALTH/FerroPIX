@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The link of a master identity to a related person, such as a newborn's mother
+//! (#1335), behind `FERROPIX_E2E`: the Registry keeps it by its reference, gives it
+//! back in ITI-78 and in ITI-93, and joins nobody by it (PMIR 1.6.0
+//! §2:3.93.4.1.2.5 and §2:3.93.4.1.3).
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies and answers are JSON values"
+)]
+
+use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use http::StatusCode;
+use serde_json::{Value, json};
+
+use super::pixm::{Harness, synthetic_seeds};
+use super::registry::{FHIR_JSON, FIRST, SECOND, feed, read_patient, with_master};
+use super::told::{on, outcome, vendored, warned};
+use super::undone::owner;
+
+/// A `seealso` link to the related person `reference`.
+fn seealso(reference: &str) -> Value {
+    json!({"other": {"reference": reference}, "type": "seealso"})
+}
+
+/// The links ITI-78 answers for the person `id`.
+async fn links(harness: &Harness, id: &str) -> Value {
+    let read = read_patient(harness, id).await;
+    assert_eq!(StatusCode::OK, read.status, "{}", read.body);
+    read.json()["link"].clone()
+}
+
+#[tokio::test]
+async fn iti_78_reads_the_related_person_back_and_an_update_without_the_link_removes_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let mut created = vendored("Create");
+    let answer = feed(&harness, &created, FHIR_JSON).await;
+    let applied = (String::from("ok"), Vec::new());
+    assert_eq!(applied, outcome(&answer), "{}", answer.body);
+    assert_eq!(
+        json!([seealso("RelatedPerson/ex-related-mom")]),
+        links(&harness, SECOND).await
+    );
+    assert!(links(&harness, FIRST).await.is_null(), "nobody stated one");
+    let entries = created["entry"][1]["resource"]["entry"]
+        .as_array_mut()
+        .expect("entries");
+    entries.remove(0);
+    entries[0]["request"] = json!({"method": "PUT", "url": format!("Patient/{SECOND}")});
+    entries[0]["response"]["status"] = json!("200");
+    let resource = entries[0]["resource"].as_object_mut().expect("a Patient");
+    resource.remove("link");
+    let answer = feed(&harness, &created, FHIR_JSON).await;
+    assert_eq!(applied, outcome(&answer), "{}", answer.body);
+    assert!(links(&harness, SECOND).await.is_null());
+}
+
+#[tokio::test]
+async fn nothing_but_the_reference_of_a_related_person_is_kept_and_the_source_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let mut create = vendored("Create");
+    let number = json!({"system": HOSPITAL_DOMAIN, "value": "H-400418"});
+    create["entry"][1]["resource"]["entry"][1]["resource"]["link"] = json!([
+        {"type": "seealso", "other": {
+            "reference": "RelatedPerson/mom",
+            "type": "RelatedPerson",
+            "display": "Zandvliet-Secret",
+            "identifier": number
+        }},
+        {"type": "seealso", "other": {"type": "RelatedPerson", "identifier": number}},
+        {"type": "refer", "other": {"reference": "RelatedPerson/mom"}},
+    ]);
+    let answer = feed(&harness, &create, FHIR_JSON).await;
+    let told = [0, 1, 2].map(|place| on(1, &format!(".link[{place}]"), "not-supported"));
+    assert_eq!(
+        (String::from("ok"), told.to_vec()),
+        outcome(&answer),
+        "{}",
+        answer.body
+    );
+    assert_eq!(
+        json!([seealso("RelatedPerson/mom")]),
+        links(&harness, SECOND).await
+    );
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT demographics::text FROM pix.source_record_version")
+            .fetch_all(harness.store.pool())
+            .await
+            .expect("the versions read");
+    for value in ["H-400418", "Zandvliet-Secret"] {
+        assert!(!answer.body.contains(value), "no value is told");
+        assert!(stored.iter().all(|text| !text.contains(value)));
+    }
+}
+
+// NOTE: FHIR R4 §8.1.4 reads each link type as "the same patient", and PMIR 1.6.0
+// §2:3.93.4.1.2.5 uses `seealso` for a mother, who is another person.
+#[tokio::test]
+async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (value, family, birth) in [
+        ("H-1", "Zandvliet", "2026-12-20"),
+        ("H-2", "Proefsma", "2025-01-02"),
+        ("H-3", "Wooten", "1994-05-06"),
+    ] {
+        let patient = json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": HOSPITAL_DOMAIN, "value": value}],
+            "name": [{"family": family}],
+            "birthDate": birth,
+            "link": [seealso("RelatedPerson/mom")]
+        });
+        let patient = serde_json::from_value(patient).expect("a document");
+        let answer = harness.feed(HOSPITAL_DOMAIN, value, &patient).await;
+        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+        assert!(warned(&answer.json()["issue"]).is_empty(), "it is kept");
+    }
+    let mut persons = Vec::new();
+    for value in ["H-1", "H-2", "H-3"] {
+        persons.extend(owner(&harness, HOSPITAL_DOMAIN, value).await);
+    }
+    persons.sort();
+    persons.dedup();
+    assert_eq!(3, persons.len(), "each is a person of their own");
+    let pairs: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.candidate")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the candidates count");
+    assert_eq!(0, pairs, "nor is a pair waiting for a steward");
+}

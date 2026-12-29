@@ -92,6 +92,7 @@ its `diagnostics` the reason. It never holds the value or the reference. The fee
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
+| a `seealso` link to a `RelatedPerson` with an identifier or a name beside its reference | `not-supported`: stored with [its reference alone](pmir-registry.md#the-feed-a-source-sends-iti-93) |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient

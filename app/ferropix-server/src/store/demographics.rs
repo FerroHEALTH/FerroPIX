@@ -10,15 +10,19 @@
 //! names the survivor of a duplicate), `contained`, the narrative `text`
 //! and the resource's `id` and `meta` are dropped, and the elements of the
 //! PDQm Patient profile the scorer and the search read stay (PIXm 3.1.0
-//! §2:3.104.4.1.2.1). No specification governs what is stored: our own
-//! design.
+//! §2:3.104.4.1.2.1). Of `link` the reference to a related person stays, such
+//! as a newborn's mother ([`related`]). No specification governs what is
+//! stored: our own design.
 
 use fhir_types::codec::{Json as _, Path, Value};
-use fhir_types::r4::patient::Patient;
+use fhir_types::r4::patient::{Patient, PatientLink};
+use fhir_types::r4::reference::Reference;
+use url::Url;
 
 use crate::store::record::Demographics;
 
-/// The members of a `Patient` the stored demographics leave out.
+/// The members of a `Patient` the stored demographics leave out, `link` but for
+/// its [`related`] ones.
 const DROPPED: [&str; 6] = ["id", "meta", "text", "contained", "identifier", "link"];
 
 /// Returns the demographics `patient` stores.
@@ -31,8 +35,73 @@ pub fn stored(patient: &Patient) -> Result<Demographics, DemographicsError> {
     for member in DROPPED {
         object.remove(member);
     }
+    let kept: Vec<Value> = patient
+        .link
+        .iter()
+        .filter_map(related)
+        .map(|link| link.to_json().map(Value::Object))
+        .collect::<Result<_, _>>()
+        .map_err(|_encode| DemographicsError)?;
+    if !kept.is_empty() {
+        object.insert(String::from("link"), Value::Array(kept));
+    }
     let text = serde_json::to_string(&Value::Object(object)).map_err(|_json| DemographicsError)?;
     Demographics::from_json(text).map_err(|_json| DemographicsError)
+}
+
+/// Returns what the stored demographics keep of `link`: the reference of a
+/// `seealso` link to a `RelatedPerson`, and nothing for any other link.
+///
+/// An identifier or a name beside the reference is data of the related person,
+/// whom this store holds no record of, so it is not kept. A link never takes part
+/// in the matching.
+// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5, the link that associates a mother to a newborn, which
+// §2:3.93.4.1.3 has the Registry persist with the master identity.
+#[must_use]
+pub fn related(link: &PatientLink) -> Option<PatientLink> {
+    let reference = link.other.reference.as_ref()?.value.as_deref()?;
+    let kept = link.r#type.value.as_deref() == Some("seealso")
+        && link.modifier_extension.is_empty()
+        && is_related_person(reference);
+    kept.then(|| PatientLink {
+        other: Reference {
+            reference: Some(reference.into()),
+            ..Reference::default()
+        },
+        r#type: "seealso".into(),
+        ..PatientLink::default()
+    })
+}
+
+/// Whether `reference` is a literal reference to a `RelatedPerson`, relative or
+/// absolute, of one version or not (FHIR R4 references.html).
+///
+/// One with a query, which can hold an identifier, or with a credential is none.
+fn is_related_person(reference: &str) -> bool {
+    let id = |text: &str| {
+        (1..=64).contains(&text.len())
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+    };
+    let Some((base, rest)) = reference.rsplit_once("RelatedPerson/") else {
+        return false;
+    };
+    let named = match rest.split_once("/_history/") {
+        Some((name, version)) => id(name) && id(version),
+        None => id(rest),
+    };
+    let server = || {
+        base.ends_with('/')
+            && Url::parse(base).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+    };
+    named && (base.is_empty() || server())
 }
 
 /// Reads the `Patient` a version's stored demographics hold.
@@ -58,7 +127,7 @@ pub struct DemographicsError;
 mod tests {
     use ferropix_testkit::synthetic::{FAMILY_NAMES, HOSPITAL_DOMAIN};
 
-    use super::{patient, stored};
+    use super::{patient, related, stored};
 
     #[test]
     fn the_stored_demographics_hold_no_identifier_and_read_back_as_the_patient() {
@@ -86,6 +155,57 @@ mod tests {
                 .as_ref()
                 .and_then(|f| f.value.as_deref())
         );
+    }
+
+    #[test]
+    fn a_link_to_a_related_person_is_kept_by_its_reference_alone() {
+        let kept = |code: &str, other: &str| {
+            let read = patient(&format!(
+                r#"{{"resourceType":"Patient","link":[{{"other":{other},"type":"{code}"}}]}}"#
+            ))
+            .unwrap();
+            let back = patient(stored(&read).unwrap().expose()).unwrap();
+            assert_eq!(back.link.first(), related(&read.link[0]).as_ref());
+            let reference = back.link.first()?.other.reference.as_ref()?;
+            reference.value.clone()
+        };
+        for reference in [
+            "RelatedPerson/ex-related-mom",
+            "RelatedPerson/mom/_history/2",
+            "https://ehr.example.org/fhir/RelatedPerson/mom",
+        ] {
+            let other = format!(r#"{{"reference":"{reference}"}}"#);
+            assert_eq!(Some(reference), kept("seealso", &other).as_deref());
+            assert_eq!(None, kept("refer", &other), "{reference}");
+        }
+        for reference in [
+            "RelatedPerson?identifier=urn:oid:2.999.1|H-777002",
+            "https://ehr.example.org/fhir/RelatedPerson/?identifier=H-777002",
+            "https://ehr.example.org/fhir?x=H-777002/RelatedPerson/mom",
+            "https://user:H-777002.example.org/RelatedPerson/mom",
+            "RelatedPerson/",
+            "NoRelatedPerson/mom",
+            "Patient/mom",
+            "#mom",
+        ] {
+            let other = format!(r#"{{"reference":"{reference}"}}"#);
+            assert_eq!(None, kept("seealso", &other), "{reference}");
+        }
+        let named = format!(
+            r#"{{"reference":"RelatedPerson/mom","display":"{}",
+            "identifier":{{"system":"{HOSPITAL_DOMAIN}","value":"H-777002"}}}}"#,
+            FAMILY_NAMES[1]
+        );
+        let read = patient(&format!(
+            r#"{{"resourceType":"Patient","link":[{{"other":{named},"type":"seealso"}}]}}"#
+        ))
+        .unwrap();
+        let demographics = stored(&read).unwrap();
+        let text = demographics.expose();
+        assert!(text.contains("RelatedPerson/mom"));
+        for value in ["H-777002", FAMILY_NAMES[1]] {
+            assert!(!text.contains(value), "nothing else of her is stored");
+        }
     }
 
     #[test]

@@ -59,11 +59,28 @@ ITI-104 refuses such a `Patient`.
 
 A `link` of type `replaces`, `refer` or `seealso` merges nothing. One to another
 record of the same patient, such as an identity merged into this one, says what
-FerroPIX holds already. One to anything else, such as the `RelatedPerson` of a
-newborn's mother, is not stored: the change is applied, and a `warning` with the
+FerroPIX holds already.
+
+A `seealso` link to a `RelatedPerson`, such as the mother of a newborn (PMIR 1.6.0
+§2:3.93.4.1.2.5), is stored with the patient. FerroPIX gives it back as you wrote it
+in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who may read the
+patient. An update without the link removes it. Three things to know:
+
+- **Only the reference is stored,** such as `RelatedPerson/123` or
+  `https://ehr.example.org/fhir/RelatedPerson/123`. An identifier or a name beside it is
+  data of the other person: it is not stored, and a `warning` says so. Do not put a
+  patient number in the reference. FerroPIX serves no `RelatedPerson`, so ask the
+  system that holds it; a full URL tells a reader which one that is.
+- **It joins nobody.** The matching never reads the link, so a mother and her child, or
+  two children of one mother, stay the patients they are.
+- **It is shown with the record that states it.** A `Patient` shows the demographics of
+  one record ([PDQm](pdqm-supplier.md)), so while it shows another Source's record, the
+  link of the master identity is not in it
+  (<https://github.com/FerroHEALTH/FerroPIX/issues/1343>).
+
+A link to anything else is not stored: the change is applied, and a `warning` with the
 code `not-supported` names the link, such as at
-`Bundle.entry[1].resource.entry[0].resource.link[0]`. Keeping the link to a related person is
-planned (<https://github.com/FerroHEALTH/FerroPIX/issues/1335>).
+`Bundle.entry[1].resource.entry[0].resource.link[0]`.
 
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,

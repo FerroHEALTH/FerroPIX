@@ -493,6 +493,21 @@ mod tests {
     }
 
     #[test]
+    fn a_link_to_a_related_person_changes_nothing_that_is_compared() {
+        let read = |link: &str| {
+            let family = FAMILY_NAMES[0];
+            Subject::from_patient(
+                &patient(&format!(
+                    r#"{{"resourceType":"Patient","name":[{{"family":"{family}"}}],"birthDate":"2026-12-20"{link}}}"#
+                )),
+                BTreeSet::new(),
+            )
+        };
+        let linked = r#","link":[{"other":{"reference":"RelatedPerson/mom"},"type":"seealso"}]"#;
+        assert_eq!(read(""), read(linked));
+    }
+
+    #[test]
     fn two_places_in_one_birth_contradict_and_an_unsaid_order_does_not() {
         use MultipleBirth::{Order, Several, Single};
         for (one, other, contradicts) in [

@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use super::BSN_SYSTEM;
 use super::merges::{revert, revert_preview};
 use super::pixm::{Answer, Harness, SOURCE, STRANGER, pix_uri, synthetic_seeds};
-use super::told::{mother, outcome};
+use super::told::outcome;
 use crate::auth::bearer;
 
 /// The master domain: the Registry's public base URL (PMIR 1.6.0
@@ -161,7 +161,7 @@ pub(super) fn entry(index: usize) -> String {
 }
 
 /// Reads `Patient/{id}` through ITI-78.
-async fn read_patient(harness: &Harness, id: &str) -> Answer {
+pub(super) async fn read_patient(harness: &Harness, id: &str) -> Answer {
     harness
         .send(
             Method::GET,
@@ -230,11 +230,11 @@ fn applied(answer: &Answer) {
     assert_eq!(Vec::<(String, String, String)>::new(), refused(answer));
 }
 
-/// Asserts the response applied both creates of the vendored message, and tells
-/// only of the link it does not hold ([`mother`]).
+/// Asserts the response applied both creates of the vendored message, with nothing to
+/// tell.
 fn created_both(answer: &Answer) {
     assert_eq!(
-        (String::from("ok"), vec![mother()]),
+        (String::from("ok"), Vec::new()),
         outcome(answer),
         "{}",
         answer.body

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The identifiers the deprecated Patient of a Resolve Duplicate and the
-//! deleted Patient of a delete carry.
+//! deleted Patient of a delete carry, and the related person of a created one.
 
 #![expect(
     clippy::disallowed_types,
@@ -147,4 +147,47 @@ async fn a_resolve_duplicate_and_a_delete_carry_the_identifiers_their_records_he
         held.contains(&(BSN_SYSTEM.to_owned(), BSN.to_owned())),
         "the authoritative identifier its record carried: {held:?}"
     );
+}
+
+// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5, the `seealso` link to a related person, such as the
+// mother of a newborn.
+#[tokio::test]
+async fn a_message_carries_the_related_person_of_a_master_identity() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 3, &wake);
+    let stub = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&stub)
+        .await;
+    subscribe(&store, "Patient", &format!("{}/pmir", stub.uri())).await;
+    let link = serde_json::json!({
+        "other": {"reference": "RelatedPerson/mom"},
+        "type": "seealso"
+    });
+    let mut newborn = patient(THIRD, "Cora");
+    newborn.link = vec![serde_json::from_value(link.clone()).expect("a link")];
+    super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store)
+        .master(
+            MasterChange::Create,
+            MASTER,
+            person(THIRD),
+            &newborn,
+            &context(),
+        )
+        .await
+        .expect("created");
+    let _stop = sender(&store, &wake);
+    until(&store, |rows| {
+        rows.len() == 1 && rows.iter().all(|row| row.2)
+    })
+    .await;
+    let sent = entries(&stub, "/pmir").await;
+    assert_eq!(1, sent.len());
+    assert_eq!(THIRD, sent[0]["resource"]["id"]);
+    assert_eq!(serde_json::json!([link]), sent[0]["resource"]["link"]);
 }

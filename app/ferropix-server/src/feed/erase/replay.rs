@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
+use crate::feed::erase::accept::Whom;
 use crate::feed::erase::journal::{Acceptance, Content, Files, Journal, JournalError, Line, Says};
 use crate::feed::erase::{self, EraseError, Told, accept, reach, standing, told, trace};
 use crate::store::record::{Channel, RecordId};
@@ -46,7 +47,7 @@ pub enum ReplayError {
     NotByHand(u64),
     /// An acceptance is given with `--leave`.
     #[error(
-        "line {0} gives a number to another person and cannot be left: restore the backup again and do the erasure before it with --do"
+        "line {0} gives a number to another person and cannot be left while a record has it: do its erasure with --do, and when that was left, restore the backup again"
     )]
     NotLeft(u64),
     /// `--leave` has no reason, or a reason has no `--leave`.
@@ -84,8 +85,11 @@ impl From<sqlx::Error> for ReplayError {
     }
 }
 
+/// Why an acceptance waits for the erasure before it.
+const STANDS: &str = "a record has the number, which another person has now: answer the line of its erasure with --do and do not leave it, and when it was left, restore the backup again";
+
 /// Why an acceptance waits for a person.
-const STANDS: &str = "a record that was left standing has the number, which another person has now: restore the backup again and do the erasure before this line with --do";
+const ANOTHER_KEY: &str = "the trace of its number is of another key, so nobody can say from here whether a record that was left standing has the number: look for it, and answer with --leave when none has";
 
 /// Who does the erasures again, and what they answered.
 #[derive(Debug, Clone)]
@@ -157,6 +161,8 @@ enum Came {
     Left,
     /// A person has to answer.
     ByHand(String),
+    /// A record has the number that is given to another person.
+    Standing,
 }
 
 /// A line the store owes.
@@ -276,7 +282,7 @@ impl Replay<'_> {
                 return Err(ReplayError::NotOwed(line.number));
             }
             let came = self.came(&mut transaction, &one).await?;
-            if matches!(came, Came::ByHand(_)) {
+            if matches!(came, Came::ByHand(_) | Came::Standing) {
                 transaction.rollback().await?;
                 say(answer(&one, &came, true));
                 return Ok(owed.end.saturating_sub(number));
@@ -374,9 +380,7 @@ impl Replay<'_> {
         };
         match came {
             came if !self.order.leave.contains(&number) => Ok(came),
-            Came::ByHand(_) if matches!(owed.says, Ok(Says::Acceptance(_))) => {
-                Err(ReplayError::NotLeft(number))
-            }
+            Came::Standing => Err(ReplayError::NotLeft(number)),
             Came::ByHand(_) => Ok(Came::Left),
             _ => Err(ReplayError::NotByHand(number)),
         }
@@ -384,13 +388,17 @@ impl Replay<'_> {
 
     /// Takes the number of `taken` again. While a record that was left standing has it, it
     /// is not given to another person: their messages would be written over the record.
+    /// A trace of another key compares with nothing, so a person looks.
     async fn accepted(
         &self,
         connection: &mut PgConnection,
         taken: &Acceptance,
     ) -> Result<Came, EraseError> {
+        if taken.whom == Whom::Another.as_str() && taken.key != self.journal.traces().key() {
+            return Ok(Came::ByHand(String::from(ANOTHER_KEY)));
+        }
         if accept::stands(connection, self.store, self.journal.traces(), taken).await? {
-            return Ok(Came::ByHand(String::from(STANDS)));
+            return Ok(Came::Standing);
         }
         accept::lifted(connection, &taken.trace).await?;
         Ok(Came::Accepted)
@@ -525,9 +533,13 @@ fn answer(owed: &Owed, came: &Came, apply: bool) -> String {
             "nothing to do: the store has none of its records, so nobody can be told from here",
         ),
         Came::Accepted => String::from("the erased number it names is taken again"),
+        Came::Left if matches!(owed.says, Ok(Says::Acceptance(_))) => {
+            String::from("left: a person looked for the number")
+        }
         Came::Left if apply => String::from("left: its records stay"),
         Came::Left => String::from("would be left: its records stay"),
         Came::ByHand(why) => format!("by hand: {why}"),
+        Came::Standing => format!("by hand: {STANDS}"),
     };
     let asked = match &owed.says {
         Ok(Says::Erasure(content)) => format!("case {}", content.act.case_number),

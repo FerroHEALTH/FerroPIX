@@ -45,7 +45,7 @@ async fn ended(store: &Store, ends: &Ends) -> Result<bool, EndError> {
     let Some(over) = ending::over(&mut transaction).await? else {
         return Ok(false);
     };
-    if !over.acts.is_empty() {
+    if !over.untold.is_empty() {
         let call = Call::of_server(&ends.registry);
         let exchange = records::operator::subscription_end(&call, &over, TIME_OVER);
         ends.audit.enlist(&mut transaction, &[exchange]).await?;

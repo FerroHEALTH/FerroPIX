@@ -6,8 +6,9 @@
 //! A subscriber that ends its own is sent nothing from that moment on (PMIR 1.6.0
 //! §2:3.94.4.5). When an administrator or an erasure ends one, the messages that tell of
 //! an erasure go out first, since the subscriber holds a copy of what was erased (GDPR
-//! Art. 19), and within seven days. It gets nothing that tells of anybody else. One that is `off` asked to be sent nothing, so it is sent
-//! nothing then either. Whoever is not told by a message is named to the administrator, who
+//! Art. 19), and within seven days. They are deletions, which hold no demographics: the news
+//! of a person who stays with other records is not sent to it, nor that of anybody else. One
+//! that is `off` asked to be sent nothing, so it is sent nothing then either. Whoever is not told by a message is named to the administrator, who
 //! tells them. No specification governs an end by anyone but the subscriber: our own design.
 
 use std::collections::BTreeSet;
@@ -41,17 +42,20 @@ pub struct Ended {
     pub client: Option<String>,
     /// Its channel endpoint, which can hold a credential.
     pub endpoint: String,
-    /// The acts of erasure whose messages waited for it.
-    pub acts: BTreeSet<Uuid>,
-    /// Until when those messages go out, RFC 3339 UTC; `None` when they do not.
+    /// The acts of erasure whose deletions go out to it still.
+    pub telling: BTreeSet<Uuid>,
+    /// Until when those go out, RFC 3339 UTC; `None` when there are none.
     pub until: Option<String>,
+    /// The acts of erasure whose messages waited for it and are not sent, so that somebody
+    /// has to tell it.
+    pub untold: BTreeSet<Uuid>,
 }
 
 /// Ends the live subscription `id` for `by`, and returns `None` when there is none that is
 /// `by`'s to end.
 ///
 /// What waited for it is settled as abandoned, so its retention ends it, and its headers
-/// go at once. When the messages of an erasure go out first, they and the headers go at the
+/// go at once. When the deletions of an erasure go out first, they and the headers go at the
 /// end of that ([`over`]).
 ///
 /// # Errors
@@ -77,25 +81,27 @@ pub async fn end(
     let Some((client, endpoint, sent)) = held else {
         return Ok(None);
     };
-    let acts: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT erasure FROM pix.outbox
+    let acts: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT DISTINCT erasure, news = 'deletion' FROM pix.outbox
          WHERE subscription_id = $1 AND erasure IS NOT NULL
-           AND NOT beside AND delivered_at IS NULL AND abandoned_at IS NULL",
+           AND news <> 'other' AND delivered_at IS NULL AND abandoned_at IS NULL",
     )
     .bind(id)
     .fetch_all(&mut *connection)
     .await?;
-    let telling = any && sent && !acts.is_empty();
+    let (telling, untold): (Vec<_>, Vec<_>) = acts
+        .into_iter()
+        .partition(|(_, deletion)| any && sent && *deletion);
     // A message the subscriber refused for good is tried once more, as an enable does.
     sqlx::query(
         "UPDATE pix.outbox
-         SET abandoned_at = CASE WHEN $2 AND erasure IS NOT NULL AND NOT beside
+         SET abandoned_at = CASE WHEN $2 AND erasure IS NOT NULL AND news = 'deletion'
                  THEN NULL ELSE now() END,
              next_at = CASE WHEN isfinite(next_at) THEN next_at ELSE now() END
          WHERE subscription_id = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
     )
     .bind(id)
-    .bind(telling)
+    .bind(!telling.is_empty())
     .execute(&mut *connection)
     .await?;
     let until: Option<String> = sqlx::query_scalar(
@@ -108,7 +114,7 @@ pub async fn end(
          RETURNING to_char(ending_until AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
     )
     .bind(id)
-    .bind(telling)
+    .bind(!telling.is_empty())
     .bind(TIME.as_secs_f64())
     .fetch_one(connection)
     .await?;
@@ -116,8 +122,9 @@ pub async fn end(
         id,
         client,
         endpoint,
-        acts: acts.into_iter().collect(),
+        telling: telling.into_iter().map(|(act, _)| act).collect(),
         until,
+        untold: untold.into_iter().map(|(act, _)| act).collect(),
     }))
 }
 
@@ -162,7 +169,8 @@ pub async fn over(connection: &mut PgConnection) -> Result<Option<Ended>, StoreE
         id,
         client,
         endpoint,
-        acts: left.into_iter().flatten().collect(),
+        telling: BTreeSet::new(),
         until: None,
+        untold: left.into_iter().flatten().collect(),
     }))
 }

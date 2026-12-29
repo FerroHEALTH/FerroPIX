@@ -69,10 +69,11 @@ pub struct End {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ended {
-    /// The act of each of those erasures.
+    /// The act of each erasure whose deletion is still sent, until `sent_until`.
     pub erasures: BTreeSet<String>,
-    /// Until when their messages are still sent, RFC 3339 UTC; absent when they are not
-    /// sent, so that you tell the subscriber yourself.
+    /// Until when it is sent, RFC 3339 UTC; absent without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_until: Option<String>,
+    /// The act of each erasure the subscriber is not told of, so that you tell it yourself.
+    pub not_told: BTreeSet<String>,
 }

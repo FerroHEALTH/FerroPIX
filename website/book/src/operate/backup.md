@@ -145,10 +145,12 @@ before you leave a damaged line. Erase what you left by a new request, and keep
 your list of what stays: the journal does not know it, so after another restore
 the line is owed again.
 
-Did you leave a patient whose number another person has by now? Then the line of
-that acceptance is `by hand` and cannot be left, because the messages of the new person
-would be written over the patient you left. Restore the backup again, and give the line
-of the erasure `--do`.
+Does the store still have a patient whose number another person has by now? Then the line
+of that acceptance is `by hand` and cannot be left, because the messages of the new person
+would be written over the patient. Give the line of the erasure `--do` and do not leave
+it. Did you leave it already? Restore the backup again. When you changed
+`erasure.number_key_file` since, nobody can say from the line whether a record has the
+number: look for it yourself, and leave the line when no record you left has it.
 
 Then start FerroPIX. The command exits 1 while something is still owed.
 

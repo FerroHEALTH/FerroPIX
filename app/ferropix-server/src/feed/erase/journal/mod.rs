@@ -181,7 +181,9 @@ pub(super) struct Acceptance {
     pub whom: String,
     /// The system of the domain of the number.
     pub system: String,
-    /// The trace of the number, as base64, which is of one key alone.
+    /// The id of the key the trace is made with, as base64.
+    pub key: String,
+    /// The trace of the number, as base64.
     pub trace: String,
 }
 

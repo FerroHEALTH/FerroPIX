@@ -449,9 +449,9 @@ pub fn subscription_end(call: &Call, ended: &Ended, reason: &str) -> Exchange {
     details.extend(client.map(|client| Detail::new("client", client)));
     let until = ended.until.as_deref();
     details.extend(until.map(|until| Detail::new("until", until)));
-    let told = if until.is_some() { "tells" } else { "not-told" };
-    let acts = ended.acts.iter();
-    details.extend(acts.map(|act| Detail::new(told, act.to_string())));
+    for (told, acts) in [("tells", &ended.telling), ("not-told", &ended.untold)] {
+        details.extend(acts.iter().map(|act| Detail::new(told, act.to_string())));
+    }
     let object = ("subscription_client", details);
     system_object(call, Written::Deleted, object, Outcome::Success)
 }

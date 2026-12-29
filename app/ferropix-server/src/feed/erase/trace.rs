@@ -132,7 +132,7 @@ impl Traces {
     }
 
     /// The id of the key, as base64.
-    fn key(&self) -> String {
+    pub(super) fn key(&self) -> String {
         STANDARD.encode(self.0.key_id().as_bytes())
     }
 }

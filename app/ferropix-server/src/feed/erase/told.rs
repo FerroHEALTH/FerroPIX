@@ -14,10 +14,10 @@ use uuid::Uuid;
 
 use crate::feed::announce::{self, Change};
 use crate::feed::erase::{EraseError, Recipients};
-use crate::feed::{FeedError, notify};
+use crate::feed::notify;
 use crate::store::Store;
 use crate::store::ending::{self, Ended, Ender};
-use crate::store::outbox::Channel;
+use crate::store::outbox::{Channel, News};
 use crate::store::record::PersonId;
 use crate::store::seal::{IdentifierValue, SealError};
 use crate::store::subscription::{self, Audience};
@@ -258,8 +258,10 @@ pub(super) async fn unasked(
 /// withdrew `messages` and ended `ended`.
 ///
 /// A subscriber held the person when a message to it was withdrawn or its criteria named
-/// them, so one with no message of the act is not told. An ITI-10 notification names the
-/// numbers that are left alone, so a consumer without one is not told either.
+/// them, so one with no message of the act is not told. One that is ending is sent a
+/// deletion alone, so it is named without one, whatever its criteria were: it can hold
+/// the person. An ITI-10 notification names the numbers that are left alone, so a consumer
+/// without one is not told either. A message about somebody else tells nobody of the act.
 pub(super) async fn recipients(
     connection: &mut PgConnection,
     store: &Store,
@@ -269,7 +271,8 @@ pub(super) async fn recipients(
 ) -> Result<Recipients, EraseError> {
     let waiting: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT destination FROM pix.outbox
-         WHERE erasure = $1 AND delivered_at IS NULL AND abandoned_at IS NULL",
+         WHERE erasure = $1 AND news <> 'other'
+           AND delivered_at IS NULL AND abandoned_at IS NULL",
     )
     .bind(act)
     .fetch_all(&mut *connection)
@@ -278,10 +281,10 @@ pub(super) async fn recipients(
     let ids: Vec<Uuid> = ended.iter().map(|one| one.id).collect();
     let passed: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT s.endpoint FROM pix.subscription s
-         WHERE (s.id = ANY($2)
+         WHERE (s.id = ANY($2) OR s.ending_until IS NOT NULL
                 OR s.id IN (SELECT o.subscription_id FROM pix.outbox o WHERE o.id = ANY($3)))
            AND NOT EXISTS (SELECT 1 FROM pix.outbox w
-                WHERE w.subscription_id = s.id AND w.erasure = $1
+                WHERE w.subscription_id = s.id AND w.erasure = $1 AND w.news <> 'other'
                   AND w.delivered_at IS NULL AND w.abandoned_at IS NULL)",
     )
     .bind(act)
@@ -339,7 +342,7 @@ fn asks_for(criteria: &str, gone: &BTreeSet<PersonId>, numbers: &[Number]) -> bo
     }
 }
 
-/// Writes the messages of `changes` for the subscriptions of `audience`.
+/// Writes the messages of `changes`, which are `news` of the erasure, and marks each as such.
 ///
 /// A subscriber that is off takes its messages when it comes back. The erasure withdrew
 /// what waited for it, so without this it would keep the person for good (GDPR Art. 19).
@@ -348,27 +351,19 @@ pub(super) async fn tell(
     connection: &mut PgConnection,
     store: &Store,
     changes: &[Change],
-    audience: Audience,
-) -> Result<(), FeedError> {
-    notify::notify(&mut *connection, store, changes).await?;
-    announce::feed(connection, store, changes, audience).await?;
-    Ok(())
-}
-
-/// Tells again of the persons `others`, whom a withdrawn message named beside an erased
-/// record. A subscription that ends is not sent these messages.
-pub(super) async fn tell_beside(
-    connection: &mut PgConnection,
-    store: &Store,
-    others: &BTreeSet<Uuid>,
+    news: News,
 ) -> Result<(), EraseError> {
-    let changes = standing(connection, others).await?;
-    let marked = "SELECT set_config('pix.erasure_beside', $1, true)";
+    let audience = match news {
+        News::Deletion => Audience::Deleted,
+        News::Stays | News::Other => Audience::Holding,
+    };
+    let marked = "SELECT set_config('pix.erasure_news', $1, true)";
     sqlx::query(marked)
-        .bind("true")
+        .bind(news.as_str())
         .execute(&mut *connection)
         .await?;
-    tell(connection, store, &changes, Audience::Holding).await?;
+    notify::notify(&mut *connection, store, changes).await?;
+    announce::feed(connection, store, changes, audience).await?;
     sqlx::query(marked).bind("").execute(connection).await?;
     Ok(())
 }

@@ -97,6 +97,7 @@ pub async fn accept(
         actor: context.actor.clone(),
         whom: whom.as_str().to_owned(),
         system: system.to_owned(),
+        key: journal.traces().key(),
         trace,
     };
     Ok(Accepting { entry, says })

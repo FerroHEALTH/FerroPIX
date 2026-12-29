@@ -11,6 +11,8 @@
 //! the headers and never a value, and no criteria, which may name a patient. No
 //! specification governs these routes: our own design.
 
+use std::collections::BTreeSet;
+
 use axum::extract::Request;
 use axum::response::{IntoResponse as _, Response};
 use ferropix_operator_api::subscription::{self as wired, Assign, End};
@@ -172,9 +174,12 @@ async fn write(
             let Some(ended) = ended else {
                 return Ok(None);
             };
-            let answer = (!ended.acts.is_empty()).then(|| wired::Ended {
-                erasures: ended.acts.iter().map(Uuid::to_string).collect(),
+            let texts = |acts: &BTreeSet<Uuid>| acts.iter().map(Uuid::to_string).collect();
+            let concerned = !(ended.telling.is_empty() && ended.untold.is_empty());
+            let answer = concerned.then(|| wired::Ended {
+                erasures: texts(&ended.telling),
                 sent_until: ended.until.clone(),
+                not_told: texts(&ended.untold),
             });
             (subscription_end(call, &ended, reason), answer)
         }

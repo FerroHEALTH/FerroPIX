@@ -364,7 +364,7 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
     match ending::end(&mut transaction, id, Ender::Client(client)).await {
         Ok(Some(ended)) => {
             let mut exchanges = vec![record(Outcome::Success)];
-            let untold = !ended.acts.is_empty();
+            let untold = !ended.untold.is_empty();
             if untold {
                 tracing::warn!(subscription = %id, "a subscriber ended its subscription and is not told of an erasure that waited for it; its audit record names it");
                 exchanges.push(subscription_end(&call, &ended, THEIR_OWN));

@@ -377,7 +377,7 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
     let ended = ending::end(&mut connection, away.id, Ender::Client(SUBSCRIBER))
         .await
         .expect("deleted");
-    assert!(ended.is_some_and(|ended| ended.acts.is_empty()));
+    assert!(ended.is_some_and(|ended| ended.telling.is_empty() && ended.untold.is_empty()));
     assert!(rows(&store).await[0].3, "nobody waits for it any more");
     assert_eq!(vec![false], payloads(&store).await, "nor for what it said");
 }

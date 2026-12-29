@@ -38,9 +38,9 @@ use crate::feed::erase::trace::Left;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, link};
 use crate::store::ending::Ended;
+use crate::store::outbox::News;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, SealError};
-use crate::store::subscription::Audience;
 use crate::store::{Store, StoreError};
 
 pub mod accept;
@@ -446,7 +446,7 @@ async fn remove(
         stay.extend(left.map(PersonId::uuid));
     }
     let deleted: Vec<Change> = reach.ended.iter().copied().map(Change::Deleted).collect();
-    told::tell(connection, store, &deleted, Audience::Deleted).await?;
+    told::tell(connection, store, &deleted, News::Deletion).await?;
 
     // Each value is read before its rows go, and looked for afterwards.
     let keys: Vec<String> = sqlx::query_scalar(
@@ -465,9 +465,10 @@ async fn remove(
         .execute(&mut *connection)
         .await?;
     let changes = told::standing(connection, &stay).await?;
-    told::tell(connection, store, &changes, Audience::Holding).await?;
+    told::tell(connection, store, &changes, News::Stays).await?;
     let others = named.difference(&stay).copied().collect();
-    told::tell_beside(connection, store, &others).await?;
+    let changes = told::standing(connection, &others).await?;
+    told::tell(connection, store, &changes, News::Other).await?;
 
     let ended = told::unasked(connection, &reach.goes.persons, &numbers).await?;
     let erased: Vec<Uuid> = records.iter().chain(&gone).copied().collect();

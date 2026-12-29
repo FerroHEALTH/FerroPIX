@@ -227,6 +227,29 @@ const PENDING: &str = "(
         ORDER BY w.id LIMIT 1) f
 )";
 
+/// What a message of an erasure tells, as its row keeps it (`outbox.news`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum News {
+    /// That a person is deleted, without demographics.
+    Deletion,
+    /// The person whose record was erased, who stays with their other records.
+    Stays,
+    /// Somebody else, whom a withdrawn message named too.
+    Other,
+}
+
+impl News {
+    /// Returns the word the row has for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deletion => "deletion",
+            Self::Stays => "stays",
+            Self::Other => "other",
+        }
+    }
+}
+
 /// A claimed row as it is read.
 type Row = (
     Uuid,
@@ -251,7 +274,7 @@ fn sealed(sealer: &Sealer, id: Uuid, payload: &SecretString) -> Result<Vec<u8>, 
 /// Writes `message` to the outbox through `executor`, sealed under `sealer`,
 /// and returns its id; `None` when its subscription ended, so that nobody waits for it.
 ///
-/// An ending subscription takes the messages of an erasure alone
+/// An ending subscription takes the deletions of an erasure alone
 /// ([`crate::store::ending`]).
 ///
 /// # Errors
@@ -279,7 +302,7 @@ where
         "WITH taking AS MATERIALIZED (
              SELECT 1 FROM pix.subscription
              WHERE id = $8 AND (deleted_at IS NULL OR (ending_until > now()
-                 AND nullif(current_setting('pix.erasure', true), '') IS NOT NULL))
+                 AND current_setting('pix.erasure_news', true) = 'deletion'))
              FOR KEY SHARE)
          INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,

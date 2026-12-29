@@ -3,7 +3,7 @@
 
 //! The outbox's rows: a message written before its request is acknowledged,
 //! claimed by the sender when it falls due, and settled as delivered,
-//! retried later, or abandoned.
+//! retried later, held for an operator, or abandoned.
 //!
 //! A message that says who a person is, an ITI-93 message or an ITI-10
 //! notification, waits until its recipient takes it, however long that is, and
@@ -534,6 +534,27 @@ pub async fn failed(
     Ok(())
 }
 
+/// Records that the recipient of the row `id` refuses it as it is, with `failure`, a
+/// text that names no patient.
+///
+/// The row waits and is never due by itself: [`decide`] or an enable of its
+/// subscription has it tried again.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn refused(store: &Store, id: Uuid, failure: &str) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.outbox
+         SET attempts = attempts + 1, last_failure = $2, next_at = 'infinity'
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(failure)
+    .execute(store.pool())
+    .await?;
+    Ok(())
+}
+
 /// One recipient that did not take the first message waiting for it.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct Behind {
@@ -553,8 +574,9 @@ pub struct Behind {
     pub attempts: i32,
     /// Why the last attempt failed.
     pub failure: String,
-    /// When the next attempt falls due, RFC 3339 UTC.
-    pub next_attempt_at: String,
+    /// When the next attempt falls due, RFC 3339 UTC; `None` for a message the
+    /// recipient refused for good ([`refused`]).
+    pub next_attempt_at: Option<String>,
 }
 
 /// Returns the recipients of ITI-93 messages and ITI-10 notifications that are
@@ -573,8 +595,9 @@ where
                    AND w.delivered_at IS NULL AND w.abandoned_at IS NULL) AS waiting,
                 to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS since,
                 o.attempts, o.last_failure AS failure,
-                to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
-                    AS next_attempt_at
+                CASE WHEN isfinite(o.next_at)
+                     THEN to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                END AS next_attempt_at
          FROM {PENDING} p JOIN pix.outbox o ON o.id = p.id
          WHERE o.channel <> 'xcpd' AND o.last_failure IS NOT NULL
          ORDER BY o.created_at, o.id"

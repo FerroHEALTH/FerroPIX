@@ -173,6 +173,35 @@ async fn answering(stub: &MockServer, status: u16) {
         .await;
 }
 
+/// Has `stub` answer every post with `200` and a response message of `code`, whose
+/// outcome names the patient in its text.
+///
+/// PMIR 1.6.0 §2:3.93.4.2.2: "a Bundle Resource with the type set to "message" and one
+/// entry that is a `MessageHeader` Resource that reports the outcome of processing".
+async fn reporting(stub: &MockServer, code: &str) {
+    let answer = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "message",
+        "entry": [{"resource": {
+            "resourceType": "MessageHeader",
+            "contained": [{"resourceType": "OperationOutcome", "id": "outcome", "issue": [
+                {"severity": "error", "code": "not-found", "diagnostics": format!("no {FAMILY}")}
+            ]}],
+            "eventUri": "urn:ihe:iti:pmir:2019:patient-feed-response",
+            "source": {"endpoint": "https://subscriber.example.org/fhir"},
+            "response": {"identifier": "m-1", "code": code, "details": {"reference": "#outcome"}}
+        }}]
+    });
+    Mock::given(method("POST"))
+        .and(path("/pmir"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(answer.to_string(), "application/fhir+json; charset=utf-8"),
+        )
+        .mount(stub)
+        .await;
+}
+
 /// Creates the first master identity, then writes it as `names` one after the
 /// other.
 async fn changed(feeder: &super::super::feeds::Fed, names: &[&str]) {
@@ -428,6 +457,81 @@ async fn an_operator_sees_who_is_behind_and_has_it_tried_or_passes_over_it() {
     until(&store, |rows| rows.get(1).is_some_and(|row| row.2)).await;
     assert_eq!(vec![vec!["Annie"]], named(&away.stub).await);
     assert_eq!(Vec::<Delivery>::new(), behind(&harness).await);
+}
+
+// NOTE: FHIR R4 response-code, transient-error: "wait and try again".
+#[tokio::test]
+async fn a_transient_error_in_a_200_is_tried_again_until_the_message_is_taken() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 2, &wake);
+    let away = Away::subscribed(&store).await;
+    away.stub.reset().await;
+    reporting(&away.stub, "transient-error").await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    changed(&feeder, &["Anna", "Annie"]).await;
+    let _stop = sender(&store, &wake);
+    away.tried(&store, 3).await;
+    let (status, error) = away.status(&store).await;
+    assert_eq!("error", status);
+    assert!(error.is_some_and(|error| error.contains("transient-error: not-found")));
+    assert!(rows(&store).await.iter().all(|row| !row.2 && !row.3));
+    away.stub.reset().await;
+    reporting(&away.stub, "ok").await;
+    until(&store, |rows| rows.iter().all(|row| row.2)).await;
+    let mut told = named(&away.stub).await;
+    // An attempt may reach the stub between its two answers.
+    told.dedup();
+    assert_eq!(vec![vec!["Anna"], vec!["Annie"]], told, "in their order");
+}
+
+// NOTE: FHIR R4 response-code, fatal-error: "There is no point in re-sending without change."
+#[tokio::test]
+async fn a_fatal_error_in_a_200_is_shown_to_the_operator_and_not_sent_again_by_itself() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = Harness::start(with_master()).await;
+    let wake = Wake::default();
+    let store = feeding(&harness, 3, &wake);
+    let away = Away::subscribed(&store).await;
+    away.stub.reset().await;
+    reporting(&away.stub, "fatal-error").await;
+    let feeder =
+        super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
+    changed(&feeder, &["Anna", "Annie"]).await;
+    let _stop = sender(&store, &wake);
+    away.tried(&store, 1).await;
+    let listed = behind(&harness).await;
+    assert_eq!(1, listed.len(), "one recipient");
+    let first = &listed[0];
+    assert_eq!(2, first.waiting, "nothing overtakes the refused message");
+    assert_eq!(
+        "the subscriber answered fatal-error: not-found",
+        first.failure
+    );
+    assert_eq!(None, first.next_attempt_at, "no attempt falls due");
+    assert_eq!(1, named(&away.stub).await.len(), "it was sent once");
+    let (status, error) = away.status(&store).await;
+    assert_eq!("error", status, "at the first refusal");
+    assert!(error.is_some_and(|error| !error.contains(FAMILY)));
+    assert_eq!(
+        State::Degraded,
+        Behind::new(store.clone()).check().await.state()
+    );
+    assert!(!capture.text().contains(FAMILY), "no text of the answer");
+    away.back().await;
+    let retry = format!("/operator/deliveries/{}/retry", first.id);
+    assert_eq!(StatusCode::NO_CONTENT, decide(&harness, &retry, "").await);
+    wake.now();
+    until(&store, |rows| rows.iter().all(|row| row.2)).await;
+    assert_eq!(vec![vec!["Anna"], vec!["Annie"]], named(&away.stub).await);
 }
 
 /// The recipients the server lists as behind.

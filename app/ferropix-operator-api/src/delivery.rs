@@ -36,8 +36,11 @@ pub struct Delivery {
     pub attempts: u64,
     /// Why the last attempt failed.
     pub failure: String,
-    /// When it is tried again, RFC 3339 UTC.
-    pub next_attempt_at: String,
+    /// When it is tried again, RFC 3339 UTC; absent when the recipient refused the
+    /// message for good, which then waits for an operator to try it or to pass
+    /// over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt_at: Option<String>,
 }
 
 /// What `GET {base}/operator/deliveries` answers with.

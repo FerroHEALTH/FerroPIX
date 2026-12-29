@@ -1,1 +1,0 @@
-- A PMIR subscriber that states an `end` for its subscription is told of no change after it. FerroPIX kept the `end` and went on sending patients' data. Messages that wait when the end comes still go out, and the `status` still reads `active`: delete a subscription that is to be sent nothing at all.

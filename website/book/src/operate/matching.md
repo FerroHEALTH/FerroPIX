@@ -402,6 +402,9 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   let a steward look at the patient afterwards, and take the record out when it is linked to
   records of the wrong person. Never do this for the next holder of a number: it writes over
   the one before.
+- **A patient without a full birth date or a given name needs the period each time.** When
+  their number had another holder before, nothing else says that the message is theirs, so
+  each message without a period is refused. Send the period with it.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

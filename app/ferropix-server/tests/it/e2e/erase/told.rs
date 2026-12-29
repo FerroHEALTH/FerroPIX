@@ -259,3 +259,32 @@ async fn nothing_is_erased_while_a_message_about_the_patient_is_with_a_sender() 
     let waiting = waits(&store).await;
     assert!(waiting.len() == 1 && waiting[0].contains("DELETE"));
 }
+
+#[tokio::test]
+async fn a_second_erasure_leaves_the_deletion_of_the_first_waiting() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    // One national number, and nothing else that is alike: two persons.
+    let second = (LABORATORY.0, LABORATORY.1, "Quastorix");
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    feed(&harness, second, Some(81), None).await;
+    let persons = [
+        person_of(&harness, HOSPITAL).await,
+        person_of(&harness, second).await,
+    ];
+    assert_ne!(persons[0], persons[1], "two persons");
+    let store = feeding(&harness, 3, &Wake::default());
+    subscribe(&store, "Patient", SUBSCRIBER).await;
+    for own in [HOSPITAL, second] {
+        let asked = asked(&store, own).await;
+        let done = erased(&store, &asked).await.expect("erased");
+        assert_eq!((1, 0), (done.persons, done.messages), "none is withdrawn");
+    }
+    let waiting = waits(&store).await;
+    assert_eq!(2, waiting.len(), "the subscriber holds both: {waiting:?}");
+    for (payload, person) in waiting.iter().zip(&persons) {
+        assert!(payload.contains("DELETE") && payload.contains(person));
+    }
+}

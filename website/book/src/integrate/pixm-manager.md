@@ -93,6 +93,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
+| a `seealso` link to a `RelatedPerson` with an identifier or a name beside its reference | `not-supported`: stored with [its reference alone](pmir-registry.md#the-feed-a-source-sends-iti-93) |
 
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient
@@ -115,6 +116,7 @@ A feed that is refused changes nothing:
 | the body is no `Patient`, breaks the PDQm Patient profile or lacks the condition's identifier | `400` |
 | the condition's domain is unknown or retired | `400`, `code-invalid`, "identifier Assigning Authority not found" |
 | an identifier with an empty value | `422`, `business-rule` |
+| a `gender` other than `male`, `female`, `other` or `unknown` | `422`, `code-invalid`; the known one stays |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
 

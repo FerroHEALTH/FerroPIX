@@ -14,8 +14,10 @@
 //! received, and its security label the strictest confidentiality of all of them
 //! ([`crate::store::label`]). A merged person reads `active = false` with a
 //! `replaced-by` link to its active survivor (FHIR R4 Patient, "Patient records
-//! that have been merged"). No specification fixes what a Supplier's `Patient` is:
-//! our own design (`docs/architecture.md` §6, decision D2).
+//! that have been merged"), and an active one carries the links to a related
+//! person its record states ([`demographics::related`]). No specification fixes
+//! what a Supplier's `Patient` is: our own design (`docs/architecture.md` §6,
+//! decision D2).
 
 use std::collections::BTreeMap;
 
@@ -171,18 +173,16 @@ pub async fn patients(
             .chain(identifiers.remove(&person.id).unwrap_or_default())
             .collect();
         patient.active = Some((!person.merged()).into());
-        patient.link = person
-            .survivor
-            .map(|survivor| PatientLink {
+        if let Some(survivor) = person.survivor {
+            patient.link = vec![PatientLink {
                 other: Reference {
                     reference: Some(format!("Patient/{survivor}").as_str().into()),
                     ..Reference::default()
                 },
                 r#type: "replaced-by".into(),
                 ..PatientLink::default()
-            })
-            .into_iter()
-            .collect();
+            }];
+        }
         patients.insert(person.id, patient);
     }
     Ok(patients)

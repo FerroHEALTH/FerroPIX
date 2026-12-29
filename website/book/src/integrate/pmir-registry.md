@@ -46,7 +46,9 @@ change's history entry and its status:
 - `404` `not-found` for an update, merge or delete of a patient FerroPIX
   does not hold;
 - `405` `not-supported` for an update of a merged patient, which would undo
-  the merge. Unmerge goes through the operator console, not the feed.
+  the merge. Unmerge goes through the operator console, not the feed;
+- `422` `code-invalid` for a `gender` other than `male`, `female`, `other` or
+  `unknown`. The known one stays.
 
 An identifier that does not find its patient, such as one of a system FerroPIX has
 no domain for, is named there too, by an issue of severity `warning`. Its
@@ -59,11 +61,38 @@ ITI-104 refuses such a `Patient`.
 
 A `link` of type `replaces`, `refer` or `seealso` merges nothing. One to another
 record of the same patient, such as an identity merged into this one, says what
-FerroPIX holds already. One to anything else, such as the `RelatedPerson` of a
-newborn's mother, is not stored: the change is applied, and a `warning` with the
+FerroPIX holds already.
+
+A `seealso` link to a `RelatedPerson` is stored with the patient (PMIR 1.6.0
+§2:3.93.4.1.2.5). It links a mother to her newborn: her own `Patient` points to the
+`RelatedPerson` that stands for her at the child, and the `patient` of that
+`RelatedPerson` is the child (FHIR R4 Patient, §8.1.8). FerroPIX gives the link back as
+you wrote it in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who
+may read the patient. An update without the link removes it. Five things to know:
+
+- **Put it on the mother's `Patient`, never on the child's.** In FHIR the link
+  says that both are the same person, and the `RelatedPerson` is the mother herself. On
+  the child's `Patient` it says that mother and child are one person, and a reader may join
+  their records.
+
+- **Only the reference is stored,** such as `RelatedPerson/123` or
+  `https://ehr.example.org/fhir/RelatedPerson/123`. An identifier or a name beside it is
+  not stored, and a `warning` says so: a number of the mother goes to the identifiers of
+  her own `Patient`. Do not put a patient number in the reference.
+- **Send a full URL.** FerroPIX serves no `RelatedPerson`, so a reader asks the system
+  that holds it, and the URL says which one that is. A relative reference reads as if
+  FerroPIX held it, and another hospital can send the same one
+  (<https://github.com/FerroHEALTH/FerroPIX/issues/1348>).
+- **It joins nobody.** The matching never reads the link, so a mother and her child, or
+  two children of one mother, stay the patients they are.
+- **It is shown with the record that states it.** A `Patient` shows the demographics of
+  one record ([PDQm](pdqm-supplier.md)), so while it shows another Source's record, the
+  link of the master identity is not in it
+  (<https://github.com/FerroHEALTH/FerroPIX/issues/1343>).
+
+A link to anything else is not stored: the change is applied, and a `warning` with the
 code `not-supported` names the link, such as at
-`Bundle.entry[1].resource.entry[0].resource.link[0]`. Keeping the link to a related person is
-planned (<https://github.com/FerroHEALTH/FerroPIX/issues/1335>).
+`Bundle.entry[1].resource.entry[0].resource.link[0]`.
 
 One `warning` with the code `not-supported` on the `Patient` of the change says that a
 security label of it is not kept, and never which. FerroPIX keeps the code of HL7 v3

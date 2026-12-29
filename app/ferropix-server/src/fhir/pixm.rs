@@ -584,6 +584,7 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
         FeedError::UnknownDomain => Case::FeedDomainNotRecognized,
         FeedError::Identifier { .. } => Case::FeedIdentifierRefused,
         FeedError::Subsumed(_) => Case::FeedSubsumed,
+        FeedError::Gender => Case::FeedGenderRefused,
         // NOTE: FHIR R4 http.html §3.1.0.7, a delete of what does not exist answers 200.
         FeedError::NotFound if removal => Case::FeedNothingToRemove,
         FeedError::NotFound | FeedError::SurvivorNotFound => Case::FeedSurvivorNotFound,

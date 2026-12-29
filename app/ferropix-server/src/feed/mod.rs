@@ -29,6 +29,7 @@ pub mod announce;
 pub mod apart;
 mod attempt;
 pub mod change;
+pub mod coded;
 pub mod gained;
 mod link;
 pub mod load;
@@ -182,8 +183,8 @@ impl Feeder {
     /// # Errors
     /// Returns [`FeedError::UnknownDomain`] for a condition in a domain the
     /// store does not know or retired, [`FeedError::Identifier`] for a value
-    /// its domain's rule refuses, [`FeedError::Subsumed`] for an identifier
-    /// the Source subsumed, [`FeedError::Contention`] when concurrent
+    /// its domain's rule refuses, [`FeedError::Gender`] for a gender that is
+    /// none, [`FeedError::Subsumed`] for an identifier the Source subsumed, [`FeedError::Contention`] when concurrent
     /// transactions moved what it read on every attempt,
     /// [`FeedError::Unrecorded`] when its records cannot be kept, and
     /// [`FeedError::Store`] when a statement fails; nothing is committed.
@@ -678,6 +679,10 @@ pub enum FeedError {
     /// record of the domain.
     #[error("the surviving identifier names no active record of the domain")]
     SurvivorNotFound,
+    /// The administrative gender is a code FHIR R4 does not give one
+    /// ([`change::Part::read_in`]).
+    #[error("the administrative gender is no code of FHIR R4 administrative-gender")]
+    Gender,
     /// The demographics do not read or write.
     #[error("the demographics cannot be stored")]
     Demographics(#[from] DemographicsError),
@@ -715,6 +720,7 @@ impl FeedError {
             Self::UnknownDomain
                 | Self::Identifier { .. }
                 | Self::Subsumed(_)
+                | Self::Gender
                 | Self::NotFound
                 | Self::SurvivorNotFound
         )
@@ -772,6 +778,7 @@ mod tests {
             Outcome::MinorFailure,
             recorded(false, &FeedError::Subsumed(None))
         );
+        assert_eq!(Outcome::MinorFailure, recorded(false, &FeedError::Gender));
     }
 
     #[test]

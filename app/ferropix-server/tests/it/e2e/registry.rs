@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use super::BSN_SYSTEM;
 use super::merges::{revert, revert_preview};
 use super::pixm::{Answer, Harness, SOURCE, STRANGER, pix_uri, synthetic_seeds};
-use super::told::{mother, outcome};
+use super::told::outcome;
 use crate::auth::bearer;
 
 /// The master domain: the Registry's public base URL (PMIR 1.6.0
@@ -129,7 +129,7 @@ pub(super) fn header_of(answer: &Answer) -> Value {
 
 /// Each refused entry of the response as `(expression, code, diagnostics)`,
 /// empty when the response code is `ok`.
-fn refused(answer: &Answer) -> Vec<(String, String, String)> {
+pub(super) fn refused(answer: &Answer) -> Vec<(String, String, String)> {
     let header = header_of(answer);
     let code = header["response"]["code"].as_str().unwrap_or_default();
     if code == "ok" {
@@ -161,7 +161,7 @@ pub(super) fn entry(index: usize) -> String {
 }
 
 /// Reads `Patient/{id}` through ITI-78.
-async fn read_patient(harness: &Harness, id: &str) -> Answer {
+pub(super) async fn read_patient(harness: &Harness, id: &str) -> Answer {
     harness
         .send(
             Method::GET,
@@ -230,11 +230,11 @@ fn applied(answer: &Answer) {
     assert_eq!(Vec::<(String, String, String)>::new(), refused(answer));
 }
 
-/// Asserts the response applied both creates of the vendored message, and tells
-/// only of the link it does not hold ([`mother`]).
+/// Asserts the response applied both creates of the vendored message, with nothing to
+/// tell.
 fn created_both(answer: &Answer) {
     assert_eq!(
-        (String::from("ok"), vec![mother()]),
+        (String::from("ok"), Vec::new()),
         outcome(answer),
         "{}",
         answer.body
@@ -415,7 +415,9 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
     }
     let read = read_patient(&harness, SECOND).await.json();
     assert_eq!(true, read["active"], "the identity stands again");
-    assert!(read["link"].is_null(), "replaced by none");
+    let links = read["link"].as_array().expect("the links it stated");
+    let kinds: Vec<_> = links.iter().map(|link| link["type"].as_str()).collect();
+    assert_eq!(vec![Some("seealso")], kinds, "replaced by none");
     let update = bundle("Update", &[("ex-patient-update", SECOND)]);
     applied(&feed(&harness, &update, FHIR_JSON).await);
 }

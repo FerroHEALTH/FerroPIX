@@ -259,7 +259,7 @@ row reads in order without a sequence.
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality`, `confidentiality_given` | the one mutable row per record; `confidentiality` is the code its Source stated last and `confidentiality_given` what merges brought, by the replaced record (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
-| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
+| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `identifier_given` | `carried_id`, `record_id`, `version`, `given_by`, `given_at` | one row per carried identifier a merge gave a record and its Source did not state: the merges, and the time of the last; apart from `carried_identifier`, so a feed that merges nothing pays nothing for it |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
@@ -819,8 +819,9 @@ cross-reference is visible to PIX queries at the commit (§2:3.104.4.1.3). A ref
 a message ITI-104 does not admit (as `ihe-iti` reads it) and for an unknown or
 retired domain (`code-invalid`, after §2:3.83.4.2.2.3), and `422`
 `business-rule` for a value its domain's rule refuses, a revision of a
-subsumed identifier, or a survivor that names no active record (FHIR R4
-http.html §3.1.0.4.2); a success answers an `OperationOutcome` with one
+subsumed identifier, or a survivor that names no active record, and
+`code-invalid` for a `gender` that is none (FHIR R4 http.html
+§3.1.0.4.2); a success answers an `OperationOutcome` with one
 `information` issue and a `Location` naming the person, and one of severity
 `warning` for each identifier that does not find the patient and each `link` to
 what is no record of the person, its place as the `expression` and never its value
@@ -1111,7 +1112,9 @@ transaction reads its text in full.
   that case alone. A message without a usable EVN-2 counts as the newest, and
   after a version that states the whole record (`stated` NULL) the order is that
   of arrival. PID-29 and PID-30 are read together: `N` ends a time, `Y` keeps it.
-  No specification governs the order or the pairs: our own design.
+  A code or an order that is not read states nothing, and the `AA` names its field
+  (`feed::coded`); each field of a pair is judged by itself.
+  No specification governs the order, the pairs or what is not read: our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4

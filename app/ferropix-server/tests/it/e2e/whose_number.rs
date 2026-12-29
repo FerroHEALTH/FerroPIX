@@ -383,8 +383,8 @@ async fn in_iti_8_an_event_before_the_end_and_what_was_known_of_the_former_holde
         assert_eq!("AA", code(&v2.send(&first).await));
         let answer = v2.send(&next).await;
         assert_eq!("AA", code(&answer), "{answer}");
-        assert_eq!(1, told(&answer).len(), "the Source is told: {answer}");
         assert_eq!(2, records(&v2.pix).await, "nobody is written over");
+        assert_eq!(1, told(&answer).len(), "the Source is told: {answer}");
         assert_eq!(1, queue(&v2.pix, "").await.total);
     }
 }

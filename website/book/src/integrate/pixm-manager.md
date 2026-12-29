@@ -76,7 +76,10 @@ conflict case.
 
 A new cross-reference is visible to the next query once the feed commits.
 Each answer is an `OperationOutcome` with one `information` issue on
-success, or one `error` issue:
+success, or one `error` issue. A merge gives the survivor the identifiers of the
+subsumed patient. When the survivor cannot take one, because a person has one of
+its domain and the survivor has another, a `warning` issue stands beside the
+success:
 
 | Case | Answer |
 |---|---|

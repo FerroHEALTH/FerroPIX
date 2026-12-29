@@ -95,6 +95,13 @@ impl Held {
             .any(|mine| other.0.iter().any(|theirs| mine.contradicts(theirs)))
     }
 
+    /// Returns whether it holds another value than `key` in the domain of `key`,
+    /// and not `key` itself.
+    #[must_use]
+    pub fn differs(&self, key: &IdentifierKey) -> bool {
+        !self.0.contains(key) && self.0.iter().any(|mine| mine.contradicts(key))
+    }
+
     /// Returns the domains in which `other` holds a different value.
     #[must_use]
     pub fn contradicted(&self, other: &Self) -> BTreeSet<Uuid> {

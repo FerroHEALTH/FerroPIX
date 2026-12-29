@@ -45,6 +45,9 @@ macro_rules! within {
 /// Returns the pairs among `persons` that a steward keeps apart, each once in
 /// either order.
 ///
+/// A decision names records. One its Source merged since has no open link, so the
+/// decision holds for the record that replaced it, until the merge is undone.
+///
 /// # Errors
 ///
 /// Returns [`FeedError::Store`] when the statement fails.
@@ -55,24 +58,39 @@ pub(super) async fn kept(
     let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
     let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
         within!(),
-        " SELECT a.head, b.head
+        ", held (person, id) AS (
+             SELECT l.person_id, l.record_id FROM pix.link l
+             WHERE l.person_id = ANY($1) AND upper_inf(l.valid)
+             UNION
+             SELECT h.person, r.id FROM held h
+             JOIN pix.merge_effect e ON e.replaced_by = h.id
+             JOIN pix.source_record r ON r.id = e.record_id AND r.replaced_by = h.id
+         ), decided (person, record) AS (
+             SELECT a.head, s.record_id
+             FROM pix.steward_action s JOIN within a ON a.id = s.person_id
+             WHERE s.kind = 'separate'
+             UNION
+             SELECT h.person, c.record_b FROM held h
+             JOIN pix.candidate c ON c.record_a = h.id AND c.status = 'not-a-match'
+             UNION
+             SELECT h.person, c.record_a FROM held h
+             JOIN pix.candidate c ON c.record_b = h.id AND c.status = 'not-a-match'
+         ), now (person, id, replaced_by) AS (
+             SELECT d.person, r.id, r.replaced_by
+             FROM decided d JOIN pix.source_record r ON r.id = d.record
+             UNION
+             SELECT n.person, r.id, r.replaced_by
+             FROM now n JOIN pix.source_record r ON r.id = n.replaced_by
+         )
+         SELECT a.head, b.head
          FROM pix.merge m
          JOIN within a ON a.id = m.survivor_id
          JOIN within b ON b.id = m.merged_id
          WHERE m.reverted_at IS NOT NULL AND a.head <> b.head
          UNION
-         SELECT a.head, l.person_id
-         FROM pix.steward_action s
-         JOIN within a ON a.id = s.person_id
-         JOIN pix.link l ON l.record_id = s.record_id AND upper_inf(l.valid)
-         WHERE s.kind = 'separate' AND l.person_id = ANY($1) AND l.person_id <> a.head
-         UNION
-         SELECT la.person_id, lb.person_id
-         FROM pix.link la
-         JOIN pix.candidate c ON c.record_a = la.record_id AND c.status = 'not-a-match'
-         JOIN pix.link lb ON lb.record_id = c.record_b AND upper_inf(lb.valid)
-         WHERE la.person_id = ANY($1) AND upper_inf(la.valid) AND lb.person_id = ANY($1)
-           AND la.person_id <> lb.person_id"
+         SELECT n.person, l.person_id
+         FROM now n JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
+         WHERE n.replaced_by IS NULL AND l.person_id = ANY($1) AND l.person_id <> n.person"
     ))
     .bind(&ids)
     .fetch_all(&mut *connection)

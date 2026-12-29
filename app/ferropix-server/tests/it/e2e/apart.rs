@@ -67,9 +67,9 @@ async fn joined(harness: &Harness) -> bool {
     person_of(harness, "H-1").await == person_of(harness, "L-1").await
 }
 
-/// The latest merge the store holds.
+/// The latest merge that stands.
 async fn latest_merge(harness: &Harness) -> String {
-    sqlx::query_scalar("SELECT id::text FROM pix.merge ORDER BY made_at DESC, id DESC LIMIT 1")
+    sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE reverted_at IS NULL ORDER BY made_at DESC, id DESC LIMIT 1")
         .fetch_one(harness.store.pool())
         .await
         .expect("a merge")
@@ -232,22 +232,28 @@ async fn persons_whose_merge_a_steward_undid_stay_apart_through_a_later_merge() 
     );
 }
 
+/// Feeds the hospital's and the laboratory's record, which a steward calls two
+/// patients before both get one number.
+pub(super) async fn called_two_patients(harness: &Harness) {
+    feed(harness, HOSPITAL, "Ada", None).await;
+    feed(harness, LABORATORY, "Ada", None).await;
+    let queued = queue(harness, "").await;
+    assert_eq!(1, queued.total);
+    let read = candidate(harness, &queued.rows[0].id).await;
+    let decided = decide(harness, &read.id, &body("not-a-match", &read, "")).await;
+    assert_eq!(StatusCode::OK, decided.status, "{}", decided.body);
+    feed(harness, HOSPITAL, "Ada", Some(0)).await;
+    feed(harness, LABORATORY, "Ada", Some(0)).await;
+    assert!(!joined(harness).await, "the decision stands");
+}
+
 #[tokio::test]
 async fn a_pair_called_two_patients_is_not_joined_on_a_number_given_later() {
     if !e2e_enabled() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    feed(&harness, HOSPITAL, "Ada", None).await;
-    feed(&harness, LABORATORY, "Ada", None).await;
-    let queued = queue(&harness, "").await;
-    assert_eq!(1, queued.total);
-    let read = candidate(&harness, &queued.rows[0].id).await;
-    let decided = decide(&harness, &read.id, &body("not-a-match", &read, "")).await;
-    assert_eq!(StatusCode::OK, decided.status, "{}", decided.body);
-    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
-    feed(&harness, LABORATORY, "Ada", Some(0)).await;
-    assert!(!joined(&harness).await, "the decision stands");
+    called_two_patients(&harness).await;
     assert_eq!(
         0,
         queue(&harness, "").await.total,
@@ -300,4 +306,58 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     let undone = revert(&harness, &merge, &seen).await;
     assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
     assert_eq!(own.person, person_of(&harness, "L-1").await.to_string());
+}
+
+/// Feeds the laboratory's record of Ada as `survivor`, and merges `subsumed`
+/// into it as the laboratory does (PIXm 3.1.0 §2:3.104.4.2).
+async fn merged_by_the_laboratory(harness: &Harness, subsumed: &str, survivor: &str) {
+    feed(harness, (LABORATORY_DOMAIN, survivor), "Ada", None).await;
+    let message: Document = serde_json::from_str(&format!(
+        r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{LABORATORY_DOMAIN}","value":"{subsumed}"}}],"name":[{{"family":"Wolderink","given":["Ada"]}}],"gender":"female","birthDate":"1966-08-17","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{LABORATORY_DOMAIN}","value":"{survivor}"}}}}}}]}}"#
+    ))
+    .expect("a patient");
+    fed(harness, LABORATORY_DOMAIN, subsumed, &message).await;
+}
+
+/// Asserts that no merge of the laboratory's record joins it to the hospital's,
+/// which has its number, name and birth date, and that neither does the undo.
+async fn assert_apart_through_merges(harness: &Harness) {
+    for (subsumed, survivor) in [("L-1", "L-9"), ("L-9", "L-8")] {
+        merged_by_the_laboratory(harness, subsumed, survivor).await;
+        let hospital = person_of(harness, "H-1").await;
+        assert_ne!(hospital, person_of(harness, survivor).await, "{survivor}");
+        feed(harness, HOSPITAL, "Ada", Some(0)).await;
+        assert_ne!(hospital, person_of(harness, survivor).await, "{survivor}");
+        assert_eq!(hospital, person_of(harness, "H-1").await);
+    }
+    undo_latest(harness).await;
+    undo_latest(harness).await;
+    for record in [HOSPITAL, LABORATORY] {
+        feed(harness, record, "Ada", Some(0)).await;
+        assert!(!joined(harness).await, "the decision stands after the undo");
+    }
+}
+
+#[tokio::test]
+async fn a_pair_called_two_patients_stays_apart_when_its_source_merges_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    called_two_patients(&harness).await;
+    assert_apart_through_merges(&harness).await;
+}
+
+#[tokio::test]
+async fn a_record_taken_out_of_a_person_stays_apart_when_its_source_merges_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
+    feed(&harness, LABORATORY, "Ada", Some(0)).await;
+    let both = page(&harness, "H-1").await;
+    let taken = separate(&harness, &both, 1, "two patients").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    assert_apart_through_merges(&harness).await;
 }

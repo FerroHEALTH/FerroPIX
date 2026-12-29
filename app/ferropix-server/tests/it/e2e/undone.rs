@@ -30,19 +30,24 @@ use super::pixm::{Harness, carrying, synthetic_seeds};
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
 use super::{BSN_SYSTEM, admin, assert_blocks_mirror, bsn};
 
-/// Sends the hospital's Resolve Duplicate message (PIXm 3.1.0
-/// §2:3.104.4.2.2): `subsumed`, a patient of `family` born on `birth`, is
-/// replaced by `survivor`.
-async fn resolved(harness: &Harness, subsumed: &str, survivor: &str, family: &str, birth: &str) {
-    let body: Document = serde_json::from_str(&format!(
+/// The hospital's Resolve Duplicate message (PIXm 3.1.0 §2:3.104.4.2.2):
+/// `subsumed`, a patient of `family` born on `birth`, is replaced by
+/// `survivor`.
+fn replacing(subsumed: &str, survivor: &str, family: &str, birth: &str) -> Document {
+    serde_json::from_str(&format!(
         r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{HOSPITAL_DOMAIN}","value":"{subsumed}"}}],"name":[{{"family":"{family}","given":["Mira"]}}],"gender":"female","birthDate":"{birth}","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{HOSPITAL_DOMAIN}","value":"{survivor}"}}}}}}]}}"#
     ))
-    .expect("a patient");
+    .expect("a patient")
+}
+
+/// Sends the message of [`replacing`], which is taken.
+async fn resolved(harness: &Harness, subsumed: &str, survivor: &str, family: &str, birth: &str) {
+    let body = replacing(subsumed, survivor, family, birth);
     fed(harness, HOSPITAL_DOMAIN, subsumed, &body).await;
 }
 
 /// The person ITI-83 answers for `value` in `system`.
-async fn owner(harness: &Harness, system: &str, value: &str) -> Vec<String> {
+pub(super) async fn owner(harness: &Harness, system: &str, value: &str) -> Vec<String> {
     let answer = harness.pix_get(system, value, &[]).await;
     assert_eq!(StatusCode::OK, answer.status, "{value}: {}", answer.body);
     answer.target_ids()
@@ -58,7 +63,7 @@ async fn assert_owner(harness: &Harness, value: &str, person: &str) {
 }
 
 /// The latest merge that took `person`.
-async fn merge_of(harness: &Harness, person: &str) -> String {
+pub(super) async fn merge_of(harness: &Harness, person: &str) -> String {
     sqlx::query_scalar(
         "SELECT id::text FROM pix.merge WHERE merged_id = $1::uuid ORDER BY made_at DESC LIMIT 1",
     )
@@ -69,7 +74,7 @@ async fn merge_of(harness: &Harness, person: &str) -> String {
 }
 
 /// Undoes `merge` and returns how many numbers moved back.
-async fn undo(harness: &Harness, merge: &str) -> u64 {
+pub(super) async fn undo(harness: &Harness, merge: &str) -> u64 {
     let seen = revert_preview(harness, merge).await;
     assert_eq!(None, seen.first_revert, "no later merge stands in the way");
     let outcome: Outcome = document(&revert(harness, merge, &seen).await, "the undo");
@@ -228,6 +233,8 @@ async fn merges_that_follow_one_another_unwind_from_the_last() {
     resolved(&harness, "H-1", "H-3", "Ostendorp", "1950-01-02").await;
     let (first, second) = (merge_of(&harness, &b).await, merge_of(&harness, &a).await);
     assert_owner(&harness, "H-2", &c).await;
+    let both = carried_by(&harness, "H-3", &number).await;
+    assert!(both, "the number went on with each merge");
 
     let seen = revert_preview(&harness, &first).await;
     assert_eq!(Some(&second), seen.first_revert.as_ref());
@@ -240,13 +247,118 @@ async fn merges_that_follow_one_another_unwind_from_the_last() {
     assert_owner(&harness, "H-3", &c).await;
     assert_owner(&harness, "H-1", &a).await;
     assert_owner(&harness, "H-2", &a).await;
+    assert!(carried_by(&harness, "H-1", &number).await);
+    assert!(!carried_by(&harness, "H-3", &number).await);
     assert_eq!(2, undo(&harness, &first).await, "H-2 and L-2");
+    assert!(carried_by(&harness, "H-2", &number).await);
+    assert!(!carried_by(&harness, "H-1", &number).await);
     assert_owner(&harness, "H-1", &a).await;
     assert_owner(&harness, "H-2", &b).await;
     assert_eq!(
         vec![format!("Patient/{b}")],
         owner(&harness, LABORATORY_DOMAIN, "L-2").await
     );
+}
+
+/// Whether the person of the hospital's `value` answers the BSN `number`.
+async fn carried_by(harness: &Harness, value: &str, number: &str) -> bool {
+    let answer = harness.pix_get(HOSPITAL_DOMAIN, value, &[]).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    answer
+        .identifiers()
+        .contains(&format!("{BSN_SYSTEM}|{number}"))
+}
+
+// NOTE: PIXm 3.1.0 §2:3.104.4.2.3: the Manager "shall replace any references it is maintaining
+// internally to the subsumed patient identifier".
+#[tokio::test]
+async fn a_number_only_the_merged_patient_had_finds_the_survivor_of_an_iti_104_merge() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let number = bsn(54).expose().to_owned();
+    let subsumed = carrying(
+        &patient(HOSPITAL_DOMAIN, "H-2", "Quaadvliet", "Mira", "1962-05-06"),
+        BSN_SYSTEM,
+        &number,
+    );
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &subsumed).await;
+    let b = owner(&harness, BSN_SYSTEM, &number).await;
+    let a = person(&harness, HOSPITAL_DOMAIN, "H-1", "Ostendorp", "1950-01-02").await;
+    resolved(&harness, "H-2", "H-1", "Quaadvliet", "1962-05-06").await;
+    let survivor = vec![format!("Patient/{a}")];
+    assert_eq!(survivor, owner(&harness, BSN_SYSTEM, &number).await);
+    let plain = patient(LABORATORY_DOMAIN, "L-9", "Ostendorp", "Mira", "1950-01-02");
+    let laboratory = carrying(&plain, BSN_SYSTEM, &number);
+    fed(&harness, LABORATORY_DOMAIN, "L-9", &laboratory).await;
+    assert_eq!(survivor, owner(&harness, LABORATORY_DOMAIN, "L-9").await);
+    fed(&harness, LABORATORY_DOMAIN, "L-9", &plain).await;
+
+    let merge = merge_of(&harness, b[0].trim_start_matches("Patient/")).await;
+    assert_eq!(1, undo(&harness, &merge).await);
+    assert!(!carried_by(&harness, "H-1", &number).await);
+    assert_eq!(b, owner(&harness, BSN_SYSTEM, &number).await);
+}
+
+#[tokio::test]
+async fn an_iti_104_merge_of_two_national_numbers_warns_that_one_finds_nobody() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for (value, family, birth, index) in [
+        ("H-1", "Ostendorp", "1950-01-02", 55),
+        ("H-2", "Quaadvliet", "1962-05-06", 56),
+    ] {
+        let whole = patient(HOSPITAL_DOMAIN, value, family, "Mira", birth);
+        let whole = carrying(&whole, BSN_SYSTEM, bsn(index).expose());
+        fed(&harness, HOSPITAL_DOMAIN, value, &whole).await;
+    }
+    let b = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    let body = replacing("H-2", "H-1", "Quaadvliet", "1962-05-06");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-2", &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let told = answer.json();
+    assert_eq!("information", told["issue"][0]["severity"]);
+    assert_eq!("warning", told["issue"][1]["severity"]);
+    let value = bsn(56);
+    assert!(!answer.body.contains(value.expose()), "no value is told");
+    let nobody = harness.pix_get(BSN_SYSTEM, value.expose(), &[]).await;
+    assert_ne!(StatusCode::OK, nobody.status, "{}", nobody.body);
+
+    let merge = merge_of(&harness, b[0].trim_start_matches("Patient/")).await;
+    assert_eq!(1, undo(&harness, &merge).await);
+    assert_eq!(b, owner(&harness, BSN_SYSTEM, value.expose()).await);
+}
+
+#[tokio::test]
+async fn an_iti_104_merge_gives_no_second_national_number_to_a_patient_another_record_gives_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let plain = |system, value| patient(system, value, "Ostendorp", "Mira", "1950-01-02");
+    for (system, value) in [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")] {
+        let whole = carrying(&plain(system, value), BSN_SYSTEM, bsn(57).expose());
+        fed(&harness, system, value, &whole).await;
+    }
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        &plain(HOSPITAL_DOMAIN, "H-1"),
+    )
+    .await;
+    let subsumed = patient(HOSPITAL_DOMAIN, "H-2", "Quaadvliet", "Mira", "1962-05-06");
+    let subsumed = carrying(&subsumed, BSN_SYSTEM, bsn(58).expose());
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &subsumed).await;
+    let body = replacing("H-2", "H-1", "Quaadvliet", "1962-05-06");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-2", &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!("warning", answer.json()["issue"][1]["severity"]);
+    assert!(carried_by(&harness, "H-1", bsn(57).expose()).await);
+    assert!(!carried_by(&harness, "H-1", bsn(58).expose()).await);
 }
 
 #[tokio::test]

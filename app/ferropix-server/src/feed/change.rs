@@ -16,6 +16,7 @@
 //! ([`Stated::take`]). A version therefore keeps which parts its message stated,
 //! and when the event was. A version without that ([`Stated`] absent) states the
 //! whole record, as an ITI-104 revision does, and what arrives after it is newer.
+//! One a merge or its undo wrote of the surviving record states no part.
 //! No specification governs the order or how it is kept: our own design.
 
 use fhir_types::r4::extension::Extension;

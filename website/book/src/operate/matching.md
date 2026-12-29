@@ -48,7 +48,8 @@ Each ITI-104 message is one database transaction:
 - **Resolve duplicate.** When the Source says that one of its identifiers
   is replaced by another, the subsumed record stops answering for itself: a
   PIX query of it answers the survivor's identifiers, its patient is merged
-  into the survivor's, and the cross-referencing runs again over the
+  into the survivor's, the survivor takes the numbers the subsumed record
+  carried, such as a BSN, and the cross-referencing runs again over the
   survivor. A survivor FerroPIX does not hold is refused.
 - **Remove.** The identifier is answered as not found from then on, and the
   versions it had stay for the audit trail.
@@ -109,7 +110,8 @@ a person can judge.
 
 Such a pair waits in the review queue with the `kept_apart` conflict, so a steward
 can still link it. A pair called two patients is asked again only once one of the
-two records changes. A source's own merge joins them too, since the source states
+two records changes. The decision also stands when a source merges one of the two
+into another number of its own. A source's own merge joins them too, since the source states
 that they are one.
 
 ## Hard conflicts

@@ -15,6 +15,7 @@ use sqlx::PgConnection;
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
+use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::write::{self, Carried};
 use crate::feed::{
@@ -63,8 +64,8 @@ impl Feeder {
     }
 
     /// Returns the version `patient` makes of the locked record `locked`, whose
-    /// current version is `head`, and gives `carried` the record's own
-    /// identifiers when a newer message stated them.
+    /// current version is `head`, and makes `carried` the identifiers it then
+    /// holds, `lost` those merges gave it and the message leaves out.
     ///
     /// `None` when `revising` states the whole record, and for a record the
     /// store does not hold or removed, which begins anew.
@@ -74,7 +75,7 @@ impl Feeder {
         (locked, head): (Option<write::Locked>, Option<write::Head>),
         (revising, patient): (&Revising<'_>, &Patient),
         domains: &[record::Domain],
-        carried: &mut Vec<Carried>,
+        numbers: (&mut Vec<Carried>, &mut Vec<Declined>),
     ) -> Result<Option<Completed>, FeedError> {
         let locked = locked.filter(|locked| !locked.removed);
         let (Some(locked), Some(stated)) = (locked, revising.stated) else {
@@ -84,10 +85,13 @@ impl Feeder {
         // reads other tables as of its start, so a version just committed is not seen.
         let head = head.ok_or(FeedError::Contention)?;
         let stated = match &head.stated {
-            // Boxed, so a message in order does not carry the size of the steps only a
-            // late one takes.
-            Some(before) if stated.needs_history(before) => {
-                Box::pin(self.late(&mut *transaction, locked.id, stated, domains, carried)).await?
+            // A version that states no list may hold identifiers merges gave. Boxed, so
+            // most messages do not carry the size of the steps these take.
+            Some(before)
+                if stated.needs_history(before) || !before.parts.has(Part::Identifiers) =>
+            {
+                Box::pin(self.listed(&mut *transaction, locked.id, stated, domains, numbers))
+                    .await?
             }
             Some(before) => stated.take(&[*before]),
             None => stated.take(&[]),
@@ -101,22 +105,27 @@ impl Feeder {
         )))
     }
 
-    /// Returns what a message of `record` still gives after newer ones, and gives
-    /// `carried` the record's own identifiers when a newer message stated them.
-    async fn late(
+    /// Returns what a message of `record` still gives after newer ones, and makes
+    /// `carried` the identifiers the record then holds: its own when a newer
+    /// message stated them, and else the message's with those newer merges gave.
+    /// `lost` takes the given ones it does not keep.
+    async fn listed(
         &self,
         transaction: &mut PgConnection,
         record: RecordId,
         stated: Stated,
         domains: &[record::Domain],
-        carried: &mut Vec<Carried>,
+        (carried, lost): (&mut Vec<Carried>, &mut Vec<Declined>),
     ) -> Result<Stated, FeedError> {
         let stated = stated.take(&write::history(&mut *transaction, record).await?);
-        if !stated.parts.has(Part::Identifiers) {
-            let keys = self.store.sealer();
-            (_, *carried, _) = current(&mut *transaction, keys, record, domains).await?;
-            write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
+        let keys = self.store.sealer();
+        let (_, held, _) = current(&mut *transaction, keys, record, domains).await?;
+        if stated.parts.has(Part::Identifiers) {
+            *lost = gained::keep(carried, held, stated.at, domains);
+        } else {
+            *carried = held;
         }
+        write::advisory(&mut *transaction, authoritative_keys(carried)).await?;
         Ok(stated)
     }
 
@@ -152,13 +161,14 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        let mut lost = Vec::new();
         let completed = self
             .completed(
                 &mut *transaction,
                 (locked, head),
                 (revising, patient),
                 &domains.list,
-                &mut identity.carried,
+                (&mut identity.carried, &mut lost),
             )
             .await?;
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
@@ -211,12 +221,16 @@ impl Feeder {
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
-        Ok(applied(&locked, linked))
+        Ok(Applied {
+            declined: lost,
+            ..applied(&locked, linked, domains)
+        })
     }
 }
 
-/// Returns what the revision of `locked` did, which `linked` it.
-fn applied(locked: &write::Locked, linked: link::Linked) -> Applied {
+/// Returns what the revision of `locked` did, which `linked` it, its
+/// identifiers read under `domains`.
+fn applied(locked: &write::Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
     Applied {
         action: if locked.created {
             Action::Create
@@ -228,5 +242,7 @@ fn applied(locked: &write::Locked, linked: link::Linked) -> Applied {
         merged: linked.merged,
         candidates: linked.candidates,
         scored: linked.scored,
+        domains: Some(domains),
+        declined: Vec::new(),
     }
 }

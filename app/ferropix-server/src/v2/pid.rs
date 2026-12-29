@@ -25,6 +25,9 @@ use ferrobridge_hl7v2::parse::structure::segment_of;
 use ferrobridge_hl7v2::parse::{self, Parsed};
 use ferrobridge_hl7v2::write::value::{Component, Field, Repetition, Segment};
 use fhir_types::codec::{Object, Value};
+use fhir_types::r4::identifier::Identifier;
+use fhir_types::r4::patient::Patient;
+use fhir_types::r4::period::Period;
 
 use crate::config::section::hl7v2::authority::Authorities;
 
@@ -39,12 +42,15 @@ pub struct Cx {
     pub value: String,
     /// CX-8, the last date the identifier is valid, as a FHIR `date`.
     pub expires: Option<String>,
+    /// Which repetition of its field it is, the first `1`.
+    pub repetition: usize,
 }
 
 impl std::fmt::Debug for Cx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cx")
             .field("system", &self.system)
+            .field("repetition", &self.repetition)
             .finish_non_exhaustive()
     }
 }
@@ -67,7 +73,8 @@ pub fn identifiers(
     field
         .repetitions()
         .iter()
-        .filter_map(|repetition| {
+        .zip(1..)
+        .filter_map(|(repetition, position)| {
             let value = repetition.component(1)?.subcomponent(1)?.to_owned();
             let hd = crate::config::section::hl7v2::authority::Hd::of(repetition.component(4));
             let system = if hd.is_empty() {
@@ -83,9 +90,32 @@ pub fn identifiers(
                 system,
                 value,
                 expires,
+                repetition: position,
             })
         })
         .collect()
+}
+
+/// Returns a `Patient` that holds `numbers` as its identifiers, those with a
+/// system, each with its CX-8 as the end of its `period`, and nothing else.
+#[must_use]
+pub fn holding<'a>(numbers: impl Iterator<Item = &'a Cx>) -> Patient {
+    Patient {
+        identifier: numbers
+            .filter_map(|cx| {
+                Some(Identifier {
+                    system: Some(cx.system.as_deref()?.into()),
+                    value: Some(cx.value.as_str().into()),
+                    period: cx.expires.as_deref().map(|end| Period {
+                        end: Some(end.into()),
+                        ..Period::default()
+                    }),
+                    ..Identifier::default()
+                })
+            })
+            .collect(),
+        ..Patient::default()
+    }
 }
 
 /// Why a PID cannot be read as a `Patient`, or a `Patient` written as a PID.
@@ -591,6 +621,7 @@ mod tests {
                 system: Some(HOSPITAL_DOMAIN.to_owned()),
                 value: String::from("PAT-1"),
                 expires: None,
+                repetition: 1,
             }];
             let read = patient(&parsed, 2, &known, Vec::new(), &client)
                 .await

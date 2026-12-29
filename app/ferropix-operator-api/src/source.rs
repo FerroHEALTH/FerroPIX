@@ -220,9 +220,9 @@ pub struct Today {
     /// When the last HL7 v2 message was refused today, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_rejected: Option<String>,
-    /// The HL7 v2 messages refused today for an identifier or a domain
-    /// the store does not know (table 0357 code `204`); `None` for a FHIR
-    /// client.
+    /// Today's HL7 v2 messages with an identifier or a domain the store does
+    /// not know (table 0357 code `204`), refused or taken without it; `None`
+    /// for a FHIR client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unknown_identifiers: Option<u64>,
 }

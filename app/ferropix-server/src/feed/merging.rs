@@ -23,7 +23,7 @@ use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::{DecideError, refuse_contradicting};
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, FeedError, announce, undone};
+use crate::feed::{Context, FeedError, announce, gained, undone};
 use crate::store::pseudonym::withdrawn;
 use crate::store::record::PersonId;
 use crate::store::{Store, StoreError};
@@ -246,7 +246,9 @@ pub async fn revert(
     let survivor = PersonId::from_uuid(survivor);
     let merged = merged.map(PersonId::from_uuid);
     let persons: Vec<PersonId> = std::iter::once(survivor).chain(merged).collect();
-    let taken = undone::taken(&mut transaction, merge).await?;
+    let mut taken = undone::taken(&mut transaction, merge).await?;
+    let holders = gained::holders(&mut transaction, merge).await?;
+    taken.extend(holders.into_iter().map(|(record, _head)| record));
     hold(&mut transaction, &persons, taken)
         .await
         .map_err(DecideError::from)?;
@@ -278,6 +280,9 @@ pub async fn revert(
     let effects = undone::returning(&mut transaction, merge).await?;
     let ended = (survivor, action);
     let given = undone::give_back(&mut transaction, store, &effects, ended, context)
+        .await
+        .map_err(DecideError::Feed)?;
+    gained::take_back(&mut transaction, store, merge, context)
         .await
         .map_err(DecideError::Feed)?;
     sqlx::query("UPDATE pix.person SET status = 'active', merged_into = NULL WHERE id = $1")

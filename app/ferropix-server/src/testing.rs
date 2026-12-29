@@ -225,7 +225,7 @@ pub(crate) trait Fed {
 pub(crate) async fn resolve(started: &Started, merge: &Merge) {
     started
         .feeder
-        .resolve_duplicate(merge, &context(), started.recording())
+        .resolve_duplicate(merge, None, &context(), started.recording())
         .await
         .expect("resolved");
 }

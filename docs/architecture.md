@@ -330,7 +330,9 @@ store that lacks one is not served.
   HMAC that names the act. Sealed under a key of its own it has the act as `erasure` holds
   it, the random id of each record with a mark of each of its versions, and a mark of each
   pseudonym that went. It holds no number, name or date of a patient. The sealed part is
-  padded, so its size does not tell how much went.
+  padded, so its size does not tell how much went. Line 0 is written when the journal
+  begins and erases nothing; its name is an HMAC of the journal's id, so an empty
+  directory or another key is found before the first erasure.
 - **The order of an erasure:** all of it is done in the transaction and checked; the row
   `erasure_journal` is locked; the line is written beside its number and synced; the
   transaction commits; the line takes its number; the administrator is answered. A line
@@ -340,21 +342,30 @@ store that lacks one is not served.
 - **The store knows by itself** which journal it keeps and how far it came. A start compares
   that with the directory under the row's lock and refuses a store that is behind, a
   journal that is behind, another journal, and a store that keeps one when `[erasure]` is
-  missing. A running server looks every 30 seconds and ends when its store went back. A
-  journal that cannot be used stops the erasures and no server that serves.
+  missing. Only a line of this journal that opens under the key, or whose time is over,
+  says that the store went back; any other file with the name of a line is damage. A
+  running server looks every 30 seconds and ends when its store went back. Damage, and a
+  journal that cannot be used, stop the erasures and no server that serves.
+- **One thread** at a time works on the files, so a volume that hangs keeps one and the
+  rest of the server its own. A caller waits 10 seconds for its turn and its work.
 - **`erasure replay`** does the lines the store lacks in their order, each in its own
   transaction with its audit record, by record id, so a merge made after the backup is not
   needed. It tells nobody again. What was done since the restore is a person's in every
   run, until they answer the line with `--do` or `--leave`: a version of a record or a
-  pseudonym the line has no mark of, a hold, a line past its time.
+  pseudonym the line has no mark of, a hold, a line past its time, a damaged one. `--leave`
+  takes these alone, with a reason. A damaged line that is left gets an empty one in its
+  place, and what it held is kept beside it.
 - **`erasure new-journal`** begins a journal in an empty directory, or ends the keeping, and
-  records who decided it. A store without patients begins one by itself.
+  records who decided it. A store without patients begins one by itself. No replay goes from
+  a backup of the old journal to an erasure in the new one.
 - **Past `keep_numbers`** a line loses its sealed part and keeps its number, so the count
   holds.
 - **`db migrate`, `db reseal` and the `matching` jobs** do not ask for the journal;
   `pseudonym return` does.
-- **Not seen:** a database and a journal that went back to one night together, and the
-  newest lines cut off a journal that still reaches the backup.
+- **Not seen:** a database and a journal that went back to one night together; the
+  newest lines cut off a journal that still reaches the backup; a backup from before the
+  journal, when `[erasure]` is missing or the release is older; and a copy of the store
+  that writes in the directory of the original.
 - **Cost for a feed:** none. No feed reads the row or the journal.
 
 **Sealing.** An identifier value is personal data and, in a domain marked

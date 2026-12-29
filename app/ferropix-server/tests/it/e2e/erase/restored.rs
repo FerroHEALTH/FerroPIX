@@ -22,8 +22,8 @@ use ferropix_server::store::{Job, Store};
 use ferropix_testkit::containers::{e2e_enabled, postgres};
 
 use super::{
-    EraseError, HOSPITAL, HOSPITAL_DOMAIN, Harness, Uuid, asked, both, count, erased, feed,
-    held_in, journal_of, journal_settings, person_of, synthetic_seeds,
+    EraseError, HOSPITAL, HOSPITAL_DOMAIN, Harness, Uuid, anew, asked, both, count, erased, feed,
+    held_in, journal_of, journal_settings, kept_by, person_of, synthetic_seeds,
 };
 use crate::auth::Issuer;
 use crate::e2e::backup::{Kept, NUMBER, page, shell};
@@ -33,6 +33,9 @@ use crate::support::Secrets;
 
 /// A second patient of the hospital.
 const SECOND: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7702", "Verzingax");
+
+/// A third one.
+const THIRD: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7703", "Quastorix");
 
 /// A server with a store, and what opens a copy of it.
 struct Site {
@@ -89,8 +92,10 @@ async fn replayed(
     leave: &[u64],
 ) -> (u64, Vec<String>) {
     let set = |lines: &[u64]| lines.iter().copied().collect::<BTreeSet<u64>>();
+    let (again, leave) = (set(again), set(leave));
+    let reason = (!leave.is_empty()).then_some("a synthetic reason");
     let order =
-        Order::new("synthetic-administrator", apply, set(again), set(leave)).expect("an order");
+        Order::new("synthetic-administrator", apply, again, leave, reason).expect("an order");
     let base = url::Url::parse("https://pix.example.org").expect("a URL");
     let mut said = Vec::new();
     let owed = replay::run(store, journal, &base, &order, &mut |line| said.push(line))
@@ -106,6 +111,13 @@ async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
         matches!(&refused, Err(JournalError::Restored { store, .. }) if *store == number),
         "{refused:?}"
     );
+}
+
+/// The file of line `number` of the journal `store` keeps.
+async fn line_of(store: &Store, number: u64) -> std::path::PathBuf {
+    let kept = kept_by(store).await.expect("the store keeps a journal");
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("erasures-{kept}/{number:020}.line"))
 }
 
 /// Writes a version of the record `value` in `store`, as a source that sends it does.
@@ -317,12 +329,7 @@ async fn a_line_past_its_time_is_a_persons() {
     let night = site.night().await;
     let asked = asked(site.store(), HOSPITAL).await;
     erased(site.store(), &asked).await.expect("erased");
-    let kept: Uuid = sqlx::query_scalar("SELECT journal FROM pix.erasure_journal")
-        .fetch_one(night.pool())
-        .await
-        .expect("the journal reads");
-    let line = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("erasures-{kept}/{:020}.line", 1));
+    let line = line_of(&night, 1).await;
     let text = std::fs::read_to_string(&line).expect("the line reads");
     let (open, _sealed) = text.split_once("\"sealed\":").expect("a sealed part");
     std::fs::write(&line, format!("{open}\"sealed\":null}}")).expect("its time is over");
@@ -484,11 +491,148 @@ async fn a_server_ends_when_its_store_is_restored_under_it() {
         ),
         "{why:?}"
     );
-    let order = Order::new("a", true, BTreeSet::from([2]), BTreeSet::new()).expect("an order");
+    let order =
+        Order::new("a", true, BTreeSet::from([2]), BTreeSet::new(), None).expect("an order");
     let base = url::Url::parse("https://pix.example.org").expect("a URL");
     let refused = replay::run(&night, &journal, &base, &order, &mut |_line| {}).await;
     assert!(
         matches!(&refused, Err(ReplayError::NotOwed(2))),
         "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_backup_from_before_the_first_erasure_is_not_served_beside_an_empty_directory() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let dir = tempfile::tempdir().expect("a directory");
+    let empty = Journal::open(&journal_settings(dir.path())).expect("the journal opens");
+    let refused = standing::admitted(&night, Some(&empty)).await;
+    assert!(
+        matches!(&refused, Err(JournalError::Behind(0))),
+        "{refused:?}"
+    );
+    assert_lacks_after(&night, &journal, 0).await;
+}
+
+#[tokio::test]
+async fn a_stray_file_stops_the_erasures_and_restores_no_store() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let store = site.store();
+    for patient in [HOSPITAL, SECOND] {
+        feed(&site.harness, patient, None, None).await;
+    }
+    let journal = journal_of(store).await;
+    let first = asked(store, HOSPITAL).await;
+    erased(store, &first).await.expect("erased");
+    let stray = line_of(store, 99).await;
+    std::fs::write(&stray, "").expect("it is written");
+    let known = standing::admitted(store, Some(&journal)).await;
+    assert!(
+        matches!(&known, Err(JournalError::Damaged { line: 99, .. })),
+        "only `Restored` ends a server that runs: {known:?}"
+    );
+    let second = asked(store, SECOND).await;
+    let refused = erased(store, &second).await;
+    assert!(
+        matches!(&refused, Err(EraseError::Journal(_))),
+        "{refused:?}"
+    );
+    assert_eq!(1, count(store, "source_record").await, "nothing went");
+    std::fs::remove_file(&stray).expect("it goes");
+    let newest = standing::admitted(store, Some(&journal))
+        .await
+        .expect("the store was whole all along");
+    assert_eq!(Some(1), newest.map(|line| line.number));
+}
+
+#[tokio::test]
+async fn a_damaged_line_is_a_persons_and_the_others_are_done() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let patients = [HOSPITAL, SECOND, THIRD];
+    for patient in patients {
+        feed(&site.harness, patient, None, None).await;
+    }
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    for patient in patients {
+        let asked = asked(site.store(), patient).await;
+        erased(site.store(), &asked).await.expect("erased");
+    }
+    let damaged = line_of(site.store(), 2).await;
+    std::fs::write(&damaged, "damaged").expect("it is damaged");
+    let (owed, said) = replayed((&night, &journal), false, &[], &[]).await;
+    assert_eq!(3, owed);
+    assert!(said[1].contains("would be erased"), "{said:?}");
+    assert!(said[2].contains("by hand"), "{said:?}");
+    assert!(said[3].contains("would be erased"), "{said:?}");
+    let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
+    assert_eq!(2, owed, "{said:?}");
+    let (owed, said) = replayed((&night, &journal), true, &[], &[2]).await;
+    assert_eq!(0, owed, "{said:?}");
+    let gone = held_in(night.pool(), &[HOSPITAL.1, THIRD.1]).await;
+    assert_eq!(Vec::<String>::new(), gone);
+    assert_eq!(1, count(&night, "source_record").await, "the second's");
+    standing::admitted(&night, Some(&journal))
+        .await
+        .expect("each line has its answer");
+}
+
+#[tokio::test]
+async fn a_line_the_command_can_do_is_not_left() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let leave = BTreeSet::from([1]);
+    let order = Order::new("a", true, BTreeSet::new(), leave, Some("why")).expect("an order");
+    let refused = replay::run(&night, &journal, &base, &order, &mut |_line| {}).await;
+    assert!(
+        matches!(&refused, Err(ReplayError::NotByHand(1))),
+        "{refused:?}"
+    );
+    assert_eq!(1, count(&night, "source_record").await, "nothing went");
+    assert_lacks_after(&night, &journal, 0).await;
+}
+
+#[tokio::test]
+async fn a_store_from_before_the_journal_goes_on_with_the_one_that_was_begun() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let night = site.night().await;
+    let journal = journal_of(site.store()).await;
+    let refused = standing::admitted(&night, Some(&journal)).await;
+    assert!(
+        matches!(&refused, Err(JournalError::NotBegun)),
+        "{refused:?}"
+    );
+    anew(&night, Some(&journal)).await.expect("it goes on");
+    assert_eq!(kept_by(site.store()).await, kept_by(&night).await);
+    let whole = anew(&night, Some(&journal)).await;
+    assert!(
+        matches!(&whole, Err(AnewError::Journal(JournalError::NotEmpty))),
+        "the journal it keeps is there: {whole:?}"
     );
 }

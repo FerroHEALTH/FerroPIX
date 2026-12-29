@@ -359,7 +359,10 @@ Options:
           Erases a line that is `by hand` because something was done since the restore; repeatable
 
       --leave <LINE>
-          Leaves the records of a line in the store; repeatable
+          Leaves the records of a line that is `by hand` in the store; repeatable, with `--reason`
+
+      --reason <TEXT>
+          Why the lines of `--leave` stay, for the audit trail
 
   -h, --help
           Print help

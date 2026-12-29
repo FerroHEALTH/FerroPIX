@@ -301,9 +301,20 @@ async fn start_store(
         .map(Journal::open)
         .transpose()
         .map_err(ServeError::Erasures)?;
-    standing::admitted(&store, journal.as_ref())
+    let newest = standing::admitted(&store, journal.as_ref())
         .await
         .map_err(ServeError::Erasures)?;
+    if let Some(newest) = newest {
+        tracing::info!(
+            line = newest.number,
+            written = %newest.at,
+            "the newest line of the journal of erasures; hold it against the newest erasure of the audit repository"
+        );
+    } else {
+        tracing::info!(
+            "the store keeps no journal of erasures, so nobody can tell whether a restore brought an erased patient back"
+        );
+    }
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;

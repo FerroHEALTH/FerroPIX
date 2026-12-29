@@ -12,6 +12,7 @@ use std::path::Path;
 use ferropix_server::config::section::db::SealingKey;
 use ferropix_server::config::section::erasure::ErasureSettings;
 use ferropix_server::feed::erase::journal::Journal;
+use ferropix_server::feed::erase::standing::{self, AnewError};
 use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase, reach};
 use ferropix_server::store::Store;
 use ferropix_server::store::record::RecordId;
@@ -113,17 +114,34 @@ fn journal_settings(dir: &Path) -> ErasureSettings {
 
 /// The journal of `store`, which begins one now when it keeps none.
 async fn journal_of(store: &Store) -> Journal {
-    let begun = Uuid::now_v7();
-    let kept: Uuid = sqlx::query_scalar(
-        "UPDATE pix.erasure_journal SET journal = coalesce(journal, $1) RETURNING journal",
-    )
-    .bind(begun)
-    .fetch_one(store.pool())
-    .await
-    .expect("the store keeps a journal");
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("erasures-{kept}"));
-    std::fs::create_dir_all(&dir).expect("its directory is there");
+    let begun = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("erasures-{}", Uuid::now_v7()));
+    if kept_by(store).await.is_none() {
+        std::fs::create_dir_all(&begun).expect("a directory for it");
+        let journal = Journal::open(&journal_settings(&begun)).expect("the journal opens");
+        anew(store, Some(&journal)).await.expect("it begins");
+    }
+    let kept = kept_by(store).await.expect("the store keeps a journal");
+    // Named for the journal, so that a restored store finds the one it kept.
+    let dir = begun.with_file_name(format!("erasures-{kept}"));
+    if begun.exists() {
+        std::fs::rename(&begun, &dir).expect("it gets its name");
+    }
     Journal::open(&journal_settings(&dir)).expect("the journal opens")
+}
+
+/// The id of the journal `store` keeps.
+async fn kept_by(store: &Store) -> Option<Uuid> {
+    sqlx::query_scalar("SELECT journal FROM pix.erasure_journal")
+        .fetch_one(store.pool())
+        .await
+        .expect("the row reads")
+}
+
+/// Has `store` begin a journal in the directory of `journal`, or keep none.
+async fn anew(store: &Store, journal: Option<&Journal>) -> Result<(), AnewError> {
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let by = ("synthetic-administrator", "a synthetic reason");
+    standing::anew((store, journal), &base, by, true, &mut |_line| {}).await
 }
 
 /// Erases as `asked` and commits.

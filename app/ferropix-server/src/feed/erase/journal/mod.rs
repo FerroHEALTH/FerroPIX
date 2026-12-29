@@ -12,29 +12,27 @@
 //! number once it has. An administrator is answered after that. So a numbered line is
 //! an erasure that was done, and one that never got its number was answered to nobody
 //! as done. A line past its time keeps its number and loses what it says (GDPR
-//! Art. 5(1)(e)). No specification governs the format: our own design (#1353).
+//! Art. 5(1)(e)).
+//!
+//! Line 0 is written when the journal begins and erases nothing. A store that keeps a
+//! journal asks for it, so an empty directory is never taken for its journal. No
+//! specification governs the format: our own design (#1353).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use secrecy::ExposeSecret as _;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::config::section::erasure::ErasureSettings;
-use crate::store::seal::{IdentifierValue, SealError, Sealer};
+use crate::store::seal::{SealError, Sealer};
 
-/// The layout every line names.
-const FORMAT: &str = "ferropix.erasure.v1";
-
-/// The step the sealed part is padded to, in bytes.
-const STEP: usize = 4096;
+pub(super) mod compared;
+mod files;
 
 /// How long the journal may take before it counts as one that cannot be used.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -65,7 +63,7 @@ pub enum JournalError {
     Seal(#[source] SealError),
     /// A line is not what its name or its seal says.
     #[error(
-        "line {line} of the journal of erasures is damaged, or [erasure] key_file is not the key it was written under: {what}; put a whole copy of the directory back"
+        "line {line} of the journal of erasures is damaged, or [erasure] key_file is not the key it was written under: {what}; put a whole copy of the directory back, and move a file away that never was a line of this journal"
     )]
     Damaged {
         /// The number of the line.
@@ -75,7 +73,7 @@ pub enum JournalError {
     },
     /// The store keeps a journal, and the configuration names none.
     #[error(
-        "the store keeps a journal of erasures and [erasure] names none: name it again, or end it with `ferropix erasure new-journal`"
+        "the store keeps a journal of erasures and [erasure] names none: name it again; a copy of the store for a test never names the journal of the original, and ends the keeping with `ferropix erasure new-journal`"
     )]
     NotNamed,
     /// The store holds patients and keeps no journal yet.
@@ -93,9 +91,9 @@ pub enum JournalError {
         /// The last line of the journal.
         journal: u64,
     },
-    /// The journal lacks an erasure the store holds.
+    /// The journal lacks an erasure the store holds, or line 0, which says that it began.
     #[error(
-        "the journal of erasures was lost or restored: it lacks line {0}, which the store holds; put the whole directory back, or run `ferropix erasure new-journal`"
+        "the directory does not hold the whole journal of erasures of this store: line {0} is not there; mount its volume or put the whole directory back, and only when it is lost run `ferropix erasure new-journal`"
     )]
     Behind(u64),
     /// The directory holds the journal of another store or of another history.
@@ -157,11 +155,11 @@ pub(super) struct Content {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Line {
-    /// [`FORMAT`].
+    /// The layout of the line.
     format: String,
     /// The journal it is of.
     pub journal: Uuid,
-    /// Its number, from 1 without a gap.
+    /// Its number, from 1 without a gap; line 0 says that the journal began.
     pub number: u64,
     /// When it was written, for people to read and for its age: no order hangs on it.
     pub at: String,
@@ -182,13 +180,28 @@ pub(super) struct Head {
     pub name: Option<String>,
 }
 
+/// The newest line of a journal, for a person to hold against the newest erasure the
+/// audit repository knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newest {
+    /// Its number; 0 while nothing was erased since the journal began.
+    pub number: u64,
+    /// When it was written.
+    pub at: String,
+}
+
 /// The journal of a site.
 #[derive(Clone)]
-pub struct Journal(Arc<Files>);
+pub struct Journal {
+    /// Its files.
+    files: Arc<Files>,
+    /// Held by the one thread that works on them.
+    turn: Arc<Mutex<()>>,
+}
 
 impl std::fmt::Debug for Journal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Journal").field(&self.0.dir).finish()
+        f.debug_tuple("Journal").field(&self.files.dir).finish()
     }
 }
 
@@ -232,17 +245,31 @@ impl Journal {
             keep: settings.keep,
         };
         files.names()?;
-        Ok(Self(Arc::new(files)))
+        Ok(Self {
+            files: Arc::new(files),
+            turn: Arc::default(),
+        })
     }
 
     /// Runs `work` on the files, off the runtime, for as long as [`PATIENCE`] allows.
+    ///
+    /// A volume that hangs keeps the thread for good, so it holds the turn: every later
+    /// call waits for that one thread and takes none of its own.
     pub(super) async fn work<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Files) -> Result<T, JournalError> + Send + 'static,
     ) -> Result<T, JournalError> {
-        let files = Arc::clone(&self.0);
-        let task = tokio::task::spawn_blocking(move || work(&files));
-        tokio::time::timeout(PATIENCE, task)
+        let files = Arc::clone(&self.files);
+        let turn = Arc::clone(&self.turn);
+        let done = async move {
+            let turn = turn.lock_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                work(&files)
+            })
+            .await
+        };
+        tokio::time::timeout(PATIENCE, done)
             .await
             .map_err(|_elapsed| JournalError::Hangs)?
             .map_err(JournalError::Task)?
@@ -250,7 +277,7 @@ impl Journal {
 
     /// Returns the marks of `versions`, those of the record `record`, in their order.
     pub(super) fn versions(&self, record: Uuid, versions: Vec<String>) -> Vec<String> {
-        let mark = |version| self.0.mark(record, version);
+        let mark = |version| self.files.mark(record, version);
         versions.into_iter().map(mark).collect()
     }
 
@@ -260,249 +287,9 @@ impl Journal {
         journal: Uuid,
         pseudonyms: impl IntoIterator<Item = String>,
     ) -> BTreeSet<String> {
-        let mark = |pseudonym| self.0.mark(journal, pseudonym);
+        let mark = |pseudonym| self.files.mark(journal, pseudonym);
         pseudonyms.into_iter().map(mark).collect()
     }
-}
-
-impl Files {
-    /// The mark of `text` under `scope`: 16 bytes of its HMAC, as hex, which tell nothing
-    /// without the key.
-    fn mark(&self, scope: Uuid, text: String) -> String {
-        let hmac =
-            IdentifierValue::new(text).map_or([0; 32], |text| self.sealer.hmac(scope, &text));
-        let mark = hmac.first_chunk().copied().unwrap_or_default();
-        format!("{:032x}", u128::from_be_bytes(mark))
-    }
-
-    /// The file of line `number`.
-    fn file(&self, number: u64) -> PathBuf {
-        // Twenty digits hold every number, so the names sort as the numbers do.
-        self.dir.join(format!("{number:020}.line"))
-    }
-
-    /// The file of the line `number` of the act `name` before it has its number.
-    fn pending(&self, number: u64, name: &str) -> PathBuf {
-        self.dir.join(format!("{number:020}.{name}.pending"))
-    }
-
-    /// The names of the files that are there.
-    fn names(&self) -> Result<BTreeSet<String>, JournalError> {
-        let mut names = BTreeSet::new();
-        for entry in fs::read_dir(&self.dir).map_err(at(&self.dir))? {
-            let name = entry.map_err(at(&self.dir))?.file_name();
-            names.extend(name.to_str().map(str::to_owned));
-        }
-        Ok(names)
-    }
-
-    /// The number of the newest line, 0 when there is none.
-    pub(super) fn newest(&self) -> Result<u64, JournalError> {
-        let numbers = self.names()?;
-        let numbers = numbers.iter().filter_map(|name| {
-            // NOTE: our own design, a file of another name is no line of the journal.
-            name.strip_suffix(".line")?.parse().ok()
-        });
-        Ok(numbers.max().unwrap_or(0))
-    }
-
-    /// Writes `bytes` to `path` and the disk, readable for the server alone.
-    fn write(&self, path: &Path, bytes: &[u8]) -> Result<(), JournalError> {
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let written = options.open(path).and_then(|mut file| {
-            file.write_all(bytes)?;
-            file.sync_all()
-        });
-        written.map_err(at(path))?;
-        self.settled()
-    }
-
-    /// Waits until the names in the directory are on the disk.
-    fn settled(&self) -> Result<(), JournalError> {
-        File::open(&self.dir)
-            .and_then(|dir| dir.sync_all())
-            .map_err(at(&self.dir))
-    }
-
-    /// Writes the line of `content` in `journal`, without its number yet.
-    pub(super) fn write_pending(
-        &self,
-        journal: Uuid,
-        content: &Content,
-    ) -> Result<(), JournalError> {
-        let number = content.number;
-        let damaged = |what| JournalError::Damaged { line: number, what };
-        let mut plain =
-            serde_json::to_vec(content).map_err(|_holds_ids| damaged("it cannot be written"))?;
-        plain.resize(plain.len().next_multiple_of(STEP), b' ');
-        let sealed = self
-            .sealer
-            .seal(journal, plain.as_slice())
-            .map_err(JournalError::Seal)?;
-        let written = jiff::Timestamp::from_microsecond(content.act.at)
-            .map_err(|_out_of_range| damaged("its instant is out of range"))?;
-        let line = Line {
-            format: FORMAT.to_owned(),
-            journal,
-            number,
-            at: written.to_string(),
-            name: self.name(journal, content.act.id),
-            sealed: Some(STANDARD.encode(sealed)),
-        };
-        self.write(&self.pending(number, &line.name), &encoded(&line)?)
-    }
-
-    /// The name of the act `act` in `journal`.
-    pub(super) fn name(&self, journal: Uuid, act: Uuid) -> String {
-        self.mark(journal, act.to_string())
-    }
-
-    /// Gives the line `name` the number `number`, when it waits for it.
-    pub(super) fn confirm(&self, number: u64, name: &str) -> Result<(), JournalError> {
-        let pending = self.pending(number, name);
-        or_gone(fs::rename(&pending, self.file(number))).map_err(at(&pending))?;
-        self.settled()
-    }
-
-    /// Reads line `number`; `None` when it is not there.
-    pub(super) fn line(&self, number: u64) -> Result<Option<Line>, JournalError> {
-        let path = self.file(number);
-        let text = match fs::read(&path) {
-            Err(gone) if gone.kind() == io::ErrorKind::NotFound => return Ok(None),
-            read => read.map_err(at(&path))?,
-        };
-        let damaged = |what| JournalError::Damaged { line: number, what };
-        let line: Line = serde_json::from_slice(&text)
-            .map_err(|_quotes_it| damaged("it does not read as a line"))?;
-        if line.format != FORMAT || line.number != number {
-            return Err(damaged("it is not the line of its number"));
-        }
-        Ok(Some(line))
-    }
-
-    /// What `line` says; `None` once its time is over.
-    pub(super) fn content(&self, line: &Line) -> Result<Option<Content>, JournalError> {
-        let damaged = |what| JournalError::Damaged {
-            line: line.number,
-            what,
-        };
-        let Some(sealed) = &line.sealed else {
-            return Ok(None);
-        };
-        let sealed = STANDARD
-            .decode(sealed)
-            .map_err(|_quotes_it| damaged("its sealed part does not read"))?;
-        let plain = self
-            .sealer
-            .open_bytes(line.journal, &sealed)
-            .map_err(|_unopened| damaged("its sealed part does not open"))?;
-        let content: Content = serde_json::from_slice(plain.expose_secret())
-            .map_err(|_quotes_it| damaged("its sealed part does not read"))?;
-        if content.number != line.number || self.name(line.journal, content.act.id) != line.name {
-            return Err(damaged("its sealed part is another line's"));
-        }
-        Ok(Some(content))
-    }
-
-    /// Holds the journal against `head`, the store's row, which the caller has locked.
-    ///
-    /// A line the store holds and that waits for its number gets it: the server ended
-    /// between the two. A line the store does not hold and that never got its number
-    /// goes, since its erasure was not done. Returns the lines that went that way.
-    pub(super) fn against(&self, head: &Head) -> Result<Vec<u64>, JournalError> {
-        let Some(journal) = head.journal else {
-            return Err(match self.newest()? {
-                0 => JournalError::NotBegun,
-                newest => JournalError::Restored {
-                    store: 0,
-                    journal: newest,
-                },
-            });
-        };
-        if let Some(name) = &head.name {
-            self.confirm(head.number, name)?;
-            let line = self
-                .line(head.number)?
-                .ok_or(JournalError::Behind(head.number))?;
-            if line.journal != journal || line.name != *name {
-                return Err(JournalError::Another(head.number));
-            }
-            // Another key is found here, and not at the replay that needs the right one.
-            self.content(&line)?;
-        }
-        let newest = self.newest()?;
-        if newest > head.number {
-            let next = head.number.saturating_add(1);
-            if self.line(next)?.is_some_and(|line| line.journal != journal) {
-                return Err(JournalError::Another(next));
-            }
-            return Err(JournalError::Restored {
-                store: head.number,
-                journal: newest,
-            });
-        }
-        let mut undone = Vec::new();
-        for name in self
-            .names()?
-            .iter()
-            .filter(|name| name.ends_with(".pending"))
-        {
-            let path = self.dir.join(name);
-            or_gone(fs::remove_file(&path)).map_err(at(&path))?;
-            undone.extend(
-                name.split('.')
-                    .next()
-                    .and_then(|number| number.parse::<u64>().ok()),
-            );
-        }
-        Ok(undone)
-    }
-
-    /// Takes away what each line says that is older than the site keeps it, as of
-    /// `now`, and returns how many.
-    pub(super) fn lapse(&self, now: jiff::Timestamp) -> Result<usize, JournalError> {
-        let mut lapsed = 0_usize;
-        for number in 1..=self.newest()? {
-            let Some(line) = self.line(number)? else {
-                continue;
-            };
-            let written: jiff::Timestamp =
-                line.at
-                    .parse()
-                    .map_err(|_quotes_it| JournalError::Damaged {
-                        line: number,
-                        what: "its instant does not read",
-                    })?;
-            let age = now.as_second().saturating_sub(written.as_second());
-            let keep = i64::try_from(self.keep.as_secs()).unwrap_or(i64::MAX);
-            if line.sealed.is_none() || age <= keep {
-                continue;
-            }
-            let empty = Line {
-                sealed: None,
-                ..line
-            };
-            let draft = self
-                .dir
-                .join(format!("{number:020}.{}.lapsed", Uuid::now_v7()));
-            self.write(&draft, &encoded(&empty)?)?;
-            fs::rename(&draft, self.file(number)).map_err(at(&draft))?;
-            self.settled()?;
-            lapsed = lapsed.saturating_add(1);
-        }
-        Ok(lapsed)
-    }
-}
-
-/// The bytes of the file of `line`.
-fn encoded(line: &Line) -> Result<Vec<u8>, JournalError> {
-    serde_json::to_vec(line).map_err(|_no_map_keys| JournalError::Damaged {
-        line: line.number,
-        what: "it cannot be written",
-    })
 }
 
 #[cfg(test)]
@@ -513,15 +300,17 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{Act, Content, Files, Head, Journal, JournalError, STEP};
+    use super::compared::Lapsed;
+    use super::files::STEP;
+    use super::{Act, Content, Files, Head, Journal, JournalError, PATIENCE};
     use crate::config::section::db::SealingKey;
     use crate::config::section::erasure::ErasureSettings;
 
     /// The journal the cases keep.
     const JOURNAL: Uuid = Uuid::from_u128(7);
 
-    /// The files of the journal in `dir` under the key of `byte`.
-    fn files(dir: &Path, byte: u8) -> std::sync::Arc<Files> {
+    /// The journal in `dir` under the key of `byte`.
+    fn opened(dir: &Path, byte: u8) -> Journal {
         use base64::Engine as _;
         let key = base64::engine::general_purpose::STANDARD.encode([byte; 32]);
         let settings = ErasureSettings {
@@ -529,7 +318,25 @@ mod tests {
             key: SealingKey::from_base64(&key).expect("a key"),
             keep: Duration::from_hours(24),
         };
-        Journal::open(&settings).expect("the journal opens").0
+        Journal::open(&settings).expect("the journal opens")
+    }
+
+    /// The files of the journal in `dir` under the key of `byte`, begun by the first.
+    fn files(dir: &Path, byte: u8) -> std::sync::Arc<Files> {
+        let files = opened(dir, byte).files;
+        if files.line(0).expect("it reads").is_none() {
+            files.begin(JOURNAL).expect("the journal begins");
+        }
+        files
+    }
+
+    /// Holds `files` against a store of `number` lines, and returns how many files of
+    /// erasures that were not done went.
+    fn looked(files: &Files, number: u64) -> usize {
+        let compared = files.against(&head(number)).expect("the store is whole");
+        assert_eq!(number, compared.newest.number);
+        files.forget(&compared.undone).expect("they go");
+        compared.undone.len()
     }
 
     /// What line `number` says, of an act with the id `number`.
@@ -658,15 +465,8 @@ mod tests {
         journal
             .write_pending(JOURNAL, &lost)
             .expect("it is written");
-        assert_eq!(
-            vec![2],
-            journal.against(&head(1)).expect("the store is whole")
-        );
-        assert_eq!(
-            Vec::<u64>::new(),
-            journal.against(&head(1)).expect("the store is whole"),
-            "it is told once"
-        );
+        assert_eq!(1, looked(&journal, 1));
+        assert_eq!(0, looked(&journal, 1), "it is told once");
         kept(&journal, 2);
         assert!(journal.against(&head(2)).is_ok(), "the next line stands");
     }
@@ -679,10 +479,7 @@ mod tests {
             .write_pending(JOURNAL, &content(1))
             .expect("it is written");
         assert_eq!(0, journal.newest().expect("it reads"));
-        assert_eq!(
-            Vec::<u64>::new(),
-            journal.against(&head(1)).expect("the store is whole")
-        );
+        assert_eq!(0, looked(&journal, 1));
         assert_eq!(1, journal.newest().expect("it reads"));
     }
 
@@ -739,10 +536,11 @@ mod tests {
         let journal = files(dir.path(), 1);
         kept(&journal, 1);
         let day = jiff::Timestamp::from_second(24 * 60 * 60 + 1).expect("an instant");
-        assert_eq!(0, journal.lapse(day).expect("it reads"), "not yet");
+        let lapsed = |now| journal.lapse(now).expect("it reads").lines;
+        assert_eq!(0, lapsed(day), "not yet");
         let later = jiff::Timestamp::from_second(24 * 60 * 60 + 2).expect("an instant");
-        assert_eq!(1, journal.lapse(later).expect("it reads"));
-        assert_eq!(0, journal.lapse(later).expect("it reads"), "once");
+        assert_eq!(1, lapsed(later));
+        assert_eq!(0, lapsed(later), "once");
         let line = journal.line(1).expect("it reads").expect("it is there");
         assert!(journal.content(&line).expect("it reads").is_none());
         assert!(
@@ -764,5 +562,149 @@ mod tests {
             Journal::open(&settings),
             Err(JournalError::Io { .. })
         ));
+    }
+
+    #[test]
+    fn a_begun_journal_without_a_line_is_not_an_empty_directory() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let empty = opened(dir.path(), 1).files;
+        assert!(matches!(
+            empty.against(&head(0)),
+            Err(JournalError::Behind(0))
+        ));
+        let journal = files(dir.path(), 1);
+        assert_eq!(0, looked(&journal, 0), "it is there");
+        assert!(matches!(
+            files(dir.path(), 2).against(&head(0)),
+            Err(JournalError::Damaged { line: 0, .. })
+        ));
+        let stranger = Head {
+            journal: Some(Uuid::from_u128(8)),
+            ..head(0)
+        };
+        assert!(matches!(
+            journal.against(&stranger),
+            Err(JournalError::Another(0))
+        ));
+        std::fs::remove_file(journal.file(0)).expect("it goes");
+        kept(&journal, 1);
+        assert!(
+            matches!(journal.against(&head(1)), Err(JournalError::Behind(0))),
+            "it is asked for beside a line too"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_no_line_of_the_journal_restores_no_store() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let journal = files(dir.path(), 1);
+        kept(&journal, 1);
+        std::fs::write(dir.path().join("7.line"), "").expect("it is written");
+        assert_eq!(0, looked(&journal, 1), "its name is not a line's");
+        std::fs::write(journal.file(99), "").expect("it is written");
+        assert!(matches!(
+            journal.against(&head(1)),
+            Err(JournalError::Damaged { line: 99, .. })
+        ));
+        kept(&files(dir.path(), 2), 2);
+        assert!(
+            matches!(
+                journal.against(&head(1)),
+                Err(JournalError::Damaged { line: 2, .. })
+            ),
+            "a line under another key is none"
+        );
+        kept(&journal, 2);
+        assert!(
+            matches!(
+                journal.against(&head(1)),
+                Err(JournalError::Restored {
+                    store: 1,
+                    journal: 2
+                })
+            ),
+            "the genuine one counts, and the stray one after it does not"
+        );
+    }
+
+    #[test]
+    fn a_damaged_line_after_a_whole_one_is_owed_too() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let journal = files(dir.path(), 1);
+        kept(&journal, 1);
+        kept(&journal, 2);
+        std::fs::write(journal.file(3), "").expect("it is damaged");
+        assert!(matches!(
+            journal.against(&head(1)),
+            Err(JournalError::Restored {
+                store: 1,
+                journal: 3
+            })
+        ));
+    }
+
+    #[test]
+    fn a_damaged_line_is_told_and_keeps_no_other_past_its_time() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let journal = files(dir.path(), 1);
+        for number in [1, 2, 3, 5] {
+            kept(&journal, number);
+        }
+        std::fs::write(journal.file(2), "").expect("it is damaged");
+        let found = |lines| Lapsed {
+            lines,
+            damaged: vec![2, 4],
+        };
+        let day = jiff::Timestamp::from_second(24 * 60 * 60).expect("an instant");
+        assert_eq!(found(0), journal.lapse(day).expect("it reads"));
+        let later = jiff::Timestamp::from_second(24 * 60 * 60 + 2).expect("an instant");
+        assert_eq!(found(3), journal.lapse(later).expect("it reads"));
+    }
+
+    #[test]
+    fn what_a_damaged_line_held_is_kept_beside_the_empty_one() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let journal = files(dir.path(), 1);
+        std::fs::write(journal.file(1), "damaged").expect("it is damaged");
+        journal.put_aside(JOURNAL, 1).expect("it is put aside");
+        let (_, said) = journal.of(JOURNAL, 1).expect("the empty line reads");
+        assert!(said.is_none());
+        let names = journal.names().expect("they read");
+        let aside = names.iter().find(|name| name.ends_with(".damaged"));
+        let aside = dir.path().join(aside.expect("it is kept"));
+        assert_eq!("damaged", std::fs::read_to_string(aside).expect("it reads"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_volume_that_hangs_takes_one_thread_and_no_more() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let journal = opened(dir.path(), 1);
+        let (began, mut threads) = tokio::sync::mpsc::unbounded_channel();
+        let (answers, volume) = std::sync::mpsc::channel::<()>();
+        let volume = std::sync::Arc::new(std::sync::Mutex::new(volume));
+        let hung = || {
+            let (began, volume) = (began.clone(), std::sync::Arc::clone(&volume));
+            journal.work(move |_files| {
+                began.send(()).expect("the case listens");
+                let volume = volume.lock().expect("one reads at a time");
+                // The volume answers when the case drops its end.
+                let _answered = volume.recv();
+                Ok(())
+            })
+        };
+        let (first, second, third, ()) = tokio::join!(hung(), hung(), hung(), async {
+            threads.recv().await.expect("a thread began");
+            tokio::time::advance(PATIENCE + Duration::from_secs(1)).await;
+        });
+        for answer in [first, second, third] {
+            assert!(matches!(answer, Err(JournalError::Hangs)));
+        }
+        assert!(threads.is_empty(), "no other thread began");
+        drop(answers);
+        journal
+            .work(|_files| Ok(()))
+            .await
+            .expect("a volume that answers again is used again");
+        assert!(threads.is_empty(), "a call that was given up never runs");
     }
 }

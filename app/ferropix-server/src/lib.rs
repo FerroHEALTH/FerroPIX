@@ -194,9 +194,11 @@ async fn erasure(settings: Settings, command: ErasureCommand) -> Result<ExitCode
                 apply,
                 again,
                 leave,
+                reason,
             } => {
                 let (again, leave) = (again.into_iter().collect(), leave.into_iter().collect());
-                let order = replay::Order::new(&administrator, apply, again, leave)?;
+                let order =
+                    replay::Order::new(&administrator, apply, again, leave, reason.as_deref())?;
                 let journal = journal.ok_or(JournalError::NotNamed)?;
                 replay::run(&store, &journal, base, &order, &mut say).await?
             }

@@ -8,7 +8,8 @@
 //! server beside it for its readiness, `db migrate` applies the pending
 //! migrations and the domain seed, `db reseal` rotates the sealing key, and
 //! `matching estimate` estimates each field's `u` from the store, and
-//! `matching unconfirmed` lists the persons a number alone joined, //! `pseudonym return` gives pseudonyms back after a restore, and
+//! `matching unconfirmed` lists the persons a number alone joined,
+//! `pseudonym return` gives pseudonyms back after a restore, and
 //! `erasure replay` and `erasure new-journal` work on the journal of erasures. No
 //! specification governs the command line: our own design.
 
@@ -83,9 +84,13 @@ pub enum ErasureCommand {
         /// restore; repeatable.
         #[arg(long = "do", value_name = "LINE")]
         again: Vec<u64>,
-        /// Leaves the records of a line in the store; repeatable.
+        /// Leaves the records of a line that is `by hand` in the store;
+        /// repeatable, with `--reason`.
         #[arg(long, value_name = "LINE")]
         leave: Vec<u64>,
+        /// Why the lines of `--leave` stay, for the audit trail.
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
     },
     /// Has the store begin a new journal in the empty directory `[erasure]`
     /// names, or keep none when there is no such table, and only says what
@@ -315,7 +320,8 @@ mod tests {
 
     #[test]
     fn erasure_replay_takes_an_answer_for_each_line() {
-        let args = "ferropix erasure replay --administrator a --do 3 --leave 4 --leave 6";
+        let args =
+            "ferropix erasure replay --administrator a --do 3 --leave 4 --leave 6 --reason claim";
         let parsed = Cli::try_parse_from(args.split(' ')).expect("it parses");
         assert_eq!("erasure replay", parsed.command.spelling());
         assert_eq!(
@@ -325,6 +331,7 @@ mod tests {
                     apply: false,
                     again: vec![3],
                     leave: vec![4, 6],
+                    reason: Some(String::from("claim")),
                 }
             },
             parsed.command

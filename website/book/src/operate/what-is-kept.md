@@ -21,7 +21,7 @@ The versions stay, and the next message of the source brings the patient back.
 | What an outbound message says of a patient (ITI-93, ITI-10, XCPD) | until it is delivered or given up; a message that a recipient does not take waits until it does, or until you pass over it |
 | The row of a delivered or abandoned message: when, to whom, the outcome | [`outbox.retention`](configuration.md#outbox), 30 days by default |
 | The receipt of an HL7 v2 message | 30 days |
-| An HMAC of the own number of an erased record, with its domain, so that the source does not bring the patient back; it is personal data, and your record of processing names its ground (GDPR Art. 9(2) and 30) | `erasure.keep_numbers` after a source last sent the number |
+| An HMAC of the own number of an erased record, with its domain, so that the source does not bring the patient back; it is personal data, and your record of processing names its ground (GDPR Art. 9(2), 17(3) and 30) | `erasure.keep_numbers` after a source last sent the number. Each refused message starts the time again, so the HMAC stays for as long as a source sends the number |
 | A line of the [journal of erasures](configuration.md#erasure), when you keep one: the act and the random ids of the records, sealed | `erasure.keep_numbers`; its number and date stay |
 | An audit record | until your audit repository took it; the period there is the repository's |
 

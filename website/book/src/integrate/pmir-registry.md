@@ -43,6 +43,9 @@ point to an `OperationOutcome` with one issue per refused change, naming the
 change's history entry and its status:
 
 - `400` `invalid` for a Patient id that is not a UUID;
+- `422` `business-rule` for a create or a merge that names an identity whose record
+  was erased. Find out whether the patient is in care again before you drop the
+  message: they are then sent under a new id.
 - `404` `not-found` for an update, merge or delete of a patient FerroPIX
   does not hold;
 - `405` `not-supported` for an update of a merged patient, which would undo

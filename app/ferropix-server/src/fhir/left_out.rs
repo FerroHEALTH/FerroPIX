@@ -44,7 +44,7 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
         ),
         Why::Early => (
             IssueType::BusinessRule,
-            "the identifier is not stored: its period has not begun; send the patient again once it has",
+            "the identifier is not given to the surviving record: its period has not begun; send the surviving patient with it",
         ),
         Why::Declined => (
             IssueType::BusinessRule,

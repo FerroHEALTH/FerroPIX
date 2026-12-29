@@ -1,20 +1,21 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The identifiers whose period ends while the store holds them (#1346).
+//! The identifiers whose period ends or begins while the store holds them (#1346).
 //!
 //! FHIR R4 `Identifier.period` is the "time period during which identifier
-//! is/was valid for use", and CX-8 of HL7 v2.5.1 §2.A.14.8 the last date on
-//! which one is "valid and active". After its last moment an identifier of an
-//! `authoritative` domain is what a retired one is in a message: it links to
-//! nobody, conflicts with nothing and is answered to nobody.
+//! is/was valid for use", and CX-7 and CX-8 of HL7 v2.5.1 §2.A.14.7 and §2.A.14.8 the
+//! first and the last date on which one is valid. After its last moment an identifier
+//! of an `authoritative` domain is what a retired one is in a message: it links to
+//! nobody, conflicts with nothing and is answered to nobody. Before its first one it
+//! waits beside its record ([`crate::feed::ahead`]).
 //!
 //! The answers compare the end themselves ([`crate::store::xref`]). [`step`]
-//! then takes the identifier out of its record, in a version that is the one
-//! before it without the identifier, received when that was: its Source sent
-//! nothing. The version before keeps it. The record stays in its person, since
-//! the link was right when it was made, and nobody is joined by an end. The
-//! identifier a record is fed under stays, as long as its Source keeps the
+//! then writes the record without it, or with one that begins, in a version that is
+//! the one before it with that one change, received when that was: its Source sent
+//! nothing. The version before keeps what it held. The record stays in its person, and
+//! nobody is joined by the clock: a match by a number that begins waits for the next
+//! message. The identifier a record is fed under stays, as long as its Source keeps the
 //! record. No specification governs the pass: our own design.
 
 use std::time::Duration;
@@ -23,29 +24,55 @@ use uuid::Uuid;
 
 use crate::feed::FeedError;
 use crate::feed::announce::{self, Change};
-use crate::feed::write;
-use crate::store::record::PersonId;
+use crate::feed::{ahead, write};
+use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
 /// The records one step takes.
 const STEP: i64 = 64;
 
+/// How long a record that failed waits for its next try, so that it holds up no other.
+const RETRY: &str = "15 minutes";
+
+/// The condition that `a` of `pix.identifier_ahead` is an identifier the record `r`
+/// holds from now on.
+macro_rules! begun {
+    () => {
+        "a.record_id = r.id AND a.due_at IS NOT NULL AND a.from_at <= now()
+           AND (a.over_at IS NULL OR a.over_at > now())
+           AND pix.still_ahead(a.record_id, a.version, r.head_version)"
+    };
+}
+
 /// The head version of `$1` and its person, when that version carries an
-/// identifier that is over beside the one the record is fed under.
-const HOLDING: &str = "SELECT r.head_version,
+/// identifier that is over beside the one the record is fed under, or one begins that
+/// it does not carry.
+const HOLDING: &str = concat!(
+    "SELECT r.head_version,
             (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id AND upper_inf(l.valid))
      FROM pix.source_record r
-     WHERE r.id = $1 AND r.active AND r.removed_at IS NULL AND EXISTS (
+     WHERE r.id = $1 AND r.active AND r.removed_at IS NULL AND (EXISTS (
          SELECT 1 FROM pix.identifier_period p
          JOIN pix.carried_identifier c ON c.id = p.carried_id
          WHERE p.record_id = r.id AND p.version = r.head_version AND p.over_at <= now()
            AND (c.domain_id, c.identifier_hmac)
                IS DISTINCT FROM (r.domain_id, r.identifier_hmac)
-     )";
+     ) OR EXISTS (
+         SELECT 1 FROM pix.identifier_ahead a
+         WHERE ",
+    begun!(),
+    " AND NOT EXISTS (
+             SELECT 1 FROM pix.carried_identifier c
+             WHERE c.record_id = r.id AND c.version = r.head_version
+               AND c.domain_id = a.domain_id AND c.identifier_hmac = a.identifier_hmac
+         )
+     ))"
+);
 
 /// Writes the version after `$2` of the record `$1`: the same one, without the
-/// identifiers that are over.
-const WITHOUT: &str = "WITH written AS (
+/// identifiers that are over and with those that began.
+const CHANGED: &str = concat!(
+    "WITH written AS (
          INSERT INTO pix.source_record_version
              (record_id, version, demographics, received_at, channel, request_id, stated)
          SELECT v.record_id, v.version + 1, v.demographics, v.received_at, v.channel,
@@ -53,14 +80,25 @@ const WITHOUT: &str = "WITH written AS (
          FROM pix.source_record_version v WHERE v.record_id = $1 AND v.version = $2
          RETURNING record_id, version
      ), kept AS (
-         SELECT c.id, c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value,
-                c.key_id, p.period, p.over_at
-         FROM pix.carried_identifier c
-         JOIN pix.source_record r ON r.id = c.record_id
-         LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
-         WHERE c.record_id = $1 AND c.version = $2
-           AND (p.over_at IS NULL OR p.over_at > now()
-                OR (c.domain_id, c.identifier_hmac) = (r.domain_id, r.identifier_hmac))
+         SELECT DISTINCT ON (h.domain_id, h.identifier_hmac) h.*
+         FROM (
+             SELECT c.id, c.domain_id, c.identifier_hmac, c.identifier_sealed,
+                    c.identifier_value, c.key_id, p.period, p.over_at
+             FROM pix.carried_identifier c
+             JOIN pix.source_record r ON r.id = c.record_id
+             LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
+             WHERE c.record_id = $1 AND c.version = $2
+               AND (p.over_at IS NULL OR p.over_at > now()
+                    OR (c.domain_id, c.identifier_hmac) = (r.domain_id, r.identifier_hmac))
+             UNION ALL
+             SELECT NULL, a.domain_id, a.identifier_hmac, a.identifier_sealed,
+                    a.identifier_value, a.key_id, a.period, a.over_at
+             FROM pix.source_record r JOIN pix.identifier_ahead a ON ",
+    begun!(),
+    "
+             WHERE r.id = $1
+         ) h
+         ORDER BY h.domain_id, h.identifier_hmac, h.over_at DESC NULLS FIRST, h.id
      ), carried AS (
          INSERT INTO pix.carried_identifier
              (record_id, version, domain_id, identifier_hmac, identifier_sealed,
@@ -77,8 +115,10 @@ const WITHOUT: &str = "WITH written AS (
          JOIN kept k USING (domain_id, identifier_hmac)
          JOIN pix.identifier_given g ON g.carried_id = k.id
      ), dated AS (
-         INSERT INTO pix.identifier_period (carried_id, record_id, version, period, over_at)
-         SELECT n.id, n.record_id, n.version, k.period, k.over_at
+         INSERT INTO pix.identifier_period
+             (carried_id, record_id, version, period, over_at, due_at)
+         SELECT n.id, n.record_id, n.version, k.period, k.over_at,
+                CASE WHEN k.over_at > now() THEN k.over_at END
          FROM carried n JOIN kept k USING (domain_id, identifier_hmac)
          WHERE k.period IS NOT NULL
      ), block AS (
@@ -89,37 +129,41 @@ const WITHOUT: &str = "WITH written AS (
          WHERE b.record_id = $1
      )
      UPDATE pix.source_record r SET head_version = w.version
-     FROM written w WHERE r.id = w.record_id";
+     FROM written w WHERE r.id = w.record_id"
+);
 
-/// Takes the identifiers that are over out of the next records that hold one.
+/// Takes the identifiers that are over out of the next records that hold one, and
+/// adds those that begin.
 ///
 /// Each record has a transaction of its own that announces it. Returns how long
 /// until there is more to do: no time at all when it did any, and `None` when no
-/// identifier the store holds has an end to come. A record that fails is logged and tried again by a later step. Its identifier
-/// is not answered meanwhile.
+/// identifier the store holds has an end or a start to come. A record that fails is
+/// logged, waits a quarter of an hour and holds up no other. An identifier that is over is not
+/// answered meanwhile.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when what is due cannot be read.
 pub async fn step(store: &Store) -> Result<Option<Duration>, StoreError> {
     let due: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT d.record_id FROM (
-             SELECT p.record_id FROM pix.identifier_period p
-             WHERE NOT p.settled AND p.over_at <= now()
-             ORDER BY p.over_at LIMIT $1
+             (SELECT p.record_id FROM pix.identifier_period p
+              WHERE p.due_at <= now() ORDER BY p.due_at LIMIT $1)
+             UNION ALL
+             (SELECT a.record_id FROM pix.identifier_ahead a
+              WHERE a.due_at <= now() ORDER BY a.due_at LIMIT $1)
          ) d ORDER BY d.record_id",
     )
     .bind(STEP)
     .fetch_all(store.pool())
     .await?;
-    let (mut settled, mut taken) = (false, 0_u64);
+    let more = !due.is_empty();
+    let mut taken = 0_u64;
     for record in due {
-        match take_out(store, record).await {
-            Ok(changed) => {
-                settled = true;
-                taken = taken.saturating_add(u64::from(changed));
-            }
+        match change(store, record).await {
+            Ok(changed) => taken = taken.saturating_add(u64::from(changed)),
             Err(error) => {
-                tracing::error!(%record, error = %ferrohealth_server::run::chain(&error), "an identifier whose period ended is still held");
+                tracing::error!(%record, error = %ferrohealth_server::run::chain(&error), "an identifier whose period ended or began is not changed yet");
+                later(store, record).await?;
             }
         }
     }
@@ -127,24 +171,44 @@ pub async fn step(store: &Store) -> Result<Option<Duration>, StoreError> {
         store.announced();
         tracing::info!(
             records = taken,
-            "identifiers whose period ended are taken out"
+            "identifiers whose period ended or began are changed"
         );
     }
-    if settled {
+    if more {
         return Ok(Some(Duration::ZERO));
     }
     let next: Option<f64> = sqlx::query_scalar(
-        "SELECT extract(epoch FROM min(p.over_at) - now())::double precision
-         FROM pix.identifier_period p WHERE NOT p.settled AND p.over_at > now()",
+        "SELECT extract(epoch FROM least(
+                    (SELECT min(p.due_at) FROM pix.identifier_period p),
+                    (SELECT min(a.due_at) FROM pix.identifier_ahead a)
+                ) - now())::double precision",
     )
     .fetch_one(store.pool())
     .await?;
     Ok(next.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.001, 86_400.0))))
 }
 
-/// Takes the identifiers that are over out of `record`, unless another server or
-/// a newer message did meanwhile, and returns whether it held one.
-async fn take_out(store: &Store, record: Uuid) -> Result<bool, FeedError> {
+/// Makes the identifiers of `record` due at `now()` wait for [`RETRY`].
+async fn later(store: &Store, record: Uuid) -> Result<(), StoreError> {
+    for statement in [
+        "UPDATE pix.identifier_period SET due_at = now() + $2::text::interval
+         WHERE record_id = $1 AND due_at <= now()",
+        "UPDATE pix.identifier_ahead SET due_at = now() + $2::text::interval
+         WHERE record_id = $1 AND due_at <= now()",
+    ] {
+        sqlx::query(statement)
+            .bind(record)
+            .bind(RETRY)
+            .execute(store.pool())
+            .await?;
+    }
+    Ok(())
+}
+
+/// Takes the identifiers that are over out of `record` and adds those that begin,
+/// unless another server or a newer message did meanwhile, and returns whether it
+/// changed any.
+async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
     write::hold_records(&mut transaction, &[record]).await?;
     let holding: Option<(i32, Option<Uuid>)> = sqlx::query_as(HOLDING)
@@ -153,7 +217,7 @@ async fn take_out(store: &Store, record: Uuid) -> Result<bool, FeedError> {
         .await
         .map_err(StoreError::from)?;
     if let Some((head, person)) = holding {
-        sqlx::query(WITHOUT)
+        sqlx::query(CHANGED)
             .bind(record)
             .bind(head)
             .execute(&mut *transaction)
@@ -164,14 +228,21 @@ async fn take_out(store: &Store, record: Uuid) -> Result<bool, FeedError> {
             announce::announce(&mut transaction, store, &[Change::Updated(person)]).await?;
         }
     }
-    sqlx::query(
-        "UPDATE pix.identifier_period SET settled = true
-         WHERE record_id = $1 AND NOT settled AND over_at <= now()",
-    )
-    .bind(record)
-    .execute(&mut *transaction)
-    .await
-    .map_err(StoreError::from)?;
+    for statement in [
+        "UPDATE pix.identifier_period SET due_at = NULL
+         WHERE record_id = $1 AND due_at IS NOT NULL AND over_at <= now()",
+        "UPDATE pix.identifier_ahead SET due_at = NULL
+         WHERE record_id = $1 AND due_at IS NOT NULL AND from_at <= now()",
+    ] {
+        sqlx::query(statement)
+            .bind(record)
+            .execute(&mut *transaction)
+            .await
+            .map_err(StoreError::from)?;
+    }
+    if let Some((head, _)) = holding {
+        ahead::follow(&mut transaction, RecordId::from_uuid(record), head).await?;
+    }
     transaction.commit().await.map_err(StoreError::from)?;
     Ok(holding.is_some())
 }

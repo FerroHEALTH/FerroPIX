@@ -5,8 +5,8 @@
 -- Identifier.period, and CX-7 and CX-8 of HL7 v2.5.1. A row is of one carried
 -- identifier of one version. period holds the start and the end as they were
 -- stated, with a slash between them. over_at is the moment from which an identifier
--- of an authoritative domain is over, and is empty for every other. settled says
--- that the pass which takes ended identifiers out has seen the row.
+-- of an authoritative domain is over, and is empty for every other. due_at is when the
+-- pass that takes ended identifiers out looks at the row, and is empty once it did.
 --
 -- The rows stand beside the carried identifiers, and pix.source_record says with
 -- dated whether a version of the record has any, so a feed or a query of a record
@@ -22,11 +22,54 @@ CREATE TABLE pix.identifier_period (
     version integer NOT NULL,
     period text NOT NULL,
     over_at timestamptz,
-    settled boolean NOT NULL DEFAULT false,
+    due_at timestamptz,
     CONSTRAINT identifier_period_version_fkey FOREIGN KEY (record_id, version)
         REFERENCES pix.source_record_version (record_id, version) ON DELETE CASCADE
 );
 
 CREATE INDEX identifier_period_version_idx ON pix.identifier_period (record_id, version);
-CREATE INDEX identifier_period_due_idx ON pix.identifier_period (over_at)
-    WHERE NOT settled AND over_at IS NOT NULL;
+CREATE INDEX identifier_period_due_idx ON pix.identifier_period (due_at)
+    WHERE due_at IS NOT NULL;
+
+-- The identifiers of an authoritative domain whose period begins later. A row waits
+-- beside the version whose message stated it, apart from the carried identifiers, so
+-- that no answer and no match reads it. from_at is its first moment, at which the pass
+-- adds it to the record, and due_at when the pass looks at it next, empty once it did.
+
+CREATE TABLE pix.identifier_ahead (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    record_id uuid NOT NULL,
+    version integer NOT NULL,
+    domain_id uuid NOT NULL REFERENCES pix.identifier_domain (id),
+    identifier_hmac bytea NOT NULL,
+    identifier_sealed bytea,
+    identifier_value text,
+    key_id bytea NOT NULL,
+    period text NOT NULL,
+    from_at timestamptz NOT NULL,
+    over_at timestamptz,
+    due_at timestamptz,
+    CONSTRAINT identifier_ahead_version_fkey FOREIGN KEY (record_id, version)
+        REFERENCES pix.source_record_version (record_id, version) ON DELETE CASCADE,
+    CONSTRAINT identifier_ahead_hmac_check CHECK (octet_length(identifier_hmac) = 32),
+    CONSTRAINT identifier_ahead_value_check
+        CHECK ((identifier_sealed IS NULL) <> (identifier_value IS NULL)),
+    CONSTRAINT identifier_ahead_key_id_check CHECK (octet_length(key_id) = 16)
+);
+
+CREATE INDEX identifier_ahead_version_idx ON pix.identifier_ahead (record_id, version);
+CREATE INDEX identifier_ahead_due_idx ON pix.identifier_ahead (due_at)
+    WHERE due_at IS NOT NULL;
+
+-- Whether what the version stating of record said of its identifiers still stands at the
+-- version head: no version between them states the identifiers. A version without stated
+-- states the whole record, and the lowest bit of the parts of stated is the identifiers
+-- (src/feed/change.rs).
+CREATE FUNCTION pix.still_ahead(record uuid, stating integer, head integer) RETURNS boolean
+    LANGUAGE sql STABLE PARALLEL SAFE
+    SET search_path = pg_catalog
+    RETURN NOT EXISTS (
+        SELECT 1 FROM pix.source_record_version v
+        WHERE v.record_id = record AND v.version > stating AND v.version <= head
+          AND (v.stated IS NULL OR get_byte(v.stated, 4) & 1 = 1)
+    );

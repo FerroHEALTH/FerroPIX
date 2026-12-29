@@ -10,6 +10,7 @@
 use std::sync::LazyLock;
 
 use fhir_types::r4::patient::Patient;
+use jiff::tz::Offset;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
@@ -70,19 +71,29 @@ impl Carried {
     }
 }
 
+/// Which identifiers of a message [`carried`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Valid {
+    /// Those valid now.
+    Now,
+    /// Those of an `authoritative` domain whose period begins later.
+    Later,
+}
+
 /// Returns the identifiers `patient` carries in the domains of `domains`
-/// that are valid now, each normalised by its domain's rule, ordered and
-/// without repeats, of which the one valid longest stays.
+/// that are `valid`, their dates days in `zone`, each normalised by its domain's
+/// rule, ordered and without repeats, of which the one valid longest stays.
 ///
 /// An identifier of a domain the store does not know names nothing the
 /// cross-reference holds and is left out, and so is one of an
-/// `authoritative` domain its Source [`retired`] or whose period begins
-/// [`early`]: it links the record to nobody and is no identifier of the person
-/// now.
+/// `authoritative` domain its Source [`retired`]. One whose period begins
+/// [`early`] links the record to nobody and is no identifier of the person now:
+/// it waits beside the record ([`crate::feed::ahead`]).
 pub(super) fn carried(
     patient: &Patient,
     domains: &[Domain],
     keys: &Sealer,
+    (valid, zone): (Valid, Option<Offset>),
 ) -> Result<Vec<Carried>, FeedError> {
     let mut carried: Vec<Carried> = Vec::new();
     let now = jiff::Timestamp::now();
@@ -98,7 +109,12 @@ pub(super) fn carried(
             continue;
         };
         let authoritative = domain.kind == DomainKind::Authoritative;
-        if authoritative && (retired(identifier, now) || early(identifier, now)) {
+        let when = match authoritative {
+            true if retired(identifier, now, zone) => continue,
+            true if early(identifier, now, zone) => Valid::Later,
+            _ => Valid::Now,
+        };
+        if when != valid {
             continue;
         }
         let value = Rule::of(system)
@@ -115,7 +131,7 @@ pub(super) fn carried(
             value,
             hmac,
             given: None,
-            validity: Validity::of(identifier),
+            validity: Validity::of(identifier, zone),
         });
     }
     carried.sort_by_key(|c| (c.domain, c.hmac, std::cmp::Reverse(c.over_from())));
@@ -658,10 +674,13 @@ async fn limit(
         "WITH dated AS (
              UPDATE pix.source_record SET dated = true WHERE id = $1 AND dated IS NOT TRUE
          )
-         INSERT INTO pix.identifier_period (carried_id, record_id, version, period, over_at)
-         SELECT c.id, c.record_id, c.version, $5,
-                timestamptz 'epoch' + $6::bigint * interval '1 microsecond'
+         INSERT INTO pix.identifier_period
+             (carried_id, record_id, version, period, over_at, due_at)
+         SELECT c.id, c.record_id, c.version, $5, e.over_at, e.over_at
          FROM pix.carried_identifier c
+         CROSS JOIN (
+             SELECT timestamptz 'epoch' + $6::bigint * interval '1 microsecond' AS over_at
+         ) e
          WHERE c.record_id = $1 AND c.version = $2 AND c.domain_id = $3
            AND c.identifier_hmac = $4
          ON CONFLICT (carried_id) DO NOTHING",

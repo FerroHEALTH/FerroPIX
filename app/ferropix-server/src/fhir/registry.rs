@@ -215,6 +215,7 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
     let context = Context {
         actor: actor.to_owned(),
         channel: Channel::Pmir,
+        zone: None,
         request_id: parts
             .extensions
             .get::<RequestId>()

@@ -16,12 +16,13 @@ use uuid::Uuid;
 use super::{BSN_SYSTEM, app_role, bsn, create, domain, fresh_key, seeds, settings};
 
 /// Every relation of schema `pix`, the migrator's bookkeeping included.
-const RELATIONS: [&str; 27] = [
+const RELATIONS: [&str; 28] = [
     "_sqlx_migrations",
     "candidate",
     "carried_identifier",
     "erasure",
     "erasure_journal",
+    "identifier_ahead",
     "identifier_domain",
     "identifier_period",
     "link",

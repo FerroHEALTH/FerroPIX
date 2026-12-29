@@ -395,6 +395,7 @@ impl Replay<'_> {
             actor: self.order.administrator.clone(),
             channel: Channel::Fhir,
             request_id: None,
+            zone: None,
         };
         let mut withdrawn = Vec::new();
         for (record, replaced_by) in &present {

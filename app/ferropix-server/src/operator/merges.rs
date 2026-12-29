@@ -215,6 +215,7 @@ pub(super) fn context(parts: &Parts) -> Context {
     Context {
         actor: wire::actor(parts),
         channel: Channel::Fhir,
+        zone: None,
         request_id: wire::request_id(parts),
     }
 }

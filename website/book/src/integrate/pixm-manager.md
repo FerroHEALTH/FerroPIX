@@ -88,7 +88,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 |---|---|
 | its system names no domain FerroPIX holds, or a retired one | `code-invalid`: not stored |
 | of an authoritative domain, with `use` `old` or a `period` that is over | `business-rule`: not stored |
-| of an authoritative domain, with a `period` that has not begun | `business-rule`: not stored; send the patient again once it has |
+| of an authoritative domain, with a `period` that has not begun, in a merge | `business-rule`: the surviving record does not get it; send the surviving patient with it. Outside a merge such a number is [kept for its first day](../operate/matching.md), without a warning |
 | a second one of the domain you feed | `business-rule`: feed or merge it on its own |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |

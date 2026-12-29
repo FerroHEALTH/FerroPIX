@@ -66,7 +66,7 @@ pub enum Why {
     NotFed,
     /// Its Source says it is no longer valid.
     Over,
-    /// Its Source says it is not valid yet.
+    /// Its Source says it is not valid yet, and a merge gives none that is not.
     Early,
     /// The surviving patient of a merge did not take it.
     Declined,
@@ -90,8 +90,8 @@ pub fn listed(patient: &Patient) -> impl Iterator<Item = Listed<'_>> {
     patient.identifier.iter().map(move |identifier| Listed {
         system: identifier.system.as_ref().and_then(|s| s.value.as_deref()),
         value: identifier.value.as_ref().and_then(|v| v.value.as_deref()),
-        over: retired(identifier, now),
-        early: early(identifier, now),
+        over: retired(identifier, now, None),
+        early: early(identifier, now, None),
     })
 }
 
@@ -160,7 +160,7 @@ fn judged(
     if found && identifier.over {
         return Some(Why::Over);
     }
-    if found && identifier.early {
+    if merge && found && identifier.early {
         return Some(Why::Early);
     }
     declined.then_some(Why::Declined)

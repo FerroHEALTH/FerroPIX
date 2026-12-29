@@ -39,6 +39,12 @@ impl DomainId {
     pub fn uuid(self) -> Uuid {
         self.0
     }
+
+    /// Returns the id of the domain the store calls `uuid`.
+    #[must_use]
+    pub const fn from_uuid(uuid: Uuid) -> Self {
+        Self(uuid)
+    }
 }
 
 /// The id of a source record in the store.

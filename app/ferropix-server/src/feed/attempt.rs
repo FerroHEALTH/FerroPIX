@@ -10,7 +10,7 @@ use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::gained::Survivor;
 use crate::feed::link::{Current, Me};
-use crate::feed::write::{Carried, Given};
+use crate::feed::write::{self, Carried, Given, Valid};
 use crate::feed::{FeedError, announce, master, store};
 use crate::matching::blocking;
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -23,6 +23,7 @@ use crate::store::seal::Sealer;
 use crate::store::shared_number::Numbers;
 use fhir_types::r4::patient::Patient;
 use ihe_iti::pixm::server::feed::Revision;
+use jiff::tz::Offset;
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use std::collections::BTreeSet;
@@ -127,11 +128,11 @@ pub(super) struct Identity {
 fn identify(
     domains: &[Domain],
     (system, value): (&str, &str),
-    patient: &Patient,
+    (patient, zone): (&Patient, Option<Offset>),
     keys: &Sealer,
 ) -> Result<Identity, FeedError> {
     let (domain, value) = condition(domains, system, value)?;
-    let carried = crate::feed::write::carried(patient, domains, keys)?;
+    let carried = write::carried(patient, domains, keys, (Valid::Now, zone))?;
     let own = keys.hmac(domain.id.uuid(), &value);
     Ok(Identity {
         domain: domain.clone(),
@@ -151,7 +152,7 @@ fn identify(
 pub(super) fn foreseen(
     store: &Store,
     revised: (&str, &str),
-    patient: &Patient,
+    patient: (&Patient, Option<Offset>),
 ) -> Option<(Arc<Domains>, Identity)> {
     let cached = store.domains().cached()?;
     let found = identify(&cached.list, revised, patient, store.sealer()).ok()?;
@@ -171,7 +172,7 @@ pub(super) async fn identified(
     connection: &mut PgConnection,
     store: &Store,
     revised: (&str, &str),
-    patient: &Patient,
+    patient: (&Patient, Option<Offset>),
 ) -> Result<(Arc<Domains>, Identity), FeedError> {
     let keys = store.sealer();
     let cache = store.domains();
@@ -183,15 +184,14 @@ pub(super) async fn identified(
             |_refused| Vec::new(),
             |found| identity_keys(&found.own, &found.carried),
         );
-        let seen = crate::feed::write::advisory_seeing_domains(&mut *connection, locks).await?;
+        let seen = write::advisory_seeing_domains(&mut *connection, locks).await?;
         if seen == cached.fingerprint {
             return attempt.map(|found| (cached, found));
         }
     }
     let fresh = cache.read(&mut *connection).await?;
     let found = identify(&fresh.list, revised, patient, keys)?;
-    crate::feed::write::advisory(&mut *connection, identity_keys(&found.own, &found.carried))
-        .await?;
+    write::advisory(&mut *connection, identity_keys(&found.own, &found.carried)).await?;
     Ok((fresh, found))
 }
 
@@ -327,7 +327,11 @@ pub(super) async fn current(
             value,
             hmac: hmac.try_into().map_err(|_short| malformed())?,
             given: given_by.map(|merges| Given { merges, at }),
-            validity: period.map(|period| Validity { period, over_from }),
+            validity: period.map(|period| Validity {
+                period,
+                begins_from: None,
+                over_from,
+            }),
         });
     }
     let patient = demographics::patient(&text)?;

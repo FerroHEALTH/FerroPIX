@@ -31,6 +31,7 @@ use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::pixm::server::feed::Feed;
+use jiff::tz::Offset;
 use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::audit::records::{self, Call, Identifier};
@@ -45,7 +46,7 @@ use crate::hl7v2::{fault, fault_at, location, warning_at};
 use crate::store::identifier::{begins_later, ended};
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
-use crate::v2::stamped::{Stamped, event_at, sent_at};
+use crate::v2::stamped::{Stamped, event_at, offset, sent_at};
 use crate::v2::stated::{stated, unread};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
@@ -189,6 +190,7 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
         actor: sender_key(sender),
         channel: Channel::V2,
         request_id: message.control_id().map(str::to_owned),
+        zone: read.zone,
     };
     let audited = |outcome: Result<&Applied, &FeedError>| records(call, &read, outcome);
     let recording = Recording::new(&face.audit, &audited);
@@ -234,6 +236,10 @@ struct Read {
     stated: Option<Stated>,
     /// The identifiers of PID-3.
     carried: Vec<Cx>,
+    /// The offset from UTC MSH-7 names, which its dates are days in.
+    // NOTE: HL7 v2.5.1 §2.15.9.7, MSH-7: its time zone is the default of the whole message, and
+    // without one a time is the sender's local time.
+    zone: Option<Offset>,
     /// What a merge states of the patient who survives.
     states: Option<Survivor>,
     /// A warning for each identifier of MRG-1 beside the one merged, and for each
@@ -323,12 +329,17 @@ async fn read(
         ),
         _ => (None, aside),
     };
+    let zone = message
+        .header()
+        .and_then(|header| header.text(7))
+        .and_then(offset);
     Ok(Read {
         feed,
         stated,
         own: identifier(domain, &own),
         subsumed: subsumed.as_ref().map(|cx| identifier(domain, cx)),
         carried,
+        zone,
         states: survivor,
         aside,
     })
@@ -422,11 +433,14 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
     let listed = read.carried.iter().map(|cx| Listed {
         system: cx.system.as_deref(),
         value: Some(&cx.value),
-        over: cx.expires.as_deref().is_some_and(|end| ended(end, now)),
+        over: cx
+            .expires
+            .as_deref()
+            .is_some_and(|end| ended(end, now, read.zone)),
         early: cx
             .begins
             .as_deref()
-            .is_some_and(|start| begins_later(start, now)),
+            .is_some_and(|start| begins_later(start, now, read.zone)),
     });
     let fed = Fed {
         system: domain,
@@ -456,7 +470,7 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                 Why::Early => (
                     at(Some(7)),
                     ErrorCode::Accepted,
-                    "the identifier is not stored: its first valid day has not begun; send an A08 with it once it has",
+                    "the identifier is not given to the surviving patient: its first valid day has not begun; send an A08 of that patient with it",
                 ),
                 Why::Declined if cx.is_some() => (
                     at(None),

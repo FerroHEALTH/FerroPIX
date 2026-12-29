@@ -144,6 +144,7 @@ pub async fn decide(operator: &Operator, request: Request) -> Response {
     let context = Context {
         actor: wire::actor(&parts),
         channel: Channel::Fhir,
+        zone: None,
         request_id: wire::request_id(&parts),
     };
     let (transaction, decided) =

@@ -151,13 +151,39 @@ no longer or marked as retired: `Identifier.use` is `old`, or
 `Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of
 PID-3). A retired number in an `authoritative` domain links nothing, conflicts
 with nothing and is not answered by ITI-83. A number that is sent with an end
-in the future stops by itself: from that moment it finds nobody, and may be
-given to another patient. A date ends at midnight UTC. The records it joined
-before stay one patient. Before v0.0.75 the end was not kept, so have
-your sources send the patients again whose numbers have one. A number whose
-period begins later is not stored and its Source is told: send it again on its
-first day. The number a Source feeds a record under finds the patient until the
-Source removes the record, whatever its period says. A Source's own `replaced-by`, A40
+in the future stops by itself: from that moment that record is no longer found by
+it. **Another source that states the same number without an end keeps it alive.** The
+number then goes on finding the first patient, and once the next holder is known too,
+ITI-83 answers `409`. So let every source that sends the number send its end. The records
+a number joined before stay one patient. Before v0.0.75 the end was not kept, so have
+your sources send the patients again whose numbers have one.
+
+A number whose period begins later is kept and finds nobody until then, and its Source
+gets no warning. So one message in December can state the old insurance number until 31
+December and the new one from 1 January. On its first moment the number finds the patient,
+within half a minute. It joins no two patients by itself: when another patient has the
+number too, ITI-83 answers `409`, and the next message of either is matched on it. A
+merge gives no number that begins later to the surviving patient, and its Source is told.
+
+A date without a time is a day where the source is. FerroPIX knows where that is only
+from the time zone in MSH-7 of an HL7 v2 message. Without it, and for every date over
+FHIR, FerroPIX takes the side on which nobody is found under the number of another
+patient:
+
+| Sent | The number stops or starts |
+|---|---|
+| CX-7, CX-8 with a time zone in MSH-7, such as `20261215093000+0100` | at midnight in that zone; an hour off when the clocks change between the message and the day |
+| the last day as a date, without a zone | when the day ends first on earth, at 10:00 UTC on that day |
+| the first day as a date, without a zone | when the day has begun everywhere, at 12:00 UTC on that day |
+| `period.end` or `period.start` with a time and a zone | at that moment |
+
+Around a change of numbers sent as two dates over FHIR, the patient is therefore found by
+neither number for 26 hours, and only by their other numbers and by name. Send
+`2026-12-31T23:59:59+01:00` and `2027-01-01T00:00:00+01:00` to have no gap.
+
+The number a Source feeds a record under finds the patient until the
+Source removes the record, whatever its period says, so it may answer its previous
+holder ([#1374](https://github.com/FerroHEALTH/FerroPIX/issues/1374)). A Source's own `replaced-by`, A40
 or ITI-93 merge joins two patients whatever they hold.
 
 ## How a pair is scored

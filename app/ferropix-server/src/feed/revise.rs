@@ -13,11 +13,12 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::ahead;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
-use crate::feed::write::{self, Carried};
+use crate::feed::write::{self, Carried, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
 };
@@ -130,6 +131,25 @@ impl Feeder {
         Ok(stated)
     }
 
+    /// Keeps the identifiers `message` states whose period begins later beside the
+    /// record of `me`, unless `completed` says that a newer message stated the
+    /// identifiers.
+    async fn keep_ahead(
+        &self,
+        transaction: &mut PgConnection,
+        me: &link::Me<'_>,
+        (message, completed): (&Patient, Option<&Completed>),
+        (domains, context): (&[record::Domain], &Context),
+    ) -> Result<(), FeedError> {
+        if completed.is_some_and(|made| !made.stated.parts.has(Part::Identifiers)) {
+            return Ok(());
+        }
+        let keys = self.store.sealer();
+        let later = (Valid::Later, context.zone);
+        let ahead = write::carried(message, domains, keys, later)?;
+        Ok(ahead::keep(transaction, keys, (me.record, me.version), &ahead).await?)
+    }
+
     /// Writes the revision `revising` with `patient` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     pub(super) async fn revise_in(
@@ -140,11 +160,7 @@ impl Feeder {
         context: &Context,
         foreseen: Option<(Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
-        let sent = patient
-            .gender
-            .as_ref()
-            .is_some_and(|code| code.value.is_some());
-        if revising.stated.is_none() && sent && !Part::Gender.read_in(patient) {
+        if revising.stated.is_none() && unread_gender(patient) {
             return Err(FeedError::Gender);
         }
         let keys = self.store.sealer();
@@ -156,7 +172,7 @@ impl Feeder {
                     &mut *transaction,
                     &self.store,
                     (revising.system, revising.value),
-                    patient,
+                    (patient, context.zone),
                 )
                 .await?
             }
@@ -179,6 +195,7 @@ impl Feeder {
                 (&mut identity.carried, &mut lost),
             )
             .await?;
+        let message = patient;
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,
@@ -223,6 +240,9 @@ impl Feeder {
             )
             .await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
+        let states = (message, completed.as_ref());
+        self.keep_ahead(&mut *transaction, &me, states, (&domains.list, context))
+            .await?;
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);
@@ -240,6 +260,15 @@ impl Feeder {
             ..applied(&locked, linked, domains)
         })
     }
+}
+
+/// Whether `patient` states a gender this server does not read.
+fn unread_gender(patient: &Patient) -> bool {
+    let sent = patient
+        .gender
+        .as_ref()
+        .is_some_and(|code| code.value.is_some());
+    sent && !Part::Gender.read_in(patient)
 }
 
 /// Returns what the revision of `locked` did, which `linked` it, its

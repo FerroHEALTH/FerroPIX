@@ -531,6 +531,7 @@ impl Manager {
         Context {
             actor,
             channel: Channel::Fhir,
+            zone: None,
             request_id: parts
                 .extensions
                 .get::<RequestId>()

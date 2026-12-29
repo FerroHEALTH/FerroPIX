@@ -141,7 +141,7 @@ async fn iti_78_answers_the_period_each_number_was_stated_with() {
 }
 
 #[tokio::test]
-async fn a_number_that_begins_later_is_not_stored_and_its_source_is_told() {
+async fn a_number_that_begins_later_is_kept_and_finds_nobody_yet() {
     if !e2e_enabled() {
         return;
     }
@@ -149,8 +149,9 @@ async fn a_number_that_begins_later_is_not_stored_and_its_source_is_told() {
     let number = bsn(0);
     let later = [valid(BSN_SYSTEM, number.expose(), &json!({"start": FAR}))];
     let told = fed(&harness, (HOSPITAL_DOMAIN, "H-1", "Mira"), &later).await;
-    let place = String::from("Patient.identifier[1]");
-    assert_eq!(vec![(place, String::from("business-rule"))], told);
+    assert!(told.is_empty(), "it is kept: {told:?}");
+    let held = harness.pix_get(HOSPITAL_DOMAIN, "H-1", &[BSN_SYSTEM]).await;
+    assert!(held.identifiers().is_empty(), "{}", held.body);
     let asked = harness.pix_get(BSN_SYSTEM, number.expose(), &[]).await;
     assert_eq!(StatusCode::NOT_FOUND, asked.status, "{}", asked.body);
 }
@@ -205,8 +206,7 @@ async fn an_iti_8_number_has_the_dates_of_cx_7_and_cx_8() {
     );
     let pid3 = format!("H-2^^^HOSP~{}^^29990101", bsn_cx(1));
     let answer = v2.send(&adt("A01", "V-2", &pid3, 1, "19610412")).await;
-    assert_eq!(code(&answer), "AA", "{answer}");
-    assert_eq!(vec![warning("PID^1^3^2^7", "0")], told(&answer));
+    assert_eq!((code(&answer).as_str(), told(&answer)), ("AA", Vec::new()));
     let asked = v2.pix.pix_get(BSN_SYSTEM, bsn(1).expose(), &[]).await;
     assert_eq!(StatusCode::NOT_FOUND, asked.status, "{}", asked.body);
 }
@@ -226,4 +226,50 @@ async fn an_iti_8_end_that_is_no_date_is_named_in_the_aa() {
         owner(&v2.pix, BSN_SYSTEM, bsn(0).expose()).await,
         "it is kept"
     );
+}
+
+#[tokio::test]
+async fn the_days_of_an_iti_8_number_are_in_the_zone_msh_7_names() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let pid3 = format!("H-1^^^HOSP~{}^^^29990101", bsn_cx(0));
+    let message = adt("A01", "V-1", &pid3, 0, "19800229");
+    let zoned = message.replacen("|20261025100000|", "|20261025100000+0100|", 1);
+    assert_ne!(message, zoned, "MSH-7 names a zone");
+    let answer = v2.send(&zoned).await;
+    assert_eq!((code(&answer).as_str(), told(&answer)), ("AA", Vec::new()));
+    let over: String = sqlx::query_scalar(
+        "SELECT to_char(over_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pix.identifier_period",
+    )
+    .fetch_one(v2.pix.store.pool())
+    .await
+    .expect("the end reads");
+    assert_eq!("2999-01-01 23:00", over);
+}
+
+#[tokio::test]
+async fn a_merge_tells_of_a_number_that_begins_later() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let later = [valid(BSN_SYSTEM, bsn(0).expose(), &json!({"start": FAR}))];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Mira"), &later).await;
+    fed(&harness, (HOSPITAL_DOMAIN, "H-1", "Ilse"), &[]).await;
+    let merge = json!({
+        "resourceType": "Patient",
+        "active": false,
+        "identifier": [{"system": HOSPITAL_DOMAIN, "value": "H-2"}],
+        "link": [{
+            "type": "replaced-by",
+            "other": {"identifier": {"system": HOSPITAL_DOMAIN, "value": "H-1"}}
+        }]
+    });
+    let body = serde_json::from_value(merge).expect("a patient");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-2", &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let told = warned(&answer.json()["issue"]);
+    assert_eq!(vec![(String::new(), String::from("business-rule"))], told);
 }

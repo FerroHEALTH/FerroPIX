@@ -154,6 +154,7 @@ pub(crate) fn context() -> Context {
         actor: SOURCE.to_owned(),
         channel: Channel::Fhir,
         request_id: Some(String::from("e2e")),
+        zone: None,
     }
 }
 

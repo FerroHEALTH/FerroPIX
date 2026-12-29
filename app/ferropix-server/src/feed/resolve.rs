@@ -11,17 +11,19 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
+use crate::feed::ahead;
 use crate::feed::attempt::{
     Resolving, announced, authoritative_keys, condition, current, identity_keys, me,
 };
 use crate::feed::gained::Gift;
-use crate::feed::write::{Carried, Locked, Subjects};
+use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
 use crate::store::held::{self, Held};
 use crate::store::label;
-use crate::store::record::{self, PersonId};
+use crate::store::record::{self, PersonId, RecordId};
+use crate::store::shared_number::Numbers;
 
 impl Feeder {
     /// Writes the resolved duplicate `resolving` with `patient` in
@@ -37,9 +39,10 @@ impl Feeder {
         let domains = record::domains_seen(&mut *transaction).await?;
         let (domain, subsumed) = condition(&domains.list, resolving.system, resolving.subsumed)?;
         let (_, survivor) = condition(&domains.list, resolving.system, resolving.survivor)?;
-        let carried = write::carried(patient, &domains.list, keys)?;
+        let now = (Valid::Now, context.zone);
+        let carried = write::carried(patient, &domains.list, keys, now)?;
         let stated = match resolving.states {
-            Some(states) => write::carried(&states.identifiers, &domains.list, keys)?,
+            Some(states) => write::carried(&states.identifiers, &domains.list, keys, now)?,
             None => Vec::new(),
         };
         let subsumed_hmac = keys.hmac(domain.id.uuid(), &subsumed);
@@ -73,21 +76,14 @@ impl Feeder {
         };
         self.write_version(&mut *transaction, (&locked, &fed), None, None, context)
             .await?;
-        let (action, former) =
+        let (action, former, waiting) =
             replace(&mut *transaction, (&locked, patient), &kept, context).await?;
         let named = beside(carried.clone());
         let (mut subject, mut numbers, mut version) =
             current(&mut *transaction, keys, kept.id, &domains.list).await?;
         let locks = [&numbers, &named, &before].map(|list| authoritative_keys(list));
         write::advisory(&mut *transaction, locks.concat()).await?;
-        let person = link::open_person(&mut *transaction, kept.id).await?;
-        let known = match person {
-            Some(person) => held::of_persons(&mut *transaction, &[person.uuid()], &domains.numbers)
-                .await?
-                .remove(&person.uuid())
-                .unwrap_or_default(),
-            None => Held::default(),
-        };
+        let (person, known) = known(&mut *transaction, kept.id, &domains.numbers).await?;
         let (merge, joined) = undone::keep_announced(
             &mut *transaction,
             (&locked, action, former),
@@ -103,11 +99,14 @@ impl Feeder {
             person: &known,
         };
         let holds = (&kept, numbers.clone());
-        let (given, declined) =
+        let (given, mut declined) =
             gained::give(&mut *transaction, keys, holds, gift, &domains.list, context).await?;
         if given {
             (subject, numbers, version) =
                 current(&mut *transaction, keys, kept.id, &domains.list).await?;
+        }
+        if waiting {
+            ahead::left(&mut *transaction, &locked, &mut declined).await?;
         }
         let mut merged: Vec<PersonId> = joined.into_iter().collect();
         let me = me(
@@ -135,8 +134,23 @@ impl Feeder {
     }
 }
 
+/// Returns the person `record` is in, and the identifiers that person holds.
+async fn known(
+    connection: &mut PgConnection,
+    record: RecordId,
+    numbers: &Numbers,
+) -> Result<(Option<PersonId>, Held), FeedError> {
+    let Some(person) = link::open_person(&mut *connection, record).await? else {
+        return Ok((None, Held::default()));
+    };
+    let mut held = held::of_persons(connection, &[person.uuid()], numbers).await?;
+    let held = held.remove(&person.uuid()).unwrap_or_default();
+    Ok((Some(person), held))
+}
+
 /// Makes the record `kept` replace `locked`, whose link closes, and returns the
-/// action that records it and the person the link was to.
+/// action that records it, the person the link was to, and whether an identifier
+/// of `locked` whose period begins later was kept ([`ahead`]).
 ///
 /// `locked` keeps the stricter of its confidentiality and `stated`, what the message
 /// states of it, and gives it to `kept` with what its own merges gave it (#1356).
@@ -145,7 +159,7 @@ async fn replace(
     (locked, stated): (&Locked, &Patient),
     kept: &Locked,
     context: &Context,
-) -> Result<(Uuid, Option<PersonId>), FeedError> {
+) -> Result<(Uuid, Option<PersonId>, bool), FeedError> {
     let subjects = Subjects {
         record: Some(locked.id),
         ..Subjects::default()
@@ -158,10 +172,12 @@ async fn replace(
         None,
     )
     .await?;
-    let held: Option<i16> = sqlx::query_scalar(
+    let (held, waiting): (Option<i16>, Option<bool>) = sqlx::query_as(
         "WITH block AS (UPDATE pix.record_block SET active = false WHERE record_id = $1)
          UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1
-         RETURNING confidentiality",
+         RETURNING confidentiality, dated AND EXISTS (
+             SELECT 1 FROM pix.identifier_ahead a WHERE a.record_id = $1 AND a.due_at IS NOT NULL
+         )",
     )
     .bind(locked.id.uuid())
     .bind(kept.id.uuid())
@@ -173,5 +189,5 @@ async fn replace(
         label::give(&mut *connection, locked.id, stated, kept.id).await?;
     }
     let former = link::close_link(connection, locked.id, action).await?;
-    Ok((action, former))
+    Ok((action, former, waiting.unwrap_or(false)))
 }

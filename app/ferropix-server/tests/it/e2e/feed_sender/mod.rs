@@ -100,6 +100,7 @@ pub(super) fn context() -> Context {
         actor: SOURCE.to_owned(),
         channel: Channel::Pmir,
         request_id: None,
+        zone: None,
     }
 }
 

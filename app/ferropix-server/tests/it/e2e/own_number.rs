@@ -236,7 +236,7 @@ async fn in_the_hours_of_doubt_another_patient_under_the_number_writes_over_nobo
         owner(&harness, own.0, own.1).await,
         "found still"
     );
-    under(&harness, own, "Ilse", &json!({})).await;
+    under(&harness, own, "Ilse", &json!({"start": "2020-02-01"})).await;
     let ilse = named(&harness, "Ilse").await;
     assert_ne!(mira["id"], ilse["id"]);
     assert_eq!("1950-01-02", named(&harness, "Mira").await["birthDate"]);

@@ -16,8 +16,10 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use ferropix_operator_api::patient::IdentifierType;
+use jiff::tz::{Offset, TimeZone};
 use serde_json::value::RawValue;
-use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
+use sqlx::{FromRow as _, PgConnection};
 use uuid::Uuid;
 
 use crate::config::section::domain::DomainKind;
@@ -26,6 +28,7 @@ use crate::matching::features::{self, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::StoreError;
 use crate::store::blocking::unpacked_keys;
+use crate::store::identifier::{self, Zone};
 use crate::store::seal::{IdentifierValue, Sealer};
 use crate::store::shared_number::Numbers;
 
@@ -38,6 +41,12 @@ impl DomainId {
     #[must_use]
     pub fn uuid(self) -> Uuid {
         self.0
+    }
+
+    /// Returns the id of the domain the store calls `uuid`.
+    #[must_use]
+    pub const fn from_uuid(uuid: Uuid) -> Self {
+        Self(uuid)
     }
 }
 
@@ -94,6 +103,22 @@ pub struct Domain {
     /// Whether the domain gives a person one identifier: an `authoritative`
     /// domain whose identifier type does.
     pub single: bool,
+    /// The time zone its numbers' dates are days in, `None` when nobody named it.
+    pub time_zone: Option<TimeZone>,
+}
+
+impl Domain {
+    /// Returns the zone in which a date a message states of a number of this domain
+    /// is a day: the domain's own, and else at the offset `sent` its message names.
+    ///
+    /// The domain leads, since an offset is that of the moment the message was sent
+    /// and the clocks may change before the date. No specification governs this: our
+    /// own design.
+    #[must_use]
+    pub fn zone(&self, sent: Option<Offset>) -> Option<Zone> {
+        let named = self.time_zone.clone().map(Zone::Named);
+        named.or_else(|| sent.map(Zone::Sent))
+    }
 }
 
 /// Returns the domain of `domains` whose system is `system`, `None` for one the
@@ -171,7 +196,7 @@ where
     E: sqlx::PgExecutor<'c>,
 {
     let row: Option<DomainRow> = sqlx::query_as(
-        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type
+        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type, time_zone
          FROM pix.identifier_domain WHERE system = $1",
     )
     .bind(system)
@@ -190,7 +215,7 @@ where
     E: sqlx::PgExecutor<'c>,
 {
     let rows: Vec<DomainRow> = sqlx::query_as(
-        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type
+        "SELECT id, system, kind, sensitive, retired_at IS NOT NULL, identifier_type, time_zone
          FROM pix.identifier_domain ORDER BY system",
     )
     .fetch_all(executor)
@@ -198,19 +223,19 @@ where
     rows.into_iter().map(read_domain).collect()
 }
 
-/// A domain row: id, system, kind, sensitive, retired, identifier type.
-type DomainRow = (Uuid, String, String, bool, bool, String);
+/// A domain row: id, system, kind, sensitive, retired, identifier type, time zone.
+type DomainRow = (Uuid, String, String, bool, bool, String, Option<String>);
 
 /// The fingerprint of every domain row the store holds, and of the numbers
 /// many persons hold.
 ///
 /// It is an MD5 over each row's id, system, kind, sensitive flag,
-/// retirement and identifier type, in system order, then the count and the
+/// retirement, identifier type and time zone, in system order, then the count and the
 /// latest of `pix.shared_number`. A statement that reads
 /// it beside its own work tells whether the domains a server keeps are still
 /// the store's.
 pub const DOMAINS_FINGERPRINT: &str = "((SELECT md5(coalesce(string_agg(concat_ws('|', id, system, kind, \
-     sensitive, retired_at IS NOT NULL, identifier_type), ',' ORDER BY system), '')) FROM pix.identifier_domain) \
+     sensitive, retired_at IS NOT NULL, identifier_type, time_zone), ',' ORDER BY system), '')) FROM pix.identifier_domain) \
      || (SELECT concat('|', count(*), '|', max(seq)) FROM pix.shared_number))";
 
 /// Every domain the store holds, as [`domains`] reads them, with the
@@ -282,32 +307,42 @@ pub async fn domains_seen(connection: &mut PgConnection) -> Result<Domains, Stor
         Option<bool>,
         Option<String>,
         Option<Vec<u8>>,
+        Option<String>,
     );
-    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let mut first: Option<(String, Option<Vec<u8>>)> = None;
+    let mut list: Result<Vec<Domain>, StoreError> = Ok(Vec::new());
+    // Each row is read as it comes, so none is kept beside the domain it names.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT f.fingerprint, d.id, d.system, d.kind, d.sensitive, d.retired_at IS NOT NULL,
-                d.identifier_type, f.shared
+                d.identifier_type, f.shared, d.time_zone
          FROM (SELECT {DOMAINS_FINGERPRINT} AS fingerprint,
                       (SELECT string_agg(uuid_send(domain_id) || identifier_hmac, ''::bytea)
                        FROM pix.shared_number) AS shared) AS f
          LEFT JOIN pix.identifier_domain d ON true
          ORDER BY d.system"
     )))
-    .fetch_all(&mut *connection)
-    .await?;
-    let first = rows.first().ok_or(sqlx::Error::RowNotFound)?;
-    let fingerprint = first.0.clone();
-    let shared = unpacked_keys(first.7.as_deref()).collect::<Result<_, _>>()?;
-    let list = rows
-        .into_iter()
+    .try_map(|row: PgRow| {
+        let (fingerprint, id, system, kind, sensitive, retired, identifier_type, shared, time_zone) =
+            Row::from_row(&row)?;
+        first.get_or_insert((fingerprint, shared));
         // NOTE: no specification governs this: our own design; the one row of a store
         // with no domain holds the fingerprint alone, and names no domain.
-        .filter_map(
-            |(_, id, system, kind, sensitive, retired, identifier_type, _)| {
-                Some((id?, system?, kind?, sensitive?, retired?, identifier_type?))
-            },
-        )
-        .map(read_domain)
-        .collect::<Result<Vec<Domain>, _>>()?;
+        if let (Some(id), Some(system), Some(kind), Some(sensitive), Some(retired), Some(of)) =
+            (id, system, kind, sensitive, retired, identifier_type)
+            && let Ok(domains) = &mut list
+        {
+            match read_domain((id, system, kind, sensitive, retired, of, time_zone)) {
+                Ok(domain) => domains.push(domain),
+                Err(error) => list = Err(error),
+            }
+        }
+        Ok(())
+    })
+    .fetch_all(&mut *connection)
+    .await?;
+    let list = list?;
+    let (fingerprint, shared) = first.ok_or(sqlx::Error::RowNotFound)?;
+    let shared = unpacked_keys(shared.as_deref()).collect::<Result<_, _>>()?;
     let local = local_domains(&list);
     let numbers = Numbers::new(single_domains(&list), shared);
     Ok(Domains {
@@ -339,7 +374,7 @@ pub fn single_domains(list: &[Domain]) -> BTreeSet<Uuid> {
 
 /// Reads one domain row.
 fn read_domain(
-    (id, system, kind, sensitive, retired, identifier_type): DomainRow,
+    (id, system, kind, sensitive, retired, identifier_type, time_zone): DomainRow,
 ) -> Result<Domain, StoreError> {
     let kind = match kind.as_str() {
         "local" => DomainKind::Local,
@@ -350,6 +385,10 @@ fn read_domain(
     let Some(identifier_type) = IdentifierType::from_code(&identifier_type) else {
         return Err(StoreError::UnknownIdentifierType { system });
     };
+    let time_zone = match time_zone.as_deref().map(identifier::time_zone) {
+        Some(None) => return Err(StoreError::UnknownTimeZone { system }),
+        named => named.flatten(),
+    };
     Ok(Domain {
         id: DomainId(id),
         system,
@@ -357,6 +396,7 @@ fn read_domain(
         sensitive,
         retired,
         single: kind == DomainKind::Authoritative && identifier_type.one_per_person(),
+        time_zone,
     })
 }
 

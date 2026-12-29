@@ -69,6 +69,42 @@ async fn assert_found_by_the_new_key_alone(
     }
 }
 
+/// Keeps the identifier of every record of `store` as one that begins later too.
+async fn wait_for_later(store: &Store) {
+    sqlx::query(
+        "INSERT INTO pix.identifier_ahead
+             (record_id, version, domain_id, identifier_hmac, identifier_sealed,
+              identifier_value, key_id, period, from_at)
+         SELECT r.id, r.head_version, r.domain_id, r.identifier_hmac, r.identifier_sealed,
+                r.identifier_value, r.key_id, '2999-01-01/', '2999-01-01'
+         FROM pix.source_record r",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+}
+
+/// Asserts the ten identifiers that begin later follow their record to the key of
+/// `new`, and `old` opens none.
+async fn assert_waiting_resealed(new: &Store, old: &Sealer) {
+    let ahead: Vec<(Uuid, bool, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT a.domain_id, a.identifier_hmac = r.identifier_hmac AND a.key_id = r.key_id,
+                a.identifier_sealed
+         FROM pix.identifier_ahead a JOIN pix.source_record r ON r.id = a.record_id",
+    )
+    .fetch_all(new.pool())
+    .await
+    .unwrap();
+    assert_eq!(10, ahead.len());
+    for (domain, followed, sealed) in ahead {
+        assert!(followed, "a number that begins later is resealed too");
+        if let Some(sealed) = sealed {
+            assert!(new.sealer().open(domain, &sealed).is_ok());
+            assert!(old.open(domain, &sealed).is_err());
+        }
+    }
+}
+
 #[tokio::test]
 async fn db_reseal_rewrites_every_identifier_column_and_the_old_key_opens_nothing_afterwards() {
     if !e2e_enabled() {
@@ -110,6 +146,7 @@ async fn db_reseal_rewrites_every_identifier_column_and_the_old_key_opens_nothin
     .execute(old.pool())
     .await
     .unwrap();
+    wait_for_later(&old).await;
     let before = columns(&old).await;
     old.close().await;
 
@@ -157,6 +194,7 @@ async fn db_reseal_rewrites_every_identifier_column_and_the_old_key_opens_nothin
     .await
     .unwrap();
     assert!(followed, "a number many persons hold is resealed with them");
+    assert_waiting_resealed(&new, &old_sealer).await;
     let stored = key::stored(new.pool()).await.unwrap().unwrap();
     assert_eq!(new.sealer().key_id(), stored.key_id);
     assert_eq!(None, stored.pending);

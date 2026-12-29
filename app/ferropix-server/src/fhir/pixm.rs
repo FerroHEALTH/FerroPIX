@@ -435,7 +435,7 @@ impl Manager {
                 expression: place.map(Into::into).into_iter().collect(),
                 ..OperationOutcomeIssue::default()
             };
-        let identifiers = untaken(applied, self.store.sealer(), &fed, listed(patient))
+        let identifiers = untaken(applied, self.store.sealer(), &fed, listed(patient, applied))
             .into_iter()
             .map(|untaken| {
                 let place = untaken
@@ -542,6 +542,7 @@ impl Manager {
         Context {
             actor,
             channel: Channel::Fhir,
+            zone: None,
             request_id: parts
                 .extensions
                 .get::<RequestId>()

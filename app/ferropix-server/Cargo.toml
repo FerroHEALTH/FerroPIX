@@ -89,7 +89,8 @@ hl7v2-types.workspace = true
 flate2.workspace = true
 http.workspace = true
 # The date the capability statement carries.
-jiff.workspace = true
+# The time zones of the domains, by the database the binary holds itself.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 # The signature algorithms the `[auth]` section names.
 jsonwebtoken.workspace = true
 # The `healthcheck` job asks the server beside it for its readiness.

@@ -261,6 +261,29 @@ fn a_domain_without_its_identifier_type_or_with_one_outside_the_value_set_is_ref
 }
 
 #[test]
+fn a_domain_names_its_time_zone_as_the_iana_database_does() {
+    let secrets = Secrets::new();
+    let with = |zone: &str| {
+        let named = format!("identifier_type = \"PI\"\ntime_zone = \"{zone}\"");
+        resolve(
+            &FULL.replacen("identifier_type = \"PI\"", &named, 1),
+            &secrets,
+        )
+    };
+    let settings = with("Europe/Amsterdam").expect("a zone");
+    assert_eq!(
+        Some("Europe/Amsterdam"),
+        settings.domains[0].time_zone.as_deref()
+    );
+    for none in ["Amsterdam", "europe/amsterdam", "+01:00", "Etc/Unknown", ""] {
+        assert!(
+            matches!(with(none), Err(Error::Value { key, .. }) if key == "domain[0].time_zone"),
+            "{none}"
+        );
+    }
+}
+
+#[test]
 fn the_dev_table_is_refused_under_production() {
     let secrets = Secrets::new();
     let text = format!("{FULL}\n[dev]\nloopback = false\n");

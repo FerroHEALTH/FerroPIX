@@ -36,6 +36,7 @@ fn with_pseudo_bsn() -> Vec<DomainSeed> {
         identifier_type: IdentifierType::Ni,
         source_client_id: SOURCE.to_owned(),
         sensitive: true,
+        time_zone: None,
     });
     seeds
 }

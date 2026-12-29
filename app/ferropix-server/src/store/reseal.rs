@@ -67,10 +67,11 @@ type Payloads = (Uuid, Option<Vec<u8>>, Option<Vec<u8>>);
 type CarriedKey = (Uuid, i32, Uuid, Vec<u8>);
 
 /// The statements that find a row left under another key than the store's.
-const LEFT: [&str; 7] = [
+const LEFT: [&str; 8] = [
     "SELECT key_id FROM pix.source_record WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.carried_identifier WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.shared_number WHERE key_id <> $1 LIMIT 1",
+    "SELECT key_id FROM pix.identifier_ahead WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.outbox WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.subscription WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_outbox WHERE key_id <> $1 LIMIT 1",
@@ -139,6 +140,16 @@ pub async fn run(store: &Store, old: &Sealer, batch: i64) -> Result<ResealReport
     let rewritten = reseal_shared(store, old, new).await?;
     if rewritten > 0 {
         tracing::info!(rewritten, "the numbers many persons hold are resealed");
+    }
+    loop {
+        let rewritten = reseal_ahead(store, old, new, batch).await?;
+        if rewritten == 0 {
+            break;
+        }
+        tracing::info!(
+            rewritten,
+            "identifiers that begin later resealed in a batch"
+        );
     }
     let mut transaction = store.pool().begin().await?;
     let subscriptions = channel_header::reseal(&mut transaction, old, new).await?;
@@ -319,6 +330,37 @@ async fn reseal_shared(store: &Store, old: &Sealer, new: &Sealer) -> Result<u64,
         (old, new),
         rows,
         "UPDATE pix.shared_number
+         SET identifier_hmac = $2, identifier_sealed = COALESCE($3, identifier_sealed),
+             key_id = $4
+         WHERE id = $1",
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(rewritten)
+}
+
+/// Rewrites one batch of the identifiers whose period begins later under the old
+/// key, and returns how many it rewrote.
+async fn reseal_ahead(
+    store: &Store,
+    old: &Sealer,
+    new: &Sealer,
+    batch: i64,
+) -> Result<u64, StoreError> {
+    let mut transaction = store.pool().begin().await?;
+    let rows: Vec<RecordRow> = sqlx::query_as(
+        "SELECT id, key_id, domain_id, identifier_sealed, identifier_value
+         FROM pix.identifier_ahead WHERE key_id = $1 ORDER BY id LIMIT $2 FOR UPDATE",
+    )
+    .bind(old.key_id().as_bytes().as_slice())
+    .bind(batch)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let rewritten = rewrite(
+        &mut transaction,
+        (old, new),
+        rows,
+        "UPDATE pix.identifier_ahead
          SET identifier_hmac = $2, identifier_sealed = COALESCE($3, identifier_sealed),
              key_id = $4
          WHERE id = $1",

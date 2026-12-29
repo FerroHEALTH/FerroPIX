@@ -55,6 +55,7 @@ async fn give(harness: &Harness, number: &str, value: Uuid) -> Result<Option<Uui
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let (transaction, given) =
         returned::give(&harness.store, &asked(number, value), &context).await?;
@@ -405,6 +406,7 @@ async fn what_cannot_be_given_back_is_refused_and_leaves_nothing() {
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let elsewhere = Asked {
         namespace: String::from("urn:oid:2.999.7.9"),
@@ -579,6 +581,7 @@ async fn by_bsn(harness: &Harness, value: Uuid) -> Result<Option<Uuid>, ReturnEr
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let asked = Asked {
         system: BSN_SYSTEM.to_owned(),

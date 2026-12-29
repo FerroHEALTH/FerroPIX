@@ -247,6 +247,7 @@ async fn undo(harness: &Harness) {
         actor: String::from("synthetic-steward"),
         channel: Channel::Fhir,
         request_id: None,
+        zone: None,
     };
     let (transaction, _change) =
         merging::revert(&harness.store, merge, &version, "two patients", &steward)

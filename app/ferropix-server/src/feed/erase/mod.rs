@@ -124,6 +124,8 @@ pub struct Erasing {
     line: Content,
     /// The own numbers of the records, which leave their traces.
     numbers: Vec<IdentifierValue>,
+    /// The pseudonyms of the persons, which leave theirs.
+    pseudonyms: BTreeSet<Pseudonym>,
 }
 
 impl std::fmt::Debug for Erasing {
@@ -162,8 +164,16 @@ impl Erasing {
         let name = journal.work(move |files| Ok(files.name(of, act))).await?;
         recorded(&mut self.transaction, &line.act, None).await?;
         let system = &line.act.system;
-        line.numbers = journal.traces().left(system, &self.numbers)?;
-        trace::keep(&mut self.transaction, system, &line.numbers).await?;
+        line.numbers = journal
+            .traces()
+            .left(system, &self.numbers, &self.pseudonyms)?;
+        trace::keep(
+            &mut self.transaction,
+            system,
+            &line.numbers,
+            journal.traces(),
+        )
+        .await?;
         standing::moved(&mut self.transaction, of, number, &name).await?;
         journal
             .work(move |files| files.write_pending(of, &line))
@@ -302,7 +312,7 @@ pub async fn erase(
             messages: count(done.messages),
         },
         records: versions,
-        pseudonyms: pseudonyms.into_iter().map(|(value, _)| value).collect(),
+        pseudonyms: pseudonyms.iter().map(|one| one.value.clone()).collect(),
         numbers: Left::default(),
     };
     Ok(Erasing {
@@ -310,6 +320,7 @@ pub async fn erase(
         done,
         line,
         numbers,
+        pseudonyms,
     })
 }
 
@@ -414,14 +425,25 @@ async fn versions(
     Ok(versions)
 }
 
-/// Returns each pseudonym of `persons` with the name of its domain.
+/// A pseudonym of a person who goes.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, sqlx::FromRow)]
+struct Pseudonym {
+    /// Its value.
+    value: String,
+    /// The namespace of its domain.
+    namespace: String,
+    /// The name of its domain.
+    name: String,
+}
+
+/// Returns each pseudonym of `persons`.
 async fn pseudonyms(
     connection: &mut PgConnection,
     persons: &BTreeSet<PersonId>,
-) -> Result<BTreeSet<(String, String)>, EraseError> {
+) -> Result<BTreeSet<Pseudonym>, EraseError> {
     let persons: Vec<Uuid> = persons.iter().map(|one| one.uuid()).collect();
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT p.value::text, d.name FROM pix.pseudonym p
+    let rows: Vec<Pseudonym> = sqlx::query_as(
+        "SELECT p.value::text AS value, d.namespace, d.name FROM pix.pseudonym p
          JOIN pix.pseudonym_domain d ON d.id = p.domain_id WHERE p.person_id = ANY($1)",
     )
     .bind(&persons)
@@ -469,7 +491,7 @@ async fn held(connection: &mut PgConnection, asked: &Erasure) -> Result<Reach, E
     allowed(connection, &reach, asked.record).await?;
     let pseudonyms = pseudonyms(connection, &reach.goes.persons).await?;
     if !asked.pseudonyms_settled && !pseudonyms.is_empty() {
-        let domains: BTreeSet<String> = pseudonyms.into_iter().map(|(_, domain)| domain).collect();
+        let domains: BTreeSet<String> = pseudonyms.into_iter().map(|one| one.name).collect();
         return Err(EraseError::Pseudonyms(domains.into_iter().collect()));
     }
     Ok(reach)

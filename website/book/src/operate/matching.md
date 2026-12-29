@@ -88,11 +88,25 @@ and writes nothing:
 ferropix matching unconfirmed
 ```
 
-Each line holds a person's id, how many records it has, and the merge to undo.
+Each line holds a person's id, how many records it has, the merge to undo, and the reasons
+it is listed:
+
+| Reason | What the records of the person show |
+|---|---|
+| `birth_order` | two children of one birth |
+| `two_numbers` | two numbers of one identifier domain, for a child under five when the second record came |
+| `unnamed` | two newborns without a name of their own, and nothing that says they are one |
+| `birth_order_unsaid`, `gender_unread` | a birth order or a sex that cannot be read, and no name that tells |
+| `number_alone` | one number, and not one name and birth date |
+| `name_alone` | a birth order or a sex that cannot be read, and only the name to go by |
+
+A source that always sends a birth order nobody can read puts many patients under
+`name_alone`. Look at the other reasons first.
+
 FerroPIX up to v0.0.73 did not compare the birth order, so the list also holds
 each person a number or a score joined with the records of two children of one
 birth in it. Up to v0.0.74 a birth order or a sex that could not be read counted
-as none, so a person is listed too when one of its records states such a value. An
+as none, and records that said nothing of a birth were joined, so such persons are listed too. An
 HL7 v2 source has to send that patient again first, because an earlier version did not
 keep that there was a value. It shows no name and no number. A listed person may well be one patient, such as
 one who took another name, so a steward looks at each:
@@ -145,8 +159,22 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   waits in the review queue with the `birth_order_unsaid` conflict. ITI-119
   compares your order with every record of a person, so one record that states it is
   enough. A name is not, because twins may share a first given name. So a grown twin whom
-  one hospital marks and another does not waits for a steward too. When no record says
-  that there was a multiple birth, FerroPIX has nothing to go by.
+  one hospital marks and another does not waits for a steward too.
+- **Two newborns without a name of their own.** Most hospitals never say that a birth was
+  a multiple one, and some send "no" for every patient. So two records of one birth date
+  wait, with the `unnamed` conflict, when [no name tells the children
+  apart](#when-the-name-tells-the-children-apart). ITI-119 grades such a match at most
+  `probable`. A feed that shares a number still joins them when both state the same birth
+  order, or when one record carries the other's own number, as a laboratory sends the
+  hospital's number of the child. See [How a newborn does not
+  wait](#how-a-newborn-does-not-wait).
+- **A young child with two numbers of one source.** One hospital that gives two numbers may
+  mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
+  conflict, when each holds a number of one identifier domain that the other does not. A
+  number both hold as well says nothing: it may be the mother's. A third record that fits
+  both joins neither, unless it carries a number that one of the two alone holds. An
+  older child or an adult who was registered twice still becomes one patient by a shared
+  number in an `authoritative` domain. The age is FerroPIX's own choice.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
   record whose source sent a birth order FerroPIX cannot read joins no other by
   itself, with the `birth_order_unsaid` conflict. One whose sex cannot be read
@@ -160,14 +188,57 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   records of that source with such a value (**Not readable**).
 - **Two master identities**, which only their Source merges.
 
+### How a newborn does not wait
+
+**Connect a laboratory or a practice with the hospital's number of the child in its
+messages**: in PID-3 beside its own, in FHIR as an `identifier`. That number says which child
+the record is about, twin or not, so the records join at once. Nothing else releases a single
+child, because FerroPIX does not know the hospital of birth, and twins of a hospital that
+sends nothing leave the same records as one child who was moved.
+
+Without that number each newborn is work for a steward, and each further source adds to it.
+Three sources that each register every child and send neither the number nor an order come to
+two decisions for each child: at most 20,000 a year in a region with 10,000 births. That is
+reckoned, not measured, and it is the upper bound: a source that sends the number adds none.
+
+**Send the birth order only for a multiple birth, and never a fixed `1` for every child.**
+Order 1 beside order 1 is one child to FerroPIX, so two twins who both say 1 become one
+patient. Only a PID-25 `1` beside a PID-24 `N` is read as no multiple birth.
+
+| The child | HL7 v2 | FHIR | What it does |
+|---|---|---|---|
+| The second of twins | PID-24 `Y`, PID-25 `2` | `multipleBirthInteger` 2 | joins a record that states the same order |
+| One of twins, order not known | PID-24 `Y`, PID-25 empty | `multipleBirthBoolean` true | waits for a steward |
+| A single child | PID-24 `N`, PID-25 empty | `multipleBirthBoolean` false | is told apart from a second twin; a newborn still waits without the hospital's number |
+| Not known | both empty | the element left out | a newborn waits without the hospital's number |
+
+**When a hospital registers a child again under a new number**, the two wait until the
+hospital sends the merge (HL7 v2 `A40`, or ITI-104 with a `replaced-by` link), or the old
+number beside the new one in the next message. Either makes them one at once. After
+a merge the pair stays in the review queue, with the word that a source removed one of the
+records, and there is nothing left to link. The fifth
+birthday alone does not: FerroPIX looks again only when a message about the child comes.
+
+**While a pair waits**, FerroPIX holds two patients, and no answer says that there is another
+record:
+
+| An application asks | Answer | What to do |
+|---|---|---|
+| ITI-83 with the number of one source | `200` with the numbers of that patient alone | do not read it as every record of the child |
+| ITI-83 with the number both carry | `409`, `multiple-matches` | show that the patient is not settled, and ask with the source's own number |
+| ITI-119 with `onlyCertainMatches` | `200` without an entry, as for a child nobody knows | ask again without it before you call the child unknown |
+| ITI-119 without it | both patients, `probable` at most | let a person choose |
+
 ### When the name tells the children apart
 
 Twins who are named seldom share a first given name. So a birth order or a sex that
-cannot be read keeps two records apart only while they may show a stand-in for a name. Two records of one family name, one first given name and one full birth date are
+cannot be read keeps two records apart only while they may show a stand-in for a name, and
+two records that say nothing of the birth wait only then. Two records of one family name, one first given name and one full birth date are
 of one child when at least one of them bears that name as the patient's own:
 
 - it is the first given name the record leads with, not an alias or an older name;
-- the source does not call it temporary (`HumanName.use` `temp`);
+- the source does not call it temporary (`HumanName.use` `temp`; in HL7 v2 the name type
+  PID-5.7 `TEMP` or `NAV`, which the HL7 v2-to-FHIR table map gives as `temp`);
 - FerroPIX first heard of the patient under that number of the source more than 180 days
   after the birth. That number is FerroPIX's own choice: a birth may be registered weeks
   later, and twins born early move to another hospital late. A record that began earlier
@@ -178,7 +249,7 @@ different second given names settle nothing, because some twins share the first.
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 
-There is one limit, and it is about a birth order or a sex that cannot be read. When you load the records of older children, FerroPIX first hears of
+There is one limit. When you load the records of older children, FerroPIX first hears of
 each one then, so it takes a stand-in that was never replaced for a name. Look at such
 records in your source before you load them.
 

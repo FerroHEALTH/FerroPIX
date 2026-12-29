@@ -291,6 +291,36 @@ async fn the_number_of_a_patient_from_after_the_backup_is_refused_again() {
 }
 
 #[tokio::test]
+async fn a_replay_keeps_no_number_of_another_key_and_says_so() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    journal_of(site.store()).await;
+    let night = site.night().await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let line = line_of(site.store(), 1).await;
+    let mut other = journal_settings(line.parent().expect("the directory of the journal"));
+    other.number_key =
+        SealingKey::from_base64("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").expect("a key");
+    let other = Journal::open(&other).expect("the journal opens");
+    let (owed, said) = replayed((&night, &other), true, &[], &[]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert!(
+        said.iter()
+            .any(|line| line == "line 1: its numbers are of another key and are refused no more"),
+        "{said:?}"
+    );
+    assert_eq!(0, count(&night, "source_record").await, "the record went");
+    assert_eq!(0, count(&night, "erased_number").await);
+    standing::admitted(&night, Some(&other))
+        .await
+        .expect("the server starts beside the new key");
+}
+
+#[tokio::test]
 async fn a_pseudonym_nobody_said_was_dealt_with_is_a_persons() {
     if !e2e_enabled() {
         return;

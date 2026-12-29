@@ -166,7 +166,8 @@ macro_rules! feed_others {
             "SELECT 0 AS tier, d.* FROM (
                  SELECT DISTINCT ON (b.record_id) b.record_id AS id,
                         r.head_version::bigint AS head, b.person_id, b.features,
-                        b.features_version, b.carried
+                        b.features_version, uuid_send(r.domain_id) || r.identifier_hmac
+                            || coalesce(b.carried, ''::bytea) AS carried
                  FROM pix.carried_identifier c
                  JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
                  JOIN pix.record_block b ON b.record_id = r.id
@@ -252,7 +253,8 @@ pub const FEED_BY_KEYS: &str = concat!(
 ///
 /// Tier `0` holds each current record in a person, other than the
 /// version's record `$8`, whose head carries one of the authoritative
-/// identifiers `($10, $11)`, with its head version. Tier `1` holds each
+/// identifiers `($10, $11)`, with its head version, and the key of its own
+/// identifier before those it carries. Tier `1` holds each
 /// record that shares a blocking key with the version, in a person other
 /// than `$9`, with the transaction that wrote the block row version read.
 /// [`PhoneticBinds`] fills `$1` to `$4`, `$5` is the postal key and
@@ -361,7 +363,9 @@ pub fn unpacked_keys(
     packed: Option<&[u8]>,
 ) -> impl Iterator<Item = Result<IdentifierKey, SealError>> {
     // A record that carries no identifier has no bytes.
-    let (whole, rest) = packed.unwrap_or_default().as_chunks::<48>();
+    let (whole, rest) = packed
+        .unwrap_or_default()
+        .as_chunks::<{ IdentifierKey::PACKED }>();
     whole
         .iter()
         .map(|key| {

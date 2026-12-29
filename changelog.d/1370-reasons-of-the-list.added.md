@@ -1,0 +1,1 @@
+- `ferropix matching unconfirmed` prints a fourth column, `reasons`: why each person is listed. It also lists the newborns and young children the new rules would have held, and the patients whom a name alone keeps together beside a birth order or a sex that cannot be read.

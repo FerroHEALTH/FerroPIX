@@ -61,8 +61,8 @@ impl Erasure {
     /// Returns [`Error::Missing`] for a key that is not set beside another one,
     /// [`Error::Secret`] when the key file cannot be read, and [`Error::Value`] for a
     /// key file that does not hold the base64 of 32 bytes, for a time of 0 and for two
-    /// keys that are the same.
-    pub fn resolve(&self) -> Result<Option<ErasureSettings>, Error> {
+    /// keys that are the same, `data_key` of the database included.
+    pub fn resolve(&self, data_key: &SealingKey) -> Result<Option<ErasureSettings>, Error> {
         let missing = |key: &str| Error::Missing {
             key: key.to_owned(),
         };
@@ -98,6 +98,14 @@ impl Erasure {
                 rule: "it must be another key than erasure.key_file",
             });
         }
+        for (name, one) in [("key_file", &key), ("number_key_file", &number_key)] {
+            if one.bytes() == data_key.bytes() {
+                return Err(Error::Value {
+                    key: format!("erasure.{name}"),
+                    rule: "it must be another key than db.data_key_file",
+                });
+            }
+        }
         Ok(Some(ErasureSettings {
             journal,
             key,
@@ -120,12 +128,50 @@ fn read_key(name: &'static str, file: &Path) -> Result<SealingKey, Error> {
 mod tests {
     use std::path::PathBuf;
 
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
     use super::{Erasure, Span};
     use crate::config::error::Error;
+    use crate::config::section::db::SealingKey;
+
+    /// The key of 32 times `byte`.
+    fn key(byte: u8) -> SealingKey {
+        SealingKey::from_base64(&STANDARD.encode([byte; 32])).expect("a key")
+    }
+
+    #[test]
+    fn the_key_of_the_database_is_neither_of_its_keys() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let file = |byte: u8| {
+            let file = dir.path().join(byte.to_string());
+            std::fs::write(&file, STANDARD.encode([byte; 32])).expect("the key is written");
+            Some(file)
+        };
+        let erasure = Erasure {
+            journal: Some(PathBuf::from("/journal")),
+            key_file: file(1),
+            number_key_file: file(2),
+            keep_numbers: Some(Span::from_days(400)),
+        };
+        for (byte, named) in [(1, "erasure.key_file"), (2, "erasure.number_key_file")] {
+            let refused = erasure.resolve(&key(byte));
+            assert!(
+                matches!(&refused, Err(Error::Value { key, .. }) if key == named),
+                "{refused:?}"
+            );
+        }
+        assert!(erasure.resolve(&key(3)).expect("it resolves").is_some());
+    }
 
     #[test]
     fn without_the_section_there_is_no_journal() {
-        assert!(Erasure::default().resolve().expect("it resolves").is_none());
+        assert!(
+            Erasure::default()
+                .resolve(&key(9))
+                .expect("it resolves")
+                .is_none()
+        );
     }
 
     #[test]
@@ -166,7 +212,7 @@ mod tests {
                 "erasure.keep_numbers",
             ),
         ] {
-            let refused = without.resolve();
+            let refused = without.resolve(&key(9));
             assert!(
                 matches!(&refused, Err(Error::Missing { key }) if key == named),
                 "{refused:?}"
@@ -176,6 +222,6 @@ mod tests {
             keep_numbers: Some(Span::from_secs(0)),
             ..whole
         };
-        assert!(matches!(zero.resolve(), Err(Error::Value { .. })));
+        assert!(matches!(zero.resolve(&key(9)), Err(Error::Value { .. })));
     }
 }

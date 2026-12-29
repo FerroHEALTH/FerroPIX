@@ -274,7 +274,14 @@ impl Replay<'_> {
                 let left_by = matches!(came, Came::Left).then_some(&*self.order.administrator);
                 erase::recorded(&mut transaction, &content.act, left_by).await?;
                 // Also of a record the store never had, or that stays: its source sends on.
-                trace::keep(&mut transaction, &content.act.system, &content.numbers).await?;
+                let system = &content.act.system;
+                let traces = self.journal.traces();
+                if !trace::keep(&mut transaction, system, &content.numbers, traces).await? {
+                    say(format!(
+                        "line {}: its numbers are of another key and are refused no more",
+                        line.number
+                    ));
+                }
             }
             standing::moved(&mut transaction, line.journal, line.number, &line.name).await?;
             let call = records::Call::of_command(&self.order.administrator, self.public_base_url);
@@ -414,7 +421,10 @@ impl Replay<'_> {
             }
             erase::allowed(connection, &reach, record).await?;
             let pseudonyms = erase::pseudonyms(connection, &reach.goes.persons).await?;
-            let (values, domains): (Vec<String>, BTreeSet<String>) = pseudonyms.into_iter().unzip();
+            let (values, domains): (Vec<String>, BTreeSet<String>) = pseudonyms
+                .into_iter()
+                .map(|one| (one.value, one.name))
+                .unzip();
             let settled = self
                 .journal
                 .pseudonyms(self.kept, values)

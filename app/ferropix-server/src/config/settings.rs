@@ -127,7 +127,7 @@ impl Config {
         let hl7v2 = self.hl7v2.resolve(terminology.as_ref())?;
         let xcpd = self.xcpd.resolve()?;
         let outbox = self.outbox.resolve()?;
-        let erasure = self.erasure.resolve()?;
+        let erasure = self.erasure.resolve(&db.data_key)?;
         let audit = self.audit.resolve(self.profile)?;
         if self.dev.as_ref().is_some_and(|dev| dev.loopback) {
             if !is_loopback_address(server.listen) {

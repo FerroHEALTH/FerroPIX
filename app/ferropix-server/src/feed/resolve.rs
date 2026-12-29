@@ -20,6 +20,7 @@ use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
+use crate::matching::subject::IdentifierKey;
 use crate::store::Store;
 use crate::store::held::{self, Held};
 use crate::store::label;
@@ -106,8 +107,7 @@ impl Feeder {
         if waiting {
             ahead::left(&mut *transaction, &locked, &mut declined).await?;
         }
-        let mut merged: Vec<PersonId> = joined.into_iter().collect();
-        let me = me(
+        let mut me = me(
             kept.id,
             version,
             &subject,
@@ -115,8 +115,9 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
+        me.own = Some(IdentifierKey::new(domain.id.uuid(), survivor_hmac));
         let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;
-        merged.extend(linked.merged);
+        let merged: Vec<PersonId> = joined.into_iter().chain(linked.merged).collect();
         let changes = announced(linked.person, &merged, false);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
         Ok(Applied {

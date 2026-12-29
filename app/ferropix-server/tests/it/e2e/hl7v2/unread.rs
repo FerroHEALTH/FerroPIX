@@ -215,6 +215,24 @@ async fn an_order_that_is_not_read_joins_no_child_that_states_none() {
 }
 
 #[tokio::test]
+async fn an_order_of_one_beside_no_multiple_birth_joins_no_two_newborns() {
+    if !e2e_enabled() {
+        return;
+    }
+    let single = &[(24, "N"), (25, "1")];
+    twins_stay_two(single, &[], single).await;
+    twins_stay_two(&[(24, "Y"), (25, "1")], &[], single).await;
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    accepted(&v2, &told("A01", "S-1", "20261220100000", 0, single)).await;
+    let stored = hospital(&v2).await;
+    assert_eq!(false, stored["multipleBirthBoolean"], "{stored}");
+    assert!(stored["multipleBirthInteger"].is_null(), "{stored}");
+    accepted(&v2, &revised("S-2", 21, &[(24, "Y"), (25, "1")])).await;
+    let twin = hospital(&v2).await;
+    assert_eq!(1, twin["multipleBirthInteger"], "one of several: {twin}");
+}
+
+#[tokio::test]
 async fn an_order_corrected_by_one_that_is_not_read_joins_no_child_of_that_order() {
     if !e2e_enabled() {
         return;
@@ -237,7 +255,9 @@ async fn an_empty_field_ends_nothing_and_the_null_value_ends_an_order_that_is_no
     let v2 = Box::pin(V2::start(Cursors::default())).await;
     let own = "H-1^^^HOSP";
     warned(&v2, &child(own, "W-1", &[(24, "J")]), &[(24, "103")]).await;
-    accepted(&v2, &child("L-1^^^LAB", "W-2", &[])).await;
+    // The number of the hospital says which child it is once the order is no longer in doubt.
+    let beside = child("L-1^^^LAB~H-1^^^HOSP", "W-2", &[]);
+    accepted(&v2, &beside).await;
     accepted(&v2, &child(own, "W-3", &[])).await;
     assert_eq!(2, persons(&v2).await, "an empty field changes nothing");
     accepted(&v2, &child(own, "W-4", &[(24, NULL)])).await;

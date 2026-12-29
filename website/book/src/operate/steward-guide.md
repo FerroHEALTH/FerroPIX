@@ -84,6 +84,21 @@ card names the reason: one number, but not one name and birth date.
   wrong number correct it. The pair comes back only when a source changes a name,
   a birth date or another field the matcher compares.
 
+### May be twins
+
+A pair of a newborn or a young child can agree on every field and still be two children.
+**May be twins** then stands above the fields, in the side panel and on the page, with the
+reason, what each record states of the birth, since when FerroPIX knows it, and the numbers
+of each patient.
+
+- **Do not link on the fields alone.** Ask the ward, or the source, which child each record
+  is about. Most of these pairs are one child, and the few that are not look the same.
+- **Two orders, or two numbers of one hospital:** ask the hospital whether it registered one
+  child twice. If so, let it send the merge.
+- **A number both patients carry** may be the mother's. The page shows the numbers of the
+  sources' own records and of `authoritative` domains; for another number a record carries,
+  look in its source.
+
 ## Merge
 
 A merge joins two persons when you know they are one, outside the queue.

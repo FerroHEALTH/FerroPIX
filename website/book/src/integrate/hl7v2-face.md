@@ -134,7 +134,8 @@ is kept, never what another source said.
 - **A code that is not read:** each field is judged by itself. `""` in PID-29 deletes
   the time of a death also when PID-30 is not read, and PID-24 `Y` marks a twin also
   when PID-25 is no number. Two twins marked so wait for a data steward,
-  and a shared number does not join them.
+  and a shared number does not join them. PID-25 `1` beside PID-24 `N` is a single child:
+  the order is not kept, and the `AA` has no warning.
 - **A sex or a birth order that is not read** is not taken for none. Where nothing
   was known, the record keeps that there was a value, and a newborn's record waits for a
   data steward instead of joining another one

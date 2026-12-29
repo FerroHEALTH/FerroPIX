@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
-import { capture, signIn } from './capture';
+import { capture, inDutch, signIn } from './capture';
 
 test('the sign-in page', async ({ page }) => {
     await page.goto('/sign-in');
@@ -169,6 +169,7 @@ test('find a person by an identifier in every domain', async ({ page }) => {
 
 const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
 const TWINS = '0193f2b0-1a2b-7000-8000-000000010493';
+const NEWBORNS = '0193f2b0-1a2b-7000-8000-000000010495';
 const CHANGED = '0193f2b0-1a2b-7000-8000-000000010494';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 
@@ -230,6 +231,45 @@ test('a pair of two national numbers, named first and never linked', async ({ pa
     await page.goto(`/queue?pair=${TWINS}`);
     await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Two different numbers');
     await capture(page, 'queue-pair-two-numbers');
+});
+
+/** How many tables in `panel` are wider than the place they have. */
+function cutOff(panel: Locator) {
+    return panel
+        .locator('[data-slot="table-container"]')
+        .evaluateAll((boxes) => boxes.filter((box) => box.scrollWidth > box.clientWidth).length);
+}
+
+test('a pair that may be twins says so, with what each record states of the birth', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/queue?pair=${NEWBORNS}`);
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByRole('heading', { name: 'Pair' })).toBeFocused();
+    await expect(panel.getByText('May be twins')).toBeInViewport();
+    await expect(panel.getByRole('alert')).toContainText('May be a multiple birth: not said which child');
+    await expect(panel.getByRole('row', { name: 'Birth order' })).toContainText('2One of several, not said which');
+    await expect(panel.getByRole('row', { name: 'Known since' })).toHaveCount(1);
+    expect(await cutOff(panel), 'both records are read without scrolling aside').toBe(0);
+    await capture(page, 'queue-pair-maybe-twins');
+    await page.goto(`/pairs/${NEWBORNS}`);
+    await expect(page.getByRole('alert')).toContainText('May be twins');
+    await capture(page, 'pair-maybe-twins');
+});
+
+test('a pair that may be twins reads whole in Dutch, down to the button that links', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto(`/queue?pair=${NEWBORNS}`);
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByRole('heading', { name: 'Paar' })).toBeFocused();
+    await expect(panel.getByText('Misschien een tweeling')).toBeInViewport();
+    await expect(panel.getByRole('row', { name: 'Geboortevolgorde' })).toContainText('niet gezegd welk kind');
+    expect(await cutOff(panel), 'both records are read without scrolling aside').toBe(0);
+    await capture(page, 'queue-pair-maybe-twins-nl');
+    const link = panel.getByRole('button', { name: 'Records koppelen' });
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport();
+    await capture(page, 'queue-pair-maybe-twins-nl-end');
 });
 
 test('a deferred pair that is back, changed meanwhile, can be decided and not linked', async ({ page }) => {

@@ -231,7 +231,7 @@ pub(crate) fn identifier(system: &str, kind: IdentifierType, value: &str) -> Ide
 /// Returns the identifier `held` with the period its Source states.
 pub(crate) fn held_identifier(held: &xref::Held) -> Identifier {
     Identifier {
-        period: held.period.clone(),
+        period: held.period.as_deref().map(crate::store::identifier::period),
         ..identifier(&held.system, held.kind, held.value.expose())
     }
 }

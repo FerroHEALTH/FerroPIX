@@ -35,12 +35,11 @@ use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock};
 
 use ferropix_operator_api::patient::IdentifierType;
-use fhir_types::r4::period::Period;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::config::section::pseudonym::Clients;
-use crate::store::identifier::{self, Rule};
+use crate::store::identifier::Rule;
 use crate::store::pseudonym::PseudonymDomain;
 use crate::store::record::{self, DomainId, PersonId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
@@ -57,8 +56,8 @@ macro_rules! begun {
         concat!(
             "a.record_id = ",
             $record,
-            " AND a.due_at IS NOT NULL AND a.from_at <= now() \
-               AND (a.over_at IS NULL OR a.over_at > now()) \
+            " AND a.due_at IS NOT NULL AND a.from_at <= now()
+               AND (a.over_at IS NULL OR a.over_at > now())
                AND pix.still_ahead(a.record_id, a.version, ",
             $head,
             ")"
@@ -132,14 +131,13 @@ macro_rules! persons_ctes {
 /// and waits beside its record is (`begun!`), and a number held twice has the period
 /// that lasts longest. Only a record that is `dated`
 /// has its periods read.
-// Each line ends in `\`, so its indentation is no part of a statement sent for every page.
 macro_rules! identified_cte {
     () => {
         identified_cte!(
-            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value, \
-                    r.head_version, r.dated, r.identifier_hmac \
-             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id \
-             WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid) \
+            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version, r.dated, r.identifier_hmac
+             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+             WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid)
                AND r.active AND r.removed_at IS NULL"
         )
     };
@@ -147,101 +145,101 @@ macro_rules! identified_cte {
     // so each person is an index probe on pix.link and no hash join scans the whole table.
     (many) => {
         identified_cte!(
-            "SELECT r.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value, \
-                    r.head_version, r.dated, r.identifier_hmac \
-             FROM unnest($1::uuid[]) AS pk (id) \
-             CROSS JOIN LATERAL ( \
-                 SELECT l.person_id, s.id, s.domain_id, s.identifier_sealed, \
-                        s.identifier_value, s.head_version, s.dated, s.identifier_hmac \
-                 FROM pix.link l JOIN pix.source_record s ON s.id = l.record_id \
-                 WHERE l.person_id = pk.id AND upper_inf(l.valid) \
-                   AND s.active AND s.removed_at IS NULL \
-                 OFFSET 0 \
+            "SELECT r.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version, r.dated, r.identifier_hmac
+             FROM unnest($1::uuid[]) AS pk (id)
+             CROSS JOIN LATERAL (
+                 SELECT l.person_id, s.id, s.domain_id, s.identifier_sealed,
+                        s.identifier_value, s.head_version, s.dated, s.identifier_hmac
+                 FROM pix.link l JOIN pix.source_record s ON s.id = l.record_id
+                 WHERE l.person_id = pk.id AND upper_inf(l.valid)
+                   AND s.active AND s.removed_at IS NULL
+                 OFFSET 0
              ) r"
         )
     };
     (closed) => {
         identified_cte!(
-            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value, \
-                    r.head_version, r.dated, r.identifier_hmac \
-             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id \
-             WHERE l.person_id = (SELECT id FROM pick) \
-               AND l.ended_by_action = ( \
-                   SELECT e.ended_by_action FROM pix.link e \
-                   WHERE e.person_id = (SELECT id FROM pick) AND NOT upper_inf(e.valid) \
-                   ORDER BY upper(e.valid) DESC LIMIT 1 \
+            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
+                    r.head_version, r.dated, r.identifier_hmac
+             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+             WHERE l.person_id = (SELECT id FROM pick)
+               AND l.ended_by_action = (
+                   SELECT e.ended_by_action FROM pix.link e
+                   WHERE e.person_id = (SELECT id FROM pick) AND NOT upper_inf(e.valid)
+                   ORDER BY upper(e.valid) DESC LIMIT 1
                )"
         )
     };
     ($held:literal) => {
         concat!(
-            "held AS MATERIALIZED ( \
+            "held AS MATERIALIZED (
              ",
             $held,
-            " \
-         ), \
-         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype, \
-                     period) AS ( \
-             SELECT h.person_id, h.domain_id, d.system, h.identifier_sealed, h.identifier_value, \
-                    0, h.id, NULL::bytea, d.identifier_type, \
-                    CASE WHEN h.dated THEN ( \
-                        SELECT i.period FROM pix.carried_identifier c \
-                        JOIN pix.identifier_period i ON i.carried_id = c.id \
-                        WHERE c.record_id = h.id AND c.version = h.head_version \
-                          AND c.domain_id = h.domain_id \
-                          AND c.identifier_hmac = h.identifier_hmac \
-                    ) END \
-             FROM held h \
-             JOIN pix.identifier_domain d ON d.id = h.domain_id \
-             WHERE d.retired_at IS NULL \
-             UNION ALL \
-             SELECT * FROM ( \
-                 SELECT DISTINCT ON (n.person_id, n.system, n.hmac) \
-                        n.person_id, n.domain_id, n.system, n.sealed, n.plain, \
-                        1, NULL::uuid, n.hmac, n.itype, n.period \
-                 FROM ( \
-                 SELECT h.person_id, c.domain_id, d.system, c.identifier_sealed, \
-                        c.identifier_value, c.identifier_hmac, d.identifier_type, \
-                        CASE WHEN h.dated THEN ( \
-                            SELECT i.period FROM pix.identifier_period i WHERE i.carried_id = c.id \
-                        ) END, \
-                        CASE WHEN h.dated THEN ( \
-                            SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id \
-                        ) END \
-                 FROM held h \
-                 JOIN pix.carried_identifier c \
-                   ON c.record_id = h.id AND c.version = h.head_version \
-                 JOIN pix.identifier_domain d ON d.id = c.domain_id \
-                 WHERE d.kind = 'authoritative' AND d.retired_at IS NULL \
-                   AND NOT coalesce(CASE WHEN h.dated THEN ( \
-                       SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id \
-                   ) END, false) \
-                   AND NOT EXISTS ( \
-                       SELECT 1 FROM pix.source_record o \
-                       WHERE o.domain_id = c.domain_id \
-                         AND o.identifier_hmac = c.identifier_hmac \
-                   ) \
-                 UNION ALL \
-                 SELECT h.person_id, w.* \
-                 FROM held h CROSS JOIN LATERAL ( \
-                     SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value, \
-                            a.identifier_hmac, d.identifier_type, a.period, a.over_at \
-                     FROM pix.identifier_ahead a \
-                     JOIN pix.identifier_domain d ON d.id = a.domain_id \
+            "
+         ),
+         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype,
+                     period) AS (
+             SELECT h.person_id, h.domain_id, d.system, h.identifier_sealed, h.identifier_value,
+                    0, h.id, NULL::bytea, d.identifier_type,
+                    CASE WHEN h.dated THEN (
+                        SELECT i.period FROM pix.carried_identifier c
+                        JOIN pix.identifier_period i ON i.carried_id = c.id
+                        WHERE c.record_id = h.id AND c.version = h.head_version
+                          AND c.domain_id = h.domain_id
+                          AND c.identifier_hmac = h.identifier_hmac
+                    ) END
+             FROM held h
+             JOIN pix.identifier_domain d ON d.id = h.domain_id
+             WHERE d.retired_at IS NULL
+             UNION ALL
+             SELECT * FROM (
+                 SELECT DISTINCT ON (n.person_id, n.system, n.hmac)
+                        n.person_id, n.domain_id, n.system, n.sealed, n.plain,
+                        1, NULL::uuid, n.hmac, n.itype, n.period
+                 FROM (
+                 SELECT h.person_id, c.domain_id, d.system, c.identifier_sealed,
+                        c.identifier_value, c.identifier_hmac, d.identifier_type,
+                        CASE WHEN h.dated THEN (
+                            SELECT i.period FROM pix.identifier_period i WHERE i.carried_id = c.id
+                        ) END,
+                        CASE WHEN h.dated THEN (
+                            SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id
+                        ) END
+                 FROM held h
+                 JOIN pix.carried_identifier c
+                   ON c.record_id = h.id AND c.version = h.head_version
+                 JOIN pix.identifier_domain d ON d.id = c.domain_id
+                 WHERE d.kind = 'authoritative' AND d.retired_at IS NULL
+                   AND NOT coalesce(CASE WHEN h.dated THEN (
+                       SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
+                   ) END, false)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM pix.source_record o
+                       WHERE o.domain_id = c.domain_id
+                         AND o.identifier_hmac = c.identifier_hmac
+                   )
+                 UNION ALL
+                 SELECT h.person_id, w.*
+                 FROM held h CROSS JOIN LATERAL (
+                     SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value,
+                            a.identifier_hmac, d.identifier_type, a.period, a.over_at
+                     FROM pix.identifier_ahead a
+                     JOIN pix.identifier_domain d ON d.id = a.domain_id
                      WHERE h.dated AND ",
             begun!("h.id", "h.head_version"),
-            " \
-                       AND d.kind = 'authoritative' AND d.retired_at IS NULL \
-                       AND NOT EXISTS ( \
-                           SELECT 1 FROM pix.source_record o \
-                           WHERE o.domain_id = a.domain_id \
-                             AND o.identifier_hmac = a.identifier_hmac \
-                       ) \
-                     OFFSET 0 \
-                 ) w \
-                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at) \
-                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST \
-             ) carried \
+            "
+                       AND d.kind = 'authoritative' AND d.retired_at IS NULL
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pix.source_record o
+                           WHERE o.domain_id = a.domain_id
+                             AND o.identifier_hmac = a.identifier_hmac
+                       )
+                     OFFSET 0
+                 ) w
+                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at)
+                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST
+             ) carried
          )"
         )
     };
@@ -736,7 +734,7 @@ fn opened(keys: &Sealer, mut rows: Vec<TypedRow>) -> Result<Vec<Held>, StoreErro
                 system,
                 kind,
                 value,
-                period: period.as_deref().map(identifier::period),
+                period,
             })
         })
         .collect()
@@ -781,8 +779,9 @@ pub struct Held {
     pub kind: IdentifierType,
     /// The value, opened.
     pub value: IdentifierValue,
-    /// The period its Source states it is valid for.
-    pub period: Option<Period>,
+    /// The period its Source states it is valid for, as [`crate::store::identifier::period`] reads
+    /// it.
+    pub period: Option<String>,
 }
 
 /// Opens each stored identifier of `rows`, ordered by system: the stable

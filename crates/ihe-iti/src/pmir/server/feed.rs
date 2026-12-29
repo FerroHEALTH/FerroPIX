@@ -180,6 +180,25 @@ pub enum Applied {
     },
 }
 
+/// What the Registry did not keep of a change it applied, which the response
+/// tells its Source.
+///
+/// PMIR has no rule for it. FHIR R4 `MessageHeader.response.details` holds "full
+/// details of any issues found in the message", and asks for an error code only
+/// when an issue is an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Warning {
+    /// The change, by its place in [`FeedMessage::changes`].
+    pub change: usize,
+    /// The identifier it is about, by its place in the `identifier` of the
+    /// change's Patient, `None` when it is about no one of them.
+    pub identifier: Option<usize>,
+    /// The issue type of the warning.
+    pub issue: IssueType,
+    /// The Registry's own words; they never quote the message.
+    pub diagnostics: &'static str,
+}
+
 /// The response to `message` from the Registry at `registry`, with
 /// `response_id` its own `MessageHeader.id` and `applied` what became of each
 /// change, in the order of [`FeedMessage::changes`] (§2:3.93.4.2.2).
@@ -198,7 +217,58 @@ pub fn response(
     registry: &str,
     applied: &[Applied],
 ) -> Answer<Bundle> {
-    let issues: Vec<OperationOutcomeIssue> = applied
+    answered(
+        message,
+        response_id,
+        registry,
+        refusals(applied),
+        Vec::new(),
+    )
+}
+
+/// The response [`response`] writes, with `warnings` of the changes that were
+/// applied.
+///
+/// Each is an issue of severity `warning` in the contained `OperationOutcome`,
+/// whose `expression` is the identifier, or the Patient of the change's history
+/// entry. A warning leaves the code as it is: `ok` when every change was
+/// applied.
+#[must_use]
+pub fn response_with_warnings(
+    message: &FeedMessage,
+    response_id: &str,
+    registry: &str,
+    applied: &[Applied],
+    warnings: &[Warning],
+) -> Answer<Bundle> {
+    let warnings = warnings
+        .iter()
+        .map(|warning| {
+            let patient = format!("{}.resource", entry(warning.change));
+            let expression = match warning.identifier {
+                Some(place) => format!("{patient}.identifier[{place}]"),
+                None => patient,
+            };
+            OperationOutcomeIssue {
+                severity: "warning".into(),
+                code: warning.issue.to_string().into(),
+                diagnostics: Some(warning.diagnostics.into()),
+                expression: vec![expression.into()],
+                ..OperationOutcomeIssue::default()
+            }
+        })
+        .collect();
+    answered(message, response_id, registry, refusals(applied), warnings)
+}
+
+/// The history entry of the change at `index`, as a `FHIRPath` expression.
+fn entry(index: usize) -> String {
+    format!("Bundle.entry[1].resource.entry[{index}]")
+}
+
+/// One issue per refused change of `applied`.
+fn refusals(applied: &[Applied]) -> Vec<OperationOutcomeIssue> {
+    applied
         .iter()
         .enumerate()
         .filter_map(|(index, outcome)| match outcome {
@@ -211,14 +281,31 @@ pub fn response(
                 severity: "error".into(),
                 code: issue.to_string().into(),
                 diagnostics: Some(format!("{}: {diagnostics}", status.as_u16()).into()),
-                expression: vec![format!("Bundle.entry[1].resource.entry[{index}]").into()],
+                expression: vec![entry(index).into()],
                 ..OperationOutcomeIssue::default()
             }),
         })
-        .collect();
+        .collect()
+}
+
+/// Writes the response, `fatal-error` when it holds `refusals`.
+fn answered(
+    message: &FeedMessage,
+    response_id: &str,
+    registry: &str,
+    refusals: Vec<OperationOutcomeIssue>,
+    warnings: Vec<OperationOutcomeIssue>,
+) -> Answer<Bundle> {
+    let code = if refusals.is_empty() {
+        "ok"
+    } else {
+        "fatal-error"
+    };
+    let mut issues = refusals;
+    issues.extend(warnings);
     // NOTE: PMIR §2:3.93.4.1.3 asks for a "correlated entry.response.code" of 405 but §2:3.93.4.2.2 allows one MessageHeader entry; FHIR R4 MessageHeader.response.details carries it.
-    let (code, details, contained) = if issues.is_empty() {
-        ("ok", None, Vec::new())
+    let (details, contained) = if issues.is_empty() {
+        (None, Vec::new())
     } else {
         let outcome = OperationOutcome {
             id: Some(OUTCOME_ID.to_owned()),
@@ -226,7 +313,6 @@ pub fn response(
             ..OperationOutcome::default()
         };
         (
-            "fatal-error",
             Some(Reference {
                 reference: Some(format!("#{OUTCOME_ID}").as_str().into()),
                 ..Reference::default()

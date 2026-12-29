@@ -20,23 +20,22 @@
 //! value or name reaches a log line, a span or an error: the handlers log
 //! the outcome's case alone (#52).
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
 use ferrohealth_smart::resource::Access;
-use fhir_types::r4::operation_outcome::OperationOutcome;
+use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use http::request::Parts;
-use http::{HeaderValue, Method, StatusCode, header};
+use http::{HeaderValue, Method, header};
 use ihe_atna::balp::Outcome;
-use ihe_iti::outcome::IssueType;
 use ihe_iti::pixm::audit::manager_query;
 use ihe_iti::pixm::identifier::{IdentifierUse, PatientReference, TargetIdentifier, TargetSystem};
 use ihe_iti::pixm::server::answer;
 use ihe_iti::pixm::server::feed::{Feed, Removal};
 use ihe_iti::pixm::server::query::PixQuery;
-use ihe_iti::server::answer::{Answer, Severity};
+use ihe_iti::server::answer::Answer;
 use ihe_iti::server::format::Format;
 use secrecy::{ExposeSecret as _, SecretString};
 
@@ -45,7 +44,9 @@ use crate::audit::records::{self, Call};
 use crate::audit::reserve::Pending;
 use crate::auth::Smart;
 use crate::config::section::matching::Matching;
+use crate::feed::untaken::{Fed, listed, untaken};
 use crate::feed::{self, Action, Applied, Context, FeedError, Feeder, Recording, undone};
+use crate::fhir::left_out;
 use crate::fhir::status::Case;
 use crate::fhir::wire;
 use crate::store::Store;
@@ -53,18 +54,6 @@ use crate::store::pseudonym;
 use crate::store::record::Channel;
 use crate::store::xref::{self, Lookup};
 use ferrohealth_telemetry::request_log::RequestId;
-
-/// The warning beside the success of a merge whose survivor did not take each
-/// identifier of the subsumed patient.
-// NOTE: PIXm 3.1.0 §2:3.104.4.2.4 leaves the answer to FHIR R4; the warning is our own design.
-static NOT_GIVEN: LazyLock<Answer<OperationOutcome>> = LazyLock::new(|| {
-    Answer::outcome(
-        StatusCode::OK,
-        Severity::Warning,
-        IssueType::BusinessRule,
-        "the surviving patient is not found by an identifier the subsumed patient had: a person has one of its domain, and the surviving patient has another or the message names two",
-    )
-});
 
 /// The PIXm Manager: the store it reads, the feed transaction it writes
 /// through, and the audit trail it records to.
@@ -374,7 +363,11 @@ impl Manager {
             }
             _ => return wire::send(&Case::Internal.answer(), format),
         };
-        self.answer_feed(applied, false, format)
+        let warnings = match &applied {
+            Ok(applied) => self.warnings(applied, &message),
+            Err(_refused) => Vec::new(),
+        };
+        self.answer_feed(applied, warnings, false, format)
     }
 
     /// ITI-104's conditional delete: Remove Patient (§2:3.104.4.3).
@@ -409,14 +402,52 @@ impl Manager {
                 Recording::new(&self.audit, &records),
             )
             .await;
-        self.answer_feed(applied, true, format)
+        self.answer_feed(applied, Vec::new(), true, format)
+    }
+
+    /// Returns a warning for each identifier of `message` that does not find its
+    /// patient after `applied`, named by its place in the `Patient`.
+    fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
+        let (patient, condition, survivor) = match message {
+            Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
+            Feed::ResolveDuplicate(merge) => {
+                (merge.patient(), merge.subsumed(), Some(merge.survivor()))
+            }
+            _ => return Vec::new(),
+        };
+        let own = condition.value().expose_secret();
+        let fed = Fed {
+            system: condition.system(),
+            values: &[
+                own,
+                survivor.map_or(own, |kept| kept.value().expose_secret()),
+            ],
+        };
+        untaken(applied, self.store.sealer(), &fed, listed(patient))
+            .into_iter()
+            .map(|untaken| {
+                let (code, text) = left_out::words(untaken.why);
+                OperationOutcomeIssue {
+                    severity: "warning".into(),
+                    code: code.to_string().into(),
+                    diagnostics: Some(text.into()),
+                    expression: untaken
+                        .place
+                        .map(|place| format!("Patient.identifier[{place}]").into())
+                        .into_iter()
+                        .collect(),
+                    ..OperationOutcomeIssue::default()
+                }
+            })
+            .collect()
     }
 
     /// Answers the outcome of a feed, whose record the feed transaction
-    /// kept with it.
+    /// kept with it, with `warnings` beside a success.
     fn answer_feed(
         &self,
         applied: Result<Applied, FeedError>,
+        warnings: Vec<OperationOutcomeIssue>,
         removal: bool,
         format: Format,
     ) -> Response {
@@ -450,8 +481,12 @@ impl Manager {
         };
         let answer = case.answer();
         let mut outcome = answer.resource().clone();
-        if !applied.declined.is_empty() {
-            outcome.issue.extend(NOT_GIVEN.resource().issue.clone());
+        if !warnings.is_empty() {
+            tracing::info!(
+                left_out = warnings.len(),
+                "an ITI-104 message is applied, and its patient is not found by each identifier"
+            );
+            outcome.issue.extend(warnings);
         }
         let mut response = wire::send_resource(answer.status(), &outcome, format);
         // NOTE: FHIR R4 http.html §3.1.0.4, an update "SHOULD return a Location

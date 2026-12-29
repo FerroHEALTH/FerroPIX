@@ -33,16 +33,16 @@ use ihe_iti::pixm::server::feed::Feed;
 use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::audit::records::{self, Call, Identifier};
-use crate::config::section::domain::DomainKind;
 use crate::config::section::hl7v2::Sender;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
-use crate::feed::gained::{Declined, Survivor};
+use crate::feed::gained::Survivor;
+use crate::feed::untaken::{Fed, Listed, Why, untaken};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
-use crate::store::identifier::{Rule, ended};
-use crate::store::record::{Channel, Domain, PersonId, in_use};
+use crate::store::identifier::ended;
+use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
 use crate::v2::stated::stated;
@@ -409,75 +409,56 @@ fn pair(
 /// `applied`, the message `read` of a sender that feeds `domain`: those of
 /// PID-3, and then those a merge named that PID-3 does not hold.
 fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Error> {
-    let Some(domains) = &applied.domains else {
-        return Vec::new();
+    let now = jiff::Timestamp::now();
+    let listed = read.carried.iter().map(|cx| Listed {
+        system: cx.system.as_deref(),
+        value: Some(&cx.value),
+        over: cx.expires.as_deref().is_some_and(|end| ended(end, now)),
+    });
+    let fed = Fed {
+        system: domain,
+        values: &[read.own.value.expose_secret()],
     };
-    let own = read.own.value.expose_secret();
-    let mut unnamed = applied.declined.clone();
-    let mut warnings: Vec<Error> = read
-        .carried
-        .iter()
-        .filter_map(|cx| {
-            let at = |component| location("PID", 1, 3, Some(cx.repetition), component);
-            let taken = |at, text: &str| Some(warning_at(at, ErrorCode::Accepted, text));
-            let system = cx.system.as_deref();
-            let Some(held) = system.and_then(|system| in_use(&domains.list, system)) else {
-                return Some(warning_at(
+    untaken(applied, face.store.sealer(), &fed, listed)
+        .into_iter()
+        .map(|untaken| {
+            let cx = untaken.place.and_then(|place| read.carried.get(place));
+            let at = |component| location("PID", 1, 3, cx.map(|cx| cx.repetition), component);
+            let (at, code, text) = match untaken.why {
+                Why::Unnamed | Why::UnknownDomain => (
                     at(Some(4)),
                     ErrorCode::UnknownKeyIdentifier,
                     "the identifier is not stored: its assigning authority names no domain in use here, or its name and its OID name two",
-                ));
+                ),
+                Why::NotFed => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the patient is not found by this identifier unless it was fed or merged on its own: a message feeds one identifier of the sender's domain",
+                ),
+                Why::Over => (
+                    at(Some(8)),
+                    ErrorCode::Accepted,
+                    "the identifier is not stored: its last valid day is over",
+                ),
+                Why::Declined if cx.is_some() => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the identifier is not stored: the surviving patient has another one of its domain, the message names two of it, or a newer message stated the list; send the list in an A08 of that patient",
+                ),
+                Why::Declined => (
+                    location("MRG", 1, 1, None, None),
+                    ErrorCode::Accepted,
+                    "the surviving patient is not found by an identifier the merged patient had: it has another one of that domain, or a newer message stated its list; send the list in an A08 of that patient",
+                ),
+                Why::Dropped => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the patient is no longer found by an identifier of a patient merged into it: PID-3 does not list it; if it is the patient's, send an A08 with it",
+                ),
             };
-            let found = held.kind == DomainKind::Authoritative;
-            if held.system == domain {
-                let fed = cx.value == *own || (found && read.states.is_none());
-                return if fed {
-                    None
-                } else {
-                    taken(at(None), "the patient is not found by this identifier unless it was fed or merged on its own: a message feeds one identifier of the sender's domain")
-                };
-            }
-            let declined = key(face, held, cx).is_some_and(|key| {
-                unnamed.retain(|other| *other != key);
-                applied.declined.contains(&key)
-            });
-            let over = |end: &str| ended(end, jiff::Timestamp::now());
-            if found && cx.expires.as_deref().is_some_and(over) {
-                return taken(at(Some(8)), "the identifier is not stored: its last valid day is over");
-            }
-            if declined {
-                taken(at(None), "the identifier is not stored: the surviving patient has another one of its domain, the message names two of it, or a newer message stated the list; send the list in an A08 of that patient")
-            } else {
-                None
-            }
+            warning_at(at, code, text)
         })
-        .collect();
-    if !unnamed.is_empty() {
-        let (at, text) = if read.states.is_some() {
-            (
-                location("MRG", 1, 1, None, None),
-                "the surviving patient is not found by an identifier the merged patient had: it has another one of that domain, or a newer message stated its list; send the list in an A08 of that patient",
-            )
-        } else {
-            (
-                location("PID", 1, 3, None, None),
-                "the patient is no longer found by an identifier of a patient merged into it: PID-3 does not list it; if it is the patient's, send an A08 with it",
-            )
-        };
-        warnings.push(warning_at(at, ErrorCode::Accepted, text));
-    }
-    warnings
-}
-
-/// The domain and the HMAC of `cx`, an identifier of `domain`.
-fn key(face: &Face, domain: &Domain, cx: &Cx) -> Option<Declined> {
-    // NOTE: no specification governs this: our own design; a value the rule refuses was refused
-    // with its message, so one that does not read here was declined by nobody.
-    let value = Rule::of(&domain.system).normalise(&cx.value).ok()?;
-    Some((
-        domain.id,
-        face.store.sealer().hmac(domain.id.uuid(), &value),
-    ))
+        .collect()
 }
 
 /// The warning for a message sent again that left an identifier out when it

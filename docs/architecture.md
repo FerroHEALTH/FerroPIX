@@ -818,7 +818,9 @@ retired domain (`code-invalid`, after §2:3.83.4.2.2.3), and `422`
 `business-rule` for a value its domain's rule refuses, a revision of a
 subsumed identifier, or a survivor that names no active record (FHIR R4
 http.html §3.1.0.4.2); a success answers an `OperationOutcome` with one
-`information` issue and a `Location` naming the person, and a removal of an
+`information` issue and a `Location` naming the person, and one of severity
+`warning` for each identifier that does not find the patient, its place as the
+`expression` and never its value (`feed::untaken`, #1325); and a removal of an
 identifier the store does not hold answers `200` (§3.1.0.7). These choices
 are our own design where PIXm points at FHIR R4 for the response
 (§2:3.104.4.1.4).
@@ -927,7 +929,8 @@ does not hold with `not-found` and `404`, and an update or create of a
 merged identity, which is an attempt to unmerge, with `not-supported` and
 `405` (§2:3.93.4.1.3). A store failure ends the message with `503`. The
 response is a message Bundle with one `MessageHeader` carrying the outcome
-(§2:3.93.4.2.2), and each message writes one record on the PMIR Feed audit
+(§2:3.93.4.2.2), where each identifier that does not find its patient is an issue
+of severity `warning`, as in the answer to ITI-104 (section 6.1), and each message writes one record on the PMIR Feed audit
 profile (§2:3.93.5.1).
 
 **ITI-93, sent.** Every committed change to a person is an ITI-93 message to

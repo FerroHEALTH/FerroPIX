@@ -32,10 +32,10 @@ use crate::auth::bearer;
 
 /// The master domain: the Registry's public base URL (PMIR 1.6.0
 /// §2:3.93.4.1.3), as the harness serves it.
-const MASTER: &str = "http://localhost:8080";
+pub(super) const MASTER: &str = "http://localhost:8080";
 
 /// The FHIR JSON media type.
-const FHIR_JSON: &str = "application/fhir+json";
+pub(super) const FHIR_JSON: &str = "application/fhir+json";
 
 /// The FHIR XML media type.
 const FHIR_XML: &str = "application/fhir+xml";
@@ -51,7 +51,7 @@ const FORMATS: [&str; 2] = [FHIR_JSON, FHIR_XML];
 
 /// The seeds with the master domain beside the synthetic ones, fed by
 /// [`SOURCE`].
-fn with_master() -> Vec<DomainSeed> {
+pub(super) fn with_master() -> Vec<DomainSeed> {
     let mut seeds = synthetic_seeds();
     seeds.push(DomainSeed {
         system: MASTER.to_owned(),
@@ -66,7 +66,7 @@ fn with_master() -> Vec<DomainSeed> {
 
 /// The vendored PMIR 1.6.0 message Bundle `name` (`Create`, `Update`,
 /// `Merge` or `Delete`), each id in `ids` replaced by its UUID.
-fn bundle(name: &str, ids: &[(&str, &str)]) -> Value {
+pub(super) fn bundle(name: &str, ids: &[(&str, &str)]) -> Value {
     let path = format!(
         "{}/../../docs/specs/ihe-pmir/package/example/Bundle-ex-PMIRBundle{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -107,12 +107,12 @@ async fn feed_as(harness: &Harness, token: &str, bundle: &Value, media_type: &st
 }
 
 /// Sends `bundle` as the master domain's Source.
-async fn feed(harness: &Harness, bundle: &Value, media_type: &str) -> Answer {
+pub(super) async fn feed(harness: &Harness, bundle: &Value, media_type: &str) -> Answer {
     feed_as(harness, &harness.source(), bundle, media_type).await
 }
 
 /// The response's `MessageHeader`.
-fn header_of(answer: &Answer) -> Value {
+pub(super) fn header_of(answer: &Answer) -> Value {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     let response = answer.json();
     assert_eq!("message", response["type"], "{}", answer.body);
@@ -155,7 +155,7 @@ fn refused(answer: &Answer) -> Vec<(String, String, String)> {
 }
 
 /// The history entry `index` as the response's `expression` names it.
-fn entry(index: usize) -> String {
+pub(super) fn entry(index: usize) -> String {
     format!("Bundle.entry[1].resource.entry[{index}]")
 }
 
@@ -219,10 +219,10 @@ async fn the_vendored_bundles_are_answered_entry_by_entry_and_their_ids_refused_
 }
 
 /// The first master identity of the round trip, the survivor.
-const FIRST: &str = "3f0c2a5e-0000-4000-8000-000000000001";
+pub(super) const FIRST: &str = "3f0c2a5e-0000-4000-8000-000000000001";
 
 /// The second master identity of the round trip, merged into the first.
-const SECOND: &str = "3f0c2a5e-0000-4000-8000-000000000002";
+pub(super) const SECOND: &str = "3f0c2a5e-0000-4000-8000-000000000002";
 
 /// Asserts the response applied every change.
 fn applied(answer: &Answer) {

@@ -20,7 +20,9 @@ use http::StatusCode;
 use ihe_iti::outcome::IssueType;
 use ihe_iti::pmir::error::FeedError;
 use ihe_iti::pmir::feed::{Event, EventKind, Feed, PatientIdentity};
-use ihe_iti::pmir::server::feed::{Applied, Change, FeedMessage, ReadError, response};
+use ihe_iti::pmir::server::feed::{
+    Applied, Change, FeedMessage, ReadError, Warning, response, response_with_warnings,
+};
 use ihe_iti::pmir::server::notification::{Addressing, Notice, message};
 use ihe_iti::pmir::server::subscription::{Criteria, RequestedSubscription, SubscriptionError};
 use ihe_iti::server::format::Format;
@@ -227,6 +229,67 @@ fn the_response_names_the_message_and_correlates_a_refused_unmerge() {
             .first()
             .and_then(|e| e.value.as_deref())
     );
+}
+
+// NOTE: FHIR R4 MessageHeader.response.details: "If any of the issues are errors, the response
+// code SHALL be an error."
+#[test]
+fn a_warning_names_its_identifier_and_leaves_the_code_to_the_refusals() {
+    let read = FeedMessage::read(
+        Format::Json,
+        vendored("example/Bundle-ex-PMIRBundleCreate.json").as_bytes(),
+    )
+    .expect("reads");
+    let warning = |identifier| Warning {
+        change: 0,
+        identifier,
+        issue: IssueType::CodeInvalid,
+        diagnostics: "the identifier is not stored",
+    };
+    let refusal = Applied::Refused {
+        status: StatusCode::NOT_FOUND,
+        issue: IssueType::NotFound,
+        diagnostics: "not held",
+    };
+    let entry = "Bundle.entry[1].resource.entry";
+    let warned = [
+        ("warning", format!("{entry}[0].resource.identifier[2]")),
+        ("warning", format!("{entry}[0].resource")),
+    ];
+    let refused = [("error", format!("{entry}[1]"))];
+    for (second, code, issues) in [
+        (Applied::Applied, "ok", warned.to_vec()),
+        (refusal, "fatal-error", [&refused[..], &warned].concat()),
+    ] {
+        let answer = response_with_warnings(
+            &read,
+            "r-3",
+            "https://pmir.example.org/fhir",
+            &[Applied::Applied, second],
+            &[warning(Some(2)), warning(None)],
+        );
+        let Some(Resource::MessageHeader(header)) = &answer.resource().entry[0].resource else {
+            panic!("a MessageHeader");
+        };
+        let answered = header.response.as_ref().expect("a response");
+        assert_eq!(Some(code), answered.code.value.as_deref());
+        assert!(answered.details.is_some(), "{code}: the outcome is named");
+        let [Resource::OperationOutcome(outcome)] = header.contained.as_slice() else {
+            panic!("the contained outcome");
+        };
+        let told: Vec<(&str, String)> = outcome
+            .issue
+            .iter()
+            .map(|issue| {
+                let expression = issue.expression.first().and_then(|e| e.value.as_deref());
+                (
+                    issue.severity.value.as_deref().unwrap_or_default(),
+                    expression.unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(issues, told, "{code}");
+    }
 }
 
 #[test]

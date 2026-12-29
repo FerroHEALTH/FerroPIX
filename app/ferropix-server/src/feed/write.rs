@@ -435,14 +435,15 @@ pub(super) async fn insert(
 /// steward action.
 macro_rules! version_written {
     () => {
-        "WITH written AS (
+        "WITH before AS (
+             SELECT p.demographics = $3::jsonb AS same,
+                    CASE WHEN p.stated IS NOT NULL THEN p.version::bigint END AS partial
+             FROM pix.source_record_version p
+             WHERE p.record_id = $1 AND p.version = $6
+         ), written AS (
              INSERT INTO pix.source_record_version
                  (record_id, version, demographics, channel, request_id, stated)
              VALUES ($1, $2, $3::jsonb, $4, $5, $22)
-             RETURNING coalesce($23::boolean,
-                                (SELECT p.demographics = $3::jsonb
-                                 FROM pix.source_record_version p
-                                 WHERE p.record_id = $1 AND p.version = $6)) AS unchanged
          ), block AS (
              UPDATE pix.record_block
              SET block_phonetic = $8, block_month = $20, block_initial = $21, block_postal = $9,
@@ -466,9 +467,12 @@ macro_rules! version_written {
              INSERT INTO pix.steward_action (kind, actor, record_id, request_id)
              SELECT $17, $18, $1, $5 WHERE $17 IS NOT NULL
          )
-         SELECT -1 AS tier, NULL::uuid AS id, NULL::bigint AS head, NULL::uuid AS person_id,
+         SELECT -1 AS tier, NULL::uuid AS id,
+                CASE WHEN $23::boolean IS NULL THEN (SELECT partial FROM before) END AS head,
+                NULL::uuid AS person_id,
                 NULL::bytea AS features, NULL::smallint AS features_version,
-                NULL::bytea AS carried, (SELECT unchanged FROM written) AS unchanged"
+                NULL::bytea AS carried,
+                coalesce($23::boolean, (SELECT same FROM before)) AS unchanged"
     };
 }
 
@@ -494,10 +498,7 @@ const ADD_VERSION_READING: &str = concat!(
 /// `blocks` and identifiers on its block row, a removed record coming back
 /// with it, and inserts the steward action of kind `action` when one is
 /// given, all in one statement, which reads the other records `reading`
-/// binds too; returns the version's number, whether it states the
-/// demographics of the head before it, the equivalence a steward's
-/// decision is held to (`docs/architecture.md` §5.3), and the rows of the
-/// read.
+/// binds too.
 ///
 /// A record [`lock_or_insert`] created already holds `blocks` and names
 /// version 1 as its head. Each identifier is sealed in a sensitive domain
@@ -508,7 +509,7 @@ pub(super) async fn add_version(
     written: Version<'_>,
     context: &Context,
     reading: Option<&Binds<'_>>,
-) -> Result<(i32, bool, Vec<PgRow>), StoreError> {
+) -> Result<Written, StoreError> {
     let Version {
         record,
         demographics,
@@ -578,9 +579,14 @@ pub(super) async fn add_version(
     .into_iter();
     let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
     let unchanged: Option<bool> = first.try_get("unchanged")?;
+    let partial: Option<i64> = first.try_get("head")?;
     mark(connection, record.id, version, carried).await?;
     // A created record has no head before it, so its demographics are new.
-    Ok((version, unchanged.unwrap_or(false), rows.collect()))
+    Ok(Written {
+        unchanged: unchanged.unwrap_or(false),
+        partial: partial.is_some(),
+        rows: rows.collect(),
+    })
 }
 
 /// Writes on the version `version` of `record` which merges gave it each of
@@ -645,6 +651,19 @@ pub(super) struct Version<'a> {
     /// Whether it states the demographics of the head before it, `None` when
     /// the statement is to compare them.
     pub unchanged: Option<bool>,
+}
+
+/// What [`add_version`] wrote and read.
+pub(super) struct Written {
+    /// Whether it states the demographics of the head before it, the equivalence
+    /// a steward's decision is held to (`docs/architecture.md` §5.3).
+    pub unchanged: bool,
+    /// Whether that head keeps what it took from its message, as each version
+    /// does that holds an identifier a merge gave. Read with the demographics,
+    /// so `false` when the caller told whether those are unchanged.
+    pub partial: bool,
+    /// The rows of the other records read.
+    pub rows: Vec<PgRow>,
 }
 
 /// What a steward action row names.

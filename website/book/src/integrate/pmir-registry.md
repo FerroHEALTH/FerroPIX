@@ -48,6 +48,13 @@ change's history entry and its status:
 - `405` `not-supported` for an update of a merged patient, which would undo
   the merge. Unmerge goes through the operator console, not the feed.
 
+An identifier that does not find its patient, such as one of a system FerroPIX has
+no domain for, is named there too, by an issue of severity `warning`. Its
+`expression` is the place, such as
+`Bundle.entry[1].resource.entry[0].resource.identifier[1]`, and never the value. The
+change is applied, and a warning alone leaves the code `ok`. The reasons are those of
+[ITI-104](pixm-manager.md#feed-the-cross-reference-iti-104).
+
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,
 the whole message is rolled back and answered `503`, and the Source sends it

@@ -244,7 +244,9 @@ client sides' redacting types, and no type has `Display`.
   merged Patient profiles, into creates, updates, deletes and merges that
   keep their Patients; `feed::response` writes the response message, `ok`
   or `fatal-error` with a contained `OperationOutcome` correlating each
-  refused entry, such as the `405` of an unmerge.
+  refused entry, such as the `405` of an unmerge, and
+  `feed::response_with_warnings` adds what the Registry did not keep of an
+  entry it applied, as issues of severity `warning` that leave the code `ok`.
   `pmir::server::subscription::RequestedSubscription` reads an ITI-94
   `Subscription` with one of the four criteria, and `Criteria::matches`
   says whether a Patient falls under it. `pmir::server::notification::message`

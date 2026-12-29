@@ -23,7 +23,8 @@
 //! an id that is no UUID with `invalid`; an identity the Registry does not
 //! hold with `404`. The response names each refused change in its
 //! `MessageHeader.response.details` (§2:3.93.4.2.2), and the others are
-//! applied. A failure of the store rolls back every change of the message,
+//! applied. An identifier that does not find its patient is named there too, as
+//! a warning, and leaves the code `ok`. A failure of the store rolls back every change of the message,
 //! answered with its `5xx` (§2:3.93.4.2.2 allows "an error code, 4xx or
 //! 5xx"). One BALP record is written per message (§2:3.93.5.1), inside the
 //! transaction, or for a message refused before any change ran, in a
@@ -42,7 +43,7 @@ use http::request::Parts;
 use http::{Method, StatusCode};
 use ihe_atna::balp::Outcome;
 use ihe_iti::outcome::IssueType;
-use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage};
+use ihe_iti::pmir::server::feed::{self, Applied, Change, FeedMessage, Warning};
 use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::Format;
 use secrecy::SecretString;
@@ -56,7 +57,9 @@ use crate::auth::source::Sources;
 use crate::auth::table::Route;
 use crate::config::section::matching::Matching;
 use crate::feed::master::{MasterChange, MasterStep, Outcomes};
+use crate::feed::untaken::{Fed, listed, untaken};
 use crate::feed::{Context, FeedError, Feeder};
+use crate::fhir::left_out;
 use crate::fhir::pmir::{Refusal, answer_format, kept, refused, written};
 use crate::fhir::status::Case;
 use crate::fhir::wire;
@@ -114,6 +117,8 @@ pub const MAX_CHANGES: usize = 100;
 /// What the ITI-93 route reads.
 #[derive(Debug, Clone)]
 pub struct Registry {
+    /// The store.
+    store: Store,
     /// The feed transaction.
     feeder: Feeder,
     /// The audit trail.
@@ -140,6 +145,7 @@ impl Registry {
         let fhir_base =
             Url::parse(&format!("{base}/fhir")).unwrap_or_else(|_| public_base_url.clone());
         Self {
+            store: store.clone(),
             feeder: Feeder::new(store.clone(), matching),
             audit: audit.clone(),
             sources: sources.clone(),
@@ -232,11 +238,19 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
     match committed {
         Ok(outcomes) => {
             let applied = settled_all(&planned, &outcomes);
-            let response = feed::response(
+            let warnings = warnings(&registry.store, &system, &planned, &outcomes);
+            if !warnings.is_empty() {
+                tracing::info!(
+                    left_out = warnings.len(),
+                    "an ITI-93 message is applied, and a patient is not found by each identifier"
+                );
+            }
+            let response = feed::response_with_warnings(
                 &message,
                 &Uuid::new_v4().to_string(),
                 registry.fhir_base.as_str(),
                 &applied,
+                &warnings,
             );
             written(&response, format, None)
         }
@@ -283,6 +297,47 @@ fn settled_all(planned: &[Planned<'_>], outcomes: &Outcomes) -> Vec<Applied> {
             (Planned::Step(_), None) => UNSUPPORTED,
         })
         .collect()
+}
+
+/// Returns a warning for each identifier of a change applied to the master
+/// domain `system` that does not find its patient.
+fn warnings(
+    store: &Store,
+    system: &str,
+    planned: &[Planned<'_>],
+    outcomes: &Outcomes,
+) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    for (change, (planned, outcome)) in planned.iter().zip(outcomes).enumerate() {
+        let (Planned::Step(step), Some(Ok(applied))) = (planned, outcome) else {
+            continue;
+        };
+        let (patient, id, survivor) = match step {
+            MasterStep::Write { id, patient, .. } => (patient, id, id),
+            MasterStep::Merge {
+                deprecated,
+                survivor,
+                patient,
+            } => (patient, deprecated, survivor),
+            MasterStep::Delete { .. } => continue,
+        };
+        let own = [id, survivor].map(|id| id.uuid().to_string());
+        let fed = Fed {
+            system,
+            values: &own.each_ref().map(String::as_str),
+        };
+        let missed = untaken(applied, store.sealer(), &fed, listed(patient));
+        warnings.extend(missed.into_iter().map(|untaken| {
+            let (issue, diagnostics) = left_out::words(untaken.why);
+            Warning {
+                change,
+                identifier: untaken.place,
+                issue,
+                diagnostics,
+            }
+        }));
+    }
+    warnings
 }
 
 /// Reads the feed message the request carries, or the answer that refuses

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     HOSPITAL, HOSPITAL_DOMAIN, Harness, SealingKey, anew, asked, count, erased, feed, held_in,
-    journal_of, journal_settings, synthetic_seeds,
+    journal_of, journal_settings, settled, synthetic_seeds,
 };
 use crate::e2e::feed_sender::context;
 use crate::e2e::hl7v2::{V2, adt, code};
@@ -280,7 +280,7 @@ async fn a_returned_pseudonym_brings_no_erased_patient_back() {
     feed(&harness, HOSPITAL, Some(81), None).await;
     let value = with_pseudonym(store).await;
     let mut asked = asked(store, HOSPITAL).await;
-    asked.pseudonyms_settled = true;
+    settled(store, &mut asked).await;
     erased(store, &asked).await.expect("erased");
 
     let national = bsn(81);
@@ -306,7 +306,7 @@ async fn the_pseudonym_of_an_erased_patient_is_given_to_nobody() {
     feed(&harness, HOSPITAL, None, None).await;
     let value = with_pseudonym(store).await;
     let mut asked = asked(store, HOSPITAL).await;
-    asked.pseudonyms_settled = true;
+    settled(store, &mut asked).await;
     erased(store, &asked).await.expect("erased");
     sqlx::raw_sql("UPDATE pix.erased_number SET erased_on = erased_on - 2")
         .execute(store.pool())

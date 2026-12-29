@@ -22,14 +22,19 @@ Nothing is erased by itself when a retention period ends ([#1349](https://github
    record yet ([#1360](https://github.com/FerroHEALTH/FerroPIX/issues/1360)): a legal
    claim (GDPR Art. 17(3)(e)) or a patient who asked for restriction (Art. 18(1)) stops
    no erasure here.
-3. Ask what goes: `POST /operator/erasures/preview` with the `body`, the `system` and
-   the id of the `record`. It answers ids and versions, and the names of the
-   pseudonymisation domains the person is known in. Deal with the records under those
-   pseudonyms first: nobody can say afterwards whose they are.
-4. Erase: `POST /operator/erasures` with the same three, `records` and `persons` as the
+3. Ask what goes: `POST /operator/erasures/preview` with the `body`, the `system`,
+   the id of the `record` and its `number` in that domain. A number that is not the
+   record's answers `404`, so a wrong id erases nobody. The preview answers ids and
+   versions, and the pseudonymisation domains the person is known in, each namespace with
+   its name. Deal with the records under those pseudonyms first: nobody can say afterwards
+   whose they are.
+4. Erase: `POST /operator/erasures` with the same four, `records` and `persons` as the
    preview gave them, the `ground` (`no-longer-necessary`, `consent-withdrawn`,
    `objection`, `unlawful`, `legal-obligation` or `child`, the points of Art. 17(1)), a
-   `case_number` that names no patient, and `pseudonyms_settled` when there are any.
+   `case_number`, `pseudonym_domains` with the namespaces that are dealt with, all of the
+   preview's, and `exceptions_checked` set to `true` once you did step 2. A case number
+   that holds a number of the patient is refused, because it stays. Has the patient a
+   pseudonym since the preview? Then the answer is `409`: ask for the preview again.
 
 It cannot be undone, so have a second person check it. Read the answer: `tell_yourself`
 names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `waiting_for`
@@ -50,7 +55,8 @@ the erasure. Does the source keep sending it for the same patient? Then have the
 erased there too. Was the number given to somebody else, or is the same patient
 registered again? Then a steward or an administrator has it taken again: `POST
 /operator/erased-numbers/accept` with the `system`, the `value`, `taken_for`
-(`another-person` or `same-patient`) and a `reason` that names no patient. The source sends its message again after that.
+(`another-person` or `same-patient`) and a `reason` that names no patient: one that holds the number is refused. The source
+sends its message again after that.
 
 First tell those whom the erasure named under `tell_yourself`: they may still hold the
 former patient under the number. While a record has the number, one that was left standing

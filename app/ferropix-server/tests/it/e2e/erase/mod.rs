@@ -7,6 +7,7 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use ferropix_server::config::section::db::SealingKey;
@@ -16,6 +17,7 @@ use ferropix_server::feed::erase::standing::{self, AnewError};
 use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase, reach};
 use ferropix_server::store::Store;
 use ferropix_server::store::record::RecordId;
+use ferropix_server::store::seal::IdentifierValue;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use fhir_types::codec::Value as Document;
@@ -109,11 +111,21 @@ async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure
         body: BODY.to_owned(),
         system: system.to_owned(),
         record,
+        number: IdentifierValue::new(value).expect("a number"),
         goes,
         ground: Ground::Unlawful,
         case_number: String::from("case-1"),
-        pseudonyms_settled: false,
+        pseudonym_domains: BTreeSet::new(),
     }
+}
+
+/// Has `asked` say that the records under every pseudonym of the person are dealt with.
+async fn settled(store: &Store, asked: &mut Erasure) {
+    let of = (&*asked.body, &*asked.system, asked.number.expose());
+    let (_goes, domains) = reach::asked(store, of, asked.record)
+        .await
+        .expect("the preview");
+    asked.pseudonym_domains = domains.into_keys().collect();
 }
 
 /// The settings of a journal in `dir`, under the one key of the cases.
@@ -441,7 +453,7 @@ async fn a_person_with_a_pseudonym_goes_when_the_records_under_it_are_dealt_with
         matches!(&refused, Err(EraseError::Pseudonyms(names)) if names == &["Research"]),
         "{refused:?}"
     );
-    asked.pseudonyms_settled = true;
+    settled(store, &mut asked).await;
     erased(store, &asked).await.expect("erased");
     let value = value.to_string();
     assert_eq!(Vec::<String>::new(), holding(&harness, &[&value]).await);

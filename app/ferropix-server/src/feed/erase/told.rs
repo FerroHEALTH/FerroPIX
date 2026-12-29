@@ -30,7 +30,7 @@ pub(super) struct Number {
     /// The system of its domain.
     system: String,
     /// The number.
-    value: IdentifierValue,
+    pub value: IdentifierValue,
     /// Its HMAC.
     pub hmac: Vec<u8>,
     /// Whether no other record carries it.

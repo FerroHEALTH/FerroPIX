@@ -31,6 +31,7 @@ use crate::operator::{Operator, OperatorError, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
 use crate::store::record::{PersonId, RecordId};
+use crate::store::seal::IdentifierValue;
 use crate::store::subscription::address;
 
 /// The most characters of a case number.
@@ -48,10 +49,10 @@ const JOURNAL: &str =
 const UNKNOWN: &str = "nobody knows whether the record was erased: ask for the preview again, which finds the record when it was not";
 
 /// The refusal of a body that names no erasure.
-const NOT_AN_ERASURE: &str = "an erasure names the body it is for, one record by its id, what goes with it by id and version, and a case number of at most 100 characters";
+const NOT_AN_ERASURE: &str = "an erasure names the body it is for, one record by its id and its number, what goes with it by id and version, and a case number of at most 100 characters";
 
 /// The refusal of a record that the domain does not hold.
-const NO_RECORD: &str = "the domain holds no record of this id";
+const NO_RECORD: &str = "the domain holds no record of this id with this number";
 
 /// The refusal of a number that is not refused.
 const NOT_REFUSED: &str =
@@ -73,8 +74,14 @@ const HELD: &str = "a hold stands on the record";
 const MASTER: &str =
     "the record is the master identity of a person who has other records, which go first";
 
-/// The refusal of a person with a pseudonym.
-const PSEUDONYMS: &str = "the person has a pseudonym, and the request does not say that the records under it are dealt with; the preview names the domains";
+/// The refusal of a person whose pseudonyms the request does not state as they are.
+const PSEUDONYMS: &str = "the pseudonymisation domains the request says are dealt with are not those the person has a pseudonym in: ask for the preview again, which names them";
+
+/// The refusal of an erasure whose exceptions nobody checked.
+const UNCHECKED: &str = "the request does not say that the exceptions were checked (`exceptions_checked`): a legal claim or a request for restriction keeps a record (GDPR Art. 17(3) and 18(1))";
+
+/// The refusal of a case number that would keep a number of the patient.
+const NAMES_PATIENT: &str = "the case number holds a number of the patient, and it stays after the erasure: give one that names nobody";
 
 /// The refusal of a waiting message that does not open.
 const UNREADABLE: &str = "a waiting message does not open, so nobody can say whom it tells of; the log names it, and it has to be passed over first";
@@ -142,7 +149,12 @@ pub async fn preview(operator: &Operator, request: Request) -> Response {
         return problem::refuse(Kind::InvalidRequest, NOT_AN_ERASURE);
     };
     let record = RecordId::from_uuid(record);
-    let read = reach::asked(&operator.store, (&asked.body, &asked.system), record).await;
+    let read = reach::asked(
+        &operator.store,
+        (&asked.body, &asked.system, &asked.number),
+        record,
+    )
+    .await;
     let (goes, pseudonym_domains) = match read {
         Ok(read) => read,
         Err(error) => return refused(&error),
@@ -168,7 +180,8 @@ pub async fn preview(operator: &Operator, request: Request) -> Response {
     outcome::body(StatusCode::OK, &answer, wire::JSON)
 }
 
-/// Reads `posted` as the erasure it asks for, `None` when it names none.
+/// Reads `posted` as the erasure it asks for, `None` when it names none. That its
+/// exceptions were checked is asked before ([`create`]).
 fn read(posted: &NewErasure) -> Option<Erasure> {
     let case_number = posted.case_number.trim();
     if case_number.is_empty() || case_number.chars().count() > CASE {
@@ -191,13 +204,14 @@ fn read(posted: &NewErasure) -> Option<Erasure> {
         body: posted.body.clone(),
         system: posted.system.clone(),
         record: RecordId::from_uuid(wire::uuid(&posted.record)?),
+        number: IdentifierValue::new(posted.number.clone())?,
         goes: Goes {
             records: records?,
             persons: persons?,
         },
         ground: posted.ground.into(),
         case_number: case_number.to_owned(),
-        pseudonyms_settled: !posted.pseudonym_domains.is_empty(),
+        pseudonym_domains: posted.pseudonym_domains.clone(),
     })
 }
 
@@ -211,6 +225,9 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
     let Some(journal) = operator.store.journal() else {
         return problem::refuse(Kind::JournalUnavailable, NO_JOURNAL);
     };
+    if !posted.exceptions_checked {
+        return problem::refuse(Kind::InvalidRequest, UNCHECKED);
+    }
     let Some(asked) = read(&posted) else {
         return problem::refuse(Kind::InvalidRequest, NOT_AN_ERASURE);
     };
@@ -262,6 +279,7 @@ fn details(
         ("system", asked.system.clone()),
         ("ground", asked.ground.point().to_owned()),
         ("case", asked.case_number.clone()),
+        ("exceptions-checked", String::from("true")),
     ];
     let records = asked.goes.records.keys();
     details.extend(records.map(|one| ("record", one.uuid().to_string())));
@@ -316,6 +334,7 @@ pub(super) fn refused(error: &EraseError) -> Response {
         EraseError::Standing => (Kind::ErasureRefused, STANDING),
         EraseError::NotAnswered => (Kind::ErasureRefused, NOT_ANSWERED),
         EraseError::Replaced(_) => (Kind::ErasureRefused, REPLACED),
+        EraseError::NamesPatient => (Kind::InvalidRequest, NAMES_PATIENT),
         EraseError::Held => (Kind::ErasureRefused, HELD),
         EraseError::Master => (Kind::ErasureRefused, MASTER),
         EraseError::Pseudonyms(_) => (Kind::ErasureRefused, PSEUDONYMS),

@@ -17,6 +17,7 @@ use http::request::Parts;
 
 use crate::audit::records::{self, Call};
 use crate::feed::erase::accept::{self, Whom};
+use crate::feed::erase::stated;
 use crate::operator::erasures::{NO_JOURNAL, refused};
 use crate::operator::merges::{context, reason};
 use crate::operator::{Operator, Recorded, record_action, wire};
@@ -25,6 +26,10 @@ use crate::problem::{self, Kind};
 
 /// The kind of the action.
 const ACCEPT: &str = "erased-number-accept";
+
+/// The refusal of a reason that holds the number.
+const NAMES_NUMBER: &str =
+    "the reason holds the number, and it stays in the store: say it in words that name nobody";
 
 impl From<NumberFor> for Whom {
     fn from(posted: NumberFor) -> Self {
@@ -55,6 +60,12 @@ async fn accepted(
     asked: &AcceptNumber,
 ) -> Result<NumberAccepted, Box<Response>> {
     let reason = reason(&asked.reason)?;
+    if stated::holds(&reason, &asked.value) {
+        return Err(Box::new(problem::refuse(
+            Kind::InvalidRequest,
+            NAMES_NUMBER,
+        )));
+    }
     let store = &operator.store;
     let Some(journal) = store.journal() else {
         return Err(Box::new(problem::refuse(

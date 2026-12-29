@@ -294,10 +294,14 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
 - **What goes:** the record and those it replaced, with their versions, identifiers, keys,
   links, pairs and part in a merge. The person goes when no other record had its last link
   to them, with the persons merged into them, their pseudonyms and every link that is
-  history. The erasure of a person with a pseudonym is refused until the request says that
-  the records under it are dealt with, and that of a held record always (`record_hold`).
+  history. The erasure of a person with a pseudonym is refused until the request names
+  its domain as dealt with, and that of a held record always (`record_hold`).
 - **What is asked:** the request states each record that goes, with its version, and each
-  person who goes, as `reach::goes` read them. When anything else would go by now, a record
+  person who goes, as `reach::goes` read them, and the number of the record, since an id
+  says nothing to who pastes it. It names every pseudonymisation domain the persons are in
+  and says that the exceptions of Art. 17(3) and 18(1) were checked, which the audit record
+  keeps. A case number that holds a number or a pseudonym of the patient is refused
+  (`feed::erase::stated`), because it stays. When anything else would go by now, a record
   its Source merged in or a person who stays, nothing does.
 - **The locks:** every record that was ever in one of the persons, of every Source, in the
   order of section 4.3, and then the rows of the persons. A feed serves its person before it

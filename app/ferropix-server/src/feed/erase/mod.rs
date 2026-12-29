@@ -49,6 +49,7 @@ pub mod journal;
 pub mod reach;
 pub mod replay;
 pub mod standing;
+pub(crate) mod stated;
 mod told;
 pub mod trace;
 
@@ -99,14 +100,17 @@ pub struct Erasure {
     pub system: String,
     /// The record.
     pub record: RecordId,
+    /// The number the record has in the domain, which says that no wrong id was given.
+    pub number: IdentifierValue,
     /// What goes with it, as [`reach::goes`] read it.
     pub goes: Goes,
     /// The ground.
     pub ground: Ground,
-    /// The administrator's own number of the case, which names no patient.
+    /// The administrator's own number of the case, which holds no number of the patient.
     pub case_number: String,
-    /// Whether the records under the person's pseudonyms are dealt with.
-    pub pseudonyms_settled: bool,
+    /// The namespaces of the pseudonymisation domains whose records of the persons are
+    /// dealt with.
+    pub pseudonym_domains: BTreeSet<String>,
 }
 
 /// What an erasure did, which is what its administrator is told.
@@ -281,7 +285,8 @@ pub enum EraseError {
     /// The record is a master identity's own, whose person has other records.
     #[error("the record is the master identity of a person who has other records")]
     Master,
-    /// The person goes, and has a pseudonym in each of the domains named here.
+    /// The person has a pseudonym in each of the domains named here, and the request says
+    /// that the records of others, or of fewer, are dealt with.
     #[error("the person has pseudonyms, and the records under them are not said to be dealt with")]
     Pseudonyms(Vec<String>),
     /// The waiting message `message` does not open, so nobody can say whom it tells of.
@@ -295,6 +300,9 @@ pub enum EraseError {
         #[source]
         source: SealError,
     },
+    /// The case number holds a number or a pseudonym of the patient, and would stay.
+    #[error("the case number holds a number of the patient")]
+    NamesPatient,
     /// A relation still names what was erased.
     #[error("the store still names the record in {}", .0.join(", "))]
     Named(Vec<String>),
@@ -364,7 +372,7 @@ pub async fn erase(
     context: &Context,
 ) -> Result<Erasing, EraseError> {
     let mut transaction = store.pool().begin().await?;
-    let reach = held(&mut transaction, asked).await?;
+    let reach = held(&mut transaction, store, asked).await?;
     let (id, at): (Uuid, i64) =
         sqlx::query_as("SELECT uuidv7(), (extract(epoch FROM now()) * 1000000)::bigint")
             .fetch_one(&mut *transaction)
@@ -373,6 +381,12 @@ pub async fn erase(
     let records: Vec<Uuid> = reach.goes.records.keys().map(|one| one.uuid()).collect();
     let versions = versions(&mut transaction, &records).await?;
     let pseudonyms = pseudonyms(&mut transaction, &reach.goes.persons).await?;
+    let known = told::numbers(&mut transaction, store, &records).await?;
+    let known = known.iter().map(|one| one.value.expose());
+    let mut known = known.chain(pseudonyms.iter().map(|one| one.value.as_str()));
+    if known.any(|value| stated::holds(&asked.case_number, value)) {
+        return Err(EraseError::NamesPatient);
+    }
     let mut numbers = Vec::new();
     for record in reach.goes.records.keys() {
         numbers.push(record::identifier(&mut *transaction, store.sealer(), *record).await?);
@@ -592,7 +606,13 @@ pub async fn answers(
 
 /// Locks all that the erasure `asked` for reaches and returns it, when it is what the
 /// request states and nothing forbids that it goes.
-async fn held(connection: &mut PgConnection, asked: &Erasure) -> Result<Reach, EraseError> {
+async fn held(
+    connection: &mut PgConnection,
+    store: &Store,
+    asked: &Erasure,
+) -> Result<Reach, EraseError> {
+    let number = asked.number.expose();
+    reach::numbered(connection, store, (&asked.system, number), asked.record).await?;
     let reach = reach::locked(connection, &asked.system, asked.record).await?;
     answers(connection, &asked.system, &asked.body).await?;
     if reach.goes != asked.goes {
@@ -600,9 +620,12 @@ async fn held(connection: &mut PgConnection, asked: &Erasure) -> Result<Reach, E
     }
     allowed(connection, &reach, asked.record).await?;
     let pseudonyms = pseudonyms(connection, &reach.goes.persons).await?;
-    if !asked.pseudonyms_settled && !pseudonyms.is_empty() {
-        let domains: BTreeSet<String> = pseudonyms.into_iter().map(|one| one.name).collect();
-        return Err(EraseError::Pseudonyms(domains.into_iter().collect()));
+    let domains: BTreeMap<String, String> = pseudonyms
+        .into_iter()
+        .map(|one| (one.namespace, one.name))
+        .collect();
+    if !domains.keys().eq(&asked.pseudonym_domains) {
+        return Err(EraseError::Pseudonyms(domains.into_values().collect()));
     }
     Ok(reach)
 }

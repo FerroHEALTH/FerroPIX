@@ -12,7 +12,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::PRACTICE_DOMAIN;
 use uuid::Uuid;
 
-use super::{HOSPITAL, asked, erased, feed, holding, merged, person_of};
+use super::{HOSPITAL, asked, erased, feed, holding, merged, person_of, settled};
 use crate::e2e::admin;
 use crate::e2e::feed_sender::{feeding, subscribe};
 use crate::e2e::pixm::{Harness, synthetic_seeds};
@@ -151,7 +151,7 @@ async fn the_last_person_of_a_load_is_erased_and_an_open_load_goes_on_before_the
     let id = subscribe(&store, "Patient", "https://subscriber.example.org/pmir").await;
     loaded(&store, (id, domain), &last).await;
     let mut asked_for = asked(&store, HOSPITAL).await;
-    asked_for.pseudonyms_settled = true;
+    settled(&store, &mut asked_for).await;
     erased(&store, &asked_for).await.expect("the load is open");
     let after = "SELECT after_person::text FROM pix.pseudonym_load";
     let after: Option<String> = sqlx::query_scalar(after)
@@ -161,7 +161,7 @@ async fn the_last_person_of_a_load_is_erased_and_an_open_load_goes_on_before_the
     assert_eq!(Some(&before), after.as_ref());
     while load::step(&store).await.expect("the load ends") {}
     let mut asked_for = asked(&store, OTHER).await;
-    asked_for.pseudonyms_settled = true;
+    settled(&store, &mut asked_for).await;
     erased(&store, &asked_for).await.expect("the load is done");
     let left = holding(&harness, &[&before, &last]).await;
     assert_eq!(Vec::<String>::new(), left);
@@ -186,7 +186,7 @@ async fn the_pseudonym_of_a_merged_person_is_asked_about_and_goes_with_the_survi
         matches!(&refused, Err(EraseError::Pseudonyms(_))),
         "{refused:?}"
     );
-    last.pseudonyms_settled = true;
+    settled(store, &mut last).await;
     erased(store, &last).await.expect("erased");
     let left = holding(&harness, &[&taken]).await;
     assert_eq!(Vec::<String>::new(), left);

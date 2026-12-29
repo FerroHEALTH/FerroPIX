@@ -1,0 +1,1 @@
+- The request of an erasure, which no release offers yet, states the number of the record beside its id, the pseudonymisation domains whose records are dealt with, and that the exceptions of GDPR Art. 17(3) were checked. A case number that holds a number of the patient is refused, and so is such a reason for an erased number that is taken again.

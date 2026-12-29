@@ -23,7 +23,7 @@ use ferropix_testkit::containers::{e2e_enabled, postgres};
 
 use super::{
     EraseError, HOSPITAL, HOSPITAL_DOMAIN, Harness, Uuid, anew, asked, both, count, erased, feed,
-    held_in, journal_of, journal_settings, kept_by, person_of, synthetic_seeds,
+    held_in, journal_of, journal_settings, kept_by, person_of, settled, synthetic_seeds,
 };
 use crate::auth::Issuer;
 use crate::e2e::backup::{Kept, NUMBER, page, shell};
@@ -149,7 +149,7 @@ async fn a_store_restored_by_the_book_is_served_once_it_is_erased_again() {
     let (dumped, said) = kept.run(&page.whole).await;
     assert!(dumped, "the backup: {said}");
     let mut asked = asked(&kept.harness.store, patient).await;
-    asked.pseudonyms_settled = true;
+    settled(&kept.harness.store, &mut asked).await;
     let person = person_of(&kept.harness, patient).await;
     erased(&kept.harness.store, &asked).await.expect("erased");
     let lost = kept.thrown_away(&page.create).await;

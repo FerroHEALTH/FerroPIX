@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::feed::erase::{self, EraseError};
 use crate::feed::write;
 use crate::store::Store;
+use crate::store::identifier::Rule;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::SealError;
 
@@ -62,23 +63,58 @@ pub async fn goes(store: &Store, system: &str, record: RecordId) -> Result<Goes,
     Ok(read(&mut connection, system, record).await?.goes)
 }
 
-/// Returns what goes with `record` of the domain `system`, for whose records `body` has to
-/// answer, and the domains in which a person who goes has a pseudonym, each namespace with its
-/// name.
+/// Returns what goes with `record`, and the domains in which a person who goes has a
+/// pseudonym, each namespace with its name.
+///
+/// The record has the number `number` in the domain `system`, for whose records `body`
+/// has to answer.
 ///
 /// # Errors
 /// Returns [`EraseError::NotAnswered`] when it does not, and the errors of [`goes`].
 pub async fn asked(
     store: &Store,
-    (body, system): (&str, &str),
+    (body, system, number): (&str, &str, &str),
     record: RecordId,
 ) -> Result<(Goes, BTreeMap<String, String>), EraseError> {
     let mut connection = store.pool().acquire().await?;
     erase::answers(&mut connection, system, body).await?;
+    numbered(&mut connection, store, (system, number), record).await?;
     let goes = read(&mut connection, system, record).await?.goes;
     let pseudonyms = erase::pseudonyms(&mut connection, &goes.persons).await?;
     let domains = pseudonyms.into_iter().map(|one| (one.namespace, one.name));
     Ok((goes, domains.collect()))
+}
+
+/// Holds that `record` has the number `number` in the domain `system` now: an id says
+/// nothing to who reads it, so a wrong one would erase another patient.
+///
+/// The number is read as a feed of the domain reads it. A record that gets another one gets
+/// a version too, which the erasure compares under its locks.
+///
+/// # Errors
+/// Returns [`EraseError::NotFound`] when it has another one, as when there is no record.
+pub(super) async fn numbered(
+    connection: &mut PgConnection,
+    store: &Store,
+    (system, number): (&str, &str),
+    record: RecordId,
+) -> Result<(), EraseError> {
+    let number = Rule::of(system)
+        .normalise(number)
+        .map_err(|_no_number| EraseError::NotFound)?;
+    let found: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT r.domain_id, r.identifier_hmac
+         FROM pix.source_record r JOIN pix.identifier_domain d ON d.id = r.domain_id
+         WHERE r.id = $1 AND d.system = $2",
+    )
+    .bind(record.uuid())
+    .bind(system)
+    .fetch_optional(connection)
+    .await?;
+    match found {
+        Some((domain, hmac)) if store.sealer().hmac(domain, &number).as_slice() == hmac => Ok(()),
+        _ => Err(EraseError::NotFound),
+    }
 }
 
 /// Reads what the erasure of `record` of the domain `system` reaches, without a lock.

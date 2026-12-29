@@ -182,6 +182,59 @@ async fn a_death_denied_ends_and_one_confirmed_keeps_its_time() {
     );
 }
 
+// NOTE: HL7 v2.5.1 §3.4.2.24 and §3.4.2.30 code both fields by table 0136, and §3.4.2.25 has
+// PID-25 a number.
+#[tokio::test]
+async fn a_death_or_a_birth_order_that_is_not_read_is_told_and_keeps_what_was_known() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let whole = &[(25, "2"), (30, "Y")];
+    accepted(&v2, &told("A01", "U-1", "20261220100000", 0, whole)).await;
+    for (position, sent, control, error) in [
+        (30, "J", "U-2", "103"),
+        (24, "J", "U-3", "103"),
+        (25, "second", "U-4", "102"),
+    ] {
+        let message = told("A08", control, "20261221100000", 0, &[(position, sent)]);
+        let answer = v2.send(&message).await;
+        assert_eq!(code(&answer), "AA", "{answer}");
+        assert_eq!(
+            errors(&answer),
+            vec![(format!("PID^1^{position}"), String::from(error))]
+        );
+        assert!(!answer.contains("second"), "no value is told");
+        let after = hospital(&v2).await;
+        assert_eq!(true, after["deceasedBoolean"], "PID-{position}: {after}");
+        assert_eq!(2, after["multipleBirthInteger"], "PID-{position}: {after}");
+    }
+}
+
+#[tokio::test]
+async fn a_number_outside_pid_3_is_told_unless_pid_3_repeats_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let fields = &[
+        (2, "H-1"),
+        (4, "ALT-7"),
+        (19, "SSN-7"),
+        (20, "DL-7"),
+        (21, "MOM-7^^^HOSP"),
+    ];
+    let answer = v2
+        .send(&told("A01", "O-1", "20261220100000", 0, fields))
+        .await;
+    assert_eq!(code(&answer), "AA", "{answer}");
+    let named = [4, 19, 20, 21].map(|field| (format!("PID^1^{field}"), String::from("0")));
+    assert_eq!(errors(&answer), named.to_vec());
+    for value in ["ALT-7", "SSN-7", "DL-7", "MOM-7"] {
+        assert!(!answer.contains(value), "no value is told");
+    }
+}
+
 #[tokio::test]
 async fn a_late_message_takes_nothing_newer_away_and_still_gives_the_death() {
     if !e2e_enabled() {

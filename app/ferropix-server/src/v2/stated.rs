@@ -31,6 +31,29 @@ const PARTS: [(usize, Part); 18] = [
     (40, Part::OtherNumbers),
 ];
 
+/// The two pairs of fields that say one thing together, each the one that gives the
+/// detail and the one that only says that there is one: the death and the multiple
+/// birth.
+const PAIRS: [(usize, usize); 2] = [(29, 30), (25, 24)];
+
+/// Returns the field of each of `PAIRS` that holds a value `patient`, which `pid`
+/// mapped to, has nothing of: a code the terminology server does not translate, or
+/// an order that is no number.
+#[must_use]
+pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
+    let read = [patient.deceased.is_some(), patient.multiple_birth.is_some()];
+    PAIRS
+        .into_iter()
+        .zip(read)
+        .filter(|(_, read)| !read)
+        .filter_map(|((detail, flag), _)| {
+            [detail, flag]
+                .into_iter()
+                .find(|field| pid.field(*field).is_some_and(parse::Field::is_valued))
+        })
+        .collect()
+}
+
 /// Returns what `pid` states of the patient it mapped to, `patient`, in an
 /// event at `at`.
 ///
@@ -40,7 +63,8 @@ const PARTS: [(usize, Part); 18] = [
 /// PID-24): the first gives its detail and so states the second, and a second
 /// that says no states that there is no detail. No specification governs the
 /// pairs: our own design, after the `segment-pid-to-patient` map, which reads
-/// the second of each only without the first. PID-12, a part of the address that
+/// the second of each only without the first. A pair whose value is [`unread`] states
+/// nothing, so what stood before it stays. PID-12, a part of the address that
 /// HL7 v2.3 withdrew, goes with PID-11.
 #[must_use]
 pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestamp>) -> Stated {
@@ -58,10 +82,15 @@ pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestam
     let alive = matches!(&patient.deceased, Some(PatientDeceased::Boolean(flag)) if none(flag));
     let single =
         matches!(&patient.multiple_birth, Some(PatientMultipleBirth::Boolean(flag)) if none(flag));
-    for ((detail, flag), (detailed, flagged), denied) in [
-        ((29, 30), (Part::DeathTime, Part::Death), alive),
-        ((25, 24), (Part::BirthOrder, Part::MultipleBirth), single),
-    ] {
+    let unread = unread(pid, patient);
+    let said = [
+        ((Part::DeathTime, Part::Death), alive),
+        ((Part::BirthOrder, Part::MultipleBirth), single),
+    ];
+    for ((detail, flag), ((detailed, flagged), denied)) in PAIRS.into_iter().zip(said) {
+        if unread.contains(&detail) || unread.contains(&flag) {
+            continue;
+        }
         if states(detail) || denied {
             parts.insert(detailed);
         }
@@ -109,7 +138,7 @@ mod tests {
     use fhir_types::r4::contact_point::ContactPoint;
     use fhir_types::r4::patient::{Patient, PatientDeceased};
 
-    use super::stated;
+    use super::{stated, unread};
     use crate::feed::change::Part;
 
     /// The PID whose fields after PID-6 are `fields`, each at its position.
@@ -165,6 +194,31 @@ mod tests {
         assert_eq!(vec![Part::Death], parts(&[(30, "Y")], &confirmed));
         let nobody = Patient::default();
         assert_eq!(vec![Part::DeathTime], parts(&[(29, "\"\"")], &nobody));
+    }
+
+    #[test]
+    fn a_death_or_a_birth_order_that_is_not_read_states_nothing_and_is_named() {
+        let nobody = Patient::default();
+        for (fields, field) in [
+            (vec![(30, "J")], 30),
+            (vec![(29, "\"\""), (30, "J")], 30),
+            (vec![(24, "J")], 24),
+            (vec![(25, "first"), (24, "Y")], 25),
+        ] {
+            assert_eq!(vec![field], unread(&pid(&fields), &nobody), "{fields:?}");
+            let parts = stated(&pid(&fields), &nobody, None).parts;
+            for part in [
+                Part::DeathTime,
+                Part::Death,
+                Part::BirthOrder,
+                Part::MultipleBirth,
+            ] {
+                assert!(!parts.has(part), "{part:?} of {fields:?}");
+            }
+        }
+        for fields in [vec![], vec![(30, "\"\"")], vec![(8, "F")]] {
+            assert!(unread(&pid(&fields), &nobody).is_empty(), "{fields:?}");
+        }
     }
 
     #[test]

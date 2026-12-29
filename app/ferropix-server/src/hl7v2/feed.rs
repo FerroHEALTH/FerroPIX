@@ -20,12 +20,13 @@
 //! message sent again is acknowledged again and not applied twice.
 //!
 //! An identifier the patient is not found by is named in the `AA` by an ERR of
-//! severity `W` (HL7 v2.5.1 §2.15.5.4). ITI-8 has no rule for one: our own
-//! design. The numbers of PID-3 in an A40 are the surviving patient's
+//! severity `W` (HL7 v2.5.1 §2.15.5.4). So is a death or a birth order that is not
+//! read, and a number outside PID-3. ITI-8 has no rule for one: our own design. The
+//! numbers of PID-3 in an A40 are the surviving patient's
 //! ([`crate::feed::gained`]).
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header, Severity};
-use ferrobridge_hl7v2::parse::{Message, Parsed, Segment};
+use ferrobridge_hl7v2::parse::{Field, Message, Parsed, Segment};
 use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
@@ -45,7 +46,7 @@ use crate::store::identifier::ended;
 use crate::store::record::{Channel, PersonId};
 use crate::v2::pid::{self, Cx, PidError};
 use crate::v2::stamped::{Stamped, event_at, sent_at};
-use crate::v2::stated::stated;
+use crate::v2::stated::{stated, unread};
 use ferrobridge_hl7v2::parse::ErrorCode;
 
 /// What applying a message settled: the code, the faults, and whether the
@@ -235,7 +236,8 @@ struct Read {
     carried: Vec<Cx>,
     /// What a merge states of the patient who survives.
     states: Option<Survivor>,
-    /// A warning for each identifier of MRG-1 beside the one merged.
+    /// A warning for each identifier of MRG-1 beside the one merged, and for each
+    /// value of an add or revise that is not read or not stored.
     aside: Vec<Error>,
 }
 
@@ -310,9 +312,16 @@ async fn read(
             error.to_string(),
         )
     })?;
-    let stated = match &feed {
-        Feed::Revise(revision) => Some(stated(pid, revision.patient(), event(message))),
-        _ => None,
+    let (stated, aside) = match &feed {
+        Feed::Revise(revision) => (
+            Some(stated(pid, revision.patient(), event(message))),
+            unread(pid, revision.patient())
+                .into_iter()
+                .map(not_read)
+                .chain(elsewhere(pid, &carried))
+                .collect(),
+        ),
+        _ => (None, aside),
     };
     Ok(Read {
         feed,
@@ -461,14 +470,66 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         .collect()
 }
 
-/// The warning for a message sent again that left an identifier out when it
-/// was applied.
+/// The warning for `field` of PID, whose value says of a death or of a multiple
+/// birth what is not read ([`unread`]).
+// NOTE: HL7 v2.5.1 §3.4.2.30, PID-30, and §3.4.2.24, PID-24, take their codes from table 0136, and
+// §3.4.2.25 has PID-25 a number.
+fn not_read(field: usize) -> Error {
+    let (code, text) = match field {
+        24 => (
+            ErrorCode::TableValue,
+            "the multiple birth is not stored, and what was known of it stays: PID-24 does not read as yes or no; send Y or N",
+        ),
+        25 => (
+            ErrorCode::DataType,
+            "the birth order is not stored, and what was known of it stays: PID-25 is no number",
+        ),
+        _ => (
+            ErrorCode::TableValue,
+            "the death is not stored, and what was known of it stays: PID-30 does not read as yes or no; send Y or N, or the time of death in PID-29",
+        ),
+    };
+    warning_at(location("PID", 1, field, None, None), code, text)
+}
+
+/// The warnings for the numbers `pid` states outside PID-3, which alone feeds
+/// `carried`: a patient number PID-3 does not repeat, and the mother's.
+// NOTE: HL7 v2.5.1 §3.4.2 retains PID-2, PID-4, PID-19 and PID-20 for backward compatibility
+// only, in favor of PID-3; PID-21 is the mother's identifier.
+fn elsewhere(pid: &Segment, carried: &[Cx]) -> Vec<Error> {
+    const NUMBER: &str = "the number is not stored: a patient is found by the numbers of PID-3 alone, so send it there with its assigning authority";
+    const MOTHER: &str = "the mother's identifier is not stored";
+    let unlisted = |field: usize| {
+        let stated = pid.field(field)?;
+        let mut values = stated
+            .repetitions()
+            .iter()
+            .filter(|repetition| repetition.is_valued())
+            .map(|repetition| repetition.component(1)?.subcomponent(1));
+        values
+            .any(|value| !carried.iter().any(|cx| Some(cx.value.as_str()) == value))
+            .then_some((field, NUMBER))
+    };
+    let mother = pid.field(21).is_some_and(Field::is_valued);
+    [2, 4, 19, 20]
+        .into_iter()
+        .filter_map(unlisted)
+        .chain(mother.then_some((21, MOTHER)))
+        .map(|(field, text)| {
+            let at = location("PID", 1, field, None, None);
+            warning_at(at, ErrorCode::Accepted, text)
+        })
+        .collect()
+}
+
+/// The warning for a message sent again that left something out when it was
+/// applied.
 fn again() -> Error {
     Error {
         severity: Severity::Warning,
         ..fault(
             ErrorCode::Accepted,
-            "the message was applied before without every identifier it holds and is not applied again; once the identifier can be stored, send it with a new MSH-10",
+            "the message was applied before without everything it holds and is not applied again; once what was left out can be stored, send it with a new MSH-10",
         )
     }
 }

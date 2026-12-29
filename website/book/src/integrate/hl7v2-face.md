@@ -186,6 +186,10 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
+| `AA`, ERR `PID^1^30` or `PID^1^24` code `103`, `W` | The death or the multiple birth does not read as yes or no. It is not stored, and what the source said of it before stays. Send `Y` or `N`. |
+| `AA`, ERR `PID^1^25` code `102`, `W` | The birth order is no number. It is not stored, and the one before stays. |
+| `AA`, ERR `PID^1^2`, `4`, `19` or `20` code `0`, `W` | The field holds a number PID-3 does not. It is not stored: send it in PID-3 with its assigning authority. |
+| `AA`, ERR `PID^1^21` code `0`, `W` | The mother's identifier is not stored. |
 | `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, PID-3 has two of it, or a newer message stated the list. Send the list in an A08 of that patient. |
 | `AA` to an A40, ERR `MRG^1^1` code `0`, `W` | A number the merged patient had is not given to the surviving record, for one of the same reasons. |
 | `AA` to an A08, ERR `PID^1^3` code `0`, `W` | PID-3 leaves out a number a merge gave the patient, so this record no longer holds it. If it is the patient's, send an A08 with it. |
@@ -208,7 +212,7 @@ read MSA-1, or ERR-4: `W` is a warning and `E` an error. Or add the domain.
 
 A message sent again with the same MSH-10 from the same sender is
 acknowledged with the code it got the first time and is not applied again.
-When an identifier was left out the first time, the answer says so again, by one ERR
+When something was left out the first time, the answer says so again, by one ERR
 of severity `W`.
 The server keeps the receipt of each message for 30 days, so a resend
 within 30 days is recognised; an older MSH-10 sent again is a new message.

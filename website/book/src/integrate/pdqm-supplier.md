@@ -17,6 +17,10 @@ holds `system/Patient.rs`, or the IUA scope `ITI-78` for the search and the
 read and `ITI-119` for `$match`. A read of one patient needs the `r`
 permission, a search the `s` permission.
 
+FerroEHR from 6.0.0-rc19 on also searches here (ITI-78, `POST {base}/fhir/Patient/_search`)
+when its identity feed meets a patient for the first time: give its client
+`system/Patient.rs`.
+
 ## The Patient you get back
 
 Each `Patient` is a person of the cross-reference, the same resource the

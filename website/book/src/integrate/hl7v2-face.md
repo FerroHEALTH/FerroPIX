@@ -360,8 +360,11 @@ a refused connection or a timeout is retried with a doubling wait, up to
 `hl7v2.notification.max_backoff`, until the consumer takes it. The later ones
 wait behind it. An administrator sees who is behind with
 `GET /operator/deliveries` and can pass over a notification a consumer refuses
-for good ([The operator API](../operate/operator-api.md)). A notification for a
-consumer the configuration no longer names is given up. Each notification that reaches the consumer writes the
+for good ([The operator API](../operate/operator-api.md)). When you
+rename a consumer or take it out of `[[hl7v2.consumers]]`, the notifications already
+written for it wait under the old name and `GET /operator/deliveries` lists it. Give
+the name back to have them delivered, or pass over them one at a time if the
+consumer is gone for good. Each notification that reaches the consumer writes the
 Manager's audit record of ITI TF-2 3.10.5.1.1: a Patient Record read with
 the consumer as the destination, a patient per identifier of PID-3 and
 MSH-10 as a detail. The dependency report shows each consumer's latest

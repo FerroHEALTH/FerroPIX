@@ -149,7 +149,7 @@ async fn an_upgrade_empties_the_messages_settled_before_it_and_keeps_a_waiting_o
         "DROP FUNCTION pix.empty_settled()",
         "ALTER TABLE pix.outbox DROP CONSTRAINT outbox_payload_check,
              ALTER COLUMN payload_sealed SET NOT NULL",
-        "DELETE FROM pix._sqlx_migrations WHERE version IN (91, 92)",
+        "DELETE FROM pix._sqlx_migrations WHERE version IN (91, 92, 93)",
     ] {
         sqlx::query(statement)
             .execute(&owner)
@@ -157,12 +157,35 @@ async fn an_upgrade_empties_the_messages_settled_before_it_and_keeps_a_waiting_o
             .expect("the store is set back to where 0090 left it");
     }
     let taken = written(&store).await;
+    // More than two batches of the migration.
+    sqlx::query(
+        "INSERT INTO pix.outbox (id, channel, destination, media_type, payload_sealed, key_id,
+                                 max_attempts, consumer, delivered_at)
+         SELECT gen_random_uuid(), o.channel, o.destination, o.media_type, o.payload_sealed,
+                o.key_id, o.max_attempts, o.consumer, now()
+         FROM pix.outbox o, generate_series(1, 2100)",
+    )
+    .execute(&owner)
+    .await
+    .expect("messages settled before the upgrade");
     let waiting = written(&store).await;
     outbox::delivered(&store, taken).await.expect("delivered");
     assert_eq!((true, false), held(store.pool(), taken).await, "as before");
     schema::apply(&store).await.expect("the store upgrades");
     assert_eq!((false, false), held(store.pool(), taken).await);
     assert_eq!((true, false), held(store.pool(), waiting).await);
+    let (left, valid): (i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM pix.outbox WHERE payload_sealed IS NOT NULL),
+                (SELECT convalidated FROM pg_constraint WHERE conname = 'outbox_payload_check')",
+    )
+    .fetch_one(store.pool())
+    .await
+    .expect("the store reads");
+    assert_eq!(
+        (1, true),
+        (left, valid),
+        "the waiting one alone, and checked"
+    );
 }
 
 #[tokio::test]
@@ -191,4 +214,18 @@ async fn db_reseal_finishes_over_a_settled_message() {
         .await
         .expect("the row stays");
     assert_eq!(new.sealer().key_id().as_bytes().as_slice(), key.as_slice());
+}
+
+#[tokio::test]
+async fn a_message_delivered_after_it_was_passed_over_keeps_no_payload() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (_postgres, store, _owner) = started(&fresh_key()).await;
+    let id = written(&store).await;
+    outbox::failed(&store, id, "the consumer is gone", None)
+        .await
+        .expect("abandoned");
+    outbox::delivered(&store, id).await.expect("delivered");
+    assert_eq!((false, false), held(store.pool(), id).await);
 }

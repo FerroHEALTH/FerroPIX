@@ -986,9 +986,10 @@ Subscriptions R5 Backport numbers events and leaves the recovery to the
 subscriber, and states nothing about resuming.
 An operator passes over a message a recipient refuses for good, with a reason in
 the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits
-the same way for its consumer. A deleted subscription and a consumer the
-configuration no longer names end what waited for them. No specification sets a
-retry policy or an order: our own design. The dependency report names each
+the same way for its consumer. A deleted subscription ends what waited for it. A
+consumer the configuration no longer names ends nothing: its notifications wait, as
+an ITI-93 message does while `[pmir]` is off, so a mistyped name loses no merge
+(#1351). No specification sets a retry policy or an order: our own design. The dependency report names each
 subscriber with the outcome of its latest message, and the `outbox`
 readiness indicator is down only while a due message waits past the
 sender's lease, a stuck sender rather than a refusing subscriber, which

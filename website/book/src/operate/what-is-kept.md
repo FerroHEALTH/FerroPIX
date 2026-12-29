@@ -23,8 +23,14 @@ The versions stay, and the next message of the source brings the patient back.
 | The receipt of an HL7 v2 message | 30 days |
 | An audit record | until your audit repository took it; the period there is the repository's |
 
-A backup holds what the database held when you made it, for as long as you
-keep the backup.
+"Until" is what a reader of the database sees. On disk a row that is emptied or
+deleted stays until PostgreSQL vacuums the table, and in the archived
+write-ahead log and on a standby for as long as you keep those. A backup holds
+what the database held when you made it, for as long as you keep the backup.
+
+The row of a settled message names no patient. An administrator can still trace
+it to the merge that wrote it, and so to the persons, so treat it as personal
+data until it is pruned.
 
 Name these periods in your record of processing activities (GDPR
 Art. 30(1)(f)).

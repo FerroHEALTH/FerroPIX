@@ -9,12 +9,12 @@
 //! design. An identifier is named by its place in the message, never its value.
 
 use fhir_types::r4::patient::Patient;
-use jiff::tz::{Offset, TimeZone};
+use jiff::tz::Offset;
 
 use crate::config::section::domain::DomainKind;
 use crate::feed::gained::Declined;
 use crate::feed::{Action, Applied};
-use crate::store::identifier::{Rule, early, retired};
+use crate::store::identifier::{Rule, Zone, early, retired};
 use crate::store::record::{Domain, Domains, in_use};
 use crate::store::seal::Sealer;
 
@@ -104,7 +104,7 @@ pub fn listed<'a>(patient: &'a Patient, applied: &Applied) -> impl Iterator<Item
 /// Returns the zone the dates of an identifier of `system` were read in, `sent` being
 /// the offset the message names.
 #[must_use]
-pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<TimeZone> {
+pub fn zone(applied: &Applied, system: Option<&str>, sent: Option<Offset>) -> Option<Zone> {
     let domains = applied.domains.as_ref()?;
     in_use(&domains.list, system?)?.zone(sent)
 }

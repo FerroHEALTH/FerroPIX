@@ -287,6 +287,11 @@ force within it; a refused search is never held.
 
 ## ITI-9, the PIX query
 
+**A query by a number, here and in ITI-21, can find its former holder** for up to 26 hours
+around its last day, and without a limit when another Source states the number without an
+end. Compare the name and the birth date
+([why, and how the operator ends it](pixm-manager.md#a-number-that-passes-to-another-patient)).
+
 QBP^Q23 names one identifier in QPD-3 and, in QPD-4, the domains whose
 identifiers it wants. The answer, RSP^K23, holds what ITI-83 answers for the
 same identifier: one PID whose PID-3 lists every identifier of the person

@@ -160,7 +160,8 @@ your sources send the patients again whose numbers have one.
 
 A number whose period begins later is kept and finds nobody until then, and its Source
 gets no warning. So one message in December can state the old insurance number until 31
-December and the new one from 1 January. On its first moment the number finds the patient,
+December and the new one from 1 January. A number that is renewed can stand in it twice,
+once for each period, and finds the patient all the time. On its first moment the number finds the patient,
 within half a minute. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
@@ -177,11 +178,12 @@ the first of these it has:
 |---|---|
 | `period.end` or `period.start` with a time and a zone | at that moment |
 | the time zone of the domain | at midnight in that zone |
-| the time zone in MSH-7, such as `20261215093000+0100` | at midnight at that offset; an hour off when the clocks change between the message and the day |
+| the time zone in MSH-7, such as `20261215093000+0100` | the old number an hour after midnight at that offset and the new one an hour before it, since the clocks may change between the message and the day |
 | none of these, as with every date over FHIR | the last day ends when it has ended everywhere, at 12:00 UTC on the day after; the first day begins when it begins anywhere, at 10:00 UTC on the day before |
 
-Without a zone nobody can say for 26 hours which number is valid, and FerroPIX lets
-both find the patient, so nobody is lost at New Year. In those hours:
+Without a zone nobody can say for 26 hours which number is valid, and with the one in MSH-7
+for 2 hours. FerroPIX lets both find the patient, so nobody is lost at New Year. In those
+hours:
 
 - a number that passed to another patient FerroPIX knows answers `409` in ITI-83, and
   ITI-78 returns both patients;

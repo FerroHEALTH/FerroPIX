@@ -48,6 +48,7 @@ fn domain(
         retired_at: None,
         records,
         last_fed: Some(last.to_owned()),
+        moments_kept: None,
     }
 }
 

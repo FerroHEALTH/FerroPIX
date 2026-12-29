@@ -44,9 +44,9 @@ macro_rules! begun {
     };
 }
 
-/// The head version of `$1` and its person, when that version carries an
-/// identifier that is over beside the one the record is fed under, or one begins that
-/// it does not carry.
+/// The head version of `$1` and its person, when that version carries an identifier that
+/// is over, or one begins that it does not carry, or carries for less long: a renewed
+/// number takes over from its period before.
 const HOLDING: &str = concat!(
     "SELECT r.head_version,
             (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id AND upper_inf(l.valid))
@@ -63,8 +63,10 @@ const HOLDING: &str = concat!(
     begun!(),
     " AND NOT EXISTS (
              SELECT 1 FROM pix.carried_identifier c
+             LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
              WHERE c.record_id = r.id AND c.version = r.head_version
                AND c.domain_id = a.domain_id AND c.identifier_hmac = a.identifier_hmac
+               AND (p.over_at IS NULL OR p.over_at >= a.over_at)
          )
      ))"
 );

@@ -619,8 +619,10 @@ the day has ended everywhere and the new one from where it begins first. When an
 person is known under it by then, both hold it: ITI-83 answers `409`, ITI-78 both, and
 no person is picked. A holder who left without a next one known is found those hours too
 long; a domain with a time zone has no such hours. The zones are those of the IANA
-database the binary holds, so every host reads a name alike. A change of the setting
-counts for the messages after it. One source's end does not
+database the binary holds, so every host reads a name alike. At the offset of a message
+a day begins an hour early and ends an hour late, for a change of the clocks. A change of
+the setting counts for the messages after it, and its answer says how many numbers keep the
+moment they had. One source's end does not
 overrule another source that states the number without one. The links stand,
 and so does the identifier the record is fed under.
 The record joins the person that survives the others its identifiers name,

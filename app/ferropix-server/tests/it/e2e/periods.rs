@@ -246,7 +246,7 @@ async fn the_days_of_an_iti_8_number_are_in_the_zone_msh_7_names() {
     .fetch_one(v2.pix.store.pool())
     .await
     .expect("the end reads");
-    assert_eq!("2999-01-01 23:00", over);
+    assert_eq!("2999-01-02 00:00", over);
 }
 
 #[tokio::test]

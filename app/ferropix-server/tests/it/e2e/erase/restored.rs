@@ -13,7 +13,6 @@ use std::sync::Arc;
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::{Service, Telemetry};
 use ferropix_server::config::section::db::SealingKey;
-use ferropix_server::feed::erase::accept::{Whom, accept};
 use ferropix_server::feed::erase::journal::{Journal, JournalError};
 use ferropix_server::feed::erase::replay::{self, Order, ReplayError};
 use ferropix_server::feed::erase::standing::{self, AnewError};
@@ -40,14 +39,14 @@ const SECOND: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7702", "Verzingax");
 const THIRD: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7703", "Quastorix");
 
 /// A server with a store, and what opens a copy of it.
-struct Site {
-    harness: Harness,
+pub(super) struct Site {
+    pub(super) harness: Harness,
     url: String,
     key: SealingKey,
 }
 
 impl Site {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let postgres = postgres().await.expect("PostgreSQL starts");
         let url = app_role(&postgres).await;
         let key = fresh_key();
@@ -66,12 +65,12 @@ impl Site {
     }
 
     /// The store, as the server has it.
-    fn store(&self) -> &Store {
+    pub(super) fn store(&self) -> &Store {
         &self.harness.store
     }
 
     /// Backs the store up, restores the backup beside it and opens that one.
-    async fn night(&self) -> Store {
+    pub(super) async fn night(&self) -> Store {
         let script = r#"
             psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE night'
             pg_dump --format=custom "${ADMIN_URL%/postgres}/ferropix" |
@@ -87,7 +86,7 @@ impl Site {
 
 /// Replays `journal` on `store` with `again` and `leave`, and returns how many lines are
 /// owed still and what was said of each.
-async fn replayed(
+pub(super) async fn replayed(
     (store, journal): (&Store, &Journal),
     apply: bool,
     again: &[u64],
@@ -107,7 +106,7 @@ async fn replayed(
 }
 
 /// Holds that `store` lacks the lines after `number` of `journal`.
-async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
+pub(super) async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
     let refused = standing::admitted(store, Some(journal)).await;
     assert!(
         matches!(&refused, Err(JournalError::Restored { store, .. }) if *store == number),
@@ -116,14 +115,14 @@ async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
 }
 
 /// The file of line `number` of the journal `store` keeps.
-async fn line_of(store: &Store, number: u64) -> std::path::PathBuf {
+pub(super) async fn line_of(store: &Store, number: u64) -> std::path::PathBuf {
     let kept = kept_by(store).await.expect("the store keeps a journal");
     std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("erasures-{kept}/{number:020}.line"))
 }
 
 /// Writes a version of the record `value` in `store`, as a source that sends it does.
-async fn sent_again(store: &Store, value: &str) {
+pub(super) async fn sent_again(store: &Store, value: &str) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "WITH next AS (
              INSERT INTO pix.source_record_version (record_id, version, demographics, channel)
@@ -289,115 +288,6 @@ async fn the_number_of_a_patient_from_after_the_backup_is_refused_again() {
         traces.push(trace);
     }
     assert_eq!(traces[0], traces[1], "the restored store has the same one");
-}
-
-#[tokio::test]
-async fn a_replay_refuses_no_number_that_was_accepted_after_the_erasure() {
-    if !e2e_enabled() {
-        return;
-    }
-    let site = Site::start().await;
-    feed(&site.harness, HOSPITAL, None, None).await;
-    let journal = journal_of(site.store()).await;
-    let night = site.night().await;
-    let asked = asked(site.store(), HOSPITAL).await;
-    erased(site.store(), &asked).await.expect("erased");
-    let number = (HOSPITAL.0, HOSPITAL.1);
-    let by = super::context();
-    let accepting = accept(site.store(), &journal, number, Whom::Another, &by)
-        .await
-        .expect("it is accepted");
-    assert!(
-        accepting.commit().await.expect("it commits"),
-        "with its line"
-    );
-    let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
-    assert_eq!(0, owed, "{said:?}");
-    assert!(
-        said[2].contains("taken again (for another-person)"),
-        "{said:?}"
-    );
-    assert_eq!(0, count(&night, "source_record").await, "the record went");
-    assert_eq!(
-        0,
-        count(&night, "erased_number").await,
-        "the number is free"
-    );
-    assert_eq!(
-        1,
-        count(&night, "erasure").await,
-        "the acceptance is no erasure"
-    );
-    standing::admitted(&night, Some(&journal))
-        .await
-        .expect("the store is served");
-}
-
-/// A store that was restored from before the erasure of the hospital's patient, whose
-/// source sent them again meanwhile, with the journal, which holds the acceptance of the
-/// number for another person too when `accepted`.
-async fn restored_with_the_patient(site: &Site, accepted: bool) -> (Store, Journal) {
-    feed(&site.harness, HOSPITAL, None, None).await;
-    let journal = journal_of(site.store()).await;
-    let night = site.night().await;
-    let asked = asked(site.store(), HOSPITAL).await;
-    erased(site.store(), &asked).await.expect("erased");
-    if accepted {
-        let number = (HOSPITAL.0, HOSPITAL.1);
-        let by = super::context();
-        let accepting = accept(site.store(), &journal, number, Whom::Another, &by).await;
-        let accepting = accepting.expect("it is accepted");
-        assert!(accepting.commit().await.expect("it commits"));
-    }
-    sent_again(&night, HOSPITAL.1).await;
-    (night, journal)
-}
-
-#[tokio::test]
-async fn a_number_is_not_given_to_another_person_while_a_record_left_standing_has_it() {
-    if !e2e_enabled() {
-        return;
-    }
-    let site = Site::start().await;
-    let (night, journal) = restored_with_the_patient(&site, false).await;
-    let (owed, said) = replayed((&night, &journal), true, &[], &[1]).await;
-    assert_eq!(0, owed, "{said:?}");
-    let number = (HOSPITAL.0, HOSPITAL.1);
-    let by = super::context();
-    let refused = accept(&night, &journal, number, Whom::Another, &by).await;
-    assert!(
-        refused.is_err(),
-        "the next message would be written over it"
-    );
-    assert_eq!(1, count(&night, "erased_number").await, "nothing changed");
-    let same = accept(&night, &journal, number, Whom::Same, &by).await;
-    let same = same.expect("the same patient goes on with the record");
-    assert!(same.commit().await.expect("it commits"));
-    assert_eq!(1, count(&night, "source_record").await);
-}
-
-#[tokio::test]
-async fn a_replay_gives_no_number_to_another_person_while_a_record_left_standing_has_it() {
-    if !e2e_enabled() {
-        return;
-    }
-    let site = Site::start().await;
-    let (night, journal) = restored_with_the_patient(&site, true).await;
-    let (owed, said) = replayed((&night, &journal), true, &[], &[1]).await;
-    assert_eq!(1, owed, "{said:?}");
-    let last = said.last().expect("an answer");
-    assert!(
-        last.contains("by hand") && last.contains("another-person"),
-        "{last}"
-    );
-    assert!(!last.contains(HOSPITAL.1), "it names no number");
-    assert_eq!(1, count(&night, "erased_number").await);
-    let base = url::Url::parse("https://pix.example.org").expect("a URL");
-    let leave = BTreeSet::from([2]);
-    let order = Order::new("a", true, BTreeSet::new(), leave, Some("why")).expect("an order");
-    let refused = replay::run(&night, &journal, &base, &order, &mut |_line| {}).await;
-    assert!(refused.is_err(), "the acceptance is not left either");
-    assert_lacks_after(&night, &journal, 1).await;
 }
 
 #[tokio::test]

@@ -200,6 +200,17 @@ async fn a_subscription_that_is_off_is_sent_nothing_when_it_ends() {
     assert_eq!(1, untold(&harness, act).await);
 }
 
+/// Erases the hospital's patient, and returns whom that concerned.
+async fn concerned(store: &Store) -> Told {
+    let journal = journal_of(store).await;
+    let asked = asked(store, HOSPITAL).await;
+    let erasing = erase(store, &asked, &context()).await.expect("it goes");
+    let lined = erasing.lined(&journal).await.expect("it has its line");
+    let told = lined.told().clone();
+    lined.commit().await.expect("erased");
+    told
+}
+
 #[tokio::test]
 async fn a_subscriber_of_one_number_that_no_message_tells_is_named() {
     if !e2e_enabled() {
@@ -210,12 +221,7 @@ async fn a_subscriber_of_one_number_that_no_message_tells_is_named() {
     let store = feeding(&harness, 3, &Wake::default());
     let criteria = format!("Patient?identifier={}|{}", HOSPITAL.0, HOSPITAL.1);
     let id = subscribe(&store, &criteria, ENDPOINT).await;
-    let journal = journal_of(&store).await;
-    let asked = asked(&store, HOSPITAL).await;
-    let erasing = erase(&store, &asked, &context()).await.expect("it goes");
-    let lined = erasing.lined(&journal).await.expect("it has its line");
-    let Told { recipients, ended } = lined.told().clone();
-    lined.commit().await.expect("erased");
+    let Told { recipients, ended } = concerned(&store).await;
     assert!(
         recipients.untold.contains(ENDPOINT),
         "the person stays, and has the number no more: {recipients:?}"
@@ -369,4 +375,81 @@ async fn the_sending_to_an_ended_subscriber_stops_also_while_pmir_is_off() {
     stop.send(true).expect("the sender runs");
     assert_eq!(0, waiting(&store).await);
     assert_eq!(1, untold(&harness, act).await);
+}
+
+#[tokio::test]
+async fn an_end_after_the_erasure_sends_no_update_of_the_person_who_stays() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    both(&harness).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    let asked = asked(&store, HOSPITAL).await;
+    let act = erased(&store, &asked).await.expect("erased").act;
+    let live = waits(&store).await;
+    assert!(live.len() == 1 && live[0].contains(LABORATORY.2));
+    let answer = ended(&harness, id).await;
+    assert_eq!(Vec::<String>::new(), waits(&store).await);
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!(1, untold(&harness, act).await, "somebody has to tell it");
+}
+
+#[tokio::test]
+async fn an_ending_subscriber_that_is_told_nothing_of_the_act_is_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, OTHER, None, None).await;
+    both(&harness).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    let first = asked(&store, OTHER).await;
+    erased(&store, &first).await.expect("erased");
+    assert_eq!(StatusCode::OK, ended(&harness, id).await.status);
+    let recipients = concerned(&store).await.recipients;
+    assert!(recipients.untold.contains(ENDPOINT), "{recipients:?}");
+    assert!(!recipients.waiting.contains(ENDPOINT), "{recipients:?}");
+}
+
+#[tokio::test]
+async fn an_ending_subscriber_that_gets_the_deletion_is_not_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, OTHER, None, None).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    let first = asked(&store, OTHER).await;
+    erased(&store, &first).await.expect("erased");
+    assert_eq!(StatusCode::OK, ended(&harness, id).await.status);
+    let recipients = concerned(&store).await.recipients;
+    assert!(recipients.waiting.contains(ENDPOINT), "{recipients:?}");
+    assert!(!recipients.untold.contains(ENDPOINT), "{recipients:?}");
+}
+
+#[tokio::test]
+async fn a_message_about_somebody_else_tells_nobody_of_the_erasure() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    // The laboratory gave the same number to another patient.
+    let namesake = (LABORATORY.0, HOSPITAL.1, "Quastorix");
+    feed(&harness, HOSPITAL, None, None).await;
+    feed(&harness, namesake, None, None).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    subscribe(&store, "Patient", ENDPOINT).await;
+    let criteria = format!("Patient?identifier={}|{}", namesake.0, namesake.1);
+    let theirs = "https://laboratory.example.org/pmir";
+    let id = subscribe(&store, &criteria, theirs).await;
+    updated(&harness, &store).await;
+    let recipients = concerned(&store).await.recipients;
+    assert!(recipients.waiting.contains(ENDPOINT), "{recipients:?}");
+    assert!(!recipients.waiting.contains(theirs), "{recipients:?}");
+    assert_eq!(StatusCode::NO_CONTENT, ended(&harness, id).await.status);
 }

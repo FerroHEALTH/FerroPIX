@@ -290,18 +290,36 @@ before its journal exists (#1353).
   to them, with the persons merged into them, their pseudonyms and every link that is
   history. The erasure of a person with a pseudonym is refused until the request says that
   the records under it are dealt with, and that of a held record always (`record_hold`).
+- **What is asked:** the request states each record that goes, with its version, and each
+  person who goes, as `reach::goes` read them. When anything else would go by now, a record
+  its Source merged in or a person who stays, nothing does.
+- **The locks:** every record that was ever in one of the persons, of every Source, in the
+  order of section 4.3, and then the rows of the persons. A feed serves its person before it
+  takes the person's lock, so one of another Source would otherwise write back what it had
+  read of the erased record. The domains are held too, whose change serves their persons.
 - **What a person who stays loses:** the evidence and the reasons of their links and
   merges, which can hold values of the erased record. `pix.serve` serves them again.
 - **Waiting messages:** a row does not say whom it tells of, so that no feed pays for it.
   The erasure opens each waiting one, withdraws those that tell of the person or hold a
-  number of the record, and announces the persons they told of as they are now.
+  number of the record, and announces the persons they told of as they are now. A waiting
+  XCPD answer goes for a number another record carries too. One that does not open refuses
+  the erasure and is named, so an operator can pass over it.
+- **Who is told:** a person who goes is announced as deleted, also when the Source removed
+  the record before, and to a subscription that is off too, which finds it when it is
+  enabled (GDPR Art. 19).
 - **The way past the triggers:** `pix.erase` alone. It runs as the owner of the schema and
   sets `pix.erasing` for its own time, and `pix.refuse_change` asks for both.
 - **The check:** before the commit `pix.naming` reads the columns of the catalog for each
-  erased id and the subscriptions for each number, and one that is found refuses it all.
+  erased id, the HMAC of each number and each blocking key that no other record has, and one
+  that is found refuses it all. A subscription whose criteria name a number or the person
+  refuses it too; one that ended is emptied. What is sealed or packed is not read.
+- **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
+  `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
   without the ids and reasons, and the audit trail. No foreign key ties an action to what
-  it names, since each would read the whole trail for every row that goes.
+  it names: `ON DELETE SET NULL` would read the whole trail for every row that goes, and
+  leave the reason. A view or a reveal holds the row of its person instead, so one that
+  waits for an erasure is written without the person and the reason.
 
 **Sealing.** An identifier value is personal data and, in a domain marked
 `sensitive` (the BSN, by default every domain), it is stored sealed:

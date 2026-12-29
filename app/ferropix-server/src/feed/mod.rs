@@ -717,7 +717,8 @@ impl FeedError {
     }
 
     /// Returns whether another attempt may succeed: contention, a deadlock
-    /// the database broke, or a serialization failure.
+    /// the database broke, a serialization failure, or a record or person that
+    /// an erasure took while this feed wrote what names it.
     #[must_use]
     pub fn retryable(&self) -> bool {
         match self {
@@ -725,7 +726,7 @@ impl FeedError {
             Self::Store(error) => error
                 .database()
                 .and_then(crate::store::DbFailure::code)
-                .is_some_and(|code| code == "40P01" || code == "40001"),
+                .is_some_and(|code| matches!(code.as_str(), "40P01" | "40001" | "23503")),
             _ => false,
         }
     }

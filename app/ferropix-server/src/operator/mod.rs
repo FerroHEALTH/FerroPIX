@@ -411,6 +411,9 @@ pub struct Recorded {
 
 /// Writes the steward action row `recorded` and returns its id.
 ///
+/// A person who is erased meanwhile (#1352) is not named, and the reason goes with
+/// them: the row then says who did what and when, as an erasure leaves every other.
+///
 /// # Errors
 ///
 /// Returns [`OperatorError::Store`] when the statement fails.
@@ -422,9 +425,11 @@ where
     E: sqlx::PgExecutor<'c>,
 {
     let id = sqlx::query_scalar(
-        "INSERT INTO pix.steward_action
+        "WITH held AS MATERIALIZED (SELECT id FROM pix.person WHERE id = $3 FOR KEY SHARE)
+         INSERT INTO pix.steward_action
              (kind, actor, person_id, record_id, domain_id, pseudonym_domain_id, reason, request_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         SELECT $1, $2, (SELECT id FROM held), $4, $5, $6,
+                CASE WHEN $3::uuid IS NULL OR EXISTS (SELECT 1 FROM held) THEN $7 END, $8
          RETURNING id",
     )
     .bind(recorded.kind)

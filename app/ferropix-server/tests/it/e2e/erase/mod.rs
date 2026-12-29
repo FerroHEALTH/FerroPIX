@@ -7,9 +7,8 @@
 //!
 //! Every name, date and identifier is synthetic.
 
-use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase};
+use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase, reach};
 use ferropix_server::store::Store;
-use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::record::RecordId;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
@@ -17,11 +16,15 @@ use fhir_types::codec::Value as Document;
 use uuid::Uuid;
 
 use super::decisions::fed;
-use super::feed_sender::{context, feeding, subscribe};
+use super::feed_sender::context;
 use super::merges::{merge, preview};
 use super::pixm::{Harness, synthetic_seeds};
 use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
+
+mod raced;
+mod told;
+mod values;
 
 /// The hospital's record of the patient, with a name of its own.
 const HOSPITAL: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7701", "Wolderinkh");
@@ -56,6 +59,19 @@ async fn feed(
     fed(harness, system, value, &patient).await;
 }
 
+/// Feeds the laboratory's record and the hospital's as one person, each then under a
+/// name of its own: two Sources join by a number only where they state one name.
+async fn both(harness: &Harness) {
+    for (system, value, _) in [LABORATORY, HOSPITAL] {
+        feed(harness, (system, value, "Eerstenamx"), Some(81), None).await;
+    }
+    for own in [LABORATORY, HOSPITAL] {
+        feed(harness, own, Some(81), None).await;
+    }
+    let person = person_of(harness, HOSPITAL).await;
+    assert_eq!(person, person_of(harness, LABORATORY).await, "one person");
+}
+
 /// The id and the version of the record `value`.
 async fn record(store: &Store, value: &str) -> (Uuid, i32) {
     sqlx::query_as("SELECT id, head_version FROM pix.source_record WHERE identifier_value = $1")
@@ -65,13 +81,14 @@ async fn record(store: &Store, value: &str) -> (Uuid, i32) {
         .expect("the record")
 }
 
-/// The erasure of the record `value` of `system`, as it is now.
+/// The erasure of the record `value` of `system`, with what goes with it now.
 async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure {
-    let (id, version) = record(store, value).await;
+    let record = RecordId::from_uuid(record(store, value).await.0);
+    let goes = reach::goes(store, system, record).await.expect("it goes");
     Erasure {
         system: system.to_owned(),
-        record: RecordId::from_uuid(id),
-        version,
+        record,
+        goes,
         ground: Ground::Unlawful,
         case_number: String::from("case-1"),
         pseudonyms_settled: false,
@@ -179,10 +196,8 @@ async fn a_person_of_two_sources_is_what_the_other_source_sent() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    feed(&harness, LABORATORY, Some(81), None).await;
-    feed(&harness, HOSPITAL, Some(81), None).await;
+    both(&harness).await;
     let person = person_of(&harness, HOSPITAL).await;
-    assert_eq!(person, person_of(&harness, LABORATORY).await, "one person");
     let versions = record(&harness.store, LABORATORY.1).await;
     let asked = asked(&harness.store, HOSPITAL).await;
     let done = erased(&harness.store, &asked).await.expect("erased");
@@ -218,17 +233,21 @@ async fn a_record_its_source_replaced_goes_with_the_survivor_and_not_alone() {
     feed(&harness, HOSPITAL, None, None).await;
     feed(&harness, replaced, None, None).await;
     feed(&harness, replaced, None, Some(HOSPITAL.1)).await;
-    let alone = asked(&harness.store, replaced).await;
+    let alone = record(&harness.store, replaced.1).await.0;
+    let whole = asked(&harness.store, HOSPITAL).await;
     let survivor = record(&harness.store, HOSPITAL.1).await.0;
-    let refused = erased(&harness.store, &alone).await;
+    let one = Erasure {
+        record: RecordId::from_uuid(alone),
+        ..whole.clone()
+    };
+    let refused = erased(&harness.store, &one).await;
     assert!(
         matches!(&refused, Err(EraseError::Replaced(by)) if by.uuid() == survivor),
         "{refused:?}"
     );
-    let whole = asked(&harness.store, HOSPITAL).await;
     let done = erased(&harness.store, &whole).await.expect("erased");
     assert_eq!(2, done.records);
-    let ids = [alone.record, whole.record].map(|record| record.uuid().to_string());
+    let ids = [alone, survivor].map(|record| record.to_string());
     let values = [
         HOSPITAL.1, HOSPITAL.2, replaced.1, replaced.2, &ids[0], &ids[1],
     ];
@@ -298,10 +317,10 @@ async fn a_held_record_a_read_that_is_old_and_another_domain_erase_nothing() {
     let store = &harness.store;
     feed(&harness, HOSPITAL, None, None).await;
     let now = asked(store, HOSPITAL).await;
-    let old = Erasure {
-        version: now.version.saturating_sub(1),
-        ..now.clone()
-    };
+    let mut old = now.clone();
+    for version in old.goes.records.values_mut() {
+        *version = version.saturating_sub(1);
+    }
     assert!(matches!(erased(store, &old).await, Err(EraseError::Stale)));
     let other = Erasure {
         system: LABORATORY_DOMAIN.to_owned(),
@@ -355,92 +374,6 @@ async fn a_person_with_a_pseudonym_goes_when_the_records_under_it_are_dealt_with
     erased(store, &asked).await.expect("erased");
     let value = value.to_string();
     assert_eq!(Vec::<String>::new(), holding(&harness, &[&value]).await);
-}
-
-#[tokio::test]
-async fn a_waiting_message_is_withdrawn_and_the_person_who_stays_is_told_of_again() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = Harness::start(synthetic_seeds()).await;
-    feed(&harness, LABORATORY, Some(81), None).await;
-    feed(&harness, HOSPITAL, Some(81), None).await;
-    let store = feeding(&harness, 3, &Wake::default());
-    subscribe(&store, "Patient", "https://subscriber.example.org/pmir").await;
-    let context = context();
-    let person = person_of(&harness, HOSPITAL).await;
-    let person = Uuid::parse_str(&person).expect("a UUID");
-    let mut connection = store.pool().acquire().await.expect("a connection");
-    let change = ferropix_server::feed::announce::Change::Updated(
-        ferropix_server::store::record::PersonId::from_uuid(person),
-    );
-    ferropix_server::feed::announce::announce(&mut connection, &store, &[change])
-        .await
-        .expect("a message waits");
-    drop(connection);
-    let asked = asked(&store, HOSPITAL).await;
-    let (transaction, done) = erase(&store, &asked, &context).await.expect("erased");
-    transaction.commit().await.expect("commits");
-    assert_eq!(1, done.messages);
-    let waiting =
-        ferropix_server::store::outbox::claim(&store, 10, ferropix_server::store::outbox::LEASE)
-            .await
-            .expect("the outbox reads");
-    assert_eq!(1, waiting.len(), "the person as they are now");
-    let payload = secrecy::ExposeSecret::expose_secret(&waiting[0].payload);
-    assert!(payload.contains(LABORATORY.1) && !payload.contains(HOSPITAL.1));
-    assert!(!payload.contains(HOSPITAL.2));
-}
-
-#[tokio::test]
-async fn a_subscription_that_names_the_number_refuses_the_erasure() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = Harness::start(synthetic_seeds()).await;
-    feed(&harness, HOSPITAL, None, None).await;
-    let store = feeding(&harness, 3, &Wake::default());
-    let criteria = format!("Patient?identifier={}|{}", HOSPITAL.0, HOSPITAL.1);
-    subscribe(&store, &criteria, "https://subscriber.example.org/pmir").await;
-    let asked = asked(&store, HOSPITAL).await;
-    let refused = erased(&store, &asked).await;
-    assert!(
-        matches!(&refused, Err(EraseError::Named(tables)) if tables == &["subscription"]),
-        "{refused:?}"
-    );
-    assert_eq!(1, count(&store, "source_record").await, "nothing went");
-}
-
-#[tokio::test]
-async fn a_feed_that_waits_for_the_erasure_brings_no_version_back() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = Harness::start(synthetic_seeds()).await;
-    feed(&harness, HOSPITAL, None, None).await;
-    let asked = asked(&harness.store, HOSPITAL).await;
-    let (transaction, _) = erase(&harness.store, &asked, &context())
-        .await
-        .expect("erased");
-    let waits = async {
-        let blocked = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)";
-        while !sqlx::query_scalar::<_, bool>(blocked)
-            .fetch_one(harness.store.pool())
-            .await
-            .expect("the locks read")
-        {
-            tokio::task::yield_now().await;
-        }
-        transaction.commit().await.expect("commits");
-    };
-    let again = (HOSPITAL.0, HOSPITAL.1, "Newnamex");
-    tokio::join!(feed(&harness, again, None, None), waits);
-    let (id, version) = record(&harness.store, HOSPITAL.1).await;
-    assert_ne!(asked.record.uuid(), id, "a record of its own");
-    assert_eq!(1, version);
-    let old = asked.record.uuid().to_string();
-    let left = holding(&harness, &[HOSPITAL.2, &old]).await;
-    assert_eq!(Vec::<String>::new(), left);
 }
 
 #[tokio::test]

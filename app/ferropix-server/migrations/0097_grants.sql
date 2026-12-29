@@ -17,6 +17,7 @@ BEGIN
             pix.audit_outbox, pix.shared_number TO ferropix;
         GRANT EXECUTE ON FUNCTION pix.prune_outbox(interval, integer) TO ferropix;
         GRANT EXECUTE ON FUNCTION pix.erase(uuid[], uuid[], uuid[]) TO ferropix;
+        GRANT EXECUTE ON FUNCTION pix.naming(uuid[], bytea[], text[]) TO ferropix;
     END IF;
 END
 $$;

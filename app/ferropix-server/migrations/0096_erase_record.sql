@@ -7,8 +7,10 @@
 -- that is not the owner gains nothing by setting it.
 --
 -- An action outlives the record, the person, the pair and the merge it names, so no
--- foreign key ties it to them: each would read the whole trail for every row an
--- erasure deletes, since the trail, which every feed writes, has no index on them.
+-- foreign key ties it to them: ON DELETE SET NULL would read the whole trail for every
+-- row an erasure deletes, since the trail, which every feed writes, has no index on
+-- them, and it would leave the reason. Who writes an action on a person holds the row
+-- of that person instead, which the erasure waits for.
 -- No specification says how an index erases: our own design.
 
 CREATE OR REPLACE FUNCTION pix.refuse_change() RETURNS trigger
@@ -36,6 +38,10 @@ ALTER TABLE pix.steward_action
     DROP CONSTRAINT IF EXISTS steward_action_candidate_id_fkey,
     DROP CONSTRAINT IF EXISTS steward_action_merge_id_fkey;
 
+-- A load that is done keeps no person: the last one it sent could never be erased.
+UPDATE pix.pseudonym_load SET after_person = NULL
+WHERE done_at IS NOT NULL AND after_person IS NOT NULL;
+
 -- A record that is held is not erased (#1360, GDPR Art. 17(3)(e) and 18(1)).
 CREATE TABLE pix.record_hold (
     record_id uuid PRIMARY KEY REFERENCES pix.source_record (id),
@@ -62,6 +68,11 @@ CREATE TABLE pix.erasure (
 -- other record is left to; `touched` are all the persons the records were ever in.
 -- What a link to one of those rests on can come from an erased record, so it loses
 -- its evidence and its reason, and the persons that stay are served again.
+--
+-- PostgreSQL keeps samples of names, birth dates and numbers in its statistics until
+-- the next ANALYZE, which one erasure does not start. So each table that has any is
+-- analyzed here, and those of a table that is empty now are cleared, since ANALYZE
+-- leaves them. A table without statistics gets none: that would change its plans.
 CREATE OR REPLACE FUNCTION pix.erase(records uuid[], gone uuid[], touched uuid[]) RETURNS void
     LANGUAGE plpgsql
     SECURITY DEFINER
@@ -73,6 +84,8 @@ DECLARE
     links uuid[];
     merges uuid[];
     pairs uuid[];
+    sampled text;
+    emptied boolean;
 BEGIN
     IF EXISTS (SELECT 1 FROM pix.record_hold h WHERE h.record_id = ANY(records)) THEN
         RAISE EXCEPTION 'pix.erase: a record is held' USING ERRCODE = 'restrict_violation';
@@ -140,54 +153,97 @@ BEGIN
     DELETE FROM pix.source_record WHERE id = ANY(records);
 
     UPDATE pix.v2_receipt SET person_id = NULL WHERE person_id = ANY(gone);
+    -- An open load goes on after the holder before the one who goes.
+    UPDATE pix.pseudonym_load l SET after_person = (
+        SELECT p.person_id FROM pix.pseudonym p
+        WHERE p.domain_id = l.domain_id AND p.person_id < l.after_person
+          AND p.person_id <> ALL(gone)
+        ORDER BY p.person_id DESC LIMIT 1)
+    WHERE l.after_person = ANY(gone);
     DELETE FROM pix.pseudonym WHERE person_id = ANY(gone);
     DELETE FROM pix.person WHERE id = ANY(gone);
+
+    FOR sampled IN
+        SELECT DISTINCT s.tablename::text FROM pg_stats s
+        JOIN pg_class c ON c.relname = s.tablename AND c.relnamespace = 'pix'::regnamespace
+        WHERE s.schemaname = 'pix' AND c.relkind = 'r' ORDER BY 1
+    LOOP
+        EXECUTE format('SELECT NOT EXISTS (SELECT 1 FROM pix.%I)', sampled) INTO emptied;
+        IF emptied THEN
+            PERFORM pg_clear_attribute_stats('pix', sampled, s.attname::text, s.inherited)
+            FROM pg_stats s WHERE s.schemaname = 'pix' AND s.tablename = sampled;
+        ELSE
+            EXECUTE format('ANALYZE pix.%I', sampled);
+        END IF;
+    END LOOP;
 END
 $$;
 
 REVOKE ALL ON FUNCTION pix.erase(uuid[], uuid[], uuid[]) FROM PUBLIC;
 
--- The relations of pix that hold one of `ids`, or a subscription that names one of
--- `numbers`. The columns come from the catalog, so a table made later is read too.
--- Text is not read in the tables that hold a row for each feed: their rows are found
--- by the ids beside it. What is sealed cannot be read here.
-CREATE OR REPLACE FUNCTION pix.naming(ids uuid[], numbers text[]) RETURNS SETOF text
+-- The relations of pix that hold one of `ids`, or a value of an erased record: one of
+-- `hmacs`, those of its numbers, or of `keys`, its blocking keys. A value that another
+-- record has too is that record's, and is not looked for.
+--
+-- The columns come from the catalog, so a table made later is read too. An id inside a
+-- text is not looked for in the tables that hold a row for each feed: their rows are
+-- found by the ids beside it. What is sealed cannot be read here, nor what is packed
+-- masked, which is the evidence of a pair and a link.
+CREATE OR REPLACE FUNCTION pix.naming(ids uuid[], hmacs bytea[], keys text[]) RETURNS SETOF text
     LANGUAGE plpgsql STABLE
-    SET search_path = pg_catalog
+    SECURITY DEFINER
+    SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     relation record;
     found boolean;
+    words text[];
 BEGIN
+    hmacs := ARRAY(
+        SELECT h FROM unnest(hmacs) h
+        WHERE NOT EXISTS (
+            SELECT 1 FROM pix.identifier_domain d
+            JOIN pix.carried_identifier c ON c.domain_id = d.id AND c.identifier_hmac = h
+            WHERE c.record_id <> ALL(ids)));
+    keys := ARRAY(
+        SELECT k FROM unnest(keys) k
+        WHERE NOT EXISTS (
+            SELECT 1 FROM pix.record_block b
+            WHERE (b.block_phonetic = k OR b.block_postal = k) AND b.record_id <> ALL(ids)));
+    words := ARRAY(SELECT i::text FROM unnest(ids) i)
+          || ARRAY(SELECT encode(h, 'hex') FROM unnest(hmacs) h) || keys;
     FOR relation IN
         SELECT c.relname AS name,
                string_agg(CASE
                    WHEN a.atttypid = 'uuid'::regtype THEN format('t.%I = ANY($1)', a.attname)
                    WHEN a.atttypid = 'uuid[]'::regtype THEN format('t.%I && $1', a.attname)
-                   ELSE format('EXISTS (SELECT 1 FROM unnest($1) i
-                                        WHERE position(i::text IN t.%I::text) > 0)', a.attname)
+                   WHEN a.atttypid = 'bytea'::regtype THEN
+                       format('CASE WHEN octet_length(t.%1$I) = 32 THEN t.%1$I = ANY($2)
+                                    WHEN octet_length(t.%1$I) > 32 THEN EXISTS (
+                                        SELECT 1 FROM unnest($2) h WHERE position(h IN t.%1$I) > 0)
+                               END', a.attname)
+                   WHEN fed.many THEN format('t.%I = ANY($3)', a.attname)
+                   ELSE format('EXISTS (SELECT 1 FROM unnest($4) w
+                                        WHERE position(w IN t.%I::text) > 0)', a.attname)
                END, ' OR ' ORDER BY a.attnum) AS condition
         FROM pg_class c
         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+        CROSS JOIN LATERAL (SELECT c.relname IN ('source_record', 'source_record_version',
+            'carried_identifier', 'record_block', 'link', 'candidate', 'steward_action',
+            'person_search_key', 'v2_receipt') AS many) fed
         WHERE c.relnamespace = 'pix'::regnamespace AND c.relkind IN ('r', 'p')
-          AND (a.atttypid IN ('uuid'::regtype, 'uuid[]'::regtype)
-               OR (a.atttypid IN ('text'::regtype, 'jsonb'::regtype)
-                   AND c.relname NOT IN ('source_record', 'source_record_version',
-                       'carried_identifier', 'record_block', 'link', 'candidate',
-                       'steward_action', 'person_search_key', 'v2_receipt')))
+          AND (a.atttypid IN ('uuid'::regtype, 'uuid[]'::regtype, 'text'::regtype)
+               OR (a.atttypid = 'bytea'::regtype AND a.attname NOT LIKE '%\_sealed')
+               OR (a.atttypid IN ('jsonb'::regtype, 'text[]'::regtype) AND NOT fed.many))
         GROUP BY c.relname ORDER BY c.relname
     LOOP
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM pix.%I t WHERE %s)',
-                       relation.name, relation.condition) INTO found USING ids;
+                       relation.name, relation.condition) INTO found USING ids, hmacs, keys, words;
         IF found THEN
             RETURN NEXT relation.name;
         END IF;
     END LOOP;
-    IF EXISTS (SELECT 1 FROM pix.subscription s, unnest(numbers) n
-               WHERE position('|' || n IN s.criteria) > 0
-                  OR position(upper('%7C' || n) IN upper(s.criteria)) > 0
-                  OR position('|' || n IN s.resource::text) > 0) THEN
-        RETURN NEXT 'subscription';
-    END IF;
 END
 $$;
+
+REVOKE ALL ON FUNCTION pix.naming(uuid[], bytea[], text[]) FROM PUBLIC;

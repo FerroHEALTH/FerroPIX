@@ -53,6 +53,10 @@ use crate::store::channel_header::NoValue;
 use crate::store::ending::{self, Ender};
 use crate::store::subscription::{self, Updated};
 
+/// What a subscriber is told whose delete leaves the message of an erasure unsent. It names
+/// nobody.
+const NOT_TOLD: &str = "the subscription is deleted; a message that the Registry erased a patient waited for it and is not sent, so ask the operator of the Registry whom it was about";
+
 /// Why a subscription ended that its own subscriber deleted, as its audit record says it.
 const THEIR_OWN: &str = "its subscriber deleted it";
 
@@ -370,7 +374,15 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
                 exchanges.push(subscription_end(&call, &ended, THEIR_OWN));
             }
             match commit(&face, transaction, &exchanges).await {
-                Ok(()) if untold => written(&not_told(), format, None),
+                Ok(()) if untold => {
+                    let told = Answer::outcome(
+                        StatusCode::OK,
+                        Severity::Warning,
+                        IssueType::Incomplete,
+                        NOT_TOLD,
+                    );
+                    written(&told, format, None)
+                }
                 Ok(()) => StatusCode::NO_CONTENT.into_response(),
                 Err(refusal) => written(&refused(refusal), format, None),
             }
@@ -387,17 +399,6 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
         }
         Err(error) => unstored(&face, &error, record(Outcome::SeriousFailure), format).await,
     }
-}
-
-/// The answer to a subscriber whose delete leaves the message of an erasure unsent. It
-/// names nobody.
-fn not_told() -> Answer<OperationOutcome> {
-    Answer::outcome(
-        StatusCode::OK,
-        Severity::Warning,
-        IssueType::Incomplete,
-        "the subscription is deleted; a message that the Registry erased a patient waited for it and is not sent, so ask the operator of the Registry whom it was about",
-    )
 }
 
 /// Inserts the records `exchanges` of a subscription write in its

@@ -12,7 +12,8 @@
 )]
 
 use fhir_types::r4::identifier::Identifier;
-use fhir_types::r4::patient::Patient;
+use fhir_types::r4::patient::{Patient, PatientLink};
+use fhir_types::r4::reference::Reference;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::outcome::IssueType;
@@ -178,19 +179,32 @@ async fn a_created_and_an_updated_answer_are_each_their_outcome() {
     assert!(fed.receipt().location().is_none());
 }
 
-/// The warnings a Source reads from the answer `status` with `body`, and what
-/// `Debug` shows of the outcome.
-async fn warned(status: u16, body: &str) -> (Option<Vec<(IssueType, Option<usize>)>>, String) {
+/// A warning as a Source reads it: its type, and the place of the identifier and
+/// of the link it names.
+type Told = (IssueType, Option<usize>, Option<usize>);
+
+/// The warnings a Source reads from the answer `status` with `body` to a Patient
+/// with one link, and what `Debug` shows of the outcome.
+async fn warned(status: u16, body: &str) -> (Option<Vec<Told>>, String) {
     let answer = ResponseTemplate::new(status).set_body_raw(body, FHIR_JSON);
     let server = manager("PUT", answer).await;
+    let mut patient = alissa();
+    patient.link = vec![PatientLink {
+        other: Reference {
+            reference: Some("Patient/2".into()),
+            ..Reference::default()
+        },
+        r#type: "seealso".into(),
+        ..PatientLink::default()
+    }];
     let fed = source(&server)
-        .feed(&red(RED_VALUE), &alissa(), &OnBehalfOf::System, PROMPT)
+        .feed(&red(RED_VALUE), &patient, &OnBehalfOf::System, PROMPT)
         .await
         .expect("applied");
     let warnings = fed.receipt().warnings().map(|warnings| {
         warnings
             .iter()
-            .map(|warning| (warning.issue(), warning.identifier()))
+            .map(|warning| (warning.issue(), warning.identifier(), warning.link()))
             .collect()
     });
     (warnings, format!("{fed:?}"))
@@ -210,6 +224,8 @@ async fn the_warnings_beside_a_success_name_their_place_and_no_value() {
     let body = serde_json::json!({"resourceType": "OperationOutcome", "issue": [
         issue("information", "informational", "Patient"),
         issue("warning", "code-invalid", "Patient.identifier[0]"),
+        issue("warning", "not-supported", "Patient.link[0]"),
+        issue("warning", "not-supported", "Patient.link[1]"),
         issue("warning", "business-rule", &quoting),
         issue("warning", "business-rule", "Patient.identifier[999999990]"),
         issue("warning", RED_VALUE, "Patient"),
@@ -219,10 +235,12 @@ async fn the_warnings_beside_a_success_name_their_place_and_no_value() {
         let (warnings, shown) = warned(status, &body).await;
         assert_eq!(
             Some(vec![
-                (IssueType::CodeInvalid, Some(0)),
-                (IssueType::BusinessRule, None),
-                (IssueType::BusinessRule, None),
-                (IssueType::Unrecognized, None),
+                (IssueType::CodeInvalid, Some(0), None),
+                (IssueType::NotSupported, None, Some(0)),
+                (IssueType::NotSupported, None, None),
+                (IssueType::BusinessRule, None, None),
+                (IssueType::BusinessRule, None, None),
+                (IssueType::Unrecognized, None, None),
             ]),
             warnings,
             "{status}"

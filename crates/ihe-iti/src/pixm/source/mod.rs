@@ -158,7 +158,16 @@ impl Receipt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Warning {
     issue: IssueType,
-    identifier: Option<usize>,
+    place: Option<Place>,
+}
+
+/// What a [`Warning`] is about, by its place in the Patient that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// One of its `identifier`.
+    Identifier(usize),
+    /// One of its `link`.
+    Link(usize),
 }
 
 impl Warning {
@@ -168,11 +177,24 @@ impl Warning {
         self.issue
     }
 
-    /// Returns the place, from `0`, in the `identifier` of the Patient that was
-    /// sent, `None` when the warning names no one of them.
+    /// Returns the place, from `0`, in the `identifier` of the Patient you gave,
+    /// `None` when the warning names no one of them.
     #[must_use]
     pub const fn identifier(&self) -> Option<usize> {
-        self.identifier
+        match self.place {
+            Some(Place::Identifier(place)) => Some(place),
+            _ => None,
+        }
+    }
+
+    /// Returns the place, from `0`, in the `link` of the Patient you gave, `None`
+    /// when the warning names no one of them.
+    #[must_use]
+    pub const fn link(&self) -> Option<usize> {
+        match self.place {
+            Some(Place::Link(place)) => Some(place),
+            _ => None,
+        }
     }
 }
 
@@ -290,10 +312,9 @@ impl PixmSourceClient {
         timeout: Duration,
     ) -> Result<Fed, SourceError> {
         let body = request::revision(identifier, patient)?;
-        let listed = patient.identifier.len();
         self.update(
             Message::Update { identifier, body },
-            listed,
+            patient,
             on_behalf,
             timeout,
         )
@@ -328,7 +349,7 @@ impl PixmSourceClient {
                 identifier: subsumed,
                 body,
             },
-            patient.identifier.len(),
+            patient,
             on_behalf,
             timeout,
         )
@@ -361,12 +382,11 @@ impl PixmSourceClient {
         .await
     }
 
-    /// Sends the conditional update `message`, whose Patient carries `listed`
-    /// identifiers, and reads its answer.
+    /// Sends the conditional update `message` of `patient` and reads its answer.
     async fn update(
         &self,
         message: Message<'_>,
-        listed: usize,
+        patient: &Patient,
         on_behalf: &OnBehalfOf,
         timeout: Duration,
     ) -> Result<Fed, SourceError> {
@@ -374,7 +394,7 @@ impl PixmSourceClient {
             message,
             on_behalf,
             timeout,
-            |answer| response::update(answer, listed),
+            |answer| response::update(answer, patient),
             |fed| fed.receipt().location(),
         )
         .await

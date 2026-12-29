@@ -26,7 +26,7 @@ use crate::feed::{Context, FeedError};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::held::Held;
 use crate::store::record::{Blocks, Domain, DomainId, RecordId};
-use crate::store::seal::Sealer;
+use crate::store::seal::{SealError, Sealer};
 use crate::store::{Store, StoreError, demographics};
 
 /// What the message of a merge states of the patient who survives.
@@ -222,6 +222,43 @@ pub(super) fn keep(
     }
     carried.sort_by_key(|number| (number.domain, number.hmac));
     lost
+}
+
+/// Returns the identifiers merges gave the version `record` had when it was
+/// locked and that `carried`, the list its Source states since, leaves out.
+pub(super) async fn dropped(
+    connection: &mut PgConnection,
+    record: &Locked,
+    carried: &[Carried],
+    domains: &[Domain],
+) -> Result<Vec<Declined>, FeedError> {
+    let given: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT c.domain_id, c.identifier_hmac
+         FROM pix.carried_identifier c
+         JOIN pix.identifier_given g ON g.carried_id = c.id
+         WHERE c.record_id = $1 AND c.version = $2
+         ORDER BY c.domain_id, c.identifier_hmac",
+    )
+    .bind(record.id.uuid())
+    .bind(record.head)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(StoreError::from)?;
+    let mut dropped = Vec::new();
+    for (domain, hmac) in given {
+        let domain = domains.iter().find(|known| known.id.uuid() == domain);
+        let (Some(domain), Ok(hmac)) = (domain, <[u8; 32]>::try_from(hmac)) else {
+            return Err(StoreError::Seal(SealError::Malformed).into());
+        };
+        let key = (domain.id, hmac);
+        if !carried
+            .iter()
+            .any(|number| (number.domain, number.hmac) == key)
+        {
+            dropped.push(key);
+        }
+    }
+    Ok(dropped)
 }
 
 /// Writes the next version of `kept` with the demographics it has, `patient`,

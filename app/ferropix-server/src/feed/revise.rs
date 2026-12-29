@@ -205,7 +205,7 @@ impl Feeder {
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         let binds = Binds::of(self, &me, locked.person);
-        let (_version, unchanged, rows) = self
+        let written = self
             .write_version(
                 &mut *transaction,
                 (&locked, &fed),
@@ -214,8 +214,13 @@ impl Feeder {
                 context,
             )
             .await?;
-        let read = candidates::others(&rows, &me)?;
-        me.unchanged = unchanged;
+        if written.partial && !locked.removed {
+            // Boxed, so the other messages do not carry its size.
+            let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);
+            lost = Box::pin(dropped).await?;
+        }
+        let read = candidates::others(&written.rows, &me)?;
+        me.unchanged = written.unchanged;
         let linked =
             link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;

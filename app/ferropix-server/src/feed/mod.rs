@@ -41,6 +41,7 @@ pub mod returned;
 mod revise;
 pub mod steward;
 pub mod undone;
+pub mod untaken;
 mod write;
 
 use std::sync::Arc;
@@ -52,7 +53,6 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use ihe_iti::pixm::server::feed::{Merge, Removal, Revision};
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
-use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::audit::records::Call;
@@ -463,8 +463,7 @@ impl Feeder {
     /// Writes the next version of `locked` from `fed`, with its blocking
     /// keys, the identifiers it carries and the system action of kind
     /// `action` when one is given, reading the other records `reading`
-    /// binds in the same statement, and returns its number, whether it
-    /// states the demographics of the head before it, and the rows read.
+    /// binds in the same statement.
     async fn write_version(
         &self,
         connection: &mut PgConnection,
@@ -472,7 +471,7 @@ impl Feeder {
         action: Option<&'static str>,
         reading: Option<&Binds<'_>>,
         context: &Context,
-    ) -> Result<(i32, bool, Vec<PgRow>), FeedError> {
+    ) -> Result<write::Written, FeedError> {
         let stored = demographics::stored(fed.patient)?;
         let written = write::Version {
             record: locked,

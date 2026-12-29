@@ -15,6 +15,7 @@
 //! each in JSON or XML.
 
 pub mod capability;
+mod left_out;
 pub mod pdqm;
 pub mod pixm;
 pub mod pmir;

@@ -342,6 +342,8 @@ async fn an_iti_104_revision_replaces_the_record_and_a_message_follows_it() {
     let body = serde_json::from_value(revised).expect("a document");
     let fed = v2.pix.feed(HOSPITAL_DOMAIN, "H-1", &body).await;
     assert_eq!(fed.status, StatusCode::OK, "{}", fed.body);
+    let issues = fed.json()["issue"].as_array().map(Vec::len);
+    assert_eq!(Some(1), issues, "no merge gave a number: {}", fed.body);
     let after = hospital(&v2).await;
     assert!(after["birthDate"].is_null(), "{after}");
     assert!(after["deceasedDateTime"].is_null(), "{after}");

@@ -77,7 +77,7 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
                         {q.peekLine(format.number(Math.round(pair.score * 100)), t.grades[pair.grade].toLowerCase())}
                     </SheetDescription>
                 </SheetHeader>
-                <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
+                <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4 *:shrink-0">
                     <PairNotices pair={pair} />
                     <FieldTable pair={pair} compact />
                     <AppLink

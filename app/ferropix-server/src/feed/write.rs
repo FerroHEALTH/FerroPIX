@@ -259,6 +259,17 @@ pub(super) struct Locked {
     pub ending: Option<i64>,
     /// When it began, as [`record::began`] reads it.
     pub began: jiff::Timestamp,
+    /// Whether it is the patient's the message is about.
+    pub holder: Holder,
+}
+
+/// Whether a locked record is known to be of the patient a message is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holder {
+    /// It is, or its domain gives numbers to records alone.
+    Settled,
+    /// Its head is still to be asked ([`features::another_patient`]).
+    Asked,
 }
 
 /// The [`Locked::ending`] of a record whose identifier had another holder.
@@ -282,6 +293,20 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
+            holder: Holder::Settled,
+        }
+    }
+
+    /// Returns the record, `asked` if it is of another patient than the message, which one
+    /// that was removed never is.
+    pub(super) fn asked(self, asked: bool) -> Self {
+        Self {
+            holder: if asked && !self.removed {
+                Holder::Asked
+            } else {
+                Holder::Settled
+            },
+            ..self
         }
     }
 
@@ -346,6 +371,7 @@ pub(super) async fn lock(
         person: person.map(PersonId::from_uuid),
         ending,
         began: record::began(began)?,
+        holder: Holder::Settled,
     }))
 }
 
@@ -433,6 +459,7 @@ async fn lock_seeing_domains(
             person: person.map(PersonId::from_uuid),
             ending,
             began: record::began(began)?,
+            holder: Holder::Settled,
         }),
         _ => None,
     };
@@ -556,6 +583,7 @@ pub(super) async fn insert(
         person: None,
         ending: None,
         began: jiff::Timestamp::now(),
+        holder: Holder::Settled,
     })
 }
 

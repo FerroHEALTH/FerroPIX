@@ -52,16 +52,19 @@ fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_year() {
 fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
     let patient = |given: &str, born: &str| {
         format!(
-            r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma","given":[{given}]}}],"birthDate":"{born}"}}"#
+            r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma"{given}}}],"birthDate":"{born}"}}"#
         )
     };
-    let held = patient(r#""Ada","Cato""#, "1958-03-14");
-    assert!(another(&held, &patient(r#""Elin""#, "1985-03-14")));
+    let held = patient(r#","given":["Ada","Cato"]"#, "1958-03-14");
+    assert!(another(
+        &held,
+        &patient(r#","given":["Elin"]"#, "1985-03-14")
+    ));
     for (given, born) in [
-        (r#""A.""#, "1985-03-14"),
-        (r#""Cato""#, "1985-03-14"),
+        (r#","given":["A."]"#, "1985-03-14"),
+        (r#","given":["Cato"]"#, "1985-03-14"),
         ("", "1985-03-14"),
-        (r#""Elin""#, "1958-04-13"),
+        (r#","given":["Elin"]"#, "1958-04-13"),
     ] {
         assert!(!another(&held, &patient(given, born)), "{given} {born}");
     }

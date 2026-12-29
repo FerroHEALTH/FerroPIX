@@ -508,7 +508,7 @@ impl Feeder {
             action,
             stated: fed.stated,
             unchanged: fed.unchanged,
-            holder: fed.asked.then_some(&fed.subject),
+            holder: (locked.holder == write::Holder::Asked).then_some(&fed.subject),
         };
         let written =
             write::add_version(connection, self.store.sealer(), written, context, reading).await?;
@@ -531,8 +531,6 @@ struct Fed<'a> {
     stated: Option<Stated>,
     /// Whether that left the demographics as they were.
     unchanged: Option<bool>,
-    /// Whether the record is asked if it is another patient's.
-    asked: bool,
 }
 
 impl<'a> Fed<'a> {
@@ -553,19 +551,12 @@ impl<'a> Fed<'a> {
             blocks,
             stated: None,
             unchanged: None,
-            asked: false,
         })
     }
 
     /// Adds what the version keeps of its message: of `completed` when it was
-    /// made of the version before it, and else of `stated`, and whether the record
-    /// is `asked` if it is another patient's.
-    fn stating(
-        mut self,
-        completed: Option<&Completed>,
-        (stated, asked): (Option<Stated>, bool),
-    ) -> Self {
-        self.asked = asked;
+    /// made of the version before it, and else of `stated`.
+    fn stating(mut self, completed: Option<&Completed>, stated: Option<Stated>) -> Self {
         self.stated = completed.map(|made| made.stated).or(stated);
         self.unchanged = completed.map(|made| made.unchanged);
         self

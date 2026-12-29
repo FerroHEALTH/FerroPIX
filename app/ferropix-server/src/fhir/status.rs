@@ -21,6 +21,10 @@ use ihe_iti::server::format::FormatError;
 
 use crate::audit::reserve::UNAUDITED;
 
+/// What a Source is told of a gender that is none, by ITI-104 and ITI-93 alike.
+pub(super) const NO_GENDER: &str =
+    "nothing of the patient is stored: Patient.gender is none of male, female, other and unknown";
+
 /// One row of the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -56,6 +60,9 @@ pub enum Case {
     /// ITI-104: an identifier's value is refused by its domain's rule, a
     /// server business rule (FHIR R4 http.html §3.1.0.4.2, `422`).
     FeedIdentifierRefused,
+    /// ITI-104: the Patient states a gender outside `administrative-gender`,
+    /// which FHIR R4 binds `Patient.gender` to (`422`, §3.1.0.4.2).
+    FeedGenderRefused,
     /// ITI-104: the condition names an identifier the Source subsumed,
     /// which takes no new version (§2:3.104.4.2.3; `422`, §3.1.0.4.2).
     FeedSubsumed,
@@ -90,7 +97,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -101,6 +108,7 @@ impl Case {
         Self::FeedNothingToRemove,
         Self::FeedDomainNotRecognized,
         Self::FeedIdentifierRefused,
+        Self::FeedGenderRefused,
         Self::FeedSubsumed,
         Self::FeedSurvivorNotFound,
         Self::NotAcceptable,
@@ -162,6 +170,11 @@ impl Case {
                 IssueType::BusinessRule,
                 "an identifier's value is refused by the rule of its domain",
             ),
+            Self::FeedGenderRefused => error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                IssueType::CodeInvalid,
+                NO_GENDER,
+            ),
             Self::FeedSubsumed => error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 IssueType::BusinessRule,
@@ -217,7 +230,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 20] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 21] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -293,6 +306,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "an identifier's value is refused by the rule of its domain",
+        ),
+        (
+            Case::FeedGenderRefused,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::CodeInvalid,
+            "nothing of the patient is stored: Patient.gender is none of male, female, other and unknown",
         ),
         (
             Case::FeedSubsumed,

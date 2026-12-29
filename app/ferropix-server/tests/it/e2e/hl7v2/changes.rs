@@ -15,15 +15,21 @@ use serde_json::{Value, json};
 use super::{BSN_SYSTEM, V2, bsn, bsn_cx, code, errors, msh, pdq_query, segments};
 
 /// The time of a death, as PID-29 and as FHIR write it.
-const DIED: &str = "20261220041000+0000";
-const DIED_FHIR: &str = "2026-12-20T04:10:00+00:00";
+pub(super) const DIED: &str = "20261220041000+0000";
+pub(super) const DIED_FHIR: &str = "2026-12-20T04:10:00+00:00";
 
 /// The PID fields after PID-6 a case sets: each position with its text.
-type Fields<'a> = &'a [(usize, &'a str)];
+pub(super) type Fields<'a> = &'a [(usize, &'a str)];
 
 /// An ADT message of `event` recorded at `recorded` from the hospital, on its
 /// H-1 of the synthetic name at `name`, with `fields`.
-fn told(event: &str, control: &str, recorded: &str, name: usize, fields: Fields<'_>) -> String {
+pub(super) fn told(
+    event: &str,
+    control: &str,
+    recorded: &str,
+    name: usize,
+    fields: Fields<'_>,
+) -> String {
     let mut pid = vec![String::new(); 40];
     pid[0] = String::from("1");
     pid[2] = String::from("H-1^^^HOSP");
@@ -39,13 +45,13 @@ fn told(event: &str, control: &str, recorded: &str, name: usize, fields: Fields<
 }
 
 /// Sends `message`, which the face accepts.
-async fn accepted(v2: &V2, message: &str) {
+pub(super) async fn accepted(v2: &V2, message: &str) {
     let answer = v2.send(message).await;
     assert_eq!(code(&answer), "AA", "{answer}");
 }
 
 /// The demographics the current version of `value` in `system` holds.
-async fn held(v2: &V2, system: &str, value: &str) -> Value {
+pub(super) async fn held(v2: &V2, system: &str, value: &str) -> Value {
     let text: String = sqlx::query_scalar(
         "SELECT v.demographics::text FROM pix.source_record r
          JOIN pix.identifier_domain d ON d.id = r.domain_id
@@ -61,7 +67,7 @@ async fn held(v2: &V2, system: &str, value: &str) -> Value {
 }
 
 /// The hospital's own version of H-1.
-async fn hospital(v2: &V2) -> Value {
+pub(super) async fn hospital(v2: &V2) -> Value {
     held(v2, HOSPITAL_DOMAIN, "H-1").await
 }
 
@@ -180,35 +186,6 @@ async fn a_death_denied_ends_and_one_confirmed_keeps_its_time() {
         errors(&refused),
         vec![(String::from("PID^1^29"), String::from("102"))]
     );
-}
-
-// NOTE: HL7 v2.5.1 §3.4.2.24 and §3.4.2.30 code both fields by table 0136, and §3.4.2.25 has
-// PID-25 a number.
-#[tokio::test]
-async fn a_death_or_a_birth_order_that_is_not_read_is_told_and_keeps_what_was_known() {
-    if !e2e_enabled() {
-        return;
-    }
-    let v2 = Box::pin(V2::start(Cursors::default())).await;
-    let whole = &[(25, "2"), (30, "Y")];
-    accepted(&v2, &told("A01", "U-1", "20261220100000", 0, whole)).await;
-    for (position, sent, control, error) in [
-        (30, "J", "U-2", "103"),
-        (24, "J", "U-3", "103"),
-        (25, "second", "U-4", "102"),
-    ] {
-        let message = told("A08", control, "20261221100000", 0, &[(position, sent)]);
-        let answer = v2.send(&message).await;
-        assert_eq!(code(&answer), "AA", "{answer}");
-        assert_eq!(
-            errors(&answer),
-            vec![(format!("PID^1^{position}"), String::from(error))]
-        );
-        assert!(!answer.contains("second"), "no value is told");
-        let after = hospital(&v2).await;
-        assert_eq!(true, after["deceasedBoolean"], "PID-{position}: {after}");
-        assert_eq!(2, after["multipleBirthInteger"], "PID-{position}: {after}");
-    }
 }
 
 #[tokio::test]

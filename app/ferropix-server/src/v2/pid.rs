@@ -18,7 +18,7 @@
 use ferrobridge_hl7v2::map::convert::ConvertError;
 use ferrobridge_hl7v2::map::inverse::{self, InverseError};
 use ferrobridge_hl7v2::map::maps::Maps;
-use ferrobridge_hl7v2::map::single::{self, SegmentError};
+use ferrobridge_hl7v2::map::single::{self, SegmentError, Segmented};
 use ferrobridge_hl7v2::map::terminology::Terminology;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::structure::segment_of;
@@ -30,6 +30,7 @@ use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;
 
 use crate::config::section::hl7v2::authority::Authorities;
+use crate::v2::birth;
 
 /// One identifier of PID-3 or MRG-1: its domain, when its assigning
 /// authority names one the face knows, and its value.
@@ -161,7 +162,8 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 /// FerroPIX's own: the Manager reads each CX-4 against its identifier
 /// domains (ITI TF-2 §3.8.4.1.3), so `identifiers` replace the map's
 /// `identifier`, each with its CX-8 as the end of its `period`. A table value
-/// the server translates to nothing is left out and counted.
+/// the server translates to nothing is left out and counted. PID-24 is read beside
+/// a PID-25 that is no order.
 ///
 /// # Errors
 /// Returns [`PidError::BirthDate`] when PID-7 is valued and no date,
@@ -176,18 +178,7 @@ pub async fn patient(
     links: Vec<Value>,
     terminology: &Terminology,
 ) -> Result<Object, PidError> {
-    let mapped = single::segment(
-        parsed,
-        index,
-        "Patient",
-        Maps::corrected(),
-        Some(terminology),
-    )
-    .await
-    .map_err(|error| match error {
-        SegmentError::Map(MapError::Terminology { source, .. }) => PidError::Terminology(source),
-        other => PidError::Map(Box::new(other)),
-    })?;
+    let mapped = mapped(parsed, index, terminology).await?;
     if mapped.outcomes().iter().any(|outcome| no_date(outcome, 7)) {
         return Err(PidError::BirthDate);
     }
@@ -201,6 +192,12 @@ pub async fn patient(
     };
     if let Some(day) = died {
         patient.insert(text("deceasedDateTime"), string(&day));
+    }
+    if !birth::ordered(parsed, index, &patient) {
+        patient.remove("multipleBirthInteger");
+        if let Some(several) = birth::beside_no_order(parsed, index, terminology).await? {
+            patient.insert(text("multipleBirthBoolean"), several);
+        }
     }
     patient.insert(
         text("identifier"),
@@ -256,6 +253,27 @@ fn local_death(
         .and_then(|pid| pid.text(29))
         .and_then(birth_date);
     day.map(Some).ok_or(PidError::DeathTime)
+}
+
+/// Maps the PID at `index` of `parsed` to a `Patient`, its table values translated on
+/// `terminology`.
+pub(super) async fn mapped(
+    parsed: &Parsed,
+    index: usize,
+    terminology: &Terminology,
+) -> Result<Segmented, PidError> {
+    single::segment(
+        parsed,
+        index,
+        "Patient",
+        Maps::corrected(),
+        Some(terminology),
+    )
+    .await
+    .map_err(|error| match error {
+        SegmentError::Map(MapError::Terminology { source, .. }) => PidError::Terminology(source),
+        other => PidError::Map(Box::new(other)),
+    })
 }
 
 /// Whether `outcome` is PID-`field` left out as no date.
@@ -457,7 +475,7 @@ mod tests {
     use ferrobridge_hl7v2::write::Writer;
     use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN};
     use fhir_types::codec::{Json as _, Path, Value};
-    use fhir_types::r4::patient::{Patient, PatientDeceased};
+    use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 
     use super::{
         Cx, PidError, Shown, birth_date, demographics, identifiers, patient, segment,
@@ -640,6 +658,28 @@ mod tests {
         let parsed = parsed(&message(&pid("unknown")));
         let refused = patient(&parsed, 2, &[], Vec::new(), &client).await;
         assert!(matches!(refused, Err(PidError::DeathTime)), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn a_multiple_birth_is_read_beside_an_order_that_is_none() {
+        let several = |flag: bool| Some(PatientMultipleBirth::Boolean(flag.into()));
+        for (birth, held) in [
+            ("Y|A", several(true)),
+            ("Y|0", several(true)),
+            ("N|-", several(false)),
+            ("J|A", None),
+            ("|0", None),
+            ("Y|2", Some(PatientMultipleBirth::Integer(2.into()))),
+            ("Y|", several(true)),
+        ] {
+            let object = read(&message(&format!(
+                "PID|1||PAT-1^^^EAST||Proefsma||20261220|F||||||||||||||||{birth}"
+            )))
+            .await;
+            let fhir = Patient::from_json(&object, &mut Path::root("Patient")).expect("a Patient");
+            assert_eq!(held, fhir.multiple_birth, "{birth}");
+            assert_eq!(1, fhir.name.len(), "the rest of the PID stands");
+        }
     }
 
     #[tokio::test]

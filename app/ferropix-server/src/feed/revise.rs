@@ -139,6 +139,13 @@ impl Feeder {
         context: &Context,
         foreseen: Option<(Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
+        let sent = patient
+            .gender
+            .as_ref()
+            .is_some_and(|code| code.value.is_some());
+        if revising.stated.is_none() && sent && !Part::Gender.read_in(patient) {
+            return Err(FeedError::Gender);
+        }
         let keys = self.store.sealer();
         let opened = foreseen.is_some();
         let (domains, mut identity) = match foreseen {

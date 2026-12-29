@@ -23,6 +23,7 @@ mod feed_auth;
 mod feed_sender;
 pub(crate) mod feeds;
 mod gate;
+mod gender;
 mod hl7v2;
 mod identifier_conflicts;
 mod indicator;

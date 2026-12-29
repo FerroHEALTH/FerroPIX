@@ -123,6 +123,7 @@ changed, as HL7 v2.4 §2.7 has it:
 | a field left empty | what this source said before stays |
 | a field that holds `""` | the value is deleted |
 | a field with a value | the value replaces the one before it, a list as a whole |
+| a field with a value FerroPIX cannot read | what this source said before stays, and the `AA` names the field |
 
 So an A08 without PID-7, PID-8, PID-29 and PID-30 leaves the birth date, the sex
 and the death as they were. Only what the same source said of the same identifier
@@ -130,6 +131,10 @@ is kept, never what another source said.
 
 - **The death:** PID-30 `N` ends a death, also one with a time. PID-30 `Y` keeps
   the time sent before. A PID-29 with a time and no time zone is kept as its day.
+- **A code that is not read:** each field is judged by itself. `""` in PID-29 deletes
+  the time of a death also when PID-30 is not read, and PID-24 `Y` marks a twin also
+  when PID-25 is no number. Two twins marked so wait for a data steward,
+  and a shared number does not join them.
 - **The order:** EVN-2 orders the messages of a source. An older message that
   arrives after a newer one gives only the fields no newer message stated, so a
   late death still arrives and an old name takes no new one away. A message
@@ -186,8 +191,9 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
-| `AA`, ERR `PID^1^30` or `PID^1^24` code `103`, `W` | The death or the multiple birth does not read as yes or no. It is not stored, and what the source said of it before stays. Send `Y` or `N`. |
-| `AA`, ERR `PID^1^25` code `102`, `W` | The birth order is no number. It is not stored, and the one before stays. |
+| `AA`, ERR `PID^1^8` code `103`, `W` | The terminology server does not translate the sex. What the source said of it before stays. Send a code of table 0001. |
+| `AA`, ERR `PID^1^30` or `PID^1^24` code `103`, `W` | The field does not read as yes or no and changes nothing: what the source said of the death or the multiple birth before stays. Send `Y` or `N`. |
+| `AA`, ERR `PID^1^25` code `102`, `W` | The birth order is no number from 1 and is not stored. PID-24 is read without it: after `N` an order sent before goes, else it stays. |
 | `AA`, ERR `PID^1^2`, `4`, `19` or `20` code `0`, `W` | The field holds a number PID-3 does not. It is not stored: send it in PID-3 with its assigning authority. |
 | `AA`, ERR `PID^1^21` code `0`, `W` | The mother's identifier is not stored. |
 | `AA` to an A40, ERR `PID^1^3^n` code `0`, `W` | The surviving patient has another number of that domain, PID-3 has two of it, or a newer message stated the list. Send the list in an A08 of that patient. |
@@ -207,7 +213,8 @@ also when MSH-15 or MSH-16 asks for another:
 
 **An ERR beside an `AA` is no refusal.** The message is applied. An interface engine
 that takes any ERR for a refusal may stop its queue or send the message again, for
-example for each patient with an insurer's number FerroPIX has no domain for. Let it
+example for each patient with an insurer's number FerroPIX has no domain for, or with
+a number in PID-2, PID-4, PID-19, PID-20 or PID-21. Let it
 read MSA-1, or ERR-4: `W` is a warning and `E` an error. Or add the domain.
 
 A message sent again with the same MSH-10 from the same sender is

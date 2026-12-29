@@ -20,8 +20,8 @@
 //! message sent again is acknowledged again and not applied twice.
 //!
 //! An identifier the patient is not found by is named in the `AA` by an ERR of
-//! severity `W` (HL7 v2.5.1 §2.15.5.4). So is a death or a birth order that is not
-//! read, and a number outside PID-3. ITI-8 has no rule for one: our own design. The
+//! severity `W` (HL7 v2.5.1 §2.15.5.4). So is a sex, a death or a multiple birth that
+//! is not read, and a number outside PID-3. ITI-8 has no rule for one: our own design. The
 //! numbers of PID-3 in an A40 are the surviving patient's
 //! ([`crate::feed::gained`]).
 
@@ -470,23 +470,26 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         .collect()
 }
 
-/// The warning for `field` of PID, whose value says of a death or of a multiple
-/// birth what is not read ([`unread`]).
-// NOTE: HL7 v2.5.1 §3.4.2.30, PID-30, and §3.4.2.24, PID-24, take their codes from table 0136, and
-// §3.4.2.25 has PID-25 a number.
+/// The warning for `field` of PID, whose value is not read ([`unread`]).
+// NOTE: HL7 v2.5.1 §3.4.2.8, PID-8, takes its codes from table 0001, §3.4.2.30, PID-30, and
+// §3.4.2.24, PID-24, from table 0136, and §3.4.2.25 has PID-25 a number.
 fn not_read(field: usize) -> Error {
     let (code, text) = match field {
+        8 => (
+            ErrorCode::TableValue,
+            "PID-8 changes nothing: the terminology server does not translate its code to a sex, so what was known stays; send a code of table 0001",
+        ),
         24 => (
             ErrorCode::TableValue,
-            "the multiple birth is not stored, and what was known of it stays: PID-24 does not read as yes or no; send Y or N",
+            "PID-24 is not stored and changes nothing: it does not read as yes or no; send Y or N",
         ),
         25 => (
             ErrorCode::DataType,
-            "the birth order is not stored, and what was known of it stays: PID-25 is no number",
+            "the birth order is not stored: PID-25 is no number from 1; PID-24 is read without it",
         ),
         _ => (
             ErrorCode::TableValue,
-            "the death is not stored, and what was known of it stays: PID-30 does not read as yes or no; send Y or N, or the time of death in PID-29",
+            "PID-30 is not stored and changes nothing: it does not read as yes or no; send Y or N, or the time of death in PID-29",
         ),
     };
     warning_at(location("PID", 1, field, None, None), code, text)

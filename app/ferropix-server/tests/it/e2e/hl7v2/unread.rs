@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A value of an ITI-8 message that is not read (#1339, #1347): it changes nothing, its
+//! sender is told, and the field beside it is judged by itself.
+//!
+//! HL7 v2.5.1 §3.4.2.8 codes PID-8 by table 0001, §3.4.2.24 and §3.4.2.30 code PID-24
+//! and PID-30 by table 0136, and §3.4.2.25 has PID-25 a number. HL7 v2.4 §2.7: "If the
+//! null value is sent, the old value should be changed to null."
+use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
+use serde_json::Value;
+
+use super::super::decisions::queue;
+use super::changes::{DIED, DIED_FHIR, Fields, accepted, held, hospital, told};
+use super::{V2, bsn_cx, code, errors};
+
+/// The null value, which deletes.
+const NULL: &str = "\"\"";
+
+/// Sends `message`, whose `AA` names each PID field and code of `named` and no other.
+async fn warned(v2: &V2, message: &str, named: &[(usize, &str)]) {
+    let answer = v2.send(message).await;
+    assert_eq!(code(&answer), "AA", "{answer}");
+    let named: Vec<(String, String)> = named
+        .iter()
+        .map(|(field, code)| (format!("PID^1^{field}"), (*code).to_owned()))
+        .collect();
+    assert_eq!(named, errors(&answer), "{answer}");
+}
+
+/// The hospital's A08 `control` of the day `day` of December with `fields`.
+fn revised(control: &str, day: u8, fields: Fields<'_>) -> String {
+    told("A08", control, &format!("202612{day}100000"), 0, fields)
+}
+
+#[tokio::test]
+async fn a_value_that_is_not_read_is_told_and_keeps_what_was_known() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let whole = &[(8, "F"), (25, "2"), (30, "Y")];
+    accepted(&v2, &told("A01", "U-1", "20261220100000", 0, whole)).await;
+    for (position, sent, control, error) in [
+        (30, "J", "U-2", "103"),
+        (24, "J", "U-3", "103"),
+        (25, "second", "U-4", "102"),
+        (25, "0", "U-5", "102"),
+        (8, "VROUW", "U-6", "103"),
+    ] {
+        let message = revised(control, 21, &[(position, sent)]);
+        warned(&v2, &message, &[(position, error)]).await;
+        let after = hospital(&v2).await;
+        assert_eq!(true, after["deceasedBoolean"], "PID-{position}: {after}");
+        assert_eq!(2, after["multipleBirthInteger"], "PID-{position}: {after}");
+        assert_eq!("female", after["gender"], "PID-{position}: {after}");
+    }
+    let last = v2
+        .send(&revised("U-7", 21, &[(25, "second"), (8, "VROUW")]))
+        .await;
+    for value in ["second", "VROUW"] {
+        assert!(!last.contains(value), "no value is told: {last}");
+    }
+}
+
+#[tokio::test]
+async fn a_null_value_deletes_beside_a_code_that_is_not_read() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let whole = &[(25, "2"), (29, DIED)];
+    accepted(&v2, &told("A01", "D-1", "20261220100000", 0, whole)).await;
+    assert_eq!(DIED_FHIR, hospital(&v2).await["deceasedDateTime"]);
+    let time = revised("D-2", 21, &[(29, NULL), (30, "J")]);
+    warned(&v2, &time, &[(30, "103")]).await;
+    let after = hospital(&v2).await;
+    assert!(
+        after["deceasedDateTime"].is_null(),
+        "the time goes: {after}"
+    );
+    assert_eq!(true, after["deceasedBoolean"], "the death stays: {after}");
+    assert_eq!(2, after["multipleBirthInteger"], "{after}");
+    let order = revised("D-3", 22, &[(25, NULL), (24, "J")]);
+    warned(&v2, &order, &[(24, "103")]).await;
+    let after = hospital(&v2).await;
+    assert!(
+        after["multipleBirthInteger"].is_null(),
+        "the order goes: {after}"
+    );
+    assert_eq!(
+        true, after["multipleBirthBoolean"],
+        "one of several: {after}"
+    );
+}
+
+#[tokio::test]
+async fn a_multiple_birth_is_read_beside_an_order_that_is_not() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let several = told("A01", "M-1", "20261220100000", 0, &[(24, "Y"), (25, "A")]);
+    warned(&v2, &several, &[(25, "102")]).await;
+    assert_eq!(true, hospital(&v2).await["multipleBirthBoolean"]);
+    accepted(&v2, &revised("M-2", 21, &[(25, "2")])).await;
+    let again = revised("M-3", 22, &[(24, "Y"), (25, "B")]);
+    warned(&v2, &again, &[(25, "102")]).await;
+    let after = hospital(&v2).await;
+    assert_eq!(2, after["multipleBirthInteger"], "the order stays: {after}");
+    let single = revised("M-4", 23, &[(24, "N"), (25, "-")]);
+    warned(&v2, &single, &[(25, "102")]).await;
+    let after = hospital(&v2).await;
+    assert_eq!(false, after["multipleBirthBoolean"], "{after}");
+    assert!(after["multipleBirthInteger"].is_null(), "{after}");
+}
+
+/// The persons the open links name, each once.
+async fn persons(v2: &V2) -> i64 {
+    sqlx::query_scalar("SELECT count(DISTINCT person_id) FROM pix.link WHERE upper_inf(valid)")
+        .fetch_one(v2.pix.store.pool())
+        .await
+        .expect("the persons count")
+}
+
+#[tokio::test]
+async fn two_unnamed_girls_of_one_birth_whose_orders_are_not_read_stay_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let number = bsn_cx(0);
+    let girl = |own: &str, control: &str, order: &str| {
+        let numbers = format!("{own}~{number}");
+        let fields = &[
+            (3, numbers.as_str()),
+            (5, "Wolderink^Baby girl^^^^^L"),
+            (7, "20261220"),
+            (8, "F"),
+            (24, "Y"),
+            (25, order),
+        ];
+        told("A01", control, "20261220100000", 0, fields)
+    };
+    let first = girl("H-1^^^HOSP", "T-1", "A");
+    warned(&v2, &first, &[(25, "102")]).await;
+    let second = girl("L-1^^^LAB", "T-2", "B").replace("|ADT|EAST|", "|LIS|WEST|");
+    warned(&v2, &second, &[(25, "102")]).await;
+    assert_eq!(2, persons(&v2).await, "a shared number joins no twins");
+    assert_eq!(1, queue(&v2.pix, "").await.total, "the pair waits");
+}
+
+/// The gender the current version of `value` in `system` holds.
+async fn gender(v2: &V2, system: &str, value: &str) -> Value {
+    held(v2, system, value).await["gender"].clone()
+}
+
+#[tokio::test]
+async fn a_boy_and_a_girl_stay_two_when_a_later_sex_is_not_read() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let number = bsn_cx(0);
+    let child = |own: &str, control: &str, day: u8, sex: &str| {
+        let numbers = format!("{own}~{number}");
+        let born = &[(3, numbers.as_str()), (7, "19610412"), (8, sex)];
+        revised(control, day, born)
+    };
+    accepted(&v2, &child("H-1^^^HOSP", "G-1", 20, "F")).await;
+    let boy = child("L-1^^^LAB", "G-2", 20, "M").replace("|ADT|EAST|", "|LIS|WEST|");
+    accepted(&v2, &boy).await;
+    assert_eq!(2, persons(&v2).await);
+    warned(&v2, &child("H-1^^^HOSP", "G-3", 21, "V"), &[(8, "103")]).await;
+    assert_eq!("female", gender(&v2, HOSPITAL_DOMAIN, "H-1").await);
+    assert_eq!("male", gender(&v2, LABORATORY_DOMAIN, "L-1").await);
+    assert_eq!(2, persons(&v2).await, "the sex still holds them apart");
+    accepted(&v2, &child("H-1^^^HOSP", "G-4", 22, NULL)).await;
+    assert!(
+        gender(&v2, HOSPITAL_DOMAIN, "H-1").await.is_null(),
+        "deleted"
+    );
+}
+
+#[tokio::test]
+async fn a_field_that_is_not_read_takes_nothing_from_a_message_before_or_after_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    accepted(&v2, &told("A01", "O-1", "20261220100000", 0, &[])).await;
+    warned(&v2, &revised("O-2", 22, &[(30, "J")]), &[(30, "103")]).await;
+    accepted(&v2, &revised("O-3", 21, &[(30, "Y")])).await;
+    assert_eq!(
+        true,
+        hospital(&v2).await["deceasedBoolean"],
+        "older and read"
+    );
+    accepted(&v2, &revised("O-4", 23, &[(30, "N")])).await;
+    assert_eq!(false, hospital(&v2).await["deceasedBoolean"], "corrected");
+}

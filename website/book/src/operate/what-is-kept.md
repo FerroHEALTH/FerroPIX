@@ -48,6 +48,10 @@ record when nothing was erased, and answers `404` when it was. An erasure is don
 not at all. Its audit record names the recipients too, `waiting-for` and `not-told`, so
 you can read them there when the answer was lost or the patient asks for them (Art. 19).
 
+A message by which a source deletes a patient is no erasure. After an ITI-104
+Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.
+The versions stay, and the next message of the source brings the patient back.
+
 ## Whom to tell yourself
 
 `tell_yourself` names who FerroPIX knows and sends nothing. While `[pmir]` is off that is
@@ -72,10 +76,6 @@ have the source stop sending the person first, and do not erase here before that
 
 The trace knows one number of one system, as the source wrote it. The same patient under
 another system, or under the number written another way, is another number: it is taken.
-
-A message by which a source deletes a patient is no erasure. After an ITI-104
-Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.
-The versions stay, and the next message of the source brings the patient back.
 
 ## An erased number that is needed again
 

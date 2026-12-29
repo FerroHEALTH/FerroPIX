@@ -26,6 +26,7 @@
 //!   merges made and one merge, with [`listing`] the paging and the text
 //!   filter they share.
 //! - [`erasures`]: the erasure of a record, behind the administrator scope.
+//! - [`erased_numbers`]: an erased number that is taken again.
 //! - [`merges`]: a steward's merge, its revert and the preview of either.
 //!
 //! Every answer is a [`ferropix_operator_api`] document in JSON, never kept
@@ -45,6 +46,7 @@ pub mod configuration;
 pub mod deliveries;
 pub mod demographics;
 pub mod domains;
+pub mod erased_numbers;
 pub mod erasures;
 pub mod given_back;
 pub mod listing;

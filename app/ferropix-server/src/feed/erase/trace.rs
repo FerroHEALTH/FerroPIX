@@ -75,6 +75,11 @@ impl Traces {
         Ok(Trace(self.0.hmac(Uuid::nil(), &text)))
     }
 
+    /// The trace of the number `value` of the domain `system`, as base64.
+    pub(super) fn text(&self, system: &str, value: &IdentifierValue) -> Result<String, SealError> {
+        self.of(system, value).map(|trace| STANDARD.encode(trace.0))
+    }
+
     /// Holds that the number `value` of the domain `system`, which the store has no
     /// record of, was not erased.
     ///
@@ -115,12 +120,11 @@ impl Traces {
             ..Left::default()
         };
         for number in numbers {
-            left.traces
-                .insert(STANDARD.encode(self.of(system, number)?.0));
+            left.traces.insert(self.text(system, number)?);
         }
         for pseudonym in pseudonyms {
             let value = IdentifierValue::new(&pseudonym.value).ok_or(SealError::Malformed)?;
-            let trace = STANDARD.encode(self.of(&pseudonym.namespace, &value)?.0);
+            let trace = self.text(&pseudonym.namespace, &value)?;
             let of = left.pseudonyms.entry(pseudonym.namespace.clone());
             of.or_default().insert(trace);
         }

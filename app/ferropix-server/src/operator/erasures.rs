@@ -37,7 +37,8 @@ use crate::store::subscription::address;
 const CASE: usize = 100;
 
 /// The refusal of a server that keeps no journal of erasures.
-const NO_JOURNAL: &str = "the configuration names no journal of erasures, so nothing is erased";
+pub(super) const NO_JOURNAL: &str =
+    "the configuration names no journal of erasures, so nothing is erased";
 
 /// The refusal while the journal cannot take a line.
 const JOURNAL: &str =
@@ -51,6 +52,10 @@ const NOT_AN_ERASURE: &str = "an erasure names the body it is for, one record by
 
 /// The refusal of a record that the domain does not hold.
 const NO_RECORD: &str = "the domain holds no record of this id";
+
+/// The refusal of a number that is not refused.
+const NOT_REFUSED: &str =
+    "no erased number of this domain has this value, so there is nothing to accept";
 
 /// The refusal of what changed since the preview.
 const STALE: &str = "the record or its person changed since the preview, so nothing was erased";
@@ -299,11 +304,12 @@ fn answer(done: Erased, (line, line_safe): (u64, bool), told: &Told) -> ErasureD
 }
 
 /// Answers why nothing was erased, or that nobody knows.
-fn refused(error: &EraseError) -> Response {
+pub(super) fn refused(error: &EraseError) -> Response {
     let (kind, detail) = match error {
         EraseError::NotFound => (Kind::NotFound, NO_RECORD),
         EraseError::Stale => (Kind::Stale, STALE),
         EraseError::Feed(feed) if feed.retryable() => (Kind::Stale, STALE),
+        EraseError::NotRefused => (Kind::NotFound, NOT_REFUSED),
         EraseError::NotAnswered => (Kind::ErasureRefused, NOT_ANSWERED),
         EraseError::Replaced(_) => (Kind::ErasureRefused, REPLACED),
         EraseError::Held => (Kind::ErasureRefused, HELD),

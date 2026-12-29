@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ferropix_operator_api::domain::{DomainChange, DomainPage};
 use ferropix_operator_api::erasure::{
-    ErasureDone, ErasureGround, ErasurePreview, ErasureQuestion, NewErasure,
+    AcceptNumber, ErasureDone, ErasureGround, ErasurePreview, ErasureQuestion, NewErasure,
+    NumberAccepted, NumberFor,
 };
 use ferropix_server::config::section::domain::DomainSeed;
 use ferropix_server::feed::erase::journal::JournalError;
@@ -341,4 +342,51 @@ async fn a_line_that_gets_no_number_is_said_to_be_unsafe_until_the_next_look() {
     let newest = newest.expect("the next look").expect("a line");
     assert_eq!(1, newest.number, "the line has its number");
     assert!(line.is_file());
+}
+
+/// Has the token `by` accept the hospital's number for another person.
+async fn accepted(harness: &Harness, by: &str) -> Answer {
+    let asked = AcceptNumber {
+        system: HOSPITAL.0.to_owned(),
+        value: HOSPITAL.1.to_owned(),
+        taken_for: NumberFor::AnotherPerson,
+        reason: String::from("the hospital gave the number out again"),
+    };
+    let uri = "/operator/erased-numbers/accept";
+    sent(harness, (Method::POST, uri), by, &asked).await
+}
+
+#[tokio::test]
+async fn a_steward_has_an_erased_number_taken_again_for_another_person() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = erasing(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, None, None).await;
+    let never = accepted(&harness, &harness.steward()).await;
+    assert_eq!(StatusCode::NOT_FOUND, never.status, "{}", never.body);
+    let erasure = stated(&harness).await;
+    let done = ordered(&harness, &erasure).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    for by in [harness.source(), harness.consumer()] {
+        let refused = accepted(&harness, &by).await;
+        assert_eq!(StatusCode::FORBIDDEN, refused.status, "{}", refused.body);
+    }
+    assert_eq!(1, count(store, "erased_number").await);
+
+    let taken: NumberAccepted = document(
+        &accepted(&harness, &harness.steward()).await,
+        "the acceptance",
+    );
+    assert_eq!((2, true), (taken.line, taken.line_safe));
+    feed(&harness, (HOSPITAL.0, HOSPITAL.1, "Quastorix"), None, None).await;
+    assert_eq!(1, count(store, "source_record").await, "it is taken");
+    let trail = harness.audit_texts().await;
+    let names = |text: &&String| text.contains("erased-number") && text.contains(HOSPITAL.1);
+    assert_eq!(1, trail.iter().filter(names).count(), "it names the number");
+    let journal = journal_of(store).await;
+    let newest = standing::admitted(store, Some(&journal)).await;
+    let newest: Result<_, JournalError> = newest;
+    assert_eq!(2, newest.expect("it is whole").expect("a line").number);
 }

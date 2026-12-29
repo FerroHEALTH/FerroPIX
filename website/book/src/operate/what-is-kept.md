@@ -36,6 +36,21 @@ A message by which a source deletes a patient is no erasure. After an ITI-104
 Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.
 The versions stay, and the next message of the source brings the patient back.
 
+## An erased number that is needed again
+
+A source that sends an erased number is refused, so that the next load does not undo
+the erasure. Does the source keep sending it for the same patient? Then have the record
+erased there too. Was the number given to somebody else, or is the same patient
+registered again? Then a steward or an administrator has it taken again: `POST
+/operator/erased-numbers/accept` with the `system`, the `value`, `taken_for`
+(`another-person` or `same-patient`) and a `reason` that names no patient. The source sends its message again after that.
+
+The audit record names the number. The acceptance has a line of its own in the journal of
+erasures, so a restored backup does not refuse the number again. While `line_safe` is
+false, restore no backup. A pseudonym of an erased patient is never given out again.
+
+## How long things stay
+
 | What | How long it stays |
 |---|---|
 | Records with all their versions and numbers, removed ones too | without an end |

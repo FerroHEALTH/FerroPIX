@@ -123,6 +123,7 @@ and names no patient:
 | Outcome | What it means |
 |---|---|
 | `would be erased` | The records are in the store and go. The other records of the person stay. |
+| `the erased number it names is taken again` | Somebody accepted an erased number after the backup. The store takes it again. |
 | `nothing to do` | The store has none of the records: they were registered after the backup. |
 | `by hand` | The command cannot decide, and says why. |
 

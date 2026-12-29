@@ -146,7 +146,7 @@ pub(super) struct Act {
     pub messages: i32,
 }
 
-/// What a line says, sealed: all a replay needs, and no number, name or date of a
+/// What the line of an erasure says: all a replay needs, and no number, name or date of a
 /// patient.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,6 +165,44 @@ pub(super) struct Content {
     pub numbers: Left,
 }
 
+/// What a line says when an erased number is taken again ([`crate::feed::erase::accept`]).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Acceptance {
+    /// The number of the line.
+    pub number: u64,
+    /// The id of the act.
+    pub id: Uuid,
+    /// When, in microseconds since 1970.
+    pub at: i64,
+    /// Who accepted it.
+    pub actor: String,
+    /// Whom it is accepted for.
+    pub whom: String,
+    /// The trace of the number, as base64, which is of one key alone.
+    pub trace: String,
+}
+
+/// What a line says.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Says {
+    /// Records were erased.
+    Erasure(Content),
+    /// An erased number is taken again.
+    Acceptance(Acceptance),
+}
+
+impl Says {
+    /// The number of the line, the id of its act and its instant.
+    const fn act(&self) -> (u64, Uuid, i64) {
+        match self {
+            Self::Erasure(content) => (content.number, content.act.id, content.act.at),
+            Self::Acceptance(taken) => (taken.number, taken.id, taken.at),
+        }
+    }
+}
+
 /// A line as its file holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -179,7 +217,7 @@ pub(super) struct Line {
     pub at: String,
     /// What names the act without telling it.
     pub name: String,
-    /// The [`Content`], sealed; `None` once its time is over.
+    /// What it [`Says`], sealed; `None` once its time is over.
     sealed: Option<String>,
 }
 
@@ -332,7 +370,7 @@ mod tests {
 
     use super::compared::Lapsed;
     use super::files::STEP;
-    use super::{Act, Content, Files, Head, Journal, JournalError, PATIENCE};
+    use super::{Act, Content, Files, Head, Journal, JournalError, PATIENCE, Says};
     use crate::config::section::db::SealingKey;
     use crate::config::section::erasure::ErasureSettings;
     use crate::feed::erase::trace::Left;
@@ -416,7 +454,7 @@ mod tests {
     fn kept(files: &Files, number: u64) {
         let content = content(number);
         files
-            .write_pending(JOURNAL, &content)
+            .write_pending(JOURNAL, &Says::Erasure(content.clone()))
             .expect("it is written");
         files
             .confirm(number, &files.name(JOURNAL, content.act.id))
@@ -430,7 +468,10 @@ mod tests {
         kept(&journal, 1);
         let line = journal.line(1).expect("it reads").expect("it is there");
         let said = journal.content(&line).expect("it opens");
-        assert!(said == Some(content(1)), "the line says what it was given");
+        assert!(
+            said == Some(Says::Erasure(content(1))),
+            "the line says what it was given"
+        );
         let other = files(dir.path(), 2);
         assert!(matches!(
             other.content(&line),
@@ -477,7 +518,7 @@ mod tests {
             "both fit in one step"
         );
         journal
-            .write_pending(JOURNAL, &more)
+            .write_pending(JOURNAL, &Says::Erasure(more.clone()))
             .expect("it is written");
         journal.confirm(2, &name(2)).expect("it gets its number");
         let size = |number| {
@@ -501,7 +542,7 @@ mod tests {
             ..content(2)
         };
         journal
-            .write_pending(JOURNAL, &lost)
+            .write_pending(JOURNAL, &Says::Erasure(lost))
             .expect("it is written");
         assert_eq!(1, looked(&journal, 1));
         assert_eq!(0, looked(&journal, 1), "it is told once");
@@ -514,7 +555,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a directory");
         let journal = files(dir.path(), 1);
         journal
-            .write_pending(JOURNAL, &content(1))
+            .write_pending(JOURNAL, &Says::Erasure(content(1)))
             .expect("it is written");
         assert_eq!(0, journal.newest().expect("it reads"));
         assert_eq!(0, looked(&journal, 1));

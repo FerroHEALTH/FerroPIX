@@ -418,6 +418,19 @@ pub fn subscription_decision(
     system_object(call, Written::Updated, object, outcome)
 }
 
+/// Returns the record that an erased number is taken again, as `details` say, which name
+/// the number and its line in the journal.
+///
+/// It claims no profile, as [`subscription_decision`]: no patient of the store has the
+/// number.
+#[must_use]
+pub fn erased_number(call: &Call, details: &[(&'static str, String)]) -> Exchange {
+    let details = details.iter();
+    let details = details.map(|(name, value)| Detail::new(*name, value.as_str()));
+    let object = ("erased-number", details.collect());
+    system_object(call, Written::Updated, object, Outcome::Success)
+}
+
 /// Returns the record that the PMIR subscription `ended` ended, for `reason`, in the
 /// commit that ends it or that ends the sending to it.
 ///

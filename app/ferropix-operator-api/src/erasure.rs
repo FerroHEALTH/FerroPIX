@@ -119,6 +119,49 @@ pub struct SubscriptionEnded {
     pub endpoint: String,
 }
 
+/// Whom an erased number is taken again for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NumberFor {
+    /// The number was given to another person.
+    AnotherPerson,
+    /// The same patient is registered again.
+    SamePatient,
+}
+
+/// The body of `POST {base}/operator/erased-numbers/accept`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptNumber {
+    /// The system of the number's identifier domain.
+    pub system: String,
+    /// The number.
+    pub value: String,
+    /// Whom it is for now.
+    pub taken_for: NumberFor,
+    /// Why, in words that name no patient.
+    pub reason: String,
+}
+
+impl std::fmt::Debug for AcceptNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AcceptNumber")
+            .field("system", &self.system)
+            .field("taken_for", &self.taken_for)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What `POST {base}/operator/erased-numbers/accept` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumberAccepted {
+    /// The number of its line in the journal of erasures.
+    pub line: u64,
+    /// Whether the line is safe. While it is not, no backup may be restored.
+    pub line_safe: bool,
+}
+
 /// Something an erasure leaves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

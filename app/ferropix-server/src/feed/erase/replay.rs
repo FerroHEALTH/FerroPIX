@@ -23,8 +23,8 @@ use uuid::Uuid;
 
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
-use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line};
-use crate::feed::erase::{self, EraseError, Told, reach, standing, told, trace};
+use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line, Says};
+use crate::feed::erase::{self, EraseError, Told, accept, reach, standing, told, trace};
 use crate::store::record::{Channel, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -143,6 +143,8 @@ enum Came {
     },
     /// The store has none of its records.
     Absent,
+    /// The number it names is taken again.
+    Accepted,
     /// The administrator left its records standing.
     Left,
     /// A person has to answer.
@@ -154,7 +156,7 @@ struct Owed {
     /// The line.
     line: Line,
     /// What it says, or why it says nothing.
-    says: Result<Content, String>,
+    says: Result<Says, String>,
 }
 
 /// A replay under way.
@@ -271,7 +273,7 @@ impl Replay<'_> {
                 say(answer(&one, &came, true));
                 return Ok(owed.end.saturating_sub(number));
             }
-            if let Ok(content) = &one.says {
+            if let Ok(Says::Erasure(content)) = &one.says {
                 let left_by = matches!(came, Came::Left).then_some(&*self.order.administrator);
                 erase::recorded(&mut transaction, &content.act, left_by).await?;
                 // Also of a record the store never had, or that stays: its source sends on.
@@ -290,6 +292,8 @@ impl Replay<'_> {
             if matches!(came, Came::Left) {
                 details.push(("outcome", String::from("left")));
                 details.extend(self.order.reason.clone().map(|why| ("reason", why)));
+            } else if came == Came::Accepted {
+                details.push(("outcome", String::from("accepted")));
             } else {
                 details.push(("outcome", String::from("replayed")));
             }
@@ -350,7 +354,15 @@ impl Replay<'_> {
     async fn came(&self, connection: &mut PgConnection, owed: &Owed) -> Result<Came, ReplayError> {
         let number = owed.line.number;
         let came = match &owed.says {
-            Ok(content) => self.tried(connection, content).await?,
+            Ok(Says::Erasure(content)) => self.tried(connection, content).await?,
+            Ok(Says::Acceptance(taken)) => {
+                let lifted = accept::lifted(connection, &taken.trace).await;
+                lifted.map_err(|source| ReplayError::Erase {
+                    line: number,
+                    source,
+                })?;
+                Came::Accepted
+            }
             Err(why) => Came::ByHand(why.clone()),
         };
         match came {
@@ -488,16 +500,18 @@ fn answer(owed: &Owed, came: &Came, apply: bool) -> String {
         Came::Absent => String::from(
             "nothing to do: the store has none of its records, so nobody can be told from here",
         ),
+        Came::Accepted => String::from("the erased number it names is taken again"),
         Came::Left if apply => String::from("left: its records stay"),
         Came::Left => String::from("would be left: its records stay"),
         Came::ByHand(why) => format!("by hand: {why}"),
     };
     let asked = match &owed.says {
-        Ok(content) => &content.act.case_number,
-        Err(_) => "not known",
+        Ok(Says::Erasure(content)) => format!("case {}", content.act.case_number),
+        Ok(Says::Acceptance(taken)) => format!("for {}", taken.whom),
+        Err(_) => String::from("case not known"),
     };
     let Line { number, at, .. } = &owed.line;
-    format!("{number}\t{at}\t{outcome} (case {asked})")
+    format!("{number}\t{at}\t{outcome} ({asked})")
 }
 
 #[cfg(test)]

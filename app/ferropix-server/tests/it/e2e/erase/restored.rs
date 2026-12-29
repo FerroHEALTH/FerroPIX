@@ -13,6 +13,7 @@ use std::sync::Arc;
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::{Service, Telemetry};
 use ferropix_server::config::section::db::SealingKey;
+use ferropix_server::feed::erase::accept::{Whom, accept};
 use ferropix_server::feed::erase::journal::{Journal, JournalError};
 use ferropix_server::feed::erase::replay::{self, Order, ReplayError};
 use ferropix_server::feed::erase::standing::{self, AnewError};
@@ -288,6 +289,48 @@ async fn the_number_of_a_patient_from_after_the_backup_is_refused_again() {
         traces.push(trace);
     }
     assert_eq!(traces[0], traces[1], "the restored store has the same one");
+}
+
+#[tokio::test]
+async fn a_replay_refuses_no_number_that_was_accepted_after_the_erasure() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let number = (HOSPITAL.0, HOSPITAL.1);
+    let by = super::context();
+    let accepting = accept(site.store(), &journal, number, Whom::Another, &by)
+        .await
+        .expect("it is accepted");
+    assert!(
+        accepting.commit().await.expect("it commits"),
+        "with its line"
+    );
+    let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert!(
+        said[2].contains("taken again (for another-person)"),
+        "{said:?}"
+    );
+    assert_eq!(0, count(&night, "source_record").await, "the record went");
+    assert_eq!(
+        0,
+        count(&night, "erased_number").await,
+        "the number is free"
+    );
+    assert_eq!(
+        1,
+        count(&night, "erasure").await,
+        "the acceptance is no erasure"
+    );
+    standing::admitted(&night, Some(&journal))
+        .await
+        .expect("the store is served");
 }
 
 #[tokio::test]

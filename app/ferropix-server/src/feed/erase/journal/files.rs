@@ -17,7 +17,7 @@ use base64::engine::general_purpose::STANDARD;
 use secrecy::ExposeSecret as _;
 use uuid::Uuid;
 
-use crate::feed::erase::journal::{Content, Files, JournalError, Line, at, or_gone};
+use crate::feed::erase::journal::{Files, JournalError, Line, Says, at, or_gone};
 use crate::store::seal::IdentifierValue;
 
 /// The layout every line names.
@@ -160,25 +160,25 @@ impl Files {
     pub(in crate::feed::erase) fn write_pending(
         &self,
         journal: Uuid,
-        content: &Content,
+        says: &Says,
     ) -> Result<(), JournalError> {
-        let number = content.number;
+        let (number, act, at) = says.act();
         let damaged = |what| JournalError::Damaged { line: number, what };
         let mut plain =
-            serde_json::to_vec(content).map_err(|_holds_ids| damaged("it cannot be written"))?;
+            serde_json::to_vec(says).map_err(|_holds_ids| damaged("it cannot be written"))?;
         plain.resize(plain.len().next_multiple_of(STEP), b' ');
         let sealed = self
             .sealer
             .seal(journal, plain.as_slice())
             .map_err(JournalError::Seal)?;
-        let written = jiff::Timestamp::from_microsecond(content.act.at)
+        let written = jiff::Timestamp::from_microsecond(at)
             .map_err(|_out_of_range| damaged("its instant is out of range"))?;
         let line = Line {
             format: FORMAT.to_owned(),
             journal,
             number,
             at: written.to_string(),
-            name: self.name(journal, content.act.id),
+            name: self.name(journal, act),
             sealed: Some(STANDARD.encode(sealed)),
         };
         self.write(&self.pending(number, &line.name), &encoded(&line)?)
@@ -220,7 +220,7 @@ impl Files {
     pub(in crate::feed::erase) fn content(
         &self,
         line: &Line,
-    ) -> Result<Option<Content>, JournalError> {
+    ) -> Result<Option<Says>, JournalError> {
         let damaged = |what| JournalError::Damaged {
             line: line.number,
             what,
@@ -235,12 +235,13 @@ impl Files {
             .sealer
             .open_bytes(line.journal, &sealed)
             .map_err(|_unopened| damaged("its sealed part does not open"))?;
-        let content: Content = serde_json::from_slice(plain.expose_secret())
+        let says: Says = serde_json::from_slice(plain.expose_secret())
             .map_err(|_quotes_it| damaged("its sealed part does not read"))?;
-        if content.number != line.number || self.name(line.journal, content.act.id) != line.name {
+        let (number, act, _at) = says.act();
+        if number != line.number || self.name(line.journal, act) != line.name {
             return Err(damaged("its sealed part is another line's"));
         }
-        Ok(Some(content))
+        Ok(Some(says))
     }
 }
 

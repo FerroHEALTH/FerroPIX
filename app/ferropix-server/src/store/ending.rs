@@ -6,7 +6,7 @@
 //! A subscriber that ends its own is sent nothing from that moment on (PMIR 1.6.0
 //! §2:3.94.4.5). When an administrator or an erasure ends one, the messages that tell of
 //! an erasure go out first, since the subscriber holds a copy of what was erased (GDPR
-//! Art. 19), and within [`TIME`]. One that is `off` asked to be sent nothing, so it is sent
+//! Art. 19), and within seven days. One that is `off` asked to be sent nothing, so it is sent
 //! nothing then either. Whoever is not told by a message is named to the administrator, who
 //! tells them. No specification governs an end by anyone but the subscriber: our own design.
 

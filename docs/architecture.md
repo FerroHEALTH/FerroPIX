@@ -337,6 +337,11 @@ the audit record name who was told and who was not.
   as for any the store does not hold. A server whose key is not the one of the traces does
   not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
   17(3)(b) and (c)).
+- **An erased number is accepted again** (`feed::erase::accept`) by a steward or an
+  administrator, who says whom it is for (another person, or the same patient) and why. Its
+  trace goes, and the act takes the next line of the journal, since the replay of the
+  erasure would else write the trace back and refuse the new person. The line holds the
+  trace and not the number.
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
@@ -1923,6 +1928,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/persons/two-numbers` | how many persons hold two different numbers in a domain that gives a person one (section 5.1) |
 | `GET /operator/persons/shared-numbers` | the numbers more than five persons hold, masked, each with how many (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
+| `POST /operator/erased-numbers/accept` | an erased number that is taken again, for whom and why (section 4.2) |
 | `POST /operator/erasures/preview`, `POST /operator/erasures` | what goes with a record, and its erasure (section 4.2); administrator |
 | `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |

@@ -93,6 +93,19 @@ gets no credential. A `401` or `403` after the renewal is a failed attempt,
 and the subscription's `error` names the refusal. A failed post is tried again with a doubling
 wait.
 
+Answer with an error status, or with `200` and a message `Bundle` whose
+`MessageHeader.response.code` says what became of the message (PMIR 1.6.0
+§2:3.93.4.2.2). FerroPIX reads that code:
+
+| Your `200` | What FerroPIX does |
+|---|---|
+| `ok`, no body, or a body without such a code | the message is delivered |
+| `transient-error` | a failed attempt: the message is tried again |
+| `fatal-error` | the message is not sent again by itself, the subscription's `status` is `error` at once, and the later messages wait until an administrator decides or you enable the subscription |
+
+The subscription's `error` names the code and the issue types of your
+`OperationOutcome`, never its text.
+
 A subscriber that you name on a pseudonymisation domain gets the patients'
 pseudonyms in these messages, and nobody else learns of them
 ([Pseudonyms](pseudonyms.md#in-the-feed)).
@@ -108,8 +121,8 @@ did not take. A message can arrive twice when its answer got lost: the
 `MessageHeader.id` is then the same.
 
 A subscriber that refuses one message for good holds back the ones behind it. An
-administrator sees who is behind with `GET /operator/deliveries`, and can pass
-over that message with a reason
+administrator sees who is behind with `GET /operator/deliveries`, and can have that
+message tried again once the subscriber is repaired, or pass over it with a reason
 ([The operator API](../operate/operator-api.md)). The subscriber then never
 learns of that change. The `feed_recipients` readiness indicator is `degraded`
 while anybody is behind; the server stays ready.

@@ -958,7 +958,14 @@ refusal in the subscription's `error`. No message is dropped: a merge or a
 merge undone that a subscriber never hears of leaves a record under the wrong
 person there. Once the attempts of `[pmir] feed` are spent the subscription's
 `status` is `error` with the latest failure (PMIR 1.6.0 §2:3.94.4.1.3), and the
-sender goes on with the same message at the longest wait. A change made
+sender goes on with the same message at the longest wait. A subscriber may refuse a
+message in a `200` too, whose `MessageHeader.response.code` reports the outcome
+(§2:3.93.4.2.2): `transient-error` is a failed attempt like any other, and after
+`fatal-error`, which FHIR R4 gives "no point in re-sending without change", the
+message waits without another attempt until an operator decides on it or the
+subscriber enables its subscription, with `error` as the `status` at once (#1333). An
+answer without a readable code counts as taken. The failure names the code and the
+issue types, never the answer's text. A change made
 meanwhile is queued too, since only `off` disables a subscription
 (§2:3.94.4.4). The first message taken sets the `status` back to `active` (FHIR R4
 `Subscription`, on errors), and an enable makes the first one due at once. The

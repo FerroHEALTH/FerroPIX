@@ -8,8 +8,9 @@
 //! who a person is, an ITI-93 message or an ITI-10 notification, is not: after the
 //! attempts it is tried again at the longest wait until its recipient takes it
 //! or an operator passes over it, and the subscriber's subscription says `error`
-//! meanwhile (PMIR 1.6.0 §2:3.94.4.1.3). Only an ITI-10 notification to a
-//! consumer the configuration no longer names is given up.
+//! meanwhile (PMIR 1.6.0 §2:3.94.4.1.3). An ITI-93 message a subscriber answers with
+//! `fatal-error` waits without another attempt until an operator decides on it. Only
+//! an ITI-10 notification to a consumer the configuration no longer names is given up.
 //!
 //! The sender wakes when a message is written, when the next one falls due,
 //! and at least every [`IDLE`]. Every [`PRUNE_EVERY`] it deletes the
@@ -27,6 +28,8 @@
 //! certificate (PMIR 1.6.0 §2:3.93.5). No specification governs the sender:
 //! our own design.
 
+mod feed;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,7 +43,7 @@ use crate::audit::records::{self, Identifier};
 use crate::config::section::hl7v2::Consumer;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::outbox::Retention;
-use crate::config::section::profiles::{FeedConsumer, consumer_of};
+use crate::config::section::profiles::FeedConsumer;
 use crate::feed::load;
 use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
 use crate::store::{Store, StoreError, shared_number};
@@ -377,6 +380,22 @@ async fn prune(store: &Store, retention: Retention) {
     }
 }
 
+/// Why a recipient did not take a message, in words that name no patient.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Failure {
+    /// The message is tried again.
+    Again(String),
+    /// The recipient refuses the message as it is, so only an operator, or the
+    /// subscriber's own enable, has it tried again.
+    Refused(String),
+}
+
+impl From<String> for Failure {
+    fn from(failure: String) -> Self {
+        Self::Again(failure)
+    }
+}
+
 /// Delivers one claimed row and records how it went.
 async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     let row = match readable(store, row).await {
@@ -390,15 +409,24 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     let (outcome, backoff) = match row.channel {
         Channel::Xcpd => match channels.xcpd.as_ref() {
             Some(channel) => (
-                post(&channel.client, &row, http::HeaderMap::new()).await,
+                post(&channel.client, &row, http::HeaderMap::new())
+                    .await
+                    .map(drop)
+                    .map_err(Failure::from),
                 Some(channel.backoff),
             ),
-            None => (Err(String::from("the channel is switched off")), None),
+            None => (
+                Err(Failure::Again(String::from("the channel is switched off"))),
+                None,
+            ),
         },
         Channel::Pmir => match channels.pmir.as_ref() {
-            Some(channel) => (feed(store, channel, &row).await, Some(channel.backoff)),
+            Some(channel) => (
+                feed::feed(store, channel, &row).await,
+                Some(channel.backoff),
+            ),
             None => (
-                Err(String::from("the channel is switched off")),
+                Err(Failure::Again(String::from("the channel is switched off"))),
                 Some(SWITCHED_OFF),
             ),
         },
@@ -406,13 +434,14 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
             let consumer = configured(channel, &row)?;
             Some((channel, consumer))
         }) {
-            Some((channel, consumer)) => {
-                (notify(channel, consumer, &row).await, Some(channel.backoff))
-            }
+            Some((channel, consumer)) => (
+                notify(channel, consumer, &row).await.map_err(Failure::from),
+                Some(channel.backoff),
+            ),
             None => (
-                Err(String::from(
+                Err(Failure::Again(String::from(
                     "no configured consumer has the notification's name",
-                )),
+                ))),
                 None,
             ),
         },
@@ -423,7 +452,12 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
             tracing::info!(row = %row.id, channel = row.channel.as_str(), attempt, "an outbox message is delivered");
             outbox::delivered(store, row.id).await
         }
-        Err(failure) => {
+        Err(Failure::Refused(failure)) => {
+            tracing::error!(row = %row.id, channel = row.channel.as_str(), attempt, failure = %failure, "a recipient refuses a message for good; it waits for an operator");
+            subscription_failed(store, &row, &failure).await;
+            outbox::refused(store, row.id, &failure).await
+        }
+        Err(Failure::Again(failure)) => {
             let spent = attempt >= row.max_attempts;
             let retry = backoff
                 .filter(|_| !spent || row.channel != Channel::Xcpd)
@@ -466,7 +500,8 @@ async fn readable(store: &Store, mut row: Claimed) -> Result<Option<Claimed>, St
     Ok(Some(row))
 }
 
-/// Sets the subscription of an ITI-93 row whose attempts are spent to `error`.
+/// Sets the subscription of an ITI-93 row to `error`, whose attempts are spent or
+/// whose subscriber refused it.
 ///
 /// It holds the latest failure, so the subscriber reads why it is behind (PMIR 1.6.0
 /// §2:3.94.4.1.3).
@@ -590,70 +625,12 @@ fn sent_failure(error: &ferrobridge_hl7v2::mllp::sender::SendError) -> String {
     }
 }
 
-/// The headers the row's subscription asks each message to carry (FHIR R4
-/// `Subscription.channel.header`, each `name: value`), marked sensitive, as
-/// one may carry the subscriber's credential; none for another channel.
-async fn headers(store: &Store, row: &Claimed) -> Result<http::HeaderMap, String> {
-    let Some(subscription) = row.subscription else {
-        return Ok(http::HeaderMap::new());
-    };
-    crate::store::subscription::headers(store, subscription)
-        .await
-        .map_err(|_error| String::from("the subscription's headers could not be read"))?
-        .fields()
-        .map_err(|_no_value| String::from("a channel header is no `name: value` field"))
-}
-
-/// Delivers the row's ITI-93 message with its subscription's headers:
-/// through the client of the Consumer whose prefix serves its endpoint,
-/// with that Consumer's credential in place of any `Authorization` header
-/// the subscription names, or with no credential under no prefix.
-async fn feed(store: &Store, channel: &PmirChannel, row: &Claimed) -> Result<(), String> {
-    let mut headers = headers(store, row).await?;
-    let destination = url::Url::parse(&row.destination)
-        .map_err(|_error| String::from("the endpoint is no URL"))?;
-    let Some(consumer) = consumer_of(&channel.consumers, &destination) else {
-        return post(&channel.client, row, headers).await;
-    };
-    // NOTE: PMIR 1.6.0 §2:3.94.5: no credential travels in the subscription, so the Consumer's own one replaces it.
-    headers.remove(http::header::AUTHORIZATION);
-    let body = row.payload.expose_secret();
-    let sent = consumer
-        .client
-        .send(&http::Method::POST, &destination, |request| {
-            request
-                .headers(headers.clone())
-                .header(http::header::CONTENT_TYPE, row.media_type.as_str())
-                .body(body.to_owned())
-        })
-        .await;
-    match sent {
-        Ok(response) if refuses_credential(response.status()) => Err(format!(
-            "the consumer refused the credential: {}",
-            response.status()
-        )),
-        Ok(response) => answered(response.status()),
-        Err(ferrohealth_smart::client::outbound::SendError::Transport(error)) => {
-            Err(unanswered(&error))
-        }
-        Err(_) => Err(String::from(
-            "no credential could be obtained for the consumer",
-        )),
-    }
-}
-
-/// Whether `status` refuses the credential a request presented: `401`
-/// after the renewal the client already made once (RFC 6750 §3.1), or
-/// `403`.
-fn refuses_credential(status: http::StatusCode) -> bool {
-    status == http::StatusCode::UNAUTHORIZED || status == http::StatusCode::FORBIDDEN
-}
-
-/// The outcome of an answer with `status`: a `2xx` is delivered, and
-/// anything else a failure named by its status.
-fn answered(status: http::StatusCode) -> Result<(), String> {
+/// The answer `response` when it is a `2xx`, and anything else a failure named by
+/// its status.
+fn answered(response: reqwest::Response) -> Result<reqwest::Response, String> {
+    let status = response.status();
     if status.is_success() {
-        Ok(())
+        Ok(response)
     } else {
         Err(format!("the endpoint answered {status}"))
     }
@@ -671,13 +648,13 @@ fn unanswered(error: &reqwest::Error) -> String {
 }
 
 /// Posts the row's payload to its destination through `client` with
-/// `headers`: a `2xx` is delivered, and anything else a failure named by its
-/// status or its kind, never its body.
+/// `headers`, and returns the `2xx`: anything else is a failure named by its status or
+/// its kind, never its body.
 async fn post(
     client: &reqwest::Client,
     row: &Claimed,
     headers: http::HeaderMap,
-) -> Result<(), String> {
+) -> Result<reqwest::Response, String> {
     let sent = client
         .post(row.destination.as_str())
         .headers(headers)
@@ -686,7 +663,7 @@ async fn post(
         .send()
         .await;
     match sent {
-        Ok(response) => answered(response.status()),
+        Ok(response) => answered(response),
         Err(error) => Err(unanswered(&error)),
     }
 }

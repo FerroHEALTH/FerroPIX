@@ -191,6 +191,27 @@ async fn a_contact_the_leading_source_removes_stays_away() {
     assert_no_contact(&harness, "after a restart").await;
     master(&harness, &contact).await;
     assert_no_contact(&harness, "after the master identity came again").await;
+    let gp = json!([{"reference": "Practitioner/gp-1"}]);
+    let more = json!({"contact": contact["contact"], "generalPractitioner": gp});
+    master(&harness, &more).await;
+    assert_no_contact(&harness, "after a new general practitioner alone").await;
+    assert_eq!(gp, served(&harness).await["generalPractitioner"]);
+}
+
+#[tokio::test]
+async fn a_master_identity_changed_and_changed_back_leads_and_one_sent_again_does_not() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let there = json!({"address": [{"city": "Voorbeeldstad"}]});
+    master(&harness, &there).await;
+    source(&harness, HOSPITAL, &json!({"deceasedBoolean": true})).await;
+    master(&harness, &there).await;
+    assert_eq!(json!(true), served(&harness).await["deceasedBoolean"]);
+    master(&harness, &json!({"address": [{"city": "Proefdorp"}]})).await;
+    master(&harness, &there).await;
+    assert_eq!(there["address"], served(&harness).await["address"]);
 }
 
 /// What the master identity states that a later correction may not bring back.

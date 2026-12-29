@@ -39,7 +39,9 @@ PIXm Manager names in `targetId`:
   and the general practitioner when the record has none of its own. These two
   return until the master identity's own Source removes them. Nothing else of it
   is shown, so an address, a contact or a death that a hospital deleted does not
-  come back from the older master identity, also when that is sent again unchanged.
+  come back from the older master identity, also when that is sent again unchanged or with
+  only another link or general practitioner. Any other change in it shows the master
+  identity from then on.
 - `active` is `false` when the Source of every record says so
   ([below](#an-inactive-patient)).
 - `meta.security` holds the strictest confidentiality any of the person's records has

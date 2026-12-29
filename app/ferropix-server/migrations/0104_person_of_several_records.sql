@@ -81,7 +81,8 @@ $$;
 
 -- As 0094_confidentiality.sql made it, with the record of the master identity
 -- and whether every record is inactive, read from the window it had. A master identity
--- is as recent as the first of the versions that state what its head does.
+-- is as recent as the first of the versions that state what its head does, its links and
+-- its general practitioner aside, which are shown without its lead.
 CREATE OR REPLACE FUNCTION pix.serve(persons uuid[]) RETURNS void
     LANGUAGE sql
     SET search_path = pg_catalog
@@ -105,7 +106,9 @@ AS $$
                        WHERE e.record_id = r.id AND e.version > coalesce((
                            SELECT max(o.version) FROM pix.source_record_version o
                            WHERE o.record_id = r.id
-                             AND o.demographics IS DISTINCT FROM h.demographics), 0)
+                             AND o.demographics - '{link,generalPractitioner}'::text[]
+                                 IS DISTINCT FROM
+                                 h.demographics - '{link,generalPractitioner}'::text[]), 0)
                    ) ELSE h.received_at END AS received_at
             FROM pix.source_record_version h
             WHERE h.record_id = r.id AND h.version = r.head_version

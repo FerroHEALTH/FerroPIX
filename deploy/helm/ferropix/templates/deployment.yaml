@@ -29,6 +29,25 @@ spec:
         {{- include "ferropix.podSecurity" . | nindent 8 }}
       # Longer than the server's drain, [server] drain_delay and shutdown_timeout.
       terminationGracePeriodSeconds: 30
+      {{- if ne (dig "db" "migrate" true .Values.config) false }}
+      # The migrations and the refill of the scoring fields, which take as long as the store
+      # is large. No probe watches an init container, so neither is cut short by the startup
+      # probe below (Kubernetes documentation, Init Containers).
+      initContainers:
+        - name: migrate
+          image: {{ include "ferropix.image" (list .Values.image .Chart) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["db", "migrate"]
+          env:
+            - name: FERROPIX_CONFIG
+              value: /etc/ferropix/ferropix.toml
+          securityContext:
+            {{- include "ferropix.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "ferropix.serverMounts" . | nindent 12 }}
+      {{- end }}
       containers:
         - name: ferropix
           image: {{ include "ferropix.image" (list .Values.image .Chart) | quote }}
@@ -65,26 +84,7 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
-            - name: config
-              mountPath: /etc/ferropix
-              readOnly: true
-            - name: secrets
-              mountPath: /run/secrets/ferropix
-              readOnly: true
-            - name: state
-              mountPath: /var/lib/ferropix
-            - name: tmp
-              mountPath: /tmp
-            {{- if .Values.database.caConfigMap }}
-            # The database CA, for a URL's sslrootcert=/etc/ferropix-db-ca/ca.crt
-            # (PostgreSQL 19 documentation, section 32.19.1).
-            - name: db-ca
-              mountPath: /etc/ferropix-db-ca
-              readOnly: true
-            {{- end }}
-            {{- with .Values.extraVolumeMounts }}
-            {{- toYaml . | nindent 12 }}
-            {{- end }}
+            {{- include "ferropix.serverMounts" . | nindent 12 }}
         {{- with .Values.extraContainers }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

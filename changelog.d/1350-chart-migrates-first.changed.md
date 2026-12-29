@@ -1,0 +1,1 @@
+- The Helm chart runs `ferropix db migrate` in an init container before the server starts, unless `config.db.migrate` is `false`. A long rewrite of the scoring fields is no longer cut short by the startup probe after 150 seconds.

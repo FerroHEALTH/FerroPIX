@@ -191,7 +191,7 @@ fn push_criterion(
             query.push(")");
         }
         Criterion::Active(values) => {
-            query.push("(p.status = 'active') = ANY(");
+            query.push("(p.status = 'active' AND s.active IS NOT FALSE) = ANY(");
             query.push_bind(values.clone());
             query.push(")");
         }

@@ -557,7 +557,7 @@ changes and a domain is never deleted; the statement reads the domain row
 by that id, so a retired domain is refused at once. Minting a pseudonym is
 its own write. A PDQm search reads the served row and the search keys of
 each person (`pix.person_served`, `pix.person_search_key`, #722): the
-record the answer shows a person by with the strictest confidentiality of its
+record the answer shows a person by, the master identity beside it, the strictest confidentiality of its
 records (section 6.2), and each value a string or telecom parameter matches,
 folded for the default match. `pix.serve` writes them,
 called by a statement trigger on `pix.link`, `pix.source_record` and
@@ -601,9 +601,41 @@ such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
 a link the order is compared over every record of both persons, and ITI-119 compares
 the input's with every current record of a person (#1308): one record that states the
-input's order settles it, and without one the person is graded as such a pair is. `ferropix matching
+input's order settles it, and without one the person is graded as such a pair is.
+**When the name tells.** The children of one birth who are named seldom share a first
+given name; a stand-in such as "Baby girl" they do. So a birth or a sex that is not
+read (below) holds a pair only where no name of the patient's own agrees: two records
+of one family name, one first given name and one full birth date are of one child when
+one of the two bears that name as its own. A record does when the name is the one it
+leads with, its Source does not call it temporary (R4 `name-use` `temp`), and the
+record began more than 180 days after the birth. The number is our own design: a birth
+may be registered weeks later (within 42 days in England,
+<https://www.gov.uk/register-birth>), and twins born early move to another hospital
+late. A record that began
+earlier may still show the stand-in, however often it was sent since, and no list of
+such words is kept: FerroPIX knows none of any language. Two second given names of
+which neither begins the other settle nothing, since twins may share a first name and
+differ in the second. A name never outweighs what is known: not two orders that
+differ, and not an order or "one of several" beside a record that does not state the
+same order, whose twin that record may be about. The bit is kept
+with the scoring features, so a feed reads nothing more for it. A record loaded long
+after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
+told from a name.
+A birth order or a sex that is stated and not read is not the same as none
+(#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
+below 1, an element without a value unless its `data-absent-reason` says that the
+Source knows none (`masked` and `as-text` say that there is a value). The version keeps such an element without its value, with the reason
+`error` when FerroPIX could not read it, so ITI-78 shows it too, and the sender
+is told by a warning. A sex or a multiple birth known before stays, but not a
+single birth, which the new value may correct, nor an order beside a PID-25 that is not
+read: the patient is then one of several, since the order of the wrong child would join
+the two. Where no name tells, such a birth joins no other without a steward, with the
+`birth_order_unsaid` conflict, and such a sex no record that states one, with the
+`gender_unread` conflict. The operator API counts such records by domain.
+Both grade `probable` at most. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
+which a release up to v0.0.70 could make, and those a record with such a birth or
+sex is in; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is
@@ -865,7 +897,8 @@ Patient Identification Domain (`public_base_url`, PMIR 1.6.0
 §2:3.93.4.1.3), then every identifier a PIX query answers for the person
 (section 6.1), each with its domain's `system`; its demographics are the
 current version of one open link's record, an `authoritative` domain's
-first, then the most recently received (decision D21); a merged person
+first, then the most recently received (decision D21), with the links and
+the general practitioner of the master identity beside it (D42); a merged person
 reads `active = false` with a `link` of type `replaced-by` to its active
 survivor and no demographics, since its records moved to the survivor
 (FHIR R4 Patient, "Patient records that have been merged"; PMIR 1.6.0
@@ -2073,3 +2106,4 @@ The milestones carry the order; every issue cites the section it builds.
 | D39 | What the top bar's search panel answers as the steward types | the console's pages, the identifier domains and the preferences whose names hold the words, the domains read from the operator API's domain list; never a person, so the panel writes no BALP record and no steward action; a patient search runs only on Enter or the panel's last row, posted, and records what D26 records | no specification governs it; BALP 1.1.4 §1:52.4.1.6 wants a Query record per patient search, and a search at every pause in typing would record searches the steward never submitted |
 | D40 | The error body outside the FHIR and IHE routes | RFC 9457 problem details, `application/problem+json`, through the `problem` module of `ferrohealth-server`: the operator API, the health and metrics routes and the stack's own `408` (a body that had not arrived), `413`, `429`, `503` (load, and a handler past its timeout, RFC 9110 §15.6.4) and panic `500` there; FerroPIX's types defined once in a `ProblemTypes` registry under `https://ferropix.eu/docs/operate/problems.html#`, each `type` a section of that book page; a status that says all there is to say is `about:blank`; a detail is a fixed sentence, never a value of the request; the FHIR face and the XCPD gateway keep the `OperationOutcome` and the SOAP answer | RFC 9457 §3.1 and §4 define the members and ask that a type URI resolve to its documentation, §5 that a problem carry no more than the client needs; FHIR R4 `http.html` §3.1.0.4.2 prescribes the `OperationOutcome` on a FHIR route; the family adopts RFC 9457 for every other error body (owner, 2026-10-28, #379) |
 | D41 | Where a write's audit record waits | inserted into `pix.audit_outbox` in the write's transaction, before COMMIT, DEFLATE-compressed and sealed under the store's key; delivered by `ihe-atna`'s forwarder, the delivered row deleted, a refused one moved to `pix.audit_quarantine`; a read's record stays on the segment spool, withdrawn and replaced by the record of the refusal when it is late (#742) | ITI TF-2 §3.20.4.1.1 asks a sender to store a record and send it when it can, and BALP 1.1.4 that the access be recorded; where the record waits no specification governs: our own design, so a committed change never lacks its record and a refused one never claims success |
+| D42 | What a person of several records shows | the record D21 names leads, and beside it the person's master identity shows its links to related persons, and its `generalPractitioner` when the leading record has none; no other element of it is shown, and sent again unchanged, or with other links or another general practitioner alone, it does not lead anew; `active` is `false` when every record is one its Source calls inactive, and a Source that says so of one record while another stays in use is told by a `warning` | PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist the master identities, and FHIR R4 makes `Patient.active` a modifier; a master identity that led would hide a death or a new name a hospital sends after it, and a deleted value looks like one never stated, so filling in a death, an address, a telephone number or a contact would undo a correction; how records make one Patient is our own design |

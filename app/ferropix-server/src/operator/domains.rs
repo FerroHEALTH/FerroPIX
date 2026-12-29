@@ -24,7 +24,7 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::domain::{
     DEFAULT_LIMIT, DayFeeds, Domain, DomainChange, DomainPage, DomainQuery, Domains, FED_DAYS,
-    FEEDS, Feed, FeedOutcome, MAX_LIMIT, NewDomain,
+    FEEDS, Feed, FeedOutcome, MAX_LIMIT, NewDomain, Unread,
 };
 use ferropix_operator_api::patient::{DomainKind, IdentifierType};
 use http::StatusCode;
@@ -171,11 +171,13 @@ pub async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<DomainPage
     };
     let feeds = feeds(&mut snapshot, id).await?;
     let fed_per_day = fed_per_day(&mut snapshot, id).await?;
+    let unread = unread(&mut snapshot, id).await?;
     snapshot.commit().await?;
     Ok(Some(DomainPage {
         domain: row.document()?,
         feeds,
         fed_per_day,
+        unread,
     }))
 }
 
@@ -211,6 +213,25 @@ async fn feeds(connection: &mut PgConnection, id: Uuid) -> Result<Vec<Feed>, Ope
             })
         })
         .collect()
+}
+
+/// Counts the current records of the domain `id` that hold a multiple birth or an
+/// administrative gender that is not read, off the front of their scoring features
+/// ([`crate::matching::features`]).
+async fn unread(connection: &mut PgConnection, id: Uuid) -> Result<Unread, OperatorError> {
+    let (births, genders): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE get_byte(b.features, 0) & 63 = 4),
+                count(*) FILTER (WHERE get_byte(b.features, 0) & 64 = 64)
+         FROM pix.record_block b
+         WHERE b.domain_id = $1 AND b.active AND NOT b.removed AND b.features IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(Unread {
+        births: count(births),
+        genders: count(genders),
+    })
 }
 
 /// Reads the versions the domain `id` received on each of the last

@@ -17,10 +17,17 @@
 //! birth or a gender that is not read unless the patient's own given name tells
 //! ([`named_alike`]; `docs/architecture.md` §5.1). No specification governs the
 //! conflicts or the floor: our own design.
+//!
+//! Two records of which neither has a name of the patient's own may be of two children of
+//! one birth although neither says that there was one ([`unnamed`]), and so may two of
+//! a young child to which one Source gave two numbers ([`two_numbers`], #1370).
+
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use crate::matching::subject::{MultipleBirth, Name, Subject};
+use crate::matching::subject::{IdentifierKey, MultipleBirth, Name, Subject};
 
 /// A difference no shared identifier and no score outweighs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -52,6 +59,12 @@ pub enum Conflict {
     /// The Source of one stated an administrative gender that is not read, and the
     /// other states one: the two may be a boy and a girl of one birth.
     GenderUnread,
+    /// Neither has a name of the patient's own, so the two may be children of one birth
+    /// of which neither says a word ([`unnamed`]).
+    Unnamed,
+    /// The patient is a young child and holds two numbers of one identifier domain, so
+    /// their Source may have given them to two children ([`two_numbers`]).
+    TwoNumbers,
     /// The identifier one of them is fed under was the other's before, and a message that
     /// does not agree with the other began a record of its own.
     NumberPassedOn,
@@ -89,9 +102,21 @@ pub fn conflicts(a: &Subject, b: &Subject) -> Vec<Conflict> {
 /// records of one ([`named_alike`]).
 #[must_use]
 pub fn gender_unread(a: &Subject, b: &Subject) -> bool {
-    ((a.gender_unread && (b.gender_unread || b.gender.is_some()))
-        || (b.gender_unread && a.gender.is_some()))
-        && !named_alike(a, b)
+    other_gender(a, b) && !named_alike(a, b)
+}
+
+/// Returns whether a gender that is not read may be another one than the other states.
+fn other_gender(a: &Subject, b: &Subject) -> bool {
+    (a.gender_unread && (b.gender_unread || b.gender.is_some()))
+        || (b.gender_unread && a.gender.is_some())
+}
+
+/// Returns whether nothing but a name of the patient's own ([`named_alike`]) lets `a` and
+/// `b` be one, since the birth or the gender one of them states is not read.
+#[must_use]
+pub fn by_name_alone(a: &Subject, b: &Subject) -> bool {
+    let unread = |one: &Subject| one.births().contains(&MultipleBirth::Unread);
+    (unread(a) || unread(b) || other_gender(a, b)) && named_alike(a, b)
 }
 
 /// Returns whether a name of `a` and one of `b` state the same family name and the same
@@ -101,6 +126,65 @@ fn one_name(a: &Name, b: &Name) -> bool {
         && !a.given.is_empty()
         && a.family == b.family
         && a.given.first() == b.given.first()
+}
+
+/// Returns whether the first given name of `name`, which `a` and `b` share, is the
+/// patient's own by one of the two ([`Subject::is_named`]).
+fn is_own(name: &Name, a: &Subject, b: &Subject) -> bool {
+    let given = name.given.first();
+    given.is_some_and(|given| a.is_named(given) || b.is_named(given))
+}
+
+/// Returns whether a name of `a` and one of `b` are [`one_name`] and `holds` of the two.
+fn shared_name(a: &Subject, b: &Subject, holds: impl Fn(&Name, &Name) -> bool) -> bool {
+    a.names
+        .iter()
+        .any(|x| b.names.iter().any(|y| one_name(x, y) && holds(x, y)))
+}
+
+/// Returns whether `a` and `b`, born on one day, may be two children of one birth by name.
+///
+/// The name they share is of neither the patient's own, or both began before a child
+/// surely has one and they share none.
+///
+/// A stand-in such as "Baby girl" is all a hospital has of a newborn, and an alias of a
+/// child that is named since. Second given names say nothing here, since a patient states
+/// them in one record and not in another.
+#[must_use]
+pub fn unnamed(a: &Subject, b: &Subject) -> bool {
+    a.birth == b.birth
+        && !shared_name(a, b, |name, _| is_own(name, a, b))
+        && ((a.stand_in && b.stand_in) || shared_name(a, b, |_, _| true))
+}
+
+/// Returns whether `a` and `b` both state one place in the order of a birth, which says
+/// which child it is where no name does. "No multiple birth" is no such place: some
+/// sources send it for everybody.
+#[must_use]
+pub fn same_order(a: &[MultipleBirth], b: &[MultipleBirth]) -> bool {
+    a.iter()
+        .any(|birth| matches!(birth, MultipleBirth::Order(_)) && b.contains(birth))
+}
+
+/// Returns the domains in which the numbers `a` of one and `b` of the other name two: each
+/// holds a number of it that the other does not.
+///
+/// One they share takes nothing back: it may be the number of the mother, which her
+/// hospital sends beside that of each child.
+pub fn contested<'k>(
+    a: &'k BTreeSet<IdentifierKey>,
+    b: &'k BTreeSet<IdentifierKey>,
+) -> impl Iterator<Item = Uuid> + 'k {
+    a.difference(b)
+        .map(IdentifierKey::domain)
+        .filter(|one| b.difference(a).any(|theirs| theirs.domain() == *one))
+}
+
+/// Returns whether the numbers `a` of one and `b` of the other name two in one domain
+/// ([`contested`]).
+#[must_use]
+pub fn two_numbers(a: &BTreeSet<IdentifierKey>, b: &BTreeSet<IdentifierKey>) -> bool {
+    contested(a, b).next().is_some()
 }
 
 /// Returns whether `a` and `b` state two second given names, neither of them the
@@ -123,24 +207,19 @@ fn other_second_names(a: &Name, b: &Name) -> bool {
 #[must_use]
 pub fn named_alike(a: &Subject, b: &Subject) -> bool {
     let born = a.birth.is_some_and(|birth| birth.day.is_some()) && a.birth == b.birth;
-    born && a.names.iter().any(|x| {
-        b.names.iter().any(|y| {
-            one_name(x, y)
-                && !other_second_names(x, y)
-                && x.given
-                    .first()
-                    .is_some_and(|given| a.is_named(given) || b.is_named(given))
-        })
-    })
+    born && shared_name(a, b, |x, y| !other_second_names(x, y) && is_own(x, a, b))
 }
 
 /// Returns what keeps `a` and `b` apart by what the two state of a multiple birth
-/// ([`births`]), a value that is not read only where the name does not tell
-/// ([`named_alike`]).
+/// ([`births`]), or by neither having a name of its own ([`unnamed`]).
+///
+/// A value that is not read does so only where the name does not tell ([`named_alike`]), and
+/// a missing name only while no order says that the two are one child.
 #[must_use]
 pub fn births_between(a: &Subject, b: &Subject) -> Option<Conflict> {
     let (one, other) = (a.births(), b.births());
     unless_named(births(one, other), (one, other), || named_alike(a, b))
+        .or_else(|| (!same_order(one, other) && unnamed(a, b)).then_some(Conflict::Unnamed))
 }
 
 /// Returns `found`, what keeps two persons apart who state `a` and `b` of a multiple
@@ -225,10 +304,7 @@ pub fn births_of_person(one: &[MultipleBirth], person: &[MultipleBirth]) -> Opti
 /// multiple birth is asked beside it ([`births_between`]).
 #[must_use]
 pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
-    let named = a
-        .names
-        .iter()
-        .any(|x| b.names.iter().any(|y| one_name(x, y)));
+    let named = shared_name(a, b, |_, _| true);
     let born = a.birth.is_some_and(|birth| birth.day.is_some()) && a.birth == b.birth;
     let gender = a.gender.is_none() || b.gender.is_none() || a.gender == b.gender;
     named && born && gender && !gender_unread(a, b) && !twins(a, b)
@@ -236,10 +312,15 @@ pub fn may_link_alone(a: &Subject, b: &Subject) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use uuid::Uuid;
+
     use super::{
         Conflict, births, births_between, births_of_person, conflicts, may_link_alone, named_alike,
+        two_numbers,
     };
-    use crate::matching::subject::{Birth, MultipleBirth, Name, Subject};
+    use crate::matching::subject::{Birth, IdentifierKey, MultipleBirth, Name, Subject};
 
     fn subject(year: Option<u16>, gender: Option<&str>) -> Subject {
         Subject {
@@ -431,6 +512,82 @@ mod tests {
         assert_eq!(None, births_between(&first, &first));
         let single = own(&["mohammed"], Some(Single));
         assert_eq!(None, births_between(&first, &single));
+    }
+
+    #[test]
+    fn two_newborns_without_a_name_of_their_own_are_joined_by_one_order_alone() {
+        use MultipleBirth::{Order, Single};
+        let baby = |given: &[&str], birth| Subject {
+            stand_in: true,
+            multiple_birth: birth,
+            ..named(given, Some("female"))
+        };
+        let unnamed = Some(Conflict::Unnamed);
+        for (one, other, held) in [
+            (None, None, unnamed),
+            (Some(Single), Some(Single), unnamed),
+            (Some(Single), None, unnamed),
+            (Some(Single), Some(Order(1)), unnamed),
+            (Some(Order(2)), Some(Order(2)), None),
+        ] {
+            let (a, b) = (baby(&["baby"], one), baby(&["baby"], other));
+            assert_eq!(held, births_between(&a, &b), "{one:?} {other:?}");
+            assert_eq!(held, births_between(&b, &a), "{other:?} {one:?}");
+        }
+        let silent = baby(&["baby"], None);
+        for other in [&["baby", "a"][..], &["ada"], &[]] {
+            assert_eq!(unnamed, births_between(&silent, &baby(other, None)));
+        }
+        let own = named(&["ada"], Some("female"));
+        assert_eq!(None, births_between(&own, &baby(&["ada"], None)));
+        assert_eq!(None, births_between(&own, &silent), "no name is shared");
+        let later = Subject {
+            birth: Some(Birth {
+                year: 1958,
+                day: Some((3, 15)),
+            }),
+            ..baby(&["baby"], None)
+        };
+        assert_eq!(None, births_between(&silent, &later), "born on another day");
+    }
+
+    #[test]
+    fn a_name_neither_leads_with_joins_no_two() {
+        let renamed = |given: &str| Subject {
+            names: [given, "baby"]
+                .iter()
+                .flat_map(|given| named(&[*given], None).names)
+                .collect(),
+            ..named(&[], None)
+        };
+        let held = births_between(&renamed("ada"), &renamed("eva"));
+        assert_eq!(Some(Conflict::Unnamed), held);
+        assert_eq!(None, births_between(&renamed("ada"), &renamed("ada")));
+        let second = |given| named(&["maria", given], None);
+        assert_eq!(None, births_between(&second("ada"), &second("eva")));
+    }
+
+    #[test]
+    fn two_numbers_of_one_domain_are_two_whatever_else_is_in_common() {
+        let keys = |held: &[(u128, u8)]| {
+            held.iter()
+                .map(|(domain, hmac)| IdentifierKey::new(Uuid::from_u128(*domain), [*hmac; 32]))
+                .collect::<BTreeSet<_>>()
+        };
+        let hospital = keys(&[(1, 1), (9, 9)]);
+        for (other, two) in [
+            (keys(&[(1, 2), (9, 9)]), true),
+            (keys(&[(1, 1), (9, 9)]), false),
+            (keys(&[(1, 1), (1, 2)]), false),
+            (keys(&[(1, 2), (1, 3)]), true),
+            (keys(&[(2, 2), (9, 9)]), false),
+            (keys(&[]), false),
+        ] {
+            assert_eq!(two, two_numbers(&hospital, &other), "{other:?}");
+            assert_eq!(two, two_numbers(&other, &hospital), "{other:?}");
+        }
+        let of_mother = |child| keys(&[(1, child), (1, 7)]);
+        assert!(two_numbers(&of_mother(1), &of_mother(2)));
     }
 
     #[test]

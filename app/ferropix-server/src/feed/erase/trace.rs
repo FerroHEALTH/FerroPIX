@@ -11,7 +11,7 @@
 //! site names (GDPR Art. 9(2)(h), 17(3)). No specification says how an index remembers
 //! an erasure: our own design (#1352).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::config::section::db::SealingKey;
 use crate::feed::FeedError;
+use crate::feed::erase::Pseudonym;
 use crate::store::StoreError;
 use crate::store::seal::{HMAC_LEN, IdentifierValue, SealError, Sealer};
 
@@ -51,8 +52,10 @@ pub struct Traces(Arc<Sealer>);
 pub(super) struct Left {
     /// The id of the key they are made with, as base64.
     pub key: String,
-    /// The traces, as base64.
+    /// The traces of the numbers, as base64.
     pub traces: BTreeSet<String>,
+    /// The traces of the pseudonyms, as base64, by the namespace of their domain.
+    pub pseudonyms: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Traces {
@@ -99,20 +102,34 @@ impl Traces {
         }
     }
 
-    /// Returns the traces of `numbers`, which are of the domain `system`.
+    /// Returns the traces of `numbers`, which are of the domain `system`, and of
+    /// `pseudonyms`.
     pub(super) fn left(
         &self,
         system: &str,
         numbers: &[IdentifierValue],
+        pseudonyms: &BTreeSet<Pseudonym>,
     ) -> Result<Left, SealError> {
-        let trace = |value| Ok(STANDARD.encode(self.of(system, value)?.0));
-        Ok(Left {
-            key: STANDARD.encode(self.0.key_id().as_bytes()),
-            traces: numbers
-                .iter()
-                .map(trace)
-                .collect::<Result<_, SealError>>()?,
-        })
+        let mut left = Left {
+            key: self.key(),
+            ..Left::default()
+        };
+        for number in numbers {
+            left.traces
+                .insert(STANDARD.encode(self.of(system, number)?.0));
+        }
+        for pseudonym in pseudonyms {
+            let value = IdentifierValue::new(&pseudonym.value).ok_or(SealError::Malformed)?;
+            let trace = STANDARD.encode(self.of(&pseudonym.namespace, &value)?.0);
+            let of = left.pseudonyms.entry(pseudonym.namespace.clone());
+            of.or_default().insert(trace);
+        }
+        Ok(left)
+    }
+
+    /// The id of the key, as base64.
+    fn key(&self) -> String {
+        STANDARD.encode(self.0.key_id().as_bytes())
     }
 }
 
@@ -125,33 +142,47 @@ impl Trace {
     where
         E: sqlx::PgExecutor<'c>,
     {
-        sqlx::query("UPDATE pix.erased_number SET refused_at = now() WHERE trace = $1")
-            .bind(self.0.as_slice())
-            .execute(executor)
-            .await?;
+        sqlx::query(
+            "UPDATE pix.erased_number SET refused_on = (now() AT TIME ZONE 'UTC')::date
+             WHERE trace = $1 AND refused_on IS DISTINCT FROM (now() AT TIME ZONE 'UTC')::date",
+        )
+        .bind(self.0.as_slice())
+        .execute(executor)
+        .await?;
         Ok(())
     }
 }
 
 /// Has the store refuse the numbers of `left`, which are of the domain `system`, for the
-/// whole time from now.
+/// whole time from now, and its pseudonyms for good. Returns false, and keeps none, when
+/// they are of another key than `key`: the server would refuse to start beside them.
 pub(super) async fn keep(
     connection: &mut PgConnection,
     system: &str,
     left: &Left,
-) -> Result<(), StoreError> {
-    let traces: Vec<&str> = left.traces.iter().map(String::as_str).collect();
-    sqlx::query(
-        "INSERT INTO pix.erased_number (trace, key_id, system)
-         SELECT decode(t, 'base64'), decode($2, 'base64'), $3 FROM unnest($1::text[]) t
-         ON CONFLICT (trace) DO UPDATE SET erased_at = now()",
-    )
-    .bind(&traces)
-    .bind(&left.key)
-    .bind(system)
-    .execute(connection)
-    .await?;
-    Ok(())
+    key: &Traces,
+) -> Result<bool, StoreError> {
+    if left.key != key.key() {
+        return Ok(left.traces.is_empty() && left.pseudonyms.is_empty());
+    }
+    let numbers = std::iter::once((system, &left.traces, false));
+    let pseudonyms = left.pseudonyms.iter();
+    let pseudonyms = pseudonyms.map(|(namespace, traces)| (namespace.as_str(), traces, true));
+    for (system, traces, lasting) in numbers.chain(pseudonyms) {
+        let traces: Vec<&str> = traces.iter().map(String::as_str).collect();
+        sqlx::query(
+            "INSERT INTO pix.erased_number (trace, key_id, system, lasting)
+             SELECT decode(t, 'base64'), decode($2, 'base64'), $3, $4 FROM unnest($1::text[]) t
+             ON CONFLICT (trace) DO UPDATE SET erased_on = excluded.erased_on",
+        )
+        .bind(&traces)
+        .bind(&left.key)
+        .bind(system)
+        .bind(lasting)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(true)
 }
 
 /// Deletes each trace whose number nobody sent for `keep`, by the clock of the database,
@@ -162,7 +193,8 @@ where
 {
     let gone = sqlx::query(
         "DELETE FROM pix.erased_number
-         WHERE greatest(erased_at, refused_at) < now() - $1 * interval '1 second'",
+         WHERE NOT lasting AND greatest(erased_on, refused_on)
+             < ((now() - $1 * interval '1 second') AT TIME ZONE 'UTC')::date",
     )
     .bind(i64::try_from(keep.as_secs()).unwrap_or(i64::MAX))
     .execute(executor)

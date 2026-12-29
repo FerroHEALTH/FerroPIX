@@ -32,6 +32,7 @@ use crate::matching::features;
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::store::StoreError;
+use crate::store::blocking::unpacked_keys;
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
 use crate::store::shared_number::{self, Numbers};
@@ -180,6 +181,9 @@ struct Other {
     /// Whether it holds a different identifier than the version in a domain
     /// that gives a person one.
     contradicts: bool,
+    /// Whether one of the two carries the own identifier of the other, read of a record
+    /// that shares an authoritative one.
+    names_own: bool,
 }
 
 impl Other {
@@ -192,10 +196,19 @@ impl Other {
         found
     }
 
+    /// Returns whether the name, the order of birth or a number says that `me` and the
+    /// record are of one child of a birth and not of two ([`conflict::unnamed`]).
+    fn tells(&self, me: &Me<'_>) -> bool {
+        self.names_own
+            || conflict::same_order(me.subject.births(), self.subject.births())
+            || !conflict::unnamed(me.subject, &self.subject)
+    }
+
     /// Returns the conflicts the evidence of the pair names when it grades
     /// `grade`: every one of a pair that could link alone, and of any other
     /// the identifiers, the birth order and a gender that is not read alone, since
-    /// its fields show the rest. A pair with none names a birth order one of the two leaves out.
+    /// its fields show the rest. A pair with none names a birth order one of the two leaves
+    /// out, or that neither has a name of its own.
     fn named(&self, me: &Me<'_>, grade: Grade) -> Vec<Conflict> {
         let mut found = self.conflicts(me);
         if found.is_empty() {
@@ -209,6 +222,7 @@ impl Other {
                         | Conflict::BirthOrder
                         | Conflict::BirthOrderUnsaid
                         | Conflict::GenderUnread
+                        | Conflict::Unnamed
                 )
             });
         }
@@ -279,7 +293,9 @@ async fn noted(
     let joining = current.is_none()
         && !read.deterministic.iter().any(|other| {
             conflict::may_link_alone(me.subject, &other.subject)
-                && conflict::births_between(me.subject, &other.subject).is_none()
+                && other.tells(me)
+                && conflict::births_between(me.subject, &other.subject)
+                    .is_none_or(|found| found == Conflict::Unnamed)
         });
     holders.extend(current);
     let count = holders.len().saturating_add(usize::from(joining));
@@ -403,6 +419,9 @@ async fn probabilistic(
             continue;
         }
         scored.evidence.conflicts = other.named(me, scored.grade);
+        if feeder.auto_link && scored.evidence.conflicts.is_empty() && fits_two(me, other, &pairs) {
+            scored.evidence.conflicts.push(Conflict::TwoNumbers);
+        }
         if feeder.auto_link
             && scored.grade == Grade::Certain
             && scored.evidence.conflicts.is_empty()
@@ -442,7 +461,8 @@ async fn probabilistic(
 /// Merges the younger person of `pair` into the older on the score `scored` of
 /// `me` and `other` with no steward, and returns the older and the younger, or merges nothing
 /// and returns the conflict that forbids it: the two hold different identifiers
-/// in a domain that gives a person one, or a steward keeps them apart.
+/// in a domain that gives a person one, a steward keeps them apart, or they may be two
+/// children of one birth.
 async fn link_alone(
     connection: &mut PgConnection,
     (me, other): (&Me<'_>, &Other),
@@ -467,6 +487,14 @@ async fn link_alone(
     if let Some(conflict) = found {
         return Ok(Err(conflict));
     }
+    if young(me.subject)
+        && conflict::two_numbers(
+            &older.every_number(me.numbers)?,
+            &younger.every_number(me.numbers)?,
+        )
+    {
+        return Ok(Err(Conflict::TwoNumbers));
+    }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {
         context,
@@ -483,6 +511,30 @@ async fn link_alone(
     )
     .await?;
     Ok(Ok((older, younger)))
+}
+
+/// Returns whether `subject` is a child so young that two numbers of one domain may be of
+/// two children of one birth ([`conflict::two_numbers`]).
+fn young(subject: &Subject) -> bool {
+    subject
+        .birth
+        .is_some_and(|birth| birth.young_at(jiff::Timestamp::now()))
+}
+
+/// Returns whether `me` is a young child that could link alone to `other` and to another
+/// record of `pairs` that holds another number of one domain, and carries no number of
+/// `other` that says which of the two it is.
+fn fits_two(me: &Me<'_>, other: &Other, pairs: &[(PersonId, Option<Other>)]) -> bool {
+    let numbers = &other.subject.local_identifiers;
+    young(me.subject)
+        && me.subject.local_identifiers.is_disjoint(numbers)
+        && pairs
+            .iter()
+            .filter_map(|(_, beside)| beside.as_ref())
+            .any(|beside| {
+                conflict::may_link_alone(me.subject, &beside.subject)
+                    && conflict::two_numbers(numbers, &beside.subject.local_identifiers)
+            })
 }
 
 /// Grades `me` against each record of `blocked` that `kept` keeps, and
@@ -551,8 +603,21 @@ pub(super) struct Ranked {
     /// The identifiers it holds in the domains asked for, none when none
     /// were.
     pub held: Held,
+    /// The packed keys `held` is read from, of every identifier it holds.
+    keys: Option<Vec<u8>>,
     /// What its records state of a multiple birth, read with the identifiers.
     pub births: Vec<MultipleBirth>,
+}
+
+impl Ranked {
+    /// Returns every number it holds in any domain, one many persons hold by `numbers`
+    /// left out.
+    fn every_number(&self, numbers: &Numbers) -> Result<BTreeSet<IdentifierKey>, FeedError> {
+        unpacked_keys(self.keys.as_deref())
+            .filter(|key| !key.as_ref().is_ok_and(|key| numbers.is_shared(key)))
+            .collect::<Result<_, _>>()
+            .map_err(|error| FeedError::Store(StoreError::Seal(error)))
+    }
 }
 
 /// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,
@@ -610,6 +675,7 @@ pub(super) async fn lock_ranked(
                 person: PersonId::from_uuid(id),
                 master,
                 held,
+                keys,
                 births: features::multiple_births(births.as_deref().unwrap_or_default())
                     .map_err(StoreError::from)?,
             })

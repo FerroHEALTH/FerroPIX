@@ -9,17 +9,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 use crate::feed::{Context, FeedError, Feeder, apart};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
-use crate::matching::subject::MultipleBirth;
+use crate::matching::subject::{IdentifierKey, MultipleBirth};
 use crate::store::held::Held;
 use crate::store::record::{PersonId, RecordId};
 
 use super::merge::{candidates, merge};
 use super::{
     LinkKind, Linked, Me, MergeKind, Other, Ranked, lock_ranked, new_person, open_link, score_pair,
+    young,
 };
 
 /// What the deterministic tier did.
@@ -52,6 +54,10 @@ pub(super) struct Joined {
 /// when any of its records holds another value than `me`, than a record of
 /// the person `me` is in, or than one of a person joined before it, since
 /// the merge would give one person both.
+///
+/// Nor is a person of whom nothing says that it is the same child of a birth
+/// ([`Conflict::Unnamed`]), nor while the child is young one that holds another number of
+/// one domain ([`Conflict::TwoNumbers`]).
 ///
 /// A person a steward keeps apart from one that is joined ([`apart::kept`]) is
 /// held apart too, with the [`Conflict::KeptApart`] conflict.
@@ -224,7 +230,7 @@ pub(super) fn held_for_review(
 
 /// Takes out of `ranked`, which holds `persons`, each one that may not join, and
 /// returns them with why: a steward keeps it apart, it holds another identifier,
-/// or it is another child of one birth or may be. A person that `stays` is never
+/// it is another child of one birth or may be, or one Source knows it by another number. A person that `stays` is never
 /// taken out.
 async fn hold_apart(
     connection: &mut PgConnection,
@@ -248,6 +254,13 @@ async fn hold_apart(
             .map(|person| (person, Conflict::AuthoritativeIdentifier)),
     );
     taken_out.extend(births_apart(ranked, (me, matches), &stays));
+    if young(me.subject) {
+        taken_out.extend(
+            numbers_apart(ranked, (me, matches), &stays)?
+                .into_iter()
+                .map(|person| (person, Conflict::TwoNumbers)),
+        );
+    }
     Ok(taken_out)
 }
 
@@ -255,7 +268,8 @@ async fn hold_apart(
 /// `me`, a person that `stays` or one kept before it, or that may be, and returns
 /// those it took out with which of the two it is ([`conflict::births`]). A value that is
 /// not read holds none of whom a record of `matches` bears the name of `me`
-/// ([`conflict::unless_named`]).
+/// ([`conflict::unless_named`]). A person of whom nothing is said of a birth is held too
+/// unless one of its records that may link to `me` alone tells (`Other::tells`).
 fn births_apart(
     ranked: &mut Vec<Ranked>,
     (me, matches): (&Me<'_>, &[Other]),
@@ -276,7 +290,17 @@ fn births_apart(
             })
         };
         let stated = (births.as_slice(), person.births.as_slice());
-        let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, named);
+        let tells = || {
+            matches.iter().any(|other| {
+                other.person == person.person
+                    && conflict::may_link_alone(me.subject, &other.subject)
+                    && other.tells(me)
+            })
+        };
+        let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, named)
+            .or_else(|| {
+                (!conflict::same_order(stated.0, stated.1) && !tells()).then_some(Conflict::Unnamed)
+            });
         if let Some(conflict) = found {
             apart.insert(person.person, conflict);
         } else {
@@ -285,6 +309,70 @@ fn births_apart(
         found.is_none()
     });
     apart
+}
+
+/// Takes out of `ranked` each person that may be another child of one birth than `me` by the
+/// numbers of one domain, and returns those it took out ([`conflict::two_numbers`]).
+///
+/// Where `me`, a person that `stays` and the others hold two numbers of a domain between
+/// them, the name and the shared number fit two children. A person is then the same one only
+/// when a record of `matches` carries the own number of `me`, or `me` that of the record, or
+/// when it holds such a number of `me` in common, so a record that carries none of them
+/// joins nobody and brings no two together. A number two such persons hold is of neither:
+/// it may be their mother's.
+fn numbers_apart(
+    ranked: &mut Vec<Ranked>,
+    (me, matches): (&Me<'_>, &[Other]),
+    stays: impl Fn(PersonId) -> bool,
+) -> Result<BTreeSet<PersonId>, FeedError> {
+    let mut mine: BTreeSet<IdentifierKey> = me
+        .subject
+        .local_identifiers
+        .iter()
+        .chain(&me.authoritative)
+        .chain(me.own.as_ref())
+        .filter(|key| !me.numbers.is_shared(key))
+        .copied()
+        .collect();
+    let mut others = Vec::with_capacity(ranked.len());
+    for person in ranked.iter() {
+        let numbers = person.every_number(me.numbers)?;
+        if stays(person.person) {
+            mine.extend(numbers);
+        } else {
+            others.push((person.person, numbers));
+        }
+    }
+    let mut contested: BTreeSet<Uuid> = BTreeSet::new();
+    for (index, (_, numbers)) in others.iter().enumerate() {
+        contested.extend(conflict::contested(&mine, numbers));
+        for (_, other) in others.iter().skip(index + 1) {
+            contested.extend(conflict::contested(numbers, other));
+        }
+    }
+    let of_two = |key: &IdentifierKey, numbers: &BTreeSet<IdentifierKey>| {
+        others
+            .iter()
+            .any(|(_, theirs)| theirs.contains(key) && conflict::two_numbers(numbers, theirs))
+    };
+    let same = |person: PersonId, numbers: &BTreeSet<IdentifierKey>| {
+        let named = matches
+            .iter()
+            .any(|other| other.person == person && other.names_own);
+        named
+            || (!conflict::two_numbers(&mine, numbers)
+                && (contested.is_empty()
+                    || numbers
+                        .intersection(&mine)
+                        .any(|key| contested.contains(&key.domain()) && !of_two(key, numbers))))
+    };
+    let apart: BTreeSet<PersonId> = others
+        .iter()
+        .filter(|(person, numbers)| !same(*person, numbers))
+        .map(|(person, _)| *person)
+        .collect();
+    ranked.retain(|person| !apart.contains(&person.person));
+    Ok(apart)
 }
 
 /// Takes out of `ranked` each person a steward keeps apart, as the pairs `kept`

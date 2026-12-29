@@ -69,6 +69,9 @@ export interface PersonIdentifier {
     last: string;
 }
 
+/** What a record states of a multiple birth, as `ferropix_operator_api::candidate::Birth` writes it. */
+export type Birth = 'not_stated' | 'unread' | 'single' | 'several' | { order: number };
+
 /** One record of a pair, with the person it is in. */
 export interface PairRecord {
     id: string;
@@ -76,6 +79,9 @@ export interface PairRecord {
     head_version: number;
     domain: DomainRef;
     demographics: Demographics;
+    birth: Birth;
+    /** When its source first told of the patient. */
+    began_at: string;
     person: string;
     person_status: PersonStatus;
     identifiers: IdentifierRow[];

@@ -69,6 +69,7 @@ pub(in crate::feed) async fn on(
         person,
         subject,
         contradicts: false,
+        names_own: false,
     };
     let mut conflicts = other.conflicts(me);
     conflicts.insert(0, Conflict::NumberPassedOn);

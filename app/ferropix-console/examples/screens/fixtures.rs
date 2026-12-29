@@ -9,7 +9,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{CHANGED, MERGE, PAIR, PERSON, TWINS, TWO_NUMBERS};
+use super::{CHANGED, MERGE, NEWBORNS, PAIR, PERSON, TWINS, TWO_NUMBERS};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -329,6 +329,7 @@ pub(super) fn candidate() -> serde_json::Value {
         "a": {
             "id": "r-ehr", "version": 4, "head_version": 4, "domain": ehr,
             "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" },
+            "birth": "not_stated", "began_at": "2026-12-02T08:40:00Z",
             "person": PERSON, "person_status": "active", "records": 3,
             "identifiers": [
                 identifier(json!({ "record": "r-ehr" }), &ehr, "471", "2026-12-18T08:02:00Z"),
@@ -339,6 +340,7 @@ pub(super) fn candidate() -> serde_json::Value {
         "b": {
             "id": "r-gp", "version": 2, "head_version": 2, "domain": gp,
             "demographics": { "names": [{ "family": "Sample", "given": ["Jordan"] }], "birth_date": "1980-01-01", "gender": "female" },
+            "birth": "not_stated", "began_at": "2026-12-17T10:00:00Z",
             "person": "0193f2a3-9e05-7000-8000-000000000002", "person_status": "active", "records": 1,
             "identifiers": [identifier(json!({ "record": "r-gp" }), &gp, "218", "2026-12-17T10:00:00Z")]
         },
@@ -382,6 +384,42 @@ fn with(
     document
 }
 
+/// A pair with long names that waits because one record states a second child and the
+/// other only that there were several.
+pub(super) fn newborns() -> serde_json::Value {
+    let changes = [
+        ("/id", json!(NEWBORNS)),
+        ("/evidence/conflicts", json!(["birth_order_unsaid"])),
+        ("/a/birth", json!({ "order": 2 })),
+        ("/b/birth", json!("several")),
+    ]
+    .map(|(at, value)| (at.to_owned(), value));
+    with(
+        candidate(),
+        changes
+            .into_iter()
+            .chain(long_names("Wilhelmina Alexandra", "Wilhelmina Alexandra")),
+    )
+}
+
+/// The changes that give the records of a pair one long family name, the first the given
+/// name `a` and the second `b`.
+fn long_names(a: &str, b: &str) -> impl Iterator<Item = (String, serde_json::Value)> {
+    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
+    [("a", json!(a)), ("b", json!(b))]
+        .into_iter()
+        .flat_map(move |(side, given)| {
+            [
+                (
+                    format!("/{side}/demographics/names"),
+                    json!([{ "family": family, "given": [given.clone()] }]),
+                ),
+                (format!("/evidence/fields/0/{side}"), json!(family)),
+                (format!("/evidence/fields/1/{side}"), given),
+            ]
+        })
+}
+
 /// A pair of twins with long names, who hold two national numbers that end
 /// alike.
 pub(super) fn twins() -> serde_json::Value {
@@ -397,7 +435,6 @@ pub(super) fn twins() -> serde_json::Value {
         "GP network",
         "local",
     );
-    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
     let national = json!({ "domain": bsn, "last": "123" });
     let mut changes = vec![
         ("/id", json!(TWINS)),
@@ -425,16 +462,7 @@ pub(super) fn twins() -> serde_json::Value {
     .into_iter()
     .map(|(pointer, value)| (pointer.to_owned(), value))
     .collect::<Vec<_>>();
-    for (side, given) in [("a", "Wilhelmina Alexandra"), ("b", "Wilhelmina Anastasia")] {
-        changes.extend([
-            (
-                format!("/{side}/demographics/names"),
-                json!([{ "family": family, "given": [given] }]),
-            ),
-            (format!("/evidence/fields/0/{side}"), json!(family)),
-            (format!("/evidence/fields/1/{side}"), json!(given)),
-        ]);
-    }
+    changes.extend(long_names("Wilhelmina Alexandra", "Wilhelmina Anastasia"));
     with(candidate(), changes)
 }
 
@@ -650,6 +678,11 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         ("GET", String::from("/operator/candidates"), candidates()),
         ("GET", format!("/operator/candidates/{PAIR}"), candidate()),
         ("GET", format!("/operator/candidates/{TWINS}"), twins()),
+        (
+            "GET",
+            format!("/operator/candidates/{NEWBORNS}"),
+            newborns(),
+        ),
         ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),

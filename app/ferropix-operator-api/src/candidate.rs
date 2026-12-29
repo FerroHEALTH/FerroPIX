@@ -164,7 +164,7 @@ pub struct Evidence {
     /// The hard conflicts that keep the pair from linking alone, as it was
     /// scored: `authoritative_identifier`, `birth_year`, `gender`,
     /// `master_identities`, `number_alone`, `kept_apart`, `birth_order`,
-    /// `birth_order_unsaid`, `gender_unread` or `number_passed_on`.
+    /// `birth_order_unsaid`, `gender_unread`, `unnamed`, `two_numbers` or `number_passed_on`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<String>,
     /// The blocking key that produced the pair, as `[matching]` names it;
@@ -191,6 +191,23 @@ pub struct PersonIdentifier {
     pub last: Masked,
 }
 
+/// What a record states of a multiple birth, which says whether another child may have been
+/// born beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Birth {
+    /// Nothing.
+    NotStated,
+    /// A value the server cannot read.
+    Unread,
+    /// No multiple birth.
+    Single,
+    /// One of several children, and not which.
+    Several,
+    /// The place in the order of the birth, from one.
+    Order(u16),
+}
+
 /// One record of a candidate, as the compare draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,6 +224,10 @@ pub struct CandidateRecord {
     pub domain: DomainRef,
     /// The record's demographics at the version shown.
     pub demographics: Demographics,
+    /// What the version shown states of a multiple birth.
+    pub birth: Birth,
+    /// When the record began, its Source's first message about it, RFC 3339 UTC.
+    pub began_at: String,
     /// The person the record is in.
     pub person: String,
     /// Whether that person is active or merged.

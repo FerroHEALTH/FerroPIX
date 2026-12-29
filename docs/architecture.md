@@ -263,7 +263,7 @@ row reads in order without a sequence.
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
 | `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
 | `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
-| `erased_number` | `trace`, `key_id`, `system`, `erased_at`, `refused_at` | one row per own number of an erased record: an HMAC under a key the store does not hold, and when a source last sent it |
+| `erased_number` | `trace`, `key_id`, `system`, `erased_on`, `refused_on`, `lasting` | one row per own number of an erased record and per pseudonym of an erased person: an HMAC under a key the store does not hold, and the day a source last sent the number |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -324,7 +324,11 @@ takes one record of one Source out of the store, in one transaction. No route ca
   so a feed that waited for the erasure finds it. ITI-104 answers `422` `business-rule`,
   ITI-93 the same for that one identity, HL7 v2 `AE`; a merge that names one on either side
   is refused too. A number a record only carries refuses nothing. The trace goes
-  `keep_numbers` after the last refused message. A message that removes the number answers
+  `keep_numbers` after the last refused message, also while the journal is not whole. It has
+  days and no instants (GDPR Art. 5(1)(c)), since an instant would name its act. An erased
+  pseudonym leaves a trace that does not lapse, and `pseudonym return` gives it to nobody:
+  the record under it may be kept longer. A replay leaves out traces of another key and says
+  so. A message that removes the number answers
   as for any the store does not hold. A server whose key is not the one of the traces does
   not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
   17(3)(b) and (c)).
@@ -619,6 +623,20 @@ same order, whose twin that record may be about. The bit is kept
 with the scoring features, so a feed reads nothing more for it. A record loaded long
 after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
 told from a name.
+**When nobody says a word of the birth** (#1370). Most hospitals never state a multiple
+birth, and some send "no" for everybody, so two unnamed twins under one number say nothing
+that parts them. Two records born on one day are therefore held, with the `unnamed`
+conflict and at most `probable`, when the name they share is of neither the patient's own
+as above, or when both began in the first 180 days and share none. One same order on both
+releases them, and so does the own number of one record carried by the other: its Source
+then says which patient it means, which another number both carry, such as the mother's,
+does not. ITI-119 and the scorer know no own number and grade such a pair `probable`.
+Children who are loaded later all begin on that day, so for them the Source is asked: while
+the child is under five years at the join, two persons that hold two numbers of one
+domain, each one that the other does not hold, wait, with the `two_numbers` conflict. A third record that fits
+both joins neither, unless it carries the number of one. From the fifth birthday a person
+registered twice becomes one by an authoritative number as before. The ages are our own
+design.
 A birth order or a sex that is stated and not read is not the same as none
 (#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
 below 1, an element without a value unless its `data-absent-reason` says that the
@@ -627,13 +645,15 @@ Source knows none (`masked` and `as-text` say that there is a value). The versio
 is told by a warning. A sex or a multiple birth known before stays, but not a
 single birth, which the new value may correct, nor an order beside a PID-25 that is not
 read: the patient is then one of several, since the order of the wrong child would join
-the two. Where no name tells, such a birth joins no other without a steward, with the
+the two. A PID-25 of 1 beside a PID-24 of no is read as no multiple birth, since some
+Sources send 1 for every child (#1370). Where no name tells, such a birth joins no other without a steward, with the
 `birth_order_unsaid` conflict, and such a sex no record that states one, with the
 `gender_unread` conflict. The operator API counts such records by domain.
 Both grade `probable` at most. `ferropix matching
-unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make, and those a record with such a birth or
-sex is in; an upgrade changes none of them. The rule of a BSN system drops
+unconfirmed` lists, each with its reasons, the persons a number joined whose records do
+not all agree, which a release up to v0.0.70 could make, those a record with such a birth
+or sex is in, a name alone telling or not, and those the two rules above would hold; an
+upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is

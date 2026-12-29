@@ -24,6 +24,7 @@ use crate::feed::{Context, FeedError, announce, merging};
 use crate::store::identifier::Rule;
 use crate::store::pseudonym::{self, withdrawn};
 use crate::store::record::{self, PersonId, RecordId};
+use crate::store::seal::IdentifierValue;
 use crate::store::xref::{self, Ask, Lookup};
 use crate::store::{Store, StoreError};
 
@@ -98,6 +99,9 @@ pub enum ReturnError {
         /// The pseudonymisation domain it was to be given back in.
         domain: Uuid,
     },
+    /// Its patient was erased, and it is nobody else's (GDPR Art. 17(1), our own design).
+    #[error("the pseudonym is of an erased patient")]
+    Erased,
     /// The patient moved, or another request took the value, meanwhile.
     #[error("the patient changed meanwhile")]
     Changed,
@@ -172,9 +176,11 @@ pub async fn give(
     }
     let record = named_by(&mut transaction, store, asked, person).await?;
     let beside = others(&mut transaction, person, domain, asked.value).await?;
-    let holder = match spare {
-        Some(spare) => spare,
-        None => new_holder(&mut transaction, domain, asked.value).await?,
+    let holder = if let Some(spare) = spare {
+        spare
+    } else {
+        admit(&mut transaction, store, asked).await?;
+        new_holder(&mut transaction, domain, asked.value).await?
     };
     let recording = Recording {
         context,
@@ -206,6 +212,23 @@ pub async fn give(
         beside,
     };
     Ok((transaction, returned))
+}
+
+/// Refuses the pseudonym of `asked`, which nobody holds, when its patient was erased.
+async fn admit(
+    connection: &mut PgConnection,
+    store: &Store,
+    asked: &Asked,
+) -> Result<(), ReturnError> {
+    let value = IdentifierValue::new(asked.value.to_string());
+    let (Some(traces), Some(value)) = (store.traces(), value) else {
+        return Ok(());
+    };
+    let known = traces.admit(connection, &asked.namespace, &value).await;
+    known.map_err(|error| match error {
+        FeedError::Erased(_) => ReturnError::Erased,
+        other => ReturnError::Feed(other),
+    })
 }
 
 /// Returns the one active person the identifier of `asked` is cross-referenced

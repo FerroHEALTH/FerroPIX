@@ -121,7 +121,9 @@ fn conflict_code(conflict: Conflict) -> u8 {
         Conflict::BirthOrder => 6,
         Conflict::BirthOrderUnsaid => 7,
         Conflict::GenderUnread => 8,
-        Conflict::NumberPassedOn => 9,
+        Conflict::Unnamed => 9,
+        Conflict::TwoNumbers => 10,
+        Conflict::NumberPassedOn => 11,
     }
 }
 
@@ -137,7 +139,9 @@ fn conflict_of(code: u8) -> Result<Conflict, EvidenceError> {
         6 => Ok(Conflict::BirthOrder),
         7 => Ok(Conflict::BirthOrderUnsaid),
         8 => Ok(Conflict::GenderUnread),
-        9 => Ok(Conflict::NumberPassedOn),
+        9 => Ok(Conflict::Unnamed),
+        10 => Ok(Conflict::TwoNumbers),
+        11 => Ok(Conflict::NumberPassedOn),
         _ => Err(EvidenceError::Code("conflict")),
     }
 }
@@ -609,6 +613,8 @@ mod tests {
             vec![Conflict::BirthOrder],
             vec![Conflict::BirthOrderUnsaid],
             vec![Conflict::GenderUnread],
+            vec![Conflict::Unnamed],
+            vec![Conflict::TwoNumbers],
             vec![Conflict::NumberPassedOn],
         ];
         let mut shapes = 0;

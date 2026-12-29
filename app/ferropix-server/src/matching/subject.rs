@@ -30,6 +30,13 @@ use crate::matching::{normalise, unread};
 /// another hospital late. Six months leave room for both.
 const UNNAMED_DAYS: i64 = 180;
 
+/// The age until which two numbers of one identifier domain may be of two children of one birth.
+///
+/// No specification governs it: our own design. When the records of older children are
+/// loaded, each begins on that day, so when a record began says nothing of its name. Few
+/// children this young are registered twice in one place.
+const YOUNG_YEARS: i16 = 5;
+
 /// The extension that carries the mother's maiden name, which PDQm searches
 /// on (PDQm 3.2.0 §2:3.78.4.1.2.1, `mothersMaidenName`).
 pub const MOTHERS_MAIDEN_NAME: &str =
@@ -48,6 +55,9 @@ pub struct IdentifierKey {
 }
 
 impl IdentifierKey {
+    /// The bytes a key takes in a packed list: its domain and its HMAC.
+    pub const PACKED: usize = 48;
+
     /// Returns the key of the value whose HMAC is `hmac` in `domain`.
     #[must_use]
     pub const fn new(domain: Uuid, hmac: [u8; 32]) -> Self {
@@ -109,16 +119,29 @@ impl Birth {
         Some(Self { year, day })
     }
 
+    /// Returns the date, the last day of the year when it is stated to the year.
+    fn date(self) -> Option<jiff::civil::Date> {
+        let (month, day) = self.day.unwrap_or((12, 31));
+        let year = i16::try_from(self.year).ok()?;
+        jiff::civil::Date::new(year, month.try_into().ok()?, day.try_into().ok()?).ok()
+    }
+
+    /// Returns whether a child born then is so young at `at`, under five years, that two numbers of
+    /// one domain may be of two children of one birth.
+    #[must_use]
+    pub fn young_at(self, at: jiff::Timestamp) -> bool {
+        let at = jiff::tz::Offset::UTC.to_datetime(at).date();
+        self.date()
+            .and_then(|born| born.checked_add(jiff::Span::new().years(YOUNG_YEARS)).ok())
+            .is_some_and(|grown| at < grown)
+    }
+
     /// Returns whether a child born then may have no name yet at `at`, or is not born yet. A
     /// date without a day is taken as the last day of its year.
     #[must_use]
     pub fn unnamed_at(self, at: jiff::Timestamp) -> bool {
-        let (month, day) = self.day.unwrap_or((12, 31));
         let at = jiff::tz::Offset::UTC.to_datetime(at).date();
-        i16::try_from(self.year)
-            .ok()
-            .zip(i8::try_from(month).ok().zip(i8::try_from(day).ok()))
-            .and_then(|(year, (month, day))| jiff::civil::Date::new(year, month, day).ok())
+        self.date()
             .and_then(|born| at.since(born).ok())
             .is_some_and(|age| i64::from(age.get_days()) <= UNNAMED_DAYS)
     }
@@ -717,6 +740,21 @@ mod tests {
             ("1958-03-14", "2026-10-25", false),
         ] {
             assert_eq!(unnamed, born(date).unnamed_at(at(day)), "{date} on {day}");
+        }
+    }
+
+    #[test]
+    fn a_child_is_young_until_its_fifth_birthday() {
+        for (date, day, young) in [
+            ("2021-10-25", "2026-10-24", true),
+            ("2021-10-25", "2026-10-25", false),
+            ("2020-02-29", "2025-02-27", true),
+            ("2020-02-29", "2025-02-28", false),
+            ("2021", "2026-12-30", true),
+            ("1958-03-14", "2026-10-25", false),
+        ] {
+            let born = Birth::parse(date).unwrap();
+            assert_eq!(young, born.young_at(at(day)), "{date} on {day}");
         }
     }
 

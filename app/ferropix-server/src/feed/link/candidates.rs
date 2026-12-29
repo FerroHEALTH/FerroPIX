@@ -17,12 +17,14 @@ use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
 use crate::store::blocking::{FEED_OTHERS, PhoneticBinds, carried_keys, unpacked_keys};
 use crate::store::record::{PersonId, RecordId};
+use crate::store::seal::SealError;
 
 use super::{Head, Me, Other, store};
 
 /// A row of [`FEED_OTHERS`]: tier, id, head version or the transaction that
 /// wrote the block row version read, person, scoring features and their
-/// version, and the keys of the identifiers its head carries.
+/// version, and the keys of the identifiers its head carries, in tier `0` after
+/// that of its own.
 type OtherRow = (
     i32,
     Uuid,
@@ -66,6 +68,7 @@ impl Blocked {
             person: self.person,
             subject,
             contradicts: contradicts(self.keys.as_deref(), me)?,
+            names_own: false,
         })
     }
 }
@@ -199,8 +202,9 @@ pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedE
         let record = RecordId::from_uuid(record);
         let person = PersonId::from_uuid(person);
         if tier == 0 {
+            let (own, keys) = own_first(keys.as_deref())?;
             let mut subject = Subject::default();
-            read_into(&mut subject, &(features, version), keys.as_deref(), me)?;
+            read_into(&mut subject, &(features, version), keys, me)?;
             let head = i32::try_from(head)
                 .map_err(|_wide| FeedError::Store(StoreError::VersionOverflow))?;
             read.deterministic.push(Other {
@@ -208,7 +212,8 @@ pub(in crate::feed) fn others(rows: &[PgRow], me: &Me<'_>) -> Result<Read, FeedE
                 head: Head::Read(head),
                 person,
                 subject,
-                contradicts: contradicts(keys.as_deref(), me)?,
+                contradicts: contradicts(keys, me)?,
+                names_own: names_own(own, keys, me)?,
             });
         } else {
             read.blocked.push(Blocked {
@@ -235,6 +240,34 @@ fn read_into(
         .map_err(|error| FeedError::Store(StoreError::Seal(error)))?;
     features::decode_into(subject, features.0.as_deref(), features.1)
         .map_err(|error| FeedError::Store(error.into()))
+}
+
+/// Splits the packed keys `keys` of a row of tier `0` into that of the record's own
+/// identifier and those its head carries.
+fn own_first(keys: Option<&[u8]>) -> Result<(IdentifierKey, Option<&[u8]>), FeedError> {
+    let own = unpacked_keys(keys)
+        .next()
+        .unwrap_or(Err(SealError::Malformed))
+        .map_err(StoreError::Seal)?;
+    Ok((own, keys.and_then(|keys| keys.get(IdentifierKey::PACKED..))))
+}
+
+/// Returns whether `me` carries `own`, the own identifier of another record, or one of
+/// the packed keys `keys` that record carries is the own identifier of `me`: the one
+/// Source then says which patient of the other it means, as a laboratory does with the
+/// hospital's number.
+///
+/// Another number both carry says less: it may be the mother's.
+fn names_own(own: IdentifierKey, keys: Option<&[u8]>, me: &Me<'_>) -> Result<bool, FeedError> {
+    if me.subject.local_identifiers.contains(&own) || me.authoritative.contains(&own) {
+        return Ok(true);
+    }
+    for theirs in unpacked_keys(keys) {
+        if me.own == Some(theirs.map_err(StoreError::Seal)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Returns whether one of the packed keys `keys` a record's head carries is

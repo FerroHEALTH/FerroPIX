@@ -294,7 +294,7 @@ pub async fn others(
 
 #[cfg(test)]
 mod tests {
-    use ferropix_operator_api::candidate::CandidateRecord;
+    use ferropix_operator_api::candidate::{Birth, CandidateRecord};
     use ferropix_operator_api::patient::{
         Demographics, DomainKind, DomainRef, Masked, PersonStatus,
     };
@@ -335,6 +335,8 @@ mod tests {
                 kind: DomainKind::Local,
             },
             demographics: Demographics::default(),
+            birth: Birth::NotStated,
+            began_at: String::from("2026-06-01T00:00:00Z"),
             person: person.to_owned(),
             person_status: PersonStatus::Active,
             records: 1,

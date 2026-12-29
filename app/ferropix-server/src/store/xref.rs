@@ -35,7 +35,8 @@ use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock};
 
 use ferropix_operator_api::patient::IdentifierType;
-use sqlx::PgConnection;
+use sqlx::postgres::PgRow;
+use sqlx::{FromRow as _, PgConnection};
 use uuid::Uuid;
 
 use crate::config::section::pseudonym::Clients;
@@ -686,17 +687,18 @@ pub async fn identifiers_of(
     keys: &Sealer,
     persons: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Vec<Held>>, StoreError> {
-    let rows: Vec<PersonRow> = sqlx::query_as(IDENTIFIERS_OF)
+    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
+    // Each row goes to its person as it comes, so no list of all of them is kept.
+    sqlx::query(IDENTIFIERS_OF)
         .bind(persons)
+        .try_map(|row: PgRow| {
+            let (person, domain, system, sealed, plain, kind, period) = PersonRow::from_row(&row)?;
+            let theirs = by_person.entry(person).or_default();
+            theirs.push((domain, system, sealed, plain, kind, period));
+            Ok(())
+        })
         .fetch_all(&mut *connection)
         .await?;
-    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
-    for (person, domain, system, sealed, plain, kind, period) in rows {
-        by_person
-            .entry(person)
-            .or_default()
-            .push((domain, system, sealed, plain, kind, period));
-    }
     by_person
         .into_iter()
         .map(|(person, rows)| Ok((person, opened(keys, rows)?)))

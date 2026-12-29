@@ -313,7 +313,8 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   The erasure opens each waiting one, withdraws those that tell of the person or hold a
   number of the record, and announces the persons they told of as they are now. A waiting
   XCPD answer goes for a number another record carries too. One that does not open refuses
-  the erasure and is named, so an operator can pass over it. So does one that a sender has
+  the erasure and is named, so an operator can pass over it. The deletion of an earlier
+  erasure is left waiting, whatever number it holds. So does one that a sender has
   (`outbox.claimed_until`), because it could arrive after the deletion: the administrator
   asks again. A sender begins no message in the second half of its lease, so it ends within
   it.

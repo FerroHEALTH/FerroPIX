@@ -83,7 +83,7 @@ pub(super) const LABEL: (IssueType, &str) = (
 /// What a multiple birth is told that is not read.
 const BIRTH_UNREAD: (IssueType, &str) = (
     IssueType::Value,
-    "Patient.multipleBirth is not read: it has no value or an order below 1; this record joins no other by itself until you send true, false or the order from 1",
+    "Patient.multipleBirth is not read: it has no value or no order from 1; this record joins no other by itself until you send true, false or the order from 1",
 );
 
 /// What an administrative gender is told that is not read.

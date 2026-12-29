@@ -89,16 +89,17 @@ fn lost(extensions: &[Extension]) -> bool {
     reason.is_none_or(|reason| reason == ERROR)
 }
 
-/// Whether `patient` states a multiple birth that is not read: an order below one,
-/// or no value.
+/// Whether `patient` states a multiple birth that is not read: an order below one, or
+/// past what the matching holds, or no value.
 // NOTE: FHIR R4 Patient §8.1.4 has `multipleBirthInteger` "the actual birth order", which counts
 // from one; its type `integer` admits 0, so the resource is conformant and is not refused.
 #[must_use]
 pub fn birth_in(patient: &Patient) -> bool {
     match &patient.multiple_birth {
-        Some(PatientMultipleBirth::Integer(order)) => order
-            .value
-            .map_or_else(|| lost(&order.extension), |order| order < 1),
+        Some(PatientMultipleBirth::Integer(order)) => order.value.map_or_else(
+            || lost(&order.extension),
+            |order| !u16::try_from(order).is_ok_and(|order| order > 0),
+        ),
         Some(PatientMultipleBirth::Boolean(flag)) => flag.value.is_none() && lost(&flag.extension),
         None => false,
     }
@@ -139,6 +140,7 @@ mod tests {
         for (member, lost) in [
             (r#""multipleBirthInteger":0"#.to_owned(), true),
             (r#""multipleBirthInteger":-1"#.to_owned(), true),
+            (r#""multipleBirthInteger":70000"#.to_owned(), true),
             (r#""multipleBirthInteger":1"#.to_owned(), false),
             (r#""multipleBirthBoolean":false"#.to_owned(), false),
             (r#""active":true"#.to_owned(), false),

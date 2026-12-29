@@ -164,7 +164,10 @@ ferropix erasure new-journal --administrator 'an.administrator' \
   --reason 'the volume was lost on 1 December'
 ```
 
-An erasure that a restore undid is then known nowhere in FerroPIX. Ask your audit
+When `erasure.number_key_file` is another key by now, or the table is gone, the
+store also forgets the erased numbers, and the command says how many: a source that
+sends one brings the patient back. An erasure that a restore undid is then known
+nowhere in FerroPIX. Ask your audit
 repository for the erasures after the backup and do them again. `--apply` begins
 the journal and records who decided it. The same command begins the first journal
 of a store that holds patients, and ends the keeping when the `[erasure]` table

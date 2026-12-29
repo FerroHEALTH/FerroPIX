@@ -62,6 +62,7 @@ use crate::audit::{Audit, Unrecorded};
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_keys};
 use crate::feed::change::{Completed, Stated};
+use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
 use crate::feed::write::{Carried, Subjects};
@@ -318,6 +319,9 @@ impl Feeder {
             }
             Err(error @ FeedError::Unrecorded(_)) => Err(error),
             Err(error) => {
+                if let FeedError::Erased(trace) = &error {
+                    trace.sent_again(self.store.pool()).await?;
+                }
                 recording.refused(&error).await?;
                 Err(error)
             }
@@ -668,6 +672,10 @@ pub enum FeedError {
     /// the merge named when it joined two persons.
     #[error("the identifier was merged into another and takes no new version")]
     Subsumed(Option<Uuid>),
+    /// The identifier is one an administrator had erased, and the message
+    /// would bring its record back.
+    #[error("the identifier was erased and is not taken again")]
+    Erased(Trace),
     /// The identifier is not held, or was removed.
     #[error("the identifier is not held by the store")]
     NotFound,
@@ -716,6 +724,7 @@ impl FeedError {
             Self::UnknownDomain
                 | Self::Identifier { .. }
                 | Self::Subsumed(_)
+                | Self::Erased(_)
                 | Self::Gender
                 | Self::NotFound
                 | Self::SurvivorNotFound

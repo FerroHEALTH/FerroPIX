@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::erase::journal::compared::{Compared, Lapsed};
 use crate::feed::erase::journal::{Files, Head, Journal, JournalError, Newest};
+use crate::feed::erase::trace;
 use crate::store::{Store, StoreError};
 
 /// How often a server that runs holds its store against the journal.
@@ -131,6 +132,9 @@ pub async fn admitted(
         };
     };
     own(&mut transaction, journal, &head).await?;
+    if trace::strange(&mut transaction, Some(journal.traces())).await? > 0 {
+        return Err(JournalError::NumberKey);
+    }
     match whole(journal, &head).await {
         Err(JournalError::NotBegun) => {}
         known => return known.map(Some),
@@ -224,7 +228,7 @@ pub async fn watch(store: Store, journal: Journal) -> JournalError {
                 let error = ferrohealth_server::run::chain(&error);
                 tracing::error!(error = %error, "no record can be erased: the journal of erasures is not whole");
             }
-            Ok(_) if looks.is_multiple_of(LOOKS_A_DAY) => lapsed(&journal).await,
+            Ok(_) if looks.is_multiple_of(LOOKS_A_DAY) => lapsed(&store, &journal).await,
             Ok(_) => {}
         }
         looks = looks.wrapping_add(1);
@@ -232,8 +236,17 @@ pub async fn watch(store: Store, journal: Journal) -> JournalError {
     }
 }
 
-/// Takes away what the lines past their time say, and logs how many.
-async fn lapsed(journal: &Journal) {
+/// Takes away what the lines past their time say, and the traces of the numbers nobody
+/// sent for that time, and logs how many.
+async fn lapsed(store: &Store, journal: &Journal) {
+    match trace::lapse(store.pool(), journal.keep()).await {
+        Ok(0) => {}
+        Ok(numbers) => tracing::info!(numbers, "erased numbers are past their time"),
+        Err(error) => {
+            let error = ferrohealth_server::run::chain(&error);
+            tracing::error!(error = %error, "erased numbers past their time are kept still");
+        }
+    }
     match journal
         .work(|files| files.lapse(jiff::Timestamp::now()))
         .await
@@ -348,12 +361,21 @@ pub async fn anew(
             }
         ));
     }
+    let key = journal.map(Journal::traces);
+    let taken = trace::strange(&mut transaction, key).await?;
+    if taken > 0 {
+        say(format!(
+            "{taken} erased number(s) can be refused no more, since their key is not named: a source that sends one brings the patient back"
+        ));
+    }
     if apply {
+        trace::drop_strange(&mut transaction, key).await?;
         let call = records::Call::of_command(administrator, public_base_url);
         let outcome = if next.is_some() { "begun" } else { "ended" };
         let details = [
             ("line", head.number.to_string()),
             ("outcome", outcome.to_owned()),
+            ("numbers", taken.to_string()),
             ("reason", reason.to_owned()),
         ];
         let exchange = records::erasure_journal(&call, &details);

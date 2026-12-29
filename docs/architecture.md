@@ -183,7 +183,7 @@ message and position without quoting the line.
 | `[matching]` | the thresholds, the field weights, the blocking keys, `auto_link` |
 | `[pixm]`, `[pdqm]`, `[pmir]` | each profile's switch and options: `[pixm] remove_patient` (PIXm 3.1.0 §1:41.2.1), `[pdqm] deprecated` (which of the policy choices of PDQm 3.2.0 §2:3.78.4.1.3 case 6 the supplier takes), `[pmir] feed` (the outbound ITI-93 sender's retry bounds and, in `[[pmir.feed.consumers]]`, the Consumers it authenticates to with IUA or mutual TLS) |
 | `[hl7v2]` | `listen`, `default_charset`, `frame_limit`, the timeouts, `[[hl7v2.senders]]` (section 7) |
-| `[erasure]` | the journal of erasures: `journal`, `key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
+| `[erasure]` | the journal of erasures: `journal`, `key_file`, `number_key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
 | `[audit]` | the ATNA repository the BALP records go to (`[audit.endpoint]`, `ferrohealth-smart`'s endpoint table, whose `url` is a FHIR base for the FHIR Feed, BALP 1.1.4 §1:52.1.1.1, reached through its outbound client), the spool directory and its bounds |
 | `[terminology]` | the FHIR R4 terminology server the HL7 v2 face translates every table value on (`[terminology.endpoint]`, the same endpoint table, section 7) |
 | `[operator]` | the operator API switch (`enabled`, off by default; on requires `[auth]`) |
@@ -263,6 +263,7 @@ row reads in order without a sequence.
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
 | `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
 | `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
+| `erased_number` | `trace`, `key_id`, `system`, `erased_at`, `refused_at` | one row per own number of an erased record: an HMAC under a key the store does not hold, and when a source last sent it |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -314,6 +315,17 @@ takes one record of one Source out of the store, in one transaction. No route ca
   erased id, the HMAC of each number and each blocking key that no other record has, and one
   that is found refuses it all. A subscription whose criteria name a number or the person
   refuses it too; one that ended is emptied. What is sealed or packed is not read.
+- **An erased number is refused** (`feed::erase::trace`). The own number of each record that
+  went leaves an HMAC over the system of its domain and the number, under a key of its own
+  (`erasure.number_key_file`), because an HMAC cannot be written again under a new key. A
+  feed looks for it when it is about to insert a record, and under the lock of the number,
+  so a feed that waited for the erasure finds it. ITI-104 answers `422` `business-rule`,
+  ITI-93 the same for that one identity, HL7 v2 `AE`; a merge that names one on either side
+  is refused too. A number a record only carries refuses nothing. The trace goes
+  `keep_numbers` after the last refused message. A message that removes the number answers
+  as for any the store does not hold. A server whose key is not the one of the traces does
+  not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
+  17(3)(b) and (c)).
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
@@ -328,8 +340,10 @@ store that lacks one is not served.
 
 - **A line** is one file. In the open it has its journal, its number, its instant and an
   HMAC that names the act. Sealed under a key of its own it has the act as `erasure` holds
-  it, the random id of each record with a mark of each of its versions, and a mark of each
-  pseudonym that went. It holds no number, name or date of a patient. The sealed part is
+  it, the random id of each record with a mark of each of its versions, a mark of each
+  pseudonym that went, and the trace of each number, which a replay writes for every line
+  that reads, also when the store has none of its records or they are left. It holds no
+  number, name or date of a patient. The sealed part is
   padded, so its size does not tell how much went. Line 0 is written when the journal
   begins and erases nothing; its name is an HMAC of the journal's id, so an empty
   directory or another key is found before the first erasure.

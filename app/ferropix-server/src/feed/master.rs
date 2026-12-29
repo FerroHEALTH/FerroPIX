@@ -203,6 +203,9 @@ impl Feeder {
                 }
                 Err(error) if error.refuses_change() => {
                     savepoint.rollback().await.map_err(store)?;
+                    if let FeedError::Erased(trace) = &error {
+                        trace.sent_again(&mut *transaction).await?;
+                    }
                     outcomes.push(Some(Err(error)));
                 }
                 Err(error) => return Err(error),

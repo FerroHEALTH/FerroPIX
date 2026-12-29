@@ -259,9 +259,35 @@ async fn what_a_source_sent_after_the_restore_is_a_persons_in_every_run() {
         .await
         .expect("the acts count");
     assert_eq!(1, left, "the act says that a person left it");
+    assert_eq!(2, count(&night, "erased_number").await, "of that one too");
     standing::admitted(&night, Some(&journal))
         .await
         .expect("each line has its answer");
+}
+
+#[tokio::test]
+async fn the_number_of_a_patient_from_after_the_backup_is_refused_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert!(said[1].contains("nothing to do"), "{said:?}");
+    let mut traces = Vec::new();
+    for store in [site.store(), &night] {
+        let trace: Vec<u8> = sqlx::query_scalar("SELECT trace FROM pix.erased_number")
+            .fetch_one(store.pool())
+            .await
+            .expect("one trace");
+        traces.push(trace);
+    }
+    assert_eq!(traces[0], traces[1], "the restored store has the same one");
 }
 
 #[tokio::test]

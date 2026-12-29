@@ -57,6 +57,7 @@ use crate::auth::guard::{NOT_THE_SOURCE, refusal};
 use crate::auth::source::Sources;
 use crate::auth::table::Route;
 use crate::config::section::matching::Matching;
+use crate::feed::erase::trace::ERASED;
 use crate::feed::master::{MasterChange, MasterStep, Outcomes};
 use crate::feed::untaken::{Fed, listed, untaken};
 use crate::feed::{Context, FeedError, Feeder};
@@ -109,6 +110,14 @@ const GENDER_REFUSED: Applied = Applied::Refused {
     status: StatusCode::UNPROCESSABLE_ENTITY,
     issue: IssueType::CodeInvalid,
     diagnostics: NO_GENDER,
+};
+
+/// The refusal of a master identity that was erased (GDPR Art. 17(1); the answer is our
+/// own design).
+const ERASED_BEFORE: Applied = Applied::Refused {
+    status: StatusCode::UNPROCESSABLE_ENTITY,
+    issue: IssueType::BusinessRule,
+    diagnostics: ERASED,
 };
 
 /// The refusal of a change of a kind this Registry does not apply.
@@ -444,6 +453,7 @@ fn refused_change(error: &FeedError) -> Applied {
         FeedError::Subsumed(_) => UNMERGE,
         FeedError::Identifier { .. } => IDENTIFIER_REFUSED,
         FeedError::Gender => GENDER_REFUSED,
+        FeedError::Erased(_) => ERASED_BEFORE,
         _ => NOT_HELD,
     }
 }

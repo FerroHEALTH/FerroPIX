@@ -49,6 +49,7 @@ impl Feeder {
         identities.extend(authoritative_keys(&stated));
         write::advisory(&mut *transaction, identities).await?;
         let Some(kept) = write::lock(&mut *transaction, domain.id, &survivor_hmac).await? else {
+            write::admit(&mut *transaction, &self.store, domain, &survivor).await?;
             return Err(FeedError::SurvivorNotFound);
         };
         if !kept.active || kept.removed {
@@ -61,7 +62,7 @@ impl Feeder {
         };
         let fed = Fed::new(patient, &carried)?;
         let locked =
-            write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
+            write::lock_or_insert(&mut *transaction, &self.store, domain, &subsumed, &fed).await?;
         let before = if locked.active && !locked.created && !locked.removed {
             beside(
                 current(&mut *transaction, keys, locked.id, &domains.list)

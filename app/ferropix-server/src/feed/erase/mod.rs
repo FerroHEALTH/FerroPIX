@@ -17,7 +17,10 @@
 //! store restored from a backup is not served before it was erased again
 //! ([`standing`], [`replay`]).
 //!
-//! No route calls it, and a message for an erased number is not refused yet. IHE has a
+//! The number of each record leaves its [`trace`], so a source that sends it again is
+//! refused.
+//!
+//! No route calls it. IHE has a
 //! removal and no erasure (PIXm 3.1.0 §2:3.104.4.3.3, PMIR 1.6.0 §2:3.93.4.1.3.1): our
 //! own design.
 
@@ -29,10 +32,11 @@ use uuid::Uuid;
 use crate::feed::announce::Change;
 use crate::feed::erase::journal::{Act, Content, Journal, JournalError};
 use crate::feed::erase::reach::{Goes, Reach};
+use crate::feed::erase::trace::Left;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, link};
-use crate::store::record::{PersonId, RecordId};
-use crate::store::seal::SealError;
+use crate::store::record::{self, PersonId, RecordId};
+use crate::store::seal::{IdentifierValue, SealError};
 use crate::store::{Store, StoreError};
 
 pub mod journal;
@@ -40,6 +44,7 @@ pub mod reach;
 pub mod replay;
 pub mod standing;
 mod told;
+pub mod trace;
 
 /// The kind of the steward action an erasure leaves, which names nobody.
 pub const ERASE: &str = "erase";
@@ -117,6 +122,8 @@ pub struct Erasing {
     done: Erased,
     /// Its line, without a number yet.
     line: Content,
+    /// The own numbers of the records, which leave their traces.
+    numbers: Vec<IdentifierValue>,
 }
 
 impl std::fmt::Debug for Erasing {
@@ -154,6 +161,9 @@ impl Erasing {
         let act = line.act.id;
         let name = journal.work(move |files| Ok(files.name(of, act))).await?;
         recorded(&mut self.transaction, &line.act, None).await?;
+        let system = &line.act.system;
+        line.numbers = journal.traces().left(system, &self.numbers)?;
+        trace::keep(&mut self.transaction, system, &line.numbers).await?;
         standing::moved(&mut self.transaction, of, number, &name).await?;
         journal
             .work(move |files| files.write_pending(of, &line))
@@ -266,6 +276,10 @@ pub async fn erase(
     let records: Vec<Uuid> = reach.goes.records.keys().map(|one| one.uuid()).collect();
     let versions = versions(&mut transaction, &records).await?;
     let pseudonyms = pseudonyms(&mut transaction, &reach.goes.persons).await?;
+    let mut numbers = Vec::new();
+    for record in reach.goes.records.keys() {
+        numbers.push(record::identifier(&mut *transaction, store.sealer(), *record).await?);
+    }
     let messages = remove(&mut transaction, store, &reach, context, News::Told).await?;
     let done = Erased {
         act: id,
@@ -289,11 +303,13 @@ pub async fn erase(
         },
         records: versions,
         pseudonyms: pseudonyms.into_iter().map(|(value, _)| value).collect(),
+        numbers: Left::default(),
     };
     Ok(Erasing {
         transaction,
         done,
         line,
+        numbers,
     })
 }
 

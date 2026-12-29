@@ -29,6 +29,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::config::section::erasure::ErasureSettings;
+use crate::feed::erase::trace::{Left, Traces};
 use crate::store::seal::{SealError, Sealer};
 
 pub(super) mod compared;
@@ -106,6 +107,11 @@ pub enum JournalError {
         "the journal of erasures in the directory was begun by another store: name a directory of this store's own in [erasure], and begin a journal there"
     )]
     Foreign,
+    /// The store refuses numbers by traces of another key.
+    #[error(
+        "the store refuses erased numbers by traces that [erasure] number_key_file did not make: name the key they were made with; only when it is lost run `ferropix erasure new-journal`, after which those numbers are taken again"
+    )]
+    NumberKey,
     /// A new journal was asked for in a directory that holds one.
     #[error(
         "the directory holds a journal of erasures: if it is whole, run `ferropix erasure replay`; if it is not, move it away and keep it"
@@ -154,6 +160,9 @@ pub(super) struct Content {
     pub records: BTreeMap<Uuid, Vec<String>>,
     /// The mark of each pseudonym that went, whose records were dealt with.
     pub pseudonyms: BTreeSet<String>,
+    /// The traces of the numbers of the records, so that a restored store refuses them
+    /// too.
+    pub numbers: Left,
 }
 
 /// A line as its file holds it.
@@ -204,6 +213,8 @@ pub struct Journal {
     files: Arc<Files>,
     /// Held by the one thread that works on them.
     turn: Arc<Mutex<()>>,
+    /// What makes the traces of the numbers it erases.
+    traces: Traces,
 }
 
 impl std::fmt::Debug for Journal {
@@ -255,7 +266,19 @@ impl Journal {
         Ok(Self {
             files: Arc::new(files),
             turn: Arc::default(),
+            traces: Traces::new(&settings.number_key).map_err(JournalError::Seal)?,
         })
+    }
+
+    /// What makes the traces of the numbers it erases, for the store that refuses them.
+    #[must_use]
+    pub fn traces(&self) -> &Traces {
+        &self.traces
+    }
+
+    /// How long a line keeps what it says, and a trace after its number was last sent.
+    pub(super) fn keep(&self) -> Duration {
+        self.files.keep
     }
 
     /// Runs `work` on the files, off the runtime, for as long as [`PATIENCE`] allows.
@@ -312,6 +335,7 @@ mod tests {
     use super::{Act, Content, Files, Head, Journal, JournalError, PATIENCE};
     use crate::config::section::db::SealingKey;
     use crate::config::section::erasure::ErasureSettings;
+    use crate::feed::erase::trace::Left;
 
     /// The journal the cases keep.
     const JOURNAL: Uuid = Uuid::from_u128(7);
@@ -322,6 +346,7 @@ mod tests {
         let key = base64::engine::general_purpose::STANDARD.encode([byte; 32]);
         let settings = ErasureSettings {
             journal: dir.to_owned(),
+            number_key: SealingKey::from_base64(&key).expect("a key"),
             key: SealingKey::from_base64(&key).expect("a key"),
             keep: Duration::from_hours(24),
         };
@@ -363,6 +388,10 @@ mod tests {
             },
             records: BTreeMap::from([(Uuid::from_u128(99), vec![String::from("mark")])]),
             pseudonyms: BTreeSet::new(),
+            numbers: Left {
+                key: String::from("key"),
+                traces: BTreeSet::from([String::from("trace")]),
+            },
         }
     }
 
@@ -562,6 +591,8 @@ mod tests {
         let settings = ErasureSettings {
             journal: dir.path().join("not-mounted"),
             key: SealingKey::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+                .expect("a key"),
+            number_key: SealingKey::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
                 .expect("a key"),
             keep: Duration::from_hours(24),
         };

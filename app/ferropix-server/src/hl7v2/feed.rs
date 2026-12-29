@@ -37,6 +37,7 @@ use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::hl7v2::Sender;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
+use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
 use crate::feed::untaken::{Fed, Listed, Why, untaken};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
@@ -619,6 +620,9 @@ fn refusal(error: &FeedError) -> Settled {
                 undone::advice,
             ),
         )),
+        FeedError::Erased(_) => {
+            Settled::refused(fault_at(identifier(), ErrorCode::Application, ERASED))
+        }
         FeedError::SurvivorNotFound | FeedError::NotFound => Settled::refused(fault_at(
             identifier(),
             ErrorCode::UnknownKeyIdentifier,

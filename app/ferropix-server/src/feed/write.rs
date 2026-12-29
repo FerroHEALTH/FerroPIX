@@ -20,11 +20,11 @@ use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
-use crate::store::StoreError;
 use crate::store::blocking;
 use crate::store::identifier::{Rule, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
+use crate::store::{Store, StoreError};
 
 /// The merges that gave a record an identifier its Source did not list
 /// ([`crate::feed::gained`]).
@@ -388,32 +388,47 @@ pub(super) async fn history(
 /// head-version constraint requires before the commit.
 pub(super) async fn lock_or_insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
     let domain_id = domain.id.uuid();
-    let hmac = keys.hmac(domain_id, value);
+    let hmac = store.sealer().hmac(domain_id, value);
     if let Some(locked) = lock(connection, domain.id, &hmac).await? {
         return Ok(locked);
     }
-    insert(connection, keys, domain, value, fed).await
+    insert(connection, store, domain, value, fed).await
+}
+
+/// Refuses the number `value` of `domain`, which `store` has no record of, when it was
+/// erased (#1352, GDPR Art. 17(1)).
+pub(super) async fn admit(
+    connection: &mut PgConnection,
+    store: &Store,
+    domain: &Domain,
+    value: &IdentifierValue,
+) -> Result<(), FeedError> {
+    match store.traces() {
+        Some(traces) => traces.admit(connection, &domain.system, value).await,
+        None => Ok(()),
+    }
 }
 
 /// Inserts the record of `value` in `domain` with the blocking keys and the
-/// identifiers of `fed`.
+/// identifiers of `fed`, unless the number was erased.
 pub(super) async fn insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
+    admit(&mut *connection, store, domain, value).await?;
     let packed = packed(fed.carried);
     let id = record::insert(
         connection,
-        keys,
+        store.sealer(),
         domain,
         value,
         &fed.blocks,

@@ -190,7 +190,7 @@ impl Feeder {
         let fed = Fed::new(patient, &carried)?.stating(completed.as_ref(), revising.stated);
         let locked = match locked {
             Some(locked) => locked,
-            None => write::insert(&mut *transaction, keys, domain, &value, &fed).await?,
+            None => write::insert(&mut *transaction, &self.store, domain, &value, &fed).await?,
         };
         if let Some(master) = revising.master
             && master::merged(&mut *transaction, master.identity).await?

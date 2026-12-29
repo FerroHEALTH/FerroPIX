@@ -108,6 +108,8 @@ fn journal_settings(dir: &Path) -> ErasureSettings {
         journal: dir.to_owned(),
         key: SealingKey::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
             .expect("a key"),
+        number_key: SealingKey::from_base64("Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA=")
+            .expect("a key"),
         keep: std::time::Duration::from_hours(24),
     }
 }

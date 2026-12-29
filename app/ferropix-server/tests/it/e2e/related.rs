@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The link of a master identity to a related person, such as a newborn's mother
-//! (#1335), behind `FERROPIX_E2E`: the Registry keeps it by its reference, gives it
-//! back in ITI-78 and in ITI-93, and joins nobody by it (PMIR 1.6.0
-//! §2:3.93.4.1.2.5 and §2:3.93.4.1.3).
+//! The link of a master identity to a related person, a mother's to the one that
+//! stands for her at her newborn (#1335), behind `FERROPIX_E2E`: the Registry keeps
+//! it by its reference, gives it back in ITI-78 and in ITI-93, and joins nobody by it
+//! (PMIR 1.6.0 §2:3.93.4.1.2.5 and §2:3.93.4.1.3).
 #![expect(
     clippy::disallowed_types,
     reason = "the test seam: the bodies and answers are JSON values"
@@ -101,8 +101,8 @@ async fn nothing_but_the_reference_of_a_related_person_is_kept_and_the_source_is
     }
 }
 
-// NOTE: FHIR R4 §8.1.4 reads each link type as "the same patient", and PMIR 1.6.0
-// §2:3.93.4.1.2.5 uses `seealso` for a mother, who is another person.
+// NOTE: FHIR R4 Patient §8.1.8 puts the link on the mother's Patient alone; a source that puts it
+// on her children too says that they are she, and the index joins nobody on that word.
 #[tokio::test]
 async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
     if !e2e_enabled() {

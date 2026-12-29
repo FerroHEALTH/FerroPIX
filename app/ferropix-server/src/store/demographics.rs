@@ -10,9 +10,9 @@
 //! names the survivor of a duplicate), `contained`, the narrative `text`
 //! and the resource's `id` and `meta` are dropped, and the elements of the
 //! PDQm Patient profile the scorer and the search read stay (PIXm 3.1.0
-//! §2:3.104.4.1.2.1). Of `link` the reference to a related person stays, such
-//! as a newborn's mother ([`related`]). No specification governs what is
-//! stored: our own design.
+//! §2:3.104.4.1.2.1). Of `link` the reference to a related person stays, the
+//! patient in another role, such as a mother at her newborn ([`related`]). No
+//! specification governs what is stored: our own design.
 
 use fhir_types::codec::{Json as _, Path, Value};
 use fhir_types::r4::patient::{Patient, PatientLink};
@@ -52,11 +52,12 @@ pub fn stored(patient: &Patient) -> Result<Demographics, DemographicsError> {
 /// Returns what the stored demographics keep of `link`: the reference of a
 /// `seealso` link to a `RelatedPerson`, and nothing for any other link.
 ///
-/// An identifier or a name beside the reference is data of the related person,
-/// whom this store holds no record of, so it is not kept. A link never takes part
-/// in the matching.
-// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5, the link that associates a mother to a newborn, which
-// §2:3.93.4.1.3 has the Registry persist with the master identity.
+/// The related person is the patient in another role: the link stands on a mother's
+/// `Patient`, and the `RelatedPerson` is she at her newborn. An identifier or a name
+/// beside the reference is not kept, since the demographics hold no identifier and
+/// her own `Patient` states both. A link never takes part in the matching.
+// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5 and FHIR R4 Patient §8.1.8, the link of a mother to her
+// newborn, which PMIR §2:3.93.4.1.3 has the Registry persist with the master identity.
 #[must_use]
 pub fn related(link: &PatientLink) -> Option<PatientLink> {
     let reference = link.other.reference.as_ref()?.value.as_deref()?;

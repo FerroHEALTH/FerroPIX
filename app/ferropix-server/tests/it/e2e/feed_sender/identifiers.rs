@@ -149,8 +149,8 @@ async fn a_resolve_duplicate_and_a_delete_carry_the_identifiers_their_records_he
     );
 }
 
-// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5, the `seealso` link to a related person, such as the
-// mother of a newborn.
+// NOTE: PMIR 1.6.0 §2:3.93.4.1.2.5, the `seealso` link of a mother's Patient to the related
+// person that stands for her at her newborn.
 #[tokio::test]
 async fn a_message_carries_the_related_person_of_a_master_identity() {
     if !e2e_enabled() {
@@ -169,14 +169,14 @@ async fn a_message_carries_the_related_person_of_a_master_identity() {
         "other": {"reference": "RelatedPerson/mom"},
         "type": "seealso"
     });
-    let mut newborn = patient(THIRD, "Cora");
-    newborn.link = vec![serde_json::from_value(link.clone()).expect("a link")];
+    let mut mother = patient(THIRD, "Cora");
+    mother.link = vec![serde_json::from_value(link.clone()).expect("a link")];
     super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store)
         .master(
             MasterChange::Create,
             MASTER,
             person(THIRD),
-            &newborn,
+            &mother,
             &context(),
         )
         .await

@@ -61,16 +61,26 @@ A `link` of type `replaces`, `refer` or `seealso` merges nothing. One to another
 record of the same patient, such as an identity merged into this one, says what
 FerroPIX holds already.
 
-A `seealso` link to a `RelatedPerson`, such as the mother of a newborn (PMIR 1.6.0
-§2:3.93.4.1.2.5), is stored with the patient. FerroPIX gives it back as you wrote it
-in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who may read the
-patient. An update without the link removes it. Three things to know:
+A `seealso` link to a `RelatedPerson` is stored with the patient (PMIR 1.6.0
+§2:3.93.4.1.2.5). It links a mother to her newborn: her own `Patient` points to the
+`RelatedPerson` that stands for her at the child, and the `patient` of that
+`RelatedPerson` is the child (FHIR R4 Patient, §8.1.8). FerroPIX gives the link back as
+you wrote it in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who
+may read the patient. An update without the link removes it. Five things to know:
+
+- **Put it on the mother's `Patient`, never on the child's.** In FHIR the link
+  says that both are the same person, and the `RelatedPerson` is the mother herself. On
+  the child's `Patient` it says that mother and child are one person, and a reader may join
+  their records.
 
 - **Only the reference is stored,** such as `RelatedPerson/123` or
   `https://ehr.example.org/fhir/RelatedPerson/123`. An identifier or a name beside it is
-  data of the other person: it is not stored, and a `warning` says so. Do not put a
-  patient number in the reference. FerroPIX serves no `RelatedPerson`, so ask the
-  system that holds it; a full URL tells a reader which one that is.
+  not stored, and a `warning` says so: a number of the mother goes to the identifiers of
+  her own `Patient`. Do not put a patient number in the reference.
+- **Send a full URL.** FerroPIX serves no `RelatedPerson`, so a reader asks the system
+  that holds it, and the URL says which one that is. A relative reference reads as if
+  FerroPIX held it, and another hospital can send the same one
+  (<https://github.com/FerroHEALTH/FerroPIX/issues/1348>).
 - **It joins nobody.** The matching never reads the link, so a mother and her child, or
   two children of one mother, stay the patients they are.
 - **It is shown with the record that states it.** A `Patient` shows the demographics of

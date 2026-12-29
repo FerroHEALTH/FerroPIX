@@ -144,16 +144,42 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   same order. Until then the pair is graded at most `probable`, also in ITI-119, and
   waits in the review queue with the `birth_order_unsaid` conflict. ITI-119
   compares your order with every record of a person, so one record that states it is
-  enough. This holds for a
-  grown twin too, so have every source send the order. When no record says
+  enough. A [name of the patient's own](#when-the-name-tells-the-children-apart) is
+  enough too, so this holds newborns and not a grown twin. When no record says
   that there was a multiple birth, FerroPIX has nothing to go by.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
   record whose source sent a birth order FerroPIX cannot read joins no other by
   itself, with the `birth_order_unsaid` conflict. One whose sex cannot be read
   joins no record that states a sex, with the `gender_unread` conflict: the two may
-  be a boy and a girl of one birth. Such a pair is graded at most `probable`. The
-  source is told each time, and a value that can be read ends it.
+  be a boy and a girl of one birth. Such a pair is graded at most `probable`. It holds
+  only where [no name tells the children apart](#when-the-name-tells-the-children-apart).
+  The source is told each time. A value that can be read ends it, and so does the
+  statement that the source knows none: `""` in HL7 v2, and in FHIR the element left out
+  or with the `data-absent-reason` `unknown`. An empty HL7 v2 field ends nothing,
+  because it changes nothing. The page of an identifier domain in the console counts the
+  records of that source with such a value (**Not readable**).
 - **Two master identities**, which only their Source merges.
+
+### When the name tells the children apart
+
+Twins who are named do not share a first given name. So a birth order or a sex that is
+missing or cannot be read keeps two records apart only while they may show a stand-in for
+a name. Two records of one family name, one first given name and one full birth date are
+of one child when at least one of them bears that name as the patient's own:
+
+- it is the first given name the record leads with, not an alias or an older name;
+- the source does not call it temporary (`HumanName.use` `temp`);
+- FerroPIX first heard of the patient under that number of the source more than 28 days
+  after the birth. The first 28 days are the newborn period. A record that began in them
+  may still show the stand-in years later.
+
+FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
+different second given names settle nothing, because some twins share the first. Two
+birth orders that differ always keep two records apart.
+
+There is one limit. When you load the records of older children, FerroPIX first hears of
+each one then, so it takes a stand-in that was never replaced for a name. Look at such
+records in your source before you load them.
 
 When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or

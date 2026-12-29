@@ -718,6 +718,8 @@ export const nl: ConsoleMessages = {
         sensitive: 'Gevoelig',
         sensitiveYes: 'Ja, tonen vraagt om een reden',
         sensitiveNo: 'Nee, gemaskeerd zoals elke identificatie',
+        unread: 'Niet leesbaar',
+        unreadCounts: (births: string, sexes: string) => `Geboortevolgorde:  records, geslacht:  records`,
         source: 'Bron',
         matchExactly: 'Exact koppelen',
         created: 'Aangemaakt',

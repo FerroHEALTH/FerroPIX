@@ -10,12 +10,14 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_operator_api::domain::{DomainPage, Domains};
 use ferropix_server::store::unconfirmed::unconfirmed;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use serde_json::{Value, json};
 
 use super::match_identifiers::{graded, grades, matched};
+use super::operator::{document, get};
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, FIRST, feed, read_patient, with_master};
 use super::told::{on, outcome, vendored, warned};
@@ -292,4 +294,50 @@ async fn a_person_joined_before_a_record_of_it_states_an_order_that_is_not_read_
         1,
         unconfirmed(&harness.store).await.expect("it reads").len()
     );
+}
+
+#[tokio::test]
+async fn the_page_of_a_domain_counts_the_records_with_a_value_that_is_not_read() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let lost = json!({"multipleBirthInteger": 0, "_gender": absent("error")});
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &lost).await;
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-2",
+        &json!({"multipleBirthInteger": 0}),
+    )
+    .await;
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-3",
+        &json!({"gender": "female"}),
+    )
+    .await;
+    fed(
+        &harness,
+        LABORATORY_DOMAIN,
+        "L-1",
+        &json!({"multipleBirthInteger": 2}),
+    )
+    .await;
+    let page: Domains = document(&get(&harness, "/operator/domains").await, "the domains");
+    let mut counted = Vec::new();
+    for system in [HOSPITAL_DOMAIN, LABORATORY_DOMAIN] {
+        let domain = page
+            .domains
+            .iter()
+            .find(|domain| domain.system == system)
+            .expect("a domain");
+        let page: DomainPage = document(
+            &get(&harness, &format!("/operator/domains/{}", domain.id)).await,
+            "the domain",
+        );
+        counted.push((page.unread.births, page.unread.genders));
+    }
+    assert_eq!(vec![(2, 1), (0, 0)], counted);
 }

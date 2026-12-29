@@ -1,0 +1,1 @@
+- The console's page of an identifier domain and `GET /operator/domains/{id}` (`unread`) count the records whose source sent a birth order or a sex FerroPIX cannot read.

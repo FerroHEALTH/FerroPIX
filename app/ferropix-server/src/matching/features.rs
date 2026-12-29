@@ -17,11 +17,11 @@
 //! The layout reads in one pass with no parser (#1078). It opens with what the
 //! subject states of a multiple birth in three bytes, a tag (`0` for nothing, `1`
 //! for a single birth, `2` for a multiple one, `3` for a place in it, `4` for one
-//! stated that is not read), with its high bit set when the first given name may be a
-//! stand-in, and that place as a little-endian `u16`, so a statement reads it off the front. Each field follows
-//! in the order of [`Subject`]'s fields: a list is a count byte and its
-//! items, an optional value a presence byte and the value, which for the gender is
-//! `2` with no value when one is stated that is not read, a text a
+//! stated that is not read) with two bits beside it (`128` when the first given name
+//! may be a stand-in, `64` when a gender is stated that is not read), and that
+//! place as a little-endian `u16`, so a statement reads it off the front. Each field
+//! follows in the order of [`Subject`]'s fields: a list is a count byte and its
+//! items, an optional value a presence byte and the value, a text a
 //! little-endian `u16` length and its UTF-8 bytes. A name is a presence byte
 //! for its family name, the name and its given names; the birth date a tag
 //! byte, `0` for none, `1` for a year, `2` for a year with its month and day,
@@ -46,11 +46,11 @@ const BIRTH_YEAR: u8 = 1;
 /// The birth date tag of a date stated to the day.
 const BIRTH_DAY: u8 = 2;
 
-/// The gender byte of a subject whose Source stated one that is not read.
-const GENDER_UNREAD: u8 = 2;
-
 /// The bit of the first byte of a subject whose first given name may be a stand-in.
 const STAND_IN: u8 = 0x80;
+
+/// The bit of the first byte of a subject whose Source stated a gender that is not read.
+const GENDER_UNREAD: u8 = 0x40;
 
 /// Returns the features of `subject`, its local identifiers left out.
 ///
@@ -80,7 +80,8 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         Some(MultipleBirth::Order(order)) => (3, *order),
         Some(MultipleBirth::Unread) => (4, 0),
     };
-    out.push(if *stand_in { tag | STAND_IN } else { tag });
+    let bit = |set: bool, bit: u8| if set { bit } else { 0 };
+    out.push(tag | bit(*stand_in, STAND_IN) | bit(*gender_unread, GENDER_UNREAD));
     out.extend_from_slice(&order.to_le_bytes());
     count(&mut out, names.len())?;
     for Name { family, given } in names {
@@ -102,11 +103,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
             out.extend_from_slice(&[*month, *day]);
         }
     }
-    if *gender_unread {
-        out.push(GENDER_UNREAD);
-    } else {
-        optional(&mut out, gender.as_deref())?;
-    }
+    optional(&mut out, gender.as_deref())?;
     texts(&mut out, postal_codes)?;
     count(&mut out, addresses.len())?;
     for words in addresses {
@@ -207,7 +204,10 @@ pub fn decode_into(
         return Err(FeaturesError::Stale { found: version });
     };
     let mut reader = Reader(features);
-    (subject.multiple_birth, subject.stand_in) = reader.multiple_birth()?;
+    let flags;
+    (subject.multiple_birth, flags) = reader.multiple_birth()?;
+    subject.stand_in = flags & STAND_IN != 0;
+    subject.gender_unread = flags & GENDER_UNREAD != 0;
     let n = usize::from(reader.byte()?);
     subject.names.truncate(n);
     for at in 0..n {
@@ -233,13 +233,7 @@ pub fn decode_into(
         }),
         _ => return Err(FeaturesError::Malformed),
     };
-    subject.gender_unread = reader.0.first() == Some(&GENDER_UNREAD);
-    if subject.gender_unread {
-        reader.byte()?;
-        subject.gender = None;
-    } else {
-        reader.optional(&mut subject.gender)?;
-    }
+    reader.optional(&mut subject.gender)?;
     reader.texts(&mut subject.postal_codes)?;
     let n = usize::from(reader.byte()?);
     subject.addresses.truncate(n);
@@ -290,11 +284,10 @@ impl<'a> Reader<'a> {
         Ok(u16::from_le_bytes(*bytes))
     }
 
-    /// Takes what is stated of a multiple birth, and whether the first given name may be a
-    /// stand-in.
-    fn multiple_birth(&mut self) -> Result<(Option<MultipleBirth>, bool), FeaturesError> {
+    /// Takes what is stated of a multiple birth, with the bits beside its tag.
+    fn multiple_birth(&mut self) -> Result<(Option<MultipleBirth>, u8), FeaturesError> {
         let first = self.byte()?;
-        let birth = match (first & !STAND_IN, self.short()?) {
+        let birth = match (first & !(STAND_IN | GENDER_UNREAD), self.short()?) {
             (0, 0) => None,
             (1, 0) => Some(MultipleBirth::Single),
             (2, 0) => Some(MultipleBirth::Several),
@@ -302,7 +295,7 @@ impl<'a> Reader<'a> {
             (4, 0) => Some(MultipleBirth::Unread),
             _ => return Err(FeaturesError::Malformed),
         };
-        Ok((birth, first & STAND_IN != 0))
+        Ok((birth, first & (STAND_IN | GENDER_UNREAD)))
     }
 
     /// Takes one text.
@@ -475,7 +468,7 @@ mod tests {
             ]
             .concat(),
             vec![0; 11],
-            vec![4, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0],
+            vec![0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ];
         for (text, expected) in corpus().iter().zip(expected) {
             assert_eq!(

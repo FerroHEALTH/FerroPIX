@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::super::decisions::queue;
 use super::super::unread::yesterday;
 use super::changes::{DIED, DIED_FHIR, Fields, accepted, held, hospital, told};
-use super::{V2, bsn_cx, code, errors};
+use super::{V2, bsn_cx, code, errors, pdq_query, segments};
 
 /// The null value, which deletes.
 const NULL: &str = "\"\"";
@@ -338,4 +338,28 @@ async fn a_field_that_is_not_read_takes_nothing_from_a_message_before_or_after_i
     );
     accepted(&v2, &revised("O-4", 23, &[(30, "N")])).await;
     assert_eq!(false, hospital(&v2).await["deceasedBoolean"], "corrected");
+}
+
+#[tokio::test]
+async fn a_patient_with_values_that_are_not_read_is_still_answered_to_a_query() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let feed = child("H-1^^^HOSP", "Q-1", &[(8, "V"), (24, "J")]);
+    warned(&v2, &feed, &[(8, "103"), (24, "103")]).await;
+    let query = pdq_query("Q-2", "T-1", "@PID.5.1.1^Wolderink", "", "", None);
+    let answer = v2.send(&query).await;
+    assert_eq!(code(&answer), "AA", "{answer}");
+    let found = segments(&answer);
+    let pid: Vec<&str> = found
+        .iter()
+        .find(|segment| segment.starts_with("PID|"))
+        .expect("the patient is found")
+        .split('|')
+        .collect();
+    for field in [8, 24, 25] {
+        let sent = pid.get(field).copied().unwrap_or_default();
+        assert_eq!("", sent, "PID-{field} states nothing: {answer}");
+    }
 }

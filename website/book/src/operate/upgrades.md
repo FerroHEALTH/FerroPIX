@@ -40,7 +40,11 @@ lists the state an upgrade carries across.
   field, the same step rewrites the stored scoring fields and blocking keys
   of every record, a thousand at a time, before the server takes traffic.
   A large store takes longer to start on such a release. Stop every server of the
-  older release first: it cannot read the rewritten fields. v0.0.74 is such a release.
+  older release first: it cannot read the rewritten fields. v0.0.74 and v0.0.75
+  are such releases. A server of the older release that still runs then refuses feeds
+  and matches, and a record it writes stops the new one until its next start. On
+  Kubernetes scale the Deployment to 0 before `helm upgrade`. The chart runs this step in
+  an init container, which no probe watches, so a long rewrite is never cut short.
 - **The images.** With the chart, `helm upgrade` to the chart version of the
   release ([The Helm chart](helm-chart.md)); with compose, download the
   release's `compose.yaml` or set `FERROPIX_VERSION`. Upgrade the console to

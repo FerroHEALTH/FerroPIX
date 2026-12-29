@@ -706,6 +706,8 @@ export const en = {
         sensitive: 'Sensitive',
         sensitiveYes: 'Yes, a reveal asks for a reason',
         sensitiveNo: 'No, masked like every identifier',
+        unread: 'Not readable',
+        unreadCounts: (births: string, sexes: string) => `Birth order: ${births} records, sex: ${sexes} records`,
         source: 'Source',
         matchExactly: 'Match exactly',
         created: 'Created',

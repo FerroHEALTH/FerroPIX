@@ -1,0 +1,1 @@
+- The review queue says **May be twins** above a pair that may be of two children of one birth, in the side panel and on the page, with the reason, what each record states of the birth, since when FerroPIX knows it, and the numbers of each patient. `GET /operator/candidates/{id}` gives `birth` and `began_at` of each record.

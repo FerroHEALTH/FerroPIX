@@ -22,7 +22,7 @@ import {
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, GitCompareIcon } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { FieldTable } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
@@ -65,19 +65,23 @@ function Peek({ pair, filters }: Readonly<{ pair: Pair; filters: Filters }>) {
     const t = useConsoleMessages();
     const q = t.queue;
     const format = useFormat();
+    // The first link stands under the fields, so a panel that focuses it opens past the notices on a phone.
+    const title = useRef<HTMLHeadingElement>(null);
     const close = () => router.get('/queue', queryOf(filters), { preserveState: true, preserveScroll: true });
     const onDecided = (decided: Decided) =>
         router.get('/queue', queryOf(filters, decided.next), { preserveScroll: true });
     return (
         <Sheet open onOpenChange={(open) => (open ? undefined : close())}>
-            <SheetContent size="xl" className="gap-0">
+            <SheetContent size="xl" className="gap-0 data-[side=right]:w-full" initialFocus={title}>
                 <SheetHeader>
-                    <SheetTitle>{q.peekTitle(shortId(pair.id))}</SheetTitle>
+                    <SheetTitle ref={title} tabIndex={-1} className="outline-none">
+                        {q.peekTitle(shortId(pair.id))}
+                    </SheetTitle>
                     <SheetDescription>
                         {q.peekLine(format.number(Math.round(pair.score * 100)), t.grades[pair.grade].toLowerCase())}
                     </SheetDescription>
                 </SheetHeader>
-                <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
+                <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4 *:shrink-0">
                     <PairNotices pair={pair} />
                     <FieldTable pair={pair} compact />
                     <AppLink

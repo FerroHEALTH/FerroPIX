@@ -324,7 +324,8 @@ pub(super) fn push_identifiers(
     query.push("::uuid[], ");
     query.push_bind(hmacs.clone());
     query.push(
-        "::bytea[])) AND r.active AND r.removed_at IS NULL)
+        "::bytea[])) AND r.active AND r.removed_at IS NULL
+               AND (r.own_over_at IS NULL OR r.own_over_at > now()))
          OR p.id IN (
              SELECT l.person_id FROM pix.carried_identifier c
              JOIN pix.identifier_domain d ON d.id = c.domain_id
@@ -343,6 +344,7 @@ pub(super) fn push_identifiers(
                AND NOT EXISTS (
                    SELECT 1 FROM pix.source_record o
                    WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
+                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now())
                ))",
     );
 }

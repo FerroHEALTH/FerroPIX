@@ -190,7 +190,7 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA` | The message is applied. |
 | `AA`, ERR `PID^1^3^n^4` code `204`, `W` | The assigning authority of repetition `n` names no domain in use here, or its name and its OID name two. Add the domain or correct the authority, then send the message with a new MSH-10. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | Repetition `n` is a further number of the sender's own domain. A message feeds the first one alone, so the patient is not found by this one unless it was fed or merged on its own. |
-| `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. |
+| `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. It is not stored, and when it is the number you feed the patient under, the patient stays and is not found by it. |
 | `AA`, ERR `PID^1^3^n^7` code `0`, `W` | Only for a merge: the first valid day of repetition `n` has not begun, and the surviving patient does not get the number. Send an A08 of that patient with it. |
 | `AA`, ERR `PID^1^3^n^7` or `PID^1^3^n^8` code `102`, `W` | The first or the last valid day of repetition `n` is no date. The number is stored as one without that limit. Send `YYYYMMDD`. |
 | `AA`, ERR `PID^1^8` code `103`, `W` | The terminology server does not translate the sex. What the source said of it before stays. Send a code of table 0001. |

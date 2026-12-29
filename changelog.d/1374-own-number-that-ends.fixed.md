@@ -1,0 +1,2 @@
+- The number of an authoritative domain that a patient is fed under stops finding them when its period ends, `Identifier.period.end`, CX-8 or `use` `old`. It went on finding them for as long as the record stood, also when another patient had the number by then. The record stays, and ITI-78 shows the number as `old` with its `period`.
+- Another patient fed under an ended number gets a record of their own. Their name and birth date were written over those of the former holder, so two patients became one. Check the patients whose number was given out again before this release.

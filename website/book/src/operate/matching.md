@@ -191,9 +191,25 @@ both find the patient, so nobody is lost at New Year. In those hours:
   grades them `possible`, a first message of another source with one of the numbers waits
   for a steward, and the list of patients with two numbers shows them.
 
-The number a Source feeds a record under finds the patient until the
-Source removes the record, whatever its period says, so it may answer its previous
-holder ([#1374](https://github.com/FerroHEALTH/FerroPIX/issues/1374)). A Source's own `replaced-by`, A40
+### The number a record is fed under
+
+A Source can feed a patient under a number of an `authoritative` domain itself. When that
+number ends, it finds the patient no more, and its Source gets a warning when it states an
+end that has come. The record stays: the patient is found by name and by their other
+numbers, and ITI-78 shows the number with its `period` and `use` `old`.
+
+When the Source then feeds a patient under that number again, FerroPIX compares the family
+name, the first given name, the birth date and the sex with those of the former holder:
+
+- they agree: it is the same patient, and the number finds them again;
+- they differ, or too little is stated to tell: it is another patient, with a record of
+  their own. Nothing of the former holder is changed. A patient whose name changed in the
+  meantime is therefore there twice, and a steward joins the two.
+
+The Source reaches the former holder's record by that number no longer. In a `local`
+domain the end of a number changes nothing: it is the key of the system's own record.
+
+A Source's own `replaced-by`, A40
 or ITI-93 merge joins two patients whatever they hold.
 
 ## How a pair is scored

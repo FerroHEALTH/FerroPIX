@@ -467,6 +467,11 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the identifier is not stored: its last valid day is over",
                 ),
+                Why::Ended => (
+                    at(Some(8)),
+                    ErrorCode::Accepted,
+                    "the patient is not found by this identifier any more: its last valid day is over; the record is kept",
+                ),
                 Why::Early => (
                     at(Some(7)),
                     ErrorCode::Accepted,

@@ -67,6 +67,8 @@ pub enum Why {
     NotFed,
     /// Its Source says it is no longer valid.
     Over,
+    /// It is the one the message feeds, and its Source says it is no longer valid.
+    Ended,
     /// Its Source says it is not valid yet, and a merge gives none that is not.
     Early,
     /// The surviving patient of a merge did not take it.
@@ -165,7 +167,7 @@ fn judged(
     let found = domain.kind == DomainKind::Authoritative;
     if system == fed.system {
         if fed.values.iter().any(|own| same(system, own, value)) {
-            return None;
+            return (found && identifier.over).then_some(Why::Ended);
         }
         if merge || !found {
             return Some(Why::NotFed);

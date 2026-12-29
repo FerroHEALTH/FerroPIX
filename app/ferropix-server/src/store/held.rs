@@ -22,10 +22,11 @@ use crate::store::record::{self, PersonId};
 use crate::store::shared_number::Numbers;
 
 /// The packed identifier keys the open links of the person `p` hold: each
-/// record's own identifier and those its head's block row keeps.
+/// record's own identifier until it is over and those its head's block row keeps.
 macro_rules! held_keys {
     () => {
-        "(SELECT string_agg(uuid_send(r.domain_id) || r.identifier_hmac
+        "(SELECT string_agg(CASE WHEN r.own_over_at <= now() THEN ''::bytea
+                                 ELSE uuid_send(r.domain_id) || r.identifier_hmac END
                             || coalesce(b.carried, ''::bytea), ''::bytea)
           FROM pix.link l
           JOIN pix.source_record r ON r.id = l.record_id
@@ -43,6 +44,7 @@ macro_rules! held_identifiers {
          CROSS JOIN LATERAL (
              SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
                     r.identifier_value AS plain
+             WHERE r.own_over_at IS NULL OR r.own_over_at > now()
              UNION ALL
              SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
              FROM pix.carried_identifier c
@@ -131,7 +133,8 @@ pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
          FROM (SELECT b.person_id, b.domain_id, r.identifier_hmac
                FROM pix.record_block b
                JOIN pix.source_record r ON r.id = b.record_id
-               WHERE b.person_id IS NOT NULL AND NOT EXISTS (
+               WHERE b.person_id IS NOT NULL
+                 AND (r.own_over_at IS NULL OR r.own_over_at > now()) AND NOT EXISTS (
                    SELECT 1 FROM pix.shared_number s
                    WHERE s.domain_id = b.domain_id AND s.identifier_hmac = r.identifier_hmac)
                  AND b.domain_id = ANY(",

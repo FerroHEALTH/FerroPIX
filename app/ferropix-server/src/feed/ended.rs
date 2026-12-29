@@ -15,11 +15,13 @@
 //! the one before it with that one change, received when that was: its Source sent
 //! nothing. The version before keeps what it held. The record stays in its person, and
 //! nobody is joined by the clock: a match by a number that begins waits for the next
-//! message. The identifier a record is fed under stays, as long as its Source keeps the
-//! record. No specification governs the pass: our own design.
+//! message. The identifier a record is fed under leaves the version too, and the record
+//! keeps it as its own, which finds nobody (#1374). No specification governs the pass: our
+//! own design.
 
 use std::time::Duration;
 
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::FeedError;
@@ -45,8 +47,7 @@ macro_rules! begun {
 }
 
 /// The head version of `$1` and its person, when that version carries an
-/// identifier that is over beside the one the record is fed under, or one begins that
-/// it does not carry.
+/// identifier that is over, or one begins that it does not carry.
 const HOLDING: &str = concat!(
     "SELECT r.head_version,
             (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id AND upper_inf(l.valid))
@@ -55,8 +56,6 @@ const HOLDING: &str = concat!(
          SELECT 1 FROM pix.identifier_period p
          JOIN pix.carried_identifier c ON c.id = p.carried_id
          WHERE p.record_id = r.id AND p.version = r.head_version AND p.over_at <= now()
-           AND (c.domain_id, c.identifier_hmac)
-               IS DISTINCT FROM (r.domain_id, r.identifier_hmac)
      ) OR EXISTS (
          SELECT 1 FROM pix.identifier_ahead a
          WHERE ",
@@ -85,11 +84,9 @@ const CHANGED: &str = concat!(
              SELECT c.id, c.domain_id, c.identifier_hmac, c.identifier_sealed,
                     c.identifier_value, c.key_id, p.period, p.over_at
              FROM pix.carried_identifier c
-             JOIN pix.source_record r ON r.id = c.record_id
              LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
              WHERE c.record_id = $1 AND c.version = $2
-               AND (p.over_at IS NULL OR p.over_at > now()
-                    OR (c.domain_id, c.identifier_hmac) = (r.domain_id, r.identifier_hmac))
+               AND (p.over_at IS NULL OR p.over_at > now())
              UNION ALL
              SELECT NULL, a.domain_id, a.identifier_hmac, a.identifier_sealed,
                     a.identifier_value, a.key_id, a.period, a.over_at
@@ -211,6 +208,34 @@ async fn later(store: &Store, record: Uuid) -> Result<(), StoreError> {
 async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
     write::hold_records(&mut transaction, &[record]).await?;
+    let changed = changed(&mut transaction, store, record).await?;
+    transaction.commit().await.map_err(StoreError::from)?;
+    Ok(changed)
+}
+
+/// Lets the locked `record`, which is fed under an identifier that may be over, pass it
+/// on: it keeps its versions and its person, and the identifier is the key of the record
+/// of the next patient fed under it.
+pub(super) async fn pass_on(
+    connection: &mut PgConnection,
+    store: &Store,
+    record: RecordId,
+) -> Result<(), FeedError> {
+    sqlx::query("UPDATE pix.source_record SET passed_at = now() WHERE id = $1")
+        .bind(record.uuid())
+        .execute(&mut *connection)
+        .await
+        .map_err(StoreError::from)?;
+    changed(connection, store, record.uuid()).await?;
+    Ok(())
+}
+
+/// Does what [`change`] does over the locked `record`.
+async fn changed(
+    transaction: &mut PgConnection,
+    store: &Store,
+    record: Uuid,
+) -> Result<bool, FeedError> {
     let holding: Option<(i32, Option<Uuid>)> = sqlx::query_as(HOLDING)
         .bind(record)
         .fetch_optional(&mut *transaction)
@@ -224,8 +249,8 @@ async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
             .await
             .map_err(StoreError::from)?;
         if let Some(person) = person.map(PersonId::from_uuid) {
-            write::advisory(&mut transaction, vec![write::person_key(person)]).await?;
-            announce::announce(&mut transaction, store, &[Change::Updated(person)]).await?;
+            write::advisory(&mut *transaction, vec![write::person_key(person)]).await?;
+            announce::announce(&mut *transaction, store, &[Change::Updated(person)]).await?;
         }
     }
     for statement in [
@@ -241,8 +266,7 @@ async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
             .map_err(StoreError::from)?;
     }
     if let Some((head, _)) = holding {
-        ahead::follow(&mut transaction, RecordId::from_uuid(record), head).await?;
+        ahead::follow(&mut *transaction, RecordId::from_uuid(record), head).await?;
     }
-    transaction.commit().await.map_err(StoreError::from)?;
     Ok(holding.is_some())
 }

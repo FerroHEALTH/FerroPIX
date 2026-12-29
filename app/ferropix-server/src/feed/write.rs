@@ -23,7 +23,7 @@ use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
 use crate::store::StoreError;
 use crate::store::blocking;
-use crate::store::identifier::{Rule, Validity, early, retired};
+use crate::store::identifier::{Ending, Rule, Validity, early, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
 
@@ -247,6 +247,23 @@ pub(super) struct Locked {
     pub removed: bool,
     /// The person its open link names, read as it was locked.
     pub person: Option<PersonId>,
+    /// The first moment at which the identifier it is fed under may be over, in
+    /// microseconds: the last there is for a period without an end, and `None` for no
+    /// period.
+    pub ending: Option<i64>,
+}
+
+/// The expression of [`Locked::ending`] of the record `$r`.
+macro_rules! ending {
+    ($r:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $r,
+            ".own_period IS NOT NULL THEN coalesce((extract(epoch FROM ",
+            $r,
+            ".own_doubt_at) * 1000000)::bigint, 9223372036854775807) END"
+        )
+    };
 }
 
 /// Locks the record `hmac` names in `domain` with `SELECT … FOR UPDATE`,
@@ -256,25 +273,31 @@ pub(super) async fn lock(
     domain: DomainId,
     hmac: &[u8; 32],
 ) -> Result<Option<Locked>, StoreError> {
-    let row: Option<(Uuid, i32, bool, bool, Option<Uuid>)> = sqlx::query_as(
+    type Row = (Uuid, i32, bool, bool, Option<Uuid>, Option<i64>);
+    let row: Option<Row> = sqlx::query_as(concat!(
         "SELECT r.id, r.head_version, r.active, r.removed_at IS NOT NULL,
                 (SELECT l.person_id FROM pix.link l
-                 WHERE l.record_id = r.id AND upper_inf(l.valid))
-         FROM pix.source_record r WHERE r.domain_id = $1 AND r.identifier_hmac = $2
+                 WHERE l.record_id = r.id AND upper_inf(l.valid)), ",
+        ending!("r"),
+        " FROM pix.source_record r
+         WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.passed_at IS NULL
          FOR UPDATE OF r",
-    )
+    ))
     .bind(domain.uuid())
     .bind(hmac.as_slice())
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(row.map(|(id, head, active, removed, person)| Locked {
-        id: RecordId::from_uuid(id),
-        created: false,
-        head,
-        active,
-        removed,
-        person: person.map(PersonId::from_uuid),
-    }))
+    Ok(
+        row.map(|(id, head, active, removed, person, ending)| Locked {
+            id: RecordId::from_uuid(id),
+            created: false,
+            head,
+            active,
+            removed,
+            person: person.map(PersonId::from_uuid),
+            ending,
+        }),
+    )
 }
 
 /// What the current version of a record holds, read to complete a message that
@@ -299,21 +322,24 @@ impl Head {
 /// [`lock_seeing_domains`]'s statement, written once.
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id,
+        "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
                     v.demographics::text, v.stated
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
                         (SELECT l.person_id FROM pix.link l
-                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
-                 FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
+                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
+                        {} AS ending
+                 FROM pix.source_record s
+                 WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.passed_at IS NULL
                  FOR UPDATE OF s
              ) AS r ON true
              LEFT JOIN LATERAL (
                  SELECT p.demographics, p.stated FROM pix.source_record_version p
                  WHERE $3 AND p.record_id = r.id AND p.version = r.head_version
              ) AS v ON true",
-        record::DOMAINS_FINGERPRINT
+        record::DOMAINS_FINGERPRINT,
+        ending!("s")
     )
 });
 
@@ -335,10 +361,11 @@ async fn lock_seeing_domains(
         Option<bool>,
         Option<bool>,
         Option<Uuid>,
+        Option<i64>,
         Option<String>,
         Option<Vec<u8>>,
     );
-    let (fingerprint, id, head, active, removed, person, demographics, stated): Row =
+    let (fingerprint, id, head, active, removed, person, ending, demographics, stated): Row =
         sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
             .bind(domain.uuid())
             .bind(hmac.as_slice())
@@ -353,6 +380,7 @@ async fn lock_seeing_domains(
             active,
             removed,
             person: person.map(PersonId::from_uuid),
+            ending,
         }),
         _ => None,
     };
@@ -459,6 +487,7 @@ pub(super) async fn insert(
         active: true,
         removed: false,
         person: None,
+        ending: None,
     })
 }
 
@@ -656,6 +685,30 @@ pub(super) async fn mark(
         .execute(&mut *connection)
         .await?;
     }
+    Ok(())
+}
+
+/// Writes the end `ending` states of the identifier `record` is fed under, `None` for
+/// one its Source states no period of.
+pub(super) async fn end_own(
+    connection: &mut PgConnection,
+    record: RecordId,
+    ending: Option<&Ending>,
+) -> Result<(), StoreError> {
+    let moment = |at: Option<jiff::Timestamp>| at.map(jiff::Timestamp::as_microsecond);
+    sqlx::query(
+        "UPDATE pix.source_record
+         SET dated = dated OR $2::text IS NOT NULL, own_period = $2,
+             own_doubt_at = timestamptz 'epoch' + $3::bigint * interval '1 microsecond',
+             own_over_at = timestamptz 'epoch' + $4::bigint * interval '1 microsecond'
+         WHERE id = $1",
+    )
+    .bind(record.uuid())
+    .bind(ending.map(|ending| ending.period.as_str()))
+    .bind(moment(ending.and_then(|ending| ending.doubt_from)))
+    .bind(moment(ending.and_then(|ending| ending.over_from)))
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 

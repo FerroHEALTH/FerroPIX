@@ -42,6 +42,10 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
             IssueType::BusinessRule,
             "the identifier is not stored: its use is old or its period is over",
         ),
+        Why::Ended => (
+            IssueType::BusinessRule,
+            "the patient is not found by this identifier any more: its use is old or its period is over; the record is kept",
+        ),
         Why::Early => (
             IssueType::BusinessRule,
             "the identifier is not given to the surviving record: its period has not begun; send the surviving patient with it",

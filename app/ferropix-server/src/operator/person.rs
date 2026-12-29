@@ -291,6 +291,7 @@ pub(super) async fn carried(
            AND NOT EXISTS (
                SELECT 1 FROM pix.source_record o
                WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
+                 AND (o.own_over_at IS NULL OR o.own_over_at > now())
            )
          ORDER BY d.system, c.identifier_hmac, v.received_at DESC"
     )))

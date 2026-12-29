@@ -249,7 +249,7 @@ async fn named_by(
     let (record, shared): (Option<Uuid>, bool) = sqlx::query_as(
         "WITH RECURSIVE own (id, replaced_by) AS (
              SELECT id, replaced_by FROM pix.source_record
-             WHERE domain_id = $1 AND identifier_hmac = $2
+             WHERE domain_id = $1 AND identifier_hmac = $2 AND passed_at IS NULL
              UNION
              SELECT r.id, r.replaced_by FROM pix.source_record r JOIN own o ON r.id = o.replaced_by
          ), carrying (id) AS (

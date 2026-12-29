@@ -33,14 +33,14 @@ use super::undone::owner;
 use super::{BSN_SYSTEM, assert_blocks_mirror, bsn};
 
 /// The clock of the periods a store holds.
-struct Clock<'h> {
+pub(super) struct Clock<'h> {
     harness: &'h Harness,
     now: Timestamp,
 }
 
 impl<'h> Clock<'h> {
     /// Returns the clock of `harness`, at the present moment.
-    fn of(harness: &'h Harness) -> Self {
+    pub(super) fn of(harness: &'h Harness) -> Self {
         Self {
             harness,
             now: Timestamp::now(),
@@ -48,7 +48,7 @@ impl<'h> Clock<'h> {
     }
 
     /// Moves it to `moment`, and lets the pass do what is due by then.
-    async fn to(&mut self, moment: Timestamp) {
+    pub(super) async fn to(&mut self, moment: Timestamp) {
         let seconds = moment.duration_since(self.now).as_secs();
         for statement in [
             "UPDATE pix.identifier_period
@@ -58,6 +58,10 @@ impl<'h> Clock<'h> {
              SET from_at = from_at - $1::bigint * interval '1 second',
                  over_at = over_at - $1::bigint * interval '1 second',
                  due_at = due_at - $1::bigint * interval '1 second'",
+            "UPDATE pix.source_record
+             SET own_doubt_at = own_doubt_at - $1::bigint * interval '1 second',
+                 own_over_at = own_over_at - $1::bigint * interval '1 second'
+             WHERE own_period IS NOT NULL",
         ] {
             sqlx::query(statement)
                 .bind(seconds)
@@ -78,12 +82,12 @@ fn hours(from: &str, to: &str) -> Vec<Timestamp> {
         .collect()
 }
 
-fn at(moment: &str) -> Timestamp {
+pub(super) fn at(moment: &str) -> Timestamp {
     moment.parse().expect("an instant")
 }
 
 /// The patients ITI-78 finds by the BSN at `index`.
-async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
+pub(super) async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
     let uri = format!(
         "/fhir/Patient?identifier={BSN_SYSTEM}%7C{}",
         bsn(index).expose()
@@ -102,7 +106,7 @@ async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
 }
 
 /// ITI-83 for the BSN at `index`.
-async fn asked(harness: &Harness, index: usize) -> Answer {
+pub(super) async fn asked(harness: &Harness, index: usize) -> Answer {
     harness.pix_get(BSN_SYSTEM, bsn(index).expose(), &[]).await
 }
 

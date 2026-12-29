@@ -621,8 +621,17 @@ no person is picked. A holder who left without a next one known is found those h
 long; a domain with a time zone has no such hours. The zones are those of the IANA
 database the binary holds, so every host reads a name alike. A change of the setting
 counts for the messages after it. One source's end does not
-overrule another source that states the number without one. The links stand,
-and so does the identifier the record is fed under.
+overrule another source that states the number without one. The links stand.
+The identifier a record is fed under ends the same way in an `authoritative` domain
+(`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
+stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
+its `period` and `use` `old`. In a `local` domain it is the key of the system's own
+record, and its end changes nothing. A message under an identifier that may be over is of
+the former holder when it states an end that has come, when its event was before that
+end, or when the two agree on what a shared number asks before it joins two records.
+Otherwise it is of another patient: the record passes the identifier on (`passed_at`),
+keeping its versions and its person, and the message begins a record. Too little to tell
+counts as another patient, since two records can be joined and one written over is lost.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created

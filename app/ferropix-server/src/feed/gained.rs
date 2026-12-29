@@ -332,6 +332,7 @@ pub(super) async fn take_back(
             active: true,
             removed: false,
             person: None,
+            ending: None,
         };
         let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
         numbers.retain_mut(|number| {

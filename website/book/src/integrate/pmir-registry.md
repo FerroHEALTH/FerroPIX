@@ -225,7 +225,8 @@ administrator gives a subscription to another client, for one that got a new id
   enabled, and changes made while it is disabled are not kept for it. Any other status is refused.
 - **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. The
   subscription is gone for every later request, and FerroPIX sends it
-  nothing, what waited included.
+  nothing, what waited included. The answer to a message that is being sent at that
+  moment may still come after it.
 
 The four criteria are:
 

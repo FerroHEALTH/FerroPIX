@@ -1189,7 +1189,9 @@ subscriber side is `ihe_iti::pmir`, already built.
 `Location`), with the criteria the Registry must accept: `Patient`,
 `Patient?_id=`, `Patient?organization=`, `Patient?identifier=` (PMIR 1.6.0
 §2:3.94.4.1.2.1.1); `GET`, the enable and disable `PUT`, and `DELETE` of
-`Subscription/{id}` are §2:3.94.4.3, §2:3.94.4.4 and §2:3.94.4.5. A
+`Subscription/{id}` are §2:3.94.4.3, §2:3.94.4.4 and §2:3.94.4.5. The
+sender takes messages in batches, and asks before each later one of a batch whether it
+still waits, so one that ended or was disabled meanwhile is sent nothing. A
 subscription's `channel.endpoint` must be `https`; a loopback `http`
 endpoint is admitted under `[dev]` only.
 

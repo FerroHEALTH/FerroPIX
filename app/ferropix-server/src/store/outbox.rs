@@ -380,6 +380,26 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
     Ok(claimed)
 }
 
+/// Whether the claimed row `id` waits still: it is not settled, and its subscription, when
+/// it has one, is not disabled.
+///
+/// The end of a subscription settles what waits for it, so a live one alone is asked
+/// whether it is off.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn waits(store: &Store, id: Uuid) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM pix.outbox o LEFT JOIN pix.subscription s ON s.id = o.subscription_id
+             WHERE o.id = $1 AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
+               AND (s.id IS NULL OR s.deleted_at IS NOT NULL OR s.status <> 'off'))",
+    )
+    .bind(id)
+    .fetch_one(store.pool())
+    .await?)
+}
+
 /// What the sender does next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Next {

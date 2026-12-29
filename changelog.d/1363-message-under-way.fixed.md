@@ -1,0 +1,1 @@
+- A subscriber is sent nothing after its PMIR subscription ended or was disabled, also when the sender had taken its message with others and not sent it yet (PMIR 1.6.0 §2:3.94.4.4 and §2:3.94.4.5). Before, such a message still went out, up to some minutes later.

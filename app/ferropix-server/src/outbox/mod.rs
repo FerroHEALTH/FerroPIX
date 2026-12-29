@@ -178,7 +178,10 @@ async fn run(
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
                 progressed = !claimed.is_empty();
-                for row in claimed {
+                for (at, row) in claimed.into_iter().enumerate() {
+                    if at > 0 && !waits(&store, &row).await {
+                        continue;
+                    }
                     deliver(&store, &channels, row).await;
                     if *stopped.borrow() {
                         tracing::info!("the outbox sender stops: the server is draining");
@@ -394,6 +397,24 @@ enum Failure {
 impl From<String> for Failure {
     fn from(failure: String) -> Self {
         Self::Again(failure)
+    }
+}
+
+/// Whether `row`, which was claimed while others were sent before it, is to be sent still.
+///
+/// Its subscription can have ended or been disabled meanwhile, and an operator can have
+/// passed over it (PMIR 1.6.0 §2:3.94.4.4 and §2:3.94.4.5, #1363).
+async fn waits(store: &Store, row: &Claimed) -> bool {
+    match outbox::waits(store, row.id).await {
+        Ok(true) => true,
+        Ok(false) => {
+            tracing::info!(row = %row.id, channel = row.channel.as_str(), "an outbox message is not sent: it no longer waits for its recipient");
+            false
+        }
+        Err(error) => {
+            tracing::error!(row = %row.id, error = %ferrohealth_server::run::chain(&error), "whether an outbox message waits still could not be asked; it falls due again after its lease");
+            false
+        }
     }
 }
 

@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the FHIR face tells a Source of an identifier that does not find its
-//! patient, of a link whose statement the store does not hold and of a security
-//! label it does not keep, in the answer to ITI-104 and to ITI-93.
+//! patient, of a link whose statement the store does not hold, of a security
+//! label it does not keep and of an element whose value is not read, in the answer to
+//! ITI-104 and to ITI-93.
 //!
 //! PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and PMIR 1.6.0
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
 //! `warning` beside the success is our own design ([`crate::feed::untaken`]).
 
-use fhir_types::r4::patient::Patient;
+use fhir_types::r4::patient::{Patient, PatientLink};
 use fhir_types::r4::reference::Reference;
 use ihe_iti::outcome::IssueType;
 use url::Url;
@@ -17,6 +18,7 @@ use url::Url;
 use crate::feed::Applied;
 use crate::feed::untaken::Why;
 use crate::fhir::registry::{Surviving, surviving_id};
+use crate::matching::unread;
 use crate::pdqm::PdqError;
 use crate::pdqm::patient::persons;
 use crate::store::identifier::Rule;
@@ -81,6 +83,64 @@ pub(super) const LABEL: (IssueType, &str) = (
     IssueType::NotSupported,
     "a security label is not stored: one code of HL7 v3 Confidentiality is kept, the strictest, and no label of another kind; do not rely on this server to act on it",
 );
+
+/// What `Patient.active` `false` is told while the person is served as active.
+pub(super) const STILL_ACTIVE: (IssueType, &str) = (
+    IssueType::BusinessRule,
+    "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
+);
+
+/// Whether `patient`, which its Source calls inactive with no link that replaces it,
+/// is served as active after `applied`.
+///
+/// FHIR R4 `Patient.active` is a modifier element, so a Source that says the record is
+/// not to be used is told when a reader still sees an active one.
+pub(super) async fn still_active(store: &Store, applied: &Applied, patient: &Patient) -> bool {
+    let inactive = patient.active.as_ref().and_then(|active| active.value) == Some(false);
+    let replaced = |link: &PatientLink| link.r#type.value.as_deref() == Some("replaced-by");
+    let Some(person) = applied.person else {
+        return false;
+    };
+    if !inactive || patient.link.iter().any(replaced) {
+        return false;
+    }
+    let served: Result<Option<Option<bool>>, sqlx::Error> =
+        sqlx::query_scalar("SELECT active FROM pix.person_served WHERE person_id = $1")
+            .bind(person.uuid())
+            .fetch_optional(store.pool())
+            .await;
+    // NOTE: no specification governs this: our own design; the change is committed, so a store
+    // that cannot be read is told as one that serves the patient as active.
+    match served {
+        Ok(served) => served.flatten().unwrap_or(true),
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a patient called inactive is served as active could not be read");
+            true
+        }
+    }
+}
+
+/// What a multiple birth is told that is not read.
+const BIRTH_UNREAD: (IssueType, &str) = (
+    IssueType::Value,
+    "Patient.multipleBirth is not read: it has no value or no order from 1 to 65535; this record may wait for a data steward instead of joining another; send true, false or the order, or leave the element out or give the data-absent-reason unknown when you do not know",
+);
+
+/// What an administrative gender is told that is not read.
+const GENDER_UNREAD: (IssueType, &str) = (
+    IssueType::Value,
+    "Patient.gender is not read: it has no value; this record may wait for a data steward instead of joining one that states a gender; send a code of administrative-gender, or leave the element out or give the data-absent-reason unknown when you do not know",
+);
+
+/// Returns each element of `patient` whose value is not read, with its issue type and
+/// diagnostics ([`crate::matching::unread`]).
+pub(super) fn not_read(
+    patient: &Patient,
+) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+    let birth = unread::birth_in(patient).then_some(("Patient.multipleBirth", BIRTH_UNREAD));
+    let gender = unread::sex_in(patient).then_some(("Patient.gender", GENDER_UNREAD));
+    birth.into_iter().chain(gender)
+}
 
 /// Returns the place, from `0`, of each link of `patient` whose statement the
 /// store does not hold, with its issue type and diagnostics.

@@ -19,11 +19,11 @@ pub(super) const DIED: &str = "20261220041000+0000";
 pub(super) const DIED_FHIR: &str = "2026-12-20T04:10:00+00:00";
 
 /// The PID fields after PID-6 a case sets: each position with its text.
-pub(super) type Fields<'a> = &'a [(usize, &'a str)];
+pub(crate) type Fields<'a> = &'a [(usize, &'a str)];
 
 /// An ADT message of `event` recorded at `recorded` from the hospital, on its
 /// H-1 of the synthetic name at `name`, with `fields`.
-pub(super) fn told(
+pub(crate) fn told(
     event: &str,
     control: &str,
     recorded: &str,
@@ -45,7 +45,7 @@ pub(super) fn told(
 }
 
 /// Sends `message`, which the face accepts.
-pub(super) async fn accepted(v2: &V2, message: &str) {
+pub(crate) async fn accepted(v2: &V2, message: &str) {
     let answer = v2.send(message).await;
     assert_eq!(code(&answer), "AA", "{answer}");
 }

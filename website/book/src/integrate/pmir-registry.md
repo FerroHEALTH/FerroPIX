@@ -43,6 +43,9 @@ point to an `OperationOutcome` with one issue per refused change, naming the
 change's history entry and its status:
 
 - `400` `invalid` for a Patient id that is not a UUID;
+- `422` `business-rule` for a create or a merge that names an identity whose record
+  was erased. Find out whether the patient is in care again before you drop the
+  message: they are then sent under a new id.
 - `404` `not-found` for an update, merge or delete of a patient FerroPIX
   does not hold;
 - `405` `not-supported` for an update of a merged patient, which would undo
@@ -85,10 +88,14 @@ may read the patient. An update without the link removes it. Five things to know
   (<https://github.com/FerroHEALTH/FerroPIX/issues/1348>).
 - **It joins nobody.** The matching never reads the link, so a mother and her child, or
   two children of one mother, stay the patients they are.
-- **It is shown with the record that states it.** A `Patient` shows the demographics of
-  one record ([PDQm](pdqm-supplier.md)), so while it shows another Source's record, the
-  link of the master identity is not in it
-  (<https://github.com/FerroHEALTH/FerroPIX/issues/1343>).
+- **It is shown beside another Source's record.** A `Patient` shows the demographics of
+  one record ([PDQm](pdqm-supplier.md)), and the links and the general practitioner of the
+  master identity beside it.
+
+**A master identity sent again unchanged overrules nobody.** When a hospital's mistake is
+shown, such as a death or a wrong name, a repeat of the master identity is answered as a
+success and changes nothing, also when only a link or the general practitioner in it is
+new: the hospital corrects its own record.
 
 A link to anything else is not stored: the change is applied, and a `warning` with the
 code `not-supported` names the link, such as at
@@ -98,6 +105,9 @@ One `warning` with the code `not-supported` on the `Patient` of the change says 
 security label of it is not kept, and never which. FerroPIX keeps the code of HL7 v3
 Confidentiality alone, and limits nobody by it
 ([Security labels](pdqm-supplier.md#security-labels)).
+
+One with the code `value` on the `Patient` says that its `multipleBirth[x]` or its
+`gender` is not read, as for ITI-104.
 
 A refused change is rolled back on its own and the other changes apply.
 When the store fails, or concurrent feeds keep moving the same patients,

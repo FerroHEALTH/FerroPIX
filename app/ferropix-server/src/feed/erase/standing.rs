@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::erase::journal::compared::{Compared, Lapsed};
 use crate::feed::erase::journal::{Files, Head, Journal, JournalError, Newest};
+use crate::feed::erase::trace;
 use crate::store::{Store, StoreError};
 
 /// How often a server that runs holds its store against the journal.
@@ -28,14 +29,17 @@ const LOOKS_A_DAY: u32 = 2880;
 
 /// Reads the store's row, which no other transaction then changes.
 pub(super) async fn read(connection: &mut PgConnection) -> Result<Head, StoreError> {
-    let (journal, number, name): (Option<Uuid>, i64, Option<String>) =
-        sqlx::query_as("SELECT journal, number, name FROM pix.erasure_journal FOR SHARE")
-            .fetch_one(connection)
-            .await?;
+    let (journal, number, name, next_journal): (Option<Uuid>, i64, Option<String>, Uuid) =
+        sqlx::query_as(
+            "SELECT journal, number, name, next_journal FROM pix.erasure_journal FOR SHARE",
+        )
+        .fetch_one(connection)
+        .await?;
     Ok(Head {
         journal,
         number: number.unsigned_abs(),
         name,
+        next_journal,
     })
 }
 
@@ -66,12 +70,16 @@ pub(super) async fn moved(
     number: u64,
     name: &str,
 ) -> Result<(), StoreError> {
-    sqlx::query("UPDATE pix.erasure_journal SET journal = $1, number = $2, name = $3")
-        .bind(journal)
-        .bind(i64::try_from(number).unwrap_or(i64::MAX))
-        .bind(name)
-        .execute(connection)
-        .await?;
+    // A backup from before the journal has its id as the next one, which is used now.
+    sqlx::query(
+        "UPDATE pix.erasure_journal SET journal = $1, number = $2, name = $3,
+             next_journal = CASE WHEN next_journal = $1 THEN uuidv7() ELSE next_journal END",
+    )
+    .bind(journal)
+    .bind(i64::try_from(number).unwrap_or(i64::MAX))
+    .bind(name)
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -105,7 +113,8 @@ pub(super) async fn whole(journal: &Journal, head: &Head) -> Result<Newest, Jour
 ///
 /// A store without patients begins a journal by itself. One with patients does not: it
 /// can be a backup from before the journal, whose lines lie in a directory that was not
-/// mounted, so a person says that it is not.
+/// mounted, so a person says that it is not. Neither goes on with a journal that another
+/// store began.
 ///
 /// # Errors
 /// Returns the [`JournalError`] that says what the operator has to do.
@@ -122,6 +131,10 @@ pub async fn admitted(
             Ok(None)
         };
     };
+    own(&mut transaction, journal, &head).await?;
+    if trace::strange(&mut transaction, Some(journal.traces())).await? > 0 {
+        return Err(JournalError::NumberKey);
+    }
     match whole(journal, &head).await {
         Err(JournalError::NotBegun) => {}
         known => return known.map(Some),
@@ -130,17 +143,12 @@ pub async fn admitted(
     // Under the row's lock one of several replicas writes line 0, and the others find it.
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
     let head = read_for_change(&mut transaction).await?;
-    let unused: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM pix.source_record)
-            AND NOT EXISTS (SELECT 1 FROM pix.erasure)",
-    )
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(StoreError::from)?;
-    if head.journal.is_none() && unused {
-        let next = beginning(journal).await?;
-        begin(&mut transaction, Some(journal), Some(next)).await?;
-        tracing::info!("the store is empty and begins a journal of erasures");
+    if head.journal.is_none() {
+        let next = beginning(journal, &head).await?;
+        if unused(&mut transaction).await? {
+            begin(&mut transaction, Some(journal), Some(next)).await?;
+            tracing::info!("the store is empty and begins a journal of erasures");
+        }
     }
     let head = read(&mut transaction).await?;
     let newest = whole(journal, &head).await?;
@@ -148,11 +156,40 @@ pub async fn admitted(
     Ok(Some(newest))
 }
 
-/// The id a store that keeps no journal begins one under: the one of line 0 when that is
-/// there, since a beginning that was cut off leaves it without the row.
-async fn beginning(journal: &Journal) -> Result<Uuid, JournalError> {
-    let begun = journal.work(Files::begun).await?;
-    Ok(begun.map_or_else(Uuid::now_v7, |line| line.journal))
+/// Whether the store never held a patient.
+async fn unused(connection: &mut PgConnection) -> Result<bool, StoreError> {
+    let unused = sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT 1 FROM pix.source_record)
+            AND NOT EXISTS (SELECT 1 FROM pix.erasure)",
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(unused)
+}
+
+/// Holds that a store which keeps no journal and never held a patient is not beside the
+/// journal of another store, whose erasures it would be told to do.
+///
+/// One with patients can be a backup from before the row had the id of its next journal,
+/// so the lines of the journal decide there.
+pub(super) async fn own(
+    connection: &mut PgConnection,
+    journal: &Journal,
+    head: &Head,
+) -> Result<(), JournalError> {
+    if head.journal.is_none() && unused(connection).await? {
+        beginning(journal, head).await?;
+    }
+    Ok(())
+}
+
+/// The id the store of `head` begins its next journal under. A line 0 that is there has
+/// to be of that id: a beginning that was cut off leaves it without the row.
+async fn beginning(journal: &Journal, head: &Head) -> Result<Uuid, JournalError> {
+    match journal.work(Files::begun).await? {
+        Some(line) if line.journal != head.next_journal => Err(JournalError::Foreign),
+        _ => Ok(head.next_journal),
+    }
 }
 
 /// Has the store keep `next`, whose line 0 is in the directory of `journal` first, or no
@@ -165,11 +202,14 @@ async fn begin(
     if let (Some(journal), Some(next)) = (journal, next) {
         journal.work(move |files| files.begin(next)).await?;
     }
-    sqlx::query("UPDATE pix.erasure_journal SET journal = $1, number = 0, name = NULL")
-        .bind(next)
-        .execute(connection)
-        .await
-        .map_err(StoreError::from)?;
+    sqlx::query(
+        "UPDATE pix.erasure_journal SET journal = $1, number = 0, name = NULL,
+             next_journal = CASE WHEN next_journal = $1 THEN uuidv7() ELSE next_journal END",
+    )
+    .bind(next)
+    .execute(connection)
+    .await
+    .map_err(StoreError::from)?;
     Ok(())
 }
 
@@ -188,7 +228,7 @@ pub async fn watch(store: Store, journal: Journal) -> JournalError {
                 let error = ferrohealth_server::run::chain(&error);
                 tracing::error!(error = %error, "no record can be erased: the journal of erasures is not whole");
             }
-            Ok(_) if looks.is_multiple_of(LOOKS_A_DAY) => lapsed(&journal).await,
+            Ok(_) if looks.is_multiple_of(LOOKS_A_DAY) => lapsed(&store, &journal).await,
             Ok(_) => {}
         }
         looks = looks.wrapping_add(1);
@@ -196,8 +236,17 @@ pub async fn watch(store: Store, journal: Journal) -> JournalError {
     }
 }
 
-/// Takes away what the lines past their time say, and logs how many.
-async fn lapsed(journal: &Journal) {
+/// Takes away what the lines past their time say, and the traces of the numbers nobody
+/// sent for that time, and logs how many.
+async fn lapsed(store: &Store, journal: &Journal) {
+    match trace::lapse(store.pool(), journal.keep()).await {
+        Ok(0) => {}
+        Ok(numbers) => tracing::info!(numbers, "erased numbers are past their time"),
+        Err(error) => {
+            let error = ferrohealth_server::run::chain(&error);
+            tracing::error!(error = %error, "erased numbers past their time are kept still");
+        }
+    }
     match journal
         .work(|files| files.lapse(jiff::Timestamp::now()))
         .await
@@ -253,8 +302,8 @@ impl From<sqlx::Error> for AnewError {
 /// Has `store` begin a journal in the empty directory of `journal`, or keep none when
 /// the configuration names none, and hands what that means to `say`.
 ///
-/// A store that keeps none goes on with a journal that was begun there and has no line
-/// yet: it was restored from a backup made before that.
+/// A store goes on with a journal that it began there itself and that has no line yet:
+/// the beginning was cut off, or the store was restored from a backup made before it.
 ///
 /// The erasures of the journal before it cannot be replayed on this store any more, so
 /// `administrator` says why, and the audit trail keeps it. Without `apply` it only says
@@ -262,7 +311,8 @@ impl From<sqlx::Error> for AnewError {
 ///
 /// # Errors
 /// Returns [`JournalError::NotEmpty`] when the directory holds lines, which may be the
-/// very journal the store lacks, and the other [`AnewError`]s as they say.
+/// very journal the store lacks, [`JournalError::Foreign`] when another store began the
+/// one in it, and the other [`AnewError`]s as they say.
 pub async fn anew(
     (store, journal): (&Store, Option<&Journal>),
     public_base_url: &url::Url,
@@ -281,11 +331,12 @@ pub async fn anew(
     let head = read_for_change(&mut transaction).await?;
     let mut next = None;
     if let Some(journal) = journal {
-        let begun = journal.work(Files::begun).await?.is_some();
-        if journal.work(Files::newest).await? > 0 || (begun && head.journal.is_some()) {
+        let begun = journal.work(Files::begun).await?.map(|line| line.journal);
+        let kept = begun.is_some() && begun == head.journal;
+        if kept || journal.work(Files::newest).await? > 0 {
             return Err(JournalError::NotEmpty.into());
         }
-        next = Some(beginning(journal).await?);
+        next = Some(beginning(journal, &head).await?);
     }
     let last: Option<String> = sqlx::query_scalar(
         "SELECT to_char(max(at) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM pix.erasure",
@@ -310,12 +361,21 @@ pub async fn anew(
             }
         ));
     }
+    let key = journal.map(Journal::traces);
+    let taken = trace::strange(&mut transaction, key).await?;
+    if taken > 0 {
+        say(format!(
+            "{taken} erased number(s) can be refused no more, since their key is not named: a source that sends one brings the patient back"
+        ));
+    }
     if apply {
+        trace::drop_strange(&mut transaction, key).await?;
         let call = records::Call::of_command(administrator, public_base_url);
         let outcome = if next.is_some() { "begun" } else { "ended" };
         let details = [
             ("line", head.number.to_string()),
             ("outcome", outcome.to_owned()),
+            ("numbers", taken.to_string()),
             ("reason", reason.to_owned()),
         ];
         let exchange = records::erasure_journal(&call, &details);

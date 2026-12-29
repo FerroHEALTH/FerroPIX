@@ -1,0 +1,1 @@
+- An erased number is not taken again: once erasing is offered (it is not yet), a source that sends the number of an erased record is refused by ITI-104, ITI-93 and HL7 v2, for `erasure.keep_numbers` after it last sent it. `[erasure]` has a fourth key for it, `number_key_file`.

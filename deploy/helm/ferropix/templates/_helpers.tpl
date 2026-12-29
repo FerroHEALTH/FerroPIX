@@ -127,3 +127,27 @@ seccompProfile:
 {{- $_ := set $config "usage_report" $report -}}
 {{- toToml $config -}}
 {{- end -}}
+
+{{/* The volume mounts of the server's containers. */}}
+{{- define "ferropix.serverMounts" -}}
+- name: config
+  mountPath: /etc/ferropix
+  readOnly: true
+- name: secrets
+  mountPath: /run/secrets/ferropix
+  readOnly: true
+- name: state
+  mountPath: /var/lib/ferropix
+- name: tmp
+  mountPath: /tmp
+{{- if .Values.database.caConfigMap }}
+{{- /* The database CA, for a URL's sslrootcert=/etc/ferropix-db-ca/ca.crt
+(PostgreSQL 19 documentation, section 32.19.1). */}}
+- name: db-ca
+  mountPath: /etc/ferropix-db-ca
+  readOnly: true
+{{- end }}
+{{- with .Values.extraVolumeMounts }}
+{{ toYaml . }}
+{{- end }}
+{{- end -}}

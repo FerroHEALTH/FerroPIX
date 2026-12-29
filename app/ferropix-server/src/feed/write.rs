@@ -21,11 +21,11 @@ use crate::feed::link::candidates::Binds;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
-use crate::store::StoreError;
 use crate::store::blocking;
 use crate::store::identifier::{Rule, Validity, early, retired};
 use crate::store::record::{self, Blocks, Demographics, Domain, DomainId, PersonId, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
+use crate::store::{Store, StoreError};
 
 /// The merges that gave a record an identifier its Source did not list
 /// ([`crate::feed::gained`]).
@@ -251,6 +251,8 @@ pub(super) struct Locked {
     pub removed: bool,
     /// The person its open link names, read as it was locked.
     pub person: Option<PersonId>,
+    /// When it began, as [`record::began`] reads it.
+    pub began: jiff::Timestamp,
 }
 
 /// Locks the record `hmac` names in `domain` with `SELECT … FOR UPDATE`,
@@ -260,10 +262,11 @@ pub(super) async fn lock(
     domain: DomainId,
     hmac: &[u8; 32],
 ) -> Result<Option<Locked>, StoreError> {
-    let row: Option<(Uuid, i32, bool, bool, Option<Uuid>)> = sqlx::query_as(
+    let row: Option<(Uuid, i32, bool, bool, Option<Uuid>, i64)> = sqlx::query_as(
         "SELECT r.id, r.head_version, r.active, r.removed_at IS NOT NULL,
                 (SELECT l.person_id FROM pix.link l
-                 WHERE l.record_id = r.id AND upper_inf(l.valid))
+                 WHERE l.record_id = r.id AND upper_inf(l.valid)),
+                extract(epoch FROM r.created_at)::bigint
          FROM pix.source_record r WHERE r.domain_id = $1 AND r.identifier_hmac = $2
          FOR UPDATE OF r",
     )
@@ -271,13 +274,17 @@ pub(super) async fn lock(
     .bind(hmac.as_slice())
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(row.map(|(id, head, active, removed, person)| Locked {
+    let Some((id, head, active, removed, person, began)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(Locked {
         id: RecordId::from_uuid(id),
         created: false,
         head,
         active,
         removed,
         person: person.map(PersonId::from_uuid),
+        began: record::began(began)?,
     }))
 }
 
@@ -304,12 +311,13 @@ impl Head {
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id,
-                    v.demographics::text, v.stated
+                    v.demographics::text, v.stated, r.began
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
                         (SELECT l.person_id FROM pix.link l
-                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id
+                         WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
+                        extract(epoch FROM s.created_at)::bigint AS began
                  FROM pix.source_record s WHERE s.domain_id = $1 AND s.identifier_hmac = $2
                  FOR UPDATE OF s
              ) AS r ON true
@@ -341,22 +349,24 @@ async fn lock_seeing_domains(
         Option<Uuid>,
         Option<String>,
         Option<Vec<u8>>,
+        Option<i64>,
     );
-    let (fingerprint, id, head, active, removed, person, demographics, stated): Row =
+    let (fingerprint, id, head, active, removed, person, demographics, stated, began): Row =
         sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
             .bind(domain.uuid())
             .bind(hmac.as_slice())
             .bind(completing)
             .fetch_one(&mut *connection)
             .await?;
-    let locked = match (id, head, active, removed) {
-        (Some(id), Some(head), Some(active), Some(removed)) => Some(Locked {
+    let locked = match (id, head, active, removed, began) {
+        (Some(id), Some(head), Some(active), Some(removed), Some(began)) => Some(Locked {
             id: RecordId::from_uuid(id),
             created: false,
             head,
             active,
             removed,
             person: person.map(PersonId::from_uuid),
+            began: record::began(began)?,
         }),
         _ => None,
     };
@@ -424,32 +434,47 @@ pub(super) async fn history(
 /// head-version constraint requires before the commit.
 pub(super) async fn lock_or_insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
     let domain_id = domain.id.uuid();
-    let hmac = keys.hmac(domain_id, value);
+    let hmac = store.sealer().hmac(domain_id, value);
     if let Some(locked) = lock(connection, domain.id, &hmac).await? {
         return Ok(locked);
     }
-    insert(connection, keys, domain, value, fed).await
+    insert(connection, store, domain, value, fed).await
+}
+
+/// Refuses the number `value` of `domain`, which `store` has no record of, when it was
+/// erased (#1352, GDPR Art. 17(1)).
+pub(super) async fn admit(
+    connection: &mut PgConnection,
+    store: &Store,
+    domain: &Domain,
+    value: &IdentifierValue,
+) -> Result<(), FeedError> {
+    match store.traces() {
+        Some(traces) => traces.admit(connection, &domain.system, value).await,
+        None => Ok(()),
+    }
 }
 
 /// Inserts the record of `value` in `domain` with the blocking keys and the
-/// identifiers of `fed`.
+/// identifiers of `fed`, unless the number was erased.
 pub(super) async fn insert(
     connection: &mut PgConnection,
-    keys: &Sealer,
+    store: &Store,
     domain: &Domain,
     value: &IdentifierValue,
     fed: &Fed<'_>,
-) -> Result<Locked, StoreError> {
+) -> Result<Locked, FeedError> {
+    admit(&mut *connection, store, domain, value).await?;
     let packed = packed(fed.carried);
     let id = record::insert(
         connection,
-        keys,
+        store.sealer(),
         domain,
         value,
         &fed.blocks,
@@ -463,6 +488,7 @@ pub(super) async fn insert(
         active: true,
         removed: false,
         person: None,
+        began: jiff::Timestamp::now(),
     })
 }
 

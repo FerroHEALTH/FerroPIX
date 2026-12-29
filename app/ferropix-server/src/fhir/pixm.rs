@@ -408,8 +408,9 @@ impl Manager {
     }
 
     /// Returns a warning for each identifier of `message` that does not find its
-    /// patient after `applied`, for each link whose statement the store does not hold
-    /// and for each security label it does not keep, named by its place in the `Patient`.
+    /// patient after `applied`, for each link whose statement the store does not hold,
+    /// for each security label it does not keep and for each element whose value is not
+    /// read, named by its place in the `Patient`.
     async fn warnings(&self, applied: &Applied, message: &Feed) -> Vec<OperationOutcomeIssue> {
         let (patient, condition, survivor) = match message {
             Feed::Revise(revision) => (revision.patient(), revision.identifier(), None),
@@ -450,7 +451,17 @@ impl Manager {
             let place = format!("Patient.meta.security[{place}]");
             warning(left_out::LABEL, Some(place))
         });
-        identifiers.chain(links).chain(labels).collect()
+        let active = left_out::still_active(&self.store, applied, patient)
+            .await
+            .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
+        let unread = left_out::not_read(patient)
+            .map(|(place, words)| warning(words, Some(place.to_owned())));
+        identifiers
+            .chain(links)
+            .chain(labels)
+            .chain(unread)
+            .chain(active)
+            .collect()
     }
 
     /// Answers the outcome of a feed, whose record the feed transaction
@@ -585,6 +596,7 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
         FeedError::UnknownDomain => Case::FeedDomainNotRecognized,
         FeedError::Identifier { .. } => Case::FeedIdentifierRefused,
         FeedError::Subsumed(_) => Case::FeedSubsumed,
+        FeedError::Erased(_) => Case::FeedErased,
         FeedError::Gender => Case::FeedGenderRefused,
         // NOTE: FHIR R4 http.html §3.1.0.7, a delete of what does not exist answers 200.
         FeedError::NotFound if removal => Case::FeedNothingToRemove,

@@ -38,6 +38,7 @@ use crate::audit::records::{self, Call, Identifier};
 use crate::config::section::hl7v2::Sender;
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
+use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
 use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
@@ -515,15 +516,15 @@ fn not_read(field: usize) -> Error {
     let (code, text) = match field {
         8 => (
             ErrorCode::TableValue,
-            "PID-8 changes nothing: the terminology server does not translate its code to a sex, so what was known stays; send a code of table 0001",
+            "PID-8 is not read: the terminology server does not translate its code to a sex; what was known stays, and if none was, this record may wait for a data steward instead of joining one that states a sex; send a code of table 0001, or \"\" when you know none: an empty field does not end this",
         ),
         24 => (
             ErrorCode::TableValue,
-            "PID-24 is not stored and changes nothing: it does not read as yes or no; send Y or N",
+            "PID-24 is not stored: it does not read as yes or no; unless this record is known as one of a multiple birth, it may wait for a data steward instead of joining another; send Y or N, and PID-25, or \"\" when you do not know: an empty field does not end this",
         ),
         25 => (
             ErrorCode::DataType,
-            "the birth order is not stored: PID-25 is no number from 1; PID-24 is read without it",
+            "the birth order is not stored: PID-25 is no number from 1; an order stored before goes, and this record may wait for a data steward instead of joining another; send the order from 1, or \"\" when you do not know: an empty field does not end this",
         ),
         _ => (
             ErrorCode::TableValue,
@@ -657,6 +658,9 @@ fn refusal(error: &FeedError) -> Settled {
                 undone::advice,
             ),
         )),
+        FeedError::Erased(_) => {
+            Settled::refused(fault_at(identifier(), ErrorCode::Application, ERASED))
+        }
         FeedError::SurvivorNotFound | FeedError::NotFound => Settled::refused(fault_at(
             identifier(),
             ErrorCode::UnknownKeyIdentifier,

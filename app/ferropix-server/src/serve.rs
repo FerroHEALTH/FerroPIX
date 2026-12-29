@@ -318,7 +318,10 @@ async fn start_store(
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;
-    let store = announcing(store, settings, wake);
+    let mut store = announcing(store, settings, wake);
+    if let Some(journal) = &journal {
+        store = store.with_traces(journal.traces().clone());
+    }
     feed::undone::complete(&store)
         .await
         .map_err(ServeError::Store)?;

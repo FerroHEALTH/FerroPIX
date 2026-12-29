@@ -232,15 +232,17 @@ impl Scorer {
 
     /// Returns the score and the grade of the total `total` of `a` and `b`.
     fn graded(&self, total: f64, a: &Subject, b: &Subject) -> (f64, Grade) {
-        self.held_by_births(probability(total), conflict::births(a.births(), b.births()))
+        let unread = conflict::gender_unread(a, b).then_some(Conflict::GenderUnread);
+        let conflict = conflict::births_between(a, b).or(unread);
+        self.held_by_births(probability(total), conflict)
     }
 
     /// Returns the score and the grade of a pair that scored `score`, with
-    /// `conflict` what the two state of a multiple birth.
+    /// `conflict` what the two state of a multiple birth, or a gender that is not read.
     ///
     /// Two children of one birth are held for a person's review whatever they
-    /// share. Two records that may be of two ([`conflict::births`]) score just
-    /// below `certain` at most.
+    /// share. Two records that may be of two ([`conflict::births_between`],
+    /// [`conflict::gender_unread`]) score just below `certain` at most.
     #[must_use]
     pub fn held_by_births(&self, score: f64, conflict: Option<Conflict>) -> (f64, Grade) {
         match conflict {
@@ -457,13 +459,14 @@ mod tests {
             }),
             gender: Some(String::from("female")),
             multiple_birth: birth,
+            stand_in: true,
             ..Subject::default()
         }
     }
 
     #[test]
     fn a_pair_that_does_not_say_which_child_it_is_is_never_certain() {
-        use MultipleBirth::{Order, Several, Single};
+        use MultipleBirth::{Order, Several, Single, Unread};
         let scorer = Scorer::new(&Matching::default());
         let today = scorer.rate(&newborn(None), &newborn(None));
         assert_eq!(Grade::Certain, today.1);
@@ -472,6 +475,9 @@ mod tests {
             (Some(Several), None),
             (Some(Several), Some(Order(2))),
             (Some(Several), Some(Several)),
+            (Some(Unread), None),
+            (Some(Unread), Some(Single)),
+            (Some(Unread), Some(Unread)),
         ] {
             let (a, b) = (newborn(one), newborn(other));
             let rated = scorer.rate(&a, &b);
@@ -486,6 +492,49 @@ mod tests {
         ] {
             assert_eq!(today, scorer.rate(&newborn(one), &newborn(other)));
         }
+    }
+
+    #[test]
+    fn a_pair_of_which_one_gender_is_not_read_is_never_certain() {
+        let scorer = Scorer::new(&Matching::default());
+        let girl = Subject {
+            postal_codes: vec![String::from("1234AB")],
+            ..newborn(None)
+        };
+        let unread = Subject {
+            gender: None,
+            gender_unread: true,
+            ..girl.clone()
+        };
+        let silent = Subject {
+            gender: None,
+            ..girl.clone()
+        };
+        assert_eq!(Grade::Certain, scorer.rate(&girl, &silent).1);
+        assert_eq!(Grade::Certain, scorer.rate(&unread, &silent).1);
+        assert_eq!(Grade::Probable, scorer.rate(&girl, &unread).1);
+        assert_eq!(Grade::Probable, scorer.rate(&unread, &unread).1);
+    }
+
+    #[test]
+    fn a_name_of_the_patients_own_outweighs_what_is_not_read_and_no_known_twin() {
+        let scorer = Scorer::new(&Matching::default());
+        let whole = scorer.rate(&newborn(None), &newborn(None));
+        let own = Subject {
+            stand_in: false,
+            ..newborn(None)
+        };
+        let beside = |birth| scorer.rate(&own, &newborn(Some(birth)));
+        assert_eq!(whole, beside(MultipleBirth::Unread));
+        for birth in [MultipleBirth::Several, MultipleBirth::Order(1)] {
+            assert_eq!(Grade::Probable, beside(birth).1, "{birth:?}");
+        }
+        let first = Subject {
+            multiple_birth: Some(MultipleBirth::Order(1)),
+            ..own.clone()
+        };
+        let second = newborn(Some(MultipleBirth::Order(2)));
+        assert_eq!(Grade::Possible, scorer.rate(&first, &second).1);
     }
 
     #[test]

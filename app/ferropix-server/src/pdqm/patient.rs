@@ -11,8 +11,10 @@
 //! system with its domain's identifier type, opened from its sealed form for
 //! the answer alone. Its demographics are the current version of
 //! one record: an `authoritative` domain's first, then the most recently
-//! received, and its security label the strictest confidentiality of all of them
-//! ([`crate::store::label`]). A merged person reads `active = false` with a
+//! received, and beside it the links and the general practitioner its
+//! master identity states (`pix.beside`). Its security label is the strictest
+//! confidentiality of all of them ([`crate::store::label`]), and it reads
+//! `active = false` when each of them is one its Source calls inactive. A merged person reads `active = false` with a
 //! `replaced-by` link to its active survivor (FHIR R4 Patient, "Patient records
 //! that have been merged"), and an active one carries the links to a related
 //! person its record states ([`demographics::related`]). No specification fixes
@@ -45,20 +47,42 @@ pub const PDQM_PATIENT: &str =
 /// The hops a chain of merged persons is followed.
 const MAX_HOPS: i32 = 64;
 
+/// The demographics the person `s` of `pix.person_served` shows, `v` the head
+/// version of its leading record: what that states, and beside it the links
+/// and the general practitioner of the master identity.
+macro_rules! shown {
+    () => {
+        "CASE WHEN s.master_id IS NULL THEN v.demographics
+              ELSE pix.beside(v.demographics, (
+                  SELECT h.demographics FROM pix.source_record m
+                  JOIN pix.source_record_version h
+                    ON h.record_id = m.id AND h.version = m.head_version
+                  WHERE m.id = s.master_id
+              )) END"
+    };
+}
+
+pub(crate) use shown;
+
 /// What each person serves, one row per person: the person, the demographics of
-/// the head version of the record `pix.person_served` names, and the strictest
-/// confidentiality of its records, which `pix.serve` keeps at the end of
-/// every statement that changes them (#722).
+/// the head version of the record `pix.person_served` names with what `pix.beside`
+/// takes of the master identity, the strictest confidentiality of its records,
+/// and `false` when each of them is one its Source calls inactive. `pix.serve` keeps
+/// them at the end of every statement that changes them (#722).
 ///
 /// The ITI-78 search reads the same rows, so a search matches the values
 /// the answer shows.
-pub(crate) const SERVED: &str = "SELECT s.person_id, v.demographics::text, s.confidentiality
+pub(crate) const SERVED: &str = concat!(
+    "SELECT s.person_id, ",
+    shown!(),
+    "::text, s.confidentiality, s.active
      FROM pix.person_served s
      JOIN pix.source_record r ON r.id = s.record_id
-     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version";
+     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version"
+);
 
 /// A row of [`SERVED`].
-pub(crate) type ServedRow = (Uuid, String, Option<i16>);
+pub(crate) type ServedRow = (Uuid, String, Option<i16>, Option<bool>);
 
 /// One person as the store holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,9 +159,11 @@ pub async fn patients(
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    let mut served: BTreeMap<Uuid, (String, Option<i16>)> = served
+    let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = served
         .into_iter()
-        .map(|(person, demographics, place)| (person, (demographics, place)))
+        .map(|(person, demographics, place, active)| {
+            (person, (demographics, place, active.unwrap_or(true)))
+        })
         .collect();
     let mut held = xref::identifiers_of(&mut *connection, keys, &ids).await?;
     let mut identifiers: BTreeMap<Uuid, Vec<Identifier>> = BTreeMap::new();
@@ -155,12 +181,13 @@ pub async fn patients(
     }
     let mut patients = BTreeMap::new();
     for person in persons {
-        let (mut patient, security) = match served.remove(&person.id) {
-            Some((text, place)) => (
+        let (mut patient, security, active) = match served.remove(&person.id) {
+            Some((text, place, active)) => (
                 demographics::patient(&text)?,
                 place.map(label::served).transpose()?,
+                active,
             ),
-            None => (Patient::default(), None),
+            None => (Patient::default(), None, true),
         };
         let id = person.id.to_string();
         patient.id = Some(id.clone());
@@ -172,7 +199,7 @@ pub async fn patients(
         patient.identifier = std::iter::once(identifier(master, IdentifierType::Pi, &id))
             .chain(identifiers.remove(&person.id).unwrap_or_default())
             .collect();
-        patient.active = Some((!person.merged()).into());
+        patient.active = Some((active && !person.merged()).into());
         if let Some(survivor) = person.survivor {
             patient.link = vec![PatientLink {
                 other: Reference {

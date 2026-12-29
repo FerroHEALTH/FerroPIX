@@ -183,7 +183,7 @@ message and position without quoting the line.
 | `[matching]` | the thresholds, the field weights, the blocking keys, `auto_link` |
 | `[pixm]`, `[pdqm]`, `[pmir]` | each profile's switch and options: `[pixm] remove_patient` (PIXm 3.1.0 §1:41.2.1), `[pdqm] deprecated` (which of the policy choices of PDQm 3.2.0 §2:3.78.4.1.3 case 6 the supplier takes), `[pmir] feed` (the outbound ITI-93 sender's retry bounds and, in `[[pmir.feed.consumers]]`, the Consumers it authenticates to with IUA or mutual TLS) |
 | `[hl7v2]` | `listen`, `default_charset`, `frame_limit`, the timeouts, `[[hl7v2.senders]]` (section 7) |
-| `[erasure]` | the journal of erasures: `journal`, `key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
+| `[erasure]` | the journal of erasures: `journal`, `key_file`, `number_key_file` and `keep_numbers`, all or none and none with a default (section 4.2) |
 | `[audit]` | the ATNA repository the BALP records go to (`[audit.endpoint]`, `ferrohealth-smart`'s endpoint table, whose `url` is a FHIR base for the FHIR Feed, BALP 1.1.4 §1:52.1.1.1, reached through its outbound client), the spool directory and its bounds |
 | `[terminology]` | the FHIR R4 terminology server the HL7 v2 face translates every table value on (`[terminology.endpoint]`, the same endpoint table, section 7) |
 | `[operator]` | the operator API switch (`enabled`, off by default; on requires `[auth]`) |
@@ -262,7 +262,8 @@ row reads in order without a sequence.
 | `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_hold` | `record_id`, `case_number`, `held_by`, `held_at` | a record that is not erased while its row stands |
 | `erasure` | `id`, `at`, `actor`, `domain_id`, `ground`, `case_number`, `records`, `persons`, `messages`, `left_by` | write-once: one row per erasure, naming neither the record nor the person; `left_by` is the administrator who left its records standing after a restore |
-| `erasure_journal` | `journal`, `number`, `name` | one row: the journal the store keeps and the last line it holds |
+| `erasure_journal` | `journal`, `number`, `name`, `next_journal` | one row: the journal the store keeps, the last line it holds, and the id it begins its next journal under |
+| `erased_number` | `trace`, `key_id`, `system`, `erased_at`, `refused_at` | one row per own number of an erased record: an HMAC under a key the store does not hold, and when a source last sent it |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -316,6 +317,17 @@ takes one record of one Source out of the store, in one transaction. No route ca
   erased id, the HMAC of each number and each blocking key that no other record has, and one
   that is found refuses it all. A subscription whose criteria name a number or the person
   refuses it too; one that ended is emptied. What is sealed or packed is not read.
+- **An erased number is refused** (`feed::erase::trace`). The own number of each record that
+  went leaves an HMAC over the system of its domain and the number, under a key of its own
+  (`erasure.number_key_file`), because an HMAC cannot be written again under a new key. A
+  feed looks for it when it is about to insert a record, and under the lock of the number,
+  so a feed that waited for the erasure finds it. ITI-104 answers `422` `business-rule`,
+  ITI-93 the same for that one identity, HL7 v2 `AE`; a merge that names one on either side
+  is refused too. A number a record only carries refuses nothing. The trace goes
+  `keep_numbers` after the last refused message. A message that removes the number answers
+  as for any the store does not hold. A server whose key is not the one of the traces does
+  not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
+  17(3)(b) and (c)).
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
@@ -330,8 +342,10 @@ store that lacks one is not served.
 
 - **A line** is one file. In the open it has its journal, its number, its instant and an
   HMAC that names the act. Sealed under a key of its own it has the act as `erasure` holds
-  it, the random id of each record with a mark of each of its versions, and a mark of each
-  pseudonym that went. It holds no number, name or date of a patient. The sealed part is
+  it, the random id of each record with a mark of each of its versions, a mark of each
+  pseudonym that went, and the trace of each number, which a replay writes for every line
+  that reads, also when the store has none of its records or they are left. It holds no
+  number, name or date of a patient. The sealed part is
   padded, so its size does not tell how much went. Line 0 is written when the journal
   begins and erases nothing; its name is an HMAC of the journal's id, so an empty
   directory or another key is found before the first erasure.
@@ -359,7 +373,9 @@ store that lacks one is not served.
   place, and what it held is kept beside it.
 - **`erasure new-journal`** begins a journal in an empty directory, or ends the keeping, and
   records who decided it. A store without patients begins one by itself. No replay goes from
-  a backup of the old journal to an erasure in the new one.
+  a backup of the old journal to an erasure in the new one. The store holds the id of its
+  next journal before it begins it (`next_journal`), so it takes up a beginning of its own
+  that was cut off, and no journal that another store began (#1365).
 - **Past `keep_numbers`** a line loses its sealed part and keeps its number, so the count
   holds.
 - **`db migrate`, `db reseal` and the `matching` jobs** do not ask for the journal;
@@ -539,7 +555,7 @@ changes and a domain is never deleted; the statement reads the domain row
 by that id, so a retired domain is refused at once. Minting a pseudonym is
 its own write. A PDQm search reads the served row and the search keys of
 each person (`pix.person_served`, `pix.person_search_key`, #722): the
-record the answer shows a person by with the strictest confidentiality of its
+record the answer shows a person by, the master identity beside it, the strictest confidentiality of its
 records (section 6.2), and each value a string or telecom parameter matches,
 folded for the default match. `pix.serve` writes them,
 called by a statement trigger on `pix.link`, `pix.source_record` and
@@ -583,9 +599,41 @@ such a pair is a candidate with the `birth_order_unsaid` conflict. It grades
 `probable` at most, its score just below `link_at`, in ITI-119 too (#1305). Before
 a link the order is compared over every record of both persons, and ITI-119 compares
 the input's with every current record of a person (#1308): one record that states the
-input's order settles it, and without one the person is graded as such a pair is. `ferropix matching
+input's order settles it, and without one the person is graded as such a pair is.
+**When the name tells.** The children of one birth who are named seldom share a first
+given name; a stand-in such as "Baby girl" they do. So a birth or a sex that is not
+read (below) holds a pair only where no name of the patient's own agrees: two records
+of one family name, one first given name and one full birth date are of one child when
+one of the two bears that name as its own. A record does when the name is the one it
+leads with, its Source does not call it temporary (R4 `name-use` `temp`), and the
+record began more than 180 days after the birth. The number is our own design: a birth
+may be registered weeks later (within 42 days in England,
+<https://www.gov.uk/register-birth>), and twins born early move to another hospital
+late. A record that began
+earlier may still show the stand-in, however often it was sent since, and no list of
+such words is kept: FerroPIX knows none of any language. Two second given names of
+which neither begins the other settle nothing, since twins may share a first name and
+differ in the second. A name never outweighs what is known: not two orders that
+differ, and not an order or "one of several" beside a record that does not state the
+same order, whose twin that record may be about. The bit is kept
+with the scoring features, so a feed reads nothing more for it. A record loaded long
+after the birth is taken as named, which is the limit of the rule: its stand-in cannot be
+told from a name.
+A birth order or a sex that is stated and not read is not the same as none
+(#1350): a PID-24, PID-25 or PID-8 that does not read, a `multipleBirthInteger`
+below 1, an element without a value unless its `data-absent-reason` says that the
+Source knows none (`masked` and `as-text` say that there is a value). The version keeps such an element without its value, with the reason
+`error` when FerroPIX could not read it, so ITI-78 shows it too, and the sender
+is told by a warning. A sex or a multiple birth known before stays, but not a
+single birth, which the new value may correct, nor an order beside a PID-25 that is not
+read: the patient is then one of several, since the order of the wrong child would join
+the two. Where no name tells, such a birth joins no other without a steward, with the
+`birth_order_unsaid` conflict, and such a sex no record that states one, with the
+`gender_unread` conflict. The operator API counts such records by domain.
+Both grade `probable` at most. `ferropix matching
 unconfirmed` lists the persons a number joined whose records do not all agree,
-which a release up to v0.0.70 could make; an upgrade changes none of them. The rule of a BSN system drops
+which a release up to v0.0.70 could make, and those a record with such a birth or
+sex is in; an upgrade changes none of them. The rule of a BSN system drops
 spaces, dots and dashes and restores the leading zero of an eight-digit
 number; every other domain trims the value and keeps its case, as FHIR R4
 compares an `Identifier.value`. No rule judges a number: any value that is
@@ -871,7 +919,8 @@ Patient Identification Domain (`public_base_url`, PMIR 1.6.0
 §2:3.93.4.1.3), then every identifier a PIX query answers for the person
 (section 6.1), each with its domain's `system`; its demographics are the
 current version of one open link's record, an `authoritative` domain's
-first, then the most recently received (decision D21); a merged person
+first, then the most recently received (decision D21), with the links and
+the general practitioner of the master identity beside it (D42); a merged person
 reads `active = false` with a `link` of type `replaced-by` to its active
 survivor and no demographics, since its records moved to the survivor
 (FHIR R4 Patient, "Patient records that have been merged"; PMIR 1.6.0
@@ -2079,3 +2128,4 @@ The milestones carry the order; every issue cites the section it builds.
 | D39 | What the top bar's search panel answers as the steward types | the console's pages, the identifier domains and the preferences whose names hold the words, the domains read from the operator API's domain list; never a person, so the panel writes no BALP record and no steward action; a patient search runs only on Enter or the panel's last row, posted, and records what D26 records | no specification governs it; BALP 1.1.4 §1:52.4.1.6 wants a Query record per patient search, and a search at every pause in typing would record searches the steward never submitted |
 | D40 | The error body outside the FHIR and IHE routes | RFC 9457 problem details, `application/problem+json`, through the `problem` module of `ferrohealth-server`: the operator API, the health and metrics routes and the stack's own `408` (a body that had not arrived), `413`, `429`, `503` (load, and a handler past its timeout, RFC 9110 §15.6.4) and panic `500` there; FerroPIX's types defined once in a `ProblemTypes` registry under `https://ferropix.eu/docs/operate/problems.html#`, each `type` a section of that book page; a status that says all there is to say is `about:blank`; a detail is a fixed sentence, never a value of the request; the FHIR face and the XCPD gateway keep the `OperationOutcome` and the SOAP answer | RFC 9457 §3.1 and §4 define the members and ask that a type URI resolve to its documentation, §5 that a problem carry no more than the client needs; FHIR R4 `http.html` §3.1.0.4.2 prescribes the `OperationOutcome` on a FHIR route; the family adopts RFC 9457 for every other error body (owner, 2026-10-28, #379) |
 | D41 | Where a write's audit record waits | inserted into `pix.audit_outbox` in the write's transaction, before COMMIT, DEFLATE-compressed and sealed under the store's key; delivered by `ihe-atna`'s forwarder, the delivered row deleted, a refused one moved to `pix.audit_quarantine`; a read's record stays on the segment spool, withdrawn and replaced by the record of the refusal when it is late (#742) | ITI TF-2 §3.20.4.1.1 asks a sender to store a record and send it when it can, and BALP 1.1.4 that the access be recorded; where the record waits no specification governs: our own design, so a committed change never lacks its record and a refused one never claims success |
+| D42 | What a person of several records shows | the record D21 names leads, and beside it the person's master identity shows its links to related persons, and its `generalPractitioner` when the leading record has none; no other element of it is shown, and sent again unchanged, or with other links or another general practitioner alone, it does not lead anew; `active` is `false` when every record is one its Source calls inactive, and a Source that says so of one record while another stays in use is told by a `warning` | PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist the master identities, and FHIR R4 makes `Patient.active` a modifier; a master identity that led would hide a death or a new name a hospital sends after it, and a deleted value looks like one never stated, so filling in a death, an address, a telephone number or a contact would undo a correction; how records make one Patient is our own design |

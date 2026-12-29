@@ -20,9 +20,11 @@ use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
+use crate::store::Store;
 use crate::store::held::{self, Held};
 use crate::store::label;
-use crate::store::record::{self, PersonId, RecordId};
+use crate::store::record::{self, Domain, PersonId, RecordId};
+use crate::store::seal::IdentifierValue;
 use crate::store::shared_number::Numbers;
 
 impl Feeder {
@@ -51,20 +53,16 @@ impl Feeder {
         identities.push(record::identity_key(&survivor_hmac));
         identities.extend(authoritative_keys(&stated));
         write::advisory(&mut *transaction, identities).await?;
-        let Some(kept) = write::lock(&mut *transaction, domain.id, &survivor_hmac).await? else {
-            return Err(FeedError::SurvivorNotFound);
-        };
-        if !kept.active || kept.removed {
-            return Err(FeedError::SurvivorNotFound);
-        }
+        let named = (domain, &survivor, &survivor_hmac);
+        let kept = surviving(&mut *transaction, &self.store, named).await?;
         // The identifiers of the domain fed are records of their own.
         let beside = |mut numbers: Vec<Carried>| {
             numbers.retain(|number| number.domain != domain.id);
             numbers
         };
-        let fed = Fed::new(patient, &carried)?;
+        let fed = Fed::new(patient, &carried, None)?;
         let locked =
-            write::lock_or_insert(&mut *transaction, keys, domain, &subsumed, &fed).await?;
+            write::lock_or_insert(&mut *transaction, &self.store, domain, &subsumed, &fed).await?;
         let before = if locked.active && !locked.created && !locked.removed {
             beside(
                 current(&mut *transaction, keys, locked.id, &domains.list)
@@ -146,6 +144,22 @@ async fn known(
     let mut held = held::of_persons(connection, &[person.uuid()], numbers).await?;
     let held = held.remove(&person.uuid()).unwrap_or_default();
     Ok((Some(person), held))
+}
+
+/// Locks the record of `value` in `domain`, whose HMAC is `hmac` and which is to survive.
+async fn surviving(
+    connection: &mut PgConnection,
+    store: &Store,
+    (domain, value, hmac): (&Domain, &IdentifierValue, &[u8; 32]),
+) -> Result<Locked, FeedError> {
+    match write::lock(&mut *connection, domain.id, hmac).await? {
+        Some(kept) if kept.active && !kept.removed => Ok(kept),
+        Some(_) => Err(FeedError::SurvivorNotFound),
+        None => {
+            write::admit(connection, store, domain, value).await?;
+            Err(FeedError::SurvivorNotFound)
+        }
+    }
 }
 
 /// Makes the record `kept` replace `locked`, whose link closes, and returns the

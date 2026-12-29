@@ -30,5 +30,9 @@
       "day": "2026-10-25",
       "versions": 1
     }
-  ]
+  ],
+  "unread": {
+    "births": 2,
+    "genders": 1
+  }
 }

@@ -177,7 +177,8 @@ fn pid_2_5() -> Result<&'static hl7v2_types::model::Segment, PidError> {
 /// domains (ITI TF-2 §3.8.4.1.3), so `identifiers` replace the map's
 /// `identifier`, each with its CX-7 and CX-8 as its `period`. A table value
 /// the server translates to nothing is left out and counted. PID-24 is read beside
-/// a PID-25 that is no order.
+/// a PID-25 that is no order. A sex and a multiple birth that are not read stay as
+/// elements without a value ([`crate::matching::unread`]).
 ///
 /// # Errors
 /// Returns [`PidError::BirthDate`] when PID-7 is valued and no date,
@@ -213,6 +214,7 @@ pub async fn patient(
             patient.insert(text("multipleBirthBoolean"), several);
         }
     }
+    birth::keep_unread(parsed, index, &mut patient);
     patient.insert(
         text("identifier"),
         Value::Array(
@@ -501,6 +503,7 @@ mod tests {
         stub_terminology as terminology,
     };
     use crate::config::section::hl7v2::authority::Authorities;
+    use crate::matching::unread;
 
     fn feed() -> String {
         let family = FAMILY_NAMES[0];
@@ -688,8 +691,8 @@ mod tests {
             ("Y|A", several(true)),
             ("Y|0", several(true)),
             ("N|-", several(false)),
-            ("J|A", None),
-            ("|0", None),
+            ("J|A", Some(unread::birth())),
+            ("|0", Some(unread::birth())),
             ("Y|2", Some(PatientMultipleBirth::Integer(2.into()))),
             ("Y|", several(true)),
         ] {

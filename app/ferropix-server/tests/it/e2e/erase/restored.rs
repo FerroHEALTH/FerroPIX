@@ -259,9 +259,35 @@ async fn what_a_source_sent_after_the_restore_is_a_persons_in_every_run() {
         .await
         .expect("the acts count");
     assert_eq!(1, left, "the act says that a person left it");
+    assert_eq!(2, count(&night, "erased_number").await, "of that one too");
     standing::admitted(&night, Some(&journal))
         .await
         .expect("each line has its answer");
+}
+
+#[tokio::test]
+async fn the_number_of_a_patient_from_after_the_backup_is_refused_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let journal = journal_of(site.store()).await;
+    let night = site.night().await;
+    feed(&site.harness, HOSPITAL, None, None).await;
+    let asked = asked(site.store(), HOSPITAL).await;
+    erased(site.store(), &asked).await.expect("erased");
+    let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
+    assert_eq!(0, owed, "{said:?}");
+    assert!(said[1].contains("nothing to do"), "{said:?}");
+    let mut traces = Vec::new();
+    for store in [site.store(), &night] {
+        let trace: Vec<u8> = sqlx::query_scalar("SELECT trace FROM pix.erased_number")
+            .fetch_one(store.pool())
+            .await
+            .expect("one trace");
+        traces.push(trace);
+    }
+    assert_eq!(traces[0], traces[1], "the restored store has the same one");
 }
 
 #[tokio::test]
@@ -714,10 +740,81 @@ async fn a_beginning_that_was_cut_off_is_taken_up_again() {
     assert_begun(store, dir.path()).await;
 }
 
+#[tokio::test]
+async fn an_empty_store_does_not_join_the_journal_of_another() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (production, test) = (Site::start().await, Site::start().await);
+    let dir = tempfile::tempdir().expect("a directory");
+    let open = || Journal::open(&journal_settings(dir.path())).expect("the journal opens");
+    let (its, journal) = (open(), open());
+    standing::admitted(production.store(), Some(&its))
+        .await
+        .expect("the first begins");
+    let foreign = |refused: &Result<_, JournalError>| {
+        assert!(matches!(refused, Err(JournalError::Foreign)), "{refused:?}");
+    };
+    foreign(&standing::admitted(test.store(), Some(&journal)).await);
+    let refused = anew(test.store(), Some(&journal)).await;
+    assert!(
+        matches!(&refused, Err(AnewError::Journal(JournalError::Foreign))),
+        "{refused:?}"
+    );
+    assert_eq!(None, kept_by(test.store()).await, "it joined nothing");
+    assert_begun(production.store(), dir.path()).await;
+    standing::admitted(production.store(), Some(&its))
+        .await
+        .expect("the first goes on");
+
+    feed(&production.harness, HOSPITAL, None, None).await;
+    let asked = asked(production.store(), HOSPITAL).await;
+    super::erase(production.store(), &asked, &super::context())
+        .await
+        .expect("it is erased")
+        .commit(&its)
+        .await
+        .expect("it has its line");
+    foreign(&standing::admitted(test.store(), Some(&journal)).await);
+    let base = url::Url::parse("https://pix.example.org").expect("a URL");
+    let order = Order::new("a", true, BTreeSet::new(), BTreeSet::new(), None).expect("an order");
+    let refused = replay::run(test.store(), &journal, &base, &order, &mut |_line| {}).await;
+    assert!(
+        matches!(&refused, Err(ReplayError::Journal(JournalError::Foreign))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_new_journal_in_the_place_of_an_old_one_is_taken_up_when_it_was_cut_off() {
+    if !e2e_enabled() {
+        return;
+    }
+    let site = Site::start().await;
+    let store = site.store();
+    let old = journal_of(store).await;
+    let before = kept_by(store).await;
+    let dir = tempfile::tempdir().expect("a directory");
+    let journal = Journal::open(&journal_settings(dir.path())).expect("the journal opens");
+    anew(store, Some(&journal)).await.expect("a new one begins");
+    let begun = kept_by(store).await;
+    sqlx::query("UPDATE pix.erasure_journal SET next_journal = journal, journal = $1")
+        .bind(before)
+        .execute(store.pool())
+        .await
+        .expect("the row is as before");
+    standing::admitted(store, Some(&old))
+        .await
+        .expect("the old one is kept still");
+    anew(store, Some(&journal)).await.expect("it is taken up");
+    assert_eq!(begun, kept_by(store).await);
+    assert_begun(store, dir.path()).await;
+}
+
 /// Leaves `store` as a server does that ended after it wrote line 0 and before it
 /// committed the row.
 async fn cut_off(store: &Store) {
-    sqlx::query("UPDATE pix.erasure_journal SET journal = NULL")
+    sqlx::query("UPDATE pix.erasure_journal SET next_journal = journal, journal = NULL")
         .execute(store.pool())
         .await
         .expect("the row is as before");

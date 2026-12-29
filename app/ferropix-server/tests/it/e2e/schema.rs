@@ -47,7 +47,7 @@ const RELATIONS: [&str; 28] = [
     "v2_receipt",
 ];
 
-/// The constraints the model rests on.
+/// The constraints the model rests on, a unique index over some of the rows among them.
 const CONSTRAINTS: [&str; 21] = [
     "carried_identifier_key",
     "merge_kind_check",
@@ -120,7 +120,12 @@ async fn the_migrations_apply_on_an_empty_store_and_again_without_change() {
     }
     let constraints: Vec<String> = sqlx::query_scalar(
         "SELECT c.conname::text FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
-         WHERE n.nspname = 'pix'",
+         WHERE n.nspname = 'pix'
+         UNION ALL
+         SELECT c.relname::text FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'pix' AND i.indisunique
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid)",
     )
     .fetch_all(again.pool())
     .await

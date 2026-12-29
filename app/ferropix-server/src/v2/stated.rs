@@ -31,52 +31,99 @@ const PARTS: [(usize, Part); 18] = [
     (40, Part::OtherNumbers),
 ];
 
+/// A PID field and the part it states.
+type Stating = (usize, Part);
+
+/// The two pairs of fields that say one thing together, each the one that gives the
+/// detail and the one that only says that there is one: the death and the multiple
+/// birth.
+const PAIRS: [(Stating, Stating); 2] = [
+    ((29, Part::DeathTime), (30, Part::Death)),
+    ((25, Part::BirthOrder), (24, Part::MultipleBirth)),
+];
+
+/// Whether the field at `position` of `pid` holds a value.
+fn valued(pid: &parse::Segment, position: usize) -> bool {
+    pid.field(position).is_some_and(parse::Field::is_valued)
+}
+
+/// Whether the field at `position` of `pid` holds the null value `""` and no other.
+fn deleted(pid: &parse::Segment, position: usize) -> bool {
+    pid.field(position)
+        .is_some_and(|field| !field.is_valued() && field.written().contains("\"\""))
+}
+
+/// Returns each field of `pid` whose value is not read, in order.
+///
+/// `patient`, which `pid` mapped to, has nothing of it ([`Part::read_in`]): a code the
+/// terminology server does not translate, or an order that is no number from one.
+/// The second field of a pair is not read beside a first one that is, so nothing is
+/// said of it then.
+#[must_use]
+pub fn unread(pid: &parse::Segment, patient: &Patient) -> Vec<usize> {
+    let lost = |(field, part): Stating| valued(pid, field) && !part.read_in(patient);
+    let mut unread: Vec<usize> = PARTS
+        .into_iter()
+        .filter(|field| lost(*field))
+        .map(|(field, _)| field)
+        .collect();
+    for (detail, flag) in PAIRS {
+        if detail.1.read_in(patient) {
+            continue;
+        }
+        unread.extend(
+            [detail, flag]
+                .into_iter()
+                .filter(|field| lost(*field))
+                .map(|(field, _)| field),
+        );
+    }
+    unread.sort_unstable();
+    unread
+}
+
 /// Returns what `pid` states of the patient it mapped to, `patient`, in an
 /// event at `at`.
 ///
 /// A field states its part when it holds a value or the null value `""`, and an
-/// empty one leaves it unchanged (HL7 v2.4 §2.7). Two pairs of fields say one
+/// empty one leaves it unchanged (HL7 v2.4 §2.7). A field whose value is [`unread`]
+/// states nothing, so what stood before it stays. Two pairs of fields say one
 /// thing together, the death (PID-29, PID-30) and the multiple birth (PID-25,
 /// PID-24): the first gives its detail and so states the second, and a second
-/// that says no states that there is no detail. No specification governs the
-/// pairs: our own design, after the `segment-pid-to-patient` map, which reads
-/// the second of each only without the first. PID-12, a part of the address that
+/// that says no states that there is no detail. Each field of a pair is judged by
+/// itself, so a `""` deletes its own part whatever the other holds. No specification
+/// governs the pairs: our own design, after the `segment-pid-to-patient` map, which
+/// reads the second of each only without the first. PID-12, a part of the address that
 /// HL7 v2.3 withdrew, goes with PID-11.
 #[must_use]
 pub fn stated(pid: &parse::Segment, patient: &Patient, at: Option<jiff::Timestamp>) -> Stated {
-    let valued = |field: usize| pid.field(field).is_some_and(parse::Field::is_valued);
-    let states = |field: usize| {
-        pid.field(field)
-            .is_some_and(|read| read.is_valued() || read.written().contains("\"\""))
-    };
+    let read = |(field, part): Stating| valued(pid, field) && part.read_in(patient);
     let mut parts: Parts = PARTS
         .into_iter()
-        .filter(|(field, _)| states(*field))
+        .filter(|(field, part)| deleted(pid, *field) || read((*field, *part)))
         .map(|(_, part)| part)
         .collect();
     let none = |flag: &fhir_types::r4::primitives::Boolean| flag.value == Some(false);
     let alive = matches!(&patient.deceased, Some(PatientDeceased::Boolean(flag)) if none(flag));
     let single =
         matches!(&patient.multiple_birth, Some(PatientMultipleBirth::Boolean(flag)) if none(flag));
-    for ((detail, flag), (detailed, flagged), denied) in [
-        ((29, 30), (Part::DeathTime, Part::Death), alive),
-        ((25, 24), (Part::BirthOrder, Part::MultipleBirth), single),
-    ] {
-        if states(detail) || denied {
-            parts.insert(detailed);
+    for ((detail, flag), denied) in PAIRS.into_iter().zip([alive, single]) {
+        if deleted(pid, detail.0) || read(detail) || denied {
+            parts.insert(detail.1);
         }
-        if valued(detail) || states(flag) {
-            parts.insert(flagged);
+        if deleted(pid, flag.0) || read(detail) || read(flag) {
+            parts.insert(flag.1);
         }
     }
+    let [(time, _), (order, _)] = PAIRS;
     Stated {
         parts,
         at,
         late: false,
         names: counted(pid, 5, &[9], patient.name.len()),
         home_numbers: counted(pid, 13, &[14, 40], patient.telecom.len()),
-        dead: valued(29),
-        multiple: valued(25),
+        dead: read(time),
+        multiple: read(order),
     }
 }
 
@@ -107,9 +154,9 @@ mod tests {
     use ferrobridge_hl7v2::parse::Segment;
     use ferrobridge_hl7v2::parse::lex::lex;
     use fhir_types::r4::contact_point::ContactPoint;
-    use fhir_types::r4::patient::{Patient, PatientDeceased};
+    use fhir_types::r4::patient::{Patient, PatientDeceased, PatientMultipleBirth};
 
-    use super::stated;
+    use super::{stated, unread};
     use crate::feed::change::Part;
 
     /// The PID whose fields after PID-6 are `fields`, each at its position.
@@ -146,7 +193,7 @@ mod tests {
         let nobody = Patient::default();
         assert_eq!(vec![Part::BirthDate], parts(&[(7, "19610412")], &nobody));
         assert_eq!(vec![Part::BirthDate], parts(&[(7, "\"\"")], &nobody));
-        assert_eq!(Vec::<Part>::new(), parts(&[(8, "F")], &nobody));
+        assert_eq!(Vec::<Part>::new(), parts(&[(6, "Proefsma")], &nobody));
         assert_eq!(Vec::<Part>::new(), parts(&[(13, "^~^")], &nobody));
     }
 
@@ -165,6 +212,80 @@ mod tests {
         assert_eq!(vec![Part::Death], parts(&[(30, "Y")], &confirmed));
         let nobody = Patient::default();
         assert_eq!(vec![Part::DeathTime], parts(&[(29, "\"\"")], &nobody));
+    }
+
+    /// Every part of the death and of the multiple birth, and the sex.
+    const CODED: [Part; 5] = [
+        Part::Gender,
+        Part::DeathTime,
+        Part::Death,
+        Part::BirthOrder,
+        Part::MultipleBirth,
+    ];
+
+    /// Holds that `fields`, which mapped to `patient`, state of `CODED` the parts
+    /// `said` and leave the fields `told` unread.
+    fn holds(fields: &[(usize, &str)], patient: &Patient, said: &[Part], told: &[usize]) {
+        let pid = pid(fields);
+        assert_eq!(told, unread(&pid, patient), "{fields:?}");
+        let parts = stated(&pid, patient, None).parts;
+        let stated: Vec<Part> = CODED.into_iter().filter(|part| parts.has(*part)).collect();
+        assert_eq!(said, stated, "{fields:?}");
+    }
+
+    /// A patient of whom `several` says whether they are one of a multiple birth.
+    fn born(several: bool) -> Patient {
+        Patient {
+            multiple_birth: Some(PatientMultipleBirth::Boolean(several.into())),
+            ..Patient::default()
+        }
+    }
+
+    #[test]
+    fn a_value_that_is_not_read_states_nothing_and_is_named() {
+        let nobody = Patient::default();
+        holds(&[(8, "V")], &nobody, &[], &[8]);
+        holds(&[(30, "J")], &nobody, &[], &[30]);
+        holds(&[(24, "J")], &nobody, &[], &[24]);
+        holds(&[(25, "first")], &nobody, &[], &[25]);
+        holds(&[(25, "first"), (24, "J")], &nobody, &[], &[24, 25]);
+        holds(&[], &nobody, &[], &[]);
+    }
+
+    // NOTE: HL7 v2.4 §2.7: "If the null value is sent, the old value should be changed to null",
+    // whatever the field beside it holds.
+    #[test]
+    fn a_null_value_deletes_its_own_part_beside_a_value_that_is_not_read() {
+        let nobody = Patient::default();
+        let null = "\"\"";
+        holds(&[(29, null), (30, "J")], &nobody, &[Part::DeathTime], &[30]);
+        holds(
+            &[(25, null), (24, "J")],
+            &nobody,
+            &[Part::BirthOrder],
+            &[24],
+        );
+        holds(
+            &[(25, "first"), (24, null)],
+            &nobody,
+            &[Part::MultipleBirth],
+            &[25],
+        );
+        holds(&[(8, null)], &nobody, &[Part::Gender], &[]);
+        holds(&[(30, null)], &nobody, &[Part::Death], &[]);
+    }
+
+    #[test]
+    fn a_multiple_birth_is_read_beside_an_order_that_is_not() {
+        let fields = [(25, "A"), (24, "Y")];
+        holds(&fields, &born(true), &[Part::MultipleBirth], &[25]);
+        let both = [Part::BirthOrder, Part::MultipleBirth];
+        holds(&[(25, "-"), (24, "N")], &born(false), &both, &[25]);
+        let second = Patient {
+            multiple_birth: Some(PatientMultipleBirth::Integer(2.into())),
+            ..Patient::default()
+        };
+        holds(&[(25, "2"), (24, "Y")], &second, &both, &[]);
     }
 
     #[test]

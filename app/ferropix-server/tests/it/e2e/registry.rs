@@ -129,7 +129,7 @@ pub(super) fn header_of(answer: &Answer) -> Value {
 
 /// Each refused entry of the response as `(expression, code, diagnostics)`,
 /// empty when the response code is `ok`.
-fn refused(answer: &Answer) -> Vec<(String, String, String)> {
+pub(super) fn refused(answer: &Answer) -> Vec<(String, String, String)> {
     let header = header_of(answer);
     let code = header["response"]["code"].as_str().unwrap_or_default();
     if code == "ok" {
@@ -161,7 +161,7 @@ pub(super) fn entry(index: usize) -> String {
 }
 
 /// Reads `Patient/{id}` through ITI-78.
-async fn read_patient(harness: &Harness, id: &str) -> Answer {
+pub(super) async fn read_patient(harness: &Harness, id: &str) -> Answer {
     harness
         .send(
             Method::GET,

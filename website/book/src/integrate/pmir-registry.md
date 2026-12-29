@@ -46,7 +46,9 @@ change's history entry and its status:
 - `404` `not-found` for an update, merge or delete of a patient FerroPIX
   does not hold;
 - `405` `not-supported` for an update of a merged patient, which would undo
-  the merge. Unmerge goes through the operator console, not the feed.
+  the merge. Unmerge goes through the operator console, not the feed;
+- `422` `code-invalid` for a `gender` other than `male`, `female`, `other` or
+  `unknown`. The known one stays.
 
 An identifier that does not find its patient, such as one of a system FerroPIX has
 no domain for, is named there too, by an issue of severity `warning`. Its

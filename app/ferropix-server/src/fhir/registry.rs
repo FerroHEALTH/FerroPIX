@@ -62,7 +62,7 @@ use crate::feed::untaken::{Fed, listed, untaken};
 use crate::feed::{Context, FeedError, Feeder};
 use crate::fhir::left_out;
 use crate::fhir::pmir::{Refusal, answer_format, kept, refused, written};
-use crate::fhir::status::Case;
+use crate::fhir::status::{Case, NO_GENDER};
 use crate::fhir::wire;
 use crate::store::Store;
 use crate::store::record::{Channel, PersonId};
@@ -101,6 +101,13 @@ const IDENTIFIER_REFUSED: Applied = Applied::Refused {
     status: StatusCode::UNPROCESSABLE_ENTITY,
     issue: IssueType::BusinessRule,
     diagnostics: "an identifier's value is refused by the rule of its domain",
+};
+
+/// The refusal of a gender that is none of FHIR's.
+const GENDER_REFUSED: Applied = Applied::Refused {
+    status: StatusCode::UNPROCESSABLE_ENTITY,
+    issue: IssueType::CodeInvalid,
+    diagnostics: NO_GENDER,
 };
 
 /// The refusal of a change of a kind this Registry does not apply.
@@ -419,6 +426,7 @@ fn refused_change(error: &FeedError) -> Applied {
     match error {
         FeedError::Subsumed(_) => UNMERGE,
         FeedError::Identifier { .. } => IDENTIFIER_REFUSED,
+        FeedError::Gender => GENDER_REFUSED,
         _ => NOT_HELD,
     }
 }

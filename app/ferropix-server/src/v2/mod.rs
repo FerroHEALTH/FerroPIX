@@ -12,6 +12,7 @@
 //! ITI-10 with them, so neither lane imports the other's face. No
 //! specification governs the module layout: our own design.
 
+mod birth;
 pub mod notification;
 pub mod pid;
 pub mod stamped;

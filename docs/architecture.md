@@ -818,8 +818,9 @@ cross-reference is visible to PIX queries at the commit (§2:3.104.4.1.3). A ref
 a message ITI-104 does not admit (as `ihe-iti` reads it) and for an unknown or
 retired domain (`code-invalid`, after §2:3.83.4.2.2.3), and `422`
 `business-rule` for a value its domain's rule refuses, a revision of a
-subsumed identifier, or a survivor that names no active record (FHIR R4
-http.html §3.1.0.4.2); a success answers an `OperationOutcome` with one
+subsumed identifier, or a survivor that names no active record, and
+`code-invalid` for a `gender` that is none (FHIR R4 http.html
+§3.1.0.4.2); a success answers an `OperationOutcome` with one
 `information` issue and a `Location` naming the person, and one of severity
 `warning` for each identifier that does not find the patient and each `link` to
 what is no record of the person, its place as the `expression` and never its value
@@ -1087,7 +1088,9 @@ transaction reads its text in full.
   that case alone. A message without a usable EVN-2 counts as the newest, and
   after a version that states the whole record (`stated` NULL) the order is that
   of arrival. PID-29 and PID-30 are read together: `N` ends a time, `Y` keeps it.
-  No specification governs the order or the pairs: our own design.
+  A code or an order that is not read states nothing, and the `AA` names its field
+  (`feed::coded`); each field of a pair is judged by itself.
+  No specification governs the order, the pairs or what is not read: our own design.
 - **ITI-9** (QBP^Q23, RSP^K23, ITI TF-2 §3.9.4) answers the same
   cross-reference as ITI-83, with the same policy for merged and removed
   identifiers (section 6.4), and the domain filter from QPD-4

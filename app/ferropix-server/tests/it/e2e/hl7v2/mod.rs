@@ -45,6 +45,7 @@ mod given;
 mod left_out;
 mod queries;
 mod retention;
+mod unread;
 
 /// The namespace id of each synthetic domain.
 const NAMESPACES: [(&str, &str); 3] = [

@@ -81,6 +81,7 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other()
     let ada = name(r#""Ada","Cato""#);
     let held = encode(&subject(&patient(&ada, born))).unwrap();
     let elin = name(r#""Elin""#);
+    let unnamed = r#"{"family":"Proefsma"}"#.to_owned();
     let listed = format!("{elin},{ada}");
     for (names, birth, given, year) in [
         (&ada, born, false, false),
@@ -90,7 +91,7 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other()
         (&elin, born, true, false),
         (&name(r#""A.""#), born, true, false),
         (&name(r#""Cato""#), born, true, false),
-        (&name(""), born, true, false),
+        (&unnamed, born, true, false),
         (&ada, r#","birthDate":"1985-03-14""#, false, true),
         (&ada, "", false, true),
         (&elin, r#","birthDate":"1985-03-14""#, true, true),
@@ -102,7 +103,7 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other()
             "{names} {birth}"
         );
     }
-    let nothing = encode(&subject(&patient(&name(""), ""))).unwrap();
+    let nothing = encode(&subject(&patient(&unnamed, ""))).unwrap();
     let first = changed(&nothing, &subject(&patient(&ada, born))).unwrap();
     assert!(!first.any(), "what was not known before is no change");
 }

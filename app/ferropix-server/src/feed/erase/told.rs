@@ -270,6 +270,8 @@ pub(super) async fn unasked(
 /// deletion alone, so it is named without one, whatever its criteria were: it can hold
 /// the person. An ITI-10 notification names the numbers that are left alone, so a consumer
 /// without one is not told either. A message about somebody else tells nobody of the act.
+/// While PMIR is off no message is written at all, so each live subscriber that did not ask
+/// for one other patient is not told.
 pub(super) async fn recipients(
     connection: &mut PgConnection,
     store: &Store,
@@ -298,7 +300,7 @@ pub(super) async fn recipients(
     .bind(act)
     .bind(&ids)
     .bind(messages)
-    .fetch_all(connection)
+    .fetch_all(&mut *connection)
     .await?;
     let consumers = store.consumers().into_iter();
     let mut untold: BTreeSet<String> = consumers
@@ -306,12 +308,34 @@ pub(super) async fn recipients(
         .map(|consumer| consumer.name.clone())
         .filter(|name| !waiting.contains(name))
         .collect();
+    let silent = if store.feed().is_none() {
+        asking_for_many(connection).await?
+    } else {
+        Vec::new()
+    };
     let shown = |endpoints: Vec<String>| endpoints.into_iter().map(|one| recipient(&one));
     untold.extend(shown(passed));
+    untold.extend(shown(silent));
     Ok(Recipients {
         waiting: shown(waiting.into_iter().collect()).collect(),
         untold,
     })
+}
+
+/// Returns the endpoint of each live subscription that does not ask for one patient alone.
+async fn asking_for_many(connection: &mut PgConnection) -> Result<Vec<String>, EraseError> {
+    let mut rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT endpoint, criteria FROM pix.subscription WHERE deleted_at IS NULL ORDER BY id",
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.retain(|(_, criteria)| {
+        !matches!(
+            Criteria::parse(criteria),
+            Ok(Criteria::Id(_) | Criteria::Identifier { value: Some(_), .. })
+        )
+    });
+    Ok(rows.into_iter().map(|(endpoint, _)| endpoint).collect())
 }
 
 /// The recipient `destination` without the credentials an endpoint can hold; an HL7 v2

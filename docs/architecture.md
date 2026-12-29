@@ -289,7 +289,9 @@ takes one record of one Source out of the store, in one transaction. `POST
 /operator/erasures` calls it for the body the domain names in `answered_by` (Art. 4(7)), with what `POST /operator/erasures/preview`
 said goes. Both take `[operator] erasure_scope`, which has no default and reaches every
 body, and are mounted under the development profile alone until #1352 is done.
-Each message of an erasure carries its act (`outbox.erasure`), so the answer and the audit record name who was told and who was not.
+Each message of an erasure carries its act (`outbox.erasure`), so the answer and the audit
+record name whom a message waits for and who is not told. While PMIR is off, that is each
+live subscription that does not ask for one other patient.
 
 - **What goes:** the record and those it replaced, with their versions, identifiers, keys,
   links, pairs and part in a merge. The person goes when no other record had its last link

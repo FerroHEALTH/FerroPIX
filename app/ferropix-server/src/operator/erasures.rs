@@ -269,7 +269,8 @@ async fn erased(
     Ok(answer(done, (line, line_safe), &told))
 }
 
-/// What the audit record says of the erasure: enough to do it again without the journal.
+/// What the audit record says of the erasure: enough to do it again without the journal,
+/// and its recipients, whom the patient can ask for (GDPR Art. 19).
 fn details(
     asked: &Erasure,
     done: Erased,
@@ -288,6 +289,8 @@ fn details(
     details.extend(records.map(|one| ("record", one.uuid().to_string())));
     let untold = recipients.untold.iter();
     details.extend(untold.map(|one| ("not-told", one.clone())));
+    let waiting = recipients.waiting.iter();
+    details.extend(waiting.map(|one| ("waiting-for", one.clone())));
     details
 }
 

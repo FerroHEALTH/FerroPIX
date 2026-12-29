@@ -43,8 +43,35 @@ names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `wait
 those a message waits for and who may not have it yet. `subscriptions_ended` names each
 PMIR subscription whose criteria named the patient: it is ended, and takes the message of
 this erasure first. While `line_safe` is false, restore no backup.
-When the answer is `503` [`outcome-unknown`](problems.md#outcome-unknown), ask for the
-preview again: it finds the record when nothing was erased.
+When the answer is any `503`, or none came, ask for the preview again: it finds the
+record when nothing was erased, and answers `404` when it was. An erasure is done whole or
+not at all. Its audit record names the recipients too, `waiting-for` and `not-told`, so
+you can read them there when the answer was lost or the patient asks for them (Art. 19).
+
+## Whom to tell yourself
+
+`tell_yourself` names who FerroPIX knows and sends nothing. While `[pmir]` is off that is
+each subscriber that did not ask for one other patient. It cannot name these, so look for
+them yourself (Art. 19):
+
+- a subscriber that ended its subscription before the erasure and kept what it had;
+- a system that asked: by PIX, PIXm, PDQ, PDQm or XCPD. Your audit repository holds who
+  asked for the patient;
+- another source of the same patient, which answers for its own record.
+
+## What the patient has to be told
+
+Tell the patient that the record is erased and that a trace of its number stays, for how
+long and why (Art. 12(3), 13 and 14). The trace is an HMAC under a key of your own. It
+is health data still, so name its ground in Art. 9(2) before you erase. Where the hospital
+treated the patient that is often point (h). Point (h) does not cover somebody who was recorded
+unlawfully (Art. 17(1)(d)), such as a person who never was a patient. Decide with your data
+protection officer whether another point does. FerroPIX cannot erase without the trace yet
+([#1387](https://github.com/FerroHEALTH/FerroPIX/issues/1387)): where no ground covers it,
+have the source stop sending the person first, and do not erase here before that is built.
+
+The trace knows one number of one system, as the source wrote it. The same patient under
+another system, or under the number written another way, is another number: it is taken.
 
 A message by which a source deletes a patient is no erasure. After an ITI-104
 Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.

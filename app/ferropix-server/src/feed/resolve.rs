@@ -20,6 +20,7 @@ use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
 use crate::store::held::{self, Held};
+use crate::store::label;
 use crate::store::record::{self, PersonId};
 
 impl Feeder {
@@ -72,7 +73,8 @@ impl Feeder {
         };
         self.write_version(&mut *transaction, (&locked, &fed), None, None, context)
             .await?;
-        let (action, former) = replace(&mut *transaction, &locked, &kept, context).await?;
+        let (action, former) =
+            replace(&mut *transaction, (&locked, patient), &kept, context).await?;
         let named = beside(carried.clone());
         let (mut subject, mut numbers, mut version) =
             current(&mut *transaction, keys, kept.id, &domains.list).await?;
@@ -135,9 +137,12 @@ impl Feeder {
 
 /// Makes the record `kept` replace `locked`, whose link closes, and returns the
 /// action that records it and the person the link was to.
+///
+/// `locked` keeps the stricter of its confidentiality and `stated`, what the message
+/// states of it, and gives it to `kept` with what its own merges gave it (#1356).
 async fn replace(
     connection: &mut PgConnection,
-    locked: &Locked,
+    (locked, stated): (&Locked, &Patient),
     kept: &Locked,
     context: &Context,
 ) -> Result<(Uuid, Option<PersonId>), FeedError> {
@@ -153,15 +158,20 @@ async fn replace(
         None,
     )
     .await?;
-    sqlx::query(
+    let held: Option<i16> = sqlx::query_scalar(
         "WITH block AS (UPDATE pix.record_block SET active = false WHERE record_id = $1)
-         UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1",
+         UPDATE pix.source_record SET active = false, replaced_by = $2 WHERE id = $1
+         RETURNING confidentiality",
     )
     .bind(locked.id.uuid())
     .bind(kept.id.uuid())
-    .execute(&mut *connection)
+    .fetch_one(&mut *connection)
     .await
     .map_err(store)?;
+    let stated = label::stated(stated);
+    if held.is_some() || stated.is_some() {
+        label::give(&mut *connection, locked.id, stated, kept.id).await?;
+    }
     let former = link::close_link(connection, locked.id, action).await?;
     Ok((action, former))
 }

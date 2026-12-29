@@ -29,6 +29,7 @@ use crate::feed::write::{self, Locked, Subjects, packed};
 use crate::feed::{Context, FeedError};
 use crate::matching::blocking::Phonetic;
 use crate::matching::features::FEATURES_VERSION;
+use crate::store::label;
 use crate::store::record::{self, Blocks, Channel, PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -304,10 +305,12 @@ pub(super) async fn give_back(
                 from
             }
             Back::Reinstated(from, before) => {
+                label::take(connection, effect.record).await?;
                 reinstate(connection, store, (effect.record, before), context).await?;
                 from
             }
             Back::Removed => {
+                label::take(connection, effect.record).await?;
                 remove(connection, effect.record).await?;
                 given.removed = given.removed.saturating_add(1);
                 continue;

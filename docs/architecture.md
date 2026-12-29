@@ -257,7 +257,8 @@ row reads in order without a sequence.
 | Relation | Columns (the load-bearing ones) | Notes |
 |---|---|---|
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
-| `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
+| `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at`, `confidentiality` | the one mutable row per record; `confidentiality` is the place of its code from the least strict, `0` (section 6.2); `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
+| `record_confidentiality` | `record_id`, `stated`, `given` (jsonb) | one row per record that has a confidentiality: the code its Source stated last, and what merges brought, by the replaced record; apart from `source_record`, so a feed that states none pays nothing for it |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
@@ -447,8 +448,9 @@ changes and a domain is never deleted; the statement reads the domain row
 by that id, so a retired domain is refused at once. Minting a pseudonym is
 its own write. A PDQm search reads the served row and the search keys of
 each person (`pix.person_served`, `pix.person_search_key`, #722): the
-record the answer shows a person by, and each value a string or telecom
-parameter matches, folded for the default match. `pix.serve` writes them,
+record the answer shows a person by with the strictest confidentiality of its
+records (section 6.2), and each value a string or telecom parameter matches,
+folded for the default match. `pix.serve` writes them,
 called by a statement trigger on `pix.link`, `pix.source_record` and
 `pix.identifier_domain` at the end of every statement that changes what a
 person serves, in that statement's transaction, so a search reads an index
@@ -904,6 +906,29 @@ Every search, read and match, answered or refused, writes the PDQm
 Supplier BALP record with its raw request, one per person in the answer
 or one naming no patient, before the answer is sent; a record that cannot
 be stored withholds the answer with `503` (decision D24).
+
+**Security labels** (#1341, #1356). FHIR R4 has a server preserve the labels of a write
+(`Resource.meta.security`, resource.html, "Updates to Tags, Profiles, and Security
+Labels"). FerroPIX departs from that for every label but one. The IHE profiles say
+nothing of them, so what follows is our own design:
+
+- **One kind is kept,** the code of HL7 v3 Confidentiality (`U`, `L`, `M`, `N`, `R`,
+  `V`), of which a resource has at most one (security-labels.html). A sensitivity such
+  as `PSY` or `HIV` of v3 ActCode, or a handling caveat, would go to every reader of
+  the patient and give away what it is to protect (GDPR Art. 5(1)(c), 9 and 25(2)).
+  It is not stored, and its Source gets a `warning` with its place and without the label.
+- **The strictest is served.** A person carries the strictest code of the records it is
+  served from in ITI-78, ITI-119 and the ITI-93 messages, and none when no record has
+  one. A code goes with its record when that is removed or its domain retired.
+- **A Source lowers or raises its own.** A message that states a code replaces its
+  record's; one that states none, or a label of another kind alone, leaves it.
+- **A Source's merge keeps the strictest.** The survivor takes the code of the replaced
+  record beside its own until its Source states one again, whichever face the merge came
+  by. An undo takes back what its merge gave. A milder code in the message of the merge
+  lowers nothing.
+- **A code decides nothing.** Who reads a patient is the scope's and the Source rule's
+  alone (section 9). HL7 v2, XCPD, ITI-83 and the operator API carry none, and a merged
+  or removed person is told of without demographics and without a label.
 
 ### 6.3 PMIR
 

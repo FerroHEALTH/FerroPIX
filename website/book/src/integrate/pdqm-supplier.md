@@ -35,6 +35,8 @@ PIXm Manager names in `targetId`:
 - The demographics are the current version of one of the person's records:
   a record of an `authoritative` domain first, then the most recently
   received.
+- `meta.security` holds the strictest confidentiality any of the person's records has
+  ([below](#security-labels)).
 - A merged person reads `active = false`, carries no demographics and has a
   `link` of type `replaced-by` to the person it was merged into (FHIR R4
   Patient, "Patient records that have been merged").
@@ -42,6 +44,47 @@ PIXm Manager names in `targetId`:
   `patient-mothersMaidenName` extension (PDQm 3.2.0 §2:3.78.4.2.2.2).
 
 Every `Patient` claims the PDQm Patient profile in `meta.profile`.
+
+### Security labels
+
+**A security label does not protect a patient in FerroPIX.** Everybody who may
+read patients reads a patient labelled restricted (`R`) or very restricted (`V`)
+too. FerroPIX enforces its [scopes](../operate/security-and-audit.md#who-may-call-the-server)
+and nothing else. FHIR R4 obliges whoever receives a labelled resource to act on the
+label. FerroPIX does not do that. It hands the label on, and the system that shows the
+patient has to act on it.
+
+**One label is kept: the code of HL7 v3 Confidentiality** (`U`, `L`, `M`, `N`, `R` or
+`V`, from the least strict to the strictest, of the system
+`http://terminology.hl7.org/CodeSystem/v3-Confidentiality`). It is given back in
+ITI-78, ITI-119 and the ITI-93 messages to subscribers.
+
+- When several Sources know the patient, you get the strictest of their codes and
+  no other. A Source that sends none takes none away.
+- A Source changes its own code by sending another: `N` lifts its `R`. A message
+  without a code leaves the one the Source sent before.
+- When a Source merges two of its own patients, the survivor has the strictest of
+  both, until the Source sends the survivor with a code. An undo of the merge gives
+  each its own again.
+- When a record is removed or its domain retired, its code goes with it, also when the
+  person is still served from another Source.
+- A code covers the one `Patient` it stands on, and no other patient that names it.
+
+**A label of any other kind is not kept,** such as a sensitivity (`PSY`, `HIV`) or a
+handling instruction. Everybody who reads the patient would read it, and it can tell
+the illness it is to protect. Its Source gets a
+[warning](pixm-manager.md#feed-the-cross-reference-iti-104).
+
+Do not send a label because the patient restricted the access to their data (Art. 8 of
+Regulation (EU) 2025/327, the EHDS): a care provider is not to see that there is such a
+restriction, and FerroPIX would show it to them.
+
+HL7 v2, XCPD, the answer of ITI-83 and the console show no label, and neither does an
+ITI-93 message about a patient that was merged or deleted. Other parts of `meta`, such
+as `tag`, are not kept.
+
+FerroPIX kept no label before this was built. Have your Sources send the patients
+that are not of normal confidentiality again after the upgrade.
 
 ## Search (ITI-78)
 

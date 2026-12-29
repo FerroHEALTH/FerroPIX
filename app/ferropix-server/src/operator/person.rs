@@ -33,7 +33,7 @@ use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_ref, opened, record_action,
     snapshot, two_numbers, wire,
 };
-use crate::pdqm::patient::SERVED;
+use crate::pdqm::patient::{SERVED, ServedRow};
 use crate::problem::{self, Kind};
 use crate::store::pseudonym::returned;
 use crate::store::record::PersonId;
@@ -136,13 +136,13 @@ pub(super) async fn leading(
     connection: &mut PgConnection,
     person: Uuid,
 ) -> Result<Option<ferropix_operator_api::patient::Demographics>, OperatorError> {
-    let served: Option<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let served: Option<ServedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SERVED} WHERE s.person_id = $1"
     )))
     .bind(person)
     .fetch_optional(&mut *connection)
     .await?;
-    let served = served.map(|(_, demographics)| demographics);
+    let served = served.map(|(_, demographics, _)| demographics);
     Ok(served.as_deref().map(demographics::stored).transpose()?)
 }
 

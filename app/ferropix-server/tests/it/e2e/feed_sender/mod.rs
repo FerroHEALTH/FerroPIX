@@ -130,7 +130,7 @@ pub(super) fn person(id: &str) -> PersonId {
 pub(super) const SUBSCRIBER: &str = "synthetic-subscriber";
 
 /// Stores an active subscription with `criteria` delivering to `endpoint`.
-async fn subscribe(store: &Store, criteria: &str, endpoint: &str) -> Uuid {
+pub(super) async fn subscribe(store: &Store, criteria: &str, endpoint: &str) -> Uuid {
     let resource = request(criteria, endpoint, "requested");
     let requested = RequestedSubscription::read(Format::Json, resource.to_string().as_bytes())
         .expect("a PMIR Subscription");

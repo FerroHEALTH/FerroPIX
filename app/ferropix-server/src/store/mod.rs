@@ -9,7 +9,7 @@
 //! store was written under, [`seed`] the `[[domain]]` seed, [`record`] the
 //! source records found by their identifier, [`identifier`] the rule each
 //! domain's values are normalised by, [`held`] the identifiers a person holds
-//! where a domain gives it one, [`xref`] the cross-reference a PIX query
+//! where a domain gives it one, [`label`] its confidentiality, [`xref`] the cross-reference a PIX query
 //! reads, [`estimate`] the field frequencies `matching estimate` reads,
 //! [`reseal`] the key rotation and [`indicator`] the readiness
 //! indicator.
@@ -31,6 +31,7 @@ pub mod held;
 pub mod identifier;
 pub mod indicator;
 pub mod key;
+pub mod label;
 pub mod outbox;
 pub mod pseudonym;
 pub mod record;

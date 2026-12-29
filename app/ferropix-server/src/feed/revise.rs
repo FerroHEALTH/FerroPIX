@@ -24,6 +24,7 @@ use crate::feed::{
 use crate::matching::subject::IdentifierKey;
 use crate::store::StoreError;
 use crate::store::demographics;
+use crate::store::label;
 use crate::store::record::{self, Domains, RecordId};
 
 impl Feeder {
@@ -168,7 +169,7 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        let mut lost = Vec::new();
+        let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
                 &mut *transaction,
@@ -221,6 +222,7 @@ impl Feeder {
                 context,
             )
             .await?;
+        label::state(&mut *transaction, locked.id, confidentiality).await?;
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);

@@ -27,6 +27,7 @@ mod gender;
 mod hl7v2;
 mod identifier_conflicts;
 mod indicator;
+mod labels;
 mod leak;
 mod lists;
 mod match_identifiers;

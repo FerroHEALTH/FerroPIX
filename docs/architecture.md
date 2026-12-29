@@ -355,7 +355,10 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   erasure would else write the trace back and refuse the new person. The line holds the
   trace, the id of its key and not the number. While a record has the number, one a replay left standing, it is
   not accepted for another person, whose messages would be written over that record; a
-  replay then stops at the line, and `--leave` does not pass it. A trace of another key
+  replay then stops at the line. When a line of the journal erased that record, `--do` on
+  the acceptance erases it now, by the path of a replayed erasure, and takes the number
+  again: that line covers the next restore. When none did, the record is the new person's,
+  and `--leave` with a reason says so and erases nothing. Each other answer is refused. A trace of another key
   compares with nothing, so a person looks and may leave the line.
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.

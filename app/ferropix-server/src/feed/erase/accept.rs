@@ -167,7 +167,7 @@ async fn has(
 /// How many records [`stands`] reads at a time.
 const BATCH: i64 = 10_000;
 
-/// Whether `taken` gives its number to another person while a record of the domain has it.
+/// Returns the record of the domain that has the number `taken` gives to another person.
 ///
 /// The line does not say the number, so each record of the domain is read and its trace
 /// compared. A replay does that once for each acceptance.
@@ -176,10 +176,10 @@ pub(super) async fn stands(
     store: &Store,
     traces: &Traces,
     taken: &Acceptance,
-) -> Result<bool, EraseError> {
+) -> Result<Option<Uuid>, EraseError> {
     type Row = (Uuid, Uuid, Option<Vec<u8>>, Option<String>);
     if taken.whom != Whom::Another.as_str() {
-        return Ok(false);
+        return Ok(None);
     }
     let mut after = Uuid::nil();
     loop {
@@ -194,13 +194,13 @@ pub(super) async fn stands(
         .fetch_all(&mut *connection)
         .await?;
         let Some((last, ..)) = rows.last() else {
-            return Ok(false);
+            return Ok(None);
         };
         after = *last;
-        for (_, domain, sealed, plain) in rows {
+        for (record, domain, sealed, plain) in rows {
             let value = told::opened(store, domain, sealed, plain)?;
             if traces.text(&taken.system, &value)? == taken.trace {
-                return Ok(true);
+                return Ok(Some(record));
             }
         }
     }

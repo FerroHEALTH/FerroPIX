@@ -1,0 +1,1 @@
+- `ferropix erasure replay` lets you answer the line of an erased number that was taken again while a record has it: `--do` erases the record when an earlier line erased it, and `--leave` with a reason says that it is the new person's. The backup is not restored a second time.

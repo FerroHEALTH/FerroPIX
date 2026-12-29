@@ -146,9 +146,17 @@ your list of what stays: the journal does not know it, so after another restore
 the line is owed again.
 
 Does the store still have a patient whose number another person has by now? Then the line
-of that acceptance is `by hand` and cannot be left, because the messages of the new person
-would be written over the patient. Give the line of the erasure `--do` and do not leave
-it. Did you leave it already? Restore the backup again. When you changed
+of that acceptance is `by hand`, because the messages of the new person would be written
+over the patient. The answer says which of the two it is:
+
+- **The record was erased before.** Give the line of the erasure `--do`. Did you leave it
+  already? Then give the line of the acceptance `--do`: it erases the record and has the
+  number taken again. It cannot be left.
+- **No line erased the record,** because the store was in use after the restore and the
+  new person is registered already. Give the line of the acceptance `--leave` with a
+  reason. Nothing is erased, and the number is taken again.
+
+When you changed
 `erasure.number_key_file` since, nobody can say from the line whether a record has the
 number: look for it yourself, and leave the line when no record you left has it.
 

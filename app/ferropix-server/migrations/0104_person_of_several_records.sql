@@ -6,9 +6,12 @@
 -- A person is shown by one record, and what a master identity alone states was gone
 -- when another Source's record led. PMIR 1.6.0 §2:3.93.4.1.3 has the Registry persist
 -- the Patient Master Identities, and its Volume 1 §49.1.1.1 make them available in
--- ITI-78. So an element the leading record does not state is shown as the master
--- identity states it: pix.beside joins the two, and master_id names the record of the
--- master domain, empty when the person has none or it leads itself.
+-- ITI-78. So the link to a related person, the contact and the general practitioner the
+-- leading record does not state are shown as the master identity states them: pix.beside
+-- joins the two, and master_id names the record of the master domain, empty when the
+-- person has none or it leads itself. No other element is: a death, an address or a
+-- telephone number a Source deleted looks here like one it never stated, and the older
+-- word of the master identity would come back.
 --
 -- active is false when every record of the person is one its Source calls inactive
 -- (FHIR R4 Patient.active, a modifier element), and empty for every other person, so a
@@ -18,24 +21,15 @@
 ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS master_id uuid;
 ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS active boolean;
 
--- The element a member of a FHIR JSON object belongs to: the value of a primitive and
--- its extensions under the underscore, and each type of a choice, are one element.
-CREATE OR REPLACE FUNCTION pix.element_of(member text) RETURNS text
-    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
-    RETURN regexp_replace(ltrim(member, '_'), '^(deceased|multipleBirth).*$', '\1');
-
--- The demographics leading with each element it does not state as master states it. The
--- links to related persons of both stay, and of the extensions of master those of a
--- kind that leading has none of. active is of one record alone and is left out.
+-- The demographics leading with the contact and the general practitioner it does not
+-- state as master states them, and the links to related persons of both.
 CREATE OR REPLACE FUNCTION pix.beside(leading_one jsonb, master jsonb) RETURNS jsonb
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     SET search_path = pg_catalog
 AS $$
     SELECT coalesce((
                SELECT jsonb_object_agg(m.key, m.value) FROM jsonb_each(master) m
-               WHERE m.key <> 'active' AND NOT EXISTS (
-                   SELECT 1 FROM jsonb_object_keys(leading_one) l
-                   WHERE pix.element_of(l) = pix.element_of(m.key))
+               WHERE m.key IN ('link', 'contact', 'generalPractitioner')
            ), '{}')
         || leading_one
         || CASE WHEN leading_one ? 'link' AND master ? 'link' THEN jsonb_build_object('link',
@@ -43,19 +37,10 @@ AS $$
                    SELECT jsonb_agg(m.link) FROM jsonb_array_elements(master->'link') m (link)
                    WHERE NOT (leading_one->'link') @> jsonb_build_array(m.link)), '[]'))
            ELSE '{}' END
-        || CASE WHEN leading_one ? 'extension' AND master ? 'extension' THEN jsonb_build_object(
-               'extension',
-               (leading_one->'extension') || coalesce((
-                   SELECT jsonb_agg(m.held) FROM jsonb_array_elements(master->'extension') m (held)
-                   WHERE NOT EXISTS (
-                       SELECT 1 FROM jsonb_array_elements(leading_one->'extension') l (held)
-                       WHERE l.held->'url' = m.held->'url')), '[]'))
-           ELSE '{}' END
 $$;
 
 -- As 0094_confidentiality.sql made it, with active among what a revision can change of
--- its person. A person with a master identity beside its leading record is always
--- recomputed, since what the leading record leaves out shows there.
+-- its person.
 CREATE OR REPLACE FUNCTION pix.serve_records_changed() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
@@ -77,7 +62,7 @@ BEGIN
               IS DISTINCT FROM
               (n.head_version, n.active, n.removed_at, n.confidentiality)
           AND NOT coalesce(
-              s.record_id = n.id AND s.master_id IS NULL
+              s.record_id = n.id
               AND o.active = n.active AND o.removed_at IS NOT DISTINCT FROM n.removed_at
               AND o.confidentiality IS NOT DISTINCT FROM n.confidentiality
               AND ov.demographics->'active' IS NOT DISTINCT FROM nv.demographics->'active'
@@ -93,8 +78,8 @@ BEGIN
 END
 $$;
 
--- As 0094_confidentiality.sql made it, with the master identity beside the leading
--- record and whether every record is inactive, read from the window it had.
+-- As 0094_confidentiality.sql made it, with the record of the master identity
+-- and whether every record is inactive, read from the window it had.
 CREATE OR REPLACE FUNCTION pix.serve(persons uuid[]) RETURNS void
     LANGUAGE sql
     SET search_path = pg_catalog
@@ -103,8 +88,6 @@ AS $$
         SELECT DISTINCT ON (l.person_id) l.person_id, r.id AS record_id, v.demographics,
                max(r.confidentiality) OVER every AS confidentiality,
                (array_agg(r.id) FILTER (WHERE d.kind = 'master') OVER every)[1] AS master_id,
-               (array_agg(v.demographics) FILTER (WHERE d.kind = 'master') OVER every)[1]
-                   AS master,
                bool_and(coalesce(v.demographics->>'active', 'true') = 'false') OVER every
                    AS inactive
         FROM unnest(persons) AS asked (id)
@@ -128,9 +111,7 @@ AS $$
     ),
     chosen AS (
         SELECT k.person_id, k.record_id, k.confidentiality,
-               nullif(k.master_id, k.record_id) AS master_id,
-               CASE WHEN k.master_id <> k.record_id THEN pix.beside(k.demographics, k.master)
-                    ELSE k.demographics END AS demographics,
+               nullif(k.master_id, k.record_id) AS master_id, k.demographics,
                CASE WHEN k.inactive THEN false END AS active
         FROM ranked k
     ),

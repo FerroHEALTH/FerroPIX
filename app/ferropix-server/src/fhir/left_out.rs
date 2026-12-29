@@ -81,7 +81,7 @@ pub(super) const LABEL: (IssueType, &str) = (
 /// What `Patient.active` `false` is told while the person is served as active.
 pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     IssueType::BusinessRule,
-    "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before",
+    "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
 
 /// Whether `patient`, which its Source calls inactive with no link that replaces it,

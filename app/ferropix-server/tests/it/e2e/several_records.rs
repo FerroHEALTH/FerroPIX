@@ -12,11 +12,14 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
+use super::hl7v2::changes::{accepted, told};
+use super::hl7v2::{V2, bsn_cx};
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, SECOND, feed, read_patient, with_master};
 use super::told::{on, outcome, vendored, warned};
@@ -102,45 +105,164 @@ async fn what_the_master_identity_alone_states_stays_beside_a_later_record() {
     }
     let harness = Harness::start(with_master()).await;
     let mother = json!({"other": {"reference": "RelatedPerson/mom"}, "type": "seealso"});
+    let gp = json!([{"reference": "Practitioner/gp-1"}]);
     let more = json!({
         "link": [mother],
         "contact": [{"name": {"family": "Proefsma"}}],
-        "telecom": [{"system": "phone", "value": "+31600000001"}],
-        "address": [{"city": "Voorbeeldstad"}],
-        "deceasedDateTime": "2026-12-01"
+        "generalPractitioner": gp
     });
     let told = master(&harness, &more).await;
     assert!(told.is_empty(), "it is kept: {told:?}");
-    let hospital = json!({
-        "telecom": [{"system": "phone", "value": "+31600000002"}],
-        "deceasedBoolean": false
-    });
-    source(&harness, HOSPITAL, &hospital).await;
+    source(&harness, HOSPITAL, &json!({})).await;
     let shown = served(&harness).await;
     assert_eq!(SECOND, shown["id"], "one person");
     assert_eq!(json!([mother]), shown["link"]);
     assert_eq!("Proefsma", shown["contact"][0]["name"]["family"]);
-    assert_eq!("Voorbeeldstad", shown["address"][0]["city"]);
+    assert_eq!(gp, shown["generalPractitioner"]);
+
+    let other = json!({"generalPractitioner": [{"reference": "Practitioner/gp-2"}]});
+    source(&harness, HOSPITAL, &other).await;
+    let shown = served(&harness).await;
     assert_eq!(
-        hospital["telecom"], shown["telecom"],
+        other["generalPractitioner"], shown["generalPractitioner"],
         "the later word leads"
     );
-    assert_eq!(json!(false), shown["deceasedBoolean"]);
-    assert!(shown["deceasedDateTime"].is_null(), "one word on the death");
-    assert_eq!(1, found(&harness, "address-city=Voorbeeldstad").await);
-    assert_eq!(1, found(&harness, "telecom=%2B31600000002").await);
-    assert_eq!(0, found(&harness, "telecom=%2B31600000001").await);
+    assert_eq!("Proefsma", shown["contact"][0]["name"]["family"]);
 
-    let moved = json!({"address": [{"city": "Elders"}]});
-    source(&harness, HOSPITAL, &moved).await;
+    master(&harness, &json!({})).await;
+    source(&harness, HOSPITAL, &json!({})).await;
     let shown = served(&harness).await;
-    assert_eq!("Elders", shown["address"][0]["city"]);
-    assert_eq!(
-        more["telecom"], shown["telecom"],
-        "left out by the hospital"
-    );
-    assert_eq!(0, found(&harness, "address-city=Voorbeeldstad").await);
-    assert_eq!(1, found(&harness, "telecom=%2B31600000001").await);
+    for element in ["link", "contact", "generalPractitioner"] {
+        assert!(
+            shown[element].is_null(),
+            "taken back by its Source: {element}"
+        );
+    }
+}
+
+/// What the master identity states that a later correction may not bring back.
+fn stated() -> Value {
+    json!({
+        "telecom": [{"system": "phone", "value": "+31600000001"}],
+        "address": [{"city": "Voorbeeldstad"}],
+        "deceasedDateTime": "2026-12-01"
+    })
+}
+
+#[tokio::test]
+async fn an_address_an_iti_104_revision_leaves_out_does_not_come_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    master(&harness, &stated()).await;
+    source(&harness, HOSPITAL, &stated()).await;
+    let city = "address-city=Voorbeeldstad";
+    assert_eq!(1, found(&harness, city).await);
+    source(&harness, HOSPITAL, &json!({})).await;
+    let shown = served(&harness).await;
+    assert_eq!(SECOND, shown["id"], "one person");
+    assert!(shown["address"].is_null(), "{shown}");
+    assert_eq!(0, found(&harness, city).await);
+}
+
+/// Has the hospital state and then delete the fields at `places` over ITI-8, of a
+/// patient whose master identity states [`stated`], and returns the face and the
+/// patient as served before and after.
+async fn deleted(places: &[(usize, &str)]) -> (V2, Value, Value) {
+    let v2 = V2::beside(Harness::start(with_master()).await, Cursors::default()).await;
+    master(&v2.pix, &stated()).await;
+    let number = format!("H-1^^^HOSP~{}", bsn_cx(0));
+    let mut fields = vec![
+        (3, number.as_str()),
+        (5, "Zandvliet^Mira^^^^^L"),
+        (7, "19871130"),
+        (8, "F"),
+    ];
+    let whole = fields.len();
+    fields.extend(places);
+    accepted(&v2, &told("A01", "D-1", "20261220100000", 0, &fields)).await;
+    let before = served(&v2.pix).await;
+    assert_eq!(SECOND, before["id"], "one person");
+    fields.truncate(whole);
+    fields.extend(places.iter().map(|(place, _)| (*place, "\"\"")));
+    accepted(&v2, &told("A08", "D-2", "20261221100000", 0, &fields)).await;
+    let after = served(&v2.pix).await;
+    assert_eq!(SECOND, after["id"], "one person still");
+    (v2, before, after)
+}
+
+#[tokio::test]
+async fn a_death_the_hospital_deletes_does_not_come_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (_v2, before, after) = Box::pin(deleted(&[(29, "20261201"), (30, "Y")])).await;
+    assert_eq!("2026-12-01", before["deceasedDateTime"]);
+    assert!(after["deceasedDateTime"].is_null(), "{after}");
+    assert!(after["deceasedBoolean"].is_null(), "{after}");
+}
+
+#[tokio::test]
+async fn an_address_the_hospital_deletes_does_not_come_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (v2, before, after) = Box::pin(deleted(&[(11, "^^Voorbeeldstad")])).await;
+    assert_eq!("Voorbeeldstad", before["address"][0]["city"]);
+    assert!(after["address"].is_null(), "{after}");
+    assert_eq!(0, found(&v2.pix, "address-city=Voorbeeldstad").await);
+}
+
+#[tokio::test]
+async fn a_telephone_number_the_hospital_deletes_does_not_come_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let number = "^PRN^PH^^^^^^^^^+31600000001";
+    let (v2, before, after) = Box::pin(deleted(&[(13, number)])).await;
+    assert_eq!("+31600000001", before["telecom"][0]["value"], "{before}");
+    assert!(after["telecom"].is_null(), "{after}");
+    assert_eq!(0, found(&v2.pix, "telecom=%2B31600000001").await);
+}
+
+#[tokio::test]
+async fn a_patient_with_an_iti_8_record_stays_active_and_its_other_source_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let number = format!("H-1^^^HOSP~{}", bsn_cx(0));
+    let fields = [
+        (3, number.as_str()),
+        (5, "Zandvliet^Mira^^^^^L"),
+        (7, "19871130"),
+        (8, "F"),
+    ];
+    accepted(&v2, &told("A01", "S-1", "20261220100000", 0, &fields)).await;
+    let laboratory = (LABORATORY_DOMAIN, "L-1");
+    let warnings = source(&v2.pix, laboratory, &json!({"active": false})).await;
+    let place = String::from("Patient.active");
+    assert_eq!(vec![(place, String::from("business-rule"))], warnings);
+    assert_eq!(json!(true), served(&v2.pix).await["active"]);
+}
+
+#[tokio::test]
+async fn a_patient_turns_inactive_when_the_domain_of_the_active_record_is_retired() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let laboratory = (LABORATORY_DOMAIN, "L-1");
+    source(&harness, laboratory, &json!({})).await;
+    source(&harness, HOSPITAL, &json!({"active": false})).await;
+    assert_eq!(json!(true), served(&harness).await["active"]);
+    sqlx::query("UPDATE pix.identifier_domain SET retired_at = now() WHERE system = $1")
+        .bind(LABORATORY_DOMAIN)
+        .execute(harness.store.pool())
+        .await
+        .expect("the domain retires");
+    assert_eq!(json!(false), served(&harness).await["active"]);
 }
 
 #[tokio::test]

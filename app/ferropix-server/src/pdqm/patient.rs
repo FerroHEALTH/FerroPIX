@@ -11,8 +11,8 @@
 //! system with its domain's identifier type, opened from its sealed form for
 //! the answer alone. Its demographics are the current version of
 //! one record: an `authoritative` domain's first, then the most recently
-//! received. What that record does not state is shown as the person's master
-//! identity states it (`pix.beside`). Its security label is the strictest
+//! received, and beside it the links, the contact and the general practitioner its
+//! master identity states (`pix.beside`). Its security label is the strictest
 //! confidentiality of all of them ([`crate::store::label`]), and it reads
 //! `active = false` when each of them is one its Source calls inactive. A merged person reads `active = false` with a
 //! `replaced-by` link to its active survivor (FHIR R4 Patient, "Patient records
@@ -48,8 +48,8 @@ pub const PDQM_PATIENT: &str =
 const MAX_HOPS: i32 = 64;
 
 /// The demographics the person `s` of `pix.person_served` shows, `v` the head
-/// version of its leading record: what that states, and beside it what the master
-/// identity alone states.
+/// version of its leading record: what that states, and beside it the links,
+/// the contact and the general practitioner of the master identity.
 macro_rules! shown {
     () => {
         "CASE WHEN s.master_id IS NULL THEN v.demographics
@@ -65,8 +65,8 @@ macro_rules! shown {
 pub(crate) use shown;
 
 /// What each person serves, one row per person: the person, the demographics of
-/// the head version of the record `pix.person_served` names with what the master
-/// identity alone states beside it, the strictest confidentiality of its records,
+/// the head version of the record `pix.person_served` names with what `pix.beside`
+/// takes of the master identity, the strictest confidentiality of its records,
 /// and `false` when each of them is one its Source calls inactive. `pix.serve` keeps
 /// them at the end of every statement that changes them (#722).
 ///

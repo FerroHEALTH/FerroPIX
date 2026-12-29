@@ -40,7 +40,7 @@ use tokio::task::JoinHandle;
 use super::BSN_SYSTEM;
 use super::pixm::{Harness, synthetic_seeds};
 
-mod changes;
+pub(crate) mod changes;
 mod given;
 mod left_out;
 mod queries;
@@ -94,7 +94,7 @@ impl V2 {
 
     /// Starts the face beside the router and store of `pix`, its pointers
     /// kept in `cursors`.
-    async fn beside(pix: Harness, cursors: Cursors) -> Self {
+    pub(crate) async fn beside(pix: Harness, cursors: Cursors) -> Self {
         let section = Hl7v2 {
             enabled: true,
             listen: String::from("127.0.0.1:0"),

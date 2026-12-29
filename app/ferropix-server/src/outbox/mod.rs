@@ -179,9 +179,6 @@ async fn run(
             settle(&store).await;
             pruned = Some(tokio::time::Instant::now());
         }
-        if let Some(channel) = &channels.pmir {
-            ending::end(&store, channel).await;
-        }
         let mut progressed = false;
         match outbox::claim(&store, BATCH, LEASE).await {
             Ok(claimed) => {
@@ -197,6 +194,9 @@ async fn run(
             Err(error) => {
                 tracing::error!(error = %ferrohealth_server::run::chain(&error), "the outbox could not be read");
             }
+        }
+        if let Some(channel) = &channels.pmir {
+            ending::end(&store, channel).await;
         }
         let next = match outbox::next_due(&store).await {
             Ok(next) => next,

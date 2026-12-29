@@ -139,7 +139,7 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
              DROP COLUMN erasure",
         "ALTER TABLE pix.pseudonym_domain DROP COLUMN subscriber_client_ids",
         "ALTER TABLE pix.subscription DROP COLUMN client_id, DROP COLUMN headers_sealed,
-             DROP COLUMN key_id",
+             DROP COLUMN key_id, DROP COLUMN ending_until",
         "ALTER TABLE pix.merge_effect DROP COLUMN replaced_by, DROP COLUMN version_before",
         "DROP TABLE pix.shared_number",
         "ALTER TABLE pix.source_record_version DROP COLUMN stated",

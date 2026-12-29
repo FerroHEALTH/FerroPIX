@@ -647,7 +647,7 @@ pub(super) async fn add_version(
     Ok(Written {
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
-        rows: rows.collect(),
+        rows,
     })
 }
 
@@ -769,7 +769,7 @@ pub(super) struct Written {
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
     /// The rows of the other records read.
-    pub rows: Vec<PgRow>,
+    pub rows: std::vec::IntoIter<PgRow>,
 }
 
 /// What a steward action row names.

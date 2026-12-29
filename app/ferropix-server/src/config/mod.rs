@@ -100,6 +100,8 @@ pub struct Config {
     pub terminology: section::terminology::Terminology,
     /// The outbox's retention (`[outbox]`).
     pub outbox: section::outbox::Outbox,
+    /// The journal of erasures (`[erasure]`).
+    pub erasure: section::erasure::Erasure,
     /// The BALP audit trail (`[audit]`).
     pub audit: section::audit::Audit,
     /// The operator API (`[operator]`).

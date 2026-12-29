@@ -114,7 +114,7 @@ tracing.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 # The store's ids.
-uuid.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 # The counting global allocator of the transaction budget (#721).

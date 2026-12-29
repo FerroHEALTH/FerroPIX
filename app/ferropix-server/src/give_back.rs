@@ -51,6 +51,9 @@ pub enum GiveBackError {
     /// The store refused.
     #[error("the store refused")]
     Store(#[from] StoreError),
+    /// The store lacks erasures, or its journal, so nothing is given back on it.
+    #[error("the store is not whole")]
+    Erasures(#[from] crate::feed::erase::journal::JournalError),
     /// A line could not be written.
     #[error("line {line} could not be written")]
     Feed {

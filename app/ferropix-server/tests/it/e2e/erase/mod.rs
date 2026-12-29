@@ -7,6 +7,11 @@
 //!
 //! Every name, date and identifier is synthetic.
 
+use std::path::Path;
+
+use ferropix_server::config::section::db::SealingKey;
+use ferropix_server::config::section::erasure::ErasureSettings;
+use ferropix_server::feed::erase::journal::Journal;
 use ferropix_server::feed::erase::{EraseError, Erased, Erasure, Ground, erase, reach};
 use ferropix_server::store::Store;
 use ferropix_server::store::record::RecordId;
@@ -23,6 +28,7 @@ use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
 
 mod raced;
+mod restored;
 mod told;
 mod values;
 
@@ -95,22 +101,53 @@ async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure
     }
 }
 
+/// The settings of a journal in `dir`, under the one key of the cases.
+fn journal_settings(dir: &Path) -> ErasureSettings {
+    ErasureSettings {
+        journal: dir.to_owned(),
+        key: SealingKey::from_base64("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+            .expect("a key"),
+        keep: std::time::Duration::from_hours(24),
+    }
+}
+
+/// The journal of `store`, which begins one now when it keeps none.
+async fn journal_of(store: &Store) -> Journal {
+    let begun = Uuid::now_v7();
+    let kept: Uuid = sqlx::query_scalar(
+        "UPDATE pix.erasure_journal SET journal = coalesce(journal, $1) RETURNING journal",
+    )
+    .bind(begun)
+    .fetch_one(store.pool())
+    .await
+    .expect("the store keeps a journal");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("erasures-{kept}"));
+    std::fs::create_dir_all(&dir).expect("its directory is there");
+    Journal::open(&journal_settings(&dir)).expect("the journal opens")
+}
+
 /// Erases as `asked` and commits.
 async fn erased(store: &Store, asked: &Erasure) -> Result<Erased, EraseError> {
-    let (transaction, done) = erase(store, asked, &context()).await?;
-    transaction.commit().await.expect("the erasure commits");
-    Ok(done)
+    let journal = journal_of(store).await;
+    erase(store, asked, &context())
+        .await?
+        .commit(&journal)
+        .await
 }
 
 /// The tables with a row that holds one of `values`, those of the audit trail left out.
 async fn holding(harness: &Harness, values: &[&str]) -> Vec<String> {
-    let owner = admin(harness.postgres()).await;
+    held_in(&admin(harness.postgres()).await, values).await
+}
+
+/// The tables `owner` reads with a row that holds one of `values`.
+async fn held_in(owner: &sqlx::PgPool, values: &[&str]) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT relname::text FROM pg_class
          WHERE relnamespace = 'pix'::regnamespace AND relkind IN ('r', 'p')
            AND relname NOT IN ('audit_outbox', 'audit_quarantine') ORDER BY relname",
     )
-    .fetch_all(&owner)
+    .fetch_all(owner)
     .await
     .expect("the tables");
     let mut found = Vec::new();
@@ -120,7 +157,7 @@ async fn holding(harness: &Harness, values: &[&str]) -> Vec<String> {
                             WHERE position(lower(v) IN lower(to_jsonb(t)::text)) > 0)"
         )))
         .bind(values)
-        .fetch_one(&owner)
+        .fetch_one(owner)
         .await
         .expect("the table reads");
         if held {

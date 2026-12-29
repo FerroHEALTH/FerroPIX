@@ -15,7 +15,7 @@
 //! Every name, date and identifier is synthetic.
 
 use clap::Parser;
-use ferropix_server::cli::{Cli, Command, PseudonymCommand};
+use ferropix_server::cli::{Cli, Command, ErasureCommand, PseudonymCommand};
 use ferropix_server::config::section::db::SealingKey;
 use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::store::{Job, Store, pseudonym};
@@ -31,28 +31,32 @@ use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms};
 use super::{BSN_SYSTEM, admin, bsn, fresh_key, server_role, settings};
 
 /// The commands of the page, in its order.
-struct Page {
-    whole: String,
-    shared: String,
-    create: String,
-    restore: String,
-    give_back: String,
-    older: String,
+pub(super) struct Page {
+    pub whole: String,
+    pub shared: String,
+    pub create: String,
+    pub restore: String,
+    pub give_back: String,
+    pub replay: String,
+    pub anew: String,
+    pub older: String,
 }
 
-/// Reads the page's six `sh` blocks.
-fn page() -> Page {
+/// Reads the page's eight `sh` blocks.
+pub(super) fn page() -> Page {
     let mut blocks = book::blocks("sh")
         .expect("the book is read")
         .into_iter()
         .filter(|block| block.page.ends_with("operate/backup.md"))
         .map(|block| block.body);
-    let mut next = || blocks.next().expect("the page has six commands");
+    let mut next = || blocks.next().expect("the page has eight commands");
     let page = Page {
         whole: next(),
         shared: next(),
         create: next(),
         restore: next(),
+        replay: next(),
+        anew: next(),
         give_back: next(),
         older: next(),
     };
@@ -62,7 +66,31 @@ fn page() -> Page {
 
 #[test]
 fn the_book_s_command_that_gives_pseudonyms_back_only_checks() {
-    let command = page().give_back.replace("\\\n", " ");
+    let Command::Pseudonym {
+        command: PseudonymCommand::Return { apply, .. },
+    } = parsed(&page().give_back)
+    else {
+        panic!("the page names the return");
+    };
+    assert!(!apply, "the page checks before it writes");
+}
+
+#[test]
+fn the_book_s_commands_on_the_journal_of_erasures_only_look() {
+    let page = page();
+    for command in [&page.replay, &page.anew] {
+        let Command::Erasure { command } = parsed(command) else {
+            panic!("the page names an erasure job");
+        };
+        let (ErasureCommand::Replay { apply, .. } | ErasureCommand::NewJournal { apply, .. }) =
+            command;
+        assert!(!apply, "the page looks before it writes");
+    }
+}
+
+/// The job a command of the page names.
+fn parsed(command: &str) -> Command {
+    let command = command.replace("\\\n", " ");
     let mut words = Vec::new();
     for (place, part) in command.trim().split('\'').enumerate() {
         if place % 2 == 0 {
@@ -71,24 +99,19 @@ fn the_book_s_command_that_gives_pseudonyms_back_only_checks() {
             words.push(part.to_owned());
         }
     }
-    let parsed = Cli::try_parse_from(words).expect("the command line reads");
-    let Command::Pseudonym {
-        command: PseudonymCommand::Return { apply, .. },
-    } = parsed.command
-    else {
-        panic!("the page names the return");
-    };
-    assert!(!apply, "the page checks before it writes");
+    Cli::try_parse_from(words)
+        .expect("the command line reads")
+        .command
 }
 
 /// The value of the patient at the hospital.
-const NUMBER: &str = "H-1281";
+pub(super) const NUMBER: &str = "H-1281";
 
 /// A store with one patient in it, and what a restore has to bring back.
-struct Kept {
-    harness: Harness,
-    key: SealingKey,
-    url: String,
+pub(super) struct Kept {
+    pub harness: Harness,
+    pub key: SealingKey,
+    pub url: String,
     pseudonym: Vec<String>,
 }
 
@@ -110,7 +133,7 @@ async fn serving(postgres: Postgres, url: &str, key: &SealingKey) -> Harness {
 impl Kept {
     /// Starts FerroPIX as the role the quickstart makes, and feeds it one
     /// patient with a sealed number and a pseudonym.
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let postgres = postgres().await.expect("PostgreSQL starts");
         let url = server_role(&postgres).await;
         let pool = admin(&postgres).await;
@@ -151,14 +174,14 @@ impl Kept {
 
     /// Runs `script` where the client programs are, and returns whether it
     /// succeeded with what it said.
-    async fn run(&self, script: &str) -> (bool, String) {
+    pub(super) async fn run(&self, script: &str) -> (bool, String) {
         let (code, said) = shell(self.harness.postgres(), script).await;
         (code == Some(0), said)
     }
 
     /// Stops FerroPIX, drops its database and makes the empty one of the
     /// page.
-    async fn thrown_away(self, create: &str) -> Lost {
+    pub(super) async fn thrown_away(self, create: &str) -> Lost {
         let postgres = self.harness.stopped().await;
         let pool = PgPool::connect(&postgres.url().replacen("/ferropix?", "/postgres?", 1))
             .await
@@ -215,10 +238,10 @@ impl Kept {
 }
 
 /// A store whose database was dropped, an empty one in its place.
-struct Lost {
-    postgres: Postgres,
-    key: SealingKey,
-    url: String,
+pub(super) struct Lost {
+    pub postgres: Postgres,
+    pub key: SealingKey,
+    pub url: String,
     pseudonym: Vec<String>,
 }
 
@@ -239,7 +262,7 @@ impl Lost {
 }
 
 /// Runs `script` in the container of `postgres` with the page's two URLs.
-async fn shell(postgres: &Postgres, script: &str) -> (Option<i64>, String) {
+pub(super) async fn shell(postgres: &Postgres, script: &str) -> (Option<i64>, String) {
     let env = [
         (
             "DB_URL",

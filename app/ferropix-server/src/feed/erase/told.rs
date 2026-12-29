@@ -80,7 +80,7 @@ pub(super) async fn numbers(
 }
 
 /// Withdraws every waiting message that tells of one of `touched` or holds one of
-/// `numbers`, and returns how many, with the persons they told of.
+/// `numbers`, and returns them, with the persons they told of.
 ///
 /// A row does not say whom it tells of, so that no feed pays for saying it; an erasure
 /// opens each waiting one instead. An HL7 v2 message names a person by the numbers
@@ -93,7 +93,7 @@ pub(super) async fn withdraw(
     store: &Store,
     touched: &[Uuid],
     numbers: &[Number],
-) -> Result<(usize, BTreeSet<Uuid>), EraseError> {
+) -> Result<(Vec<Uuid>, BTreeSet<Uuid>), EraseError> {
     let waiting: Vec<(Uuid, String, Vec<u8>)> = sqlx::query_as(
         "SELECT id, channel, payload_sealed FROM pix.outbox
          WHERE delivered_at IS NULL AND abandoned_at IS NULL ORDER BY id FOR UPDATE",
@@ -140,7 +140,7 @@ pub(super) async fn withdraw(
         .await?;
     }
     told.extend(holders(connection, store, values).await?);
-    Ok((withdrawn.len(), told))
+    Ok((withdrawn, told))
 }
 
 /// Returns the persons with a record of one of `values` in any domain.

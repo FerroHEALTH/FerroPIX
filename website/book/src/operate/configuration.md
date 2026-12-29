@@ -679,6 +679,23 @@ The sender prunes once an hour. The server's database role has no `DELETE`
 on the outbox: it calls `pix.prune_outbox`, which deletes only what the rule
 allows. A zero value is refused at load.
 
+### `[erasure]`
+
+The journal of erasures outside the database. FerroPIX offers no erasure yet
+([What is kept](what-is-kept.md)); without this table it never will on your
+installation, since a restored backup would bring the patients back and nobody
+would see it.
+
+| Key | Default | What it sets |
+|---|---|---|
+| `erasure.journal` | none | The directory of the journal. It must exist, and lie on a volume that shares neither a disk nor a snapshot with the database. Several replicas need one directory they all reach. |
+| `erasure.key_file` | none | The file holding the base64 of the 32-byte key its lines are sealed under (`openssl rand -base64 32`). Use a key of its own: `db reseal` does not reach the journal. |
+| `erasure.keep_numbers` | none | How long a line keeps what it says, such as `"400d"`. Set it above the age of your oldest backup. After it the line keeps its number and its date alone. |
+
+Set all three or none. A store that keeps a journal is not served when the
+table is missing. See
+[Erase again what the backup brought back](backup.md#erase-again-what-the-backup-brought-back).
+
 ### `[audit]`
 
 The repository is `[audit.endpoint]`, the endpoint table of

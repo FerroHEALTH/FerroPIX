@@ -18,6 +18,9 @@ and finds a patient by their number.
   be read or found.
 - **The configuration** and the audit spool's volume
   ([What FerroPIX stores](deployment.md#what-ferropix-stores)).
+- **The journal of erasures**, when you keep one: the directory `erasure.journal`
+  names, and its key. Back it up by itself, never in one snapshot with the
+  database: when both go back together, nobody sees that an erasure is missing.
 
 A dump holds names, birth dates, addresses, pseudonyms and the identifiers of
 each domain with `sensitive = false` in plain text. Protect it as you protect
@@ -76,8 +79,69 @@ Start the release the dump was made under, or a newer one, with the same
 sealing key. It applies the migrations the dump lacks. Then ask for a patient
 you know by their number, and check `GET {base}/health/readiness`.
 
-What was registered after the dump is not in the restored store. Have your
+When you keep a journal of erasures, go on with the next section. What was
+registered after the dump is not in the restored store. Have your
 sources send those patients again, and then bring their pseudonyms back.
+
+## Erase again what the backup brought back
+
+This section is for an installation with a [journal of
+erasures](configuration.md#erasure). A backup brings back whom you erased after
+it was made. The store knows which line of the journal it holds, so `serve`
+refuses to start on it and names what to do, also when the `[erasure]` table is
+missing. A server that was still running ends within half a minute; stop it
+before you restore.
+
+**1. See what is owed.** Without `--apply` nothing is written:
+
+```sh
+ferropix erasure replay --administrator 'an.administrator'
+```
+
+It answers each line of the journal by its number and date, and names no
+patient:
+
+| Outcome | What it means |
+|---|---|
+| `would be erased` | The records are in the store and go. The other records of the person stay. |
+| `nothing to do` | The store has none of the records: they were registered after the backup. |
+| `by hand` | The command cannot decide, says why and gives your case number. |
+
+**2. Do it** with `--apply`. The lines are done in their order, up to the first
+that is `by hand`. Run it again as often as you like: it goes on where it
+stopped. Nobody who was told of an erasure is told again. When a message was
+still waiting in the backup, the answer names its recipient, and you tell them
+yourself (GDPR Art. 19).
+
+**3. Answer each line that is `by hand`.** Look the case up. `--do 7` erases line
+7 although a source sent the patient again since the restore, or the patient has
+a pseudonym that nobody said was dealt with. `--leave 7` leaves the records in
+the store. Some lines can only be left, and the reason says so: a hold, or a
+line past `erasure.keep_numbers`. Erase what you left by a new request.
+
+Then start FerroPIX.
+
+**When the journal itself is lost** or damaged, put its directory back whole
+from its own backup. Without one, move away what is left, keep it, and see what
+a new journal means:
+
+```sh
+ferropix erasure new-journal --administrator 'an.administrator' \
+  --reason 'the volume was lost on 1 December'
+```
+
+An erasure that a restore undid is then known nowhere in FerroPIX. Ask your audit
+repository for the erasures after the backup and do them again. `--apply` begins
+the journal and records who decided it. The same command begins the first journal
+of a store that holds patients, and ends the keeping when the `[erasure]` table
+is gone.
+
+The command cannot see that both the database and the journal went back to the
+same night. Compare the date of the newest line with the date you expect.
+
+An erasure that the server could not finish is not done, and whoever asked for it
+was not told that it was. The log says so with the number of the line. Ask for it
+again.
 
 ## Bring pseudonyms back
 
@@ -110,8 +174,8 @@ List only numbers of systems that feed FerroPIX. A list may hold one patient und
 two numbers, and when FerroPIX does not know one of them it refuses both lines,
 since it cannot tell that they are one patient.
 
-The restore also brought back patients you removed or erased after the dump.
-Remove them again first, and take their lines off the list.
+The restore also brought back patients you removed after the dump. Remove them
+again first, and take their lines off the list.
 
 **2. See what is missing.** Without `--apply` the command writes nothing:
 

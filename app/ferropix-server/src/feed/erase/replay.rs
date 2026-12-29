@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
 use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line};
-use crate::feed::erase::{self, EraseError, News, reach, standing};
+use crate::feed::erase::{self, EraseError, News, reach, standing, trace};
 use crate::store::record::{Channel, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -273,6 +273,8 @@ impl Replay<'_> {
             if let Ok(content) = &one.says {
                 let left_by = matches!(came, Came::Left).then_some(&*self.order.administrator);
                 erase::recorded(&mut transaction, &content.act, left_by).await?;
+                // Also of a record the store never had, or that stays: its source sends on.
+                trace::keep(&mut transaction, &content.act.system, &content.numbers).await?;
             }
             standing::moved(&mut transaction, line.journal, line.number, &line.name).await?;
             let call = records::Call::of_command(&self.order.administrator, self.public_base_url);

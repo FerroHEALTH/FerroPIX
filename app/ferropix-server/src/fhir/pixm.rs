@@ -451,12 +451,16 @@ impl Manager {
             let place = format!("Patient.meta.security[{place}]");
             warning(left_out::LABEL, Some(place))
         });
+        let active = left_out::still_active(&self.store, applied, patient)
+            .await
+            .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
         let unread = left_out::not_read(patient)
             .map(|(place, words)| warning(words, Some(place.to_owned())));
         identifiers
             .chain(links)
             .chain(labels)
             .chain(unread)
+            .chain(active)
             .collect()
     }
 
@@ -591,6 +595,7 @@ pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
         FeedError::UnknownDomain => Case::FeedDomainNotRecognized,
         FeedError::Identifier { .. } => Case::FeedIdentifierRefused,
         FeedError::Subsumed(_) => Case::FeedSubsumed,
+        FeedError::Erased(_) => Case::FeedErased,
         FeedError::Gender => Case::FeedGenderRefused,
         // NOTE: FHIR R4 http.html §3.1.0.7, a delete of what does not exist answers 200.
         FeedError::NotFound if removal => Case::FeedNothingToRemove,

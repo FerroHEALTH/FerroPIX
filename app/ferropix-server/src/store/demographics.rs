@@ -8,18 +8,20 @@
 //! a sensitive domain (`docs/architecture.md` §4.2), so the `jsonb` column
 //! holds no identifier: `identifier`, `link` (whose `other.identifier`
 //! names the survivor of a duplicate), `contained`, the narrative `text`
-//! and the resource's `id` and `meta` are dropped, and the elements of the
-//! PDQm Patient profile the scorer and the search read stay (PIXm 3.1.0
+//! and the resource's `id` and `meta`, its security labels aside
+//! ([`crate::store::label`]), are dropped, and the elements of the PDQm
+//! Patient profile the scorer and the search read stay (PIXm 3.1.0
 //! §2:3.104.4.1.2.1). No specification governs what is stored: our own
 //! design.
 
 use fhir_types::codec::{Json as _, Path, Value};
 use fhir_types::r4::patient::Patient;
 
+use crate::store::label;
 use crate::store::record::Demographics;
 
 /// The members of a `Patient` the stored demographics leave out.
-const DROPPED: [&str; 6] = ["id", "meta", "text", "contained", "identifier", "link"];
+const DROPPED: [&str; 5] = ["id", "text", "contained", "identifier", "link"];
 
 /// Returns the demographics `patient` stores.
 ///
@@ -31,6 +33,7 @@ pub fn stored(patient: &Patient) -> Result<Demographics, DemographicsError> {
     for member in DROPPED {
         object.remove(member);
     }
+    label::keep(&mut object);
     let text = serde_json::to_string(&Value::Object(object)).map_err(|_json| DemographicsError)?;
     Demographics::from_json(text).map_err(|_json| DemographicsError)
 }

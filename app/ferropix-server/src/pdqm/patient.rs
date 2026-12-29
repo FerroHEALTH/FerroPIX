@@ -11,9 +11,10 @@
 //! system with its domain's identifier type, opened from its sealed form for
 //! the answer alone. Its demographics are the current version of
 //! one record: an `authoritative` domain's first, then the most recently
-//! received. A merged person reads `active = false` with a `replaced-by`
-//! link to its active survivor (FHIR R4 Patient, "Patient records that have
-//! been merged"). No specification fixes what a Supplier's `Patient` is:
+//! received, and its security labels those of all of them
+//! ([`crate::store::label`]). A merged person reads `active = false` with a
+//! `replaced-by` link to its active survivor (FHIR R4 Patient, "Patient records
+//! that have been merged"). No specification fixes what a Supplier's `Patient` is:
 //! our own design (`docs/architecture.md` §6, decision D2).
 
 use std::collections::BTreeMap;
@@ -30,6 +31,7 @@ use uuid::Uuid;
 
 use crate::pdqm::PdqError;
 use crate::store::demographics;
+use crate::store::label;
 use crate::store::seal::Sealer;
 use crate::store::xref;
 
@@ -41,16 +43,20 @@ pub const PDQM_PATIENT: &str =
 /// The hops a chain of merged persons is followed.
 const MAX_HOPS: i32 = 64;
 
-/// The demographics each person serves, one row per person: the person,
-/// the head version of the record `pix.person_served` names, which
-/// `pix.serve` keeps at the end of every statement that changes it (#722).
+/// What each person serves, one row per person: the person, the demographics of
+/// the head version of the record `pix.person_served` names, and the security
+/// labels of all its records, which `pix.serve` keeps at the end of
+/// every statement that changes them (#722).
 ///
 /// The ITI-78 search reads the same rows, so a search matches the values
 /// the answer shows.
-pub(crate) const SERVED: &str = "SELECT s.person_id, v.demographics::text
+pub(crate) const SERVED: &str = "SELECT s.person_id, v.demographics::text, s.security::text
      FROM pix.person_served s
      JOIN pix.source_record r ON r.id = s.record_id
      JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version";
+
+/// A row of [`SERVED`].
+pub(crate) type ServedRow = (Uuid, String, Option<String>);
 
 /// One person as the store holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,14 +126,17 @@ pub async fn patients(
     persons: &[Person],
 ) -> Result<BTreeMap<Uuid, Patient>, PdqError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.id).collect();
-    let served: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let served: Vec<ServedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SERVED} WHERE s.person_id = ANY($1)"
     )))
     .bind(&ids)
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    let mut served: BTreeMap<Uuid, String> = served.into_iter().collect();
+    let mut served: BTreeMap<Uuid, (String, Option<String>)> = served
+        .into_iter()
+        .map(|(person, demographics, labels)| (person, (demographics, labels)))
+        .collect();
     let mut held = xref::identifiers_of(&mut *connection, keys, &ids).await?;
     let mut identifiers: BTreeMap<Uuid, Vec<Identifier>> = BTreeMap::new();
     for person in persons {
@@ -144,14 +153,18 @@ pub async fn patients(
     }
     let mut patients = BTreeMap::new();
     for person in persons {
-        let mut patient = match served.remove(&person.id) {
-            Some(text) => demographics::patient(&text)?,
-            None => Patient::default(),
+        let (mut patient, security) = match served.remove(&person.id) {
+            Some((text, labels)) => (
+                demographics::patient(&text)?,
+                labels.as_deref().map(label::read).transpose()?,
+            ),
+            None => (Patient::default(), None),
         };
         let id = person.id.to_string();
         patient.id = Some(id.clone());
         patient.meta = Some(Meta {
             profile: vec![PDQM_PATIENT.into()],
+            security: security.unwrap_or_default(),
             ..Meta::default()
         });
         patient.identifier = std::iter::once(identifier(master, IdentifierType::Pi, &id))

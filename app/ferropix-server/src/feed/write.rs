@@ -432,18 +432,31 @@ pub(super) async fn insert(
 
 /// The statements of [`add_version`] before its last `SELECT`: the version,
 /// the head's block row, the head, the identifiers it carries and the
-/// steward action.
+/// steward action. A version whose message states no security label keeps those
+/// of the version before it ([`crate::store::label`]).
 macro_rules! version_written {
     () => {
-        "WITH before AS (
-             SELECT p.demographics = $3::jsonb AS same,
+        "WITH given AS MATERIALIZED (
+             SELECT $3::jsonb AS demographics
+         ), before AS (
+             SELECT n.demographics, p.demographics = n.demographics AS same,
                     CASE WHEN p.stated IS NOT NULL THEN p.version::bigint END AS partial
              FROM pix.source_record_version p
+             CROSS JOIN given g
+             CROSS JOIN LATERAL (
+                 SELECT CASE WHEN g.demographics ? 'meta' OR NOT p.demographics ? 'meta'
+                             THEN g.demographics
+                             ELSE g.demographics || jsonb_build_object('meta', p.demographics->'meta')
+                        END AS demographics
+                 OFFSET 0
+             ) n
              WHERE p.record_id = $1 AND p.version = $6
          ), written AS (
              INSERT INTO pix.source_record_version
                  (record_id, version, demographics, channel, request_id, stated)
-             VALUES ($1, $2, $3::jsonb, $4, $5, $22)
+             VALUES ($1, $2,
+                     coalesce((SELECT demographics FROM before), (SELECT demographics FROM given)),
+                     $4, $5, $22)
          ), block AS (
              UPDATE pix.record_block
              SET block_phonetic = $8, block_month = $20, block_initial = $21, block_postal = $9,

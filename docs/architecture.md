@@ -259,7 +259,7 @@ row reads in order without a sequence.
 | `identifier_domain` | `id`, `system` (unique), `name`, `kind`, `identifier_type`, `source_client_id`, `sensitive`, `created_at`, `retired_at` | retired, never deleted; a retired domain answers `targetSystem not found` (section 6) |
 | `source_record` | `id`, `domain_id`, `identifier_hmac` (unique with `domain_id`), `identifier_sealed` or `identifier_value` (exactly one), `key_id`, `head_version`, `active`, `replaced_by` (a `source_record.id` of the same domain), `removed_at` | the one mutable row per record; `replaced_by` is the Source's own duplicate resolution (PIXm 3.1.0 §2:3.104.4.2.3) |
 | `record_block` | `record_id`, `block_phonetic`, `block_month`, `block_initial`, `block_postal` | one row per record: the blocking keys of section 5.2 of the head version, indexed (the phonetic key as one index on block, month and initial), written by the statement that moves `head_version` (#724, #1021) |
-| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`) |
+| `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `link`, `contained`, `text`, `id` and `meta`, of which `meta.security` stays, #1341) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `identifier_given` | `carried_id`, `record_id`, `version`, `given_by`, `given_at` | one row per carried identifier a merge gave a record and its Source did not state: the merges, and the time of the last; apart from `carried_identifier`, so a feed that merges nothing pays nothing for it |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
@@ -447,8 +447,9 @@ changes and a domain is never deleted; the statement reads the domain row
 by that id, so a retired domain is refused at once. Minting a pseudonym is
 its own write. A PDQm search reads the served row and the search keys of
 each person (`pix.person_served`, `pix.person_search_key`, #722): the
-record the answer shows a person by, and each value a string or telecom
-parameter matches, folded for the default match. `pix.serve` writes them,
+record the answer shows a person by with the security labels of all its
+records (section 6.2), and each value a string or telecom parameter matches,
+folded for the default match. `pix.serve` writes them,
 called by a statement trigger on `pix.link`, `pix.source_record` and
 `pix.identifier_domain` at the end of every statement that changes what a
 person serves, in that statement's transaction, so a search reads an index
@@ -903,6 +904,22 @@ Every search, read and match, answered or refused, writes the PDQm
 Supplier BALP record with its raw request, one per person in the answer
 or one naming no patient, before the answer is sent; a record that cannot
 be stored withholds the answer with `503` (decision D24).
+
+**Security labels** (#1341). FHIR R4 has a server preserve the labels of a write
+(`Resource.meta.security`) and generally merge the old ones with the new
+(resource.html, "Updates to Tags, Profiles, and Security Labels"). The IHE
+profiles say nothing of them, so the rest is our own design:
+
+- A person is served with the labels of the current versions of all its records,
+  each once, in ITI-78, ITI-119 and the ITI-93 messages. A Source that states
+  none takes none away.
+- A message that states no label leaves those of its record; one that states any
+  replaces them, which is how a Source lifts one.
+- A label decides nothing. Who reads a patient is the scope's and the Source
+  rule's alone (section 9). HL7 v2, XCPD, ITI-83 and the operator API carry none.
+- The survivor of a duplicate the Source resolved keeps the labels of its own
+  record, and a merged or removed person is told of without demographics and
+  without labels.
 
 ### 6.3 PMIR
 

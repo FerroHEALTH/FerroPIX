@@ -35,6 +35,8 @@ PIXm Manager names in `targetId`:
 - The demographics are the current version of one of the person's records:
   a record of an `authoritative` domain first, then the most recently
   received.
+- `meta.security` holds the security labels of all the person's records
+  ([below](#security-labels)).
 - A merged person reads `active = false`, carries no demographics and has a
   `link` of type `replaced-by` to the person it was merged into (FHIR R4
   Patient, "Patient records that have been merged").
@@ -42,6 +44,30 @@ PIXm Manager names in `targetId`:
   `patient-mothersMaidenName` extension (PDQm 3.2.0 §2:3.78.4.2.2.2).
 
 Every `Patient` claims the PDQm Patient profile in `meta.profile`.
+
+### Security labels
+
+**A security label does not protect a patient in FerroPIX.** Everybody who may
+read patients reads a patient labelled restricted (`R`) or very restricted (`V`)
+too. FerroPIX enforces its [scopes](../operate/security-and-audit.md#who-may-call-the-server)
+and nothing else. It hands the label on, and the system that shows the patient
+has to act on it.
+
+- A label that a Source sends in `Patient.meta.security` by ITI-104 or ITI-93 is
+  kept and given back in ITI-78, ITI-119 and the ITI-93 messages to subscribers.
+- When several Sources know the patient, you get the labels of all of them. A
+  Source that sends no label takes none away, so you can get `N` and `R` together.
+  Act on the strictest.
+- When a Source sends the patient again without a label, its earlier labels stay.
+  When it sends one or more, those replace its earlier ones. To lift `R`, send the
+  label that holds now, such as `N`.
+- When a Source merges two of its own patients, the labels of the surviving record
+  hold. Send the survivor again if the other one was labelled.
+- HL7 v2, XCPD, the answer of ITI-83 and the console show no label.
+- Other parts of `meta`, such as `tag`, are not kept.
+
+FerroPIX kept no labels before this was built. Have your Sources send labelled
+patients again after the upgrade.
 
 ## Search (ITI-78)
 

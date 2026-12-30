@@ -46,6 +46,8 @@ struct Message {
     named: &'static str,
     /// The birth date, `YYYY-MM-DD` or less of it.
     born: &'static str,
+    /// The sex, as FHIR R4 has it.
+    sex: &'static str,
     /// The first and the last day of the number, each empty when it is not stated.
     days: (&'static str, &'static str),
 }
@@ -56,6 +58,7 @@ const MIRA: Message = Message {
     given: "Mira",
     named: "",
     born: "1950-01-02",
+    sex: "female",
     days: ("", ""),
 };
 
@@ -65,6 +68,7 @@ const ILSE: Message = Message {
     given: "Ilse",
     named: "",
     born: "1950-11-30",
+    sex: "female",
     days: ("", ""),
 };
 
@@ -94,6 +98,11 @@ impl Message {
         Self { born, ..self }
     }
 
+    /// The message with the sex `sex`.
+    const fn sex(self, sex: &'static str) -> Self {
+        Self { sex, ..self }
+    }
+
     /// The `Patient` that states it.
     fn patient(self) -> Value {
         let mut number = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
@@ -110,7 +119,7 @@ impl Message {
             "resourceType": "Patient",
             "identifier": [number],
             "name": [name],
-            "gender": "female",
+            "gender": self.sex,
             "birthDate": self.born
         })
     }
@@ -127,7 +136,13 @@ impl Message {
             "anonymous" => "MSK",
             _ => "L",
         };
+        let sex = if self.sex == "male" {
+            "|M\rPV1"
+        } else {
+            "|F\rPV1"
+        };
         adt("A08", control, number, 0, &digits(self.born))
+            .replacen("|F\rPV1", sex, 1)
             .replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1)
             .replacen(
                 "Proefsma^Ada^^^^^L",
@@ -455,16 +470,158 @@ async fn a_name_given_for_want_of_one_is_no_given_name() {
             sent.taken(unnamed, &[]).await;
             // She gets her name, and her birth date is put right by the same message.
             let mirabel = MIRA.given("Mirabel").born("2026-10-19");
-            sent.taken(mirabel, &["birth date"]).await;
+            sent.taken(mirabel, &["name", "birth date"]).await;
             sent.has(mirabel, 1).await;
             // That the name is gone again is no proof that it is she.
             sent.refused(unnamed).await;
             sent.has(mirabel, 1).await;
             sent.taken(unnamed.born("2026-10-19"), &["name"]).await;
-            // The name alone is no change of a given name.
-            sent.taken(mirabel, &[]).await;
+            // Her name alone is told as well.
+            sent.taken(mirabel, &["name"]).await;
             // One who had a name of their own is another patient, as before.
             sent.refused(ILSE.born("2026-10-20")).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_nameless_patient_is_not_written_over_by_anybody() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for named in ["temp", "anonymous"] {
+            let mut sent = Sent::start(face).await;
+            let unnamed = MIRA.given("Baby girl").born("2026-10-20").named(named);
+            sent.taken(unnamed, &[]).await;
+            // An adult, a child born 181 days before, and a boy of the day before.
+            sent.refused(ILSE).await;
+            sent.refused(ILSE.born("2026-04-22")).await;
+            sent.refused(ILSE.given("Milan").born("2026-10-19").sex("male"))
+                .await;
+            sent.refused(MIRA.given("Mirabel").born("2025")).await;
+            sent.has(unnamed, 1).await;
+            // A child born 180 days before can be she, and her Source is told.
+            let mirabel = MIRA.given("Mirabel").born("2026-04-23");
+            sent.taken(mirabel, &["name", "birth date"]).await;
+            sent.has(mirabel, 1).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_name_in_place_of_a_stand_in_is_told_and_audited() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for named in ["temp", "anonymous"] {
+            for sex in ["female", "male"] {
+                let mut sent = Sent::start(face).await;
+                let unnamed = MIRA.given("Baby girl").born("2026-10-20").named(named);
+                sent.taken(unnamed, &[]).await;
+                // Another child of the ward, born on one day, looks the same.
+                let child = ILSE.born("2026-10-20").sex(sex);
+                sent.taken(child, &["name"]).await;
+                sent.has(child, 1).await;
+                let described = sent.described().await;
+                let [one] = described.as_slice() else {
+                    panic!("{face:?}: one record says so: {described:?}");
+                };
+                assert!(one.starts_with("given name of Patient/"), "{face:?}: {one}");
+                for value in ["Baby", "Ilse", "2026"] {
+                    assert!(!one.contains(value), "{face:?}: no value is recorded");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_last_day_alone_is_no_proof_of_the_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let last = ("", "2999-12-31");
+    for face in FACES {
+        // The number passed on, and the insurer states one last day for all its patients.
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA.on(("", "2020-01-31")), &["number"]).await;
+        let present = ILSE.on(last);
+        sent.taken(present, &["number"]).await;
+        sent.has(present, 2).await;
+        sent.refused(ILSE.given("Milou").on(last)).await;
+        sent.refused(MIRA.given("Ilse").on(last)).await;
+        sent.has(present, 2).await;
+        // Her first day makes it hers.
+        let days = ("2020-02-01", "2999-12-31");
+        sent.taken(ILSE.on(days), &[]).await;
+        sent.taken(ILSE.given("Milou").on(days), &["name"]).await;
+        sent.has(ILSE.given("Milou"), 2).await;
+
+        // The number was removed once.
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA.on(last), &[]).await;
+        sent.remove().await;
+        sent.taken(MIRA.on(last), &[]).await;
+        sent.refused(ILSE.given("Mira").on(last)).await;
+        sent.refused(MIRA.family("Verschuur").on(last)).await;
+        sent.has(MIRA, 1).await;
+    }
+}
+
+#[tokio::test]
+async fn the_refusal_of_another_patient_leads_each_sender_to_a_right_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        // The same patient: the new name with the birth date as it was, then both.
+        let mut sent = Sent::start(face).await;
+        let unnamed = MIRA.given("Baby girl").born("2026-10-20");
+        sent.taken(unnamed, &[]).await;
+        let mirabel = MIRA.given("Mirabel").born("2026-10-19");
+        sent.refused(mirabel).await;
+        sent.taken(mirabel.born("2026-10-20"), &["name"]).await;
+        sent.taken(mirabel, &[]).await;
+        sent.has(mirabel, 1).await;
+        // The number passed on: the one who has it, unchanged with the last day, then the next.
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA, &[]).await;
+        sent.refused(ILSE).await;
+        sent.taken(MIRA.on(("", "2020-01-31")), &["number"]).await;
+        sent.taken(ILSE, &["number"]).await;
+        sent.has(ILSE, 2).await;
+    }
+}
+
+#[tokio::test]
+async fn the_refusal_that_asks_whose_it_is_leads_the_next_patient_to_a_record_of_their_own() {
+    if !e2e_enabled() {
+        return;
+    }
+    let next = ILSE.given("Mira");
+    for face in FACES {
+        for days in [("", ""), ("2021-02-01", "")] {
+            // The number was removed once.
+            let mut sent = Sent::start(face).await;
+            sent.taken(MIRA, &[]).await;
+            sent.remove().await;
+            sent.taken(MIRA, &[]).await;
+            sent.refused(next.on(days)).await;
+            sent.taken(MIRA.on(("", "2021-01-31")), &["number"]).await;
+            sent.taken(next.on(days), &["number"]).await;
+            sent.has(next, 2).await;
+            // It passed on before.
+            let mut sent = Sent::start(face).await;
+            let first = MIRA.given("Nora").born("2001-05-06");
+            sent.taken(first.on(("2019-01-01", "2020-01-31")), &["number"])
+                .await;
+            sent.taken(MIRA, &["number"]).await;
+            sent.refused(next.on(days)).await;
+            sent.taken(MIRA.on(("", "2021-01-31")), &["number"]).await;
+            sent.taken(next.on(days), &["number"]).await;
+            sent.has(next, 3).await;
         }
     }
 }

@@ -37,6 +37,11 @@ fn next() -> Value {
     json!({"start": "2020-02-01"})
 }
 
+/// The period of the former holder with its first day.
+fn whole() -> Value {
+    json!({"start": "2019-01-01", "end": "2020-01-31"})
+}
+
 /// The number at `0`, valid for each of `periods`.
 fn listed(periods: &[Value]) -> Vec<Value> {
     let number = bsn(0);
@@ -382,9 +387,9 @@ async fn a_number_listed_with_its_old_period_and_its_new_one_keeps_one_patient()
     }
     for (what, change, places) in changes() {
         let harness = Harness::start(synthetic_seeds()).await;
-        taken(&harness, &mira(&[ended()])).await;
+        taken(&harness, &mira(&[whole()])).await;
         let before = owner_by_name(&harness, "Mira").await;
-        let renewed = with(&mira(&[ended(), next()]), &change);
+        let renewed = with(&mira(&[whole(), next()]), &change);
         let told = heard(&harness, &renewed).await;
         assert_eq!(changed(places), told, "{what}");
         assert_eq!(1, records(&harness).await, "{what}");
@@ -394,6 +399,23 @@ async fn a_number_listed_with_its_old_period_and_its_new_one_keeps_one_patient()
             "{what}: found by it again"
         );
         assert_eq!(0, queue(&harness, "").await.total, "{what}");
+    }
+}
+
+// A whole insurer can state one last day, so it says nothing of the patient.
+#[tokio::test]
+async fn a_number_listed_with_an_old_last_day_alone_and_its_new_period_begins_a_second_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (what, change, _places) in changes() {
+        let harness = Harness::start(synthetic_seeds()).await;
+        taken(&harness, &mira(&[ended()])).await;
+        let renewed = with(&mira(&[ended(), next()]), &change);
+        let told = heard(&harness, &renewed).await;
+        assert_eq!(1, told.len(), "{what}: the Source is told: {told:?}");
+        assert_eq!(2, records(&harness).await, "{what}");
+        assert_eq!(1, queue(&harness, "").await.total, "{what}");
     }
 }
 
@@ -559,14 +581,14 @@ async fn a_period_another_patient_shares_writes_over_neither_holder() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    taken(&harness, &mira(&[ended()])).await;
-    let mistyped = nora(&[ended(), next()]);
+    taken(&harness, &mira(&[whole()])).await;
+    let mistyped = nora(&[whole(), next()]);
     refused(&sent_under(&harness, 0, &mistyped).await, Unclear::Another);
     assert_eq!("1950-01-02", named(&harness, "Mira").await["birthDate"]);
 
     let year = json!({"start": "2020-02-01", "end": "2999-12-31"});
     taken(&harness, &ilse(std::slice::from_ref(&year))).await;
-    for period in [year, ended()] {
+    for period in [year, whole()] {
         let mistyped = nora(&[period]);
         refused(&sent_under(&harness, 0, &mistyped).await, Unclear::Another);
     }

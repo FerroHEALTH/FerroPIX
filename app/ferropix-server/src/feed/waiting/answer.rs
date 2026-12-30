@@ -362,6 +362,7 @@ pub async fn undo(
     let (system, value, patient) = opened(keys, question, &before)?;
     let back = Waiting {
         id: question,
+        received_at: jiff::Timestamp::now(),
         patient,
         stated: None,
         system,

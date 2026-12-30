@@ -375,7 +375,7 @@ impl Feeder {
             _ => None,
         };
         let (mut transaction, applied) = match (step, foreseen) {
-            (Step::Revise(revising, patient), Some(foreseen)) => {
+            (Step::Revise(revising, patient), Some(mut foreseen)) => {
                 let (_, identity) = &foreseen;
                 let opening = write::begin_holding(identity_keys(&identity.own, &identity.carried));
                 let mut transaction = self
@@ -390,7 +390,7 @@ impl Feeder {
                         &revising,
                         patient,
                         context,
-                        Some(foreseen),
+                        Some(&mut foreseen),
                     )
                     .await?;
                 (transaction, applied)

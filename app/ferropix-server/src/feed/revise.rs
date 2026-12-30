@@ -253,26 +253,33 @@ impl Feeder {
         revising: &Revising<'_>,
         patient: &Patient,
         context: &Context,
-        foreseen: Option<(Arc<Domains>, attempt::Identity)>,
+        foreseen: Option<&mut (Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
         if revising.stated.is_none() && unread_gender(patient) {
             return Err(FeedError::Gender);
         }
         let opened = foreseen.is_some();
-        let (domains, mut identity) = match foreseen {
+        let mut read;
+        let (domains, identity) = match foreseen {
             Some(foreseen) => foreseen,
             None => {
-                self.identified(&mut *transaction, revising, patient, context)
-                    .await?
+                read = self
+                    .identified(&mut *transaction, revising, patient, context)
+                    .await?;
+                &mut read
             }
         };
         let under = opened.then_some(domains.fingerprint.as_str());
-        let sent = (revising, patient, context);
         let (Target { locked, head, from }, stated) = self
-            .standing(&mut *transaction, sent, &identity, under)
+            .standing(
+                &mut *transaction,
+                (revising, patient, context),
+                identity,
+                under,
+            )
             .await?;
         let undated = locked.filter(|_locked| stated.periods.is_none());
-        let over = stands(&mut *transaction, undated, &mut identity).await?;
+        let over = stands(&mut *transaction, undated, identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
@@ -285,30 +292,30 @@ impl Feeder {
             .await?;
         let message = patient;
         let since = completed.as_ref().is_some_and(listed_since);
-        stated.renew(since, &mut identity);
+        stated.renew(since, identity);
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,
             value,
             carried,
             own,
-        } = identity;
-        let fed = Fed::new(patient, &carried, locked)?.stating(completed.as_ref(), revising.stated);
+        } = &*identity;
+        let fed = Fed::new(patient, carried, locked)?.stating(completed.as_ref(), revising.stated);
         let fed = asking(fed, message, locked, revising);
         let locked = match locked {
             Some(locked) => locked,
-            None => write::insert(&mut *transaction, &self.store, &domain, &value, &fed).await?,
+            None => write::insert(&mut *transaction, &self.store, domain, value, &fed).await?,
         };
         unmerged(&mut *transaction, revising, &locked).await?;
         let mut me = me(
             locked.id,
             following(&locked)?,
             &fed.subject,
-            &carried,
+            carried,
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(&domain, own, stated.periods.as_deref()).filter(|_own| !over);
+        me.own = valid_own(domain, *own, stated.periods.as_deref()).filter(|_own| !over);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -334,7 +341,7 @@ impl Feeder {
         }
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
-            let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);
+            let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);
             lost = Box::pin(dropped).await?;
         }
         let read = candidates::others(written.rows, &me)?;
@@ -350,7 +357,7 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
-            ..applied(&locked, linked, domains)
+            ..applied(&locked, linked, Arc::clone(domains))
         })
     }
 }

@@ -390,3 +390,25 @@ async fn a_pair_called_two_patients_stays_apart_when_both_sources_merge_theirs()
         assert_ne!(hospital, laboratory, "the decision stands after {record:?}");
     }
 }
+
+#[tokio::test]
+async fn a_pair_called_two_patients_stays_apart_when_either_merge_of_the_two_is_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    called_two_patients(&harness).await;
+    merged_by(&harness, HOSPITAL_DOMAIN, "H-1", "H-9").await;
+    merged_by(&harness, LABORATORY_DOMAIN, "L-1", "L-9").await;
+    undo_latest(&harness).await;
+    for record in [LABORATORY, (HOSPITAL_DOMAIN, "H-9")] {
+        feed(&harness, record, "Ada", Some(0)).await;
+        let survivor = person_of(&harness, "H-9").await;
+        assert_ne!(survivor, person_of(&harness, "L-1").await, "{record:?}");
+    }
+    undo_latest(&harness).await;
+    for record in [HOSPITAL, LABORATORY] {
+        feed(&harness, record, "Ada", Some(0)).await;
+        assert!(!joined(&harness).await, "{record:?}");
+    }
+}

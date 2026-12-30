@@ -361,14 +361,14 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is stored: a patient with another given name and another birth date has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again",
+            "nothing is stored: a patient with another given name and another birth date has this identifier; the same patient: send the new name with the birth date as it was first, then the new birth date in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before",
+            "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Returned),

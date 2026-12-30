@@ -300,8 +300,12 @@ async fn a_subscription_that_was_over_before_the_erasure_gets_nothing_and_is_not
     let store = feeding(&harness, 3, &Wake::default());
     let id = subscribe(&store, "Patient", ENDPOINT).await;
     past(&store, "active").await;
-    let said: Ended = document(&ended(&harness, id).await, "the end");
-    assert_eq!(None, said.sent_until, "nothing waited for it");
+    let answer = ended(&harness, id).await;
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        answer.status,
+        "nothing waited for it"
+    );
     let recipients = concerned(&store).await.recipients;
     assert_eq!(0, waiting(&store).await);
     assert!(!recipients.untold.contains(ENDPOINT), "{recipients:?}");

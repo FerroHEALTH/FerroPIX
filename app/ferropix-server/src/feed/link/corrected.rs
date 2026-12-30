@@ -9,7 +9,6 @@
 //! else stays where it is. No specification governs this: our own design.
 
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use crate::feed::apart::within;
 use crate::feed::write::{self, Subjects};
@@ -74,7 +73,7 @@ pub(super) async fn left(
              WHERE l.record_id = $2 AND upper_inf(l.valid) AND l.kind = 'steward'
          )"
     ))
-    .bind(vec![person.uuid()] as Vec<Uuid>)
+    .bind([person.uuid()])
     .bind(me.record.uuid())
     .bind(me.version)
     .bind(elsewhere)

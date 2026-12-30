@@ -625,3 +625,20 @@ async fn the_refusal_that_asks_whose_it_is_leads_the_next_patient_to_a_record_of
         }
     }
 }
+
+#[tokio::test]
+async fn another_birth_date_of_a_patient_who_stays_nameless_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        let unnamed = MIRA.given("Baby girl").born("2026-10-20").named("temp");
+        sent.taken(unnamed, &[]).await;
+        // Two children of one ward are both "Baby girl", so the date alone tells them apart.
+        let other = unnamed.born("2026-10-22");
+        sent.taken(other, &["birth date"]).await;
+        sent.taken(other, &[]).await;
+        sent.has(other, 1).await;
+    }
+}

@@ -169,7 +169,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   hospital's number of the child. See [How a newborn does not
   wait](#how-a-newborn-does-not-wait).
   A third record that fits two such children joins neither of them, unless it carries the
-  own number of one. Once you link the two, link the third to them as well.
+  own number of one, also when each is sent again. When the two are one child, link them,
+  and link the third as well. When they are two, say so for that pair, and link the third to
+  the child it is about: FerroPIX does not choose between them.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
   conflict, when each holds a number of one identifier domain that the other does not. A

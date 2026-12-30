@@ -45,7 +45,7 @@ pub fn death(waiting: &[Waiting]) -> Option<Death> {
             applied.clear();
         }
     }
-    reported(&patient).filter(|_| false)
+    reported(&patient)
 }
 
 impl Waiting {
@@ -77,7 +77,7 @@ impl Waiting {
         ];
         let address = [Part::Addresses, Part::HomeNumbers, Part::OtherNumbers];
         let mut kinds = Vec::new();
-        if reported(patient).is_some() && kinds.len() > 1 {
+        if reported(patient).is_some() {
             kinds.push(Kind::Death);
         }
         if states(&person) {

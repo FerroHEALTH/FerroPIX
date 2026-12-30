@@ -13,6 +13,7 @@
 
 use std::collections::BTreeSet;
 
+use fhir_types::codec::Json as _;
 use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;

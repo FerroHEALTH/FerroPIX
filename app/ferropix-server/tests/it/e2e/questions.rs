@@ -6,6 +6,10 @@
 //! steward said, what they read is audited without the person who is in no index, and the
 //! dashboard and the gauges count what waits. No specification governs this: our own design.
 //! Every name, date and identifier is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the patients sent are the wire seam these cases drive"
+)]
 
 use std::sync::Arc;
 
@@ -19,10 +23,12 @@ use ferropix_server::feed::waiting::watch;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::StatusCode;
+use serde_json::json;
 
 use super::decisions::patient;
 use super::operator::{document, get, post};
 use super::pixm::{Answer, Harness, synthetic_seeds};
+use super::{BSN_SYSTEM, bsn};
 
 /// Sends the hospital's `H-1` as the patient `given` `family` born on `born`.
 async fn sent(harness: &Harness, family: &str, given: &str, born: &str) -> StatusCode {
@@ -269,4 +275,51 @@ async fn a_message_that_reports_a_death_stands_first_with_its_day_until_it_is_an
         .await
         .expect("the questions read");
     assert_eq!(0, marked, "nothing says that somebody died");
+}
+
+/// The hospital's `number` as the patient `given` born on `born`, with the BSNs at `bsns`.
+fn numbered(number: &str, given: &str, born: &str, bsns: &[usize]) -> serde_json::Value {
+    let mut identifiers = vec![json!({"system": HOSPITAL_DOMAIN, "value": number})];
+    for index in bsns {
+        identifiers.push(json!({"system": BSN_SYSTEM, "value": bsn(*index).expose()}));
+    }
+    json!({
+        "resourceType": "Patient", "identifier": identifiers, "gender": "male",
+        "name": [{"family": "Zandvliet", "given": [given]}, {"use": "nickname", "given": ["Bo"]}],
+        "birthDate": born
+    })
+}
+
+#[tokio::test]
+async fn the_page_says_whether_the_national_numbers_are_the_same() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let cases: [(&str, &[usize], &[usize], Option<bool>); 3] = [
+        ("H-1", &[0], &[0], Some(true)),
+        ("H-2", &[1], &[2], Some(false)),
+        ("H-3", &[3], &[], None),
+    ];
+    for (number, held, said, same) in cases {
+        let father = numbered(number, "Pieter", "1950-01-02", held);
+        let mut son = numbered(number, "Gijs", "1981-07-09", said);
+        son["name"][1] = json!({"given": ["Gijsbert"]});
+        for (patient, taken) in [(father, true), (son, false)] {
+            let patient = serde_json::from_value(patient).expect("a patient");
+            let answer = harness.feed(HOSPITAL_DOMAIN, number, &patient).await;
+            assert_eq!(taken, answer.status.is_success(), "{}", answer.body);
+        }
+        let page = listed(&harness, "").await;
+        let last = page.rows.last().expect("a question");
+        let question = read(&harness, &last.id).await;
+        let [pair] = question.numbers.as_slice() else {
+            panic!("one domain: {:?}", question.numbers);
+        };
+        assert_eq!(same, pair.same, "{number}");
+        assert_eq!((1, said.len()), (pair.first.len(), pair.second.len()));
+        for masked in pair.first.iter().chain(&pair.second) {
+            assert_eq!(3, masked.0.len(), "a number is masked");
+        }
+    }
 }

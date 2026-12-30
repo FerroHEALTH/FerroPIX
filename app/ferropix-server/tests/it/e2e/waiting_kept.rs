@@ -205,3 +205,19 @@ async fn one_patient_takes_no_death_away_that_came_while_the_message_waited() {
         assert!(dead(&sent).await, "{face:?}");
     }
 }
+
+#[tokio::test]
+async fn one_patient_on_a_message_older_than_the_record_says_that_it_wrote_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let sent = asking(Face::V2).await;
+    let newer = MIRA.local().adt("N-1").replace("20261025", "20261026");
+    sent.takes(&newer).await;
+    let answer = asked(&sent, 1).await;
+    let made = answer::one(&sent.feeder(), &answer, &steward()).await;
+    let (transaction, answered) = made.expect("one");
+    transaction.commit().await.expect("the answer is committed");
+    assert!(!answered.written);
+    sent.has(MIRA.local(), 1).await;
+}

@@ -190,7 +190,8 @@ The build order is the milestones:
   `writing-style.sh`, `pin-freshness.sh`, every unwatched pin against
   its newest upstream release, `image-registry.sh`, no image the testkit,
   CI, the kind lane or the quickstart pulls on Docker Hub, each from the
-  family GHCR mirror `ghcr.io/ferrohealth/mirror` pinned by tag and digest (#1058), and `conformance.sh`, the corpus tests of
+  family GHCR mirror `ghcr.io/ferrohealth/mirror` pinned by tag and digest (#1058), `lock-integrity.sh`, every registry package of
+  a `package-lock.json` with its address and checksum (#1406), and `conformance.sh`, the corpus tests of
   `ihe-iti` over the vendored IG examples held to the pass lists under
   `conformance/`, which render the README's shields.io badges, #162), and
   `fast.sh`, the default local gate: rustfmt, clippy, nextest and the

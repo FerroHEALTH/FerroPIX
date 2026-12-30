@@ -28,14 +28,14 @@ use super::undone::owner;
 use super::{BSN_SYSTEM, bsn};
 
 /// The first patient: the given name and the birth date.
-const FIRST: (&str, &str) = ("Mira", "1987-03-04");
+pub(super) const FIRST: (&str, &str) = ("Mira", "1987-03-04");
 /// The first patient with the birth date put right.
 const RIGHT: (&str, &str) = ("Mira", "1987-04-03");
 /// The second patient.
-const SECOND: (&str, &str) = ("Ilse", "1987-11-30");
+pub(super) const SECOND: (&str, &str) = ("Ilse", "1987-11-30");
 
 /// `who` under the number at `index` for `period`, `null` for none.
-fn patient((given, born): (&str, &str), index: usize, period: &Value) -> Value {
+pub(super) fn patient((given, born): (&str, &str), index: usize, period: &Value) -> Value {
     let number = bsn(index);
     let identifier = if period.is_null() {
         json!({"system": BSN_SYSTEM, "value": number.expose()})
@@ -52,19 +52,19 @@ fn patient((given, born): (&str, &str), index: usize, period: &Value) -> Value {
 }
 
 /// The answer to `body` fed under the number at `index`.
-async fn sent(harness: &Harness, index: usize, body: &Value) -> Answer {
+pub(super) async fn sent(harness: &Harness, index: usize, body: &Value) -> Answer {
     let body = serde_json::from_value(body.clone()).expect("a patient");
     harness.feed(BSN_SYSTEM, bsn(index).expose(), &body).await
 }
 
 /// Feeds `body` under the number at `index`, which is taken.
-async fn taken(harness: &Harness, index: usize, body: &Value) {
+pub(super) async fn taken(harness: &Harness, index: usize, body: &Value) {
     let answer = sent(harness, index, body).await;
     assert!(answer.status.is_success(), "{}", answer.body);
 }
 
 /// The answer to a removal of the number at `0`.
-async fn removed(harness: &Harness) -> Answer {
+pub(super) async fn removed(harness: &Harness) -> Answer {
     let uri = format!("/fhir/Patient?{}", condition(BSN_SYSTEM, bsn(0).expose()));
     harness
         .send(Method::DELETE, &uri, Some(&harness.source()), &[], None)
@@ -73,7 +73,7 @@ async fn removed(harness: &Harness) -> Answer {
 
 /// The ADT message `event` of `who`, recorded at `recorded`, under `pid3`, who died at
 /// `died` when it is not empty.
-fn message(
+pub(super) fn message(
     (event, control, recorded): (&str, &str, &str),
     pid3: &str,
     (given, born): (&str, &str),
@@ -93,7 +93,7 @@ fn message(
 }
 
 /// Sends `message`, which is taken.
-async fn accepted(v2: &V2, message: &str) {
+pub(super) async fn accepted(v2: &V2, message: &str) {
     let answer = v2.send(message).await;
     assert_eq!("AA", code(&answer), "{answer}");
 }

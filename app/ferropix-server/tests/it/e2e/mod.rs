@@ -37,6 +37,7 @@ mod match_identifiers;
 mod merges;
 mod new_year;
 mod notify;
+mod number_order;
 mod number_past;
 mod numbers_at_upgrade;
 mod one_number;

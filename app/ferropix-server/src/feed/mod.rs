@@ -39,6 +39,7 @@ pub mod load;
 pub mod master;
 pub mod merging;
 pub mod notify;
+mod order;
 pub mod pair;
 mod resolve;
 pub mod returned;
@@ -71,6 +72,7 @@ use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
 use crate::feed::unclear::Unclear;
+use crate::feed::untaken::Why;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::features::Changed;
 use crate::matching::scorer::Scorer;
@@ -163,9 +165,8 @@ pub struct Applied {
     /// Whether the identifier fed was another patient's before, and this message began a
     /// record of its own.
     pub passed_on: bool,
-    /// Whether the identifier fed is over since a period sent before, and this message
-    /// states none.
-    pub ended: bool,
+    /// What the Source is told of the period of the identifier fed, against the one sent before.
+    pub period: Option<Why>,
     /// What this message changed of who the patient of its record is.
     pub changed: Changed,
 }
@@ -374,7 +375,7 @@ impl Feeder {
             _ => None,
         };
         let (mut transaction, applied) = match (step, foreseen) {
-            (Step::Revise(revising, patient), Some(foreseen)) => {
+            (Step::Revise(revising, patient), Some(mut foreseen)) => {
                 let (_, identity) = &foreseen;
                 let opening = write::begin_holding(identity_keys(&identity.own, &identity.carried));
                 let mut transaction = self
@@ -389,7 +390,7 @@ impl Feeder {
                         &revising,
                         patient,
                         context,
-                        Some(foreseen),
+                        Some(&mut foreseen),
                     )
                     .await?;
                 (transaction, applied)
@@ -503,7 +504,7 @@ impl Feeder {
             domains: None,
             declined: Vec::new(),
             passed_on: false,
-            ended: false,
+            period: None,
             changed: Changed::default(),
         })
     }

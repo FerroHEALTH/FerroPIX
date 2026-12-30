@@ -69,6 +69,11 @@ pub enum Why {
     Over,
     /// It is the one the message feeds, and its Source says it is no longer valid.
     Ended,
+    /// It is the one the message feeds, and a later message stated another period of it.
+    Older,
+    /// It is the one the message feeds, which took its last day away and is not known to be the
+    /// later one.
+    Lifted,
     /// It is the one the message feeds, another patient had it before, and the message
     /// began a new patient.
     PassedOn,
@@ -151,11 +156,11 @@ pub fn untaken<'a>(
         // A renewed identifier is listed with the period it had too.
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
-    if applied.ended {
-        untaken.push(Untaken {
-            place: own,
-            why: Why::Ended,
-        });
+    if applied.period == Some(Why::Older) {
+        untaken.retain(|untaken| untaken.why != Why::Ended);
+    }
+    if let Some(why) = applied.period {
+        untaken.push(Untaken { place: own, why });
     }
     if applied.passed_on {
         untaken.push(Untaken {

@@ -811,25 +811,27 @@ pub(super) async fn mark(
     Ok(())
 }
 
-/// Writes the end `ending` states of the identifier `record` is fed under, `None` for
-/// one its Source states no period of.
+/// Writes the end `ending` that a message of the time `at` states of the identifier `record` is
+/// fed under, `None` for one its Source states no period of.
 pub(super) async fn end_own(
     connection: &mut PgConnection,
     record: RecordId,
-    ending: Option<&Ending>,
+    (ending, at): (Option<&Ending>, Option<jiff::Timestamp>),
 ) -> Result<(), StoreError> {
     let moment = |at: Option<jiff::Timestamp>| at.map(jiff::Timestamp::as_microsecond);
     sqlx::query(
         "UPDATE pix.source_record
          SET dated = dated OR $2::text IS NOT NULL, own_period = $2,
              own_doubt_at = timestamptz 'epoch' + $3::bigint * interval '1 microsecond',
-             own_over_at = timestamptz 'epoch' + $4::bigint * interval '1 microsecond'
+             own_over_at = timestamptz 'epoch' + $4::bigint * interval '1 microsecond',
+              own_stated_at = timestamptz 'epoch' + $5::bigint * interval '1 microsecond'
          WHERE id = $1",
     )
     .bind(record.uuid())
     .bind(ending.map(|ending| ending.period.as_str()))
     .bind(moment(ending.and_then(|ending| ending.doubt_from)))
     .bind(moment(ending.and_then(|ending| ending.over_from)))
+    .bind(moment(at))
     .execute(&mut *connection)
     .await?;
     Ok(())

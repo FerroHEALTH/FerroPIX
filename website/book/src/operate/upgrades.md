@@ -146,21 +146,39 @@ than under v0.0.77, each with `422` or `AE` and a text that says what to send:
 
 - **another given name and another birth date in one message,** also within one birth year.
   Up to v0.0.77 only another birth year was refused. Send the two corrections in two
-  messages: the new name first, then the new birth date. A name given for want of one, sent
-  with its use, can change together with a birth date close to it
+  messages: the new name first, then the new birth date;
+- **a name for a nameless child, one sent with the use `temp` or `anonymous`, with another sex,**
+  also on the same birth date, or with a birth date more than 7 days from the one held. Up to
+  v0.0.77 any birth date of the same year and any sex were stored, and none of another year.
+  Now a birth date at most 7 days away is stored, also across New Year
   ([how it is read](matching.md#a-message-that-is-refused));
 - **a change of a patient whose number was removed once** and who was sent again. Send the
   patient unchanged with the first day of the number, then the change with that same day;
 - **a change of a patient whose number another patient had before,** when the message states
-  a first day and FerroPIX holds none of this patient. A last
-  day alone, such as 31 December for everybody of one insurer, no longer says who the patient is. The same two messages put it right.
+  a first day and FerroPIX holds none of this patient. Under such a number a last day alone,
+  such as 31 December for everybody of one insurer, no longer says who the patient is. The same
+  two messages put it right.
 
 A source that sends no periods has to send the first day in these two messages. A marriage is
 such a change as well.
 
 **Many numbers end on 31 December** ([the section above](#numbers-that-end-or-pass-on-from-v0077)).
-From 1 January a change without a new period begins a second patient under such a number, also
-when it was removed once.
+From 1 January, under a number whose last day is over:
+
+- a patient sent unchanged stays one patient, with a new period, with the old one or with none.
+  One without a full birth date or a given name does so only with the period sent before;
+- a change that states the period sent before stays with the patient. When that was a last day
+  alone, such as the expiry date of a card, this holds only for a number that nobody else had
+  and that was never removed;
+- **any other change begins a second patient, with a new period as well as without one,** and
+  the two wait for a steward: a marriage, a corrected birth date, a baby who gets a name.
+
+To keep one patient, have the source send the patient unchanged with the new period first, then
+the change.
+
+**A number listed twice in one message, with its old and its new period, needs the first day of
+the old one.** With the old last day alone v0.0.77 kept one patient. Now a change in such a
+message begins a second one.
 
 **List the numbers another patient had before and of which no first day is held.** Their next
 correction is refused. The query reads a store of v0.0.77 or later and names no number. Have

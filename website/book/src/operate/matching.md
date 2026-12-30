@@ -361,7 +361,10 @@ and the sex in the message are compared with those of the patient who has it:
 - they agree: it is the same patient. With a new period the number finds them again.
   Without a period the last day sent before stands, and the Source gets a warning once it
   is over: an old message that is sent again leaves the period out as well;
-- they differ, or the message states too little to tell: it begins a new patient, and
+- they differ, and the message states the period again that was sent before: it is the same
+  patient, as when the expiry date of a card is sent on after it. A last day alone says so only
+  for a number that nobody else had and that was never removed, and not beside a new period;
+- they differ otherwise, or the message states too little to tell: it begins a new patient, and
   nothing of the former one is changed. The two always wait in the review queue, with the
   `number_passed_on` conflict, and the Source gets a warning.
 
@@ -403,7 +406,7 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 | Refused | What to send |
 |---|---|
 | a patient without a period, with a last day alone, or with a period that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change of that same person with that same period. For a former one: the period you sent for them before, with the same dates, and no other. For the next patient: first the one who has the number now, unchanged with the last day, then the next one |
-| a patient with another given name and another birth date than the patient who has or had the number | The same patient: first the new name with the birth date as it was, then the new birth date in a second message. Mistyped: the right number. Passed on: first the patient who has it, unchanged with the last day, then the next holder. Registered under the wrong person: see below |
+| a patient with another given name and another birth date than the patient who has or had the number, or a name for a nameless child with another sex | The same patient: first the new name with the birth date and the sex as they were, then the rest in a second message. Mistyped: the right number. Passed on: first the patient who has it, unchanged with the last day, then the next holder once that day is over. Registered under the wrong person: see below |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
@@ -426,9 +429,10 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   with an XPN-7 that the terminology server translates to one of them, as the published map does
   with `TEMP`, `NAV` and `MSK`. So "Baby girl" sent as `temp` can become "Mirabel" with a
   corrected birth date in one message, and both are told. That holds while the two birth dates
-  are full and at most 180 days apart and the sex in both is the same. An adult under the number
-  of a baby is refused. **Another child with the same birth date is stored over the baby,** with
-  a warning at the name: compare the two. While the patient stays nameless, another birth date is
+  are full and at most 7 days apart. Another sex is another child, also on the same birth date:
+  the boy of a boy and a girl is refused under the number of his sister, and so is an adult.
+  **Another child of the same sex and the same week is stored over the baby,** with a warning at
+  the name that no steward sees: compare the two. While the patient stays nameless, another birth date is
   told. The other way about, "Mirabel"
   who becomes "Baby girl" with another birth date is refused. Without the use, FerroPIX reads
   "Baby girl" as the name of the child, and the two corrections need two messages.
@@ -439,8 +443,11 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   had the number again, and this one under their own number. The audit record of the message
   names the field that changed, and no value.
 - **Registered under the wrong person, in ITI-104?** The correction changes the name and the
-  birth date at once, so it is refused as well. Remove the number and send the right patient
-  under it. The other records of the wrong person stay with that person. A patient who does
+  birth date at once, so it is refused as well. Let a data steward confirm that they are two
+  people. Then have the source remove the number and send the right patient under it. **Never
+  remove it for the same patient whose name and birth date are both corrected,** such as a baby:
+  send the two corrections in two messages, since a removal cuts the baby off from their
+  history. Never remove it for the next holder either: send the last day of the one before. The other records of the wrong person stay with that person. A patient who does
   not agree with the one removed gets a record of their own, and from then on the number had
   two patients: a message or a removal of the wrong person that comes late is refused. To
   correct the right patient later, first send them as they are with the first day of the

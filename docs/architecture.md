@@ -748,9 +748,13 @@ a patient who does not agree with it, and is brought back only by one who does. 
 until a message states another period, since a repeat of an old message states none:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
-   for the present holder only when the period has a first day, since a whole insurer can
-   state one last day, and unless it agrees with another holder and not with them, since one
-   insurer gives all its patients one period. When it does not agree with the present holder, every stored version
+   unless it agrees with another holder and not with them, since one insurer gives all its
+   patients one period. For the present holder a period without a first day counts only when
+   nobody else had the identifier, it was never removed and no other period of now stands beside
+   it: a whole insurer can state one last day, but a next holder gets no number whose last day is
+   over, and the expiry date of a card is sent on after it. When it states the period of the
+   present holder and that of a former one, it is refused, unless it agrees with the former one
+   alone and the period does not tell the present one. When it does not agree with the present holder, every stored version
    of the former ones is compared with it too: two patients can begin on one day.
 2. Its name and birth date agree with the present holder's on what a shared number asks
    before it joins two records: the present holder. Only what the message itself states counts.
@@ -768,8 +772,9 @@ The features hold neither the month of a date without its day nor the use of a n
 head before is read in one statement more when that month can tell, when the given name changed
 or when the message states a name of the use `temp` or `anonymous`, which is no given name
 (`src/matching/placeholder.rs`). Whoever gets a name of their own after one of these can be the
-same patient when both birth dates are stated to the day and lie within 180 days, the time a
-child may have a stand-in for a name (`UNNAMED_DAYS`), and the sex both state is the same. Any
+same patient when both birth dates are stated to the day and lie within 7 days
+(`CORRECTED_DAYS`, our own design: a mistyped day or a birth around midnight), and is another
+one whenever the two state different sexes, since twins are born on one day. Any
 other is compared by the names as they are, and the change of the name is always told.
 One change alone is a correction, and the sex is not weighed. A next holder who
 shares either is still written over the one before. So in every domain a revision that

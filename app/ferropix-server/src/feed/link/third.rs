@@ -106,6 +106,37 @@ impl<'a> Side<'a> {
     }
 }
 
+/// Returns whether a third patient who stands so to the one and to the other leaves it open
+/// whether the two are one: it may be either of them, or it fits one and is not the other.
+fn unsettled(one: Stand, other: Stand) -> bool {
+    matches!(
+        (one, other),
+        (Stand::Open, _) | (_, Stand::Open) | (Stand::Fits, Stand::Two) | (Stand::Two, Stand::Fits)
+    )
+}
+
+/// Returns the persons under the number whom a conflict with the record fed keeps out of
+/// `ranked`, by the records in `matches`, each with whether it is one of two identifiers.
+fn excluded<'a>(ranked: &[Ranked], matches: &'a [Other]) -> BTreeMap<PersonId, (Side<'a>, bool)> {
+    let mut found: BTreeMap<PersonId, (Side<'a>, bool)> = BTreeMap::new();
+    let out = |other: &&Other| ranked.iter().all(|ranked| ranked.person != other.person);
+    for other in matches.iter().filter(out) {
+        let (side, contradicts) = found.entry(other.person).or_insert_with(|| {
+            let side = Side {
+                persons: BTreeSet::from([other.person]),
+                records: Vec::new(),
+                births: Vec::new(),
+                held: Held::default(),
+            };
+            (side, false)
+        });
+        side.records.push(&other.subject);
+        side.births.extend(other.subject.births());
+        *contradicts |= other.contradicts;
+    }
+    found
+}
+
 /// Returns the persons of `ranked` that wait for a steward beside `me` and the persons that
 /// `stays` names, each with what its pair says. Those a steward or an identifier keeps from
 /// them are left out: that pair says so itself.
@@ -133,6 +164,15 @@ pub(super) fn waiting(
             (ranked.person, side, stand)
         })
         .collect();
+    let excluded = excluded(ranked, matches);
+    let beyond: Vec<(&Side<'_>, Stand)> = excluded
+        .values()
+        .map(|(side, contradicts)| {
+            let stand = mine.stand(side, kept);
+            let two = *contradicts && stand == Stand::Fits && mine.any(side, |one, _| young(one));
+            (side, if two { Stand::Two } else { stand })
+        })
+        .collect();
     let own = |person: PersonId| {
         matches
             .iter()
@@ -151,14 +191,14 @@ pub(super) fn waiting(
                 false
             } else {
                 *stand != Stand::Fits
-                    || thirds.any(|(_, beside, to_me)| {
-                        matches!(
-                            (*to_me, side.stand(beside, kept)),
-                            (Stand::Open, _)
-                                | (_, Stand::Open)
-                                | (Stand::Fits, Stand::Two)
-                                | (Stand::Two, Stand::Fits)
-                        )
+                    || thirds.any(|(_, beside, to_me)| unsettled(*to_me, side.stand(beside, kept)))
+                    || beyond.iter().any(|(beside, to_me)| {
+                        let named = |one: &Side<'_>| one.any(beside, conflict::may_link_alone);
+                        let of = |one: &Side<'_>, stand: Stand| match stand {
+                            Stand::Open if !named(one) => Stand::Unlike,
+                            stand => stand,
+                        };
+                        unsettled(of(&mine, *to_me), of(side, side.stand(beside, kept)))
                     })
             }
         })

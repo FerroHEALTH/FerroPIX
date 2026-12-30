@@ -210,3 +210,24 @@ async fn a_record_that_states_no_sex_joins_neither_a_girl_nor_a_boy() {
     assert_eq!(3, patients(&harness).await);
     stay_through_repeats(&harness, said).await;
 }
+
+#[tokio::test]
+async fn a_girl_and_a_boy_stay_two_in_whatever_order_they_and_a_record_without_a_sex_come() {
+    if !e2e_enabled() {
+        return;
+    }
+    let of_sex = |sex: &str| of(&ago(400), &["Robin"], json!({"gender": sex}));
+    let (girl, boy) = (of_sex("female"), of_sex("male"));
+    let unsaid = of(&ago(400), &["Robin"], json!({}));
+    let said = [&girl, &boy, &unsaid];
+    for order in ORDERS {
+        let harness = Harness::start(synthetic_seeds()).await;
+        for index in order {
+            let (system, value) = RECORDS[index];
+            fed(&harness, system, value, said[index]).await;
+        }
+        let [hospital, laboratory, _] = owners(&harness).await;
+        assert_ne!(hospital, laboratory, "sent in the order {order:?}");
+        stay_through_repeats(&harness, said).await;
+    }
+}

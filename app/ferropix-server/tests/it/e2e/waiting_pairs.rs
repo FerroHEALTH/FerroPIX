@@ -45,23 +45,16 @@ async fn deferred_and_back(harness: &Harness, id: &str) {
     .expect("the day comes");
 }
 
-/// Feeds the laboratory's `L-{n}` with another family name and birth date, so
-/// it shares no blocking key with the hospital's record any more.
+/// Feeds the laboratory's `L-{n}` with another name and then another birth date, so
+/// it shares no blocking key with the hospital's record any more. Both in one message
+/// would wait for a steward, as one about another person (#1428).
 async fn another_patient(harness: &Harness, n: usize) {
     let value = format!("L-{n}");
-    fed(
-        harness,
-        LABORATORY_DOMAIN,
-        &value,
-        &patient(
-            LABORATORY_DOMAIN,
-            &value,
-            "Quaadvliet",
-            "Bram",
-            "1949-11-23",
-        ),
-    )
-    .await;
+    let first = format!("1971-03-{:02}", n + 1);
+    for birth in [first.as_str(), "1949-11-23"] {
+        let named = patient(LABORATORY_DOMAIN, &value, "Quaadvliet", "Bram", birth);
+        fed(harness, LABORATORY_DOMAIN, &value, &named).await;
+    }
 }
 
 /// The side of `read` that shows the laboratory's record, with its version.

@@ -433,10 +433,11 @@ async fn an_hl7v2_revision_leaves_the_code_and_an_a40_passes_it_on() {
     let v2 = Box::pin(V2::start(Cursors::default())).await;
     own(&v2.pix, "H-1", &[], None).await;
     own(&v2.pix, "H-2", &["R"], None).await;
-    let revision = adt("A08", "S-1", "H-2^^^HOSP", 3, "19700101");
+    let revision = adt("A08", "S-1", "H-2^^^HOSP", 3, "19200212").replace("^Daan", "^Mira");
     assert_eq!("AA", code(&v2.send(&revision).await));
     assert_eq!(vec!["R"], read(&v2.pix, "H-2").await, "after the A08");
-    let merge = adt("A40", "S-2", "H-1^^^HOSP", 0, "19800229")
+    let merge = adt("A40", "S-2", "H-1^^^HOSP", 0, "19100111")
+        .replace("^Ada", "^Mira")
         .replace("PV1|1|O\r", "MRG|H-2^^^HOSP\rPV1|1|O\r");
     assert_eq!("AA", code(&v2.send(&merge).await));
     assert_eq!(vec!["R"], served(&v2.pix).await, "after the A40");

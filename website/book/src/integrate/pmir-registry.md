@@ -92,7 +92,9 @@ may read the patient. An update without the link removes it. Five things to know
   FerroPIX itself (`public_base_url`), which an interface engine writes when it puts
   FerroPIX's address into each `fullUrl`. An engine that writes its own address there makes
   the same mistake, and FerroPIX cannot see it: check that the `fullUrl` names the system that
-  holds the `RelatedPerson`.
+  holds the `RelatedPerson`. FerroPIX compares with `public_base_url` as it is written, so its own
+  address with `http` in place of `https`, or with an internal host name, is stored as another
+  server's.
 - **It joins nobody.** The matching never reads the link, so a mother and her child, or
   two children of one mother, stay the patients they are.
 - **It is shown beside another Source's record.** A `Patient` shows the demographics of

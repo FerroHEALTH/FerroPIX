@@ -21,14 +21,14 @@ use crate::e2e::{BSN_SYSTEM, bsn};
 /// The ceiling of a revision: the statements as measured, and the shared buffers, the WAL, the
 /// bytes and the allocations at most 2% above the values measured.
 const REVISION: Ceiling = Ceiling {
-    statements: 0,
-    nested: 0,
-    blocks: 0,
-    wal: 0,
+    statements: 7,
+    nested: 6,
+    blocks: 2872,
+    wal: 3580,
     audit: 0,
-    answer: 0,
-    allocations: 0,
-    allocated: 0,
+    answer: 172,
+    allocations: 20_907,
+    allocated: 312_968,
 };
 
 /// The patient with the family name at `turn` of two.

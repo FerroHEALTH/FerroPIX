@@ -245,17 +245,17 @@ impl Feeder {
         attempt::identified(transaction, &self.store, named, (patient, context.zone)).await
     }
 
-    /// Writes the revision `revising` with `patient` in `transaction`, which
+    /// Writes the revision `revising` with the patient `message` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     pub(super) async fn revise_in(
         &self,
         transaction: &mut PgConnection,
         revising: &Revising<'_>,
-        patient: &Patient,
+        message: &Patient,
         context: &Context,
         foreseen: Option<&mut (Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
-        if revising.stated.is_none() && unread_gender(patient) {
+        if revising.stated.is_none() && unread_gender(message) {
             return Err(FeedError::Gender);
         }
         let opened = foreseen.is_some();
@@ -264,36 +264,31 @@ impl Feeder {
             Some(foreseen) => foreseen,
             None => {
                 read = self
-                    .identified(&mut *transaction, revising, patient, context)
+                    .identified(&mut *transaction, revising, message, context)
                     .await?;
                 &mut read
             }
         };
         let under = opened.then_some(domains.fingerprint.as_str());
+        let sent = (revising, message, context);
         let (Target { locked, head, from }, stated) = self
-            .standing(
-                &mut *transaction,
-                (revising, patient, context),
-                identity,
-                under,
-            )
+            .standing(&mut *transaction, sent, identity, under)
             .await?;
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;
-        let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
+        let (mut lost, confidentiality) = (Vec::new(), label::stated(message));
         let completed = self
             .completed(
                 &mut *transaction,
                 (locked, head),
-                (revising, patient),
+                (revising, message),
                 &domains.list,
                 (&mut identity.carried, &mut lost),
             )
             .await?;
-        let message = patient;
         let since = completed.as_ref().is_some_and(listed_since);
         stated.renew(since, identity);
-        let patient = completed.as_ref().map_or(patient, |made| &made.patient);
+        let patient = completed.as_ref().map_or(message, |made| &made.patient);
         let attempt::Identity {
             domain,
             value,

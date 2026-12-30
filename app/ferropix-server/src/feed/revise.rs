@@ -381,7 +381,6 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
-            standing: locked.question.stands() && !locked.removed && !revising.said,
             ..applied(&locked, linked, Arc::clone(domains))
         })
     }
@@ -544,6 +543,6 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         passed_on: false,
         period: None,
         changed: Changed::default(),
-        standing: false,
+        standing: locked.question.stands() && !locked.removed,
     }
 }

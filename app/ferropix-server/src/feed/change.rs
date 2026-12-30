@@ -284,6 +284,17 @@ impl Stated {
         head.late || self.at.zip(head.at).is_some_and(|(at, newest)| at < newest)
     }
 
+    /// Whether this message leaves nothing to `before`: it states every part that one states and
+    /// is no older.
+    #[must_use]
+    pub fn replaces(&self, before: &Self) -> bool {
+        let every = before.parts.0 & !self.parts.0 == 0;
+        every
+            && before
+                .at
+                .is_none_or(|then| self.at.is_some_and(|now| then <= now))
+    }
+
     /// Returns what this message still gives a record after `applied`, the
     /// messages applied since the last version that states the whole record.
     ///

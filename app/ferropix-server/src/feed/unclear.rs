@@ -14,8 +14,11 @@ pub enum Unclear {
     /// no name yet and has another sex, and nothing says that it ended.
     Another,
     /// The patient under a number a system gives itself has another given name and another birth
-    /// date.
+    /// date, and the message waits for a data steward (#1428).
     Person,
+    /// A data steward said that the person of the message is another patient than the one who
+    /// has the number (#1428).
+    Said,
     /// Another patient had the identifier, or it was removed once, and the message fits nobody.
     Whose,
     /// A former patient states the identifier for now, and another patient has it.
@@ -40,7 +43,10 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
             }
             Self::Person => {
-                "nothing is stored: a patient with another given name and another birth date has this identifier; the same patient: send the new name with the birth date as it was first, then the birth date in a second message; another patient: send them under an identifier of their own"
+                "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message"
+            }
+            Self::Said => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward"
             }
             Self::Whose => {
                 "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
@@ -72,7 +78,10 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Person => {
-                "nothing is stored: a patient with another given name and another birth date has this number; the same one: send only the name changed, then the birth date; another one: send them under a number of their own; new MSH-10"
+                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: send them under a number of their own; the same, and urgent: only the name changed, then the birth date"
+            }
+            Self::Said => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"
@@ -107,13 +116,13 @@ pub(super) enum Holder {
 impl Holder {
     /// Returns why a message that is of `another` patient is refused, `None` when it is taken.
     ///
-    /// A system registers somebody under its own number before it knows who it is, so there a
-    /// name for a patient without one is taken with any birth date.
+    /// A system registers an adult under its own number before it knows who it is, so there a
+    /// name for one without a name is taken when the birth date was an estimate.
     pub(super) fn refuses(self, another: Another) -> Option<Unclear> {
         match self {
             Self::Settled => None,
             Self::Asked => (another != Another::No).then_some(Unclear::Another),
-            Self::Local => (another == Another::Yes).then_some(Unclear::Person),
+            Self::Local => (another > Another::Estimated).then_some(Unclear::Person),
         }
     }
 }
@@ -127,6 +136,7 @@ mod tests {
         for why in [
             Unclear::Another,
             Unclear::Person,
+            Unclear::Said,
             Unclear::Whose,
             Unclear::Returned,
             Unclear::Early,

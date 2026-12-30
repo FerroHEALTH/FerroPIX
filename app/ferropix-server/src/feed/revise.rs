@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
-use crate::feed::{ahead, ended};
+use crate::feed::{ahead, ended, waiting};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
@@ -196,7 +196,7 @@ impl Feeder {
         let holder = match identity.domain.kind {
             DomainKind::Authoritative => Holder::Asked,
             // A master identity of another manager can come to state another of its records.
-            _ if revising.master.is_some() => Holder::Settled,
+            _ if revising.master.is_some() || revising.said => Holder::Settled,
             _ => Holder::Local,
         };
         let unsure = |locked: &Locked| {
@@ -280,6 +280,11 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
+        if let Some(asked) = locked.filter(|one| one.standing && one.holder == Holder::Local) {
+            // Boxed, so the other messages do not carry its size.
+            let keys = self.store.sealer();
+            Box::pin(waiting::ask(&mut *transaction, keys, &asked, message)).await?;
+        }
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(message));
@@ -358,6 +363,7 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
+            standing: locked.standing && !locked.removed && !revising.said,
             ..applied(&locked, linked, Arc::clone(domains))
         })
     }
@@ -520,5 +526,6 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         passed_on: false,
         period: None,
         changed: Changed::default(),
+        standing: false,
     }
 }

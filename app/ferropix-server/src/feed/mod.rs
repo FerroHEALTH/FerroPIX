@@ -48,6 +48,7 @@ pub mod steward;
 pub mod unclear;
 pub mod undone;
 pub mod untaken;
+pub mod waiting;
 mod whose;
 mod write;
 
@@ -169,6 +170,8 @@ pub struct Applied {
     pub period: Option<Why>,
     /// What this message changed of who the patient of its record is.
     pub changed: Changed,
+    /// Whether a question stands on the record ([`waiting`]).
+    pub standing: bool,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -352,6 +355,13 @@ impl Feeder {
                 if let FeedError::Erased(trace) = &error {
                     trace.sent_again(self.store.pool()).await?;
                 }
+                if let (
+                    FeedError::HolderUnclear(Unclear::Person),
+                    Step::Revise(revising, patient),
+                ) = (&error, step)
+                {
+                    self.keep(&revising, patient, context).await?;
+                }
                 recording.refused(&error).await?;
                 Err(error)
             }
@@ -402,6 +412,10 @@ impl Feeder {
                 (transaction, applied)
             }
         };
+        if applied.standing {
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(self.settle(&mut transaction, applied.record)).await?;
+        }
         recording.enlist(&mut transaction, Ok(&applied)).await?;
         transaction.commit().await.map_err(store)?;
         Ok(applied)
@@ -482,6 +496,9 @@ impl Feeder {
         .execute(&mut *transaction)
         .await
         .map_err(store)?;
+        if locked.standing {
+            waiting::end(&mut *transaction, locked.id).await?;
+        }
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let changes: Vec<announce::Change> = former
             .map(|person| {
@@ -506,6 +523,7 @@ impl Feeder {
             passed_on: false,
             period: None,
             changed: Changed::default(),
+            standing: false,
         })
     }
 

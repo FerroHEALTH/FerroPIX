@@ -40,6 +40,7 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
 use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
+use crate::feed::unclear::Unclear;
 use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
@@ -714,6 +715,18 @@ fn refusal(error: &FeedError) -> Settled {
             ErrorCode::UnknownKeyIdentifier,
             "the surviving identifier names no active record of the domain",
         )),
+        // NOTE: HL7 v2.5.1 §2.3.2: a receiver may acknowledge a message it placed in a queue as
+        // safe as its database and has yet to process, and an AE can stop a sender's queue (#1428).
+        FeedError::HolderUnclear(why @ Unclear::Person) => Settled {
+            code: Code::Accept,
+            faults: vec![warning_at(
+                identifier(),
+                ErrorCode::Application,
+                why.in_v2(),
+            )],
+            final_outcome: true,
+            person: None,
+        },
         FeedError::HolderUnclear(why) => {
             Settled::refused(fault_at(identifier(), ErrorCode::Application, why.in_v2()))
         }

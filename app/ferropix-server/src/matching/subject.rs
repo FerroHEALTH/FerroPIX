@@ -42,6 +42,9 @@ const CORRECTED_DAYS: i64 = 7;
 /// children this young are registered twice in one place.
 const YOUNG_YEARS: i16 = 5;
 
+/// The age from which somebody is an adult whose age an emergency department estimates.
+const ADULT_YEARS: i16 = 18;
+
 /// The extension that carries the mother's maiden name, which PDQm searches
 /// on (PDQm 3.2.0 §2:3.78.4.1.2.1, `mothersMaidenName`).
 pub const MOTHERS_MAIDEN_NAME: &str =
@@ -146,6 +149,22 @@ impl Birth {
         self.date()
             .and_then(|born| born.checked_add(jiff::Span::new().years(YOUNG_YEARS)).ok())
             .is_some_and(|grown| at < grown)
+    }
+
+    /// Returns whether the date can be an estimate: it states the year alone, or 1 January, which
+    /// a registration also gives to many whose date is not known.
+    #[must_use]
+    pub fn estimated(self) -> bool {
+        self.day.is_none_or(|day| day == (1, 1))
+    }
+
+    /// Returns whether somebody born then is an adult at `at`, 18 years or older.
+    #[must_use]
+    pub fn adult_at(self, at: jiff::Timestamp) -> bool {
+        let at = jiff::tz::Offset::UTC.to_datetime(at).date();
+        self.date()
+            .and_then(|born| born.checked_add(jiff::Span::new().years(ADULT_YEARS)).ok())
+            .is_some_and(|grown| at >= grown)
     }
 
     /// Returns whether a child born then may have no name yet at `at`, or is not born yet. A

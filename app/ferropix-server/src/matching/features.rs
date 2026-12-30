@@ -278,6 +278,8 @@ pub enum Another {
     /// Nothing says so.
     #[default]
     No,
+    /// The one held had no name of their own and an estimated birth date, and both are adults.
+    Estimated,
     /// The one held had no name of their own, and the one of the message is born at another
     /// time or states another sex.
     Unnamed,

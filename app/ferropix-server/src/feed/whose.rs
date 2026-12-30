@@ -555,7 +555,10 @@ pub(super) async fn compared(
 
 /// Returns the patient the head of `record` states, of whom its features do not hold the month
 /// of a birth date without its day, nor which name was given for want of one.
-async fn held(connection: &mut PgConnection, record: &Locked) -> Result<Subject, StoreError> {
+pub(super) async fn held(
+    connection: &mut PgConnection,
+    record: &Locked,
+) -> Result<Subject, StoreError> {
     let text: String = sqlx::query_scalar(
         "SELECT demographics::text FROM pix.source_record_version
          WHERE record_id = $1 AND version = $2",

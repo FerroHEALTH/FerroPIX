@@ -337,6 +337,7 @@ pub(super) async fn take_back(
             person: None,
             ending: None,
             began: record::began(began)?,
+            standing: false,
             holder: Holder::Settled,
         };
         let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;

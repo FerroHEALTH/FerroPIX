@@ -51,18 +51,33 @@ impl Given {
 
 /// Whether `fed`, who has a name of their own, is another patient than `held`, who has none, by
 /// what their features say (`another`): two born at nearly the same time (`Birth::near`) can be
-/// one, and two who state different sexes never are, since twins are born on one day.
-fn is_other(held: &Subject, fed: &Subject, another: bool) -> bool {
+/// one, and two who state different sexes never are, since twins are born on one day. Of two
+/// adults, a date of the first that can be an estimate (`Birth::estimated`) is told apart.
+fn other(held: &Subject, fed: &Subject, another: bool) -> Another {
     let near = held.birth.zip(fed.birth);
     let sexes = held.gender.as_ref().zip(fed.gender.as_ref());
     let near = near.is_some_and(|(was, is)| was.near(is));
-    sexes.is_some_and(|(was, is)| was != is) || (another && !near)
+    if sexes.is_some_and(|(was, is)| was != is) {
+        return Another::Unnamed;
+    }
+    if !another || near {
+        return Another::No;
+    }
+    let now = jiff::Timestamp::now();
+    let dates = held.birth.zip(fed.birth);
+    let estimated =
+        dates.is_some_and(|(was, is)| was.estimated() && was.adult_at(now) && is.adult_at(now));
+    if estimated {
+        Another::Estimated
+    } else {
+        Another::Unnamed
+    }
 }
 
 /// Returns `changed`, what `fed` changes of the patient `held`, with a name that either has
 /// for want of one read as no given name.
 ///
-/// Whoever gets a name of their own may be the patient held (`is_other`), and it is told as a
+/// Whoever gets a name of their own may be the patient held (`other`), and it is told as a
 /// change of the name. To have none any more is no proof of the same patient. Where neither
 /// has one, another birth date is told. Where both have one of their own, those are compared.
 ///
@@ -81,11 +96,7 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
     Ok(match (was.named, is.named) {
         (false, true) if was.wanting => Changed {
             given: true,
-            another: if is_other(held, fed, changed.another != Another::No) {
-                Another::Unnamed
-            } else {
-                Another::No
-            },
+            another: other(held, fed, changed.another != Another::No),
             born,
         },
         (true, false) if is.wanting => Changed {

@@ -81,7 +81,8 @@ impl Filter {
 /// the system made never does.
 macro_rules! by_system {
     () => {
-        "(kind IN ('feed', 'candidate', 'remove', 'resolve-duplicate', 'auto-link')
+        "(kind IN ('feed', 'candidate', 'remove', 'resolve-duplicate', 'auto-link',
+                   'correct-number')
           OR (kind IN ('link', 'merge', 'unmerge') AND reason IS NULL))"
     };
 }

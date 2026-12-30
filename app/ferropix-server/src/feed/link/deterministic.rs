@@ -245,7 +245,7 @@ async fn hold_apart(
     } else {
         Vec::new()
     };
-    let mut taken_out = third::waiting(ranked, (me, matches), &kept, &stays);
+    let mut taken_out = third::waiting(ranked, (me, matches), &kept, &stays)?;
     ranked.retain(|ranked| !taken_out.contains_key(&ranked.person));
     taken_out.extend(
         keep_apart(ranked, &kept, &stays)
@@ -351,7 +351,7 @@ fn numbers_apart(
     let same = |person: PersonId, numbers: &BTreeSet<IdentifierKey>| {
         let named = matches
             .iter()
-            .any(|other| other.person == person && other.names_own);
+            .any(|other| other.person == person && other.names_own());
         named
             || (!conflict::two_numbers(&mine, numbers)
                 && (contested.is_empty()

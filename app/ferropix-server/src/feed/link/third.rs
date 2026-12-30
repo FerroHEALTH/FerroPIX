@@ -6,17 +6,20 @@
 //!
 //! Two are joined by name only while no record of the one may be of another child than a
 //! record of the other, and each third patient under the number is plainly the same as both
-//! or plainly somebody else than both. The own number of a record, or one order of a birth,
-//! says who is meant and needs no name. No specification governs this: our own design.
+//! or plainly somebody else than both. The own number of a record says who that record is
+//! about and needs no name; it says nothing of the records it was put beside before. One
+//! order of a birth needs no name either, while no other record shows that two children
+//! have it. No specification governs this: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::feed::FeedError;
 use crate::matching::conflict::{self, Conflict};
-use crate::matching::subject::{MultipleBirth, Subject};
+use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::store::held::Held;
-use crate::store::record::PersonId;
+use crate::store::record::{PersonId, RecordId};
 
-use super::{Me, Other, Ranked, young};
+use super::{Me, Other, Own, Ranked, young};
 
 /// How two patients under one number stand to each other by all their records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +35,7 @@ enum Stand {
 }
 
 /// The records of one or more persons, taken as one patient.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Side<'a> {
     /// The persons.
     persons: BTreeSet<PersonId>,
@@ -45,23 +48,25 @@ struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
-    /// Takes the records of `person` too.
-    fn take(&mut self, person: &'a Ranked) {
-        self.persons.insert(person.person);
-        self.records.extend(&person.records);
-        self.births.extend(&person.births);
-        self.held.absorb(person.held.clone());
+    /// Takes the record `subject` too.
+    fn add(&mut self, subject: &'a Subject) {
+        self.records.push(subject);
+        self.births.extend(subject.births());
     }
 
-    /// Returns the side of `person`.
-    fn of(person: &'a Ranked) -> Self {
-        let mut side = Self {
-            persons: BTreeSet::new(),
-            records: Vec::new(),
-            births: Vec::new(),
-            held: Held::default(),
-        };
-        side.take(person);
+    /// Takes `person` too, with those of its records that `kept` keeps.
+    fn take(&mut self, person: &'a Ranked, kept: impl Fn(RecordId) -> bool) {
+        self.persons.insert(person.person);
+        self.held.absorb(person.held.clone());
+        for (_, record) in person.records.iter().filter(|(id, _)| kept(*id)) {
+            self.add(record);
+        }
+    }
+
+    /// Returns the side of `person`, with those of its records that `kept` keeps.
+    fn of(person: &'a Ranked, kept: impl Fn(RecordId) -> bool) -> Self {
+        let mut side = Self::default();
+        side.take(person, kept);
         side
     }
 
@@ -80,6 +85,11 @@ impl<'a> Side<'a> {
             .any(|one| other.records.iter().any(|two| holds(one, two)))
     }
 
+    /// Returns whether both state one order of a birth.
+    fn is_ordered_as(&self, other: &Self) -> bool {
+        conflict::same_order(&self.births, &other.births)
+    }
+
     /// Returns how the two stand to each other, with the pairs `kept` a steward keeps apart.
     ///
     /// A named patient from the fifth birthday on is held by no third one.
@@ -96,13 +106,29 @@ impl<'a> Side<'a> {
         };
         if (open || child) && two() {
             Stand::Two
-        } else if open && !conflict::same_order(&self.births, &other.births) {
+        } else if open && !self.is_ordered_as(other) {
             Stand::Open
         } else if self.any(other, conflict::may_link_alone) {
             Stand::Fits
         } else {
             Stand::Unlike
         }
+    }
+
+    /// Returns whether the records of `self` keep a record that was put beside them from
+    /// bringing them to `other`, whose own number it carries or who carries its own. The two
+    /// hold `two_numbers` of one domain or not.
+    ///
+    /// The number says whose that one record is, and not that those beside it are of the
+    /// same patient.
+    fn stays_behind(&self, other: &Self, two_numbers: bool, kept: &[(PersonId, PersonId)]) -> bool {
+        let child = || self.any(other, |one, two| young(one) || young(two));
+        !self.records.is_empty()
+            && match self.stand(other, kept) {
+                Stand::Two | Stand::Open => true,
+                Stand::Unlike => two_numbers || child(),
+                Stand::Fits => two_numbers && child(),
+            }
     }
 }
 
@@ -121,20 +147,68 @@ fn excluded<'a>(ranked: &[Ranked], matches: &'a [Other]) -> BTreeMap<PersonId, (
     let mut found: BTreeMap<PersonId, (Side<'a>, bool)> = BTreeMap::new();
     let out = |other: &&Other| ranked.iter().all(|ranked| ranked.person != other.person);
     for other in matches.iter().filter(out) {
-        let (side, contradicts) = found.entry(other.person).or_insert_with(|| {
-            let side = Side {
-                persons: BTreeSet::from([other.person]),
-                records: Vec::new(),
-                births: Vec::new(),
-                held: Held::default(),
-            };
-            (side, false)
-        });
-        side.records.push(&other.subject);
-        side.births.extend(other.subject.births());
+        let (side, contradicts) = found.entry(other.person).or_default();
+        side.persons.insert(other.person);
+        side.add(&other.subject);
         *contradicts |= other.contradicts;
     }
     found
+}
+
+/// Returns the persons of `ranked` whom the own number of one record would join to `me` or
+/// to the person that `stays`, and who wait although it does ([`Side::stays_behind`]), each
+/// with whether the two hold two numbers of one domain.
+///
+/// A record of `me` that carries the own numbers of both joins them: its Source says that
+/// the two are one.
+fn dragged(
+    ranked: &[Ranked],
+    (me, matches): (&Me<'_>, &[Other]),
+    kept: &[(PersonId, PersonId)],
+    stays: impl Fn(PersonId) -> bool,
+) -> Result<BTreeMap<PersonId, bool>, FeedError> {
+    let said = |person: PersonId, own: Own| {
+        let mut said = matches.iter().filter(|other| other.person == person);
+        said.any(|other| other.own == own)
+    };
+    let carried = me.subject.local_identifiers.iter().chain(&me.authoritative);
+    let of_me: BTreeSet<IdentifierKey> = carried.chain(me.own.as_ref()).copied().collect();
+    let (mut beside, mut beside_numbers, mut names_mine) =
+        (Side::default(), BTreeSet::new(), false);
+    for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
+        beside.take(person, |record| record != me.record);
+        beside_numbers.extend(person.every_number(me.numbers)?);
+        names_mine |= said(person.person, Own::Theirs);
+    }
+    let of_mine = &beside_numbers | &of_me;
+    beside_numbers.retain(|key| !of_me.contains(key));
+    let mut found = BTreeMap::new();
+    for other in ranked.iter().filter(|ranked| !stays(ranked.person)) {
+        let theirs = other.every_number(me.numbers)?;
+        if said(other.person, Own::Theirs) {
+            let two = conflict::two_numbers(&beside_numbers, &theirs);
+            let side = Side::of(other, |_| true);
+            if !names_mine && beside.stays_behind(&side, two, kept) {
+                found.insert(other.person, two);
+            }
+        } else if said(other.person, Own::Mine) {
+            let names_me = |record: RecordId| {
+                let mut said = matches.iter().filter(|other| other.record == record);
+                said.any(|other| other.own == Own::Mine)
+            };
+            let two = conflict::two_numbers(&(&theirs - &of_me), &of_mine);
+            let behind = Side::of(other, |record| !names_me(record));
+            let mut mine = Side::default();
+            mine.add(me.subject);
+            for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
+                mine.take(person, |_| true);
+            }
+            if behind.stays_behind(&mine, two, kept) {
+                found.insert(other.person, two);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Returns the persons of `ranked` that wait for a steward beside `me` and the persons that
@@ -145,21 +219,20 @@ pub(super) fn waiting(
     (me, matches): (&Me<'_>, &[Other]),
     kept: &[(PersonId, PersonId)],
     stays: impl Fn(PersonId) -> bool,
-) -> BTreeMap<PersonId, Conflict> {
+) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
     let mut mine = Side {
-        persons: BTreeSet::new(),
-        records: vec![me.subject],
-        births: me.subject.births().to_vec(),
         held: me.single().collect(),
+        ..Side::default()
     };
+    mine.add(me.subject);
     for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
-        mine.take(person);
+        mine.take(person, |_| true);
     }
     let others: Vec<(PersonId, Side<'_>, Stand)> = ranked
         .iter()
         .filter(|ranked| !stays(ranked.person))
         .map(|ranked| {
-            let side = Side::of(ranked);
+            let side = Side::of(ranked, |_| true);
             let stand = mine.stand(&side, kept);
             (ranked.person, side, stand)
         })
@@ -176,32 +249,41 @@ pub(super) fn waiting(
     let own = |person: PersonId| {
         matches
             .iter()
-            .any(|other| other.person == person && other.names_own)
+            .any(|other| other.person == person && other.names_own())
     };
-    others
-        .iter()
-        .filter(|(person, side, stand)| {
-            let mut thirds = others.iter().filter(|(third, ..)| third != person);
-            if mine.is_kept_from(side, kept) || mine.held.contradicts(&side.held) {
-                false
-            } else if own(*person) {
-                thirds
+    let dragged = dragged(ranked, (me, matches), kept, &stays)?;
+    let waits = |(person, side, stand): &&(PersonId, Side<'_>, Stand)| {
+        let mut thirds = others.iter().filter(|(third, ..)| third != person);
+        if mine.is_kept_from(side, kept) || mine.held.contradicts(&side.held) {
+            false
+        } else if own(*person) {
+            dragged.contains_key(person)
+                || thirds
                     .any(|(third, beside, _)| own(*third) && side.stand(beside, kept) == Stand::Two)
-            } else if conflict::same_order(&mine.births, &side.births) {
-                false
-            } else {
-                *stand != Stand::Fits
-                    || thirds.any(|(_, beside, to_me)| unsettled(*to_me, side.stand(beside, kept)))
-                    || beyond.iter().any(|(beside, to_me)| {
-                        let named = |one: &Side<'_>| one.any(beside, conflict::may_link_alone);
-                        let of = |one: &Side<'_>, stand: Stand| match stand {
-                            Stand::Open if !named(one) => Stand::Unlike,
-                            stand => stand,
-                        };
-                        unsettled(of(&mine, *to_me), of(side, side.stand(beside, kept)))
-                    })
-            }
-        })
+        } else if mine.is_ordered_as(side) {
+            let two = |beside: &Side<'_>, to_me: Stand| {
+                (beside.is_ordered_as(&mine) || beside.is_ordered_as(side))
+                    && (to_me == Stand::Two || side.stand(beside, kept) == Stand::Two)
+            };
+            *stand == Stand::Two
+                || thirds.any(|(_, beside, to_me)| two(beside, *to_me))
+                || beyond.iter().any(|(beside, to_me)| two(beside, *to_me))
+        } else {
+            *stand != Stand::Fits
+                || thirds.any(|(_, beside, to_me)| unsettled(*to_me, side.stand(beside, kept)))
+                || beyond.iter().any(|(beside, to_me)| {
+                    let named = |one: &Side<'_>| one.any(beside, conflict::may_link_alone);
+                    let of = |one: &Side<'_>, stand: Stand| match stand {
+                        Stand::Open if !named(one) => Stand::Unlike,
+                        stand => stand,
+                    };
+                    unsettled(of(&mine, *to_me), of(side, side.stand(beside, kept)))
+                })
+        }
+    };
+    Ok(others
+        .iter()
+        .filter(waits)
         .map(|(person, side, _)| {
             let stated = (mine.births.as_slice(), side.births.as_slice());
             let named = || {
@@ -210,15 +292,19 @@ pub(super) fn waiting(
             };
             let found = conflict::births(stated.0, stated.1);
             let found = conflict::unless_named(found, stated, named);
-            (*person, found.unwrap_or(Conflict::Unnamed))
+            let numbers = dragged.get(person).is_some_and(|two| *two);
+            let otherwise = if numbers {
+                Conflict::TwoNumbers
+            } else {
+                Conflict::Unnamed
+            };
+            (*person, found.unwrap_or(otherwise))
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use uuid::Uuid;
 
     use super::{Side, Stand};
@@ -243,10 +329,9 @@ mod tests {
     /// The side of one record `subject` that holds the number of `digest` in one domain.
     fn side(subject: &Subject, digest: u8) -> Side<'_> {
         Side {
-            persons: BTreeSet::new(),
             records: vec![subject],
-            births: Vec::new(),
             held: std::iter::once(&IdentifierKey::new(Uuid::nil(), [digest; 32])).collect::<Held>(),
+            ..Side::default()
         }
     }
 

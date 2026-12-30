@@ -885,6 +885,7 @@ export const en = {
         merge: 'Merged',
         unmerge: 'Merge undone',
         separate: 'Record taken out',
+        'correct-number': 'Record moved by a corrected number',
         'retry-delivery': 'Tried a waiting message again',
         'skip-delivery': 'Passed over a waiting message',
         'subscription-assign': 'Subscription given to a client',

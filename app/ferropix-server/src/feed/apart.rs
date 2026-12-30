@@ -60,7 +60,7 @@ macro_rules! held_records {
     };
 }
 
-pub(crate) use held_records;
+pub(crate) use {held_records, within};
 
 /// Returns the pairs among `persons` that a steward keeps apart, each once in
 /// either order.

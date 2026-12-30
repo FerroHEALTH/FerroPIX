@@ -28,7 +28,7 @@ use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
-use crate::matching::features;
+use crate::matching::features::{self, FeaturesError};
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::store::StoreError;
@@ -38,6 +38,7 @@ use crate::store::record::{PersonId, RecordId};
 use crate::store::shared_number::{self, Numbers};
 
 pub(in crate::feed) mod candidates;
+mod corrected;
 mod deterministic;
 pub(in crate::feed) mod merge;
 pub(in crate::feed) mod passed;
@@ -162,6 +163,8 @@ pub(super) struct Linked {
     pub person: Option<PersonId>,
     /// The persons merged into it.
     pub merged: Vec<PersonId>,
+    /// The person it was in before its Source corrected the number that put it there.
+    pub left: Option<PersonId>,
     /// The candidates recorded or refreshed.
     pub candidates: Vec<CandidateId>,
     /// The pairs the probabilistic tier scored.
@@ -182,12 +185,30 @@ struct Other {
     /// Whether it holds a different identifier than the version in a domain
     /// that gives a person one.
     contradicts: bool,
-    /// Whether one of the two carries the own identifier of the other, read of a record
-    /// that shares an authoritative one.
-    names_own: bool,
+    /// What the own identifiers of the two say, read of a record that shares an
+    /// authoritative one.
+    own: Own,
+}
+
+/// What the own identifiers of a version and of another record say of whose the two are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Own {
+    /// Nothing.
+    Unsaid,
+    /// The version carries another number of the domain the record is fed in.
+    Another,
+    /// The version carries that of the record.
+    Theirs,
+    /// The record carries that of the version.
+    Mine,
 }
 
 impl Other {
+    /// Returns whether one of the two carries the own identifier of the other.
+    const fn names_own(&self) -> bool {
+        matches!(self.own, Own::Theirs | Own::Mine)
+    }
+
     /// Returns the hard conflicts between `me` and the record, in order.
     fn conflicts(&self, me: &Me<'_>) -> Vec<Conflict> {
         let mut found = conflict::conflicts(me.subject, &self.subject);
@@ -201,7 +222,7 @@ impl Other {
     /// record are of one child of a birth and not of two ([`conflict::unnamed`]). The name of
     /// a young child does not where the second names differ.
     fn tells(&self, me: &Me<'_>) -> bool {
-        self.names_own
+        self.names_own()
             || conflict::same_order(me.subject.births(), self.subject.births())
             || !(conflict::unnamed(me.subject, &self.subject)
                 || (young(me.subject) && conflict::second_names_differ(me.subject, &self.subject)))
@@ -267,6 +288,24 @@ pub(super) async fn cross_reference(
         Some(read) => read,
         None => candidates::read(connection, feeder, me, current).await?,
     };
+    if let Some(person) = current
+        && corrected::left(connection, me, (person, &read), context).await?
+    {
+        let mut me = me.clone();
+        (me.current, me.unchanged) = (Current::Read(None), false);
+        let read = candidates::read(connection, feeder, &me, None).await?;
+        let linked = Box::pin(cross_reference(
+            connection,
+            feeder,
+            &me,
+            Some(read),
+            context,
+        ));
+        return Ok(Linked {
+            left: Some(person),
+            ..linked.await?
+        });
+    }
     let noted = noted(connection, me, current, &read).await?;
     if noted.is_empty() {
         return weigh(connection, feeder, me, (current, read), context).await;
@@ -612,7 +651,7 @@ pub(super) struct Ranked {
     /// The packed keys `held` is read from, of every identifier it holds.
     keys: Option<Vec<u8>>,
     /// The demographics of each of its records, read with the identifiers.
-    records: Vec<Subject>,
+    records: Vec<(RecordId, Subject)>,
     /// What its records state of a multiple birth.
     pub births: Vec<MultipleBirth>,
 }
@@ -630,7 +669,7 @@ impl Ranked {
 
 /// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,
 /// whether it is active, its packed identifiers and the features of its records,
-/// each behind the two bytes of their version.
+/// each behind the record's id and the two bytes of their version.
 type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<Vec<u8>>>);
 
 /// Takes the advisory lock of each of `persons` in key order, refuses with
@@ -658,7 +697,8 @@ pub(super) async fn lock_ranked(
          ) AS master, p.status = 'active', CASE WHEN $2 THEN ",
         held_keys!(),
         " END, CASE WHEN $2 THEN (
-             SELECT array_agg(int2send(coalesce(b.features_version, 0::smallint)) || b.features)
+             SELECT array_agg(uuid_send(b.record_id)
+                              || int2send(coalesce(b.features_version, 0::smallint)) || b.features)
              FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
              WHERE l.person_id = p.id AND upper_inf(l.valid)
                AND b.features IS NOT NULL
@@ -683,15 +723,25 @@ pub(super) async fn lock_ranked(
             let records = features
                 .unwrap_or_default()
                 .iter()
-                .map(|versioned| features::decode_versioned(versioned))
-                .collect::<Result<Vec<Subject>, _>>()
+                .map(|row| {
+                    let (id, versioned) = row
+                        .split_first_chunk::<16>()
+                        .ok_or(FeaturesError::Malformed)?;
+                    let subject = features::decode_versioned(versioned)?;
+                    Ok((RecordId::from_uuid(Uuid::from_bytes(*id)), subject))
+                })
+                .collect::<Result<Vec<_>, FeaturesError>>()
                 .map_err(StoreError::from)?;
             Ok(Ranked {
                 person: PersonId::from_uuid(id),
                 master,
                 held,
                 keys,
-                births: records.iter().flat_map(Subject::births).copied().collect(),
+                births: records
+                    .iter()
+                    .flat_map(|(_, record)| record.births())
+                    .copied()
+                    .collect(),
                 records,
             })
         })

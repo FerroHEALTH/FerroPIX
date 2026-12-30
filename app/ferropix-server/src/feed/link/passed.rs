@@ -17,7 +17,7 @@ use crate::store::record::{self, RecordId};
 
 use super::deterministic::held_for_review;
 use super::merge::candidates;
-use super::{Head, Linked, Me, Other, open_person, store};
+use super::{Head, Linked, Me, Other, Own, open_person, store};
 
 /// Returns the records of the other patients who have or had the identifier `record` is
 /// fed under.
@@ -69,7 +69,7 @@ pub(in crate::feed) async fn on(
         person,
         subject,
         contradicts: false,
-        names_own: false,
+        own: Own::Unsaid,
     };
     let mut conflicts = other.conflicts(me);
     conflicts.insert(0, Conflict::NumberPassedOn);

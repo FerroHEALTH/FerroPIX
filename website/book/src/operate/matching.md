@@ -504,6 +504,8 @@ these holds and the sex does not change:
   unknown patient of the emergency department. **Somebody who was really born on 1 January is
   treated the same.**
 
+Every other such message waits. Without the use FerroPIX reads "Unknown" as a name.
+
 **What still goes over the patient who has the number.** The rule asks for another given name and
 another birth date in one message. These are written on that patient, with at most a warning:
 
@@ -518,9 +520,8 @@ another birth date in one message. These are written on that patient, with at mo
 After "another patient" that person is refused by their first given name, also with the birth date of
 the patient who has the number.
 
-Every other such message waits. No specification governs this: these limits are FerroPIX's own.
-Without the use FerroPIX reads "Unknown" as a name. A master identity of ITI-93 is not asked: its
-manager can come to state another of its records.
+A master identity of ITI-93 is not asked: its manager can come to state another of its records. No
+specification governs this: these limits are FerroPIX's own.
 
 A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
 they hold.

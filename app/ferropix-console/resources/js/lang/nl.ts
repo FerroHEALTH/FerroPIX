@@ -511,7 +511,7 @@ export const nl: ConsoleMessages = {
         reasonHint: 'Waarom u dit zegt. De reden wordt bij het antwoord bewaard.',
         refused: 'Het antwoord is geweigerd.',
         changed: 'Er is iets veranderd sinds u dit opende. Laad het opnieuw en antwoord nog eens.',
-        savedOne: 'Verwerkt als één patiënt',
+        savedOne: 'Beantwoord: één patiënt. Wat de bron later stuurde, blijft staan',
         savedNothing: 'Eén patiënt, maar er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',
         savedAnother: 'Blijven twee patiënten',
         undone: 'Het antwoord is teruggedraaid',

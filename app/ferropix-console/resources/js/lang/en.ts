@@ -503,7 +503,7 @@ export const en = {
         reasonHint: 'Why you say so. It is kept with the answer.',
         refused: 'The answer was refused.',
         changed: 'Something changed since you opened this. Load it again and answer once more.',
-        savedOne: 'Written as one patient',
+        savedOne: 'Answered: one patient. What the source sent later stays',
         savedNothing: 'One patient, but nothing changed: the source has sent newer data since',
         savedAnother: 'Kept as two patients',
         undone: 'The answer is undone',

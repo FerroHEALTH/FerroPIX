@@ -13,6 +13,132 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.78] - 2026-12-30
+
+**This release concerns a hospital that sends patients under a number of an `authoritative`
+domain, one that can end or pass to another patient, such as an insurance number.** Under such a
+number a message about one patient was still written over another in some orders of messages. It is
+now refused, or begins a patient of its own. **So a source sees more refusals than under v0.0.77,
+and some corrections need two messages.** A few orders are still open: see the known faults.
+
+**Not repaired: under your own patient numbers, those of a `local` domain, a message about another
+person is still written over the patient who has the number** (#1428). When a system sends Ilse
+under the number of Mira, Mira's record, with her pseudonym, then states Ilse. No message is
+refused there. The source gets a warning in an answer that is otherwise a success:
+
+- **Watch for it.** Over ITI-104 it reads `the given name of this record was changed: if the message
+  is about another patient, it was written over the one who had the identifier; check the identifier,
+  send that patient again, and this one under their own identifier`, or the same with `the birth date
+  of this record was changed` or `the family name and the birth date of this record were changed
+  together`. Over HL7 v2 it is in ERR-8 beside `AA` and begins `the given name of this record was
+  changed; if it is another patient`, or the same with `the birth date of this record was changed` or
+  `the family name and the birth date were changed together`. Have somebody compare each such
+  patient with the source: a newborn who gets a name has the warning too, and so has a corrected
+  birth year. Another birth date in the same year with the same names has none.
+- **Never give a used number to another person.**
+- **Did it happen?** Send the patient who had the number again, and the other one under a number of
+  their own. Then let a steward look at what both patients are linked to, and look in the systems that
+  asked FerroPIX in between, such as the openEHR record: what they stored for the second person can be
+  in the record of the first.
+
+Do you come from a release before v0.0.77? Then do what its section below asks as well.
+
+**31 December and 1 January, for the numbers of an `authoritative` domain:**
+
+- **Until 31 December is over, whichever release you run:** do what v0.0.77 asked. List the
+  numbers that end, and have the source take away each last day that is no real end: the patient
+  unchanged with the first day and no last day. The upgrade changes no last day that is held.
+- **From 1 January, whichever release you run:** a number whose last day is over no longer finds
+  the patient. A patient sent unchanged, with the new period, the old one or none, stays one
+  patient, and with a new period the number finds them again. A changed name, birth date or sex
+  begins a second patient who waits for a steward, unless the message states the period sent
+  before. So send the patient unchanged with the new period first, then the change. A patient
+  without a full birth date or a given name is not kept that way: send their new period before
+  the last day is over.
+- **You upgrade before midnight:** a correction of a last day over HL7 v2 needs a new EVN-2. The
+  answer to a last day that is taken away can have a warning. When you do it on purpose, that is
+  expected: do not send the last day again.
+- **You upgrade after midnight:** the upgrade changes no last day that is held. Until then the
+  rules of v0.0.77 hold: under a number of an `authoritative` domain without a last day, a next
+  patient born in the same year, or with the same given name, is written over the one before. Compare
+  the patients whose audit record names a changed given name or birth year with the source. After the upgrade a last day alone, such as 31 December for
+  everybody of one insurer, no longer says who the patient is under a number that another patient
+  had or that was removed once.
+
+**Before the upgrade:**
+
+1. **Back up the store.** Two migrations run at the start. One adds a column and marks the numbers
+   that were removed once. In our measurement it took 2.3 s at most for 100,000 marks in 100,000 records with a million
+   recorded actions; feeds wait meanwhile. No scoring field is rewritten.
+2. **Run two queries** of [Upgrading the server](https://ferropix.eu/docs/operate/upgrades.html):
+   the patients whose number another patient had before and of whom no first day is held, and those
+   whose number was removed and sent again. Their next correction is refused until the source has
+   sent them unchanged with the first day of the number. Do this before or right after the upgrade.
+3. **Look at EVN-2 of each HL7 v2 source:** the time the change was entered, to the minute at
+   least, the same when a message is sent again and new when it corrects something. Two systems that
+   feed one domain need clocks that agree.
+4. **Upgrade the console with the server.** The trail has a new `kind`, `correct-number`.
+
+**After the upgrade a source is asked for two messages under a number of an `authoritative` domain
+when:**
+
+- the given name and the birth date both change, also within one birth year: first the new name,
+  then the new birth date;
+- a patient whose number was removed once, or belonged to another patient before, changes and the
+  message does not state the first day that is held: first the patient unchanged with the first day,
+  then the change with that same day. A marriage is such a change.
+
+Nothing is stored of a refused message, so have somebody read the refusals in the first days. New
+warnings are at an older period that is not taken, at a last day that is taken away, and at another
+birth date beside another family name.
+
+**Known faults in this release:**
+
+- **A death that one source states can be hidden by another source's later change** (#1420). It is
+  known and not repaired: look at the records of the patient, not only at the answer. An XCPD answer
+  never states a death (#1422).
+- **An unchanged repeat of one hospital's record brings back what another removed,** such as an old
+  address (#1382).
+- **Under a number of a `local` domain a message about another person is written over the patient who
+  has it** (#1428): see above.
+- **Without periods a next patient who shares the given name or the birth date is written over the
+  one before,** with a warning at the field that changed, and with none when both are the same
+  (#1432). Have your sources send the first and the last day of each number.
+- **Over ITI-104 an old request that is sent again can take a last day away,** since a request says
+  no time. The answer has a warning (#1437).
+- **A last day that arrives over HL7 v2 after a newer message without days is dropped, and nobody is
+  told,** while FerroPIX holds no period with a time. Send it again with a new EVN-2 (#1438).
+- **Three rarer orders of messages:** a next period that has not begun is lost after a later message
+  without days (#1439); an old message with a former name, sent again after the last day, begins a
+  second patient (#1440); a last day alone that a former patient had too decides for the wrong one
+  (#1435).
+- **A patient without a full birth date or a given name** cannot be corrected under a number that was
+  removed or passed on (#1417, #1433), and a late message without a full birth date can put a former
+  patient's name on the present one (#1431).
+- **A merge under a number that was removed once** does not ask whose it is (#1430).
+- **Twins can still become one patient** when their records arrive more than 180 days after the birth
+  (#1384). Two children who wait for a steward are joined at the next message after their fifth
+  birthday, with nobody asked (#1421): decide such pairs before that day.
+- **The next holder of a number whose record was merged away is refused** (#1381).
+- **A change of a domain's time zone leaves the days the store already read.** Send those patients
+  again (#1380).
+- **Messages that already waited when a subscription reached its `end` still go out.** To stop it, end
+  it yourself with `POST /operator/subscriptions/{id}/end` (#1396).
+- **`$match` calls a patient `certain` on little.** Have a person look before a system acts on
+  `certain` (#1239).
+
+Most of these were found by reading the code, and no run shows them.
+
+### Fixed
+
+- `ihe-iti` 0.45.8: the ITI-93 reader completes a relative reference of a link to a `RelatedPerson` with the server that the `fullUrl` of the entry names (FHIR R4, resolving references in Bundles) (#1348).
+- A relative reference to a `RelatedPerson`, such as `RelatedPerson/1`, is no longer served as if FerroPIX held that person. Two hospitals can both send it, for two mothers. It is completed from the `fullUrl` of its ITI-93 entry when that is an `http` or `https` address. Otherwise the link is not stored, and a `warning` asks for the full URL. A reference to one at `public_base_url` is not stored either, since FerroPIX holds no `RelatedPerson`. The message is accepted as before. A relative reference stored by an earlier release is not served any more. A source that sends such a patient again over ITI-104 leads once more with that message, so an address or a contact that another source removed since can come back once (#1348).
+- Two children of one birth who wait for a steward no longer become one patient through a third record. A record that fits both, such as one loaded more than 180 days after the birth under "Baby girl", joined them; it now joins neither and waits too, unless it carries the own number of one of them. That holds when any of them is sent again, and after a steward said that the two are two patients. Two children under five years who share a number and a first given name, and differ in the second, such as "Maria Ada" and "Maria Eva", wait as well (#1384).
+- A source that corrects the number of another source no longer makes two children one. A laboratory that sent the hospital's number of the wrong twin, and then the right one, joined both twins, also when they were called Ada and Eva. Its record now leaves the first child for the second, and nothing else moves. Any other number of that domain takes the record away from its child too, also a typing error, or a new hospital number that is sent before the merge: the pair waits in the queue, the trail says `correct-number`, and the right number brings the record back at once. A patient whom a source or a steward merged keeps the record. A girl and a boy with the same order of birth are no longer joined through a record without a sex. Who reads `kind` in the operator API's trail finds a new one, `correct-number` (#1384).
+- Under a number of an `authoritative` domain a late message, or one about the next patient, is no longer written over the patient who has a number that another patient had before (#1416) or that was removed once (#1418). A change is taken when the message states the first day held of the patient, a last day alone being no proof under such a number, and does not match an earlier version of a former one. Any other is refused with a text that says what to send: the patient unchanged with the first day, then the change, or for the next patient first the one who has it with the last day. Under a number that nobody else had, the last day of a card that is sent on after it stays with the patient, also with a marriage or a corrected birth date. A number listed with its old last day alone beside its new period begins a second patient when something else changed (#1414).
+- The first and the last day of the number a record is fed under have an order of their own over ITI-8. An older message, by EVN-2, never changes them, and its Source is now told so in a warning. A newer one with the first day alone takes the last day away, also after a later message that stated no period. A message that says no time, as every ITI-104 request does, still takes a last day away with the first day alone, and the answer now has a warning. A number that was removed before the upgrade and sent again counts as removed once, as far as the store holds the record of the removal (#1415).
+- Under a number of an `authoritative` domain a message with another given name and another birth date than the patient who has the number is refused, also when the two dates are in one year. Up to v0.0.77 the year alone was compared, so a next patient born in the same year was written over the one before. Dates are compared in what both state. Another family name together with another birth date is stored, and the source gets a warning at both fields (#1419). A name with the use `temp` or `anonymous`, such as "Baby girl", is no given name: the child gets its name and a corrected birth date in one message when the two dates are at most 7 days apart, also across New Year, with a warning at each. Up to v0.0.77 any birth date of the same year was stored and none of another year. A name with another sex is refused, also on the same birth date, so a twin brother is no longer written over his sister. An adult under the number of a nameless child is refused, and a named patient does not become a nameless one with another birth date (#1427).
+
 ## [0.0.77] - 2026-12-30
 
 **This release concerns a hospital that sends patients under a number that can end or pass to

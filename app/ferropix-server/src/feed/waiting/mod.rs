@@ -35,6 +35,7 @@ use crate::store::record::{self, Channel, RecordId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
+pub mod reports;
 pub mod watch;
 
 /// A message that waits, opened.
@@ -406,6 +407,14 @@ impl Feeder {
         .execute(&mut *transaction)
         .await
         .map_err(store)?;
+        let waiting = messages(&mut transaction, keys, &[question]).await?;
+        let waiting = waiting.into_values().next().unwrap_or_default();
+        sqlx::query("UPDATE pix.holder_question SET death = $2 WHERE id = $1")
+            .bind(question)
+            .bind(reports::death(&waiting).is_some())
+            .execute(&mut *transaction)
+            .await
+            .map_err(store)?;
         stand(&mut transaction, locked.id).await?;
         transaction.commit().await.map_err(store)?;
         tracing::warn!(record = %locked.id.uuid(), "a message about another person waits for a steward");

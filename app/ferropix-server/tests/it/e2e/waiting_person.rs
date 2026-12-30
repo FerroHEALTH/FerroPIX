@@ -5,6 +5,7 @@
 //! steward, behind `FERROPIX_E2E` (#1428). No specification governs this: our own design.
 //! Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::question::{self, Kind};
 use ferropix_server::feed::steward::DecideError;
 use ferropix_server::feed::waiting::answer::{self, Answer};
 use ferropix_server::feed::{Context, Feeder};
@@ -18,6 +19,7 @@ use uuid::Uuid;
 use super::decisions::patient;
 use super::feeds::condition;
 use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::operator::{document, get};
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
 use super::{APP_ROLE, fresh_key, settings};
 
@@ -401,4 +403,33 @@ async fn an_unknown_patient_with_an_exact_date_or_another_sex_is_asked_about() {
             asked(&sent, 1).await;
         }
     }
+}
+
+#[tokio::test]
+async fn a_death_is_told_with_its_day_until_a_later_message_denies_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let sent = asking(Face::V2).await;
+    let read = async || {
+        let uri = format!("/operator/questions/{}", questions(&sent).await[0].0);
+        let question: question::Question = document(&get(sent.pix(), &uri).await, "the question");
+        let kinds: Vec<Vec<Kind>> = question.messages.into_iter().map(|one| one.kinds).collect();
+        (question.death.map(|death| death.date), kinds)
+    };
+    assert_eq!((None, vec![vec![Kind::Correction]]), read().await);
+    // PID-29 and PID-30 behind the sex of PID-8.
+    let ended = |control: &str, died: &str| {
+        let message = ILSE.local().born("").adt(control);
+        message.replacen("|F\rPV1", &format!("|F{}{died}\rPV1", "|".repeat(21)), 1)
+    };
+    sent.waits(&ended("W-1", "|Y")).await;
+    let both = vec![Kind::Death, Kind::Correction];
+    let kinds = vec![vec![Kind::Correction], both];
+    assert_eq!((Some(None), kinds.clone()), read().await);
+    sent.waits(&ended("W-2", "20261220")).await;
+    assert_eq!(Some(Some("2026-12-20".to_owned())), read().await.0);
+    sent.waits(&ended("W-3", "|N")).await;
+    let (death, kinds) = read().await;
+    assert_eq!((None, Some(&vec![Kind::Correction])), (death, kinds.last()));
 }

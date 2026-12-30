@@ -24,6 +24,8 @@ const EVERY: Duration = Duration::from_mins(1);
 pub struct Open {
     /// How many there are.
     pub questions: u64,
+    /// Of those, how many report a death.
+    pub deaths: u64,
     /// How long the oldest has waited, in whole seconds; zero when there is none.
     pub oldest_seconds: u64,
 }
@@ -33,8 +35,9 @@ pub struct Open {
 /// # Errors
 /// Returns [`StoreError`] when the statement fails.
 pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
-    let (questions, seconds): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint
+    let (questions, deaths, seconds): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE q.death),
+                coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint
          FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
          WHERE q.state = 'open' AND r.active AND r.removed_at IS NULL",
     )
@@ -42,6 +45,7 @@ pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
     .await?;
     Ok(Open {
         questions: u64::try_from(questions).unwrap_or_default(),
+        deaths: u64::try_from(deaths).unwrap_or_default(),
         oldest_seconds: u64::try_from(seconds).unwrap_or_default(),
     })
 }

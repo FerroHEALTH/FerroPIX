@@ -123,6 +123,8 @@ pub struct Queue {
 pub struct Asked {
     /// How many wait for a steward.
     pub open: u64,
+    /// Of those, the questions whose messages report a death.
+    pub deaths: u64,
     /// How long the oldest has waited, in seconds; zero when there is none.
     pub oldest_seconds: u64,
 }

@@ -4,8 +4,9 @@
 //! The messages about another person that wait for a steward, and their answer
 //! ([`crate::feed::waiting`], #1428).
 //!
-//! `GET {base}/operator/questions` lists the open questions, the oldest first, or the
-//! answered ones, and `GET {base}/operator/questions/{id}` shows both persons with what
+//! `GET {base}/operator/questions` lists the open questions, those that report a
+//! death first and then the oldest, or the answered ones, and
+//! `GET {base}/operator/questions/{id}` shows both persons with what
 //! waits. Both show the patient who has the number, so they are recorded as a read of that
 //! person; the person of the messages is in no index, and no record names them. An answer and
 //! its undo carry the version the steward read and a reason, are refused `409` when what
@@ -30,7 +31,7 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Feeder;
 use crate::feed::steward::DecideError;
-use crate::feed::waiting::{self, Waiting, answer};
+use crate::feed::waiting::{self, Waiting, answer, reports};
 use crate::operator::change::requested;
 use crate::operator::merges::{context, reason};
 use crate::operator::person::UTC;
@@ -212,7 +213,7 @@ async fn read_list(
     let (which, order) = if query.answered {
         ("q.state <> 'open'", "q.answered_at DESC, q.id DESC")
     } else {
-        ("q.state = 'open'", "q.asked_at, q.id")
+        ("q.state = 'open'", "q.death DESC, q.asked_at, q.id")
     };
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM pix.holder_question q
@@ -275,6 +276,10 @@ fn listed(
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
         said: waiting.get(&row.id).map(said),
+        death: waiting
+            .get(&row.id)
+            .map(Vec::as_slice)
+            .and_then(reports::death),
         asked_at: row.asked_at,
         last_at: row.last_at,
         times: u64::try_from(row.times).unwrap_or_default(),
@@ -330,6 +335,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         answered_at: fields.answered_at,
         record: candidates::record(&mut snapshot, keys, record, version).await?,
         said,
+        death: reports::death(&waiting),
         messages: waiting.iter().map(message).collect(),
         before: before.as_ref().map(demographics::of),
     }))
@@ -347,6 +353,7 @@ fn message(waiting: &Waiting) -> WaitingMessage {
             record::Channel::V2 => Channel::V2,
             record::Channel::Fhir | record::Channel::Pmir => Channel::Fhir,
         },
+        kinds: waiting.kinds(),
         demographics: demographics::of(&waiting.patient),
     }
 }

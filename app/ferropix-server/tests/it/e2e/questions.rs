@@ -12,7 +12,9 @@ use std::sync::Arc;
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::{Service, Telemetry};
 use ferropix_operator_api::overview::Overview;
-use ferropix_operator_api::question::{self, Answered, Question, Questions, State, Undo, Verdict};
+use ferropix_operator_api::question::{
+    self, Answered, Kind, Question, Questions, State, Undo, Verdict,
+};
 use ferropix_server::feed::waiting::watch;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
@@ -228,4 +230,43 @@ async fn the_dashboard_and_the_gauges_count_what_waits() {
         .find(|line| line.starts_with("ferropix_questions_open"));
     assert!(open.is_some_and(|line| line.ends_with(" 1")), "{open:?}");
     assert!(text.contains("ferropix_questions_oldest_age_seconds"));
+}
+
+#[tokio::test]
+async fn a_message_that_reports_a_death_stands_first_with_its_day_until_it_is_answered() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = asking().await;
+    let noor = patient(HOSPITAL_DOMAIN, "H-2", "Terpstra", "Noor", "1944-03-04");
+    let taken = harness.feed(HOSPITAL_DOMAIN, "H-2", &noor).await;
+    assert!(taken.status.is_success(), "{}", taken.body);
+    let oda = patient(HOSPITAL_DOMAIN, "H-2", "Wiersma", "Oda", "1931-05-06");
+    let oda = serde_json::to_string(&oda).expect("a patient serializes");
+    let died = r#""deceasedDateTime":"2026-12-20T23:30:00+01:00","gender""#;
+    let oda = serde_json::from_str(&oda.replacen(r#""gender""#, died, 1)).expect("a patient");
+    let kept = harness.feed(HOSPITAL_DOMAIN, "H-2", &oda).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, kept.status);
+    let page = listed(&harness, "").await;
+    let day = |death: &Option<question::Death>| death.as_ref().and_then(|one| one.date.clone());
+    let days: Vec<Option<String>> = page.rows.iter().map(|row| day(&row.death)).collect();
+    assert_eq!(vec![Some("2026-12-20".to_owned()), None], days);
+    let question = read(&harness, &page.rows[0].id).await;
+    assert_eq!(Some("2026-12-20"), day(&question.death).as_deref());
+    let kinds = vec![Kind::Death, Kind::Correction, Kind::Address];
+    assert_eq!(kinds, question.messages[0].kinds);
+    let count = async || {
+        let overview = get(&harness, "/operator/overview").await;
+        let overview: Overview = document(&overview, "overview");
+        (overview.questions.open, overview.questions.deaths)
+    };
+    assert_eq!((2, 1), count().await);
+    let another = answered(&harness, &question, Verdict::AnotherPatient, "two charts").await;
+    assert_eq!(StatusCode::OK, another.status, "{}", another.body);
+    assert_eq!((1, 0), count().await);
+    let marked: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.holder_question WHERE death")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the questions read");
+    assert_eq!(0, marked, "nothing says that somebody died");
 }

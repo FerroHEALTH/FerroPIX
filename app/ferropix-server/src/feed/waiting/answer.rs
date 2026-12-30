@@ -256,7 +256,8 @@ pub async fn one(
         .await?;
     sqlx::query(
         "UPDATE pix.holder_question
-         SET state = 'one', answered_at = now(), before_sealed = $2, key_id = $3 WHERE id = $1",
+         SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3
+         WHERE id = $1",
     )
     .bind(answer.question)
     .bind(before)
@@ -305,8 +306,8 @@ async fn apart(
         .await?;
     sqlx::query(
         "UPDATE pix.holder_question
-         SET state = 'another', answered_at = now(), given = $2, before_sealed = NULL,
-             key_id = NULL
+         SET state = 'another', answered_at = now(), death = false, given = $2,
+             before_sealed = NULL, key_id = NULL
          WHERE id = $1",
     )
     .bind(question)

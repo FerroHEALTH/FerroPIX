@@ -9,6 +9,8 @@
 //! so reading it is a read of the person who has the number. No specification governs these
 //! documents: our own design.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::CandidateRecord;
@@ -68,6 +70,9 @@ pub struct QuestionRow {
     pub last_at: String,
     /// How many messages asked it.
     pub times: u64,
+    /// The death that waits; absent when none does, and once it is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
     /// When it was answered, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<String>,
@@ -84,7 +89,8 @@ pub struct Questions {
     /// The offset of the next page, absent on the last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<u32>,
-    /// The questions: the open ones by age, the oldest first.
+    /// The questions: of the open ones those that report a death, then the others, the
+    /// oldest first.
     pub rows: Vec<QuestionRow>,
 }
 
@@ -98,6 +104,8 @@ pub struct WaitingMessage {
     pub received_at: String,
     /// The channel it came in on.
     pub channel: Channel,
+    /// The kinds of change it states, a death first.
+    pub kinds: Vec<Kind>,
     /// What it states of the patient, without an identifier.
     pub demographics: Demographics,
 }
@@ -116,6 +124,9 @@ pub struct Question {
     pub last_at: String,
     /// How many messages asked it.
     pub times: u64,
+    /// The death that waits; absent when none does, and once it is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
     /// When it was answered, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<String>,
@@ -130,6 +141,35 @@ pub struct Question {
     /// The patient the record held before both were said to be one, whom an undo brings back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Demographics>,
+}
+
+/// A death that waiting messages report.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Death {
+    /// The day it states, `YYYY`, `YYYY-MM` or `YYYY-MM-DD`; absent when it states none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+}
+
+impl fmt::Debug for Death {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Death").finish_non_exhaustive()
+    }
+}
+
+/// A kind of change a waiting message states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// The patient died.
+    Death,
+    /// A name, the birth date or the sex.
+    Correction,
+    /// An address or a contact point.
+    Address,
+    /// None of these.
+    Other,
 }
 
 /// Whether both are one patient.

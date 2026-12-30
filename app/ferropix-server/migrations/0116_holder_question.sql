@@ -17,6 +17,8 @@ CREATE TABLE pix.holder_question (
     asked_at timestamptz NOT NULL DEFAULT now(),
     last_at timestamptz NOT NULL DEFAULT now(),
     times integer NOT NULL DEFAULT 1,
+    -- Whether what waits reports a death, so that a steward reads it first.
+    death boolean NOT NULL DEFAULT false,
     answered_at timestamptz,
     -- Keyed digests of the given names of a person who was said to be another one.
     given bytea[],
@@ -27,7 +29,8 @@ CREATE TABLE pix.holder_question (
     CONSTRAINT holder_question_before_check CHECK ((before_sealed IS NULL) = (key_id IS NULL))
 );
 CREATE INDEX holder_question_record_idx ON pix.holder_question (record_id);
-CREATE INDEX holder_question_open_idx ON pix.holder_question (asked_at, id) WHERE state = 'open';
+CREATE INDEX holder_question_open_idx ON pix.holder_question (death DESC, asked_at, id)
+    WHERE state = 'open';
 
 CREATE TABLE pix.waiting_message (
     id uuid PRIMARY KEY DEFAULT uuidv7(),

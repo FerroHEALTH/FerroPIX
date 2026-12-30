@@ -42,6 +42,7 @@ fn overview() -> Overview {
         },
         questions: Asked {
             open: 2,
+            deaths: 1,
             oldest_seconds: 183_600,
         },
         records_created_24h: 184,

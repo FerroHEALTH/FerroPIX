@@ -91,6 +91,7 @@ async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorErro
         },
         questions: Asked {
             open: asked.questions,
+            deaths: asked.deaths,
             oldest_seconds: asked.oldest_seconds,
         },
         records_created_24h: count(created),

@@ -409,7 +409,7 @@ impl Head {
     }
 }
 
-/// [`lock_seeing_domains`]'s statement, written once.
+/// [`lock_seeing_domains`]'s statement, written once and borrowed: sqlx copies any other text.
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
@@ -459,9 +459,8 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<bool>,
     );
-    // Borrowed for good, so that sqlx keeps no copy of the text for each message.
-    let statement = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
-    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(statement))
+    let sql = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(domain.uuid())
         .bind(hmac.as_slice())
         .bind(completing)
@@ -471,8 +470,8 @@ async fn lock_seeing_domains(
         row;
     let locked = match (id, head, active, removed, began) {
         (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
-            let standing = standing.unwrap_or_default();
-            let row = (id, head, active, removed, person, began, ending, standing);
+            let asked = standing == Some(true);
+            let row = (id, head, active, removed, person, began, ending, asked);
             Some(Locked::held(row)?)
         }
         _ => None,

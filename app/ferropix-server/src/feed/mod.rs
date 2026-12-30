@@ -360,7 +360,8 @@ impl Feeder {
                     Step::Revise(revising, patient),
                 ) = (&error, step)
                 {
-                    self.keep(&revising, patient, context).await?;
+                    // Boxed, so the other messages do not carry its size.
+                    Box::pin(self.keep(&revising, patient, context)).await?;
                 }
                 recording.refused(&error).await?;
                 Err(error)
@@ -497,7 +498,7 @@ impl Feeder {
         .await
         .map_err(store)?;
         if locked.question.stands() {
-            waiting::end(&mut *transaction, locked.id).await?;
+            Box::pin(waiting::end(&mut *transaction, locked.id)).await?;
         }
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let changes: Vec<announce::Change> = former

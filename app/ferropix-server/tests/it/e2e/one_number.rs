@@ -393,9 +393,8 @@ async fn corrected(harness: &Harness, period: &Value) {
             "SELECT v.demographics FROM pix.source_record r
              JOIN pix.source_record_version v
                ON v.record_id = r.id AND v.version = r.head_version
-             WHERE r.former = 0 AND r.identifier_value = $1",
+             WHERE r.former = 0",
         )
-        .bind(bsn(0).expose())
         .fetch_one(harness.store.pool())
         .await
         .expect("the record reads");

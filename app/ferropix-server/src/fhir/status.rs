@@ -378,18 +378,18 @@ mod tests {
             "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one",
         ),
         (
-            Case::FeedHolderUnclear(Unclear::Renewed),
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "error",
-            IssueType::BusinessRule,
-            "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one",
-        ),
-        (
             Case::FeedHolderUnclear(Unclear::Early),
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
             "nothing is stored: another patient has this identifier, and its period for this one has not begun; send that patient with the end of the period, and this one on the first day or later",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Renewed),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Removal),

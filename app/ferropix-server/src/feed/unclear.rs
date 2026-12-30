@@ -33,7 +33,7 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
             }
             Self::Whose => {
-                "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: one that includes today for the patient who has it now, the one sent before for a former patient"
+                "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: for the patient who has it now, one that includes today and states the first day, after the last one of the former patient; for a former patient, the one sent before"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one"
@@ -59,7 +59,7 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth year has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
             }
             Self::Whose | Self::Removal => {
-                "nothing is stored: two patients had this identifier and the message does not say which it means; send it with a new MSH-10 and CX-7 and CX-8: days that include today for the patient who has it now, the days sent before for a former one"
+                "nothing is stored: two patients had this identifier and the message does not say which; send it with a new MSH-10 and, for the one who has it now, the first day in CX-7, after the last of the former one; for a former one, the days sent before"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before and another one has it now; if it is this patient's again, or was never the other one's, send the other first with the last day in CX-8, then this one with a new MSH-10"

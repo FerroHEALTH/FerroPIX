@@ -133,6 +133,7 @@ impl Feeder {
             domains: Some(Arc::new(domains)),
             declined,
             passed_on: false,
+            ended: false,
             changed: Changed::default(),
         })
     }

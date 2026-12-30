@@ -183,13 +183,13 @@ pub async fn patients(
 ) -> Result<BTreeMap<Uuid, Patient>, PdqError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.id).collect();
     let first = by_count(&ids, served!(one, whole), served!(many, leading));
-    let mut rows: Vec<ServedRow> = served(&mut *connection, first, &ids).await?;
+    let mut rows: Vec<ServedRow> = read_served(&mut *connection, first, &ids).await?;
     let lacking: Vec<Uuid> = rows
         .extract_if(.., |(_, _, _, _, lacks)| *lacks)
         .map(|(person, ..)| person)
         .collect();
     if !lacking.is_empty() {
-        rows.extend(served(&mut *connection, served!(many, whole), &lacking).await?);
+        rows.extend(read_served(&mut *connection, served!(many, whole), &lacking).await?);
     }
     let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = rows
         .into_iter()
@@ -240,7 +240,7 @@ pub async fn patients(
 }
 
 /// Runs `statement`, one of `served!`, for the persons `ids`.
-async fn served(
+async fn read_served(
     connection: &mut PgConnection,
     statement: &'static str,
     ids: &[Uuid],

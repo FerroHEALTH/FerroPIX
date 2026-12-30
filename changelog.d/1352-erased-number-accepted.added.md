@@ -1,1 +1,0 @@
-- A steward or an administrator has an erased number taken again with `POST /operator/erased-numbers/accept`, for another person or for the same patient, with a reason. The acceptance is in the audit trail and in the journal of erasures, so a restored backup does not refuse the number again.

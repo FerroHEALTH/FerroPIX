@@ -358,7 +358,9 @@ message does not say which of the two it means, FerroPIX writes over nobody and 
 Source.** Once a number may be over, the family name, the first given name, the birth date
 and the sex in the message are compared with those of the patient who has it:
 
-- they agree: it is the same patient, and the number finds them again;
+- they agree: it is the same patient. With a new period the number finds them again.
+  Without a period the last day sent before stands, and the Source gets a warning once it
+  is over: an old message that is sent again leaves the period out as well;
 - they differ, or the message states too little to tell: it begins a new patient, and
   nothing of the former one is changed. The two always wait in the review queue, with the
   `number_passed_on` conflict, and the Source gets a warning.
@@ -385,7 +387,8 @@ After the number passed to another patient, these messages under it are read as 
 | agrees with the patient who has the number now | it is of that patient |
 | states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
 | agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
-| states a period of now | it is of the patient who has it now |
+| states the period held of the patient who has it now, or a period of now that begins after the last day of each former holder while no other first day is held of the patient who has it now | it is of the patient who has it now: this is how you send a correction |
+| states another period of now | refused: a former holder can have sent it before their number ended, and another first day can be a third patient's |
 | would change the given name and the birth year of the patient it is of | refused |
 | states none of these | refused |
 | removes the number | refused |
@@ -397,13 +400,17 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 
 | Refused | What to send |
 |---|---|
-| a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today. For a former one: the period you sent for them before, with the same dates, and no other |
+| a patient without a period, or with one that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change with that same period. For a former one: the period you sent for them before, with the same dates, and no other |
 | a patient with another given name and another birth year than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
+| a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
 | a removal (ITI-104 only) | The patient, with the last day of the number |
 | a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
 
+- **Without periods FerroPIX cannot tell a next holder from a correction,** nor after a
+  restore from a backup that does not hold the last day. Send each number with its first and
+  last day.
 - **The last day of the present patient comes first.** Without it FerroPIX does not know that
   the number ends, and reads the next holder as a correction of the patient who has it. It
   refuses the message only when no given name is the same and the birth years differ. **A next
@@ -418,7 +425,11 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   names the field that changed, and no value.
 - **Registered under the wrong person, in ITI-104?** The correction changes the name and the
   birth year at once, so it is refused as well. Remove the number and send the right patient
-  under it. The other records of the wrong person stay with that person.
+  under it. The other records of the wrong person stay with that person. A patient who does
+  not agree with the one removed gets a record of their own, and from then on the number had
+  two patients: a message or a removal of the wrong person that comes late is refused. To
+  correct the right patient later, first send them as they are with the first day of the
+  number, then the change with that same day.
 - **Registered under the wrong person, in HL7 v2?** There is no removal. Send the new name in
   one message and the new birth date in the next, right after each other. The links stand, so
   let a steward look at the patient afterwards, and take the record out when it is linked to

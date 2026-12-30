@@ -17,6 +17,8 @@ pub enum Unclear {
     Returned,
     /// Another patient has the identifier, and the period stated has not begun.
     Early,
+    /// The patient who has the identifier was sent with another start of it, and the two differ.
+    Renewed,
     /// A removal names an identifier two patients had.
     Removal,
     /// A merge names an identifier that may be over or had another holder, and the two
@@ -33,13 +35,16 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
             }
             Self::Whose => {
-                "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: one that includes today for the patient who has it now, the one sent before for a former patient"
+                "nothing is stored: two patients had this identifier, and the message does not say which it means; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one"
             }
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its period for this one has not begun; send that patient with the end of the period, and this one on the first day or later"
+            }
+            Self::Renewed => {
+                "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one"
             }
             Self::Removal => {
                 "nothing is removed: two patients had this identifier, and a removal does not say which it means; send the patient with the end of Patient.identifier.period instead"
@@ -59,13 +64,16 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth year has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
             }
             Self::Whose | Self::Removal => {
-                "nothing is stored: two patients had this identifier and the message does not say which it means; send it with a new MSH-10 and CX-7 and CX-8: days that include today for the patient who has it now, the days sent before for a former one"
+                "nothing is stored: two patients had this identifier and the message does not say which; the one who has it now: send them unchanged with the first day in CX-7, then the change with it; a former one: send the days sent before; each with a new MSH-10"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before and another one has it now; if it is this patient's again, or was never the other one's, send the other first with the last day in CX-8, then this one with a new MSH-10"
             }
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its first day for this one has not come; send that patient with the last day in CX-8, and this one on the first day or later with a new MSH-10"
+            }
+            Self::Renewed => {
+                "nothing is stored: the one who has this identifier was sent with another first day and differs in name, birth date or sex; same patient: send the new days first, then the change; another: send the first one with the last day in CX-8, then this one"
             }
             Self::Merge => {
                 "nothing is merged: one identifier may be over or had another patient, and the two differ in name, birth date or sex; send an A08 of the patient under the surviving one, then the A40 with a new MSH-10, or let a steward join them"
@@ -85,6 +93,7 @@ mod tests {
             Unclear::Whose,
             Unclear::Returned,
             Unclear::Early,
+            Unclear::Renewed,
             Unclear::Removal,
             Unclear::Merge,
         ] {

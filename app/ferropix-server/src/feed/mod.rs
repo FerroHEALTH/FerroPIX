@@ -162,6 +162,9 @@ pub struct Applied {
     /// Whether the identifier fed was another patient's before, and this message began a
     /// record of its own.
     pub passed_on: bool,
+    /// Whether the identifier fed is over since a period sent before, and this message
+    /// states none.
+    pub ended: bool,
     /// What this message changed of who the patient of its record is.
     pub changed: Changed,
 }
@@ -485,6 +488,7 @@ impl Feeder {
             domains: None,
             declined: Vec::new(),
             passed_on: false,
+            ended: false,
             changed: Changed::default(),
         })
     }
@@ -516,6 +520,7 @@ impl Feeder {
             unchanged: fed.unchanged,
             holder: (action.is_some() && !locked.created && !locked.removed)
                 .then_some(&fed.subject),
+            message: fed.message.as_deref(),
         };
         let written =
             write::add_version(connection, self.store.sealer(), written, context, reading).await?;
@@ -538,6 +543,9 @@ struct Fed<'a> {
     stated: Option<Stated>,
     /// Whether that left the demographics as they were.
     unchanged: Option<bool>,
+    /// The patient the message states itself, when newer ones stated the name or the birth
+    /// date of the version and it is asked whether the two are one patient.
+    message: Option<Box<Subject>>,
 }
 
 impl<'a> Fed<'a> {
@@ -558,6 +566,7 @@ impl<'a> Fed<'a> {
             blocks,
             stated: None,
             unchanged: None,
+            message: None,
         })
     }
 

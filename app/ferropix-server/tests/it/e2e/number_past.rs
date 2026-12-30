@@ -1,0 +1,420 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Whose a message is that changes who the patient under a number is, and what a number
+//! with a past asks of it, behind `FERROPIX_E2E`: each order of messages over ITI-104 and
+//! over ITI-8 (#1414, #1416, #1418, #1419, #1427). No specification governs this: our own
+//! design. Every name, date and identifier is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies and answers are JSON values"
+)]
+
+use std::collections::BTreeSet;
+
+use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_testkit::containers::e2e_enabled;
+use http::Method;
+use serde_json::{Value, json};
+
+use super::decisions::{body, candidate, decide, queue};
+use super::feeds::condition;
+use super::hl7v2::left_out::told;
+use super::hl7v2::{V2, adt, bsn_cx, code};
+use super::told::warned;
+use super::{BSN_SYSTEM, bsn};
+
+/// How a message is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Face {
+    /// As an ITI-104 revision.
+    Fhir,
+    /// As an ITI-8 message.
+    V2,
+}
+
+const FACES: [Face; 2] = [Face::Fhir, Face::V2];
+
+/// A message about one patient under the number at `0`.
+#[derive(Debug, Clone, Copy)]
+struct Message {
+    /// The family name.
+    family: &'static str,
+    /// The first given name.
+    given: &'static str,
+    /// The birth date, `YYYY-MM-DD` or less of it.
+    born: &'static str,
+    /// The first and the last day of the number, each empty when it is not stated.
+    days: (&'static str, &'static str),
+}
+
+/// Mira, whose number has no period.
+const MIRA: Message = Message {
+    family: "Zandvliet",
+    given: "Mira",
+    born: "1950-01-02",
+    days: ("", ""),
+};
+
+/// Ilse, whose number has no period.
+const ILSE: Message = Message {
+    family: "Verschuur",
+    given: "Ilse",
+    born: "1950-11-30",
+    days: ("", ""),
+};
+
+impl Message {
+    /// The message with the first and the last day `days`.
+    const fn on(self, days: (&'static str, &'static str)) -> Self {
+        Self { days, ..self }
+    }
+
+    /// The message with the given name `given`.
+    const fn given(self, given: &'static str) -> Self {
+        Self { given, ..self }
+    }
+
+    /// The message with the family name `family`.
+    const fn family(self, family: &'static str) -> Self {
+        Self { family, ..self }
+    }
+
+    /// The message with the birth date `born`.
+    const fn born(self, born: &'static str) -> Self {
+        Self { born, ..self }
+    }
+
+    /// The `Patient` that states it.
+    fn patient(self) -> Value {
+        let mut number = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+        for (name, day) in [("start", self.days.0), ("end", self.days.1)] {
+            if !day.is_empty() {
+                number["period"][name] = json!(day);
+            }
+        }
+        json!({
+            "resourceType": "Patient",
+            "identifier": [number],
+            "name": [{"family": self.family, "given": [self.given]}],
+            "gender": "female",
+            "birthDate": self.born
+        })
+    }
+
+    /// The ADT^A08 `control` that states it.
+    fn adt(self, control: &str) -> String {
+        let digits = |day: &str| day.replace('-', "");
+        let (first, last) = (digits(self.days.0), digits(self.days.1));
+        let number = format!("{}^^^{first}^{last}", bsn_cx(0));
+        let number = number.trim_end_matches('^');
+        adt("A08", control, number, 0, &digits(self.born))
+            .replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1)
+            .replacen(
+                "Proefsma^Ada^",
+                &format!("{}^{}^", self.family, self.given),
+                1,
+            )
+    }
+}
+
+/// A server that takes both, and how many messages it was sent.
+struct Sent {
+    v2: V2,
+    face: Face,
+    count: usize,
+}
+
+impl Sent {
+    /// Starts one that is sent its messages over `face`.
+    async fn start(face: Face) -> Self {
+        let v2 = Box::pin(V2::start(Cursors::default())).await;
+        Self { v2, face, count: 0 }
+    }
+
+    /// Sends `message`, and returns the fields its Source is warned at, or `None` when it
+    /// is refused.
+    async fn send(&mut self, message: Message) -> Option<BTreeSet<&'static str>> {
+        self.count += 1;
+        let places: Vec<String> = match self.face {
+            Face::Fhir => {
+                let body = serde_json::from_value(message.patient()).expect("a patient");
+                let answer = self.v2.pix.feed(BSN_SYSTEM, bsn(0).expose(), &body).await;
+                if !answer.status.is_success() {
+                    assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+                    return None;
+                }
+                let warnings = warned(&answer.json()["issue"]);
+                warnings.into_iter().map(|(place, _)| place).collect()
+            }
+            Face::V2 => {
+                let control = format!("P-{}", self.count);
+                let answer = self.v2.send(&message.adt(&control)).await;
+                if code(&answer) != "AA" {
+                    assert_eq!("AE", code(&answer), "{answer}");
+                    return None;
+                }
+                told(&answer).into_iter().map(|[place, ..]| place).collect()
+            }
+        };
+        let field = |place: &String| match place.as_str() {
+            "Patient.name" | "PID^1^5" => "name",
+            "Patient.birthDate" | "PID^1^7" => "birth date",
+            _ => "number",
+        };
+        Some(places.iter().map(field).collect())
+    }
+
+    /// Sends `message`, which is taken with a warning at each of `fields`.
+    async fn taken(&mut self, message: Message, fields: &[&'static str]) {
+        let told = self.send(message).await;
+        let fields = fields.iter().copied().collect();
+        assert_eq!(Some(fields), told, "{:?}: {message:?}", self.face);
+    }
+
+    /// Sends `message`, which is refused and changes nothing.
+    async fn refused(&mut self, message: Message) {
+        let before = self.held().await;
+        let told = self.send(message).await;
+        assert_eq!(None, told, "{:?}: {message:?}", self.face);
+        assert_eq!(before, self.held().await, "{:?}", self.face);
+    }
+
+    /// Removes the number, which ITI-104 alone can.
+    async fn remove(&self) {
+        let pix = &self.v2.pix;
+        let uri = format!("/fhir/Patient?{}", condition(BSN_SYSTEM, bsn(0).expose()));
+        let source = pix.source();
+        let answer = pix
+            .send(Method::DELETE, &uri, Some(&source), &[], None)
+            .await;
+        assert!(answer.status.is_success(), "{}", answer.body);
+    }
+
+    /// The given name, the family name and the birth date each record holds, and whether
+    /// the number is its key.
+    async fn held(&self) -> BTreeSet<(String, String, String, bool)> {
+        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+            "SELECT v.demographics #>> '{name,0,given,0}', v.demographics #>> '{name,0,family}',
+                    v.demographics ->> 'birthDate', r.former = 0
+             FROM pix.source_record r
+             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version",
+        )
+        .fetch_all(self.v2.pix.store.pool())
+        .await
+        .expect("the records read");
+        rows.into_iter().collect()
+    }
+
+    /// Holds that the patient of `message` has the number now, among `records` records.
+    async fn has(&self, message: Message, records: usize) {
+        let held = self.held().await;
+        let text = |text: &str| text.to_owned();
+        let (given, family) = (text(message.given), text(message.family));
+        let row = (given, family, text(message.born), true);
+        assert!(held.contains(&row), "{:?}: {row:?} in {held:?}", self.face);
+        assert_eq!(records, held.len(), "{:?}: {held:?}", self.face);
+    }
+
+    /// What the audit records of the changes say.
+    async fn described(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let records: Vec<Value> = match self.face {
+            Face::Fhir => {
+                let texts = self.v2.pix.audit_texts().await;
+                let read = |text: &String| serde_json::from_str(text).expect("JSON");
+                texts.iter().map(read).collect()
+            }
+            Face::V2 => self.v2.records().await,
+        };
+        for record in records {
+            found.extend(record["outcomeDesc"].as_str().map(str::to_owned));
+        }
+        found
+    }
+}
+
+#[tokio::test]
+async fn another_given_name_with_another_birth_date_of_one_year_is_another_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA, &[]).await;
+        sent.refused(ILSE).await;
+        sent.refused(ILSE.born("1950-11")).await;
+        sent.refused(ILSE.born("1950-01-03")).await;
+        sent.has(MIRA, 1).await;
+        // Each to the precision both state.
+        sent.taken(MIRA.born("1950-01"), &[]).await;
+        sent.refused(ILSE.born("1950-11-30")).await;
+        sent.refused(ILSE.born("1950-11")).await;
+        sent.taken(MIRA.given("Milou").born("1950-01-20"), &["name"])
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn one_correction_at_a_time_is_taken_as_before() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA, &[]).await;
+        sent.taken(MIRA.born("1950-01-20"), &[]).await;
+        sent.taken(MIRA, &[]).await;
+        sent.taken(MIRA.given("Mirabel"), &["name"]).await;
+        sent.taken(MIRA, &["name"]).await;
+        sent.taken(MIRA.born("1959-01-02"), &["birth date"]).await;
+        sent.taken(MIRA, &["birth date"]).await;
+        sent.taken(MIRA.family("Verschuur"), &[]).await;
+        sent.has(MIRA.family("Verschuur"), 1).await;
+    }
+}
+
+#[tokio::test]
+async fn another_family_name_with_another_birth_date_is_stored_and_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA, &[]).await;
+        let other = MIRA.family("Verschuur").born("1950-11-30");
+        sent.taken(other, &["name", "birth date"]).await;
+        sent.has(other, 1).await;
+        let described = sent.described().await;
+        let [one] = described.as_slice() else {
+            panic!("{face:?}: one record says so: {described:?}");
+        };
+        assert!(
+            one.starts_with("family name and birth date of Patient/"),
+            "{face:?}: {one}"
+        );
+        for value in ["Verschuur", "Zandvliet", "1950"] {
+            assert!(!one.contains(value), "{face:?}: no value is recorded");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_from_before_a_correction_is_not_written_over_who_began_on_one_day() {
+    if !e2e_enabled() {
+        return;
+    }
+    let first = ("2020-02-01", "");
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        // Her birth date was corrected, and then she was found to be the wrong person.
+        sent.taken(MIRA.on(first), &[]).await;
+        sent.taken(MIRA.born("1950-01-20").on(first), &[]).await;
+        sent.remove().await;
+        sent.taken(ILSE.given("Mira").on(first), &[]).await;
+        sent.refused(MIRA.on(first)).await;
+        sent.has(ILSE.given("Mira"), 2).await;
+        // She who has it now is corrected with her first day.
+        let corrected = ILSE.given("Mira").born("1950-11-13").on(first);
+        sent.taken(corrected, &[]).await;
+        sent.has(corrected, 2).await;
+    }
+}
+
+#[tokio::test]
+async fn the_next_patient_is_not_written_over_a_second_record_of_the_former_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for joined in [false, true] {
+            let mut sent = Sent::start(face).await;
+            sent.taken(MIRA.on(("2019-01-01", "2020-01-31")), &["number"])
+                .await;
+            let married = MIRA.family("Hoekstra");
+            sent.taken(married, &["number"]).await;
+            sent.has(married, 2).await;
+            if joined {
+                let waiting = queue(&sent.v2.pix, "").await;
+                let pair = candidate(&sent.v2.pix, &waiting.rows[0].id).await;
+                let link = body("link", &pair, "");
+                let answer = decide(&sent.v2.pix, &pair.id, &link).await;
+                assert!(answer.status.is_success(), "{}", answer.body);
+            }
+            let next = ILSE.given("Mira").on(("2020-02-01", ""));
+            sent.refused(next).await;
+            // What the refusal says: the one who has it now, unchanged with the first day,
+            // and then the change.
+            let known = married.on(("2020-02-01", ""));
+            sent.taken(known, &[]).await;
+            sent.taken(known.family("Verschuur"), &[]).await;
+            // The next patient, once the last day of the one before was sent.
+            let over = known.family("Verschuur").on(("2020-02-01", "2021-01-31"));
+            sent.taken(over, &["number"]).await;
+            let next = next.on(("2021-02-01", ""));
+            sent.taken(next, &["number"]).await;
+            sent.has(next, 3).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_late_message_after_a_removal_does_not_open_the_number_to_the_next_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(MIRA, &[]).await;
+        sent.remove().await;
+        sent.taken(MIRA, &[]).await;
+        let next = ILSE.given("Mira");
+        sent.refused(next).await;
+        sent.refused(next.on(("2020-02-01", ""))).await;
+        sent.has(MIRA, 1).await;
+        // She was sent again rightly: unchanged with the first day, then the change.
+        let first = ("2019-01-01", "");
+        sent.taken(MIRA.on(first), &[]).await;
+        sent.taken(MIRA.family("Verschuur").on(first), &[]).await;
+        // Or she is removed again, and the next patient has a record of their own.
+        sent.remove().await;
+        sent.taken(next, &[]).await;
+        sent.has(next, 2).await;
+    }
+}
+
+#[tokio::test]
+async fn an_ordinary_hospital_has_no_message_refused() {
+    if !e2e_enabled() {
+        return;
+    }
+    let unnamed = MIRA.given("Baby girl").born("2026-10-20");
+    for face in FACES {
+        for days in [("", ""), ("2020-02-01", "")] {
+            // One birth date is corrected, and the message comes twice.
+            let mut sent = Sent::start(face).await;
+            let mistyped = MIRA.born("1950-02-01").on(days);
+            sent.taken(mistyped, &[]).await;
+            sent.taken(mistyped, &[]).await;
+            let right = MIRA.on(days);
+            sent.taken(right, &[]).await;
+            sent.taken(right, &[]).await;
+            // She marries, and a message from before it comes late and is sent again.
+            let married = right.family("Verschuur");
+            sent.taken(married, &[]).await;
+            sent.taken(right, &[]).await;
+            sent.taken(married, &[]).await;
+            sent.has(married, 1).await;
+
+            // A newborn gets a name, then the family name of the father.
+            let mut sent = Sent::start(face).await;
+            let unnamed = unnamed.on(days);
+            sent.taken(unnamed, &[]).await;
+            sent.taken(unnamed.given("Mirabel"), &["name"]).await;
+            let named = unnamed.given("Mirabel").family("Verschuur");
+            sent.taken(named, &[]).await;
+            sent.taken(named, &[]).await;
+            sent.has(named, 1).await;
+        }
+    }
+}

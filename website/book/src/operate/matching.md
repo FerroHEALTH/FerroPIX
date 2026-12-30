@@ -182,7 +182,12 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected
-  number". When a steward linked that record, it stays, and the pair waits.
+  number". **Any other number of that domain takes the record out of its patient as well**, also a
+  typing error, or a new hospital number that is sent before the hospital merges the two. It
+  holds for a child under five, and for a patient whose name changed in the same message. The record then
+  waits beside its patient, the pair is in the queue, and the results are on two patients until
+  the source sends the right number again, which joins them at once. When a steward linked that
+  record, or a steward or a source merged its patient, it stays, and the pair waits.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
   conflict, when each holds a number of one identifier domain that the other does not. A

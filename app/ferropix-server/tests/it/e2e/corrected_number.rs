@@ -20,6 +20,7 @@ use super::pixm::{Harness, synthetic_seeds};
 use super::silent::{ago, carrying, of};
 use super::undone::owner;
 use super::unread::fed;
+use super::{BSN_SYSTEM, bsn};
 
 /// The three patients of the hospital's H-1 and H-2 and of the laboratory's L-1.
 async fn owners(harness: &Harness) -> [Vec<String>; 3] {
@@ -197,5 +198,70 @@ async fn one_order_of_birth_joins_no_girl_and_boy_through_a_record_without_a_sex
                 }
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn a_wrong_number_of_one_child_waits_until_the_right_one_comes_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let one = || async {
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await
+            == owner(&harness, LABORATORY_DOMAIN, "L-1").await
+    };
+    let hospital = of(&ago(400), &["Ada"], json!({}));
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
+    let said = |value| of_child(400, "Ada", value);
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &said("H-1")).await;
+    assert!(one().await, "the right number");
+    // Nobody has H-7, so the hospital's number of the laboratory's record is of no child.
+    for round in 0..2 {
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &said("H-7")).await;
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
+        assert!(!one().await, "the wrong number, round {round}");
+        assert_eq!(1, queue(&harness, "").await.total, "the pair waits");
+    }
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &said("H-1")).await;
+    assert!(one().await, "the right number again");
+    assert_eq!(0, queue(&harness, "").await.total, "nothing waits");
+}
+
+#[tokio::test]
+async fn a_changed_practice_number_takes_the_hospitals_record_out_unless_its_own_is_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let hospital = |practice: &str| {
+        let numbers = json!({"identifier": [
+            {"system": HOSPITAL_DOMAIN, "value": "H-1"},
+            {"system": BSN_SYSTEM, "value": bsn(0).expose()},
+            {"system": PRACTICE_DOMAIN, "value": practice}
+        ]});
+        of(&ago(400), &["Ada"], numbers)
+    };
+    let practice = of(&ago(400), &["Ada"], json!({}));
+    for named in [false, true] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let one = || async {
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await
+                == owner(&harness, PRACTICE_DOMAIN, "P-1").await
+        };
+        fed(&harness, PRACTICE_DOMAIN, "P-1", &practice).await;
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital("P-1")).await;
+        if named {
+            let laboratory = of_child(400, "Ada", "H-1");
+            fed(&harness, LABORATORY_DOMAIN, "L-1", &laboratory).await;
+        }
+        assert!(one().await, "one child");
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital("P-7")).await;
+        assert_eq!(
+            named,
+            one().await,
+            "a record that names H-1 keeps it: {named}"
+        );
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital("P-1")).await;
+        assert!(one().await, "the practice's number again");
     }
 }

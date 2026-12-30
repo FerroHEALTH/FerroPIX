@@ -10,7 +10,7 @@
 //! comparator of each field, [`blocking`] the keys a pair must share to be
 //! scored, [`scorer`] the Fellegi-Sunter weights, the score, the grade and
 //! the evidence, [`conflict`] what holds a link for review, [`unread`] what a Source
-//! stated that is not read, and [`estimate`] the `u` a field's value frequencies
+//! stated that is not read, [`placeholder`] the names given for want of one, and [`estimate`] the `u` a field's value frequencies
 //! give. The same inputs give the same score, grade
 //! and evidence, bit for bit.
 //!
@@ -25,6 +25,7 @@ pub mod estimate;
 pub mod features;
 pub mod jaro;
 pub mod normalise;
+pub mod placeholder;
 pub mod scorer;
 pub mod subject;
 pub mod unread;

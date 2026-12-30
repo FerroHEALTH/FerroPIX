@@ -63,6 +63,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         multiple_birth,
         names,
         stand_in,
+        placeholders: _,
         birth,
         birth_month: _,
         gender,
@@ -359,6 +360,13 @@ pub fn changed(
         born,
         another: other && named && !shared && given().next().is_some(),
     })
+}
+
+/// Whether the birth dates `held` and `fed` state differ in what both state.
+#[must_use]
+pub fn born_apart(held: &Subject, fed: &Subject) -> bool {
+    let dates = held.birth.zip(fed.birth);
+    dates.is_some_and(|(was, is)| other_date((was, held.birth_month), (is, fed.birth_month)))
 }
 
 /// Whether the birth dates `a` and `b` differ in what both state, each beside the month of

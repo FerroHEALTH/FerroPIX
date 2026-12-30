@@ -21,9 +21,9 @@ use uuid::Uuid;
 use crate::feed::unclear::Unclear;
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store};
-use crate::matching::conflict;
 use crate::matching::features::{self, Changed};
-use crate::matching::subject::{Birth, Subject};
+use crate::matching::subject::Subject;
+use crate::matching::{conflict, placeholder};
 
 use crate::store::identifier::Ending;
 use crate::store::record::{self, Domain, RecordId};
@@ -459,37 +459,49 @@ pub(super) async fn compared(
     features: &[u8],
     (fed, message): (&Subject, Option<&Subject>),
 ) -> Result<Changed, StoreError> {
-    let mut asked = features::year_alone(features, fed)?;
+    let mut asked = features::year_alone(features, fed)? || !fed.placeholders.is_empty();
     if let Some(message) = message {
-        asked |= features::year_alone(features, message)?;
+        asked |= features::year_alone(features, message)? || !message.placeholders.is_empty();
     }
-    let month = if asked {
-        month_held(connection, record).await?
+    let mut held = if asked {
+        Some(held(connection, record).await?)
     } else {
         None
     };
+    let month = held.as_ref().and_then(|held| held.birth_month);
     let mut changed = features::changed(features, fed, month)?;
-    if let Some(message) = message {
-        changed.another |= features::changed(features, message, month)?.another;
+    let own = message
+        .map(|message| features::changed(features, message, month))
+        .transpose()?;
+    // The features do not say which name was given for want of one.
+    if held.is_none() && (changed.given || own.is_some_and(|own| own.given)) {
+        held = Some(self::held(connection, record).await?);
+    }
+    if let Some(held) = &held {
+        changed = placeholder::apart(changed, held, fed)?;
+    }
+    if let (Some(message), Some(mut own)) = (message, own) {
+        if let Some(held) = &held {
+            own = placeholder::apart(own, held, message)?;
+        }
+        changed.another |= own.another;
     }
     Ok(changed)
 }
 
-/// Returns the month the birth date of the head of `record` is stated to, which its features do
-/// not hold.
-async fn month_held(
-    connection: &mut PgConnection,
-    record: &Locked,
-) -> Result<Option<u8>, StoreError> {
-    let date: Option<String> = sqlx::query_scalar(
-        "SELECT demographics ->> 'birthDate' FROM pix.source_record_version
+/// Returns the patient the head of `record` states, of whom its features do not hold the month
+/// of a birth date without its day, nor which name was given for want of one.
+async fn held(connection: &mut PgConnection, record: &Locked) -> Result<Subject, StoreError> {
+    let text: String = sqlx::query_scalar(
+        "SELECT demographics::text FROM pix.source_record_version
          WHERE record_id = $1 AND version = $2",
     )
     .bind(record.id.uuid())
     .bind(record.head)
     .fetch_one(connection)
     .await?;
-    Ok(date.as_deref().and_then(Birth::month_alone))
+    let patient = demographics::patient(&text)?;
+    Ok(Subject::from_patient(&patient, BTreeSet::new()))
 }
 
 #[cfg(test)]

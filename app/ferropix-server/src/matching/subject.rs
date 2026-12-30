@@ -21,7 +21,7 @@ use fhir_types::r4::patient::{Patient, PatientMultipleBirth};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::matching::{normalise, unread};
+use crate::matching::{normalise, placeholder, unread};
 
 /// How many days after its birth a child may still have a stand-in for a name.
 ///
@@ -330,6 +330,9 @@ pub struct Subject {
     /// is temporary (FHIR R4 `name-use`, `temp`).
     #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
     pub stand_in: bool,
+    /// The places in `names` of those given for want of one (`crate::matching::placeholder`).
+    #[serde(skip)]
+    pub placeholders: Vec<usize>,
     /// The birth date.
     #[serde(rename = "b", skip_serializing_if = "Option::is_none")]
     pub birth: Option<Birth>,
@@ -379,16 +382,21 @@ impl Subject {
     /// the identifiers it carries in `local` domains.
     #[must_use]
     pub fn from_patient(patient: &Patient, local_identifiers: BTreeSet<IdentifierKey>) -> Self {
-        let mut names: Vec<(u8, Name)> = patient
+        let mut names: Vec<(u8, bool, Name)> = patient
             .name
             .iter()
-            .filter_map(|name| Some((name_rank(name), read_name(name)?)))
+            .filter_map(|name| Some((name_rank(name), placeholder::is_one(name), read_name(name)?)))
             .collect();
-        names.sort_by_key(|(rank, _)| *rank);
+        names.sort_by_key(|(rank, _, _)| *rank);
+        let placeholders = names
+            .iter()
+            .enumerate()
+            .filter_map(|(place, (_, wanting, _))| wanting.then_some(place))
+            .collect();
         let stand_in = names
             .iter()
-            .find(|(_, name)| !name.given.is_empty())
-            .is_some_and(|(rank, _)| *rank == TEMPORARY);
+            .find(|(_, _, name)| !name.given.is_empty())
+            .is_some_and(|(rank, _, _)| *rank == TEMPORARY);
         let mut addresses: Vec<_> = patient
             .address
             .iter()
@@ -436,7 +444,8 @@ impl Subject {
         Self {
             multiple_birth: MultipleBirth::read(patient),
             stand_in,
-            names: names.into_iter().map(|(_, name)| name).collect(),
+            placeholders,
+            names: names.into_iter().map(|(_, _, name)| name).collect(),
             birth: patient
                 .birth_date
                 .as_ref()
@@ -517,6 +526,7 @@ impl fmt::Debug for Subject {
             .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
             .field("stand_in", &self.stand_in)
+            .field("placeholders", &self.placeholders.len())
             .field("birth", &self.birth.is_some())
             .field("birth_month", &self.birth_month.is_some())
             .field("gender", &self.gender.is_some())

@@ -216,6 +216,23 @@ impl Feeder {
         Box::pin(self.whose(transaction, (present, head), of, (patient, periods))).await
     }
 
+    /// Returns the record a message of `revising` with `patient` is written on, as [`Self::held`]
+    /// does, and how its periods stand to the one held of that record.
+    async fn standing(
+        &self,
+        transaction: &mut PgConnection,
+        (revising, patient, context): (&Revising<'_>, &Patient, &Context),
+        identity: &attempt::Identity,
+        under: Option<&str>,
+    ) -> Result<(Target, Standing), FeedError> {
+        let periods = own_periods(identity, patient, context);
+        let fed = (revising, patient, periods.as_deref());
+        let target = self.held(&mut *transaction, fed, identity, under).await?;
+        let held = (dated(target.locked), periods);
+        let stated = Standing::read(transaction, held, (revising, identity)).await?;
+        Ok((target, stated))
+    }
+
     /// Returns the domains and the identity the message of `revising` with `patient` is fed under.
     async fn identified(
         &self,
@@ -250,12 +267,10 @@ impl Feeder {
             }
         };
         let under = opened.then_some(domains.fingerprint.as_str());
-        let periods = own_periods(&identity, patient, context);
-        let fed = (revising, patient, periods.as_deref());
-        let Target { locked, head, from } =
-            self.held(&mut *transaction, fed, &identity, under).await?;
-        let held = (dated(locked), periods);
-        let stated = Standing::read(&mut *transaction, held, (revising, &identity)).await?;
+        let sent = (revising, patient, context);
+        let (Target { locked, head, from }, stated) = self
+            .standing(&mut *transaction, sent, &identity, under)
+            .await?;
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, &mut identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));

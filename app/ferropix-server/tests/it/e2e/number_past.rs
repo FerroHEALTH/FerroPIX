@@ -262,14 +262,14 @@ impl Sent {
     pub(super) async fn taken(&mut self, message: Message, fields: &[&'static str]) {
         let told = self.send(message).await;
         let fields = fields.iter().copied().collect();
-        assert_eq!(Some(fields), told, "{:?}: {message:?}", self.face);
+        assert_eq!(Some(fields), told, "{:?}: P-{}", self.face, self.count);
     }
 
     /// Sends `message`, which is not applied and changes nothing.
     pub(super) async fn refused(&mut self, message: Message) {
         let before = self.held().await;
         let told = self.send(message).await;
-        assert_eq!(None, told, "{:?}: {message:?}", self.face);
+        assert_eq!(None, told, "{:?}: P-{}", self.face, self.count);
         assert_eq!(before, self.held().await, "{:?}", self.face);
     }
 

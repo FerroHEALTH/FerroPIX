@@ -105,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -121,6 +121,7 @@ impl Case {
         Self::FeedErased,
         Self::FeedSurvivorNotFound,
         Self::FeedHolderUnclear(Unclear::Another),
+        Self::FeedHolderUnclear(Unclear::Person),
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Returned),
         Self::FeedHolderUnclear(Unclear::Early),
@@ -362,6 +363,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Person),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: a patient with another given name and another birth date has this identifier; the same patient: send the new name with the birth date as it was first, then the birth date in a second message; another patient: send them under an identifier of their own",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

@@ -272,6 +272,20 @@ pub enum Born {
     WithFamily,
 }
 
+/// Whether a message is of another patient than the one a record holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Another {
+    /// Nothing says so.
+    #[default]
+    No,
+    /// The one held had no name of their own, and the one of the message is born at another
+    /// time or states another sex.
+    Unnamed,
+    /// The birth dates differ and no given name of one is a given name of the other or its
+    /// beginning, as an initial is.
+    Yes,
+}
+
 /// What a message changes of who the patient of a record is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Changed {
@@ -279,9 +293,8 @@ pub struct Changed {
     pub given: bool,
     /// What is told of the birth date.
     pub born: Born,
-    /// Whether the two are different patients: the birth dates differ and no given name of
-    /// one is a given name of the other or its beginning, as an initial is.
-    pub another: bool,
+    /// Whether the two are different patients.
+    pub another: Another,
 }
 
 impl Changed {
@@ -358,7 +371,11 @@ pub fn changed(
     Ok(Changed {
         given: given_changed,
         born,
-        another: other && named && !shared && given().next().is_some(),
+        another: if other && named && !shared && given().next().is_some() {
+            Another::Yes
+        } else {
+            Another::No
+        },
     })
 }
 

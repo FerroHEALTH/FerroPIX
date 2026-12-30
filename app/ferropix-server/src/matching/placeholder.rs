@@ -8,7 +8,7 @@
 
 use fhir_types::r4::human_name::HumanName;
 
-use crate::matching::features::{self, Born, Changed, FeaturesError};
+use crate::matching::features::{self, Another, Born, Changed, FeaturesError};
 use crate::matching::subject::Subject;
 
 /// Whether `name` is one its bearer has for want of a name of their own: `temp` is given at
@@ -81,13 +81,17 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
     Ok(match (was.named, is.named) {
         (false, true) if was.wanting => Changed {
             given: true,
-            another: is_other(held, fed, changed.another),
+            another: if is_other(held, fed, changed.another != Another::No) {
+                Another::Unnamed
+            } else {
+                Another::No
+            },
             born,
         },
         (true, false) if is.wanting => Changed {
             given: true,
             born,
-            another: apart,
+            another: if apart { Another::Yes } else { Another::No },
         },
         // One stand-in is given to many, so another date is told; it can be an estimate put right.
         (false, false) if was.wanting && is.wanting => Changed { born, ..changed },

@@ -98,3 +98,20 @@ async fn a_child_gets_a_name_and_a_corrected_birth_date_in_one_message() {
         sent.has(mirabel, 1).await;
     }
 }
+
+#[tokio::test]
+async fn an_unknown_patient_gets_their_name_and_birth_date_in_one_message() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        // An emergency department estimates the birth date.
+        let unknown = MIRA.given("Unknown").born("1960-01-01").named("temp");
+        sent.taken(unknown.local(), &[]).await;
+        sent.taken(ILSE.local(), &["name", "birth date"]).await;
+        sent.has(ILSE.local(), 1).await;
+        // From then on another person is refused.
+        sent.refused(MIRA.local()).await;
+    }
+}

@@ -411,7 +411,7 @@ impl Feeder {
                 Err(FeedError::HolderUnclear(late(when)))
             }
             Whose::Present => Ok(Target {
-                locked: Some(present.asked()),
+                locked: Some(present.asked(write::Holder::Asked)),
                 head,
                 from: None,
             }),
@@ -548,7 +548,7 @@ pub(super) async fn compared(
         if let Some(held) = &held {
             own = placeholder::apart(own, held, message)?;
         }
-        changed.another |= own.another;
+        changed.another = changed.another.max(own.another);
     }
     Ok(changed)
 }

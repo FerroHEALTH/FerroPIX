@@ -540,8 +540,8 @@ impl Feeder {
         };
         let written =
             write::add_version(connection, self.store.sealer(), written, context, reading).await?;
-        if locked.holder == write::Holder::Asked && written.changed.another {
-            return Err(FeedError::HolderUnclear(Unclear::Another));
+        if let Some(why) = locked.holder.refuses(written.changed.another) {
+            return Err(FeedError::HolderUnclear(why));
         }
         Ok(written)
     }

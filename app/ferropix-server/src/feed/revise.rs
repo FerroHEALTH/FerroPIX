@@ -192,6 +192,12 @@ impl Feeder {
         let now = jiff::Timestamp::now();
         let elsewhen = periods.is_some_and(Periods::elsewhen);
         let numbered = identity.domain.kind == DomainKind::Authoritative;
+        let holder = match identity.domain.kind {
+            DomainKind::Authoritative => Holder::Asked,
+            // A master identity of another manager can come to state another of its records.
+            _ if revising.master.is_some() => Holder::Settled,
+            _ => Holder::Local,
+        };
         let unsure = |locked: &Locked| {
             let past = locked.removed || locked.returned();
             locked.unsure(now) || if past { numbered } else { elsewhen }
@@ -206,7 +212,7 @@ impl Feeder {
         };
         let Some(present) = locked.filter(|locked| restarted || unsure(locked)) else {
             return Ok(Target {
-                locked: locked.map(|locked| if numbered { locked.asked() } else { locked }),
+                locked: locked.map(|locked| locked.asked(holder)),
                 head,
                 from: None,
             });
@@ -425,7 +431,7 @@ fn asking<'a>(
 ) -> Fed<'a> {
     let has = |stated: Option<Stated>, part| stated.is_some_and(|all| all.parts.has(part));
     let older = |part| has(revising.stated, part) && !has(fed.stated, part);
-    let asked = locked.is_some_and(|locked| locked.holder == Holder::Asked);
+    let asked = locked.is_some_and(|locked| locked.holder != Holder::Settled);
     if !asked || ![Part::Names, Part::BirthDate].into_iter().any(older) {
         return fed;
     }

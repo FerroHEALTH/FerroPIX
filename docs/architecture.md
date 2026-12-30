@@ -460,15 +460,17 @@ with `409` and the console re-reads. No specification governs the
 boundaries: our own design.
 
 - **A message about another person under a number of a `local` domain waits for a steward**
-  (`src/feed/waiting/`, #1428). It is refused in its own transaction when the given name and the
-  birth date both differ, then kept whole and sealed in a second one, beside a question on the
+  (`src/feed/waiting/`, #1428). It is refused in its own transaction when two
+  of the first given name, the birth date and the number of a domain that gives a person one
+  differ (#1447, #1448), then kept whole and sealed in a second one, beside a question on the
   record; `source_record.standing` says that one stands, so an ordinary message learns it from
   the row it locks and runs no statement more. While it stands, a message that states neither the
   given name nor the birth date held waits too. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
   §2.3.2: a message in a queue as safe as the database may be acknowledged), ITI-104 `422`, since
   FHIR R4 names no accepted status for an update. **One patient** applies what waits in its order
   in one transaction and keeps the patient before, sealed; **another patient** deletes it and
-  keeps a digest of the first given name, by which that person is refused whatever the birth date;
+  keeps digests of the first given name, the birth date and those numbers where they differ, by
+  any of which that person is refused;
   the undo takes either back, "one patient" only while the record is as the answer left it. Each
   carries the version and the last message the steward read. "One patient" keeps a death the record
   has, and tells when what waited was too old to write anything. A question says whether what waits
@@ -758,7 +760,7 @@ The identifier a record is fed under ends the same way in an `authoritative` dom
 (`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
-record, and its end changes nothing; a message with another given name and another birth date
+record, and its end changes nothing; a message about another patient
 waits for a steward there (section 4.3, #1428). The next patient fed under an authoritative one gets a record of their
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had

@@ -440,7 +440,7 @@ export const nl: ConsoleMessages = {
     questions: {
         title: 'Dezelfde patiënt?',
         description:
-            'Een bericht gaf een nummer een andere naam en geboortedatum. Het wacht tot u zegt van wie het nummer is.',
+            'Een bericht gaf een nummer een andere naam, geboortedatum of een ander nationaal nummer. Het wacht tot u zegt van wie het nummer is.',
         answeredDescription: 'Wat een databeheerder zei, het laatste eerst.',
         caption: (count: string) => `${count} vragen`,
         question: 'Vraag',

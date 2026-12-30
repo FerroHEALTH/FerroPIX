@@ -247,7 +247,8 @@ day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
 
 This concerns the numbers a system gives itself, those of a `local` domain. A message with
 another given name and another birth date than the patient who has the number was written over
-that patient, with a warning. Now it waits for a data steward, and nothing of it is in the index
+that patient, with a warning. So was one with another national number and one of these two. Now
+it waits for a data steward, and nothing of it is in the index
 until they answer ([who decides, and how](steward-guide.md#same-patient)).
 
 **Before the upgrade, agree who answers.** It is a data steward, somebody who can look in the
@@ -278,17 +279,25 @@ the second is not found by name, birth date or number. When the patient in the b
 one, do not use what the number shows: register them under a new number and send that. It works
 without a steward.
 
-**An urgent correction does not have to wait.** The source sends the new name with the birth date
-as it was, and then the birth date in a second message. Both are taken, and the question ends.
+**An urgent correction does not have to wait.** The source sends one change at a
+time: the national number, the name and the birth date each in a message of its own. All are taken,
+and the question ends.
 
 **Have the systems that register an unknown patient or a newborn send the name with the use
 `temp`,** or `TEMP` in XPN-7. Then the real name is taken in one message in the ordinary cases
 ([which ones](matching.md#the-number-a-record-is-fed-under)). Without that use FerroPIX reads
 "Unknown" as a name, and the message that names the patient waits.
 
-**Not every second patient is caught.** Twins, a father and son with one given name, a missing name
-or birth date, an initial in common and a person sent in two messages are still written over the
-patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
+**A corrected national number alone is taken as before,** and so are a marriage and a second name. A
+number corrected in one message with the first given name or the birth date waits.
+
+**Not every second patient is caught.** Twins, or a father and son with one given name, of whom one
+has no national number in the message, a missing name or birth date, and a person sent one change at
+a time are still written over the patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
+
+**Under the numbers of an `authoritative` domain, a second name or an initial in common no longer
+counts as the same given name.** "Mira" and "Ilse M." with another birth date are two patients, so
+such a message is refused with `AE` or `422`, which says what to send.
 
 A patient who was written over before the upgrade stays as they are. Nothing asks about them.
 

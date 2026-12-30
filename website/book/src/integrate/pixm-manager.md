@@ -139,7 +139,7 @@ A feed that is refused changes nothing:
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
 | an identifier that is or was another patient's, when the message does not say whose it is, states another given name and another birth date, names a nameless child with another sex, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
-| another given name and another birth date than the patient who has the identifier, in a `local` domain | `422`, `business-rule`, "not yet in the index, kept for a data steward": the request is kept, and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. FHIR R4 names no status for an update that is kept, so it is not `202` |
+| two of another given name, another birth date and another national number than the patient who has the identifier, in a `local` domain | `422`, `business-rule`, "not yet in the index, kept for a data steward": the request is kept, and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. FHIR R4 names no status for an update that is kept, so it is not `202` |
 | the same, after a data steward said that it is another patient | `422`, `business-rule`; send them under an identifier of their own |
 
 A `422` does not pass by itself: the same request gets it again. Put the request aside, go

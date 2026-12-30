@@ -63,6 +63,7 @@ mod subscription_owner;
 mod subscriptions;
 pub(crate) mod supplier;
 mod survival;
+mod third_record;
 mod told;
 mod twins;
 mod two_numbers;

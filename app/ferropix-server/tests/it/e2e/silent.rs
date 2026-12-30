@@ -25,7 +25,7 @@ use super::unread::{child, fed, joined, yesterday};
 use super::{BSN_SYSTEM, bsn};
 
 /// The date `days` days ago, as FHIR writes one.
-fn ago(days: i64) -> String {
+pub(super) fn ago(days: i64) -> String {
     let today = jiff::tz::Offset::UTC.to_datetime(jiff::Timestamp::now());
     let then = today
         .date()
@@ -35,7 +35,7 @@ fn ago(days: i64) -> String {
 }
 
 /// `said` of a patient born `born`, called `given`.
-fn of(born: &str, given: &[&str], mut said: Value) -> Value {
+pub(super) fn of(born: &str, given: &[&str], mut said: Value) -> Value {
     said["birthDate"] = json!(born);
     said["name"] = json!([{"family": "Wolderink", "given": given}]);
     said
@@ -131,7 +131,7 @@ async fn two_newborns_of_one_order_or_one_number_of_the_hospital_are_one() {
 }
 
 /// The laboratory's record of a newborn that carries the hospital's number `value`.
-fn carrying(value: &str) -> Value {
+pub(super) fn carrying(value: &str) -> Value {
     json!({"identifier": [
         {"system": LABORATORY_DOMAIN, "value": "L-1"},
         {"system": BSN_SYSTEM, "value": bsn(0).expose()},
@@ -482,7 +482,7 @@ async fn aged(harness: &Harness, days: i32) {
 
 /// Two children of 200 days without a name of their own, the hospital's H-1 and the
 /// laboratory's L-1, whose records began at the birth.
-async fn from_birth(harness: &Harness) {
+pub(super) async fn from_birth(harness: &Harness) {
     let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
     for (system, value) in records {
         fed(harness, system, value, &json!({})).await;

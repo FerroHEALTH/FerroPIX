@@ -481,8 +481,21 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   ([HL7 v2](../integrate/hl7v2-face.md#when-a-message-is-refused), [ITI-104](../integrate/pixm-manager.md#feed-the-cross-reference-iti-104)).
 
 The first patient ever fed under a number is found by it at once, also when its period
-begins later. In a `local` domain none of this applies: the number is the key of the
-system's own record, and its end changes nothing.
+begins later. In a `local` domain the number is the key of the system's own record, and its end
+changes nothing.
+
+**A number of a `local` domain does not pass on to another patient.** A message that changes the
+given name and the birth date at once is refused there too, with `422` or `AE`:
+
+- **the same patient:** send the new name with the birth date as it was, then the birth date in a
+  second message. A system that sends the whole patient each time is refused at every message until
+  the two are saved apart;
+- **another patient:** send them under a number of their own.
+
+A patient without a name of their own, sent with the use `temp` or `anonymous` or as `TEMP` in
+XPN-7, gets a name and any birth date in one message, with a warning at each, such as an unknown
+patient of the emergency department. Without that use FerroPIX reads "Unknown" as a name. A master
+identity of ITI-93 is not asked: its manager can come to state another of its records.
 
 A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
 they hold.

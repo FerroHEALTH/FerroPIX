@@ -143,7 +143,15 @@ gets no record back by this: have them sent under a number that is theirs now.
 
 ## Numbers that were removed or passed on, from v0.0.78
 
-This concerns the numbers of an `authoritative` domain. A source sees more messages refused
+**Under the numbers a hospital gives itself, those of a `local` domain, one message is refused
+that was stored before:** one with another given name and another birth date than the patient who
+has the number. It was written over that patient, with a warning. Send the same patient in two
+messages, the name first, and another patient under a number of their own. Have the systems that
+register an unknown patient or a newborn send the name with the use `temp`, or `TEMP` in XPN-7:
+then the real name and birth date are taken in one message
+([how it is read](matching.md#the-number-a-record-is-fed-under)).
+
+The rest concerns the numbers of an `authoritative` domain. A source sees more messages refused
 than under v0.0.77, each with `422` or `AE` and a text that says what to send:
 
 - **another given name and another birth date in one message,** also within one birth year.

@@ -738,7 +738,8 @@ The identifier a record is fed under ends the same way in an `authoritative` dom
 (`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
-record, and its end changes nothing. The next patient fed under it gets a record of their
+record, and its end changes nothing; a message with another given name and another birth date is
+refused there too, unless the patient held had no name of their own (#1428). The next patient fed under an authoritative one gets a record of their
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had
 another holder (`reissued` is true) or was removed once (it is false), and when the message

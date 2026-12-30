@@ -402,6 +402,7 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
         return;
     }
     let harness = Harness::start(with_master()).await;
+    create_both(&harness, FHIR_JSON).await;
     let mother = "https://ehr.example.org/fhir/RelatedPerson/";
     applied(&feed(&harness, &both(mother), FHIR_JSON).await);
     merge_second_into_first(&harness, FHIR_JSON).await;

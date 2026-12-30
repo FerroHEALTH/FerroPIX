@@ -293,7 +293,7 @@ test('the messages that may be about another patient', async ({ page }) => {
     await signIn(page);
     await page.goto('/questions');
     await expect(page.getByRole('heading', { level: 1, name: 'Same patient?' })).toBeVisible();
-    await expect(page.getByText('Robin Example')).toBeVisible();
+    await expect(page.getByRole('row', { name: /Robin Example/ })).toBeVisible();
     await capture(page, 'questions');
 });
 

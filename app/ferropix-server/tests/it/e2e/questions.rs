@@ -12,12 +12,11 @@ use std::sync::Arc;
 use ferrohealth_telemetry::section::TelemetrySection;
 use ferrohealth_telemetry::telemetry::{Service, Telemetry};
 use ferropix_operator_api::overview::Overview;
-use ferropix_operator_api::question::{Answered, Question, Questions, State};
+use ferropix_operator_api::question::{self, Answered, Question, Questions, State, Undo, Verdict};
 use ferropix_server::feed::waiting::watch;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::StatusCode;
-use serde_json::json;
 
 use super::decisions::patient;
 use super::operator::{document, get, post};
@@ -59,21 +58,33 @@ async fn asked(harness: &Harness) -> Question {
 }
 
 /// Answers `question` with `verdict`, as somebody who read it.
-async fn answered(harness: &Harness, question: &Question, verdict: &str, reason: &str) -> Answer {
+async fn answered(
+    harness: &Harness,
+    question: &Question,
+    verdict: Verdict,
+    reason: &str,
+) -> Answer {
     let last = question.messages.last().expect("a message waits");
-    let body = json!({
-        "verdict": verdict, "version": question.record.version,
-        "message": last.id, "reason": reason
-    });
+    let body = question::Answer {
+        verdict,
+        version: question.record.version,
+        message: last.id.clone(),
+        reason: reason.to_owned(),
+    };
+    let body = serde_json::to_string(&body).expect("an answer serializes");
     let uri = format!("/operator/questions/{}/answer", question.id);
-    post(harness, &uri, &body.to_string()).await
+    post(harness, &uri, &body).await
 }
 
 /// Undoes the answer to `question`, as somebody who read it.
 async fn undone(harness: &Harness, question: &Question) -> Answer {
-    let body = json!({"version": question.record.version, "reason": "a mistake"});
+    let body = Undo {
+        version: question.record.version,
+        reason: String::from("a mistake"),
+    };
+    let body = serde_json::to_string(&body).expect("an undo serializes");
     let uri = format!("/operator/questions/{}/undo", question.id);
-    post(harness, &uri, &body.to_string()).await
+    post(harness, &uri, &body).await
 }
 
 /// The given names the record of `question` holds.
@@ -120,13 +131,19 @@ async fn one_patient_is_applied_listed_as_answered_and_undone() {
     }
     let harness = asking().await;
     let question = asked(&harness).await;
-    let refused = answered(&harness, &question, "one-patient", " ").await;
+    let refused = answered(&harness, &question, Verdict::OnePatient, " ").await;
     assert!(refused.status.is_client_error(), "a reason is needed");
-    let one = answered(&harness, &question, "one-patient", "a wrong registration").await;
+    let one = answered(
+        &harness,
+        &question,
+        Verdict::OnePatient,
+        "a wrong registration",
+    )
+    .await;
     let one: Answered = document(&one, "the answer");
     assert_eq!(question.record.person, one.person);
     assert_eq!(0, listed(&harness, "").await.total);
-    let again = answered(&harness, &question, "one-patient", "once more").await;
+    let again = answered(&harness, &question, Verdict::OnePatient, "once more").await;
     assert_eq!(StatusCode::CONFLICT, again.status, "{}", again.body);
     let page = listed(&harness, "?answered=true").await;
     assert_eq!(State::OnePatient, page.rows[0].state);
@@ -151,7 +168,7 @@ async fn another_patient_is_refused_until_the_answer_is_undone() {
     }
     let harness = asking().await;
     let question = asked(&harness).await;
-    let another = answered(&harness, &question, "another-patient", "two charts").await;
+    let another = answered(&harness, &question, Verdict::AnotherPatient, "two charts").await;
     assert_eq!(StatusCode::OK, another.status, "{}", another.body);
     let ilse = sent(&harness, "Verschuur", "Ilse", "1950-11-30").await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, ilse);

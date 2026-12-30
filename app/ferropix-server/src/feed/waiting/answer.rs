@@ -77,7 +77,8 @@ struct Asked {
     before: Option<Vec<u8>>,
 }
 
-/// Locks the record of `question` and the question, which has to be in `state`.
+/// Locks the record of `question` and the question, which has to be in `state`. A merge of the
+/// number closed the link of the record, whose person is the one of the latest link then.
 async fn asked(
     connection: &mut PgConnection,
     question: Uuid,
@@ -86,8 +87,8 @@ async fn asked(
     type Held = (Uuid, i32, bool, Option<Uuid>);
     let held: Option<Held> = sqlx::query_as(
         "SELECT r.id, r.head_version, r.active AND r.removed_at IS NULL,
-                (SELECT l.person_id FROM pix.link l
-                 WHERE l.record_id = r.id AND upper_inf(l.valid))
+                (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+                 ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1)
          FROM pix.source_record r
          WHERE r.id = (SELECT q.record_id FROM pix.holder_question q WHERE q.id = $1)
          FOR UPDATE OF r",

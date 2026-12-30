@@ -7,12 +7,13 @@
 # reads the inlined configs at the end. Download it and start it:
 #
 #   curl -fsSLO https://github.com/FerroHEALTH/FerroPIX/releases/latest/download/compose.yaml
-#   mkdir -p secrets && umask 077
+#   mkdir -p secrets && chmod 700 secrets
 #   openssl rand -base64 32 > secrets/ferropix-data-key
 #   openssl rand -hex 16 > secrets/postgres-password
 #   openssl rand -hex 16 > secrets/ferropix-db-password
 #   printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslrootcert=/etc/dev-ca/ca.pem' \
 #     "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
+#   chmod 644 secrets/*
 #   docker compose up --wait
 #   curl http://localhost:8080/health/readiness
 #
@@ -32,8 +33,10 @@
 # SECRETS. The four files under ./secrets are yours to create before the first
 # `docker compose up`, as above; compose refuses to start a service whose
 # secret source is missing. Each is mounted under /run/secrets/ and read from
-# there, never from the environment. Never commit them (.gitignore keeps
-# ./secrets out).
+# there, never from the environment. Compose mounts a file with the owner and
+# mode it has on your machine, and the server runs as uid 65532, so the files
+# are 0644, and the directory, 0700, keeps the other users of your machine
+# out. Never commit them (.gitignore keeps ./secrets out).
 #
 # THE CONSOLE. The `console` profile runs the operator console
 # (ghcr.io/ferrohealth/ferropix-console) beside the server, signed in through
@@ -43,7 +46,8 @@
 #
 #   openssl rand -hex 16 > secrets/console-oidc-client-secret
 #   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
-#   docker compose --profile console up --wait
+#   chmod 644 secrets/*
+#   docker compose --profile console up --wait --no-recreate
 #   open http://localhost:3000/
 #
 # THE HL7 v2 FACE. The `hl7v2` profile runs FerroTERM, the family's FHIR

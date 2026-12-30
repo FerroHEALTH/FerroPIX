@@ -166,7 +166,9 @@ such a change as well.
 From 1 January, under a number whose last day is over:
 
 - a patient sent unchanged stays one patient, with a new period, with the old one or with none.
-  One without a full birth date or a given name does so only with the period sent before;
+  One without a full birth date or a given name does so only with the period sent before. One
+  such message is refused: it states a last day alone that another patient of that number had
+  too. Send a period with a first day;
 - a change that states the period sent before stays with the patient. When that was a last day
   alone, such as the expiry date of a card, this holds only for a number that nobody else had
   and that was never removed;
@@ -174,7 +176,9 @@ From 1 January, under a number whose last day is over:
   the two wait for a steward: a marriage, a corrected birth date, a baby who gets a name.
 
 To keep one patient, have the source send the patient unchanged with the new period first, then
-the change.
+the change. This does not keep a patient without a full birth date or a given name. Send the new
+period of such a patient before the last day is over, or send both periods in one message, the
+old one with its first day.
 
 **A number listed twice in one message, with its old and its new period, needs the first day of
 the old one.** With the old last day alone v0.0.77 kept one patient. Now a change in such a

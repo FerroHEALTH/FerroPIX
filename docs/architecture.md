@@ -655,6 +655,20 @@ as above, or when both began in the first 180 days and share none. One same orde
 releases them, and so does the own number of one record carried by the other: its Source
 then says which patient it means, which another number both carry, such as the mother's,
 does not. ITI-119 and the scorer know no own number and grade such a pair `probable`.
+Nobody is joined by name while a record of the one may in this way be of another child than a
+record of the other, or while a third patient under the number may be either of the two or
+fits one of them alone (#1384). Every record of each patient counts, also one that no longer
+carries the number, and so does what a steward or a hard conflict keeps apart, of children
+under five years or without a name of their own. So a record that fits two children joins
+neither, in whatever order and however often each is sent, unless it carries the own number
+of one or states the same order. The own number says whose that one record is and nothing
+of those beside it: a Source that sends another one in its place, or leaves the first out
+for that of somebody else, takes its record out of the first person (`correct-number`), and
+the two persons stay two. A person whom a steward or a Source merged keeps the record, and
+the pair waits. One order joins nobody while a record with that order shows two children,
+as a girl and a boy. Under five years, two records that share the first given
+name and differ in the second are held in the same way; ITI-119 and
+`ferropix matching unconfirmed` do not compare second names.
 Children who are loaded later all begin on that day, so for them the Source is asked: while
 the child is under five years at the join, two persons that hold two numbers of one
 domain, each one that the other does not hold, wait, with the `two_numbers` conflict. A third record that fits

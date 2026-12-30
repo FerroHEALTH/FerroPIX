@@ -898,6 +898,7 @@ export const nl: ConsoleMessages = {
         merge: 'Samengevoegd',
         unmerge: 'Samenvoeging ongedaan',
         separate: 'Record uitgenomen',
+        'correct-number': 'Record verplaatst door een verbeterd nummer',
         'retry-delivery': 'Wachtend bericht opnieuw geprobeerd',
         'skip-delivery': 'Wachtend bericht overgeslagen',
         'subscription-assign': 'Abonnement aan een client gegeven',

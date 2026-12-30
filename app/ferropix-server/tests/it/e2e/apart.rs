@@ -308,22 +308,22 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     assert_eq!(own.person, person_of(&harness, "L-1").await.to_string());
 }
 
-/// Feeds the laboratory's record of Ada as `survivor`, and merges `subsumed`
-/// into it as the laboratory does (PIXm 3.1.0 §2:3.104.4.2).
-async fn merged_by_the_laboratory(harness: &Harness, subsumed: &str, survivor: &str) {
-    feed(harness, (LABORATORY_DOMAIN, survivor), "Ada", None).await;
+/// Feeds Ada's record `survivor` of `system`, and merges `subsumed` into it as its Source does
+/// (PIXm 3.1.0 §2:3.104.4.2).
+async fn merged_by(harness: &Harness, system: &str, subsumed: &str, survivor: &str) {
+    feed(harness, (system, survivor), "Ada", None).await;
     let message: Document = serde_json::from_str(&format!(
-        r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{LABORATORY_DOMAIN}","value":"{subsumed}"}}],"name":[{{"family":"Wolderink","given":["Ada"]}}],"gender":"female","birthDate":"1966-08-17","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{LABORATORY_DOMAIN}","value":"{survivor}"}}}}}}]}}"#
+        r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{system}","value":"{subsumed}"}}],"name":[{{"family":"Wolderink","given":["Ada"]}}],"gender":"female","birthDate":"1966-08-17","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{system}","value":"{survivor}"}}}}}}]}}"#
     ))
     .expect("a patient");
-    fed(harness, LABORATORY_DOMAIN, subsumed, &message).await;
+    fed(harness, system, subsumed, &message).await;
 }
 
 /// Asserts that no merge of the laboratory's record joins it to the hospital's,
 /// which has its number, name and birth date, and that neither does the undo.
 async fn assert_apart_through_merges(harness: &Harness) {
     for (subsumed, survivor) in [("L-1", "L-9"), ("L-9", "L-8")] {
-        merged_by_the_laboratory(harness, subsumed, survivor).await;
+        merged_by(harness, LABORATORY_DOMAIN, subsumed, survivor).await;
         let hospital = person_of(harness, "H-1").await;
         assert_ne!(hospital, person_of(harness, survivor).await, "{survivor}");
         feed(harness, HOSPITAL, "Ada", Some(0)).await;
@@ -360,4 +360,55 @@ async fn a_record_taken_out_of_a_person_stays_apart_when_its_source_merges_it() 
     let taken = separate(&harness, &both, 1, "two patients").await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     assert_apart_through_merges(&harness).await;
+}
+
+#[tokio::test]
+async fn a_pair_called_two_patients_stays_apart_when_both_sources_merge_theirs() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    called_two_patients(&harness).await;
+    merged_by(&harness, HOSPITAL_DOMAIN, "H-1", "H-9").await;
+    merged_by(&harness, LABORATORY_DOMAIN, "L-1", "L-9").await;
+    let survivors = [(HOSPITAL_DOMAIN, "H-9"), (LABORATORY_DOMAIN, "L-9")];
+    for record in survivors {
+        feed(&harness, record, "Ada", Some(0)).await;
+        let (hospital, laboratory) = (
+            person_of(&harness, "H-9").await,
+            person_of(&harness, "L-9").await,
+        );
+        assert_ne!(hospital, laboratory, "the decision stands after {record:?}");
+    }
+    let again = [(HOSPITAL_DOMAIN, "H-7"), (LABORATORY_DOMAIN, "L-7")];
+    for record in again.into_iter().chain(survivors) {
+        feed(&harness, record, "Ada", Some(0)).await;
+        let (hospital, laboratory) = (
+            person_of(&harness, "H-9").await,
+            person_of(&harness, "L-9").await,
+        );
+        assert_ne!(hospital, laboratory, "the decision stands after {record:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_pair_called_two_patients_stays_apart_when_either_merge_of_the_two_is_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    called_two_patients(&harness).await;
+    merged_by(&harness, HOSPITAL_DOMAIN, "H-1", "H-9").await;
+    merged_by(&harness, LABORATORY_DOMAIN, "L-1", "L-9").await;
+    undo_latest(&harness).await;
+    for record in [LABORATORY, (HOSPITAL_DOMAIN, "H-9")] {
+        feed(&harness, record, "Ada", Some(0)).await;
+        let survivor = person_of(&harness, "H-9").await;
+        assert_ne!(survivor, person_of(&harness, "L-1").await, "{record:?}");
+    }
+    undo_latest(&harness).await;
+    for record in [HOSPITAL, LABORATORY] {
+        feed(&harness, record, "Ada", Some(0)).await;
+        assert!(!joined(&harness).await, "{record:?}");
+    }
 }

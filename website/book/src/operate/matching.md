@@ -168,6 +168,26 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   order, or when one record carries the other's own number, as a laboratory sends the
   hospital's number of the child. See [How a newborn does not
   wait](#how-a-newborn-does-not-wait).
+  **None of this waits when every source sends the hospital's number of the child.** Ask
+  whoever arranges the interfaces of the midwife and the laboratory for it first. Without it,
+  2,000 births a year that three sources report can give up to 4,000 decisions, about 16
+  on each working day. That is a reckoning and not a measurement. A source that first
+  speaks of the child after 180 days waits too; it no longer ends the wait of the others.
+  A third record that fits two such children joins neither of them, unless it carries the
+  own number of one, also when each is sent again. When the two are one child, link them,
+  and link the third as well. When they are two, say so for that pair, and link the third to
+  the child it is about. **One case joins by name:** when the hospital gives one twin a name
+  and a late record still says "Baby", that record joins the twin who is "Baby" too. Look
+  at the third record when you name twins one at a time.
+- **A corrected number.** A laboratory that sent the hospital's number of one child, and
+  now sends that of the twin in its place, takes its record to the twin. The first child keeps
+  every other record, and the two stay two. The trail names it "Record moved by a corrected
+  number". **Any other number of that domain takes the record out of its patient as well**, also a
+  typing error, or a new hospital number that is sent before the hospital merges the two. It
+  holds for a child under five, and for a patient whose name changed in the same message. The record then
+  waits beside its patient, the pair is in the queue, and the results are on two patients until
+  the source sends the right number again, which joins them at once. When a steward linked that
+  record, or a steward or a source merged its patient, it stays, and the pair waits.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
   conflict, when each holds a number of one identifier domain that the other does not. A
@@ -245,7 +265,9 @@ of one child when at least one of them bears that name as the patient's own:
   may still show the stand-in years later.
 
 FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
-different second given names settle nothing, because some twins share the first. A name
+different second given names settle nothing, because some twins share the first. So until the
+fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
+name and the second ones differ, such as "Maria Ada" and "Maria Eva". A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 

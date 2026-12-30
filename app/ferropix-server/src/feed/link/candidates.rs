@@ -22,7 +22,7 @@ use crate::store::held;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::seal::SealError;
 
-use super::{Head, Me, Other, store};
+use super::{Head, Me, Other, Own, store};
 
 /// A row of [`FEED_OTHERS`]: tier, id, head version or the transaction that
 /// wrote the block row version read, person, scoring features and their
@@ -83,7 +83,7 @@ impl Blocked {
             person: self.person,
             subject,
             contradicts: contradicts(keys, me)?,
-            names_own: false,
+            own: Own::Unsaid,
         })
     }
 }
@@ -223,6 +223,7 @@ pub(in crate::feed) fn others(
             let (own, keys) = own_first(keys)?;
             let mut subject = Subject::default();
             read_into(&mut subject, (features, version), keys, me)?;
+            let own = whose(own, keys, me)?;
             let head = i32::try_from(head)
                 .map_err(|_wide| FeedError::Store(StoreError::VersionOverflow))?;
             read.deterministic.push(Other {
@@ -231,7 +232,7 @@ pub(in crate::feed) fn others(
                 person,
                 subject,
                 contradicts: contradicts(keys, me)?,
-                names_own: names_own(own, keys, me)?,
+                own,
             });
         } else {
             read.blocked.push(Blocked {
@@ -296,22 +297,28 @@ fn own_first(keys: Option<&[u8]>) -> Result<(IdentifierKey, Option<&[u8]>), Feed
     Ok((own, keys.and_then(|keys| keys.get(IdentifierKey::PACKED..))))
 }
 
-/// Returns whether `me` carries `own`, the own identifier of another record, or one of
-/// the packed keys `keys` that record carries is the own identifier of `me`: the one
+/// Returns what `own`, the own identifier of another record, and the packed keys `keys` that
+/// record carries say beside the numbers of `me`. When one carries that of the other, the one
 /// Source then says which patient of the other it means, as a laboratory does with the
 /// hospital's number.
 ///
 /// Another number both carry says less: it may be the mother's.
-fn names_own(own: IdentifierKey, keys: Option<&[u8]>, me: &Me<'_>) -> Result<bool, FeedError> {
-    if me.subject.local_identifiers.contains(&own) || me.authoritative.contains(&own) {
-        return Ok(true);
+fn whose(own: IdentifierKey, keys: Option<&[u8]>, me: &Me<'_>) -> Result<Own, FeedError> {
+    let mut said = Own::Unsaid;
+    for mine in me.subject.local_identifiers.iter().chain(&me.authoritative) {
+        if *mine == own {
+            return Ok(Own::Theirs);
+        }
+        if mine.domain() == own.domain() {
+            said = Own::Another;
+        }
     }
     for theirs in unpacked_keys(keys) {
         if me.own == Some(theirs.map_err(StoreError::Seal)?) {
-            return Ok(true);
+            return Ok(Own::Mine);
         }
     }
-    Ok(false)
+    Ok(said)
 }
 
 /// Returns whether one of the packed keys `keys` a record's head carries is

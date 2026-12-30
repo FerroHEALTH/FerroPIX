@@ -256,8 +256,7 @@ impl Feeder {
             self.held(&mut *transaction, fed, &identity, under).await?;
         let stated =
             Standing::read(&mut *transaction, locked, periods, (revising, &identity)).await?;
-        let periods = stated.periods.as_deref();
-        let undated = locked.filter(|_locked| periods.is_none());
+        let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, &mut identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
@@ -294,7 +293,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(&domain, own, periods).filter(|_own| !over);
+        me.own = valid_own(&domain, own, stated.periods.as_deref()).filter(|_own| !over);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -311,9 +310,8 @@ impl Feeder {
             )
             .await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
-        let at = revising.stated.and_then(|stated| stated.at);
         stated
-            .file(&mut *transaction, (locked.id, at), since)
+            .file(&mut *transaction, (locked.id, revising), since)
             .await?;
         if !since {
             self.wait(&mut *transaction, &me, message, (&domains.list, context))

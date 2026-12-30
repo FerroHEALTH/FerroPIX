@@ -155,13 +155,15 @@ impl Standing {
         }
     }
 
-    /// Writes the period that lasts longest as the one held of `record`, stated at the time `at`.
+    /// Writes the period that lasts longest as the one held of `record`, stated by the
+    /// message of `revising`.
     pub(super) async fn file(
         &self,
         transaction: &mut PgConnection,
-        (record, at): (RecordId, Option<Timestamp>),
+        (record, revising): (RecordId, &Revising<'_>),
         since: bool,
     ) -> Result<(), StoreError> {
+        let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
             Some(periods) if self.counts(since) => {
                 write::end_own(transaction, record, (periods.longest.as_ref(), at)).await

@@ -16,14 +16,16 @@
 use jiff::Timestamp;
 use sqlx::PgConnection;
 
+use crate::feed::attempt::{Identity, Revising};
 use crate::feed::untaken::Why;
 use crate::feed::whose::{Periods, start};
+use crate::feed::write::{self, Carried, Locked};
 use crate::store::StoreError;
-use crate::store::record::RecordId;
+use crate::store::record::{DomainId, RecordId};
 
 /// The period held of the identifier a record is fed under.
 #[derive(sqlx::FromRow)]
-pub(super) struct Filed {
+struct Filed {
     /// Its start and its end.
     period: String,
     /// Whether it ends.
@@ -34,18 +36,18 @@ pub(super) struct Filed {
 
 /// How the periods a message states stand to the one held.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Order {
+struct Order {
     /// Whether the message is older than the one that stated the period held.
-    pub older: bool,
+    older: bool,
     /// Whether it is newer.
-    pub newer: bool,
+    newer: bool,
     /// What its Source is told of its period.
-    pub told: Option<Why>,
+    told: Option<Why>,
 }
 
 impl Filed {
     /// Reads the period held of `record`, `None` when none is.
-    pub(super) async fn read(
+    async fn read(
         connection: &mut PgConnection,
         record: RecordId,
     ) -> Result<Option<Self>, StoreError> {
@@ -64,7 +66,7 @@ impl Filed {
     ///
     /// Of two messages of one time, or of an unknown one, the one that arrived last counts. Its
     /// Source is told when it takes a last day away and names no other first day.
-    pub(super) fn order(&self, periods: &Periods, at: Option<Timestamp>) -> Order {
+    fn order(&self, periods: &Periods, at: Option<Timestamp>) -> Order {
         let compared = at
             .zip(self.stated_at)
             .map(|(at, held)| at.as_microsecond().cmp(&held));
@@ -83,5 +85,95 @@ impl Filed {
             (self.ends && open && !newer && !renewed).then_some(Why::Lifted)
         };
         Order { older, newer, told }
+    }
+}
+
+/// What a message states of the identifier a record is fed under, against what is held of it.
+pub(super) struct Standing {
+    /// Its periods, `None` when it states none and when it is older than the period held.
+    pub periods: Option<Box<Periods>>,
+    /// Whether it states none.
+    unstated: bool,
+    /// How they stand to the one held.
+    order: Order,
+    /// When the message was.
+    at: Option<Timestamp>,
+    /// The domain and the HMAC of the identifier.
+    own: (DomainId, [u8; 32]),
+    /// The identifier as the message lists it, for a message that is newer.
+    listed: Option<Carried>,
+}
+
+impl Standing {
+    /// Reads how the `periods` of the message of `revising` stand to the one held of the record
+    /// `locked`, which is fed under `identity`.
+    ///
+    /// A message that states none says nothing of the period sent before, which stands.
+    pub(super) async fn read(
+        transaction: &mut PgConnection,
+        locked: Option<Locked>,
+        periods: Option<Box<Periods>>,
+        (revising, identity): (&Revising<'_>, &Identity),
+    ) -> Result<Self, StoreError> {
+        let at = revising.stated.and_then(|stated| stated.at);
+        let held = locked.filter(|record| record.ending.is_some());
+        let order = match (held, periods.as_deref()) {
+            (Some(record), Some(periods)) => {
+                // Boxed, so the other messages do not carry its size.
+                let filed = Box::pin(Filed::read(transaction, record.id)).await?;
+                filed.map_or_else(Order::default, |filed| filed.order(periods, at))
+            }
+            _ => Order::default(),
+        };
+        let own = (identity.domain.id, identity.own);
+        let mut carried = identity.carried.iter();
+        Ok(Self {
+            unstated: periods.is_none(),
+            periods: periods.filter(|_periods| !order.older),
+            order,
+            at,
+            own,
+            listed: carried
+                .find(|one| order.newer && (one.domain, one.hmac) == own)
+                .cloned(),
+        })
+    }
+
+    /// Whether the message has the last word on the period, when a later one stated the
+    /// identifiers `since` or not.
+    const fn counts(&self, since: bool) -> bool {
+        !since || self.order.newer
+    }
+
+    /// Puts the identifier as the message lists it into the `carried` ones of a later message
+    /// that stated the list `since`, and no period of it.
+    pub(super) fn renew(&self, since: bool, carried: &mut Vec<Carried>) {
+        if since && self.order.newer {
+            carried.retain(|one| (one.domain, one.hmac) != self.own);
+            carried.extend(self.listed.clone());
+        }
+    }
+
+    /// Writes the period that lasts longest as the one held of `record`.
+    pub(super) async fn file(
+        &self,
+        transaction: &mut PgConnection,
+        record: RecordId,
+        since: bool,
+    ) -> Result<(), StoreError> {
+        match &self.periods {
+            Some(periods) if self.counts(since) => {
+                write::end_own(transaction, record, (periods.longest.as_ref(), self.at)).await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Returns what the Source is told of the period, `over` when the one sent before is over.
+    pub(super) fn told(&self, since: bool, over: bool) -> Option<Why> {
+        self.order
+            .told
+            .filter(|why| *why == Why::Older || !since)
+            .or((over && self.unstated && !since).then_some(Why::Ended))
     }
 }

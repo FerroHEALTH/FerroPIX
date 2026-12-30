@@ -1039,10 +1039,6 @@ jobs:
       - name: compose.yaml resolves, with and without the console, with its healthchecks
         run: |
           set -euo pipefail
-          mkdir -p secrets
-          for secret in ferropix-db-url ferropix-data-key postgres-password ferropix-db-password console-oidc-client-secret; do
-            : > "secrets/${secret}"
-          done
           docker compose config --quiet
           docker compose --profile console config --quiet
           docker compose --profile hl7v2 config --quiet
@@ -1157,9 +1153,16 @@ jobs:
             --console "ghcr.io/ferrohealth/ferropix-console:${FERROPIX_VERSION}"
       # The book's quickstart page shows the commands of this script by
       # anchor, so a command it shows is a command run here (#594).
+      # No step before this one may make ./secrets: a file that exists keeps
+      # its mode, and the tour then runs with files the page did not make
+      # (#1445).
       - name: The book's quickstart tour runs as written
         timeout-minutes: 10
-        run: bash scripts/quickstart/tour.sh
+        run: |
+          set -euo pipefail
+          [ ! -e secrets ] || { echo "::error::an earlier step made ./secrets, so the tour would not run the page's own commands" >&2; exit 1; }
+          bash scripts/quickstart/tour.sh
+          [ "$(stat -c %a secrets)" = 700 ] || { echo "::error::other users of the machine can open ./secrets" >&2; exit 1; }
       - name: The quickstart reaches readiness
         run: |
           set -euo pipefail

@@ -35,6 +35,11 @@ the environment. Beside `compose.yaml`, make the five files:
 {{#include ../../../../scripts/quickstart/tour.sh:secrets}}
 ```
 
+Compose mounts each file with the mode it has on your machine, and the server
+runs as a user of its own (uid 65532), so the files have to be readable. The
+directory is yours alone (`chmod 700`), so no other user of the machine
+reaches them.
+
 Then start the stack and ask for readiness:
 
 ```sh
@@ -130,6 +135,10 @@ The `console` profile adds the operator console on `http://localhost:3000/`:
 ```sh
 {{#include ../../../../scripts/quickstart/tour.sh:console}}
 ```
+
+`--no-recreate` leaves the services that run as they are. Docker Compose would
+recreate them under Podman, and then stops at the issuer, whose network the
+server shares.
 
 Sign in with any user name at the development issuer's form. The
 overview counts what you fed

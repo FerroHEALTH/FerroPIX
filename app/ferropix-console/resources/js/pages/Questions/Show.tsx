@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import { AppLink, LoggedNote, PageHeader, StatusBadge, buttonVariants, useFormat } from '@ferrohealth/ui';
+import { Head, setLayoutProps } from '@inertiajs/react';
+
+import { shortId } from '@/components/pair/decide';
+import { AnswerBar } from '@/components/question/answer';
+import { PersonsTable } from '@/components/question/compare';
+import { useConsoleMessages } from '@/lang';
+import { handleKey } from '@/lib/person';
+import { masked } from '@/lib/words';
+import type { Question } from '@/types/question';
+
+/** One question: the patient who has the number and the person of the message side by side, and the answer. */
+export default function Show({ question }: Readonly<{ question: Question }>) {
+    const q = useConsoleMessages().questions;
+    const format = useFormat();
+    const { record, messages } = question;
+    setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
+
+    return (
+        <>
+            <Head title={q.title} />
+            <PageHeader
+                title={q.title}
+                description={q.line(record.domain.name, format.moment(question.asked_at), question.times)}
+                primary={
+                    <AppLink href={`/persons/${record.person}`} className={buttonVariants({ variant: 'outline' })}>
+                        {q.person}
+                    </AppLink>
+                }
+            />
+            <LoggedNote>{q.logged}</LoggedNote>
+            {question.state === 'open' ? (
+                <PersonsTable left={record.demographics} right={question.said} titles={[q.held, q.said]} />
+            ) : (
+                <>
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                        <StatusBadge tone="neutral">{q.states[question.state]}</StatusBadge>
+                        {question.answered_at ? format.moment(question.answered_at) : null}
+                    </p>
+                    {question.before ? (
+                        <PersonsTable left={question.before} right={record.demographics} titles={[q.before, q.now]} />
+                    ) : null}
+                </>
+            )}
+            <div className="grid gap-6 sm:grid-cols-2">
+                <section className="flex flex-col gap-1" aria-labelledby="linked">
+                    <h2 id="linked" className="text-base font-semibold">
+                        {q.linked}
+                    </h2>
+                    <ul className="flex flex-col gap-1 text-sm">
+                        {record.identifiers.map((identifier) => (
+                            <li key={handleKey(identifier.handle)} className="flex gap-3">
+                                <span className="mr-auto">{identifier.domain.name}</span>
+                                <span className="font-mono">{masked(identifier.last)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+                {messages.length > 0 ? (
+                    <section className="flex flex-col gap-1" aria-labelledby="messages">
+                        <h2 id="messages" className="text-base font-semibold">
+                            {q.messages}
+                        </h2>
+                        <ul className="flex flex-col gap-1 text-sm">
+                            {messages.map((message) => (
+                                <li key={message.id} className="flex gap-3">
+                                    <span className="mr-auto">{format.moment(message.received_at)}</span>
+                                    <span className="text-muted-foreground">{q.channels[message.channel]}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                ) : null}
+            </div>
+            <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
+                <AnswerBar question={question} />
+            </div>
+        </>
+    );
+}

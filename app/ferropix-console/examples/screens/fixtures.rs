@@ -279,6 +279,56 @@ pub(super) fn candidates() -> serde_json::Value {
     json!({ "total": 37, "offset": 0, "rows": rows, "last_decision_at": "2026-12-18T12:46:00Z" })
 }
 
+/// The question that waits, and the one that was answered.
+const QUESTION: &str = "0193f2b7-0000-7000-8000-000000000001";
+const ANSWERED: &str = "0193f2b7-0000-7000-8000-000000000003";
+
+/// The person of the message: names as long as real records have shown.
+fn sent() -> serde_json::Value {
+    json!({
+        "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen", "given": ["Wilhelmina Theodora", "Alexandrina"] }],
+        "birth_date": "1950-11-30", "gender": "female",
+        "addresses": [{ "lines": ["Example Street 1"], "postal_code": "1000 AA", "city": "Sampletown" }]
+    })
+}
+
+/// The question `id` in `state`, on the hospital's record of the pair's first side.
+fn question(id: &str, state: &str) -> serde_json::Value {
+    let mut question = json!({
+        "id": id, "state": state, "asked_at": "2026-12-16T09:12:00Z",
+        "last_at": "2026-12-18T07:40:00Z", "times": 3, "record": candidate()["a"], "messages": []
+    });
+    if state == "open" {
+        question["said"] = sent();
+        question["messages"] = json!([
+            { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "demographics": sent() },
+            { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "demographics": sent() }
+        ]);
+    } else {
+        question["before"] = sent();
+        question["answered_at"] = json!("2026-12-18T08:00:00Z");
+    }
+    question
+}
+
+/// The open questions.
+fn questions() -> serde_json::Value {
+    let domain = candidate()["a"]["domain"].clone();
+    let row = |id: &str, held: &str, said: &str, times: u8| {
+        json!({
+            "id": id, "state": "open", "domain": domain, "times": times,
+            "held": { "name": held, "birth_date": "1980-01-01", "gender": "female" },
+            "said": { "name": said, "birth_date": "1950-11-30", "gender": "female" },
+            "asked_at": "2026-12-16T09:12:00Z", "last_at": "2026-12-18T07:40:00Z"
+        })
+    };
+    let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
+    json!({ "total": 2, "offset": 0, "rows": [
+        row(QUESTION, "Jordan A. Sample", long, 3),
+        row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1),
+    ] })
+}
+
 /// The pair the queue opens and the compare page shows.
 pub(super) fn candidate() -> serde_json::Value {
     let ehr = domain(
@@ -684,6 +734,17 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             newborns(),
         ),
         ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
+        ("GET", String::from("/operator/questions"), questions()),
+        (
+            "GET",
+            format!("/operator/questions/{QUESTION}"),
+            question(QUESTION, "open"),
+        ),
+        (
+            "GET",
+            format!("/operator/questions/{ANSWERED}"),
+            question(ANSWERED, "one-patient"),
+        ),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (

@@ -118,6 +118,16 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
             href: '/help',
         });
     }
+    if (overview.questions.open > 0) {
+        attention.push({
+            id: 'questions',
+            title: o.questionsItem(overview.questions.open, n(overview.questions.open)),
+            meta: o.questionsMeta(format.duration(overview.questions.oldest_seconds)),
+            tone: 'warn',
+            state: o.waitingState,
+            href: '/questions',
+        });
+    }
     if (overview.queue.waiting_over_week > 0) {
         attention.push({
             id: 'waiting',

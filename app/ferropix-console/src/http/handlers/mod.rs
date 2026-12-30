@@ -16,6 +16,7 @@ pub mod pairs;
 pub mod persons;
 pub mod preferences;
 pub mod pseudonyms;
+pub mod questions;
 pub mod queue;
 pub mod search;
 pub mod sources;

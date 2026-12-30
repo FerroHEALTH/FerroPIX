@@ -286,6 +286,47 @@ test('a deferred pair that is back, changed meanwhile, can be decided and not li
     await capture(page, 'queue-pair-changed');
 });
 
+const QUESTION = '0193f2b7-0000-7000-8000-000000000001';
+const ANSWERED = '0193f2b7-0000-7000-8000-000000000003';
+
+test('the messages that may be about another patient', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/questions');
+    await expect(page.getByRole('heading', { level: 1, name: 'Same patient?' })).toBeVisible();
+    await expect(page.getByText('Robin Example')).toBeVisible();
+    await capture(page, 'questions');
+});
+
+test('a question shows both persons, and its answer asks a reason and names its effect', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${QUESTION}`);
+    await expect(page.getByRole('row', { name: /^Birth date/ })).toContainText('Differs');
+    const one = page.getByRole('button', { name: 'One patient' });
+    await one.click();
+    await expect(page.getByLabel('Reason')).toBeFocused();
+    await capture(page, 'question');
+    await page.getByLabel('Reason').fill('Checked with the ward');
+    await one.click();
+    await expect(page.getByRole('alertdialog')).toContainText('You can undo it');
+});
+
+test('a question in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto(`/questions/${QUESTION}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Dezelfde patiënt?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Andere patiënt' })).toBeVisible();
+    await capture(page, 'question-nl');
+});
+
+test('an answered question shows who was there before and can be undone', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${ANSWERED}`);
+    await expect(page.getByRole('columnheader', { name: 'Before the answer' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Undo the answer' })).toBeEnabled();
+    await capture(page, 'question-answered');
+});
+
 test('the merges', async ({ page }) => {
     await signIn(page);
     await page.goto('/merges');

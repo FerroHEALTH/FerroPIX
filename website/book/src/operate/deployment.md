@@ -142,7 +142,11 @@ names by default.
   `podman compose up --wait` waits for the same readiness `docker compose`
   does: Podman runs the published images without their own healthcheck.
 - **Secrets.** All four are files under `./secrets`, mounted under
-  `/run/secrets/`, never environment variables. The database URL names
+  `/run/secrets/`, never environment variables. Compose ignores
+  `uid`, `gid` and `mode` on a secret that comes from a file and mounts the
+  file as it is, so each file is `0644` for the server (uid 65532) to read,
+  and `./secrets` is `0700`, which keeps other users of the machine out. The
+  database URL names
   `sslmode=verify-full` and `sslrootcert=/etc/dev-ca/ca.pem`. PostgreSQL creates the
   `ferropix` role from `ferropix-db-password` on its first start
   (the `ferropix-role` config, a copy of `docker/postgres/10-ferropix-role.sh`).

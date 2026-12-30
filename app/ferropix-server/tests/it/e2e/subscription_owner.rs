@@ -126,8 +126,13 @@ async fn aged(harness: &Harness, id: Uuid) {
 
 /// The credential the messages of `id` are sent with.
 async fn sent_with(harness: &Harness, id: Uuid) -> Option<String> {
-    let headers = subscription::headers(&harness.store, id)
-        .await
+    let sealed: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT headers_sealed FROM pix.subscription WHERE id = $1")
+            .bind(id)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the row reads");
+    let headers = channel_header::Headers::opened(harness.store.sealer(), id, sealed.as_deref())
         .expect("the headers open")
         .fields()
         .expect("each is a field");

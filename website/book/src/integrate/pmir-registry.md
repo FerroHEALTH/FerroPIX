@@ -231,8 +231,9 @@ administrator gives a subscription to another client, for one that got a new id
   patient was erased still waited, it is not sent any more, and the answer is `200` with an
   `OperationOutcome` that says so. The subscription is gone for every later request, and
   FerroPIX sends it nothing, what waited included. A message that is being sent at that
-  moment cannot be called back: when `[[pmir.feed.consumers]]` names you and you
-  answer it with a `5xx`, it is sent up to `pmir.feed.consumers[].retry.max_attempts` times.
+  moment cannot be called back: when `[[pmir.feed.consumers]]` names you and you answer it
+  with a `5xx`, or not in time, it is sent up to `pmir.feed.consumers[].retry.max_attempts`
+  times.
 
 The four criteria are:
 

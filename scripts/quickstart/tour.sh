@@ -223,7 +223,7 @@ if ((delivered == 0)); then
 fi
 
 # ANCHOR: console
-docker compose --profile console up --wait
+docker compose --profile console up --wait --no-recreate
 # ANCHOR_END: console
 curl --fail-with-body -s -o /dev/null http://localhost:3000/up
 echo "tour: every step answered as the book describes."

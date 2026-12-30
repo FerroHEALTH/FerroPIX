@@ -65,7 +65,7 @@ profile, signed in through the development issuer
 openssl rand -hex 16 > secrets/console-oidc-client-secret
 printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 chmod 644 secrets/*
-docker compose --profile console up --wait
+docker compose --profile console up --wait --no-recreate
 ```
 
 ## The app's variables

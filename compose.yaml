@@ -47,7 +47,7 @@
 #   openssl rand -hex 16 > secrets/console-oidc-client-secret
 #   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
 #   chmod 644 secrets/*
-#   docker compose --profile console up --wait
+#   docker compose --profile console up --wait --no-recreate
 #   open http://localhost:3000/
 #
 # THE HL7 v2 FACE. The `hl7v2` profile runs FerroTERM, the family's FHIR

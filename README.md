@@ -209,7 +209,7 @@ user name:
 
 <!-- tour:console -->
 ```sh
-docker compose --profile console up --wait
+docker compose --profile console up --wait --no-recreate
 ```
 
 The development issuer signs a token for any client that asks. It is for

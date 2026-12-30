@@ -136,6 +136,10 @@ The `console` profile adds the operator console on `http://localhost:3000/`:
 {{#include ../../../../scripts/quickstart/tour.sh:console}}
 ```
 
+`--no-recreate` leaves the services that run as they are. Docker Compose would
+recreate them under Podman, and then stops at the issuer, whose network the
+server shares.
+
 Sign in with any user name at the development issuer's form. The
 overview counts what you fed
 ([The operator console](../operate/console.md)).

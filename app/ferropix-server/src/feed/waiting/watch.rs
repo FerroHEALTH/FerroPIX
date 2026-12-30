@@ -30,7 +30,7 @@ pub struct Open {
     pub oldest_seconds: u64,
 }
 
-/// Counts the open questions, those of a removed or replaced record left out.
+/// Counts the open questions, those of a removed record left out.
 ///
 /// # Errors
 /// Returns [`StoreError`] when the statement fails.
@@ -39,7 +39,7 @@ pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
         "SELECT count(*), count(*) FILTER (WHERE q.death),
                 coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint
          FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
-         WHERE q.state = 'open' AND r.active AND r.removed_at IS NULL",
+         WHERE q.state = 'open' AND r.removed_at IS NULL",
     )
     .fetch_one(connection)
     .await?;

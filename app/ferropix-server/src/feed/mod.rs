@@ -487,9 +487,11 @@ impl Feeder {
         )
         .await?;
         sqlx::query(
-            "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1)
+            "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1),
+                  asked AS (DELETE FROM pix.holder_question WHERE record_id = $1)
              UPDATE pix.source_record
-             SET removed_at = now(), reissued = CASE WHEN $2 THEN false ELSE reissued END
+             SET removed_at = now(), standing = false,
+                 reissued = CASE WHEN $2 THEN false ELSE reissued END
              WHERE id = $1",
         )
         .bind(locked.id.uuid())
@@ -497,9 +499,6 @@ impl Feeder {
         .execute(&mut *transaction)
         .await
         .map_err(store)?;
-        if locked.question.stands() {
-            Box::pin(waiting::end(&mut *transaction, locked.id)).await?;
-        }
         let former = link::close_link(&mut *transaction, locked.id, action).await?;
         let changes: Vec<announce::Change> = former
             .map(|person| {

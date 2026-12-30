@@ -20,7 +20,9 @@ CREATE TABLE pix.holder_question (
     -- Whether what waits reports a death, so that a steward reads it first.
     death boolean NOT NULL DEFAULT false,
     answered_at timestamptz,
-    -- Keyed digests of the given names of a person who was said to be another one.
+    -- The version of the record that the answer "one patient" wrote.
+    answered_version integer,
+    -- Keyed digests of the first given names of a person who was said to be another one.
     given bytea[],
     -- The patient the record held before both were said to be one, sealed for this row.
     before_sealed bytea,

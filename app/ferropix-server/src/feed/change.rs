@@ -172,6 +172,12 @@ impl Parts {
         self.0 |= part.bit();
     }
 
+    /// Returns the set without `part`.
+    #[must_use]
+    pub const fn without(self, part: Part) -> Self {
+        Self(self.0 & !part.bit())
+    }
+
     /// Whether `part` is in the set.
     #[must_use]
     pub const fn has(self, part: Part) -> bool {

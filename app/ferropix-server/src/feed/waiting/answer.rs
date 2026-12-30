@@ -14,9 +14,10 @@ use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Waiting, digests, messages, opened, said, sealed, stand, subject};
+use super::{Waiting, digests, firsts, messages, opened, said, sealed, stand, subject};
 use crate::feed::attempt::current;
 use crate::feed::steward::DecideError;
+use crate::feed::waiting::reports;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, Feeder, store};
 use crate::store::record::{self, PersonId, RecordId};
@@ -63,6 +64,9 @@ pub struct Answered {
     pub action: Uuid,
     /// The person the record is in.
     pub person: Option<PersonId>,
+    /// Whether it changed what the record holds: what waited can be older than what its
+    /// Source sent since.
+    pub written: bool,
 }
 
 /// The record a question is about, locked with its question in the order a feed takes them.
@@ -123,6 +127,7 @@ async fn recorded(
     Ok(Answered {
         action,
         person: asked.person,
+        written: true,
     })
 }
 
@@ -190,6 +195,36 @@ async fn whole(
     Ok(patient)
 }
 
+/// Whether the versions `a` and `b` of `record` hold another patient or other identifiers.
+///
+/// # Errors
+/// Returns [`StoreError`] when the statement fails.
+pub async fn differ(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (a, b): (i32, i32),
+) -> Result<bool, StoreError> {
+    let differ = sqlx::query_scalar(
+        "WITH numbers AS (
+             SELECT version, array_agg((domain_id, identifier_hmac)::text
+                                       ORDER BY domain_id, identifier_hmac) AS held
+             FROM pix.carried_identifier WHERE record_id = $1 AND version IN ($2, $3)
+             GROUP BY version)
+         SELECT a.demographics <> b.demographics OR x.held IS DISTINCT FROM y.held
+         FROM pix.source_record_version a
+         JOIN pix.source_record_version b ON b.record_id = a.record_id AND b.version = $3
+         LEFT JOIN numbers x ON x.version = a.version
+         LEFT JOIN numbers y ON y.version = b.version
+         WHERE a.record_id = $1 AND a.version = $2",
+    )
+    .bind(record.uuid())
+    .bind(a)
+    .bind(b)
+    .fetch_one(connection)
+    .await?;
+    Ok(differ)
+}
+
 /// Says that both are one patient: applies what waits, all of it or nothing, and keeps the
 /// patient the record held, so that it can be undone. The caller commits.
 ///
@@ -206,11 +241,12 @@ pub async fn one(
     let keys = store.sealer();
     let mut transaction = store.pool().begin().await?;
     let waiting = messages(&mut transaction, keys, &[answer.question]).await?;
-    let waiting = waiting.into_values().next().unwrap_or_default();
+    let mut waiting = waiting.into_values().next().unwrap_or_default();
     let (Some(first), Some(last)) = (waiting.first(), waiting.last()) else {
         return Err(DecideError::Stale);
     };
-    if last.id != answer.message {
+    let last = last.id;
+    if last != answer.message {
         return Err(DecideError::Stale);
     }
     let record: Uuid =
@@ -229,13 +265,11 @@ pub async fn one(
     if current != Some(answer.version) {
         return Err(DecideError::Stale);
     }
-    let before = whole(&mut transaction, keys, RecordId::from_uuid(record)).await?;
-    let before = sealed(
-        keys,
-        answer.question,
-        (&first.system, first.value.expose()),
-        &before,
-    )?;
+    let record = RecordId::from_uuid(record);
+    let held = whole(&mut transaction, keys, record).await?;
+    let number = (first.system.as_str(), first.value.expose());
+    let before = sealed(keys, answer.question, number, &held)?;
+    reports::keep_death(&mut waiting, &held);
     // The feed takes its locks first, and what was shown is asked again under them.
     feeder.take(&mut transaction, &waiting).await?;
     let asked = asked(&mut transaction, answer.question, "open").await?;
@@ -256,16 +290,23 @@ pub async fn one(
         .await?;
     sqlx::query(
         "UPDATE pix.holder_question
-         SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3
+         SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3,
+             answered_version = $4
          WHERE id = $1",
     )
     .bind(answer.question)
     .bind(before)
     .bind(keys.key_id().as_bytes().as_slice())
+    .bind(asked.version)
     .execute(&mut *transaction)
     .await?;
     stand(&mut transaction, asked.record).await?;
     let answered = recorded(&mut transaction, (ONE, &asked), &answer.reason, context).await?;
+    let written = differ(&mut transaction, record, (answer.version, asked.version)).await?;
+    let answered = Answered {
+        written,
+        ..answered
+    };
     Ok((transaction, answered))
 }
 
@@ -288,7 +329,7 @@ pub async fn another(
         return Err(DecideError::Stale);
     }
     let person = subject(&said(&waiting));
-    let given = digests(keys, asked.record, &person);
+    let given = digests(keys, asked.record, firsts(&person));
     apart(&mut transaction, answer.question, given).await?;
     let answered = recorded(&mut transaction, (ANOTHER, &asked), &answer.reason, context).await?;
     Ok((transaction, answered))
@@ -307,7 +348,7 @@ async fn apart(
     sqlx::query(
         "UPDATE pix.holder_question
          SET state = 'another', answered_at = now(), death = false, given = $2,
-             before_sealed = NULL, key_id = NULL
+             before_sealed = NULL, key_id = NULL, answered_version = NULL
          WHERE id = $1",
     )
     .bind(question)
@@ -320,7 +361,8 @@ async fn apart(
 /// Undoes the answer to a question.
 ///
 /// After [`one`] the record holds the patient again whom it
-/// held before, and the other person is another patient from now on. After [`another`] the
+/// held before, and the other person is another patient from now on. It is refused as stale
+/// once its Source changed the record since, whose change it would take away. After [`another`] the
 /// question is as if it was never asked, and the next message of that person asks it. The
 /// caller commits.
 ///
@@ -334,15 +376,17 @@ pub async fn undo(
     let keys = feeder.store.sealer();
     let question = undo.question;
     let mut transaction = feeder.store.pool().begin().await?;
-    let kept: Option<(Uuid, i32, String, Option<Vec<u8>>)> = sqlx::query_as(
-        "SELECT q.record_id, r.head_version, q.state, q.before_sealed FROM pix.holder_question q
+    type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
+    let kept: Option<Kept> = sqlx::query_as(
+        "SELECT q.record_id, r.head_version, q.state, q.before_sealed, q.answered_version
+         FROM pix.holder_question q
          JOIN pix.source_record r ON r.id = q.record_id AND r.active AND r.removed_at IS NULL
          WHERE q.id = $1",
     )
     .bind(question)
     .fetch_optional(&mut *transaction)
     .await?;
-    let (record, version, state, before) = kept.ok_or(DecideError::NotFound)?;
+    let (record, version, state, before, written) = kept.ok_or(DecideError::NotFound)?;
     if version != undo.version {
         return Err(DecideError::Stale);
     }
@@ -357,6 +401,10 @@ pub async fn undo(
         let kind = (ANOTHER_UNDONE, &asked);
         let answered = recorded(&mut transaction, kind, &undo.reason, context).await?;
         return Ok((transaction, answered));
+    }
+    let written = written.ok_or(DecideError::Stale)?;
+    if differ(&mut transaction, record, (written, version)).await? {
+        return Err(DecideError::Stale);
     }
     let before = before.ok_or(DecideError::Stale)?;
     let person = subject(&whole(&mut transaction, keys, record).await?);
@@ -380,7 +428,12 @@ pub async fn undo(
     {
         return Err(DecideError::Stale);
     }
-    apart(&mut transaction, question, digests(keys, record, &person)).await?;
+    apart(
+        &mut transaction,
+        question,
+        digests(keys, record, firsts(&person)),
+    )
+    .await?;
     stand(&mut transaction, record).await?;
     let answered = recorded(
         &mut transaction,

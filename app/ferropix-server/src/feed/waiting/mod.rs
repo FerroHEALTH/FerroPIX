@@ -221,12 +221,6 @@ fn share_a_name(one: &Subject, other: &Subject) -> bool {
     given(one).any(|a| given(other).any(|b| a.starts_with(b.as_str()) || b.starts_with(a.as_str())))
 }
 
-/// Whether `message` says that it is about `held`: a given name of theirs, or their birth date.
-fn says(held: &Subject, message: &Subject) -> bool {
-    let dated = held.birth.is_some() && message.birth.is_some();
-    share_a_name(held, message) || (dated && !features::born_apart(held, message))
-}
-
 /// Whether `message` can be about `person`, whom a question asks about.
 fn fits(person: &Subject, message: &Subject) -> Result<bool, StoreError> {
     let features = features::encode(person)?;
@@ -234,16 +228,31 @@ fn fits(person: &Subject, message: &Subject) -> Result<bool, StoreError> {
     Ok(changed.another == Another::No)
 }
 
-/// The digests of the given names of `subject`, keyed for `record`.
-fn digests(keys: &Sealer, record: RecordId, subject: &Subject) -> Vec<Vec<u8>> {
-    given(subject)
-        .filter_map(|name| IdentifierValue::new(name.as_str()))
+/// The first given name of each name of `subject`: what a person is told apart by, where a
+/// second name or an initial can be of anybody.
+fn firsts(subject: &Subject) -> BTreeSet<&str> {
+    let first = |name: &'_ crate::matching::subject::Name| name.given.first().map(String::as_str);
+    subject.names.iter().filter_map(first).collect()
+}
+
+/// The digests of the given names `names`, keyed for `record`.
+fn digests<'n>(
+    keys: &Sealer,
+    record: RecordId,
+    names: impl IntoIterator<Item = &'n str>,
+) -> Vec<Vec<u8>> {
+    let names = names.into_iter().filter_map(IdentifierValue::new);
+    names
         .map(|name| keys.hmac(record.uuid(), &name).to_vec())
         .collect()
 }
 
 /// Refuses a message with the patient `message` when it has to wait with a question that
 /// stands on `locked`, or when a steward said that its person is another patient.
+///
+/// What a steward said comes first: neither the birth date of the patient held nor a second
+/// name or an initial shared with them brings the other person in, and a message with another
+/// birth date and no given name is not taken for the patient held.
 ///
 /// # Errors
 /// Returns [`FeedError::HolderUnclear`] for such a message, and [`FeedError::Store`] when a
@@ -254,34 +263,36 @@ pub(super) async fn ask(
     locked: &Locked,
     message: &Patient,
 ) -> Result<(), FeedError> {
+    let held = whose::held(&mut *connection, locked).await?;
     let message = subject(message);
-    if says(&whose::held(&mut *connection, locked).await?, &message) {
-        return Ok(());
-    }
-    let (open, another): (bool, bool) = sqlx::query_as(
-        "SELECT coalesce(bool_or(state = 'open'), false), coalesce(bool_or(given && $2), false)
+    let others = &firsts(&message) - &firsts(&held);
+    let (open, answered, said): (bool, bool, bool) = sqlx::query_as(
+        "SELECT coalesce(bool_or(state = 'open'), false),
+                coalesce(bool_or(state = 'another'), false),
+                coalesce(bool_or(given && $2), false)
          FROM pix.holder_question WHERE record_id = $1",
     )
     .bind(locked.id.uuid())
-    .bind(digests(keys, locked.id, &message))
+    .bind(digests(keys, locked.id, others))
     .fetch_one(connection)
     .await
     .map_err(store)?;
-    match (another, open) {
-        (true, _) => Err(FeedError::HolderUnclear(Unclear::Said)),
-        (false, true) => Err(FeedError::HolderUnclear(Unclear::Person)),
-        (false, false) => Ok(()),
+    let nameless = given(&message).next().is_none();
+    let apart = features::born_apart(&held, &message);
+    let dated = held.birth.is_some() && message.birth.is_some() && !apart;
+    if said {
+        return Err(FeedError::HolderUnclear(Unclear::Said));
     }
-}
-
-/// Ends every question on `record`, which its Source removed: a number that is sent again
-/// begins anew.
-pub(super) async fn end(connection: &mut PgConnection, record: RecordId) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM pix.holder_question WHERE record_id = $1 AND state <> 'one'")
-        .bind(record.uuid())
-        .execute(&mut *connection)
-        .await?;
-    stand(connection, record).await
+    if dated || share_a_name(&held, &message) {
+        return Ok(());
+    }
+    if open {
+        return Err(FeedError::HolderUnclear(Unclear::Person));
+    }
+    if answered && nameless && apart {
+        return Err(FeedError::HolderUnclear(Unclear::Said));
+    }
+    Ok(())
 }
 
 /// Writes on `record` whether a question stands on it.
@@ -422,7 +433,9 @@ impl Feeder {
     }
 
     /// Ends each question on `record` that its Source answered itself: the record now holds the
-    /// person it asks about, as after a correction sent in two messages.
+    /// person it asks about, as after a correction sent in two messages. It does when this
+    /// message gave it another first name and that is the first name of the person: a second
+    /// name or an initial of theirs that the patient held has too says nothing.
     ///
     /// What waits is applied when each message says what it states and the record knows the
     /// same of its own; one that states the whole patient is older than the one just taken.
@@ -433,8 +446,12 @@ impl Feeder {
     ) -> Result<(), FeedError> {
         let keys = self.store.sealer();
         for (id, waiting) in open(&mut *transaction, keys, record).await? {
-            let (head, parted): (String, bool) = sqlx::query_as(
-                "SELECT v.demographics::text, v.stated IS NOT NULL FROM pix.source_record r
+            let (head, former, parted): (String, Option<String>, bool) = sqlx::query_as(
+                "SELECT v.demographics::text,
+                        (SELECT f.demographics::text FROM pix.source_record_version f
+                         WHERE f.record_id = r.id AND f.version = r.head_version - 1),
+                        v.stated IS NOT NULL
+                 FROM pix.source_record r
                  JOIN pix.source_record_version v
                    ON v.record_id = r.id AND v.version = r.head_version
                  WHERE r.id = $1",
@@ -444,7 +461,13 @@ impl Feeder {
             .await
             .map_err(store)?;
             let head = subject(&demographics::patient(&head)?);
-            if !share_a_name(&head, &subject(&said(&waiting))) {
+            let former = former.as_deref().map(demographics::patient).transpose()?;
+            let former = subject(&former.unwrap_or_default());
+            let person = subject(&said(&waiting));
+            let given = &firsts(&head) - &firsts(&former);
+            let theirs =
+                |name: &&str| name.chars().nth(1).is_some() && firsts(&person).contains(name);
+            if !given.iter().any(theirs) {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {

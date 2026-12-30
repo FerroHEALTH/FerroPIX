@@ -14,7 +14,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::candidate::CandidateRecord;
-use crate::patient::{Channel, Demographics, DomainRef, Summary};
+use crate::patient::{Channel, Demographics, DomainRef, Masked, Summary};
 
 /// The questions of a page when the request states no limit.
 pub const PAGE: u32 = 50;
@@ -49,6 +49,21 @@ pub struct QuestionQuery {
     pub limit: Option<u32>,
 }
 
+/// The numbers two patients have in one `authoritative` domain, masked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NumberPair {
+    /// The domain.
+    pub domain: DomainRef,
+    /// Those of the first patient.
+    pub first: Vec<Masked>,
+    /// Those of the second patient.
+    pub second: Vec<Masked>,
+    /// Whether they are the same; absent when one of the two states none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same: Option<bool>,
+}
+
 /// One question of the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +85,10 @@ pub struct QuestionRow {
     pub last_at: String,
     /// How many messages asked it.
     pub times: u64,
+    /// Whether the number was merged into another one since, so that only `another-patient`
+    /// can be answered.
+    #[serde(default)]
+    pub joined: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
@@ -124,6 +143,10 @@ pub struct Question {
     pub last_at: String,
     /// How many messages asked it.
     pub times: u64,
+    /// Whether the number was merged into another one since, so that only `another-patient`
+    /// can be answered.
+    #[serde(default)]
+    pub joined: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
@@ -132,6 +155,13 @@ pub struct Question {
     pub answered_at: Option<String>,
     /// The record that has the number, with its person, as it is now.
     pub record: CandidateRecord,
+    /// The death the record holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_death: Option<Death>,
+    /// The national numbers of the record beside those the messages state; once both were said
+    /// to be one, those of the patient before beside those of the record.
+    #[serde(default)]
+    pub numbers: Vec<NumberPair>,
     /// The person the messages that wait state together, each part as it was last stated;
     /// absent once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +171,12 @@ pub struct Question {
     /// The patient the record held before both were said to be one, whom an undo brings back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Demographics>,
+    /// The death that patient had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_death: Option<Death>,
+    /// Whether the record changed since both were said to be one, so that it cannot be undone.
+    #[serde(default)]
+    pub changed: bool,
 }
 
 /// A death that waiting messages report.
@@ -214,4 +250,7 @@ pub struct Answered {
     pub action: String,
     /// The person the record is in.
     pub person: String,
+    /// Whether the answer changed what the record holds: what waited can be older than what
+    /// its Source sent since.
+    pub written: bool,
 }

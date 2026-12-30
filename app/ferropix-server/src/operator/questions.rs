@@ -17,21 +17,22 @@ use std::collections::BTreeMap;
 
 use axum::extract::Request;
 use axum::response::Response;
-use ferropix_operator_api::patient::{Channel, Summary};
+use ferropix_operator_api::patient::{Channel, Masked, Summary};
 use ferropix_operator_api::question::{
-    Answer, Answered, MAX_LIMIT, PAGE, Question, QuestionQuery, QuestionRow, Questions, State,
-    Undo, Verdict, WaitingMessage,
+    Answer, Answered, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow, Questions,
+    State, Undo, Verdict, WaitingMessage,
 };
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::Feeder;
 use crate::feed::steward::DecideError;
-use crate::feed::waiting::{self, Waiting, answer, reports};
+use crate::feed::waiting::reports::{self, Numbers};
+use crate::feed::waiting::{self, Waiting, answer};
 use crate::operator::change::requested;
 use crate::operator::merges::{context, reason};
 use crate::operator::person::UTC;
@@ -40,7 +41,7 @@ use crate::operator::{
 };
 use crate::outcome;
 use crate::problem::{self, Kind};
-use crate::store::record;
+use crate::store::record::{self, RecordId};
 
 /// The detail of an id that names no question.
 pub const NO_SUCH_QUESTION: &str = "no question has this id, or its number was removed since";
@@ -52,8 +53,9 @@ pub const STALE: &str =
 /// The detail of an answer that names no message.
 pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
 
-/// The records a question can be answered on: neither removed nor replaced by another.
-const ASKED: &str = "r.active AND r.removed_at IS NULL";
+/// The questions there are: none of a removed number, and of one that was merged into another
+/// only what still waits.
+const ASKED: &str = "(r.active OR q.state = 'open') AND r.removed_at IS NULL";
 
 /// Answers one page of the questions.
 pub async fn list(operator: &Operator, request: Request) -> Response {
@@ -172,6 +174,7 @@ async fn finish(
     let answer = Answered {
         action: answered.action.to_string(),
         person,
+        written: answered.written,
     };
     outcome::body(StatusCode::OK, &answer, wire::JSON)
 }
@@ -191,6 +194,7 @@ fn state(stored: &str) -> Result<State, OperatorError> {
 struct ListRow {
     id: Uuid,
     state: String,
+    joined: bool,
     domain_id: Uuid,
     system: String,
     name: String,
@@ -224,8 +228,10 @@ async fn read_list(
     .await?;
     let total = count(total);
     let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.id, q.state, d.id AS domain_id, d.system, d.name, d.kind,
-                v.demographics::text AS demographics, l.person_id AS person,
+        "SELECT q.id, q.state, NOT r.active AS joined, d.id AS domain_id, d.system, d.name, d.kind,
+                v.demographics::text AS demographics,
+                (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+                 ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1) AS person,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at, q.times,
                 to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
@@ -233,7 +239,6 @@ async fn read_list(
          JOIN pix.source_record r ON r.id = q.record_id
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          JOIN pix.identifier_domain d ON d.id = r.domain_id
-         JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
          WHERE {which} AND {ASKED}
          ORDER BY {order} LIMIT $1 OFFSET $2"
     )))
@@ -273,6 +278,7 @@ fn listed(
     Ok(QuestionRow {
         id: row.id.to_string(),
         state: state(&row.state)?,
+        joined: row.joined,
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
         said: waiting.get(&row.id).map(said),
@@ -293,6 +299,8 @@ struct Fields {
     record_id: Uuid,
     head_version: i32,
     state: String,
+    joined: bool,
+    answered_version: Option<i32>,
     asked_at: String,
     last_at: String,
     times: i32,
@@ -304,7 +312,8 @@ struct Fields {
 async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.record_id, r.head_version, q.state, q.times, q.before_sealed,
+        "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, q.answered_version,
+                q.times, q.before_sealed,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
                 to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
@@ -323,22 +332,86 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         .map(|sealed| answer::before(keys, id, &sealed))
         .transpose()?;
     let (record, version) = (fields.record_id, fields.head_version);
+    let held = RecordId::from_uuid(record);
+    let changed = match fields.answered_version {
+        Some(written) => answer::differ(&mut snapshot, held, (written, version)).await?,
+        None => false,
+    };
     let waiting = waiting::messages(&mut snapshot, keys, &[id]).await?;
     let waiting: Vec<Waiting> = waiting.into_values().flatten().collect();
+    let domains = record::domains(&mut *snapshot).await?;
+    let carried = reports::carried(&mut snapshot, keys, held, &domains).await?;
+    let numbers = if let Some(before) = &before {
+        (reports::stated(keys, &domains, [before]), carried)
+    } else {
+        let patients = waiting.iter().map(|one| &one.patient);
+        (carried, reports::stated(keys, &domains, patients))
+    };
+    let shown = !waiting.is_empty() || before.is_some();
+    let numbers = if shown {
+        compared(&mut snapshot, &numbers).await?
+    } else {
+        Vec::new()
+    };
+    let head: String = sqlx::query_scalar(
+        "SELECT demographics::text FROM pix.source_record_version
+         WHERE record_id = $1 AND version = $2",
+    )
+    .bind(record)
+    .bind(version)
+    .fetch_one(&mut *snapshot)
+    .await?;
+    let head = crate::store::demographics::patient(&head)?;
     let said = (!waiting.is_empty()).then(|| demographics::of(&waiting::said(&waiting)));
     Ok(Some(Question {
         id: id.to_string(),
         state: state(&fields.state)?,
+        joined: fields.joined,
         asked_at: fields.asked_at,
         last_at: fields.last_at,
         times: u64::try_from(fields.times).unwrap_or_default(),
         answered_at: fields.answered_at,
         record: candidates::record(&mut snapshot, keys, record, version).await?,
+        held_death: reports::reported(&head),
+        numbers,
         said,
         death: reports::death(&waiting),
         messages: waiting.iter().map(message).collect(),
         before: before.as_ref().map(demographics::of),
+        before_death: before.as_ref().and_then(reports::reported),
+        changed,
     }))
+}
+
+/// Returns the numbers `first` and `second` hold, side by side by their domain.
+async fn compared(
+    connection: &mut PgConnection,
+    (first, second): &(Numbers, Numbers),
+) -> Result<Vec<NumberPair>, OperatorError> {
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT id, system, name, kind FROM pix.identifier_domain ORDER BY name, id",
+    )
+    .fetch_all(connection)
+    .await?;
+    let mut pairs = Vec::new();
+    for (id, system, name, kind) in rows {
+        let (one, other) = (first.get(&id), second.get(&id));
+        if one.or(other).is_none() {
+            continue;
+        }
+        let masked = |numbers: Option<&BTreeMap<[u8; 32], Masked>>| {
+            numbers.map_or_else(Vec::new, |all| all.values().cloned().collect())
+        };
+        pairs.push(NumberPair {
+            domain: domain_ref(id, system, name, &kind)?,
+            first: masked(one),
+            second: masked(other),
+            same: one
+                .zip(other)
+                .map(|(one, other)| one.keys().eq(other.keys())),
+        });
+    }
+    Ok(pairs)
 }
 
 /// Returns `waiting` as the page of its question shows it.

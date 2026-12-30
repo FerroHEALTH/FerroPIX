@@ -9,10 +9,17 @@ use ferropix_server::feed::steward::DecideError;
 use ferropix_server::feed::waiting::{self, Answer};
 use ferropix_server::feed::{Context, Feeder};
 use ferropix_server::store::record::Channel;
+use ferropix_server::store::{Store, reseal};
 use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use http::Method;
 use uuid::Uuid;
 
+use super::decisions::patient;
+use super::feeds::condition;
 use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
+use super::{APP_ROLE, fresh_key, settings};
 
 /// What a question is on and how much waits for its answer: its id, its state, the version of
 /// its record, its last message and how many wait.
@@ -239,5 +246,144 @@ async fn a_nameless_child_does_not_become_an_adult() {
         sent.taken(child, &[]).await;
         sent.refused(ILSE.local()).await;
         asked(&sent, 1).await;
+    }
+}
+
+#[tokio::test]
+async fn what_waits_and_who_was_held_before_are_opened_by_the_new_key() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = asking(Face::V2).await;
+    let first = asked(&sent, 1).await;
+    one(&sent.feeder(), &first).await.expect("one");
+    let oda = ILSE.given("Oda").born("1931-05-06").local();
+    sent.refused(oda).await;
+    let url = sent.pix().postgres().url();
+    let url = url.replacen(
+        "pix_super:pix_super@",
+        &format!("{APP_ROLE}:{APP_ROLE}@"),
+        1,
+    );
+    let new = Store::connect(&settings(&url, &fresh_key(), true)).await;
+    let new = new.expect("the store connects");
+    reseal::run(&new, sent.store().sealer(), 3)
+        .await
+        .expect("resealed");
+    let feeder = Feeder::new(new, &sent.pix().matching);
+    let undone = waiting::undo(&feeder, first.question, "a mistake", &steward()).await;
+    let (transaction, _) = undone.expect("the patient before opens");
+    transaction.commit().await.expect("committed");
+    sent.has(MIRA.local(), 1).await;
+    let questions = questions(&sent).await;
+    let [_, (question, _, version, Some(message), 1)] = questions.as_slice() else {
+        panic!("the second question: {questions:?}");
+    };
+    let second = Answer {
+        question: *question,
+        version: *version,
+        message: *message,
+        ..first
+    };
+    one(&feeder, &second).await.expect("the message opens");
+    sent.has(oda, 1).await;
+}
+
+#[tokio::test]
+async fn one_message_sent_twice_at_once_is_one_question_and_waits_once() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::V2).await;
+    sent.taken(MIRA.local(), &[]).await;
+    let (one, two) = (ILSE.local().adt("W-1"), ILSE.local().adt("W-2"));
+    tokio::join!(sent.waits(&one), sent.waits(&two));
+    asked(&sent, 1).await;
+}
+
+#[tokio::test]
+async fn a_removed_number_sent_again_for_another_person_has_another_pseudonym() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    let fed = |family, given, born| patient(HOSPITAL_DOMAIN, "H-1", family, given, born);
+    let mira = fed("Zandvliet", "Mira", "1950-01-02");
+    let ilse = fed("Verschuur", "Ilse", "1950-11-30");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-1", &mira).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    let first = pseudonyms(&ask(&harness, EHR, "H-1", &[NAMESPACE]).await);
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-1", &ilse).await;
+    assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+    assert_eq!(
+        first,
+        pseudonyms(&ask(&harness, EHR, "H-1", &[NAMESPACE]).await),
+        "a message that waits changes nothing"
+    );
+    let uri = format!("/fhir/Patient?{}", condition(HOSPITAL_DOMAIN, "H-1"));
+    let source = harness.source();
+    let removed = harness
+        .send(Method::DELETE, &uri, Some(&source), &[], None)
+        .await;
+    assert!(removed.status.is_success(), "{}", removed.body);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.holder_question")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the questions count");
+    assert_eq!(0, left, "the question ends with the number");
+    let answer = harness.feed(HOSPITAL_DOMAIN, "H-1", &ilse).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    let second = pseudonyms(&ask(&harness, EHR, "H-1", &[NAMESPACE]).await);
+    assert_eq!((1, 1), (first.len(), second.len()));
+    assert_ne!(first, second, "one pseudonym for each person");
+}
+
+#[tokio::test]
+async fn an_ordinary_day_asks_a_steward_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mira = MIRA.local();
+    let newborn = mira.given("Baby girl").born("2026-10-20").named("temp");
+    let day = [
+        ("a marriage", mira, mira.family("Verschuur")),
+        ("a mistyped digit", mira, mira.born("1950-01-03")),
+        ("a mistyped year", mira, mira.born("1960-01-02")),
+        ("a name spelled right", mira, mira.given("Myra")),
+        (
+            "a newborn named",
+            newborn,
+            newborn.given("Noor").named("official"),
+        ),
+        ("the same again", mira, mira),
+    ];
+    for face in FACES {
+        for (what, before, after) in day {
+            let mut sent = Sent::start(face).await;
+            sent.taken(before, &[]).await;
+            let told = sent.send(after).await;
+            assert!(told.is_some(), "{what}, {face:?}");
+            sent.has(after, 1).await;
+            assert!(questions(&sent).await.is_empty(), "{what}, {face:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_patient_with_an_exact_date_or_another_sex_is_asked_about() {
+    if !e2e_enabled() {
+        return;
+    }
+    let unknown = MIRA.given("Unknown").named("temp").local();
+    for held in [
+        unknown.born("1960-03-04"),
+        unknown.born("1960-01-01").sex("male"),
+    ] {
+        for face in FACES {
+            let mut sent = Sent::start(face).await;
+            sent.taken(held, &[]).await;
+            sent.refused(ILSE.local()).await;
+            asked(&sent, 1).await;
+        }
     }
 }

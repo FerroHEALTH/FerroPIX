@@ -25,6 +25,7 @@ use super::feeds::condition;
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::new_year::{Clock, at};
+use super::pixm::Harness;
 use super::told::warned;
 use super::{BSN_SYSTEM, bsn};
 
@@ -210,7 +211,7 @@ impl Sent {
 
     /// Sends `message`, and returns the fields its Source is warned at, or `None` when it
     /// is refused.
-    async fn send(&mut self, message: Message) -> Option<BTreeSet<&'static str>> {
+    pub(super) async fn send(&mut self, message: Message) -> Option<BTreeSet<&'static str>> {
         self.count += 1;
         let places: Vec<String> = match self.face {
             Face::Fhir => {
@@ -266,6 +267,11 @@ impl Sent {
     /// The store of the server under test.
     pub(super) fn store(&self) -> &Store {
         &self.v2.pix.store
+    }
+
+    /// The server that takes ITI-104.
+    pub(super) const fn pix(&self) -> &Harness {
+        &self.v2.pix
     }
 
     /// A feeder over that store, as a steward's route has it.

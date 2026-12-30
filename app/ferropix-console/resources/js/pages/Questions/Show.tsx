@@ -34,8 +34,16 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             />
             <LoggedNote>{q.logged}</LoggedNote>
             <DeathAlert death={question.death} />
+            {question.joined ? <p className="text-sm">{q.joinedText}</p> : null}
+            {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (
-                <PersonsTable left={record.demographics} right={question.said} titles={[q.held, q.said]} />
+                <PersonsTable
+                    left={record.demographics}
+                    right={question.said}
+                    deaths={[question.held_death, question.death]}
+                    numbers={question.numbers}
+                    titles={[q.held, q.said]}
+                />
             ) : (
                 <>
                     <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -43,7 +51,13 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                         {question.answered_at ? format.moment(question.answered_at) : null}
                     </p>
                     {question.before ? (
-                        <PersonsTable left={question.before} right={record.demographics} titles={[q.before, q.now]} />
+                        <PersonsTable
+                            left={question.before}
+                            right={record.demographics}
+                            deaths={[question.before_death, question.held_death]}
+                            numbers={question.numbers}
+                            titles={[q.before, q.now]}
+                        />
                     ) : null}
                 </>
             )}

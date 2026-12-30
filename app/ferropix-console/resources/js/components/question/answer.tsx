@@ -23,11 +23,13 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const [processing, setProcessing] = useState(false);
     const field = useRef<HTMLTextAreaElement>(null);
     const last = question.messages.at(-1);
+    // A FHIR message states the whole patient, so what it leaves out goes.
+    const whole = question.messages.some((message) => message.channel === 'fhir');
 
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: q.oneTitle,
-            text: question.death ? q.oneDeathText : q.oneText,
+            text: whole ? `${q.oneText} ${q.oneWholeText}` : q.oneText,
             confirm: q.one,
             saved: q.savedOne,
         },
@@ -50,10 +52,10 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
         setRefusal(null);
         const read = { version: String(question.record.head_version), reason: reason.trim() };
         try {
-            await (act === 'undo'
+            const made: { written: boolean } = await (act === 'undo'
                 ? postJson(`/questions/${question.id}/undo`, read)
                 : postJson(`/questions/${question.id}/answer`, { ...read, verdict: act, message: last?.id ?? '' }));
-            toast.success(words[act].saved);
+            toast.success(made.written ? words[act].saved : q.savedNothing);
             router.visit('/questions');
         } catch (error) {
             setRefusal(error instanceof Refused ? error : new Refused(503));
@@ -93,12 +95,20 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                         <Button variant="outline" disabled={processing} onClick={() => start('another-patient')}>
                             {q.another}
                         </Button>
-                        <Button variant="outline" disabled={processing} onClick={() => start('one-patient')}>
+                        <Button
+                            variant="outline"
+                            disabled={processing || question.joined}
+                            onClick={() => start('one-patient')}
+                        >
                             {q.one}
                         </Button>
                     </>
                 ) : (
-                    <Button variant="outline" disabled={processing} onClick={() => start('undo')}>
+                    <Button
+                        variant="outline"
+                        disabled={processing || question.changed}
+                        onClick={() => start('undo')}
+                    >
                         {q.undo}
                     </Button>
                 )}

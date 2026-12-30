@@ -51,7 +51,7 @@ async fn takes(console: &Console, at: &str, body: Value) {
         .and(path(format!("/operator/questions/{QUESTION}/{at}")))
         .and(body_json(body))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "action": "0193f2b1-0000-7000-8000-000000000001", "person": PERSON,
+            "action": "0193f2b1-0000-7000-8000-000000000001", "person": PERSON, "written": true,
         })))
         .expect(1)
         .mount(&console.pix)

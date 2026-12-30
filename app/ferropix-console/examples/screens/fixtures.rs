@@ -306,6 +306,11 @@ fn question(id: &str, state: &str) -> serde_json::Value {
     let changes = if state == "open" {
         vec![
             (String::from("/said"), sent()),
+            (
+                String::from("/numbers"),
+                json!([{ "domain": domain("0193f2c0-0000-7000-8000-000000000014", "http://fhir.nl/fhir/NamingSystem/bsn", "National number", "authoritative"),
+                    "first": ["024"], "second": ["135"], "same": false }]),
+            ),
             (String::from("/death"), json!({ "date": "2026-12-17" })),
             (
                 String::from("/messages"),

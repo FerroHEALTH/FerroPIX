@@ -471,6 +471,11 @@ export const nl: ConsoleMessages = {
         same: 'Gelijk',
         differs: 'Verschilt',
         notStated: 'Niet vermeld',
+        noDate: 'Ja, zonder datum',
+        joined: 'Nummer samengevoegd',
+        joinedText:
+            'Dit nummer is samengevoegd met een ander nummer terwijl het bericht wachtte. Alleen "Andere patiënt" kan nog. Vraag de bron om deze persoon opnieuw te sturen.',
+        changedText: 'De bron heeft deze patiënt na het antwoord gewijzigd, dus terugdraaien kan hier niet. Laat de bron de juiste patiënt sturen.',
         before: 'Voor het antwoord',
         now: 'Nu',
         messages: 'Wat er wacht',
@@ -489,24 +494,24 @@ export const nl: ConsoleMessages = {
         another: 'Andere patiënt',
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
-            'Wat wacht, komt in de plaats van de naam en de geboortedatum die het nummer nu heeft. U kunt het terugdraaien.',
-        oneDeathText:
-            'Wat wacht, komt in de plaats van de naam en de geboortedatum die het nummer nu heeft, en de patiënt is overleden. U kunt het terugdraaien.',
+            'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact, een overlijden en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',
+        oneWholeText: 'Een FHIR-bericht is de hele patiënt, dus wat er niet in staat, verdwijnt.',
         anotherTitle: 'Zijn het twee patiënten?',
         anotherText:
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
-            'Wat wacht, wordt verwijderd, ook het overlijden. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+            'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         undo: 'Antwoord terugdraaien',
         undoTitle: 'Antwoord terugdraaien?',
         undoOneText:
-            'De patiënt van daarvoor krijgt het nummer terug, en wat de bron sindsdien stuurde, wordt vervangen. De ander geldt als andere patiënt.',
+            'Het nummer krijgt de patiënt van daarvoor terug, met alle gegevens. Systemen krijgen de wijziging te horen, maar wat zij intussen opsloegen, blijft waar het is. De ander geldt als andere patiënt.',
         undoAnotherText: 'Het volgende bericht over de ander wordt opnieuw gevraagd.',
         reason: 'Reden',
         reasonHint: 'Waarom u dit zegt. De reden wordt bij het antwoord bewaard.',
         refused: 'Het antwoord is geweigerd.',
         changed: 'Er is iets veranderd sinds u dit opende. Laad het opnieuw en antwoord nog eens.',
         savedOne: 'Verwerkt als één patiënt',
+        savedNothing: 'Eén patiënt, maar er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',
         savedAnother: 'Blijven twee patiënten',
         undone: 'Het antwoord is teruggedraaid',
     },

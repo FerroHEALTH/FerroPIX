@@ -302,6 +302,7 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await signIn(page);
     await page.goto(`/questions/${QUESTION}`);
     await expect(page.getByRole('row', { name: /^Birth date/ })).toContainText('Differs');
+    await expect(page.getByRole('row', { name: /^National number/ })).toContainText('Differs');
     await expect(page.getByRole('alert')).toContainText('Death reported');
     const one = page.getByRole('button', { name: 'One patient' });
     await one.click();
@@ -309,7 +310,7 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await capture(page, 'question');
     await page.getByLabel('Reason').fill('Checked with the ward');
     await one.click();
-    await expect(page.getByRole('alertdialog')).toContainText('the patient is deceased. You can undo it');
+    await expect(page.getByRole('alertdialog')).toContainText('A death it has now stays');
 });
 
 test('a question in Dutch', async ({ page }) => {

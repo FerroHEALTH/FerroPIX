@@ -60,6 +60,7 @@ export default function Index({ questions, filters }: Readonly<{ questions: Ques
                 <span className="flex flex-col items-start gap-1">
                     {person(row.original.said)}
                     <DeathBadge death={row.original.death} />
+                    {row.original.joined ? <StatusBadge tone="neutral">{q.joined}</StatusBadge> : null}
                 </span>
             ) : null,
     };

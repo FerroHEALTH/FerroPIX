@@ -19,6 +19,15 @@ export interface Death {
 /** A kind of change a waiting message states, as `ferropix_operator_api::question::Kind` writes it. */
 export type Kind = 'death' | 'correction' | 'address' | 'other';
 
+/** The national numbers of two patients in one domain, masked. */
+export interface NumberPair {
+    domain: DomainRef;
+    first: string[];
+    second: string[];
+    /** Whether they are the same; absent when one of the two states none. */
+    same?: boolean;
+}
+
 /** One question of the list. */
 export interface QuestionRow {
     id: string;
@@ -30,6 +39,8 @@ export interface QuestionRow {
     asked_at: string;
     last_at: string;
     times: number;
+    /** Whether the number was merged into another one, so that only another patient can be answered. */
+    joined: boolean;
     /** The death that waits, when one does. */
     death?: Death;
     answered_at?: string;
@@ -60,12 +71,19 @@ export interface Question {
     asked_at: string;
     last_at: string;
     times: number;
+    /** Whether the number was merged into another one, so that only another patient can be answered. */
+    joined: boolean;
     /** The death that waits, when one does. */
     death?: Death;
     answered_at?: string;
     record: PairRecord;
+    held_death?: Death;
+    numbers: NumberPair[];
     said?: Demographics;
     messages: WaitingMessage[];
     /** Whom an undo brings back. */
     before?: Demographics;
+    before_death?: Death;
+    /** Whether the record changed since the answer, so that it cannot be undone. */
+    changed: boolean;
 }

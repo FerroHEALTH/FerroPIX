@@ -18,7 +18,7 @@ const PERSONS: u16 = 200;
 /// Whether the record `held` is taken for another patient's than `fed`.
 fn another(held: &str, fed: &str) -> bool {
     let held = encode(&subject(held)).unwrap();
-    changed(&held, &subject(fed), None).unwrap().another
+    changed(&held, &subject(fed), None).unwrap().another != Another::No
 }
 
 #[test]

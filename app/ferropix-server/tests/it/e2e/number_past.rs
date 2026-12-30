@@ -12,7 +12,6 @@
 
 use std::collections::BTreeSet;
 
-use ferropix_server::feed::Feeder;
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::Store;
 use ferropix_testkit::containers::e2e_enabled;
@@ -282,11 +281,6 @@ impl Sent {
     /// The server that takes ITI-104.
     pub(super) const fn pix(&self) -> &Harness {
         &self.v2.pix
-    }
-
-    /// A feeder over that store, as a steward's route has it.
-    pub(super) fn feeder(&self) -> Feeder {
-        Feeder::new(self.store().clone(), &self.v2.pix.matching)
     }
 
     /// Sends the HL7 v2 message `text`, which is kept for a steward.

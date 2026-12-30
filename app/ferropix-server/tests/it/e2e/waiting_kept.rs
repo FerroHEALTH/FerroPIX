@@ -8,17 +8,15 @@
 //! name, date and identifier is synthetic.
 
 use ferropix_operator_api::overview::Overview;
-use ferropix_operator_api::question::Questions;
-use ferropix_server::feed::steward::DecideError;
-use ferropix_server::feed::waiting::answer::{self, Undo};
+use ferropix_operator_api::question::{Answered, Questions};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
-use http::Method;
+use http::{Method, StatusCode};
 
 use super::feeds::condition;
 use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::operator::{document, get};
-use super::waiting_person::{another, asked, asking, one, questions, steward};
+use super::waiting_person::{another, asked, asking, one, questions, undo};
 
 /// Whether the record says that its patient died.
 async fn dead(sent: &Sent) -> bool {
@@ -52,19 +50,6 @@ async fn dies(sent: &Sent, face: Face, message: Message) {
     assert!(answer.status.is_success(), "{}", answer.body);
 }
 
-/// Undoes the answer to the one question, on the record as it is now.
-async fn undo(sent: &Sent) -> Result<(), DecideError> {
-    let (question, _, version, ..) = questions(sent).await[0].clone();
-    let undo = Undo {
-        question,
-        version,
-        reason: String::from("a mistake"),
-    };
-    let (transaction, _) = answer::undo(&sent.feeder(), &undo, &steward()).await?;
-    transaction.commit().await.expect("the undo is committed");
-    Ok(())
-}
-
 #[tokio::test]
 async fn a_second_name_or_an_initial_in_common_ends_no_question() {
     if !e2e_enabled() {
@@ -95,7 +80,7 @@ async fn after_another_patient_that_person_does_not_come_in_by_halves() {
     }
     for face in FACES {
         let mut sent = asking(face).await;
-        another(&sent.feeder(), &asked(&sent, 1).await).await;
+        another(&sent, &asked(&sent, 1).await).await;
         sent.refused(ILSE.born(MIRA_BORN).local()).await;
         sent.refused(ILSE.given("Ilse^M").local()).await;
         sent.refused(ILSE.given("").local()).await;
@@ -116,6 +101,7 @@ async fn a_merge_of_the_number_leaves_the_question_to_answer() {
     }
     let sent = asking(Face::V2).await;
     let second = |text: String| text.replacen("H-1^^^", "H-2^^^", 1);
+    sent.waits(&ended(ILSE.local(), "W-1", "20261220|Y")).await;
     sent.takes(&second(MIRA.local().adt("S-1"))).await;
     let merge = second(MIRA.local().adt("S-2"))
         .replacen("ADT^A08^ADT_A01", "ADT^A40^ADT_A39", 1)
@@ -128,8 +114,14 @@ async fn a_merge_of_the_number_leaves_the_question_to_answer() {
     assert!(get(sent.pix(), &uri).await.status.is_success());
     let overview = get(sent.pix(), "/operator/overview").await;
     let overview: Overview = document(&overview, "the overview");
-    assert_eq!(1, overview.questions.open);
-    another(&sent.feeder(), &asked(&sent, 1).await).await;
+    assert_eq!((1, 1), (overview.questions.open, overview.questions.deaths));
+    let shown = asked(&sent, 1).await;
+    let refused = one(&sent, &shown).await;
+    assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+    another(&sent, &shown).await;
+    let overview = get(sent.pix(), "/operator/overview").await;
+    let overview: Overview = document(&overview, "the overview");
+    assert_eq!((0, 0), (overview.questions.open, overview.questions.deaths));
 }
 
 #[tokio::test]
@@ -138,9 +130,8 @@ async fn an_undo_writes_nobody_over_the_next_patient_of_a_removed_number() {
         return;
     }
     let mut sent = asking(Face::Fhir).await;
-    one(&sent.feeder(), &asked(&sent, 1).await)
-        .await
-        .expect("one");
+    let answered = one(&sent, &asked(&sent, 1).await).await;
+    assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
     let uri = format!("/fhir/Patient?{}", condition(HOSPITAL_DOMAIN, "H-1"));
     let pix = sent.pix();
     let removed = pix
@@ -160,12 +151,11 @@ async fn an_undo_takes_nothing_away_that_the_source_sent_since() {
     }
     for face in FACES {
         let sent = asking(face).await;
-        one(&sent.feeder(), &asked(&sent, 1).await)
-            .await
-            .expect("one");
+        let answered = one(&sent, &asked(&sent, 1).await).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         dies(&sent, face, ILSE.local()).await;
-        let refused = undo(&sent).await;
-        assert!(matches!(refused, Err(DecideError::Stale)), "{face:?}");
+        let refused = undo(&sent, questions(&sent).await[0].0).await;
+        assert_eq!(StatusCode::CONFLICT, refused.status, "{face:?}");
         assert!(dead(&sent).await, "{face:?}");
         sent.has(ILSE.local(), 1).await;
     }
@@ -178,11 +168,11 @@ async fn a_message_repeated_since_does_not_stop_an_undo() {
     }
     for face in FACES {
         let mut sent = asking(face).await;
-        one(&sent.feeder(), &asked(&sent, 1).await)
-            .await
-            .expect("one");
+        let answered = one(&sent, &asked(&sent, 1).await).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         sent.taken(ILSE.local(), &[]).await;
-        undo(&sent).await.expect("undone");
+        let undone = undo(&sent, questions(&sent).await[0].0).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
         sent.has(MIRA.local(), 1).await;
     }
 }
@@ -198,9 +188,8 @@ async fn one_patient_takes_no_death_away_that_came_while_the_message_waited() {
             sent.waits(&ended(ILSE.local(), "W-1", "|N")).await;
         }
         dies(&sent, face, MIRA.local()).await;
-        one(&sent.feeder(), &asked(&sent, 1).await)
-            .await
-            .expect("one");
+        let answered = one(&sent, &asked(&sent, 1).await).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         sent.has(ILSE.local(), 1).await;
         assert!(dead(&sent).await, "{face:?}");
     }
@@ -215,9 +204,7 @@ async fn one_patient_on_a_message_older_than_the_record_says_that_it_wrote_nothi
     let newer = MIRA.local().adt("N-1").replace("20261025", "20261026");
     sent.takes(&newer).await;
     let answer = asked(&sent, 1).await;
-    let made = answer::one(&sent.feeder(), &answer, &steward()).await;
-    let (transaction, answered) = made.expect("one");
-    transaction.commit().await.expect("the answer is committed");
+    let answered: Answered = document(&one(&sent, &answer).await, "the answer");
     assert!(!answered.written);
     sent.has(MIRA.local(), 1).await;
 }

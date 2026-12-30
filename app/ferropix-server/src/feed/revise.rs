@@ -198,7 +198,8 @@ impl Feeder {
         let elsewhen = periods.is_some_and(Periods::elsewhen);
         let numbered = identity.domain.kind == DomainKind::Authoritative;
         let unsure = |locked: &Locked| {
-            locked.unsure(now) || if locked.removed { numbered } else { elsewhen }
+            let past = locked.removed || locked.returned();
+            locked.unsure(now) || if past { numbered } else { elsewhen }
         };
         let restarted = match (periods, locked.filter(|one| !unsure(one))) {
             (Some(periods), Some(one)) if !one.removed && one.ending.is_some() => {

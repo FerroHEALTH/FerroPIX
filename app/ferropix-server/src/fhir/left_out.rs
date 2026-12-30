@@ -18,7 +18,7 @@ use url::Url;
 use crate::feed::Applied;
 use crate::feed::untaken::Why;
 use crate::fhir::registry::{Surviving, surviving_id};
-use crate::matching::features::Changed;
+use crate::matching::features::{Born, Changed};
 use crate::matching::unread;
 use crate::pdqm::PdqError;
 use crate::pdqm::patient::persons;
@@ -120,13 +120,19 @@ pub(super) fn changed(
         "Patient.name",
         "the given name of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
     ));
-    let year = changed.year.then_some((
+    // A changed given name is told at the same place, and says the same.
+    let family = (changed.born == Born::WithFamily && !changed.given).then_some((
+        "Patient.name",
+        "the family name and the birth date of this record were changed together: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+    ));
+    let born = (changed.born != Born::Kept).then_some((
         "Patient.birthDate",
-        "the birth year of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+        "the birth date of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
     ));
     given
         .into_iter()
-        .chain(year)
+        .chain(family)
+        .chain(born)
         .map(|(place, text)| (place, (IssueType::BusinessRule, text)))
 }
 

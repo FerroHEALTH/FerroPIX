@@ -21,7 +21,7 @@ use fhir_types::r4::patient::{Patient, PatientMultipleBirth};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::matching::{normalise, unread};
+use crate::matching::{normalise, placeholder, unread};
 
 /// How many days after its birth a child may still have a stand-in for a name.
 ///
@@ -29,6 +29,11 @@ use crate::matching::{normalise, unread};
 /// 42 days in England (<https://www.gov.uk/register-birth>), and twins born early move to
 /// another hospital late. Six months leave room for both.
 const UNNAMED_DAYS: i64 = 180;
+
+/// How many days the corrected birth date of a child may lie from the one stated while it had
+/// no name: a date mistyped on the ward, or a birth around midnight. No specification governs
+/// it: our own design.
+const CORRECTED_DAYS: i64 = 7;
 
 /// The age until which two numbers of one identifier domain may be of two children of one birth.
 ///
@@ -119,6 +124,13 @@ impl Birth {
         Some(Self { year, day })
     }
 
+    /// Returns the month of a FHIR R4 `date` stated to the month, `None` for any other.
+    #[must_use]
+    pub fn month_alone(date: &str) -> Option<u8> {
+        let (year, month) = date.split_once('-')?;
+        (year.len() == 4).then(|| month.parse().ok()).flatten()
+    }
+
     /// Returns the date, the last day of the year when it is stated to the year.
     fn date(self) -> Option<jiff::civil::Date> {
         let (month, day) = self.day.unwrap_or((12, 31));
@@ -144,6 +156,16 @@ impl Birth {
         self.date()
             .and_then(|born| at.since(born).ok())
             .is_some_and(|age| i64::from(age.get_days()) <= UNNAMED_DAYS)
+    }
+
+    /// Returns whether both are stated to the day and lie so close together, within 7 days,
+    /// that one can be the corrected birth date of a child who had no name yet.
+    #[must_use]
+    pub fn near(self, other: Self) -> bool {
+        let dates = self.day.and(self.date()).zip(other.day.and(other.date()));
+        dates
+            .and_then(|(one, other)| one.since(other).ok())
+            .is_some_and(|apart| i64::from(apart.get_days()).abs() <= CORRECTED_DAYS)
     }
 
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
@@ -323,9 +345,15 @@ pub struct Subject {
     /// is temporary (FHIR R4 `name-use`, `temp`).
     #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
     pub stand_in: bool,
+    /// The places in `names` of those given for want of one (`crate::matching::placeholder`).
+    #[serde(skip)]
+    pub placeholders: Vec<usize>,
     /// The birth date.
     #[serde(rename = "b", skip_serializing_if = "Option::is_none")]
     pub birth: Option<Birth>,
+    /// The month of a birth date stated to the month alone, of which `birth` has the year.
+    #[serde(skip)]
+    pub birth_month: Option<u8>,
     /// The administrative gender, `unknown` read as absent.
     #[serde(rename = "s", skip_serializing_if = "Option::is_none")]
     pub gender: Option<String>,
@@ -369,16 +397,21 @@ impl Subject {
     /// the identifiers it carries in `local` domains.
     #[must_use]
     pub fn from_patient(patient: &Patient, local_identifiers: BTreeSet<IdentifierKey>) -> Self {
-        let mut names: Vec<(u8, Name)> = patient
+        let mut names: Vec<(u8, bool, Name)> = patient
             .name
             .iter()
-            .filter_map(|name| Some((name_rank(name), read_name(name)?)))
+            .filter_map(|name| Some((name_rank(name), placeholder::is_one(name), read_name(name)?)))
             .collect();
-        names.sort_by_key(|(rank, _)| *rank);
+        names.sort_by_key(|(rank, _, _)| *rank);
+        let placeholders = names
+            .iter()
+            .enumerate()
+            .filter_map(|(place, (_, wanting, _))| wanting.then_some(place))
+            .collect();
         let stand_in = names
             .iter()
-            .find(|(_, name)| !name.given.is_empty())
-            .is_some_and(|(rank, _)| *rank == TEMPORARY);
+            .find(|(_, _, name)| !name.given.is_empty())
+            .is_some_and(|(rank, _, _)| *rank == TEMPORARY);
         let mut addresses: Vec<_> = patient
             .address
             .iter()
@@ -426,12 +459,18 @@ impl Subject {
         Self {
             multiple_birth: MultipleBirth::read(patient),
             stand_in,
-            names: names.into_iter().map(|(_, name)| name).collect(),
+            placeholders,
+            names: names.into_iter().map(|(_, _, name)| name).collect(),
             birth: patient
                 .birth_date
                 .as_ref()
                 .and_then(|date| date.value.as_deref())
                 .and_then(Birth::parse),
+            birth_month: patient
+                .birth_date
+                .as_ref()
+                .and_then(|date| date.value.as_deref())
+                .and_then(Birth::month_alone),
             gender: code(patient.gender.as_ref())
                 .filter(|gender| *gender != "unknown")
                 .map(str::to_owned),
@@ -502,7 +541,9 @@ impl fmt::Debug for Subject {
             .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
             .field("stand_in", &self.stand_in)
+            .field("placeholders", &self.placeholders.len())
             .field("birth", &self.birth.is_some())
+            .field("birth_month", &self.birth_month.is_some())
             .field("gender", &self.gender.is_some())
             .field("gender_unread", &self.gender_unread)
             .field("postal_codes", &self.postal_codes.len())

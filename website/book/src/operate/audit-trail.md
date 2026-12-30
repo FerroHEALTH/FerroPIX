@@ -52,7 +52,7 @@ identifier the cross-reference does not hold answers `200` and is recorded
 `0`.
 
 When an ITI-104, ITI-93 or ITI-8 message changes the first given name or the birth year of a
-record, its audit record says so in `AuditEvent.outcomeDesc`, with the patient and the field
+record, or the birth date together with the given or the family name, its audit record says so in `AuditEvent.outcomeDesc`, with the patient and the field
 and never a value.
 
 A write's record (an ITI-104, ITI-93, ITI-8 or ITI-94 write, a pseudonym

@@ -60,20 +60,36 @@ async fn the_queries_of_the_upgrade_page_find_what_they_say() {
     sent(&harness, 0, "Mira", &soon).await;
     sent(&harness, 1, "Ilse", &late).await;
     sent(&harness, 2, "Oona", &open).await;
-    assert_eq!(vec![1, 0, 0], found(&harness).await, "one number ends soon");
+    assert_eq!(
+        vec![1, 0, 0, 0],
+        found(&harness).await,
+        "one number ends soon"
+    );
 
     sent(&harness, 0, "Mira", &open).await;
-    assert_eq!(vec![0, 0, 0], found(&harness).await, "its end is lifted");
+    assert_eq!(vec![0, 0, 0, 0], found(&harness).await, "its end is lifted");
 
     sent(&harness, 1, "Ilsa", &late).await;
-    assert_eq!(vec![0, 1, 0], found(&harness).await, "a given name changed");
+    assert_eq!(
+        vec![0, 1, 0, 0],
+        found(&harness).await,
+        "a given name changed"
+    );
 
     let uri = format!("/fhir/Patient?{}", condition(BSN_SYSTEM, bsn(2).expose()));
     let answer = harness
         .send(Method::DELETE, &uri, Some(&harness.source()), &[], None)
         .await;
     assert!(answer.status.is_success(), "{}", answer.body);
-    assert_eq!(vec![0, 1, 0], found(&harness).await, "removed alone");
+    assert_eq!(vec![0, 1, 0, 0], found(&harness).await, "removed alone");
     sent(&harness, 2, "Oona", &open).await;
-    assert_eq!(vec![0, 1, 1], found(&harness).await, "and sent again");
+    assert_eq!(vec![0, 1, 1, 0], found(&harness).await, "and sent again");
+
+    sent(&harness, 3, "Mira", &json!({"end": "2020-01-31"})).await;
+    let last = json!({"end": "2999-12-31"});
+    sent(&harness, 3, "Nora", &last).await;
+    let none = found(&harness).await;
+    assert_eq!(vec![0, 1, 1, 1], none, "passed on, and no first day held");
+    sent(&harness, 3, "Nora", &late).await;
+    assert_eq!(vec![0, 1, 1, 0], found(&harness).await, "her first day");
 }

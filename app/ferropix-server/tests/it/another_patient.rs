@@ -7,7 +7,7 @@
 //! two short lists, so these counts say how the rule treats each kind of change, not how
 //! often a hospital meets it. No specification governs the rule: our own design.
 
-use ferropix_server::matching::features::{changed, encode};
+use ferropix_server::matching::features::{Born, changed, encode};
 use ferropix_testkit::duplicates::{Variation, true_pairs};
 
 use crate::blocking_recall::subject;
@@ -18,22 +18,24 @@ const PERSONS: u16 = 200;
 /// Whether the record `held` is taken for another patient's than `fed`.
 fn another(held: &str, fed: &str) -> bool {
     let held = encode(&subject(held)).unwrap();
-    changed(&held, &subject(fed)).unwrap().another
+    changed(&held, &subject(fed), None).unwrap().another
 }
 
 #[test]
-fn no_labelled_change_of_one_patient_is_taken_for_another() {
+fn only_another_given_name_with_another_birth_date_is_taken_for_another_patient() {
     let pairs = true_pairs(PERSONS);
     assert_eq!(3200, pairs.len());
     for pair in &pairs {
         for (held, fed) in [(&pair.first, &pair.second), (&pair.second, &pair.first)] {
-            assert!(!another(held, fed), "{:?}", pair.variation);
+            // One of the two alone is a correction (#1427).
+            let both = pair.variation == Variation::BirthMonthMistypedGivenOther;
+            assert_eq!(both, another(held, fed), "{:?}", pair.variation);
         }
     }
 }
 
 #[test]
-fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_year() {
+fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_date() {
     let persons: Vec<String> = true_pairs(PERSONS)
         .into_iter()
         .filter(|pair| pair.variation == Variation::Copy)
@@ -45,7 +47,7 @@ fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_year() {
             told += u32::from(at != other && another(held, fed));
         }
     }
-    assert_eq!((200, 34_632), (persons.len(), told), "of 39,800 pairs");
+    assert_eq!((200, 34_944), (persons.len(), told), "of 39,800 pairs");
 }
 
 #[test]
@@ -60,11 +62,17 @@ fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
         &held,
         &patient(r#","given":["Elin"]"#, "1985-03-14")
     ));
+    assert!(another(
+        &held,
+        &patient(r#","given":["Elin"]"#, "1958-04-13")
+    ));
     for (given, born) in [
         (r#","given":["A."]"#, "1985-03-14"),
         (r#","given":["Cato"]"#, "1985-03-14"),
         ("", "1985-03-14"),
-        (r#","given":["Elin"]"#, "1958-04-13"),
+        (r#","given":["Elin"]"#, "1958-03-14"),
+        (r#","given":["Elin"]"#, "1958-03"),
+        (r#","given":["Elin"]"#, "1958"),
     ] {
         assert!(!another(&held, &patient(given, born)), "{given} {born}");
     }
@@ -73,7 +81,7 @@ fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
 }
 
 #[test]
-fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other() {
+fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named() {
     let patient =
         |names: &str, born: &str| format!(r#"{{"resourceType":"Patient","name":[{names}]{born}}}"#);
     let name = |given: &str| format!(r#"{{"family":"Proefsma","given":[{given}]}}"#);
@@ -83,7 +91,7 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other()
     let elin = name(r#""Elin""#);
     let unnamed = r#"{"family":"Proefsma"}"#.to_owned();
     let listed = format!("{elin},{ada}");
-    for (names, birth, given, year) in [
+    for (names, birth, given, born) in [
         (&ada, born, false, false),
         (&name(r#""Ada""#), born, false, false),
         (&listed, born, false, false),
@@ -95,15 +103,16 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named_and_no_other()
         (&ada, r#","birthDate":"1985-03-14""#, false, true),
         (&ada, "", false, true),
         (&elin, r#","birthDate":"1985-03-14""#, true, true),
+        (&elin, r#","birthDate":"1958-04-13""#, true, true),
     ] {
-        let changed = changed(&held, &subject(&patient(names, birth))).unwrap();
+        let changed = changed(&held, &subject(&patient(names, birth)), None).unwrap();
         assert_eq!(
-            (given, year),
-            (changed.given, changed.year),
+            (given, born),
+            (changed.given, changed.born != Born::Kept),
             "{names} {birth}"
         );
     }
     let nothing = encode(&subject(&patient(&unnamed, ""))).unwrap();
-    let first = changed(&nothing, &subject(&patient(&ada, born))).unwrap();
+    let first = changed(&nothing, &subject(&patient(&ada, born)), None).unwrap();
     assert!(!first.any(), "what was not known before is no change");
 }

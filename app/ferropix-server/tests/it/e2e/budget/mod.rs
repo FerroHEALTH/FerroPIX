@@ -41,6 +41,7 @@
 
 mod block;
 mod iti8;
+mod number;
 mod planned;
 
 use std::fmt::Write as _;

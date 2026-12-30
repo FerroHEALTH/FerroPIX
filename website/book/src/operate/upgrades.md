@@ -139,6 +139,75 @@ of them. Open a patient in the console by its `person_id`.
 Then let a steward look at what that patient is linked to. The patient who was written over
 gets no record back by this: have them sent under a number that is theirs now.
 
+## Numbers that were removed or passed on, from v0.0.78
+
+This concerns the numbers of an `authoritative` domain. A source sees more messages refused
+than under v0.0.77, each with `422` or `AE` and a text that says what to send:
+
+- **another given name and another birth date in one message,** also within one birth year.
+  Up to v0.0.77 only another birth year was refused. Send the two corrections in two
+  messages: the new name first, then the new birth date;
+- **a name for a nameless child, one sent with the use `temp` or `anonymous`, with another sex,**
+  also on the same birth date, or with a birth date more than 7 days from the one held. Up to
+  v0.0.77 any birth date of the same year and any sex were stored, and none of another year.
+  Now a birth date at most 7 days away is stored, also across New Year
+  ([how it is read](matching.md#a-message-that-is-refused));
+- **a change of a patient whose number was removed once** and who was sent again. Send the
+  patient unchanged with the first day of the number, then the change with that same day;
+- **a change of a patient whose number another patient had before,** when the message states
+  a first day and FerroPIX holds none of this patient. Under such a number a last day alone,
+  such as 31 December for everybody of one insurer, no longer says who the patient is. The same
+  two messages put it right.
+
+A source that sends no periods has to send the first day in these two messages. A marriage is
+such a change as well.
+
+**Many numbers end on 31 December** ([the section above](#numbers-that-end-or-pass-on-from-v0077)).
+From 1 January, under a number whose last day is over:
+
+- a patient sent unchanged stays one patient, with a new period, with the old one or with none.
+  One without a full birth date or a given name does so only with the period sent before. One
+  such message is refused: it states a last day alone that another patient of that number had
+  too. Send a period with a first day;
+- a change that states the period sent before stays with the patient. When that was a last day
+  alone, such as the expiry date of a card, this holds only for a number that nobody else had
+  and that was never removed;
+- **any other change begins a second patient, with a new period as well as without one,** and
+  the two wait for a steward: a marriage, a corrected birth date, a baby who gets a name.
+
+To keep one patient, have the source send the patient unchanged with the new period first, then
+the change. This does not keep a patient without a full birth date or a given name. Send the new
+period of such a patient before the last day is over, or send both periods in one message, the
+old one with its first day.
+
+**A number listed twice in one message, with its old and its new period, needs the first day of
+the old one.** With the old last day alone v0.0.77 kept one patient. Now a change in such a
+message begins a second one.
+
+**List the numbers another patient had before and of which no first day is held.** Their next
+correction is refused. The query reads a store of v0.0.77 or later and names no number. Have
+the source send each of these patients unchanged with the first day of the number:
+
+```sql
+SELECT l.person_id, d.name AS source, r.own_period AS period
+FROM pix.source_record r
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+WHERE r.active AND r.removed_at IS NULL AND r.former = 0 AND r.reissued
+  AND coalesce(split_part(r.own_period, '/', 1), '') = ''
+ORDER BY d.name, l.person_id
+```
+
+Nothing is stored of a refused message, so have somebody read the refusals in the first days.
+
+**A removal from before the upgrade is not recognised.** FerroPIX reads such a number as one
+that was never removed: a late message about the patient of before the removal, or one about
+the next patient, is still written over the patient who has the number. It is told only when
+the given name, the birth year, or the birth date together with the family name changes, and
+refused only when the given name and the birth date both do. The last query of
+[the section above](#numbers-that-end-or-pass-on-from-v0077) lists these numbers. One is
+recognised from its next removal on.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

@@ -741,31 +741,45 @@ its `period` and `use` `old`. In a `local` domain it is the key of the system's 
 record, and its end changes nothing. The next patient fed under it gets a record of their
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had
-another holder (`reissued`), and when the message states a period that is not now
+another holder (`reissued` is true) or was removed once (it is false), and when the message
+states a period that is not now
 (`src/feed/whose.rs`). A record that was removed passes its identifier on in the same way to
 a patient who does not agree with it, and is brought back only by one who does. An end stands
 until a message states another period, since a repeat of an old message states none:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
    unless it agrees with another holder and not with them, since one insurer gives all its
-   patients one period.
+   patients one period. For the present holder a period without a first day counts only when
+   nobody else had the identifier, it was never removed and no other period of now stands beside
+   it: a whole insurer can state one last day, but a next holder gets no number whose last day is
+   over, and the expiry date of a card is sent on after it. When it states the period of the
+   present holder and that of a former one, it is refused, unless it agrees with the former one
+   alone and the period does not tell the present one. When it does not agree with the present holder, every stored version
+   of the former ones is compared with it too: two patients can begin on one day.
 2. Its name and birth date agree with the present holder's on what a shared number asks
    before it joins two records: the present holder. Only what the message itself states counts.
 3. The identifier may be over: a new patient. The two are always a pair for a steward, with
    the `number_passed_on` conflict, and the Source is warned.
-4. The present holder has it still, and it had others or the period is not now: the message
-   is refused, unless it agrees with no former one and states a period of now that begins
-   after the ends of the former ones: a former holder stated a period of now too, before
-   theirs ended. One with another first day than the period held of the present holder is
-   refused too: it can be a third patient's.
+4. The present holder has it still, and it had others, was removed once or the period is not
+   now: the message is refused. A period of now that is not the one held proves nothing: a
+   former holder stated one too before theirs ended, and it can be a third patient's.
 
-Whatever pointed to the holder, present or former, a message is refused when the birth years
-differ and no given name is the same. The statement that writes the version reads the
+Whatever pointed to the holder, present or former, a message is refused when the birth dates
+differ in what both state and no given name is the same. The statement that writes the version reads the
 features of the head before it for that when the demographics changed, so it costs no further
 statement. An older message is compared as it was sent, not as newer ones complete it.
+The features hold neither the month of a date without its day nor the use of a name. So the
+head before is read in one statement more when that month can tell, when the given name changed
+or when the message states a name of the use `temp` or `anonymous`, which is no given name
+(`src/matching/placeholder.rs`). Whoever gets a name of their own after one of these can be the
+same patient when both birth dates are stated to the day and lie within 7 days
+(`CORRECTED_DAYS`, our own design: a mistyped day or a birth around midnight), and is another
+one whenever the two state different sexes, since twins are born on one day. Any
+other is compared by the names as they are, and the change of the name is always told.
 One change alone is a correction, and the sex is not weighed. A next holder who
 shares either is still written over the one before. So in every domain a revision that
-changes the first given name or the birth year is stored with a warning to its Source, and
+changes the first given name or the birth year, or the birth date together with the family
+name, is stored with a warning to its Source, and
 its audit record names the field in `outcomeDesc` (`features::changed`): the PMIR Feed audit
 profile closes its entities.
 

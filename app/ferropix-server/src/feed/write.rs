@@ -18,9 +18,10 @@ use uuid::Uuid;
 use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
+use crate::feed::whose::compared;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
-use crate::matching::features::{self, Changed, FEATURES_VERSION};
+use crate::matching::features::{Changed, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::blocking;
 use crate::store::identifier::{Ending, Rule, Validity, early, retired};
@@ -272,8 +273,10 @@ pub(super) enum Holder {
     Asked,
 }
 
-/// The [`Locked::ending`] of a record whose identifier had another holder.
+/// The [`Locked::ending`] of a record whose identifier had another holder, and of one that
+/// was removed once.
 const REISSUED: i64 = i64::MIN;
+const RETURNED: i64 = i64::MIN + 1;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
 /// removed, its person, when it began and its [`Locked::ending`].
@@ -335,9 +338,16 @@ impl Locked {
         self.ending == Some(REISSUED)
     }
 
+    /// Whether the record was removed once.
+    pub(super) fn returned(&self) -> bool {
+        self.ending == Some(RETURNED)
+    }
+
     /// Whether the identifier may be another patient's at `now`, or was one's before.
     pub(super) fn unsure(&self, now: jiff::Timestamp) -> bool {
-        let over = !self.removed && self.ending.is_some_and(|from| from <= now.as_microsecond());
+        let over = !self.removed
+            && !self.returned()
+            && self.ending.is_some_and(|from| from <= now.as_microsecond());
         over || self.reissued()
     }
 }
@@ -349,6 +359,8 @@ macro_rules! ending {
             "CASE WHEN ",
             $r,
             ".reissued THEN (-9223372036854775808)::bigint WHEN ",
+            $r,
+            ".reissued IS FALSE THEN (-9223372036854775807)::bigint WHEN ",
             $r,
             ".own_period IS NOT NULL THEN coalesce((extract(epoch FROM ",
             $r,
@@ -748,13 +760,7 @@ pub(super) async fn add_version(
     let unchanged: Option<bool> = first.try_get("unchanged")?;
     let partial: Option<i64> = first.try_get("head")?;
     let changed = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
-        (Some(fed), Some(before)) => {
-            let mut changed = features::changed(before, fed)?;
-            if let Some(message) = message {
-                changed.another |= features::changed(before, message)?.another;
-            }
-            changed
-        }
+        (Some(fed), Some(before)) => compared(connection, record, before, (fed, message)).await?,
         _ => Changed::default(),
     };
     mark(connection, record.id, version, carried).await?;
@@ -912,8 +918,8 @@ pub(super) struct Written {
     /// does that holds an identifier a merge gave. Read with the demographics,
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
-    /// What it changed of who the patient is ([`features::changed`]), nothing when that
-    /// was not asked.
+    /// What it changed of who the patient is ([`crate::matching::features::changed`]),
+    /// nothing when that was not asked.
     pub changed: Changed,
     /// The rows of the other records read.
     pub rows: std::vec::IntoIter<PgRow>,

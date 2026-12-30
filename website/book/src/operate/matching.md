@@ -361,7 +361,10 @@ and the sex in the message are compared with those of the patient who has it:
 - they agree: it is the same patient. With a new period the number finds them again.
   Without a period the last day sent before stands, and the Source gets a warning once it
   is over: an old message that is sent again leaves the period out as well;
-- they differ, or the message states too little to tell: it begins a new patient, and
+- they differ, and the message states the period again that was sent before: it is the same
+  patient, as when the expiry date of a card is sent on after it. A last day alone says so only
+  for a number that nobody else had and that was never removed, and not beside a new period;
+- they differ otherwise, or the message states too little to tell: it begins a new patient, and
   nothing of the former one is changed. The two always wait in the review queue, with the
   `number_passed_on` conflict, and the Source gets a warning.
 
@@ -373,25 +376,27 @@ patient from the start in either of these ways:
 
 - **list the number twice in one message**, with the period it had, as it was sent before,
   and with its new one: two entries in `Patient.identifier`, or two repetitions in PID-3.
-  This holds for every single change. A new given name together with another birth year is
-  refused, because a whole insurer can share one period and a mistyped number has it too;
+  The period it had needs its first day: a last day alone can be that of a whole insurer, and
+  the message then begins a second patient. This holds for every single change. A new given name together with
+  another birth date is refused, because a whole insurer can share one period and a mistyped number has it too;
 - after a marriage, send the former name beside the new one, each with the given name: a
   second `Patient.name`, or a second repetition of PID-5;
 - send the renewed number first with the name, birth date and sex as they were, and the
   change in a second message.
 
-After the number passed to another patient, these messages under it are read as follows:
+After the number passed to another patient, or was removed once, these messages under it are
+read as follows:
 
 | The message | What FerroPIX does |
 |---|---|
 | agrees with the patient who has the number now | it is of that patient |
 | states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
 | agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
-| states the period held of the patient who has it now, or a period of now that begins after the last day of each former holder while no other first day is held of the patient who has it now | it is of the patient who has it now: this is how you send a correction |
-| states another period of now | refused: a former holder can have sent it before their number ended, and another first day can be a third patient's |
-| would change the given name and the birth year of the patient it is of | refused |
+| states the period held of the patient who has it now, with its first day | it is of the patient who has it now: this is how you send a correction. Refused when it agrees with something a former holder was stored with before: it is then a late message about them |
+| states another period of now | refused: a former holder can have sent it before their number ended, and it can be the next patient's |
+| would change the given name and the birth date of the patient it is of | refused |
 | states none of these | refused |
-| removes the number | refused |
+| removes the number | refused once another patient had it; a number that was only removed before can be removed again |
 
 #### A message that is refused
 
@@ -400,8 +405,8 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 
 | Refused | What to send |
 |---|---|
-| a patient without a period, or with one that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change with that same period. For a former one: the period you sent for them before, with the same dates, and no other |
-| a patient with another given name and another birth year than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
+| a patient without a period, with a last day alone, or with a period that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change of that same person with that same period. For a former one: the period you sent for them before, with the same dates, and no other. For the next patient: first the one who has the number now, unchanged with the last day, then the next one |
+| a patient with another given name and another birth date than the patient who has or had the number, or a name for a nameless child with another sex | The same patient: first the new name with the birth date and the sex as they were, then the rest in a second message. Mistyped: the right number. Passed on: first the patient who has it, unchanged with the last day, then the next holder once that day is over. Registered under the wrong person: see below |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
@@ -413,23 +418,41 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   last day.
 - **The last day of the present patient comes first.** Without it FerroPIX does not know that
   the number ends, and reads the next holder as a correction of the patient who has it. It
-  refuses the message only when no given name is the same and the birth years differ. **A next
-  holder who shares a given name or the birth year, or whose message leaves one of them out,
-  still takes the place of the patient before them.** Twins share the birth year, and a parent
+  refuses the message only when no given name is the same and the birth dates differ. **A next
+  holder who shares a given name or the birth date, or whose message leaves one of them out,
+  still takes the place of the patient before them.** Twins share the birth date, and a parent
   and a child can share the name. The sex is not compared here: many next holders have the
   same one.
-- **A changed given name or birth year is always told,** with a warning, in every domain: at
+- **Two birth dates differ in what both state.** `1950` and `1950-11-30` do not, nor do
+  `1950-11` and `1950-11-30`.
+- **A name given for want of one is no given name:** one with the use `temp` or `anonymous`, or
+  with an XPN-7 that the terminology server translates to one of them, as the published map does
+  with `TEMP`, `NAV` and `MSK`. So "Baby girl" sent as `temp` can become "Mirabel" with a
+  corrected birth date in one message, and both are told. That holds while the two birth dates
+  are full and at most 7 days apart. Another sex is another child, also on the same birth date:
+  the boy of a boy and a girl is refused under the number of his sister, and so is an adult.
+  **Another child of the same sex and the same week is stored over the baby,** with a warning at
+  the name that no steward sees: compare the two. While the patient stays nameless, another birth date is
+  told. The other way about, "Mirabel"
+  who becomes "Baby girl" with another birth date is refused. Without the use, FerroPIX reads
+  "Baby girl" as the name of the child, and the two corrections need two messages.
+- **A changed given name or birth year is always told, and so is another birth date with
+  another given or family name,** with a warning, in every domain: at
   `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7. The message is stored. Let
   somebody compare it with the patient you meant: when it is another person, send the one who
   had the number again, and this one under their own number. The audit record of the message
   names the field that changed, and no value.
 - **Registered under the wrong person, in ITI-104?** The correction changes the name and the
-  birth year at once, so it is refused as well. Remove the number and send the right patient
-  under it. The other records of the wrong person stay with that person. A patient who does
+  birth date at once, so it is refused as well. Let a data steward confirm that they are two
+  people. Then have the source remove the number and send the right patient under it. **Never
+  remove it for the same patient whose name and birth date are both corrected,** such as a baby:
+  send the two corrections in two messages, since a removal cuts the baby off from their
+  history. Never remove it for the next holder either: send the last day of the one before. The other records of the wrong person stay with that person. A patient who does
   not agree with the one removed gets a record of their own, and from then on the number had
   two patients: a message or a removal of the wrong person that comes late is refused. To
   correct the right patient later, first send them as they are with the first day of the
-  number, then the change with that same day.
+  number, then the change with that same day. The wrong person sent again under the number gets
+  their record back, and it too is corrected in these two messages from then on.
 - **Registered under the wrong person, in HL7 v2?** There is no removal. Send the new name in
   one message and the new birth date in the next, right after each other. The links stand, so
   let a steward look at the patient afterwards, and take the record out when it is linked to

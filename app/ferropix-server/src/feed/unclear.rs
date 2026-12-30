@@ -8,10 +8,10 @@
 /// Why it cannot be told whose record a message means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
-    /// The patient who has the identifier has another given name and another birth year, and
-    /// nothing says that it ended.
+    /// The patient who has the identifier has another given name and another birth date, or had
+    /// no name yet and has another sex, and nothing says that it ended.
     Another,
-    /// Two patients had the identifier, and the message fits neither.
+    /// Another patient had the identifier, or it was removed once, and the message fits nobody.
     Whose,
     /// A former patient states the identifier for now, and another patient has it.
     Returned,
@@ -32,10 +32,10 @@ impl Unclear {
     pub const fn in_fhir(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
+                "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
             }
             Self::Whose => {
-                "nothing is stored: two patients had this identifier, and the message does not say which it means; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before"
+                "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one"
@@ -61,10 +61,10 @@ impl Unclear {
     pub const fn in_v2(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and birth year has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
+                "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Whose | Self::Removal => {
-                "nothing is stored: two patients had this identifier and the message does not say which; the one who has it now: send them unchanged with the first day in CX-7, then the change with it; a former one: send the days sent before; each with a new MSH-10"
+                "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"
             }
             Self::Returned => {
                 "nothing is stored: this patient had the identifier before and another one has it now; if it is this patient's again, or was never the other one's, send the other first with the last day in CX-8, then this one with a new MSH-10"
@@ -98,6 +98,14 @@ mod tests {
             Unclear::Merge,
         ] {
             assert!(why.in_v2().chars().count() <= 250, "{why:?}");
+        }
+    }
+
+    #[test]
+    fn nobody_is_told_to_remove_a_patient_and_send_them_again() {
+        for text in [Unclear::Another.in_fhir(), Unclear::Another.in_v2()] {
+            assert!(!text.contains("remove"), "{text}");
+            assert!(text.contains("the same"), "the same patient too: {text}");
         }
     }
 }

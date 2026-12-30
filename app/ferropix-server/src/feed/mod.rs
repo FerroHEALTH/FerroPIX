@@ -63,6 +63,7 @@ use uuid::Uuid;
 
 use crate::audit::records::{self, Call};
 use crate::audit::{Audit, Unrecorded};
+use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_keys};
 use crate::feed::change::{Completed, Stated};
@@ -471,9 +472,12 @@ impl Feeder {
         .await?;
         sqlx::query(
             "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1)
-             UPDATE pix.source_record SET removed_at = now() WHERE id = $1",
+             UPDATE pix.source_record
+             SET removed_at = now(), reissued = CASE WHEN $2 THEN false ELSE reissued END
+             WHERE id = $1",
         )
         .bind(locked.id.uuid())
+        .bind(domain.kind == DomainKind::Authoritative)
         .execute(&mut *transaction)
         .await
         .map_err(store)?;

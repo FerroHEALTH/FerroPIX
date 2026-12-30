@@ -175,7 +175,7 @@ impl V2 {
 
     /// The face's audit records: the reads' in the spool, then the writes'
     /// in the audit outbox.
-    async fn records(&self) -> Vec<Value> {
+    pub(crate) async fn records(&self) -> Vec<Value> {
         let mut records = ferropix_testkit::spool::records(&self.spool.path().join("spool"));
         records.extend(super::outbox_records(&self.pix.audit).await);
         records

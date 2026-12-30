@@ -221,4 +221,11 @@ async fn the_upgrade_marks_a_number_that_was_removed_and_sent_again() {
     .await
     .expect("the migration, a second time");
     assert_eq!(vec![Some(false), None], read().await);
+    let served: String = sqlx::query_scalar(
+        "SELECT tgenabled::text FROM pg_catalog.pg_trigger WHERE tgname = 'source_record_served'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the trigger");
+    assert_eq!("O", served, "a change of a record serves its person again");
 }

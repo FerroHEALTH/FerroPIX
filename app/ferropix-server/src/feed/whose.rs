@@ -213,6 +213,16 @@ fn whose(
     }
 }
 
+/// Returns why it cannot be told whose record a message means that states the identifier for
+/// `when`, by whether it had another holder before.
+const fn unclear(when: When, reissued: bool) -> Unclear {
+    match when {
+        When::Later => Unclear::Early,
+        When::Now if !reissued => Unclear::Renewed,
+        When::Unsaid | When::Before | When::Now => Unclear::Whose,
+    }
+}
+
 /// The record a message is written on, with its head when the message states only what
 /// changed, and the record that passed the identifier on to a new one.
 #[derive(Default)]
@@ -372,11 +382,10 @@ impl Feeder {
                 Ok(Target::next(present.id))
             }
             Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
-            Whose::Unclear if when == When::Later => Err(FeedError::HolderUnclear(Unclear::Early)),
-            Whose::Unclear if when == When::Now && !present.reissued() => {
-                Err(FeedError::HolderUnclear(Unclear::Renewed))
+            Whose::Unclear => {
+                let why = unclear(when, present.reissued());
+                Err(FeedError::HolderUnclear(why))
             }
-            Whose::Unclear => Err(FeedError::HolderUnclear(Unclear::Whose)),
         }
     }
 

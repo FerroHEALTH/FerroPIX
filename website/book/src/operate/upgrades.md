@@ -40,7 +40,7 @@ lists the state an upgrade carries across.
   field, the same step rewrites the stored scoring fields and blocking keys
   of every record, a thousand at a time, before the server takes traffic.
   A large store takes longer to start on such a release. Stop every server of the
-  older release first: it cannot read the rewritten fields. v0.0.74 and v0.0.75
+  older release first: it cannot read the rewritten fields. v0.0.74 and v0.0.76
   are such releases. A server of the older release that still runs then refuses feeds
   and matches, and a record it writes stops the new one until its next start. On
   Kubernetes scale the Deployment to 0 before `helm upgrade`. The chart runs this step in

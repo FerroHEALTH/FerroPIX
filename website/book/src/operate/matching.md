@@ -271,7 +271,7 @@ in the future stops by itself: from that moment that record is no longer found b
 it. **Another source that states the same number without an end keeps it alive.** The
 number then goes on finding the first patient, and once the next holder is known too,
 ITI-83 answers `409`. So let every source that sends the number send its end. The records
-a number joined before stay one patient. Before v0.0.75 the end was not kept, so have
+a number joined before stay one patient. Before v0.0.76 the end was not kept, so have
 your sources send the patients again whose numbers have one.
 
 A number whose period begins later is kept and finds nobody until then, and its Source

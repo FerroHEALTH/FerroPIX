@@ -13,10 +13,12 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
-## [0.0.75] - 2026-12-29
+## [0.0.76] - 2026-12-30
 
 **This release keeps two patients apart who could become one, and tells a source what
 FerroPIX does not keep of its messages.**
+
+v0.0.75 was tagged and never published. This release holds everything that was meant for it.
 
 - **A patient number that ends stops finding the patient.** Another patient who is given
   the number after that gets a record of their own. Their name was written over that of
@@ -117,6 +119,7 @@ FerroPIX does not keep of its messages.**
   redirect (#1315).
 - The Helm chart runs `ferropix db migrate` in an init container before the server starts, unless `config.db.migrate` is `false`. A long rewrite of the scoring fields is no longer cut short by the startup probe after 150 seconds (#1350).
 - An outbound message (ITI-93, ITI-10 or an XCPD answer) no longer keeps what it says of a patient after it was delivered or given up. That stayed in the database for 30 days, sealed. The row still says when it went, to whom and with what outcome for `outbox.retention`. The upgrade empties the messages settled before it. A backup made earlier still holds them (#1351).
+- A search (ITI-78) and a match (ITI-119) take about as long as in v0.0.74: 1.03 to 1.05 times as long at the median, measured side by side. A page of several patients reads the periods of the numbers and what a master identity states only for a patient who has them (#1399).
 
 ### Fixed
 

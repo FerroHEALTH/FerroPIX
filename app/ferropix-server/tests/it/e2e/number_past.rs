@@ -664,15 +664,16 @@ async fn another_birth_date_of_a_patient_who_stays_nameless_is_told() {
     }
 }
 
-#[tokio::test]
-async fn a_last_day_that_is_over_is_still_of_the_only_patient_of_the_number() {
-    if !e2e_enabled() {
-        return;
-    }
+/// A patient whose number has one last day, a message that states it again, and the fields its
+/// Source is warned at.
+type SentOn = (Message, Message, &'static [&'static str]);
+
+/// The changes of the only patient of a number, and a message that changes nothing.
+fn sent_on() -> [SentOn; 6] {
     let baby = MIRA.given("Baby girl").born("2026-10-20");
     let year = MIRA.born("1950");
     let nameless = baby.named("temp");
-    let changes: [(Message, Message, &[&'static str]); 6] = [
+    [
         (MIRA, MIRA.family("Verschuur"), &[]),
         (MIRA, MIRA.born("1950-02-01"), &[]),
         (baby, baby.given("Mirabel"), &["name"]),
@@ -683,25 +684,68 @@ async fn a_last_day_that_is_over_is_still_of_the_only_patient_of_the_number() {
         ),
         (year, year, &[]),
         (year, MIRA, &[]),
-    ];
-    for face in FACES {
-        for (held, change, told) in changes {
-            // In the hours in which the day ends somewhere, the Source still states it.
-            let mut sent = Sent::start(face).await;
-            sent.taken(held.on(AHEAD), &[]).await;
-            sent.clock("2999-12-31T20:00:00Z").await;
-            sent.taken(change.on(AHEAD), told).await;
-            sent.has(change, 1).await;
+    ]
+}
 
-            // From the day after it, the Source is warned that it is over.
-            let mut sent = Sent::start(face).await;
-            sent.taken(held.on(AHEAD), &[]).await;
-            sent.new_year().await;
-            let told: Vec<_> = told.iter().copied().chain(["number"]).collect();
-            sent.taken(change.on(OVER), &told).await;
-            sent.has(change, 1).await;
-        }
-        // A mistyped number is another patient's, as it was the day before.
+/// Holds that each message over `face` stays with the patient in the hours in which the day ends
+/// somewhere: the Source still states it.
+async fn stays_while_the_day_ends(face: Face) {
+    for (held, change, told) in sent_on() {
+        let mut sent = Sent::start(face).await;
+        sent.taken(held.on(AHEAD), &[]).await;
+        sent.clock("2999-12-31T20:00:00Z").await;
+        sent.taken(change.on(AHEAD), told).await;
+        sent.has(change, 1).await;
+    }
+}
+
+/// Holds that each message over `face` stays with the patient from the day after, and that the
+/// Source is warned that the day is over.
+async fn stays_after_the_day(face: Face) {
+    for (held, change, told) in sent_on() {
+        let mut sent = Sent::start(face).await;
+        sent.taken(held.on(AHEAD), &[]).await;
+        sent.new_year().await;
+        let told: Vec<_> = told.iter().copied().chain(["number"]).collect();
+        sent.taken(change.on(OVER), &told).await;
+        sent.has(change, 1).await;
+    }
+}
+
+#[tokio::test]
+async fn the_last_day_of_a_number_is_of_its_only_patient_while_it_ends() {
+    if e2e_enabled() {
+        stays_while_the_day_ends(Face::Fhir).await;
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_the_last_day_of_a_number_is_of_its_only_patient_while_it_ends() {
+    if e2e_enabled() {
+        stays_while_the_day_ends(Face::V2).await;
+    }
+}
+
+#[tokio::test]
+async fn a_last_day_that_is_over_is_still_of_the_only_patient_of_the_number() {
+    if e2e_enabled() {
+        stays_after_the_day(Face::Fhir).await;
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_a_last_day_that_is_over_is_still_of_the_only_patient_of_the_number() {
+    if e2e_enabled() {
+        stays_after_the_day(Face::V2).await;
+    }
+}
+
+#[tokio::test]
+async fn a_last_day_that_is_over_is_not_of_a_mistyped_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
         let mut sent = Sent::start(face).await;
         sent.taken(MIRA.on(AHEAD), &[]).await;
         sent.new_year().await;

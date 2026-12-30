@@ -296,14 +296,14 @@ async fn the_page_says_whether_the_national_numbers_are_the_same() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    let cases: [(&str, &[usize], &[usize], Option<bool>); 3] = [
-        ("H-1", &[0], &[0], Some(true)),
-        ("H-2", &[1], &[2], Some(false)),
-        ("H-3", &[3], &[], None),
+    let cases = [
+        ("H-1", vec![0], vec![0], Some(true)),
+        ("H-2", vec![1], vec![2], Some(false)),
+        ("H-3", vec![3], vec![], None),
     ];
     for (number, held, said, same) in cases {
-        let father = numbered(number, "Pieter", "1950-01-02", held);
-        let mut son = numbered(number, "Gijs", "1981-07-09", said);
+        let father = numbered(number, "Pieter", "1950-01-02", &held);
+        let mut son = numbered(number, "Gijs", "1981-07-09", &said);
         son["name"][1] = json!({"given": ["Gijsbert"]});
         for (patient, taken) in [(father, true), (son, false)] {
             let patient = serde_json::from_value(patient).expect("a patient");

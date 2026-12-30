@@ -7,6 +7,7 @@
 //! (`docs/architecture.md` §4.3). No specification governs the writes: our
 //! own design.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use fhir_types::r4::patient::Patient;
@@ -458,7 +459,9 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<bool>,
     );
-    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
+    // Borrowed for good, so that sqlx keeps no copy of the text for each message.
+    let statement = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(statement))
         .bind(domain.uuid())
         .bind(hmac.as_slice())
         .bind(completing)

@@ -84,6 +84,7 @@ export const en = {
         sharedNumbersUnread: 'Numbers with too many holders could not be read',
         questionsItem: (count: number, shown: string) =>
             count === 1 ? '1 message may be about another patient' : `${shown} messages may be about another patient`,
+        questionsDeaths: (count: number) => (count === 1 ? '1 reports a death' : `${count} report a death`),
         questionsState: (waited: string) => `Waiting ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
@@ -465,6 +466,14 @@ export const en = {
         before: 'Before the answer',
         now: 'Now',
         messages: 'What waits',
+        kinds: {
+            death: 'Death',
+            correction: 'Name, birth date or sex',
+            address: 'Address or contact',
+            other: 'Something else',
+        },
+        death: (day?: string) => (day ? `Death reported: ${day}` : 'Death reported, no date given'),
+        deathText: 'Nobody who asks the index learns of it until you answer.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Linked to the number',
         person: 'Open the person',
@@ -472,8 +481,12 @@ export const en = {
         another: 'Another patient',
         oneTitle: 'Are both one patient?',
         oneText: 'What waits is written over the name and birth date the number has now. You can undo it.',
+        oneDeathText:
+            'What waits is written over the name and birth date the number has now, and the patient is deceased. You can undo it.',
         anotherTitle: 'Are they two patients?',
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
+        anotherDeathText:
+            'What waits is deleted, and the death with it. The source is told to send this patient under a number of their own.',
         undo: 'Undo the answer',
         undoTitle: 'Undo the answer?',
         undoOneText:

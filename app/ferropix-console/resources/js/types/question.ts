@@ -10,6 +10,15 @@ export type QuestionState = 'open' | 'one-patient' | 'another-patient';
 /** Whether both are one patient. */
 export type QuestionVerdict = Exclude<QuestionState, 'open'>;
 
+/** A death that waiting messages report. */
+export interface Death {
+    /** The day it states, when it states one. */
+    date?: string;
+}
+
+/** A kind of change a waiting message states, as `ferropix_operator_api::question::Kind` writes it. */
+export type Kind = 'death' | 'correction' | 'address' | 'other';
+
 /** One question of the list. */
 export interface QuestionRow {
     id: string;
@@ -21,6 +30,8 @@ export interface QuestionRow {
     asked_at: string;
     last_at: string;
     times: number;
+    /** The death that waits, when one does. */
+    death?: Death;
     answered_at?: string;
 }
 
@@ -37,6 +48,8 @@ export interface WaitingMessage {
     id: string;
     received_at: string;
     channel: Channel;
+    /** The kinds of change it states, a death first. */
+    kinds: Kind[];
     demographics: Demographics;
 }
 
@@ -47,6 +60,8 @@ export interface Question {
     asked_at: string;
     last_at: string;
     times: number;
+    /** The death that waits, when one does. */
+    death?: Death;
     answered_at?: string;
     record: PairRecord;
     said?: Demographics;

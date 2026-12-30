@@ -306,11 +306,12 @@ fn question(id: &str, state: &str) -> serde_json::Value {
     let changes = if state == "open" {
         vec![
             (String::from("/said"), sent()),
+            (String::from("/death"), json!({ "date": "2026-12-17" })),
             (
                 String::from("/messages"),
                 json!([
-                    { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "demographics": sent() },
-                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "demographics": sent() }
+                    { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
+                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "demographics": sent() }
                 ]),
             ),
         ]
@@ -327,8 +328,9 @@ fn question(id: &str, state: &str) -> serde_json::Value {
 fn questions() -> serde_json::Value {
     let hospital = hospital();
     let domain = hospital.get("domain");
-    let row = |id: &str, held: &str, said: &str, times: u8| {
+    let row = |id: &str, held: &str, said: &str, times: u8, death: serde_json::Value| {
         json!({
+            "death": death,
             "id": id, "state": "open", "domain": domain, "times": times,
             "held": { "name": held, "birth_date": "1980-01-01", "gender": "female" },
             "said": { "name": said, "birth_date": "1950-11-30", "gender": "female" },
@@ -337,8 +339,8 @@ fn questions() -> serde_json::Value {
     };
     let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
     json!({ "total": 2, "offset": 0, "rows": [
-        row(QUESTION, "Jordan A. Sample", long, 3),
-        row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1),
+        row(QUESTION, "Jordan A. Sample", long, 3, json!({ "date": "2026-12-17" })),
+        row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1, json!(null)),
     ] })
 }
 

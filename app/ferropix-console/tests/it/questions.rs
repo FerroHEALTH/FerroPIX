@@ -39,6 +39,7 @@ fn question() -> Value {
         "said": { "names": [{ "family": "Example", "given": ["Ilse"] }] },
         "messages": [{
             "id": MESSAGE, "received_at": "2026-12-29T09:00:00Z", "channel": "v2",
+            "kinds": ["correction"],
             "demographics": { "names": [{ "family": "Example", "given": ["Ilse"] }] }
         }]
     })

@@ -294,6 +294,7 @@ test('the messages that may be about another patient', async ({ page }) => {
     await page.goto('/questions');
     await expect(page.getByRole('heading', { level: 1, name: 'Same patient?' })).toBeVisible();
     await expect(page.getByRole('row', { name: /Robin Example/ })).toBeVisible();
+    await expect(page.getByRole('row').nth(1)).toContainText('Death reported');
     await capture(page, 'questions');
 });
 
@@ -301,13 +302,14 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await signIn(page);
     await page.goto(`/questions/${QUESTION}`);
     await expect(page.getByRole('row', { name: /^Birth date/ })).toContainText('Differs');
+    await expect(page.getByRole('alert')).toContainText('Death reported');
     const one = page.getByRole('button', { name: 'One patient' });
     await one.click();
     await expect(page.getByLabel('Reason')).toBeFocused();
     await capture(page, 'question');
     await page.getByLabel('Reason').fill('Checked with the ward');
     await one.click();
-    await expect(page.getByRole('alertdialog')).toContainText('You can undo it');
+    await expect(page.getByRole('alertdialog')).toContainText('the patient is deceased. You can undo it');
 });
 
 test('a question in Dutch', async ({ page }) => {
@@ -316,6 +318,7 @@ test('a question in Dutch', async ({ page }) => {
     await page.goto(`/questions/${QUESTION}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Dezelfde patiënt?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Andere patiënt' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Overlijden gemeld');
     await capture(page, 'question-nl');
 });
 

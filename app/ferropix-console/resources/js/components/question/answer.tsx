@@ -25,8 +25,18 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const last = question.messages.at(-1);
 
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
-        'one-patient': { title: q.oneTitle, text: q.oneText, confirm: q.one, saved: q.savedOne },
-        'another-patient': { title: q.anotherTitle, text: q.anotherText, confirm: q.another, saved: q.savedAnother },
+        'one-patient': {
+            title: q.oneTitle,
+            text: question.death ? q.oneDeathText : q.oneText,
+            confirm: q.one,
+            saved: q.savedOne,
+        },
+        'another-patient': {
+            title: q.anotherTitle,
+            text: question.death ? q.anotherDeathText : q.anotherText,
+            confirm: q.another,
+            saved: q.savedAnother,
+        },
         undo: {
             title: q.undoTitle,
             text: question.state === 'one-patient' ? q.undoOneText : q.undoAnotherText,

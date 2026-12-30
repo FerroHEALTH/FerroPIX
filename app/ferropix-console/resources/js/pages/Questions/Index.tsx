@@ -17,6 +17,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, UserSearchIcon } from 'lucide-react';
 
 import { shortId } from '@/components/pair/decide';
+import { DeathBadge } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Summary } from '@/types/person';
@@ -54,7 +55,13 @@ export default function Index({ questions, filters }: Readonly<{ questions: Ques
         meta: { phone: 'under' },
         header: q.said,
         enableSorting: false,
-        cell: ({ row }) => (row.original.said ? person(row.original.said) : null),
+        cell: ({ row }) =>
+            row.original.said ? (
+                <span className="flex flex-col items-start gap-1">
+                    {person(row.original.said)}
+                    <DeathBadge death={row.original.death} />
+                </span>
+            ) : null,
     };
     const state: DataTableColumn<QuestionRow> = {
         id: 'state',

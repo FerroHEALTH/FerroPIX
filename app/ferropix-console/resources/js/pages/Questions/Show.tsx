@@ -7,6 +7,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
 import { PersonsTable } from '@/components/question/compare';
+import { DeathAlert } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
 import { masked } from '@/lib/words';
@@ -32,6 +33,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                 }
             />
             <LoggedNote>{q.logged}</LoggedNote>
+            <DeathAlert death={question.death} />
             {question.state === 'open' ? (
                 <PersonsTable left={record.demographics} right={question.said} titles={[q.held, q.said]} />
             ) : (
@@ -67,7 +69,12 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                         <ul className="flex flex-col gap-1 text-sm">
                             {messages.map((message) => (
                                 <li key={message.id} className="flex gap-3">
-                                    <span className="mr-auto">{format.moment(message.received_at)}</span>
+                                    <span className="mr-auto flex flex-col">
+                                        {format.moment(message.received_at)}
+                                        <span className="text-muted-foreground">
+                                            {message.kinds.map((kind) => q.kinds[kind]).join(' · ')}
+                                        </span>
+                                    </span>
                                     <span className="text-muted-foreground">{q.channels[message.channel]}</span>
                                 </li>
                             ))}

@@ -90,6 +90,8 @@ export const nl: ConsoleMessages = {
             count === 1
                 ? '1 bericht gaat misschien over een andere patiënt'
                 : `${shown} berichten gaan misschien over een andere patiënt`,
+        questionsDeaths: (count: number) =>
+            count === 1 ? '1 meldt een overlijden' : `${count} melden een overlijden`,
         questionsState: (waited: string) => `Wacht ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
@@ -472,6 +474,14 @@ export const nl: ConsoleMessages = {
         before: 'Voor het antwoord',
         now: 'Nu',
         messages: 'Wat er wacht',
+        kinds: {
+            death: 'Overlijden',
+            correction: 'Naam, geboortedatum of geslacht',
+            address: 'Adres of contact',
+            other: 'Iets anders',
+        },
+        death: (day?: string) => (day ? `Overlijden gemeld: ${day}` : 'Overlijden gemeld, zonder datum'),
+        deathText: 'Wie de index vraagt, hoort dit pas als u hebt geantwoord.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Gekoppeld aan het nummer',
         person: 'Open de persoon',
@@ -480,9 +490,13 @@ export const nl: ConsoleMessages = {
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
             'Wat wacht, komt in de plaats van de naam en de geboortedatum die het nummer nu heeft. U kunt het terugdraaien.',
+        oneDeathText:
+            'Wat wacht, komt in de plaats van de naam en de geboortedatum die het nummer nu heeft, en de patiënt is overleden. U kunt het terugdraaien.',
         anotherTitle: 'Zijn het twee patiënten?',
         anotherText:
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        anotherDeathText:
+            'Wat wacht, wordt verwijderd, ook het overlijden. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         undo: 'Antwoord terugdraaien',
         undoTitle: 'Antwoord terugdraaien?',
         undoOneText:

@@ -122,6 +122,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
         attention.push({
             id: 'questions',
             title: o.questionsItem(overview.questions.open, n(overview.questions.open)),
+            meta: overview.questions.deaths > 0 ? o.questionsDeaths(overview.questions.deaths) : undefined,
             tone: 'warn',
             state: o.questionsState(format.duration(overview.questions.oldest_seconds)),
             href: '/questions',

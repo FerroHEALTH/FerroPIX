@@ -21,7 +21,7 @@ use super::match_identifiers::{graded, grades, matched};
 use super::operator::{document, get};
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, FIRST, feed, read_patient, with_master};
-use super::told::{on, outcome, vendored, warned};
+use super::told::{on, outcome, relative, vendored, warned};
 use super::undone::owner;
 use super::{BSN_SYSTEM, bsn};
 
@@ -364,7 +364,7 @@ async fn iti_93_joins_no_twins_by_an_order_that_is_not_read() {
     message["entry"][1]["resource"]["entry"][0]["resource"] = twin;
     let answer = feed(&harness, &message, FHIR_JSON).await;
     assert_eq!(
-        (String::from("ok"), vec![on(0, "", "value")]),
+        (String::from("ok"), vec![on(0, "", "value"), relative()]),
         outcome(&answer),
         "{}",
         answer.body

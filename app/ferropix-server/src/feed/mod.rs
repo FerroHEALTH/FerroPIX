@@ -180,6 +180,8 @@ pub struct Feeder {
     auto_link: bool,
     /// The blocking keys, in the configured order.
     blocking: Vec<BlockingKey>,
+    /// The FHIR base of this server, when its feeds name one.
+    own: Option<url::Url>,
 }
 
 impl Feeder {
@@ -192,7 +194,16 @@ impl Feeder {
             scorer: Scorer::new(matching),
             auto_link: matching.auto_link,
             blocking: matching.blocking_keys.clone(),
+            own: None,
         }
+    }
+
+    /// Returns this feeder for a server whose FHIR base is `base`: a reference to a related
+    /// person there is not stored.
+    #[must_use]
+    pub fn at(mut self, base: &url::Url) -> Self {
+        self.own = Some(base.clone());
+        self
     }
 
     /// Applies an Add or Revise Patient message (PIXm 3.1.0 §2:3.104.4.1),
@@ -509,7 +520,7 @@ impl Feeder {
         reading: Option<&Binds<'_>>,
         context: &Context,
     ) -> Result<write::Written, FeedError> {
-        let stored = demographics::stored(fed.patient)?;
+        let stored = demographics::stored(fed.patient, self.own.as_ref())?;
         let written = write::Version {
             record: locked,
             demographics: &stored,

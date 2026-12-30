@@ -11,13 +11,13 @@
 )]
 
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::StatusCode;
 use serde_json::{Value, json};
 
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, FIRST, SECOND, feed, read_patient, with_master};
-use super::told::{on, outcome, vendored, warned};
+use super::told::{on, outcome, relative, vendored, warned};
 use super::undone::owner;
 
 /// A `seealso` link to the related person `reference`.
@@ -40,10 +40,23 @@ async fn iti_78_reads_the_related_person_back_and_an_update_without_the_link_rem
     let harness = Harness::start(with_master()).await;
     let mut created = vendored("Create");
     let answer = feed(&harness, &created, FHIR_JSON).await;
+    let unread = vec![relative()];
+    let told = (String::from("ok"), unread);
+    assert_eq!(told, outcome(&answer), "{}", answer.body);
+    assert!(
+        links(&harness, SECOND).await.is_null(),
+        "a urn:uuid says of no server that it holds the related person"
+    );
+    let harness = Harness::start(with_master()).await;
+    created["entry"][1]["resource"]["entry"][1]["fullUrl"] =
+        json!(format!("https://ehr.example.org/fhir/Patient/{SECOND}"));
+    let answer = feed(&harness, &created, FHIR_JSON).await;
     let applied = (String::from("ok"), Vec::new());
     assert_eq!(applied, outcome(&answer), "{}", answer.body);
     assert_eq!(
-        json!([seealso("RelatedPerson/ex-related-mom")]),
+        json!([seealso(
+            "https://ehr.example.org/fhir/RelatedPerson/ex-related-mom"
+        )]),
         links(&harness, SECOND).await
     );
     assert!(links(&harness, FIRST).await.is_null(), "nobody stated one");
@@ -70,7 +83,7 @@ async fn nothing_but_the_reference_of_a_related_person_is_kept_and_the_source_is
     let number = json!({"system": HOSPITAL_DOMAIN, "value": "H-400418"});
     create["entry"][1]["resource"]["entry"][1]["resource"]["link"] = json!([
         {"type": "seealso", "other": {
-            "reference": "RelatedPerson/mom",
+            "reference": "https://ehr.example.org/fhir/RelatedPerson/mom",
             "type": "RelatedPerson",
             "display": "Zandvliet-Secret",
             "identifier": number
@@ -87,7 +100,7 @@ async fn nothing_but_the_reference_of_a_related_person_is_kept_and_the_source_is
         answer.body
     );
     assert_eq!(
-        json!([seealso("RelatedPerson/mom")]),
+        json!([seealso("https://ehr.example.org/fhir/RelatedPerson/mom")]),
         links(&harness, SECOND).await
     );
     let stored: Vec<String> =
@@ -119,7 +132,7 @@ async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
             "identifier": [{"system": HOSPITAL_DOMAIN, "value": value}],
             "name": [{"family": family}],
             "birthDate": birth,
-            "link": [seealso("RelatedPerson/mom")]
+            "link": [seealso("https://ehr.example.org/fhir/RelatedPerson/mom")]
         });
         let patient = serde_json::from_value(patient).expect("a document");
         let answer = harness.feed(HOSPITAL_DOMAIN, value, &patient).await;
@@ -138,4 +151,89 @@ async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
         .await
         .expect("the candidates count");
     assert_eq!(0, pairs, "nor is a pair waiting for a steward");
+}
+
+// NOTE: FHIR R4 references.html: an absolute reference under a server's own base names a resource
+// of that server, and FerroPIX serves no RelatedPerson.
+#[tokio::test]
+async fn a_related_person_at_ferropix_itself_is_not_stored_and_the_source_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let base = harness.public_base_url.as_str().trim_end_matches('/');
+    for server in [format!("{base}/fhir"), base.to_owned()] {
+        let harness = Harness::start(with_master()).await;
+        let mut create = vendored("Create");
+        create["entry"][1]["resource"]["entry"][1]["fullUrl"] =
+            json!(format!("{server}/Patient/{SECOND}"));
+        let answer = feed(&harness, &create, FHIR_JSON).await;
+        let told = (String::from("ok"), vec![relative()]);
+        assert_eq!(told, outcome(&answer), "{server}: {}", answer.body);
+        assert!(links(&harness, SECOND).await.is_null(), "{server}");
+    }
+    for (value, birth, person) in [
+        ("H-1", "1987-11-30", format!("{base}/fhir/RelatedPerson/1")),
+        ("H-2", "1994-05-06", format!("{base}/RelatedPerson/1")),
+        (
+            "H-3",
+            "1961-02-14",
+            format!("{base}/ehr/fhir/RelatedPerson/1"),
+        ),
+    ] {
+        let mother = json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": HOSPITAL_DOMAIN, "value": value}],
+            "birthDate": birth,
+            "link": [seealso(&person)]
+        });
+        let mother = serde_json::from_value(mother).expect("a document");
+        let answer = harness.feed(HOSPITAL_DOMAIN, value, &mother).await;
+        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+        let owner = owner(&harness, HOSPITAL_DOMAIN, value).await;
+        let read = links(&harness, owner[0].trim_start_matches("Patient/")).await;
+        let told = warned(&answer.json()["issue"]);
+        if value == "H-3" {
+            assert_eq!(json!([seealso(&person)]), read, "another server there");
+            assert!(told.is_empty(), "{}", answer.body);
+        } else {
+            assert!(read.is_null(), "{person}: {read}");
+            assert_eq!(1, told.len(), "{person}: {}", answer.body);
+        }
+    }
+}
+
+// NOTE: FHIR R4 bundle.html §2.36.4.1 and references.html: a relative reference names a resource
+// of the server that gives it, and FerroPIX serves no RelatedPerson.
+#[tokio::test]
+async fn one_relative_reference_of_two_sources_does_not_name_one_person() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let mut served = Vec::new();
+    for (system, value, family, birth) in [
+        (HOSPITAL_DOMAIN, "H-1", "Zandvliet", "1987-11-30"),
+        (LABORATORY_DOMAIN, "L-1", "Wooten", "1994-05-06"),
+    ] {
+        let mother = json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": system, "value": value}],
+            "name": [{"family": family}],
+            "birthDate": birth,
+            "link": [seealso("RelatedPerson/1")]
+        });
+        let mother = serde_json::from_value(mother).expect("a document");
+        let answer = harness.feed(system, value, &mother).await;
+        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+        assert_eq!(1, warned(&answer.json()["issue"]).len(), "{}", answer.body);
+        let person = owner(&harness, system, value).await;
+        let id = person[0].trim_start_matches("Patient/");
+        served.push(links(&harness, id).await);
+    }
+    assert!(
+        served.iter().all(Value::is_null),
+        "two mothers read as one person: {}",
+        served[0]
+    );
 }

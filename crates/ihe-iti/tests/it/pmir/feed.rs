@@ -237,7 +237,11 @@ fn every_link_is_read_with_its_type_and_reference() {
     assert_eq!(
         vec![
             (LinkType::Replaces, "Patient/p-9"),
-            (LinkType::SeeAlso, "RelatedPerson/r-1"),
+            // NOTE: FHIR R4 bundle.html, Resolving references in Bundles: the base of `fullUrl`.
+            (
+                LinkType::SeeAlso,
+                "https://pmir.example.org/fhir/RelatedPerson/r-1"
+            ),
             (LinkType::Refer, "Patient/p-8"),
         ],
         links

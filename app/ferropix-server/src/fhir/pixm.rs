@@ -97,7 +97,7 @@ impl Manager {
             .unwrap_or_else(|_unparsed| public_base_url.clone());
         Self {
             store: store.clone(),
-            feeder: Feeder::new(store.clone(), matching),
+            feeder: Feeder::new(store.clone(), matching).at(&endpoint),
             audit: audit.clone(),
             smart: Arc::clone(smart),
             base: base.to_owned(),

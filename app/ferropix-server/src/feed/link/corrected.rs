@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A Source that corrects the number of another Source it sent for its patient (#1384).
+//!
+//! The own number of another record says whose a record is, so a laboratory that first sent
+//! the hospital's number of one child and now sends that of its twin takes its first word
+//! back. Its record leaves the first patient and is matched as one that is new. Everything
+//! else stays where it is. No specification governs this: our own design.
+
+use sqlx::PgConnection;
+
+use crate::feed::apart::within;
+use crate::feed::write::{self, Subjects};
+use crate::feed::{Context, FeedError};
+use crate::matching::conflict;
+use crate::store::record::PersonId;
+
+use super::candidates::Read;
+use super::{Me, Own, close_link, store, young};
+
+/// The kind of the system action that takes a record out of a person by its Source's word.
+const CORRECTED: &str = "correct-number";
+
+/// Takes the record of `me` out of `person` when its Source corrected the number that put it
+/// there, and returns whether it did.
+///
+/// The version before carried the own number of a record of the person. This one carries none
+/// of them, and in its place another number of that domain or the own number of a record of
+/// somebody else. The records `read` say whether that can be, so a feed without one pays no
+/// statement. A person a steward or a Source merged others into keeps the record, since a
+/// person decided that, and so does one whose name an older patient still bears.
+pub(super) async fn left(
+    connection: &mut PgConnection,
+    me: &Me<'_>,
+    (person, read): (PersonId, &Read),
+    context: &Context,
+) -> Result<bool, FeedError> {
+    let others = || read.deterministic.iter();
+    let named = others().any(|other| other.person == person && other.names_own());
+    let elsewhere = others().any(|other| other.person != person && other.names_own());
+    let another = others().any(|other| other.person == person && other.own == Own::Another);
+    let same = others().any(|other| {
+        other.person == person && conflict::may_link_alone(me.subject, &other.subject)
+    });
+    if me.master || named || !(elsewhere || another) || (same && !young(me.subject)) {
+        return Ok(false);
+    }
+    write::advisory(connection, vec![write::person_key(person)]).await?;
+    let corrected: bool = sqlx::query_scalar(concat!(
+        within!(),
+        ", held (domain_id, hmac) AS (
+             SELECT r.domain_id, r.identifier_hmac
+             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+             WHERE l.person_id = ANY($1) AND upper_inf(l.valid) AND r.id <> $2
+         ), carries (domain_id, hmac) AS (
+             SELECT c.domain_id, c.identifier_hmac FROM pix.carried_identifier c
+             WHERE c.record_id = $2 AND c.version = $3
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM pix.carried_identifier c
+             JOIN held h ON h.domain_id = c.domain_id AND h.hmac = c.identifier_hmac
+             WHERE c.record_id = $2 AND c.version = $3 - 1
+               AND ($4 OR EXISTS (SELECT 1 FROM carries n WHERE n.domain_id = c.domain_id))
+         ) AND NOT EXISTS (
+             SELECT 1 FROM carries n
+             JOIN held h ON h.domain_id = n.domain_id AND h.hmac = n.hmac
+         ) AND NOT EXISTS (
+             SELECT 1 FROM pix.merge m JOIN within w ON w.id = m.survivor_id
+             WHERE m.kind IN ('steward', 'source') AND m.reverted_at IS NULL
+         ) AND NOT EXISTS (
+             SELECT 1 FROM pix.link l
+             WHERE l.record_id = $2 AND upper_inf(l.valid) AND l.kind = 'steward'
+         )"
+    ))
+    .bind([person.uuid()])
+    .bind(me.record.uuid())
+    .bind(me.version)
+    .bind(elsewhere)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(store)?;
+    if !corrected {
+        return Ok(false);
+    }
+    let subjects = Subjects {
+        person: Some(person),
+        record: Some(me.record),
+        ..Subjects::default()
+    };
+    let action = write::recorded(connection, CORRECTED, context, subjects, None).await?;
+    close_link(connection, me.record, action).await?;
+    Ok(true)
+}

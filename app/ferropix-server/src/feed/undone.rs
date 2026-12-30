@@ -43,13 +43,14 @@ macro_rules! returns {
     };
 }
 
-/// Whether a steward took the record `r` of the effect `e` out of the survivor
+/// Whether a steward or its Source took the record `r` of the effect `e` out of the survivor
 /// after the merge, so it is with neither person any more
 /// ([`crate::feed::apart`]).
 macro_rules! separated {
     () => {
         "EXISTS (SELECT 1 FROM pix.steward_action s JOIN pix.merge n ON n.id = e.merge_id
-                 WHERE s.kind = 'separate' AND s.record_id = r.id AND s.at > n.made_at)"
+                 WHERE s.kind IN ('separate', 'correct-number') AND s.record_id = r.id
+                   AND s.at > n.made_at)"
     };
 }
 

@@ -34,7 +34,7 @@ use uuid::Uuid;
 /// its record is in, created when `created` and updated otherwise.
 pub(super) fn announced(
     person: Option<PersonId>,
-    merged: &[PersonId],
+    (merged, left): (&[PersonId], Option<PersonId>),
     created: bool,
 ) -> Vec<announce::Change> {
     let mut changes: Vec<announce::Change> = merged
@@ -49,6 +49,8 @@ pub(super) fn announced(
             announce::Change::Updated(person)
         }
     }));
+    let left = left.filter(|left| person != Some(*left));
+    changes.extend(left.map(announce::Change::Updated));
     changes
 }
 

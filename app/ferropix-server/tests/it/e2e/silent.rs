@@ -25,7 +25,7 @@ use super::unread::{child, fed, joined, yesterday};
 use super::{BSN_SYSTEM, bsn};
 
 /// The date `days` days ago, as FHIR writes one.
-fn ago(days: i64) -> String {
+pub(super) fn ago(days: i64) -> String {
     let today = jiff::tz::Offset::UTC.to_datetime(jiff::Timestamp::now());
     let then = today
         .date()
@@ -35,7 +35,7 @@ fn ago(days: i64) -> String {
 }
 
 /// `said` of a patient born `born`, called `given`.
-fn of(born: &str, given: &[&str], mut said: Value) -> Value {
+pub(super) fn of(born: &str, given: &[&str], mut said: Value) -> Value {
     said["birthDate"] = json!(born);
     said["name"] = json!([{"family": "Wolderink", "given": given}]);
     said
@@ -131,7 +131,7 @@ async fn two_newborns_of_one_order_or_one_number_of_the_hospital_are_one() {
 }
 
 /// The laboratory's record of a newborn that carries the hospital's number `value`.
-fn carrying(value: &str) -> Value {
+pub(super) fn carrying(value: &str) -> Value {
     json!({"identifier": [
         {"system": LABORATORY_DOMAIN, "value": "L-1"},
         {"system": BSN_SYSTEM, "value": bsn(0).expose()},
@@ -482,7 +482,7 @@ async fn aged(harness: &Harness, days: i32) {
 
 /// Two children of 200 days without a name of their own, the hospital's H-1 and the
 /// laboratory's L-1, whose records began at the birth.
-async fn from_birth(harness: &Harness) {
+pub(super) async fn from_birth(harness: &Harness) {
     let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
     for (system, value) in records {
         fed(harness, system, value, &json!({})).await;
@@ -507,34 +507,6 @@ async fn a_stand_in_that_first_came_after_180_days_counts_as_a_name() {
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &baby).await;
     fed(&harness, LABORATORY_DOMAIN, "L-1", &baby).await;
     assert!(joined(&harness).await, "one record from birth and one late");
-}
-
-/// A limit: a second given name is stated in one record and not in another, so two that
-/// differ hold nobody whose birth no record speaks of (#1384).
-#[tokio::test]
-async fn two_named_children_who_share_a_first_given_name_are_one() {
-    if !e2e_enabled() {
-        return;
-    }
-    let maria = |second: &str| of(&ago(400), &["Maria", second], json!({}));
-    are_one(&maria("Ada"), &maria("Eva")).await;
-}
-
-/// A limit: a late record that bears the stand-in as a name joins both children who wait
-/// (#1384).
-#[tokio::test]
-async fn a_late_record_under_the_stand_in_joins_two_children_who_wait() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = Harness::start(synthetic_seeds()).await;
-    from_birth(&harness).await;
-    assert!(!joined(&harness).await, "the two wait");
-    waiting(&harness, "unnamed", 1).await;
-    let late = of(&ago(200), &["Baby"], json!({}));
-    fed(&harness, PRACTICE_DOMAIN, "P-1", &late).await;
-    assert!(joined(&harness).await, "through the third");
-    assert_eq!(0, queue(&harness, "").await.total);
 }
 
 /// A limit: the hospital registered the first child under the number of the mother, so a
@@ -607,4 +579,67 @@ async fn a_newborn_with_a_name_still_waits_when_both_sources_send_it_at_age_one(
     }
     assert!(!joined(&harness).await);
     waiting(&harness, "unnamed", 1).await;
+}
+
+#[tokio::test]
+async fn a_late_record_under_the_stand_in_leaves_two_children_who_wait_apart() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    from_birth(&harness).await;
+    assert!(!joined(&harness).await, "the two wait");
+    let late = of(&ago(200), &["Baby"], json!({}));
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &late).await;
+    assert!(
+        !joined(&harness).await,
+        "nobody said that the two are one child"
+    );
+    waiting(&harness, "unnamed", 3).await;
+    let row = &queue(&harness, "").await.rows[0];
+    let read = candidate(&harness, &row.id).await;
+    let answer = decide(&harness, &row.id, &body("link", &read, "")).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    waiting(&harness, "unnamed", 2).await;
+}
+
+#[tokio::test]
+async fn two_young_children_whose_second_names_differ_wait() {
+    if !e2e_enabled() {
+        return;
+    }
+    let maria = |second: &str| of(&ago(400), &["Maria", second], json!({}));
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &maria("Ada")).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &maria("Eva")).await;
+    assert!(
+        !joined(&harness).await,
+        "two children of one birth can share a first name"
+    );
+    assert_eq!(1, queue(&harness, "").await.total);
+}
+
+#[tokio::test]
+async fn a_late_record_that_carries_the_number_of_one_child_joins_that_child_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    from_birth(&harness).await;
+    let mut said = carrying("H-1");
+    said["identifier"][0] = json!({"system": PRACTICE_DOMAIN, "value": "P-1"});
+    let late = of(&ago(200), &["Baby"], said);
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &late).await;
+    let hospital = of_hospital(&harness, "H-1").await;
+    assert_eq!(hospital, owner(&harness, PRACTICE_DOMAIN, "P-1").await);
+    assert!(!joined(&harness).await, "the other child waits");
+}
+
+#[tokio::test]
+async fn second_names_that_differ_hold_nobody_from_the_fifth_birthday() {
+    if !e2e_enabled() {
+        return;
+    }
+    let maria = |second: &str| of("1990-05-06", &["Maria", second], json!({}));
+    are_one(&maria("Ada"), &maria("Eva")).await;
 }

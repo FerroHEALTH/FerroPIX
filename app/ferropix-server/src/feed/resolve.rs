@@ -121,7 +121,7 @@ impl Feeder {
         me.own = Some(IdentifierKey::new(domain.id.uuid(), survivor_hmac));
         let linked = link::cross_reference(&mut *transaction, self, &me, None, context).await?;
         let merged: Vec<PersonId> = joined.into_iter().chain(linked.merged).collect();
-        let changes = announced(linked.person, &merged, false);
+        let changes = announced(linked.person, (&merged, linked.left), false);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
         Ok(Applied {
             action: Action::ResolveDuplicate,

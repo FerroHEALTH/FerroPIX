@@ -320,7 +320,7 @@ impl Feeder {
             .linked(&mut *transaction, &me, (read, from), context)
             .await?;
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
-        let changes = announced(linked.person, &linked.merged, created);
+        let changes = announced(linked.person, (&linked.merged, linked.left), created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
         Ok(Applied {
             declined: lost,

@@ -7,7 +7,7 @@
 //! two short lists, so these counts say how the rule treats each kind of change, not how
 //! often a hospital meets it. No specification governs the rule: our own design.
 
-use ferropix_server::matching::features::{Born, changed, encode};
+use ferropix_server::matching::features::{Another, Born, changed, encode};
 use ferropix_testkit::duplicates::{Variation, true_pairs};
 
 use crate::blocking_recall::subject;

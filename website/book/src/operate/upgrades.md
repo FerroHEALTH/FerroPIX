@@ -200,13 +200,29 @@ ORDER BY d.name, l.person_id
 
 Nothing is stored of a refused message, so have somebody read the refusals in the first days.
 
-**A removal from before the upgrade is not recognised.** FerroPIX reads such a number as one
-that was never removed: a late message about the patient of before the removal, or one about
-the next patient, is still written over the patient who has the number. It is told only when
-the given name, the birth year, or the birth date together with the family name changes, and
-refused only when the given name and the birth date both do. The last query of
-[the section above](#numbers-that-end-or-pass-on-from-v0077) lists these numbers. One is
-recognised from its next removal on.
+**A number that was removed before the upgrade counts as removed once,** as far as the store still
+holds the record of the removal. So a change of a patient who was sent again after a removal is
+refused from the first day. The last query of
+[the section above](#numbers-that-end-or-pass-on-from-v0077) lists these numbers. Have the
+source send each of these patients unchanged with the first day of the number.
+
+**The first and the last day of a number have an order of their own over HL7 v2.** EVN-2 says
+which of two messages is older. An older message with the first day alone left the last day as it
+was under v0.0.77 too, but the source was not told, and a last day could not be taken away once a
+newer message without one had come. On the day of the upgrade:
+
+- **Check that the source fills EVN-2** to the minute at least, with the time the change was
+  entered, and that a message that is sent again keeps it. Without it FerroPIX takes the message
+  that arrives last, as before;
+- **to take a last day away, or to correct it, send a message with a new EVN-2.** An old message
+  with another CX-8 in it is not enough: its period is not stored, and the answer now says so;
+- **a last day from before the upgrade has no time.** The next message with a period is ordered as
+  under v0.0.77, and has a warning when it takes the last day away.
+
+**Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
+one that is sent again: a request says no time. The next patient without a first day can then be
+written over the one before. The answer now has a warning. When the request was an old one, send
+the patient again with the last day.
 
 ## Rolling back
 

@@ -353,6 +353,13 @@ number ends, it finds the patient no more, and its Source gets a warning when it
 end that has come. The record stays: the patient is found by name and by their other
 numbers, and ITI-78 shows the number with its `period` and `use` `old`.
 
+**The last day that was sent stands until a later message states another period.** Over HL7 v2
+the later message is the one with the later EVN-2: an older one changes nothing of the period, and
+its answer has a warning. A `PUT` of ITI-104 says no time, and neither does a message without
+EVN-2, so there the message that arrives last counts. When it states the first day and no last day,
+it takes the last day away, and its answer has a warning: send the last day again if the number
+does end.
+
 Two patients can then have had one number, and a message names the number alone. **When a
 message does not say which of the two it means, FerroPIX writes over nobody and tells the
 Source.** Once a number may be over, the family name, the first given name, the birth date

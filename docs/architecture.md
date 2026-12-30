@@ -745,7 +745,10 @@ another holder (`reissued` is true) or was removed once (it is false), and when 
 states a period that is not now
 (`src/feed/whose.rs`). A record that was removed passes its identifier on in the same way to
 a patient who does not agree with it, and is brought back only by one who does. An end stands
-until a message states another period, since a repeat of an old message states none:
+until a message states another period, since a repeat of an old message states none. An ITI-8
+message whose EVN-2 is before that of the one that stated the period held (`own_stated_at`)
+states none either (`src/feed/order.rs`). Without both times the message that arrives last
+counts, and its Source is told when it takes an end away:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
    unless it agrees with another holder and not with them, since one insurer gives all its

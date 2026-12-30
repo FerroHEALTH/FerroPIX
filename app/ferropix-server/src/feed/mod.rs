@@ -72,6 +72,7 @@ use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
 use crate::feed::unclear::Unclear;
+use crate::feed::untaken::Why;
 use crate::feed::write::{Carried, Subjects};
 use crate::matching::features::Changed;
 use crate::matching::scorer::Scorer;

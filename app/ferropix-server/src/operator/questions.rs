@@ -330,13 +330,13 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         answered_at: fields.answered_at,
         record: candidates::record(&mut snapshot, keys, record, version).await?,
         said,
-        messages: waiting.into_iter().map(message).collect(),
+        messages: waiting.iter().map(message).collect(),
         before: before.as_ref().map(demographics::of),
     }))
 }
 
 /// Returns `waiting` as the page of its question shows it.
-fn message(waiting: Waiting) -> WaitingMessage {
+fn message(waiting: &Waiting) -> WaitingMessage {
     WaitingMessage {
         id: waiting.id.to_string(),
         received_at: waiting

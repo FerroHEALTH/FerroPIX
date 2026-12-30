@@ -111,9 +111,8 @@ pub async fn serve_settings(
     let mounts = fhir::Mounts::of(profile, (&pixm, &pdqm), &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
-    let listening = hl7v2::Listening::default();
+    let (listening, lifecycle) = (hl7v2::Listening::default(), Lifecycle::default());
     let health = registry(&store, &audit, &smart, hl7v2.as_ref().map(|_| &listening));
-    let lifecycle = Lifecycle::default();
     let at = fhir::Address {
         base: server.base_path.as_str(),
         public_base_url: &public_base_url,

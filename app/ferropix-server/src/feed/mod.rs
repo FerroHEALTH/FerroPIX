@@ -39,6 +39,7 @@ pub mod load;
 pub mod master;
 pub mod merging;
 pub mod notify;
+mod order;
 pub mod pair;
 mod resolve;
 pub mod returned;
@@ -163,9 +164,8 @@ pub struct Applied {
     /// Whether the identifier fed was another patient's before, and this message began a
     /// record of its own.
     pub passed_on: bool,
-    /// Whether the identifier fed is over since a period sent before, and this message
-    /// states none.
-    pub ended: bool,
+    /// What the Source is told of the period of the identifier fed, against the one sent before.
+    pub period: Option<Why>,
     /// What this message changed of who the patient of its record is.
     pub changed: Changed,
 }
@@ -503,7 +503,7 @@ impl Feeder {
             domains: None,
             declined: Vec::new(),
             passed_on: false,
-            ended: false,
+            period: None,
             changed: Changed::default(),
         })
     }

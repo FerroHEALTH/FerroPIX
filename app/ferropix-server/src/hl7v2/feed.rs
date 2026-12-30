@@ -475,6 +475,16 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the patient is not found by this identifier any more: its last valid day is over; the record is kept",
                 ),
+                Why::Older => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the first and the last valid day are not stored: a message with a later EVN-2 stated others; to change them, send them again with a new EVN-2",
+                ),
+                Why::Lifted => (
+                    at(Some(8)),
+                    ErrorCode::Accepted,
+                    "the last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one; if the identifier does end, send the last day again",
+                ),
                 Why::PassedOn => (
                     at(None),
                     ErrorCode::Accepted,

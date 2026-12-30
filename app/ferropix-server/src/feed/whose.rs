@@ -116,7 +116,7 @@ impl Periods {
 }
 
 /// Returns the start of the stored `period`, empty when it has none.
-fn start(period: &str) -> &str {
+pub(super) fn start(period: &str) -> &str {
     period.split_once('/').map_or("", |(start, _end)| start)
 }
 

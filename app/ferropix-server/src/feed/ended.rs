@@ -21,12 +21,14 @@
 
 use std::time::Duration;
 
+use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::FeedError;
 use crate::feed::announce::{self, Change};
 use crate::feed::{ahead, write};
+use crate::store::identifier::Validity;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::xref::begun;
 use crate::store::{Store, StoreError};
@@ -207,9 +209,9 @@ async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
     Ok(changed)
 }
 
-/// Lets the locked `record`, which is fed under an identifier that may be over, pass it
-/// on: it keeps its versions and its person, and the identifier is the key of the record
-/// of the next patient fed under it.
+/// Lets the locked `record`, which was removed or is fed under an identifier that may be
+/// over, pass it on: it keeps its versions and its person, and the identifier is the key of the record
+/// of the next patient fed under it. For a record that was removed it is over since then.
 pub(super) async fn pass_on(
     connection: &mut PgConnection,
     store: &Store,
@@ -219,7 +221,9 @@ pub(super) async fn pass_on(
         "UPDATE pix.source_record r SET former = (
              SELECT max(o.former) + 1 FROM pix.source_record o
              WHERE o.domain_id = r.domain_id AND o.identifier_hmac = r.identifier_hmac
-         ) WHERE r.id = $1",
+         ), own_doubt_at = least(r.own_doubt_at, r.removed_at),
+            own_over_at = least(r.own_over_at, r.removed_at)
+         WHERE r.id = $1",
     )
     .bind(record.uuid())
     .execute(&mut *connection)
@@ -227,6 +231,43 @@ pub(super) async fn pass_on(
     .map_err(StoreError::from)?;
     changed(connection, store, record.uuid()).await?;
     Ok(())
+}
+
+/// Returns the period held of the identifier `record` is fed under, `None` when its Source
+/// stated none.
+pub(super) async fn own_period(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Option<String>, StoreError> {
+    let sql = "SELECT own_period FROM pix.source_record WHERE id = $1";
+    let period = sqlx::query_scalar(sql).bind(record.uuid());
+    Ok(period.fetch_one(connection).await?)
+}
+
+/// Returns the end held of the identifier the locked `record` is fed under, `None` when its
+/// Source stated none.
+pub(super) async fn held(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Option<Validity>, StoreError> {
+    let row: Option<(String, i64)> = sqlx::query_as(
+        "SELECT r.own_period, (extract(epoch FROM r.own_over_at) * 1000000)::bigint
+         FROM pix.source_record r
+         WHERE r.id = $1 AND r.own_period IS NOT NULL AND r.own_over_at IS NOT NULL",
+    )
+    .bind(record.uuid())
+    .fetch_optional(connection)
+    .await?;
+    let Some((period, over)) = row else {
+        return Ok(None);
+    };
+    let over = Timestamp::from_microsecond(over)
+        .map_err(|range| StoreError::from(sqlx::Error::Decode(Box::new(range))))?;
+    Ok(Some(Validity {
+        period,
+        begins_from: None,
+        over_from: Some(over),
+    }))
 }
 
 /// Does what [`change`] does over the locked `record`.

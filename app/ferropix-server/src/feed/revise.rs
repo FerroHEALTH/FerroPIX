@@ -254,8 +254,8 @@ impl Feeder {
         let fed = (revising, patient, periods.as_deref());
         let Target { locked, head, from } =
             self.held(&mut *transaction, fed, &identity, under).await?;
-        let stated =
-            Standing::read(&mut *transaction, locked, periods, (revising, &identity)).await?;
+        let held = (dated(locked), periods);
+        let stated = Standing::read(&mut *transaction, held, (revising, &identity)).await?;
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, &mut identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
@@ -354,6 +354,13 @@ async fn unmerged(
         return Err(FeedError::Subsumed(merge));
     }
     Ok(())
+}
+
+/// Returns the record `locked` when a period is held of the identifier it is fed under, or may be.
+fn dated(locked: Option<Locked>) -> Option<RecordId> {
+    locked
+        .filter(|record| record.ending.is_some())
+        .map(|record| record.id)
 }
 
 /// Whether a newer message than the one `made` is made of stated the identifiers.

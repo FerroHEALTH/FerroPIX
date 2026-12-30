@@ -19,7 +19,7 @@ use sqlx::PgConnection;
 use crate::feed::attempt::{Identity, Revising};
 use crate::feed::untaken::Why;
 use crate::feed::whose::{Periods, start};
-use crate::feed::write::{self, Carried, Locked};
+use crate::feed::write::{self, Carried};
 use crate::store::StoreError;
 use crate::store::record::RecordId;
 
@@ -106,21 +106,19 @@ pub(super) struct Standing {
 
 impl Standing {
     /// Reads how the `periods` of the message of `revising` stand to the one held of the record
-    /// `locked`, which is fed under `identity`.
+    /// `locked`, which is fed under `identity`, `None` for one of which none is held.
     ///
     /// A message that states none says nothing of the period sent before, which stands.
     pub(super) async fn read(
         transaction: &mut PgConnection,
-        locked: Option<Locked>,
-        periods: Option<Box<Periods>>,
+        (locked, periods): (Option<RecordId>, Option<Box<Periods>>),
         (revising, identity): (&Revising<'_>, &Identity),
     ) -> Result<Self, StoreError> {
         let at = revising.stated.and_then(|stated| stated.at);
-        let held = locked.filter(|record| record.ending.is_some());
-        let order = match (held, periods.as_deref()) {
+        let order = match (locked, periods.as_deref()) {
             (Some(record), Some(periods)) => {
                 // Boxed, so the other messages do not carry its size.
-                let filed = Box::pin(Filed::read(transaction, record.id)).await?;
+                let filed = Box::pin(Filed::read(transaction, record)).await?;
                 filed.map_or_else(Order::default, |filed| filed.order(periods, at))
             }
             _ => Order::default(),
@@ -166,7 +164,9 @@ impl Standing {
         let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
             Some(periods) if self.counts(since) => {
-                write::end_own(transaction, record, (periods.longest.as_ref(), at)).await
+                let ending = (periods.longest.as_ref(), at);
+                // Boxed, so the other messages do not carry its size.
+                Box::pin(write::end_own(transaction, record, ending)).await
             }
             _ => Ok(()),
         }

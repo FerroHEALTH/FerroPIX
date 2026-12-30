@@ -373,8 +373,9 @@ patient from the start in either of these ways:
 
 - **list the number twice in one message**, with the period it had, as it was sent before,
   and with its new one: two entries in `Patient.identifier`, or two repetitions in PID-3.
-  This holds for every single change. A new given name together with another birth date is
-  refused, because a whole insurer can share one period and a mistyped number has it too;
+  The period it had needs its first day: a last day alone can be that of a whole insurer, and
+  the message then begins a second patient. This holds for every single change. A new given name together with
+  another birth date is refused, because a whole insurer can share one period and a mistyped number has it too;
 - after a marriage, send the former name beside the new one, each with the given name: a
   second `Patient.name`, or a second repetition of PID-5;
 - send the renewed number first with the name, birth date and sex as they were, and the
@@ -401,8 +402,8 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 
 | Refused | What to send |
 |---|---|
-| a patient without a period, or with one that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change with that same period. For a former one: the period you sent for them before, with the same dates, and no other |
-| a patient with another given name and another birth date than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
+| a patient without a period, with a last day alone, or with a period that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change of that same person with that same period. For a former one: the period you sent for them before, with the same dates, and no other. For the next patient: first the one who has the number now, unchanged with the last day, then the next one |
+| a patient with another given name and another birth date than the patient who has or had the number | The same patient: first the new name with the birth date as it was, then the new birth date in a second message. Mistyped: the right number. Passed on: first the patient who has it, unchanged with the last day, then the next holder. Registered under the wrong person: see below |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
@@ -424,7 +425,10 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 - **A name given for want of one is no given name:** one with the use `temp` or `anonymous`, or
   with an XPN-7 that the terminology server translates to one of them, as the published map does
   with `TEMP`, `NAV` and `MSK`. So "Baby girl" sent as `temp` can become "Mirabel" with a
-  corrected birth date in one message, and the date is told. The other way about, "Mirabel"
+  corrected birth date in one message, and both are told. That holds while the two birth dates
+  are full and at most 180 days apart and the sex in both is the same. An adult under the number
+  of a baby is refused. **Another child with the same birth date is stored over the baby,** with
+  a warning at the name: compare the two. The other way about, "Mirabel"
   who becomes "Baby girl" with another birth date is refused. Without the use, FerroPIX reads
   "Baby girl" as the name of the child, and the two corrections need two messages.
 - **A changed given name or birth year is always told, and so is another birth date with

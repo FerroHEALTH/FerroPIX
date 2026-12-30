@@ -153,6 +153,16 @@ impl Birth {
             .is_some_and(|age| i64::from(age.get_days()) <= UNNAMED_DAYS)
     }
 
+    /// Returns whether both are stated to the day and lie so close together, within 180 days,
+    /// that one can be the corrected birth date of a child who had no name yet.
+    #[must_use]
+    pub fn near(self, other: Self) -> bool {
+        let dates = self.day.and(self.date()).zip(other.day.and(other.date()));
+        dates
+            .and_then(|(one, other)| one.since(other).ok())
+            .is_some_and(|apart| i64::from(apart.get_days()).abs() <= UNNAMED_DAYS)
+    }
+
     /// Returns the date as `YYYYMMDD` when it is stated to the day.
     #[must_use]
     pub fn digits(self) -> Option<String> {

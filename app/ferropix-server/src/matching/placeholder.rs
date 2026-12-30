@@ -49,11 +49,20 @@ impl Given {
     }
 }
 
+/// Whether `fed`, who has a name of their own, may be the patient `held`, who has none: born at
+/// nearly the same time (`Birth::near`), and of no other sex where both state one.
+fn may_be(held: &Subject, fed: &Subject) -> bool {
+    let near = held.birth.zip(fed.birth);
+    let sexes = held.gender.as_ref().zip(fed.gender.as_ref());
+    near.is_some_and(|(was, is)| was.near(is)) && sexes.is_none_or(|(was, is)| was == is)
+}
+
 /// Returns `changed`, what `fed` changes of the patient `held`, with a name that either has
 /// for want of one read as no given name.
 ///
-/// To get a name of one's own is no change of it, and makes no other patient. To have none any
-/// more is no proof of the same patient. Where both have one of their own, those are compared.
+/// Whoever gets a name of their own may be the patient held (`may_be`), and it is told as a
+/// change of the name. To have none any more is no proof of the same patient. Where both have
+/// one of their own, those are compared.
 ///
 /// # Errors
 /// Returns [`FeaturesError`] when `held` states more than features hold.
@@ -64,8 +73,8 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
     let (was, is) = (Given::of(held), Given::of(fed));
     Ok(match (was.named, is.named) {
         (false, true) if was.wanting => Changed {
-            given: false,
-            another: false,
+            given: true,
+            another: changed.another && !may_be(held, fed),
             ..changed
         },
         (true, false) if is.wanting => {

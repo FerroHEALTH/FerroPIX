@@ -326,9 +326,12 @@ impl Feeder {
         .fetch_all(&mut *transaction)
         .await
         .map_err(store)?;
-        // A period that begins as a former holder's does can be the one theirs was at first.
-        let begins = |period: &String| rows.iter().any(|one| begin_alike(period, one));
-        let holder = common(&text, period.as_ref().filter(|period| !begins(period)))?;
+        // A whole insurer can state one last day, so a period proves by its first day, and one
+        // that begins as a former holder's does can be the one theirs was at first.
+        let proves = |period: &&String| {
+            !start(period).is_empty() && !rows.iter().any(|one| begin_alike(period, one))
+        };
+        let holder = common(&text, period.as_ref().filter(proves))?;
         let former = rows
             .iter()
             .map(|one| common(&one.demographics, one.period.as_ref()))

@@ -748,8 +748,9 @@ a patient who does not agree with it, and is brought back only by one who does. 
 until a message states another period, since a repeat of an old message states none:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
-   unless it agrees with another holder and not with them, since one insurer gives all its
-   patients one period. When it does not agree with the present holder, every stored version
+   for the present holder only when the period has a first day, since a whole insurer can
+   state one last day, and unless it agrees with another holder and not with them, since one
+   insurer gives all its patients one period. When it does not agree with the present holder, every stored version
    of the former ones is compared with it too: two patients can begin on one day.
 2. Its name and birth date agree with the present holder's on what a shared number asks
    before it joins two records: the present holder. Only what the message itself states counts.
@@ -766,7 +767,10 @@ statement. An older message is compared as it was sent, not as newer ones comple
 The features hold neither the month of a date without its day nor the use of a name. So the
 head before is read in one statement more when that month can tell, when the given name changed
 or when the message states a name of the use `temp` or `anonymous`, which is no given name
-(`src/matching/placeholder.rs`).
+(`src/matching/placeholder.rs`). Whoever gets a name of their own after one of these can be the
+same patient when both birth dates are stated to the day and lie within 180 days, the time a
+child may have a stand-in for a name (`UNNAMED_DAYS`), and the sex both state is the same. Any
+other is compared by the names as they are, and the change of the name is always told.
 One change alone is a correction, and the sex is not weighed. A next holder who
 shares either is still written over the one before. So in every domain a revision that
 changes the first given name or the birth year, or the birth date together with the family

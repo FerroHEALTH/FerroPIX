@@ -146,12 +146,35 @@ than under v0.0.77, each with `422` or `AE` and a text that says what to send:
 
 - **another given name and another birth date in one message,** also within one birth year.
   Up to v0.0.77 only another birth year was refused. Send the two corrections in two
-  messages, or a name given for want of one with its use
+  messages: the new name first, then the new birth date. A name given for want of one, sent
+  with its use, can change together with a birth date close to it
   ([how it is read](matching.md#a-message-that-is-refused));
 - **a change of a patient whose number was removed once** and who was sent again. Send the
   patient unchanged with the first day of the number, then the change with that same day;
 - **a change of a patient whose number another patient had before,** when the message states
-  a first day and FerroPIX holds none of this patient. The same two messages put it right.
+  a first day and FerroPIX holds none of this patient. A last
+  day alone, such as 31 December for everybody of one insurer, no longer says who the patient is. The same two messages put it right.
+
+A source that sends no periods has to send the first day in these two messages. A marriage is
+such a change as well.
+
+**Many numbers end on 31 December** ([the section above](#numbers-that-end-or-pass-on-from-v0077)).
+From 1 January a change without a new period begins a second patient under such a number, also
+when it was removed once.
+
+**List the numbers another patient had before and of which no first day is held.** Their next
+correction is refused. The query reads a store of v0.0.77 or later and names no number. Have
+the source send each of these patients unchanged with the first day of the number:
+
+```sql
+SELECT l.person_id, d.name AS source, r.own_period AS period
+FROM pix.source_record r
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+WHERE r.active AND r.removed_at IS NULL AND r.former = 0 AND r.reissued
+  AND coalesce(split_part(r.own_period, '/', 1), '') = ''
+ORDER BY d.name, l.person_id
+```
 
 Nothing is stored of a refused message, so have somebody read the refusals in the first days.
 

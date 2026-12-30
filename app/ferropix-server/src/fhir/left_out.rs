@@ -80,6 +80,12 @@ const NOT_STORED: (IssueType, &str) = (
     "the link is not stored: what it names is no record of this patient here, and no reference to a RelatedPerson that a seealso link keeps",
 );
 
+/// What a `seealso` link is told whose relative reference names a related person of no server.
+const RELATIVE: (IssueType, &str) = (
+    IssueType::NotSupported,
+    "the link is not stored: its reference is relative, and nothing says which server holds the RelatedPerson; send the full http or https URL of the RelatedPerson",
+);
+
 /// What a link to a related person is told of which the reference alone is kept.
 const REFERENCE_ALONE: (IssueType, &str) = (
     IssueType::NotSupported,
@@ -189,6 +195,7 @@ pub(super) async fn unused_links(
         let words = match link.r#type.value.as_deref() {
             Some("replaced-by") => continue,
             Some("replaces") => MERGES_NOTHING,
+            Some("seealso") if names_relative(link) => RELATIVE,
             _ => NOT_STORED,
         };
         if let Some(kept) = demographics::related(link) {
@@ -213,6 +220,14 @@ pub(super) async fn unused_links(
         }
     }
     unused
+}
+
+/// Whether `link` names a related person by a relative reference.
+fn names_relative(link: &PatientLink) -> bool {
+    let reference = link.other.reference.as_ref();
+    reference
+        .and_then(|reference| reference.value.as_deref())
+        .is_some_and(|reference| reference.starts_with("RelatedPerson/"))
 }
 
 /// Whether `other`, an identifier or a `Patient` of this server, names the person

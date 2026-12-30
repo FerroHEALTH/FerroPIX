@@ -74,9 +74,11 @@ pub fn related(link: &PatientLink) -> Option<PatientLink> {
     })
 }
 
-/// Whether `reference` is a literal reference to a `RelatedPerson`, relative or
-/// absolute, of one version or not (FHIR R4 references.html).
+/// Whether `reference` is an absolute literal reference to a `RelatedPerson`, of one version or
+/// not (FHIR R4 references.html).
 ///
+/// A relative one names a resource of the server that gives it, and FerroPIX serves none, so
+/// two hospitals that each send `RelatedPerson/1` would name one person (#1348).
 /// One with a query, which can hold an identifier, or with a credential is none.
 fn is_related_person(reference: &str) -> bool {
     let id = |text: &str| {
@@ -102,10 +104,11 @@ fn is_related_person(reference: &str) -> bool {
                     && url.fragment().is_none()
             })
     };
-    named && (base.is_empty() || server())
+    named && server()
 }
 
-/// Reads the `Patient` a version's stored demographics hold.
+/// Reads the `Patient` a version's stored demographics hold, without a link that
+/// is not [`related`]: an earlier release stored a relative reference.
 ///
 /// # Errors
 /// Returns [`DemographicsError`] when the stored text is no Patient the
@@ -113,7 +116,10 @@ fn is_related_person(reference: &str) -> bool {
 pub fn patient(demographics: &str) -> Result<Patient, DemographicsError> {
     let value: Value = serde_json::from_str(demographics).map_err(|_json| DemographicsError)?;
     let object = value.as_object().ok_or(DemographicsError)?;
-    Patient::from_json(object, &mut Path::root("Patient")).map_err(|_decode| DemographicsError)
+    let mut patient = Patient::from_json(object, &mut Path::root("Patient"))
+        .map_err(|_decode| DemographicsError)?;
+    patient.link.retain(|link| related(link).is_some());
+    Ok(patient)
 }
 
 /// Stored demographics that do not read, or a Patient that does not write.
@@ -127,6 +133,8 @@ pub struct DemographicsError;
 #[cfg(test)]
 mod tests {
     use ferropix_testkit::synthetic::{FAMILY_NAMES, HOSPITAL_DOMAIN};
+    use fhir_types::codec::{Json as _, Path, Value};
+    use fhir_types::r4::patient::Patient;
 
     use super::{patient, related, stored};
 
@@ -158,21 +166,32 @@ mod tests {
         );
     }
 
+    /// The `Patient` a message states in `text`.
+    fn fed(text: &str) -> Patient {
+        let value: Value = serde_json::from_str(text).unwrap();
+        Patient::from_json(value.as_object().unwrap(), &mut Path::root("Patient")).unwrap()
+    }
+
+    #[test]
+    fn a_relative_reference_an_earlier_release_stored_is_not_read() {
+        let link = r#"{"other":{"reference":"RelatedPerson/1"},"type":"seealso"}"#;
+        let stored = format!(r#"{{"resourceType":"Patient","link":[{link}]}}"#);
+        assert_eq!(None, patient(&stored).unwrap().link.first());
+    }
+
     #[test]
     fn a_link_to_a_related_person_is_kept_by_its_reference_alone() {
         let kept = |code: &str, other: &str| {
-            let read = patient(&format!(
+            let read = fed(&format!(
                 r#"{{"resourceType":"Patient","link":[{{"other":{other},"type":"{code}"}}]}}"#
-            ))
-            .unwrap();
+            ));
             let back = patient(stored(&read).unwrap().expose()).unwrap();
             assert_eq!(back.link.first(), related(&read.link[0]).as_ref());
             let reference = back.link.first()?.other.reference.as_ref()?;
             reference.value.clone()
         };
         for reference in [
-            "RelatedPerson/ex-related-mom",
-            "RelatedPerson/mom/_history/2",
+            "https://ehr.example.org/fhir/RelatedPerson/mom/_history/2",
             "https://ehr.example.org/fhir/RelatedPerson/mom",
         ] {
             let other = format!(r#"{{"reference":"{reference}"}}"#);
@@ -180,6 +199,8 @@ mod tests {
             assert_eq!(None, kept("refer", &other), "{reference}");
         }
         for reference in [
+            "RelatedPerson/mom",
+            "RelatedPerson/mom/_history/2",
             "RelatedPerson?identifier=urn:oid:2.999.1|H-777002",
             "https://ehr.example.org/fhir/RelatedPerson/?identifier=H-777002",
             "https://ehr.example.org/fhir?x=H-777002/RelatedPerson/mom",
@@ -193,7 +214,7 @@ mod tests {
             assert_eq!(None, kept("seealso", &other), "{reference}");
         }
         let named = format!(
-            r#"{{"reference":"RelatedPerson/mom","display":"{}",
+            r#"{{"reference":"https://ehr.example.org/fhir/RelatedPerson/mom","display":"{}",
             "identifier":{{"system":"{HOSPITAL_DOMAIN}","value":"H-777002"}}}}"#,
             FAMILY_NAMES[1]
         );

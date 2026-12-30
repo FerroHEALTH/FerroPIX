@@ -166,7 +166,7 @@ async fn a_message_carries_the_related_person_of_a_master_identity() {
         .await;
     subscribe(&store, "Patient", &format!("{}/pmir", stub.uri())).await;
     let link = serde_json::json!({
-        "other": {"reference": "RelatedPerson/mom"},
+        "other": {"reference": "https://ehr.example.org/fhir/RelatedPerson/mom"},
         "type": "seealso"
     });
     let mut mother = patient(THIRD, "Cora");

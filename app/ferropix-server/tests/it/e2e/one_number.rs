@@ -519,3 +519,62 @@ async fn another_patient_with_another_first_day_is_refused_while_the_end_is_not_
     second(&harness).await;
     assert_eq!(RIGHT.1, named(&harness, RIGHT.0).await["birthDate"]);
 }
+
+/// The third patient, who shares the birth year with the second.
+const THIRD: (&str, &str) = ("Oona", "1987-06-15");
+
+/// Holds that the three patients of the number each have a record of their own.
+async fn three(harness: &Harness) {
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.source_record")
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the records count");
+    assert_eq!(3, rows, "each has a record");
+    for (given, born) in [FIRST, SECOND, THIRD] {
+        assert_eq!(born, named(harness, given).await["birthDate"]);
+    }
+}
+
+#[tokio::test]
+async fn a_third_patient_is_not_the_second_whose_end_is_not_known() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    taken(&harness, 0, &patient(FIRST, 0, &periods()[1])).await;
+    taken(&harness, 0, &patient(SECOND, 0, &next())).await;
+    let before = second(&harness).await;
+    let third = patient(THIRD, 0, &json!({"start": "2024-01-01"}));
+    let answer = sent(&harness, 0, &third).await;
+    stands(&harness, &before, (false, &answer.body)).await;
+    assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+    let told = &answer.json()["issue"][0]["diagnostics"];
+    assert_eq!(Unclear::Renewed.in_fhir(), told);
+
+    let ended = json!({"start": "2020-02-01", "end": "2023-12-31"});
+    taken(&harness, 0, &patient(SECOND, 0, &ended)).await;
+    taken(&harness, 0, &third).await;
+    three(&harness).await;
+}
+
+#[tokio::test]
+async fn in_iti_8_a_third_patient_is_not_the_second_whose_end_is_not_known() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = passed(FIRST, FIRST).await;
+    let before = second(&v2.pix).await;
+    let from = format!("{}^^^20240101", bsn_cx(0));
+    let third = message(("A01", "O-6", "20261004100000"), &from, THIRD, "");
+    let answer = v2.send(&third).await;
+    stands(&v2.pix, &before, (false, &answer)).await;
+    assert_eq!("AE", code(&answer), "{answer}");
+    assert!(answer.contains(Unclear::Renewed.in_v2()), "{answer}");
+
+    let ended = format!("{}^^^20200201^20231231", bsn_cx(0));
+    let second = message(("A08", "O-7", "20261005100000"), &ended, SECOND, "");
+    accepted(&v2, &second).await;
+    let third = message(("A01", "O-8", "20261006100000"), &from, THIRD, "");
+    accepted(&v2, &third).await;
+    three(&v2.pix).await;
+}

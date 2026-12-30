@@ -102,6 +102,13 @@ impl Periods {
         self.when == When::Now && both && held != stated && !self.state(period)
     }
 
+    /// Whether the message states the identifier for now by another period than the `period`
+    /// held of its patient.
+    fn now_beside(&self, period: &str) -> bool {
+        let longest = self.longest.as_ref();
+        self.when == When::Now && longest.is_none_or(|one| one.period != period)
+    }
+
     /// Whether the message states the identifier for another time than now.
     pub(super) const fn elsewhen(&self) -> bool {
         matches!(self.when, When::Before | When::Later)
@@ -138,11 +145,22 @@ enum When {
     Later,
 }
 
+/// What the period that is held of a holder says of the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// Nothing: the message does not state it.
+    Unstated,
+    /// The message states it, and another patient could have it too.
+    Shared,
+    /// The message states it, and is of the holder unless it agrees better with another.
+    Proof,
+}
+
 /// What the message has in common with a holder of the identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Holder {
-    /// Whether it states the period that is held of them.
-    period: bool,
+    /// What the period that is held of them says.
+    period: Held,
     /// Whether they agree on what a shared number asks before it joins two records
     /// ([`conflict::may_link_alone`]).
     agrees: bool,
@@ -171,15 +189,20 @@ enum Whose {
 /// one: the holder it points to stands only while no other holder agrees better.
 fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whose {
     let agrees = former.iter().any(|holder| holder.agrees);
-    let mut stated = former.iter().enumerate().filter(|(_, one)| one.period);
+    let states = |one: &Holder| one.period != Held::Unstated;
+    let mut stated = former.iter().enumerate().filter(|(_, one)| states(one));
     let stated = match (stated.next(), stated.next()) {
         (Some(one), None) => Some(one),
         (Some(_), Some(_)) => return Whose::Unclear,
         (None, _) => None,
     };
     let (whose, holder) = match (stated, when) {
-        _ if present.period && stated.is_some() => return Whose::Unclear,
-        _ if present.period => (Whose::Present, present),
+        (Some(_), _) if present.period == Held::Proof => return Whose::Unclear,
+        // Two holders with one last day: it is the former one's only when they alone agree.
+        (Some((_, one)), _) if states(&present) && one.agrees == present.agrees => {
+            return Whose::Unclear;
+        }
+        _ if present.period == Held::Proof => (Whose::Present, present),
         (Some((place, one)), When::Before) => (Whose::Former(place), *one),
         _ if present.agrees => (Whose::Present, present),
         (_, When::Now) if over => return Whose::New,
@@ -253,11 +276,20 @@ struct Former {
     demographics: String,
 }
 
-/// Whether the `period` held of the present holder says who a message means that states it, beside
-/// the `former` ones. A whole insurer can state one last day, so it needs a first one, and a
-/// period that begins as a former holder's does can be the one theirs was at first.
-fn proves(period: &str, former: &[Former]) -> bool {
-    !start(period).is_empty() && !former.iter().any(|one| begin_alike(period, one))
+/// Whether the `period` held of the present holder says who a message means that states it among
+/// `periods`, beside the `former` ones. `past` says that the identifier had another holder or was
+/// removed once.
+///
+/// A period that begins as a former holder's does can be the one theirs was at first. A whole
+/// insurer can state one last day, so without a first day it is a proof only where nobody else
+/// had the identifier and no other period of now stands beside it: a next holder does not get
+/// one with a last day that is over, and the card of the patient is sent on after its end.
+fn proves(period: &str, periods: &Periods, past: bool, former: &[Former]) -> bool {
+    if start(period).is_empty() {
+        !past && !periods.now_beside(period)
+    } else {
+        !former.iter().any(|one| begin_alike(period, one))
+    }
 }
 
 /// Whether `period` begins as the one held of `former` does.
@@ -282,16 +314,21 @@ impl Feeder {
         (domain, own): (&Domain, &[u8; 32]),
         (patient, periods): (&Patient, Option<&Periods>),
     ) -> Result<Target, FeedError> {
-        let stated = |period: &String| periods.is_some_and(|all| all.state(period));
         let fed = Subject::from_patient(patient, BTreeSet::new());
-        let common = |demographics: &str, period: Option<&String>| -> Result<_, FeedError> {
+        let agrees = |demographics: &str| -> Result<_, FeedError> {
             let theirs = demographics::patient(demographics)?;
             let theirs = Subject::from_patient(&theirs, BTreeSet::new());
-            Ok(Holder {
-                period: period.is_some_and(stated),
-                agrees: conflict::may_link_alone(&theirs, &fed),
-            })
+            Ok(conflict::may_link_alone(&theirs, &fed))
         };
+        let stated =
+            |period: Option<&String>, proves: &dyn Fn(&str, &Periods) -> bool| match periods
+                .zip(period)
+                .filter(|(all, held)| all.state(held))
+            {
+                Some((all, held)) if proves(held, all) => Held::Proof,
+                Some(_) => Held::Shared,
+                None => Held::Unstated,
+            };
         let (period, over, text): (Option<String>, bool, String) = sqlx::query_as(
             "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text
              FROM pix.source_record r
@@ -303,7 +340,7 @@ impl Feeder {
         .await
         .map_err(store)?;
         if present.removed {
-            return if common(&text, None)?.agrees {
+            return if agrees(&text)? {
                 Ok(Target {
                     locked: Some(present),
                     head,
@@ -333,11 +370,20 @@ impl Feeder {
         .fetch_all(&mut *transaction)
         .await
         .map_err(store)?;
-        let holder = common(&text, period.as_ref().filter(|held| proves(held, &rows)))?;
+        let past = present.reissued() || present.returned();
+        let holder = Holder {
+            period: stated(period.as_ref(), &|held, all| proves(held, all, past, &rows)),
+            agrees: agrees(&text)?,
+        };
         let former = rows
             .iter()
-            .map(|one| common(&one.demographics, one.period.as_ref()))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|one| {
+                Ok(Holder {
+                    period: stated(one.period.as_ref(), &|_, _| true),
+                    agrees: agrees(&one.demographics)?,
+                })
+            })
+            .collect::<Result<Vec<_>, FeedError>>()?;
         let when = periods.map_or(When::Unsaid, |periods| periods.when);
         // Another first day than the one held is a next holder's, or the present one's anew.
         let renewed = !holder.agrees
@@ -376,10 +422,7 @@ impl Feeder {
                 Ok(Target::next(present.id))
             }
             Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
-            Whose::Unclear => {
-                let why = unclear((when, renewed), present.reissued() || present.returned());
-                Err(FeedError::HolderUnclear(why))
-            }
+            Whose::Unclear => Err(FeedError::HolderUnclear(unclear((when, renewed), past))),
         }
     }
 
@@ -513,19 +556,24 @@ async fn held(connection: &mut PgConnection, record: &Locked) -> Result<Subject,
 
 #[cfg(test)]
 mod tests {
-    use super::{Holder, When, Whose, whose};
+    use super::{Held, Holder, When, Whose, whose};
 
     const NOTHING: Holder = Holder {
-        period: false,
+        period: Held::Unstated,
         agrees: false,
     };
     const PERIOD: Holder = Holder {
-        period: true,
+        period: Held::Proof,
         agrees: false,
     };
     const AGREES: Holder = Holder {
-        period: false,
+        period: Held::Unstated,
         agrees: true,
+    };
+    /// The holder states a last day that another patient could have too.
+    const SHARED: Holder = Holder {
+        period: Held::Shared,
+        agrees: false,
     };
     const ALL: [When; 4] = [When::Unsaid, When::Before, When::Now, When::Later];
 
@@ -607,7 +655,7 @@ mod tests {
             whose(When::Before, present, &[PERIOD, PERIOD])
         );
         let both = Holder {
-            period: true,
+            period: Held::Proof,
             agrees: true,
         };
         assert_eq!(
@@ -623,6 +671,32 @@ mod tests {
         assert_eq!(Whose::Unclear, whose(When::Before, present, &[NOTHING]));
         assert_eq!(Whose::Unclear, whose(When::Now, present, &[NOTHING]));
         assert_eq!(Whose::Unclear, whose(When::Now, present, &[PERIOD]));
+    }
+
+    #[test]
+    fn a_last_day_two_holders_have_is_the_former_ones_only_when_they_alone_agree() {
+        let (shared, held) = (
+            Holder {
+                agrees: true,
+                ..SHARED
+            },
+            Holder {
+                agrees: true,
+                ..PERIOD
+            },
+        );
+        for over in [false, true] {
+            for when in ALL {
+                let told = whose(when, (SHARED, over), &[PERIOD]);
+                assert_eq!(Whose::Unclear, told, "{when:?}: a change of either");
+                let told = whose(when, (shared, over), &[held]);
+                assert_eq!(Whose::Unclear, told, "{when:?}: both agree");
+            }
+            let told = whose(When::Before, (SHARED, over), &[held]);
+            assert_eq!(Whose::Former(0), told);
+            let told = whose(When::Before, (shared, over), &[PERIOD]);
+            assert_eq!(Whose::Unclear, told);
+        }
     }
 
     #[test]

@@ -49,18 +49,20 @@ impl Given {
     }
 }
 
-/// Whether `fed`, who has a name of their own, may be the patient `held`, who has none: born at
-/// nearly the same time (`Birth::near`), and of no other sex where both state one.
-fn may_be(held: &Subject, fed: &Subject) -> bool {
+/// Whether `fed`, who has a name of their own, is another patient than `held`, who has none, by
+/// what their features say (`another`): two born at nearly the same time (`Birth::near`) can be
+/// one, and two who state different sexes never are, since twins are born on one day.
+fn is_other(held: &Subject, fed: &Subject, another: bool) -> bool {
     let near = held.birth.zip(fed.birth);
     let sexes = held.gender.as_ref().zip(fed.gender.as_ref());
-    near.is_some_and(|(was, is)| was.near(is)) && sexes.is_none_or(|(was, is)| was == is)
+    let near = near.is_some_and(|(was, is)| was.near(is));
+    sexes.is_some_and(|(was, is)| was != is) || (another && !near)
 }
 
 /// Returns `changed`, what `fed` changes of the patient `held`, with a name that either has
 /// for want of one read as no given name.
 ///
-/// Whoever gets a name of their own may be the patient held (`may_be`), and it is told as a
+/// Whoever gets a name of their own may be the patient held (`is_other`), and it is told as a
 /// change of the name. To have none any more is no proof of the same patient. Where neither
 /// has one, another birth date is told. Where both have one of their own, those are compared.
 ///
@@ -79,7 +81,7 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
     Ok(match (was.named, is.named) {
         (false, true) if was.wanting => Changed {
             given: true,
-            another: changed.another && !may_be(held, fed),
+            another: is_other(held, fed, changed.another),
             born,
         },
         (true, false) if is.wanting => Changed {

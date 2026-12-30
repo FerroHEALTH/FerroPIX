@@ -361,7 +361,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is stored: a patient with another given name and another birth date has this identifier; the same patient: send the new name with the birth date as it was first, then the new birth date in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward",
+            "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

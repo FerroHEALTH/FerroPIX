@@ -8,8 +8,8 @@
 /// Why it cannot be told whose record a message means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
-    /// The patient who has the identifier has another given name and another birth date, and
-    /// nothing says that it ended.
+    /// The patient who has the identifier has another given name and another birth date, or had
+    /// no name yet and has another sex, and nothing says that it ended.
     Another,
     /// Another patient had the identifier, or it was removed once, and the message fits nobody.
     Whose,
@@ -32,7 +32,7 @@ impl Unclear {
     pub const fn in_fhir(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and another birth date has this identifier; the same patient: send the new name with the birth date as it was first, then the new birth date in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
+                "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
             }
             Self::Whose => {
                 "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
@@ -61,7 +61,7 @@ impl Unclear {
     pub const fn in_v2(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and birth date has this number; the same one: send the new name alone, then the birth date; mistyped: the right one; passed on: first that patient with the last day in CX-8, then this; new MSH-10"
+                "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"

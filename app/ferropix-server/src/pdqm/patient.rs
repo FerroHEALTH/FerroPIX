@@ -64,20 +64,33 @@ macro_rules! shown {
 
 pub(crate) use shown;
 
-/// What each person serves, one row per person `asked!` names: the
-/// person, the demographics of the head version of the record `pix.person_served` names with what `pix.beside`
-/// takes of the master identity, the strictest confidentiality of its records,
-/// and `false` when each of them is one its Source calls inactive. `pix.serve` keeps
-/// them at the end of every statement that changes them (#722).
+/// What each person serves, one row per person `asked!` names: the person, its demographics,
+/// the strictest confidentiality of its records, `false` when each of them is one its Source
+/// calls inactive, and whether the demographics lack what its master identity states.
+///
+/// The demographics are the head version's of the record `pix.person_served` names, with
+/// `whole` as `shown!` joins the master identity to them, and with `leading` that record's
+/// alone. A page of several persons reads `leading` first, since PostgreSQL plans it on
+/// each request and the tables of a master identity would make that longer for everybody:
+/// our own design, no specification governs it. `pix.serve` keeps the rows at the end of
+/// every statement that changes them (#722).
 ///
 /// The ITI-78 search reads the same rows, so a search matches the values
 /// the answer shows.
 macro_rules! served {
-    ($count:ident) => {
+    ($count:ident, whole) => {
+        served!($count, shown!(), "false")
+    };
+    ($count:ident, leading) => {
+        served!($count, "v.demographics", "s.master_id IS NOT NULL")
+    };
+    ($count:ident, $demographics:expr, $lacks:expr) => {
         concat!(
-            "SELECT s.person_id, ",
-            shown!(),
-            "::text, s.confidentiality, s.active
+            "SELECT s.person_id, (",
+            $demographics,
+            ")::text, s.confidentiality, s.active, ",
+            $lacks,
+            "
      FROM pix.person_served s
      JOIN pix.source_record r ON r.id = s.record_id
      JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
@@ -90,7 +103,7 @@ macro_rules! served {
 pub(crate) use served;
 
 /// A row of `served!`.
-pub(crate) type ServedRow = (Uuid, String, Option<i16>, Option<bool>);
+pub(crate) type ServedRow = (Uuid, String, Option<i16>, Option<bool>, bool);
 
 /// One person as the store holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,14 +182,18 @@ pub async fn patients(
     persons: &[Person],
 ) -> Result<BTreeMap<Uuid, Patient>, PdqError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.id).collect();
-    let served: Vec<ServedRow> = sqlx::query_as(by_count(&ids, served!(one), served!(many)))
-        .bind(&ids)
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(store)?;
-    let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = served
+    let first = by_count(&ids, served!(one, whole), served!(many, leading));
+    let mut rows: Vec<ServedRow> = served(&mut *connection, first, &ids).await?;
+    let lacking: Vec<Uuid> = rows
+        .extract_if(.., |(_, _, _, _, lacks)| *lacks)
+        .map(|(person, ..)| person)
+        .collect();
+    if !lacking.is_empty() {
+        rows.extend(served(&mut *connection, served!(many, whole), &lacking).await?);
+    }
+    let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = rows
         .into_iter()
-        .map(|(person, demographics, place, active)| {
+        .map(|(person, demographics, place, active, _)| {
             (person, (demographics, place, active.unwrap_or(true)))
         })
         .collect();
@@ -220,6 +237,19 @@ pub async fn patients(
         patients.insert(person.id, patient);
     }
     Ok(patients)
+}
+
+/// Runs `statement`, one of `served!`, for the persons `ids`.
+async fn served(
+    connection: &mut PgConnection,
+    statement: &'static str,
+    ids: &[Uuid],
+) -> Result<Vec<ServedRow>, PdqError> {
+    sqlx::query_as(statement)
+        .bind(ids)
+        .fetch_all(connection)
+        .await
+        .map_err(store)
 }
 
 /// The HL7 Identifier Type code system.

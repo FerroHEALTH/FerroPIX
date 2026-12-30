@@ -137,7 +137,7 @@ pub(super) async fn leading(
     connection: &mut PgConnection,
     person: Uuid,
 ) -> Result<Option<ferropix_operator_api::patient::Demographics>, OperatorError> {
-    let served: Option<ServedRow> = sqlx::query_as(served!(one))
+    let served: Option<ServedRow> = sqlx::query_as(served!(one, whole))
         .bind([person])
         .fetch_optional(&mut *connection)
         .await?;

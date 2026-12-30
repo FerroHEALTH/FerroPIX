@@ -227,9 +227,10 @@ administrator gives a subscription to another client, for one that got a new id
   written for your subscription. Messages that already waited still go out, and
   the `status` goes on reading `active`. To be sent nothing at all, delete the
   subscription. To go on, enable it with a later `end`, or with none.
-- **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. The
-  subscription is gone for every later request, and FerroPIX sends it
-  nothing, what waited included.
+- **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. When a message that a
+  patient was erased still waited, it is not sent any more, and the answer is `200` with an
+  `OperationOutcome` that says so. The subscription is gone for every later request, and
+  FerroPIX sends it nothing, what waited included.
 
 The four criteria are:
 

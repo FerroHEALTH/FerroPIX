@@ -13,13 +13,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::announce::{self, Change};
-use crate::feed::erase::EraseError;
-use crate::feed::{FeedError, notify};
+use crate::feed::erase::{EraseError, Recipients};
+use crate::feed::notify;
 use crate::store::Store;
-use crate::store::outbox::Channel;
+use crate::store::ending::{self, Ended, Ender};
+use crate::store::outbox::{Channel, News};
 use crate::store::record::PersonId;
 use crate::store::seal::{IdentifierValue, SealError};
-use crate::store::subscription;
+use crate::store::subscription::{self, Audience, past_end};
 
 /// What a message that was withdrawn by an erasure reads as its last failure.
 const WITHDRAWN: &str = "withdrawn: it told of an erased record";
@@ -63,12 +64,7 @@ pub(super) async fn numbers(
     .await?;
     rows.into_iter()
         .map(|(domain, system, hmac, sealed, plain, alone)| {
-            let value = match sealed {
-                Some(sealed) => store.sealer().open(domain, &sealed)?,
-                None => plain
-                    .and_then(IdentifierValue::new)
-                    .ok_or(SealError::Malformed)?,
-            };
+            let value = opened(store, domain, sealed, plain)?;
             Ok(Number {
                 system,
                 value,
@@ -77,6 +73,35 @@ pub(super) async fn numbers(
             })
         })
         .collect()
+}
+
+/// Opens a number of `domain`, which the store holds as `sealed` or as `plain`.
+pub(super) fn opened(
+    store: &Store,
+    domain: Uuid,
+    sealed: Option<Vec<u8>>,
+    plain: Option<String>,
+) -> Result<IdentifierValue, SealError> {
+    match sealed {
+        Some(sealed) => store.sealer().open(domain, &sealed),
+        None => plain
+            .and_then(IdentifierValue::new)
+            .ok_or(SealError::Malformed),
+    }
+}
+
+/// Keeps the subscriptions from being ended by somebody else until the erasure is
+/// committed, so that no message of it is written for one that nobody sends to.
+pub(super) async fn hold(connection: &mut PgConnection) -> Result<(), EraseError> {
+    // NOTE: PostgreSQL 18 §13.3.2: KEY SHARE waits for a FOR UPDATE and stands beside an
+    // update of the status, so the sender goes on.
+    sqlx::query(
+        "SELECT 1 FROM pix.subscription
+         WHERE deleted_at IS NULL OR ending_until IS NOT NULL ORDER BY id FOR KEY SHARE",
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Withdraws every waiting message that tells of one of `touched` or holds one of
@@ -199,33 +224,100 @@ fn names(text: &str, value: &str) -> bool {
     })
 }
 
-/// Empties each ended subscription that asks for one of `gone` or one of `numbers`, and
-/// returns whether one that is not ended does.
-pub(super) async fn asked_for(
+/// Ends each live subscription that asks for one of `gone` or one of `numbers`, empties it
+/// and those that ended before, and returns the ones it ended.
+///
+/// The messages of the erasure are written by now, and go out first ([`ending`]).
+pub(super) async fn unasked(
     connection: &mut PgConnection,
     gone: &BTreeSet<PersonId>,
     numbers: &[Number],
-) -> Result<bool, EraseError> {
-    let mut rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT id, criteria, deleted_at IS NOT NULL FROM pix.subscription ORDER BY id",
-    )
-    .fetch_all(&mut *connection)
-    .await?;
-    rows.retain(|(_, criteria, _)| asks_for(criteria, gone, numbers));
-    let ended: Vec<Uuid> = rows
-        .iter()
-        .filter(|(_, _, ended)| *ended)
-        .map(|(id, _, _)| *id)
-        .collect();
-    if !ended.is_empty() {
+) -> Result<Vec<Ended>, EraseError> {
+    let mut rows: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, criteria FROM pix.subscription ORDER BY id")
+            .fetch_all(&mut *connection)
+            .await?;
+    rows.retain(|(_, criteria)| asks_for(criteria, gone, numbers));
+    let ids: Vec<Uuid> = rows.into_iter().map(|(id, _)| id).collect();
+    let mut ended = Vec::new();
+    for id in &ids {
+        ended.extend(ending::end(connection, *id, Ender::Administrator).await?);
+    }
+    if !ids.is_empty() {
         sqlx::query(
             "UPDATE pix.subscription SET criteria = '', resource = '{}' WHERE id = ANY($1)",
         )
-        .bind(&ended)
-        .execute(&mut *connection)
+        .bind(&ids)
+        .execute(connection)
         .await?;
     }
-    Ok(rows.len() > ended.len())
+    Ok(ended)
+}
+
+/// Returns whom the act `act` tells and whom it does not, once it wrote its messages,
+/// withdrew `messages` and ended `ended`.
+///
+/// A subscriber held the person when a message to it was withdrawn or its criteria named
+/// them, so one with no message of the act is not told. One that is ending is sent a
+/// deletion alone, and so is one past the end its subscriber stated: each is named without
+/// one, whatever its criteria were, since it can hold the person. An ITI-10 notification
+/// names the numbers that are left alone, so a consumer without one is not told either. A
+/// message about somebody else tells nobody of the act.
+pub(super) async fn recipients(
+    connection: &mut PgConnection,
+    store: &Store,
+    act: Uuid,
+    messages: &[Uuid],
+    ended: &[Ended],
+) -> Result<Recipients, EraseError> {
+    let waiting: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT destination FROM pix.outbox
+         WHERE erasure = $1 AND news <> 'other'
+           AND delivered_at IS NULL AND abandoned_at IS NULL",
+    )
+    .bind(act)
+    .fetch_all(&mut *connection)
+    .await?;
+    let waiting: BTreeSet<String> = waiting.into_iter().collect();
+    let ids: Vec<Uuid> = ended.iter().map(|one| one.id).collect();
+    let passed: Vec<String> = sqlx::query_scalar(concat!(
+        "SELECT DISTINCT s.endpoint FROM pix.subscription s
+         WHERE (s.id = ANY($2) OR s.ending_until IS NOT NULL
+                OR (s.deleted_at IS NULL AND ",
+        past_end!(),
+        ")
+                OR s.id IN (SELECT o.subscription_id FROM pix.outbox o WHERE o.id = ANY($3)))
+           AND NOT EXISTS (SELECT 1 FROM pix.outbox w
+                WHERE w.subscription_id = s.id AND w.erasure = $1 AND w.news <> 'other'
+                  AND w.delivered_at IS NULL AND w.abandoned_at IS NULL)"
+    ))
+    .bind(act)
+    .bind(&ids)
+    .bind(messages)
+    .fetch_all(connection)
+    .await?;
+    let consumers = store.consumers().into_iter();
+    let mut untold: BTreeSet<String> = consumers
+        .flat_map(|settings| settings.consumers.iter())
+        .map(|consumer| consumer.name.clone())
+        .filter(|name| !waiting.contains(name))
+        .collect();
+    let shown = |endpoints: Vec<String>| endpoints.into_iter().map(|one| recipient(&one));
+    untold.extend(shown(passed));
+    Ok(Recipients {
+        waiting: shown(waiting.into_iter().collect()).collect(),
+        untold,
+    })
+}
+
+/// The recipient `destination` without the credentials an endpoint can hold; an HL7 v2
+/// consumer has a name.
+fn recipient(destination: &str) -> String {
+    if destination.starts_with("http") {
+        subscription::address(destination)
+    } else {
+        destination.to_owned()
+    }
 }
 
 /// Whether `criteria` ask for one of `gone` by id, or for one of `numbers` that no other
@@ -254,17 +346,29 @@ fn asks_for(criteria: &str, gone: &BTreeSet<PersonId>, numbers: &[Number]) -> bo
     }
 }
 
-/// Writes the messages of `changes`, for the subscriptions that are off too.
+/// Writes the messages of `changes`, which are `news` of the erasure, and marks each as such.
 ///
 /// A subscriber that is off takes its messages when it comes back. The erasure withdrew
 /// what waited for it, so without this it would keep the person for good (GDPR Art. 19).
+/// One that is ending is told of a deletion alone, which holds no demographics.
 pub(super) async fn tell(
     connection: &mut PgConnection,
     store: &Store,
     changes: &[Change],
-) -> Result<(), FeedError> {
+    news: News,
+) -> Result<(), EraseError> {
+    let audience = match news {
+        News::Deletion => Audience::Deleted,
+        News::Stays | News::Other => Audience::Holding,
+    };
+    let marked = "SELECT set_config('pix.erasure_news', $1, true)";
+    sqlx::query(marked)
+        .bind(news.as_str())
+        .execute(&mut *connection)
+        .await?;
     notify::notify(&mut *connection, store, changes).await?;
-    announce::feed(connection, store, changes, &subscription::LIVE).await?;
+    announce::feed(connection, store, changes, audience).await?;
+    sqlx::query(marked).bind("").execute(connection).await?;
     Ok(())
 }
 

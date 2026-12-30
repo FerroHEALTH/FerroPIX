@@ -14,6 +14,10 @@
 //! the answer leaves, and a record that cannot be stored withholds the
 //! answer with `503`.
 //!
+//! A delete is answered `204`. When a message of an erasure waited, it is not sent any
+//! more, since a Registry stops sending (PMIR 1.6.0 §2:3.94.4.5): the answer is then `200`
+//! with an `OperationOutcome` that says so, which FHIR R4 http.html admits for a delete.
+//!
 //! A subscription is there for the client that made it alone: another client's
 //! read, update or delete is answered `404`, as for an id that names none (our
 //! own design, [`crate::store::subscription`]).
@@ -38,7 +42,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::audit::Audit;
-use crate::audit::records::operator::Owning;
+use crate::audit::records::operator::{Owning, subscription_end};
 use crate::audit::records::{self, Call, SubscriptionAction};
 use crate::audit::reserve::{Pending, UNAUDITED};
 use crate::auth::table::Route;
@@ -46,7 +50,15 @@ use crate::config::section::is_loopback_url;
 use crate::fhir::wire;
 use crate::store::Store;
 use crate::store::channel_header::NoValue;
-use crate::store::subscription::{self, Ender, Updated};
+use crate::store::ending::{self, Ender};
+use crate::store::subscription::{self, Updated};
+
+/// What a subscriber is told whose delete leaves the message of an erasure unsent. It names
+/// nobody.
+const NOT_TOLD: &str = "the subscription is deleted; a message that the Registry erased a patient waited for it and is not sent, so ask the operator of the Registry whom it was about";
+
+/// Why a subscription ended that its own subscriber deleted, as its audit record says it.
+const THEIR_OWN: &str = "its subscriber deleted it";
 
 /// What every ITI-94 route reads.
 #[derive(Debug, Clone)]
@@ -353,12 +365,29 @@ async fn delete(face: Arc<Face>, request: Request) -> Response {
         Ok(transaction) => transaction,
         Err(refusal) => return *refusal,
     };
-    match subscription::delete(&mut transaction, id, Ender::Client(client)).await {
-        Ok(true) => match commit(&face, transaction, &[record(Outcome::Success)]).await {
-            Ok(()) => StatusCode::NO_CONTENT.into_response(),
-            Err(refusal) => written(&refused(refusal), format, None),
-        },
-        Ok(false) => {
+    match ending::end(&mut transaction, id, Ender::Client(client)).await {
+        Ok(Some(ended)) => {
+            let mut exchanges = vec![record(Outcome::Success)];
+            let untold = !ended.untold.is_empty();
+            if untold {
+                tracing::warn!(subscription = %id, "a subscriber ended its subscription and is not told of an erasure that waited for it; its audit record names it");
+                exchanges.push(subscription_end(&call, &ended, THEIR_OWN));
+            }
+            match commit(&face, transaction, &exchanges).await {
+                Ok(()) if untold => {
+                    let told = Answer::outcome(
+                        StatusCode::OK,
+                        Severity::Warning,
+                        IssueType::Incomplete,
+                        NOT_TOLD,
+                    );
+                    written(&told, format, None)
+                }
+                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Err(refusal) => written(&refused(refusal), format, None),
+            }
+        }
+        Ok(None) => {
             drop(transaction);
             kept(
                 &face.audit,

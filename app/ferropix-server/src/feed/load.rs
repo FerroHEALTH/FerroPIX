@@ -21,7 +21,7 @@ use crate::pdqm::patient;
 use crate::store::outbox::OPEN_LOADS;
 use crate::store::pseudonym::withdrawn;
 use crate::store::record::PersonId;
-use crate::store::subscription::{self, carried};
+use crate::store::subscription::{self, Audience, carried};
 use crate::store::{Store, StoreError};
 
 /// The pseudonyms one message of a load is made from.
@@ -108,8 +108,7 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
     if !holders.is_empty() {
         let persons = active(&mut transaction, &holders).await?;
         merging::hold(&mut transaction, &persons, Vec::new()).await?;
-        let mut subscriptions =
-            subscription::fed_in(&mut *transaction, &subscription::SENT).await?;
+        let mut subscriptions = subscription::fed_in(&mut *transaction, Audience::Sent).await?;
         subscriptions.retain(|fed| fed.id == id);
         tell_pseudonyms(&mut transaction, store, (&persons, domain), &subscriptions).await?;
     }

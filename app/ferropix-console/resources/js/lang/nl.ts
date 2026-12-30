@@ -908,6 +908,7 @@ export const nl: ConsoleMessages = {
         'domain-create': 'Domein toegevoegd',
         'domain-update': 'Domein gewijzigd',
         erase: 'Gegevens van een bron gewist',
+        'erased-number-accept': 'Gewist nummer weer toegelaten',
         'pseudonym-domain-create': 'Pseudoniemdomein toegevoegd',
         'pseudonym-domain-update': 'Pseudoniemdomein gewijzigd',
         'pseudonym-domain-send': 'Pseudoniemen van een domein opnieuw verstuurd',

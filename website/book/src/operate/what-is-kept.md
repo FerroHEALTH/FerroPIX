@@ -32,14 +32,41 @@ Nothing is erased by itself when a retention period ends ([#1349](https://github
    `case_number` that names no patient, and `pseudonyms_settled` when there are any.
 
 It cannot be undone, so have a second person check it. Read the answer: `tell_yourself`
-names the HL7 v2 consumers no message tells (Art. 19), `waiting_for` those a message
-waits for and who may not have it yet. While `line_safe` is false, restore no backup.
+names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `waiting_for`
+those a message waits for and who may not have it yet. `subscriptions_ended` names each
+PMIR subscription whose criteria named the patient: it is ended, and takes the message of
+this erasure first. While `line_safe` is false, restore no backup.
+
+The answer cannot name a subscriber whose subscription was over before the erasure, ended by
+the subscriber itself or by an administrator. It gets no message, and may have kept what it
+had: tell it yourself.
+
 When the answer is `503` [`outcome-unknown`](problems.md#outcome-unknown), ask for the
 preview again: it finds the record when nothing was erased.
 
 A message by which a source deletes a patient is no erasure. After an ITI-104
 Remove Patient or an ITI-93 `DELETE` nobody is answered that number any more.
 The versions stay, and the next message of the source brings the patient back.
+
+## An erased number that is needed again
+
+A source that sends an erased number is refused, so that the next load does not undo
+the erasure. Does the source keep sending it for the same patient? Then have the record
+erased there too. Was the number given to somebody else, or is the same patient
+registered again? Then a steward or an administrator has it taken again: `POST
+/operator/erased-numbers/accept` with the `system`, the `value`, `taken_for`
+(`another-person` or `same-patient`) and a `reason` that names no patient. The source sends its message again after that.
+
+First tell those whom the erasure named under `tell_yourself`: they may still hold the
+former patient under the number. While a record has the number, one that was left standing
+after a restore, `another-person` answers `409` and nothing changes. Erase that record
+first, or the new person's messages would be written over it.
+
+The audit record names the number. The acceptance has a line of its own in the journal of
+erasures, so a restored backup does not refuse the number again. While `line_safe` is
+false, restore no backup. A pseudonym of an erased patient is never given out again.
+
+## How long things stay
 
 | What | How long it stays |
 |---|---|

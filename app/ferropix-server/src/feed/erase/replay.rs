@@ -6,8 +6,9 @@
 //! The lines of the journal are done in the order of their numbers, each in its own
 //! transaction with its audit record, so a replay that is cut off goes on where it
 //! stopped. A line names records, so a merge that was made after the backup is not
-//! needed, and the person keeps the records it does not name. Nobody who was told of the
-//! erasure when it was done is told again.
+//! needed, and the person keeps the records it does not name. Every subscriber and consumer
+//! is told again (GDPR Art. 19): one that was off at the erasure lost its message with the
+//! restore, and a second one does no harm.
 //!
 //! What the journal cannot decide is left to a person in every run, until they answer
 //! with `--do` or `--leave`: a record that a source sent again after the restore, a
@@ -22,8 +23,9 @@ use uuid::Uuid;
 
 use crate::audit::{self, Unrecorded, records};
 use crate::feed::Context;
-use crate::feed::erase::journal::{Content, Files, Journal, JournalError, Line};
-use crate::feed::erase::{self, EraseError, News, reach, standing, trace};
+use crate::feed::erase::accept::Whom;
+use crate::feed::erase::journal::{Acceptance, Content, Files, Journal, JournalError, Line, Says};
+use crate::feed::erase::{self, EraseError, Told, accept, reach, standing, told, trace};
 use crate::store::record::{Channel, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -43,6 +45,11 @@ pub enum ReplayError {
     /// A line that the command can do is given with `--leave`.
     #[error("line {0} is not `by hand`, and --leave is for those alone")]
     NotByHand(u64),
+    /// An acceptance is given with `--leave`.
+    #[error(
+        "line {0} gives a number to another person and cannot be left while a record has it: do its erasure with --do, and when that was left, restore the backup again"
+    )]
+    NotLeft(u64),
     /// `--leave` has no reason, or a reason has no `--leave`.
     #[error("--leave goes with --reason, which says why in at most 500 characters")]
     Reason,
@@ -77,6 +84,12 @@ impl From<sqlx::Error> for ReplayError {
         Self::Store(error.into())
     }
 }
+
+/// Why an acceptance waits for the erasure before it.
+const STANDS: &str = "a record has the number, which another person has now: answer the line of its erasure with --do and do not leave it, and when it was left, restore the backup again";
+
+/// Why an acceptance waits for a person.
+const ANOTHER_KEY: &str = "the trace of its number is of another key, so nobody can say from here whether a record that was left standing has the number: look for it, and answer with --leave when none has";
 
 /// Who does the erasures again, and what they answered.
 #[derive(Debug, Clone)]
@@ -137,15 +150,19 @@ enum Came {
     Erased {
         /// How many records.
         records: usize,
-        /// The recipients whose waiting messages went with them.
-        waiting: BTreeSet<String>,
+        /// Whom it concerned.
+        told: Told,
     },
     /// The store has none of its records.
     Absent,
+    /// The number it names is taken again.
+    Accepted,
     /// The administrator left its records standing.
     Left,
     /// A person has to answer.
     ByHand(String),
+    /// A record has the number that is given to another person.
+    Standing,
 }
 
 /// A line the store owes.
@@ -153,7 +170,7 @@ struct Owed {
     /// The line.
     line: Line,
     /// What it says, or why it says nothing.
-    says: Result<Content, String>,
+    says: Result<Says, String>,
 }
 
 /// A replay under way.
@@ -265,12 +282,12 @@ impl Replay<'_> {
                 return Err(ReplayError::NotOwed(line.number));
             }
             let came = self.came(&mut transaction, &one).await?;
-            if matches!(came, Came::ByHand(_)) {
+            if matches!(came, Came::ByHand(_) | Came::Standing) {
                 transaction.rollback().await?;
                 say(answer(&one, &came, true));
                 return Ok(owed.end.saturating_sub(number));
             }
-            if let Ok(content) = &one.says {
+            if let Ok(Says::Erasure(content)) = &one.says {
                 let left_by = matches!(came, Came::Left).then_some(&*self.order.administrator);
                 erase::recorded(&mut transaction, &content.act, left_by).await?;
                 // Also of a record the store never had, or that stays: its source sends on.
@@ -289,15 +306,20 @@ impl Replay<'_> {
             if matches!(came, Came::Left) {
                 details.push(("outcome", String::from("left")));
                 details.extend(self.order.reason.clone().map(|why| ("reason", why)));
+            } else if came == Came::Accepted {
+                details.push(("outcome", String::from("accepted")));
             } else {
                 details.push(("outcome", String::from("replayed")));
             }
-            let exchange = records::erasure_journal(&call, &details);
+            let mut exchanges = vec![records::erasure_journal(&call, &details)];
+            if let Came::Erased { told, .. } = &came {
+                exchanges.extend(told.records(&call));
+            }
             audit::enlist_for(
                 &mut transaction,
                 self.store,
                 self.public_base_url,
-                &[exchange],
+                &exchanges,
             )
             .await
             .map_err(|source| ReplayError::Audit {
@@ -346,14 +368,40 @@ impl Replay<'_> {
     async fn came(&self, connection: &mut PgConnection, owed: &Owed) -> Result<Came, ReplayError> {
         let number = owed.line.number;
         let came = match &owed.says {
-            Ok(content) => self.tried(connection, content).await?,
+            Ok(Says::Erasure(content)) => self.tried(connection, content).await?,
+            Ok(Says::Acceptance(taken)) => {
+                let accepted = self.accepted(connection, taken).await;
+                accepted.map_err(|source| ReplayError::Erase {
+                    line: number,
+                    source,
+                })?
+            }
             Err(why) => Came::ByHand(why.clone()),
         };
         match came {
             came if !self.order.leave.contains(&number) => Ok(came),
+            Came::Standing => Err(ReplayError::NotLeft(number)),
             Came::ByHand(_) => Ok(Came::Left),
             _ => Err(ReplayError::NotByHand(number)),
         }
+    }
+
+    /// Takes the number of `taken` again. While a record that was left standing has it, it
+    /// is not given to another person: their messages would be written over the record.
+    /// A trace of another key compares with nothing, so a person looks.
+    async fn accepted(
+        &self,
+        connection: &mut PgConnection,
+        taken: &Acceptance,
+    ) -> Result<Came, EraseError> {
+        if taken.whom == Whom::Another.as_str() && taken.key != self.journal.traces().key() {
+            return Ok(Came::ByHand(String::from(ANOTHER_KEY)));
+        }
+        if accept::stands(connection, self.store, self.journal.traces(), taken).await? {
+            return Ok(Came::Standing);
+        }
+        accept::lifted(connection, &taken.trace).await?;
+        Ok(Came::Accepted)
     }
 
     /// Erases what `content` says on `connection`, or says why a person has to answer.
@@ -408,7 +456,7 @@ impl Replay<'_> {
             zone: None,
         };
         erase::tells_of(connection, content.act.id).await?;
-        let mut withdrawn = Vec::new();
+        let (mut withdrawn, mut ended) = (Vec::new(), Vec::new());
         for (record, replaced_by) in &present {
             // A record that was replaced goes with the one that replaced it.
             if replaced_by.is_some_and(|one| present.contains_key(&one)) {
@@ -433,18 +481,15 @@ impl Replay<'_> {
             if !again && !settled {
                 return Err(EraseError::Pseudonyms(domains.into_iter().collect()));
             }
-            let messages = erase::remove(connection, self.store, &reach, &by, News::Known).await?;
-            withdrawn.extend(messages);
+            let gone = erase::remove(connection, self.store, &reach, &by).await?;
+            withdrawn.extend(gone.0);
+            ended.extend(gone.1);
         }
-        let waiting: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT destination FROM pix.outbox WHERE id = ANY($1) ORDER BY destination",
-        )
-        .bind(&withdrawn)
-        .fetch_all(connection)
-        .await?;
+        let act = content.act.id;
+        let recipients = told::recipients(connection, self.store, act, &withdrawn, &ended).await?;
         Ok(Came::Erased {
             records: present.len(),
-            waiting: waiting.into_iter().collect(),
+            told: Told { recipients, ended },
         })
     }
 
@@ -469,27 +514,41 @@ impl Replay<'_> {
 /// administrator tells and for the ones they look up.
 fn answer(owed: &Owed, came: &Came, apply: bool) -> String {
     let outcome = match came {
-        Came::Erased { records, waiting } => {
+        Came::Erased { records, told } => {
             let done = if apply { "erased" } else { "would be erased" };
             let mut said = format!("{done}: {records} record(s)");
-            if !waiting.is_empty() {
-                let waiting: Vec<&str> = waiting.iter().map(String::as_str).collect();
-                said.push_str("; tell yourself, their messages waited: ");
-                said.push_str(&waiting.join(", "));
+            let recipients = &told.recipients;
+            for (what, whom) in [
+                ("; a message waits for: ", &recipients.waiting),
+                ("; tell yourself: ", &recipients.untold),
+            ] {
+                if !whom.is_empty() {
+                    let whom: Vec<&str> = whom.iter().map(String::as_str).collect();
+                    said.push_str(what);
+                    said.push_str(&whom.join(", "));
+                }
             }
             said
         }
-        Came::Absent => String::from("nothing to do: the store has none of its records"),
+        Came::Absent => String::from(
+            "nothing to do: the store has none of its records, so nobody can be told from here",
+        ),
+        Came::Accepted => String::from("the erased number it names is taken again"),
+        Came::Left if matches!(owed.says, Ok(Says::Acceptance(_))) => {
+            String::from("left: a person looked for the number")
+        }
         Came::Left if apply => String::from("left: its records stay"),
         Came::Left => String::from("would be left: its records stay"),
         Came::ByHand(why) => format!("by hand: {why}"),
+        Came::Standing => format!("by hand: {STANDS}"),
     };
     let asked = match &owed.says {
-        Ok(content) => &content.act.case_number,
-        Err(_) => "not known",
+        Ok(Says::Erasure(content)) => format!("case {}", content.act.case_number),
+        Ok(Says::Acceptance(taken)) => format!("for {}", taken.whom),
+        Err(_) => String::from("case not known"),
     };
     let Line { number, at, .. } = &owed.line;
-    format!("{number}\t{at}\t{outcome} (case {asked})")
+    format!("{number}\t{at}\t{outcome} ({asked})")
 }
 
 #[cfg(test)]

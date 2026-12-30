@@ -17,6 +17,7 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::erasure::{
     ErasureDone, ErasureGround, ErasurePreview, ErasureQuestion, NewErasure, Stays,
+    SubscriptionEnded,
 };
 use http::StatusCode;
 use http::request::Parts;
@@ -24,18 +25,20 @@ use http::request::Parts;
 use crate::audit::records;
 use crate::feed::erase::journal::Journal;
 use crate::feed::erase::reach::{self, Goes};
-use crate::feed::erase::{self, EraseError, Erased, Erasure, Ground, Recipients};
+use crate::feed::erase::{self, EraseError, Erased, Erasure, Ground, Recipients, Told};
 use crate::operator::merges::context;
-use crate::operator::{Operator, OperatorError, subscriptions, wire};
+use crate::operator::{Operator, OperatorError, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
 use crate::store::record::{PersonId, RecordId};
+use crate::store::subscription::address;
 
 /// The most characters of a case number.
 const CASE: usize = 100;
 
 /// The refusal of a server that keeps no journal of erasures.
-const NO_JOURNAL: &str = "the configuration names no journal of erasures, so nothing is erased";
+pub(super) const NO_JOURNAL: &str =
+    "the configuration names no journal of erasures, so nothing is erased";
 
 /// The refusal while the journal cannot take a line.
 const JOURNAL: &str =
@@ -49,6 +52,10 @@ const NOT_AN_ERASURE: &str = "an erasure names the body it is for, one record by
 
 /// The refusal of a record that the domain does not hold.
 const NO_RECORD: &str = "the domain holds no record of this id";
+
+/// The refusal of a number that is not refused.
+const NOT_REFUSED: &str =
+    "no erased number of this domain has this value, so there is nothing to accept";
 
 /// The refusal of what changed since the preview.
 const STALE: &str = "the record or its person changed since the preview, so nothing was erased";
@@ -73,7 +80,10 @@ const PSEUDONYMS: &str = "the person has a pseudonym, and the request does not s
 const UNREADABLE: &str = "a waiting message does not open, so nobody can say whom it tells of; the log names it, and it has to be passed over first";
 
 /// The refusal of a record that something still names.
-const NAMED: &str = "the store would still name the record, in a live subscription or elsewhere; the log says where";
+const NAMED: &str = "the store would still name the record; the log says where";
+
+/// The detail of a number that a record left standing still has.
+const STANDING: &str = "a record of the domain still has the number, and the next message for another person would be written over it: erase that record first";
 
 /// What nobody checks but the administrator (GDPR Art. 17(3)(e), 18(1)(c), #1360).
 const NO_HOLD: &str = "FerroPIX cannot put a hold on a record yet: check yourself that no legal claim and no request for restriction needs it (GDPR Art. 17(3)(e) and 18(1))";
@@ -225,21 +235,18 @@ async fn erased(
         .lined(journal)
         .await
         .map_err(refuse)?;
-    let (done, line, connection) = lined.done();
-    let recipients = erase::recipients(connection, store, done.act)
-        .await
-        .map_err(refuse)?;
-    let exchange = records::operator::erasure(
-        &records::Call::of_request(parts, &operator.endpoint),
-        &details(asked, done, line, &recipients),
-    );
-    let audited = operator.audit.enlist(connection, &[exchange]).await;
+    let ((done, line), told) = (lined.done(), lined.told().clone());
+    let call = records::Call::of_request(parts, &operator.endpoint);
+    let details = details(asked, done, line, &told.recipients);
+    let mut exchanges = vec![records::operator::erasure(&call, &details)];
+    exchanges.extend(told.records(&call));
+    let audited = operator.audit.enlist(lined.connection(), &exchanges).await;
     audited.map_err(|error| Box::new(wire::unaudited(&error)))?;
     let line_safe = lined.commit().await.map_err(refuse)?;
     operator.audit.committed();
     store.announced();
     tracing::info!(act = %done.act, line, line_safe, "an administrator erased a record");
-    Ok(answer(done, (line, line_safe), &recipients))
+    Ok(answer(done, (line, line_safe), &told))
 }
 
 /// What the audit record says of the erasure: enough to do it again without the journal.
@@ -264,7 +271,7 @@ fn details(
 }
 
 /// What the administrator is told of `done`, whose line is safe or not.
-fn answer(done: Erased, (line, line_safe): (u64, bool), recipients: &Recipients) -> ErasureDone {
+fn answer(done: Erased, (line, line_safe): (u64, bool), told: &Told) -> ErasureDone {
     let count = |many: usize| u64::try_from(many).unwrap_or(u64::MAX);
     let mut warnings = vec![NO_HOLD.to_owned()];
     if !line_safe {
@@ -277,8 +284,17 @@ fn answer(done: Erased, (line, line_safe): (u64, bool), recipients: &Recipients)
         records: count(done.records),
         persons: count(done.persons),
         messages_withdrawn: count(done.messages),
-        waiting_for: recipients.waiting.iter().map(|one| shown(one)).collect(),
-        tell_yourself: recipients.untold.iter().cloned().collect(),
+        waiting_for: told.recipients.waiting.iter().cloned().collect(),
+        tell_yourself: told.recipients.untold.iter().cloned().collect(),
+        subscriptions_ended: told
+            .ended
+            .iter()
+            .map(|one| SubscriptionEnded {
+                id: one.id.to_string(),
+                client_id: one.client.clone(),
+                endpoint: address(&one.endpoint),
+            })
+            .collect(),
         stays: STAYS
             .iter()
             .map(|(what, why)| Stays {
@@ -290,21 +306,14 @@ fn answer(done: Erased, (line, line_safe): (u64, bool), recipients: &Recipients)
     }
 }
 
-/// `destination` without the credentials an endpoint can hold; a consumer has a name.
-fn shown(destination: &str) -> String {
-    if destination.starts_with("http") {
-        subscriptions::address(destination)
-    } else {
-        destination.to_owned()
-    }
-}
-
 /// Answers why nothing was erased, or that nobody knows.
-fn refused(error: &EraseError) -> Response {
+pub(super) fn refused(error: &EraseError) -> Response {
     let (kind, detail) = match error {
         EraseError::NotFound => (Kind::NotFound, NO_RECORD),
         EraseError::Stale => (Kind::Stale, STALE),
         EraseError::Feed(feed) if feed.retryable() => (Kind::Stale, STALE),
+        EraseError::NotRefused => (Kind::NotFound, NOT_REFUSED),
+        EraseError::Standing => (Kind::ErasureRefused, STANDING),
         EraseError::NotAnswered => (Kind::ErasureRefused, NOT_ANSWERED),
         EraseError::Replaced(_) => (Kind::ErasureRefused, REPLACED),
         EraseError::Held => (Kind::ErasureRefused, HELD),

@@ -30,6 +30,7 @@
 //! certificate (PMIR 1.6.0 §2:3.93.5). No specification governs the sender:
 //! our own design.
 
+mod ending;
 mod feed;
 
 use std::sync::Arc;
@@ -118,6 +119,15 @@ pub struct PmirChannel {
     pub backoff: Backoff,
 }
 
+/// What the end of a subscription is recorded with ([`crate::store::ending`]).
+#[derive(Debug, Clone)]
+pub struct Ends {
+    /// The audit trail that names an ended subscriber who is not told of an erasure.
+    pub audit: Audit,
+    /// The base URL of the server, which that record names.
+    pub registry: url::Url,
+}
+
 /// The MLLP delivery of the ITI-10 notifications.
 #[derive(Debug, Clone)]
 pub struct MllpChannel {
@@ -142,6 +152,8 @@ pub struct Channels {
     pub pmir: Option<PmirChannel>,
     /// The ITI-10 notifications, when `[[hl7v2.consumers]]` names one.
     pub hl7v2: Option<MllpChannel>,
+    /// What stops the sending to an ended subscription, also while `[pmir]` is off.
+    pub ends: Option<Ends>,
 }
 
 /// Starts the sender over `store`, delivering through `channels` and pruning
@@ -207,6 +219,9 @@ async fn run(
                 Next::default()
             }
         };
+        if let Some(ends) = channels.ends.as_ref().filter(|_| next.over) {
+            ending::end(&store, ends).await;
+        }
         if next.load {
             match load::step(&store).await {
                 Ok(true) => continue,

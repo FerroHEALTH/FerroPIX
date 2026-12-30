@@ -115,6 +115,7 @@ fn sender(
             },
             audit: audit.clone(),
         }),
+        ends: None,
     };
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let retention = Outbox::default().resolve().expect("the default retention");

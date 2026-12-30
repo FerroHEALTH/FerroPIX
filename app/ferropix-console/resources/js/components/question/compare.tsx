@@ -52,9 +52,6 @@ export function PersonsTable({
                     <TableHead>{q.field}</TableHead>
                     <TableHead>{titles[0]}</TableHead>
                     <TableHead>{titles[1]}</TableHead>
-                    <TableHead>
-                        {q.same} / {q.differs}
-                    </TableHead>
                 </TableRow>
             </TableHeader>
             <TableBody>
@@ -65,16 +62,18 @@ export function PersonsTable({
                         const same = one[field] === other[field];
                         return (
                             <TableRow key={field}>
-                                <TableCell className="font-medium">{q[field]}</TableCell>
+                                <TableCell className="font-medium">
+                                    <span className="flex flex-col items-start gap-1">
+                                        {q[field]}
+                                        {both ? (
+                                            <StatusBadge tone={same ? 'ok' : 'bad'}>
+                                                {same ? q.same : q.differs}
+                                            </StatusBadge>
+                                        ) : null}
+                                    </span>
+                                </TableCell>
                                 <TableCell>{shown(one[field])}</TableCell>
                                 <TableCell>{shown(other[field])}</TableCell>
-                                <TableCell oneLine>
-                                    {both ? (
-                                        <StatusBadge tone={same ? 'ok' : 'bad'}>
-                                            {same ? q.same : q.differs}
-                                        </StatusBadge>
-                                    ) : null}
-                                </TableCell>
                             </TableRow>
                         );
                     })}

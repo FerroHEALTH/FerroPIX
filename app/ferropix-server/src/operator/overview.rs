@@ -16,7 +16,6 @@
 //! person shown. What the dashboard counts is our own design: no
 //! specification governs it.
 
-use crate::outcome;
 use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::candidate::CandidateRow;
@@ -26,7 +25,6 @@ use ferropix_operator_api::overview::{
 };
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{SLOW_LAG_SECONDS, is_quiet};
-use http::StatusCode;
 use sqlx::PgConnection;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -44,14 +42,7 @@ type Counts = (i64, i64, i64, i64, i64, i64, i64);
 /// Answers the dashboard, and records the persons its oldest pairs show.
 pub async fn answer(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
-    let (overview, persons) = match read(operator).await {
-        Ok(read) => read,
-        Err(error) => return wire::failed(&error),
-    };
-    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
-        return *refused;
-    }
-    outcome::body(StatusCode::OK, &overview, wire::JSON)
+    wire::shown(operator, &parts, read(operator).await).await
 }
 
 /// Reads the dashboard, and the persons its oldest pairs show.

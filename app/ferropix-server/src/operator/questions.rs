@@ -33,8 +33,7 @@ use crate::feed::Feeder;
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports::{self, Numbers};
 use crate::feed::waiting::{self, Waiting, answer};
-use crate::operator::change::requested;
-use crate::operator::merges::{context, reason};
+use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
 use crate::operator::{
     Operator, OperatorError, candidates, count, demographics, domain_ref, snapshot, wire,
@@ -64,14 +63,7 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(query) => query,
         Err(refused) => return *refused,
     };
-    let (page, persons) = match read_list(operator, &query).await {
-        Ok(read) => read,
-        Err(error) => return wire::failed(&error),
-    };
-    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
-        return *refused;
-    }
-    outcome::body(StatusCode::OK, &page, wire::JSON)
+    wire::shown(operator, &parts, read_list(operator, &query).await).await
 }
 
 /// Answers the question the matched route's `{id}` names.
@@ -94,16 +86,19 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
 
 /// Gives the answer the request posts to the question the matched route's `{id}` names.
 pub async fn answer(operator: &Operator, request: Request) -> Response {
-    let (parts, question, posted) = match requested::<Answer>(request, NO_SUCH_QUESTION).await {
-        Ok(asked) => asked,
-        Err(refused) => return *refused,
-    };
-    let reason = match reason(&posted.reason) {
-        Ok(reason) => reason,
-        Err(refused) => return *refused,
-    };
+    let done = Box::pin(answered(operator, request)).await;
+    done.unwrap_or_else(|refused| *refused)
+}
+
+/// [`answer`], with a refusal of what was posted as the error.
+async fn answered(operator: &Operator, request: Request) -> Result<Response, Box<Response>> {
+    let stated = |posted: &Answer| posted.reason.clone();
+    let (parts, question, posted, reason) = reasoned(request, NO_SUCH_QUESTION, stated).await?;
     let Some(message) = wire::uuid(&posted.message) else {
-        return problem::refuse(Kind::InvalidRequest, NOT_A_MESSAGE);
+        return Err(Box::new(problem::refuse(
+            Kind::InvalidRequest,
+            NOT_A_MESSAGE,
+        )));
     };
     let given = answer::Answer {
         question,
@@ -117,19 +112,19 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
         Verdict::OnePatient => answer::one(&feeder, &given, &context).await,
         Verdict::AnotherPatient => answer::another(&feeder, &given, &context).await,
     };
-    finish(operator, &parts, made).await
+    Ok(finish(operator, &parts, made).await)
 }
 
 /// Undoes the answer to the question the matched route's `{id}` names.
 pub async fn undo(operator: &Operator, request: Request) -> Response {
-    let (parts, question, posted) = match requested::<Undo>(request, NO_SUCH_QUESTION).await {
-        Ok(asked) => asked,
-        Err(refused) => return *refused,
-    };
-    let reason = match reason(&posted.reason) {
-        Ok(reason) => reason,
-        Err(refused) => return *refused,
-    };
+    let done = Box::pin(undone(operator, request)).await;
+    done.unwrap_or_else(|refused| *refused)
+}
+
+/// [`undo`], with a refusal of what was posted as the error.
+async fn undone(operator: &Operator, request: Request) -> Result<Response, Box<Response>> {
+    let stated = |posted: &Undo| posted.reason.clone();
+    let (parts, question, posted, reason) = reasoned(request, NO_SUCH_QUESTION, stated).await?;
     let undo = answer::Undo {
         question,
         version: posted.version,
@@ -137,7 +132,7 @@ pub async fn undo(operator: &Operator, request: Request) -> Response {
     };
     let feeder = Feeder::new(operator.store.clone(), &operator.matching);
     let made = answer::undo(&feeder, &undo, &context(&parts)).await;
-    finish(operator, &parts, made).await
+    Ok(finish(operator, &parts, made).await)
 }
 
 /// Commits what was `made` with its audit record, and answers it.

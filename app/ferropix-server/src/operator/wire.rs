@@ -24,6 +24,7 @@ use crate::audit::records::operator::StewardAction;
 use crate::audit::reserve::{Pending, UNAUDITED};
 use crate::audit::{Unrecorded, records};
 use crate::operator::{Operator, OperatorError};
+use crate::outcome;
 use crate::problem::{self, Kind};
 use ferrohealth_telemetry::request_log::RequestId;
 
@@ -205,6 +206,22 @@ pub fn path_id(parts: &Parts) -> Option<uuid::Uuid> {
         return None;
     }
     path.split('/').nth(position).and_then(uuid)
+}
+
+/// Answers the document `read` returned with the persons it shows, once each is recorded as shown.
+pub async fn shown<T: serde::Serialize, P: std::fmt::Display>(
+    operator: &Operator,
+    parts: &Parts,
+    read: Result<(T, Vec<P>), OperatorError>,
+) -> Response {
+    let (document, persons) = match read {
+        Ok(read) => read,
+        Err(error) => return failed(&error),
+    };
+    if let Err(refused) = record_shown(operator, parts, None, &persons).await {
+        return *refused;
+    }
+    outcome::body(StatusCode::OK, &document, JSON)
 }
 
 /// Records a list read that showed `persons`.

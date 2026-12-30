@@ -84,14 +84,7 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(query) => query,
         Err(refused) => return *refused,
     };
-    let (page, persons) = match read_queue(operator, &query).await {
-        Ok(read) => read,
-        Err(error) => return wire::failed(&error),
-    };
-    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
-        return *refused;
-    }
-    outcome::body(StatusCode::OK, &page, wire::JSON)
+    wire::shown(operator, &parts, read_queue(operator, &query).await).await
 }
 
 /// Answers the candidate the matched route's `{id}` names.

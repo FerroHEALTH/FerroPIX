@@ -8,6 +8,7 @@
 //! design.
 
 use std::collections::BTreeSet;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use fhir_types::r4::patient::Patient;
@@ -252,6 +253,23 @@ impl Feeder {
         attempt::identified(transaction, &self.store, named, (patient, context.zone)).await
     }
 
+    /// Returns what refuses `message` when it waits with a question that stands on `locked`
+    /// ([`waiting::ask`]), `None` for nearly every message, which so does not carry its size.
+    fn asks<'a>(
+        &'a self,
+        transaction: &'a mut PgConnection,
+        locked: Option<Locked>,
+        message: &'a Patient,
+    ) -> Option<Pin<Box<dyn Future<Output = Result<(), FeedError>> + Send + 'a>>> {
+        let asked = locked?;
+        if !asked.question.stands() || asked.holder != Holder::Local {
+            return None;
+        }
+        Some(Box::pin(async move {
+            waiting::ask(transaction, self.store.sealer(), &asked, message).await
+        }))
+    }
+
     /// Writes the revision `revising` with the patient `message` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     pub(super) async fn revise_in(
@@ -280,16 +298,8 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
-        if let Some(asked) = locked.filter(asked) {
-            // Boxed, so the other messages do not carry its size.
-            Box::pin(waiting::ask(
-                &mut *transaction,
-                self.store.sealer(),
-                &asked,
-                message,
-            ))
-            .await?;
+        if let Some(asked) = self.asks(&mut *transaction, locked, message) {
+            asked.await?;
         }
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;

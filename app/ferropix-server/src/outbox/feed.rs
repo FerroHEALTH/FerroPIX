@@ -16,37 +16,26 @@ use secrecy::ExposeSecret as _;
 
 use super::{Failure, PmirChannel, answered, post, unanswered};
 use crate::config::section::profiles::consumer_of;
-use crate::store::Store;
+use crate::store::channel_header::Headers;
 use crate::store::outbox::Claimed;
 
 /// The most of an answer that is read, 1 MiB: it holds one `MessageHeader` with
 /// its outcome.
 const ANSWER_LIMIT: usize = 1 << 20;
 
-/// The headers the row's subscription asks each message to carry (FHIR R4
-/// `Subscription.channel.header`, each `name: value`), marked sensitive, as
-/// one may carry the subscriber's credential; none for another channel.
-async fn headers(store: &Store, row: &Claimed) -> Result<http::HeaderMap, String> {
-    let Some(subscription) = row.subscription else {
-        return Ok(http::HeaderMap::new());
-    };
-    crate::store::subscription::headers(store, subscription)
-        .await
-        .map_err(|_error| String::from("the subscription's headers could not be read"))?
-        .fields()
-        .map_err(|_no_value| String::from("a channel header is no `name: value` field"))
-}
-
-/// Delivers the row's ITI-93 message with its subscription's headers:
+/// Delivers the row's ITI-93 message with `asked`, the headers of its subscription:
 /// through the client of the Consumer whose prefix serves its endpoint,
 /// with that Consumer's credential in place of any `Authorization` header
 /// the subscription names, or with no credential under no prefix.
 pub(super) async fn feed(
-    store: &Store,
     channel: &PmirChannel,
     row: &Claimed,
+    asked: &Headers,
 ) -> Result<(), Failure> {
-    let mut headers = headers(store, row).await?;
+    // Each value is marked sensitive, as one may carry the subscriber's credential.
+    let mut headers = asked
+        .fields()
+        .map_err(|_no_value| String::from("a channel header is no `name: value` field"))?;
     let destination = url::Url::parse(&row.destination)
         .map_err(|_error| String::from("the endpoint is no URL"))?;
     let Some(consumer) = consumer_of(&channel.consumers, &destination) else {

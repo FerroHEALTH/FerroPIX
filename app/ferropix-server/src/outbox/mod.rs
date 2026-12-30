@@ -30,6 +30,7 @@
 //! certificate (PMIR 1.6.0 §2:3.93.5). No specification governs the sender:
 //! our own design.
 
+mod ending;
 mod feed;
 
 use std::sync::Arc;
@@ -47,6 +48,7 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::outbox::Retention;
 use crate::config::section::profiles::FeedConsumer;
 use crate::feed::{ended, load};
+use crate::store::channel_header::Headers;
 use crate::store::outbox::{self, Channel, Claimed, LEASE, Next, Wake};
 use crate::store::{Store, StoreError, shared_number};
 use crate::v2::notification::{self, Acknowledged, Party};
@@ -118,6 +120,15 @@ pub struct PmirChannel {
     pub backoff: Backoff,
 }
 
+/// What the end of a subscription is recorded with ([`crate::store::ending`]).
+#[derive(Debug, Clone)]
+pub struct Ends {
+    /// The audit trail that names an ended subscriber who is not told of an erasure.
+    pub audit: Audit,
+    /// The base URL of the server, which that record names.
+    pub registry: url::Url,
+}
+
 /// The MLLP delivery of the ITI-10 notifications.
 #[derive(Debug, Clone)]
 pub struct MllpChannel {
@@ -142,6 +153,19 @@ pub struct Channels {
     pub pmir: Option<PmirChannel>,
     /// The ITI-10 notifications, when `[[hl7v2.consumers]]` names one.
     pub hl7v2: Option<MllpChannel>,
+    /// What stops the sending to an ended subscription, also while `[pmir]` is off.
+    pub ends: Option<Ends>,
+}
+
+impl Channels {
+    /// The retry waits of `channel`, `None` for one that is switched off.
+    fn backoff(&self, channel: Channel) -> Option<Backoff> {
+        match channel {
+            Channel::Xcpd => self.xcpd.as_ref().map(|xcpd| xcpd.backoff),
+            Channel::Pmir => self.pmir.as_ref().map(|pmir| pmir.backoff),
+            Channel::Hl7v2 => self.hl7v2.as_ref().map(|hl7v2| hl7v2.backoff),
+        }
+    }
 }
 
 /// Starts the sender over `store`, delivering through `channels` and pruning
@@ -207,6 +231,9 @@ async fn run(
                 Next::default()
             }
         };
+        if let Some(ends) = channels.ends.as_ref().filter(|_| next.over) {
+            ending::end(&store, ends).await;
+        }
         if next.load {
             match load::step(&store).await {
                 Ok(true) => continue,
@@ -408,6 +435,31 @@ impl From<String> for Failure {
     }
 }
 
+/// Returns the headers `row` is sent with, `None` when it is not to be sent now.
+///
+/// It is asked right before each message, as a whole batch was claimed before the first one
+/// went out and its subscription can have ended meanwhile (#1363).
+async fn sending(store: &Store, channels: &Channels, row: &Claimed) -> Option<Headers> {
+    let error = match crate::store::subscription::sending(store, row).await {
+        Ok(Some(headers)) => return Some(headers),
+        Ok(None) => {
+            tracing::info!(row = %row.id, channel = row.channel.as_str(), "an outbox message is not sent: it no longer waits for its recipient there");
+            return None;
+        }
+        Err(error) => error,
+    };
+    let retry = channels
+        .backoff(row.channel)
+        .unwrap_or(SWITCHED_OFF)
+        .after(row.attempts.saturating_add(1));
+    tracing::error!(row = %row.id, error = %ferrohealth_server::run::chain(&error), "whether an outbox message is to be sent still could not be read; it is asked again");
+    let failure = "whether the message is to be sent still could not be read";
+    if let Err(error) = outbox::failed(store, row.id, failure, Some(retry)).await {
+        tracing::error!(row = %row.id, error = %ferrohealth_server::run::chain(&error), "the outcome of an outbox delivery could not be recorded; the row falls due again after its lease");
+    }
+    None
+}
+
 /// Delivers one claimed row and records how it went.
 async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
     let row = match readable(store, row).await {
@@ -417,6 +469,9 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
             tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a subscriber may read a pseudonym could not be asked; its message falls due again after its lease");
             return;
         }
+    };
+    let Some(headers) = sending(store, channels, &row).await else {
+        return;
     };
     let (outcome, backoff) = match row.channel {
         Channel::Xcpd => match channels.xcpd.as_ref() {
@@ -434,7 +489,7 @@ async fn deliver(store: &Store, channels: &Channels, row: Claimed) {
         },
         Channel::Pmir => match channels.pmir.as_ref() {
             Some(channel) => (
-                feed::feed(store, channel, &row).await,
+                feed::feed(channel, &row, &headers).await,
                 Some(channel.backoff),
             ),
             None => (

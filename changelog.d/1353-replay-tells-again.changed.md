@@ -1,0 +1,1 @@
+- `ferropix erasure replay` tells every subscriber and HL7 v2 consumer of the erasure again, and says whom you tell yourself: one that was away at the erasure lost its message with the restore.

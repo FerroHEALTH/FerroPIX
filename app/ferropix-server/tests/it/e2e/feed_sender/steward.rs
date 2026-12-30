@@ -210,7 +210,7 @@ async fn a_merge_and_its_revert_state_every_patients_active_and_links() {
     .expect("reverted");
     transaction.commit().await.expect("committed");
 
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| {
         rows.len() == 3 && rows.iter().all(|row| row.2)
     })
@@ -287,7 +287,7 @@ async fn the_undo_of_a_sources_merge_tells_the_subscribers_both_persons_stand() 
     transaction.commit().await.expect("committed");
     assert_eq!(1, reverted.moved, "the number goes back");
 
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| {
         rows.len() == 2 && rows.iter().all(|row| row.2)
     })
@@ -353,7 +353,7 @@ async fn a_subscriber_away_during_a_merge_and_its_revert_ends_with_two_patients(
         .await
         .expect("merged");
     transaction.commit().await.expect("committed");
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     in_error(&store).await;
     let (transaction, _reverted) = merging::revert(
         &store,

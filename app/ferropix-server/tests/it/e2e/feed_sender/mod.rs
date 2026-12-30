@@ -28,10 +28,11 @@ use ferropix_operator_api::patient::IdentifierType;
 
 use std::time::Duration;
 
+use ferropix_server::audit::Audit;
 use ferropix_server::config::section::domain::{DomainKind, DomainSeed};
 use ferropix_server::config::section::outbox::Outbox;
 use ferropix_server::feed::Context;
-use ferropix_server::outbox::{self, Backoff, Channels, PmirChannel};
+use ferropix_server::outbox::{self, Backoff, Channels, Ends, PmirChannel};
 use ferropix_server::store::Store;
 use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::record::{Channel, PersonId};
@@ -52,6 +53,7 @@ mod end;
 mod identifiers;
 mod pseudonyms;
 mod steward;
+mod under_way;
 
 /// The master domain: the harness's public base URL.
 pub(super) const MASTER: &str = "http://localhost:8080";
@@ -197,7 +199,11 @@ pub(super) async fn in_error(store: &Store) {
 }
 
 /// Starts the sender over `store` delivering ITI-93 with short waits.
-fn sender(store: &Store, wake: &Wake) -> tokio::sync::watch::Sender<bool> {
+pub(super) fn sender(
+    store: &Store,
+    wake: &Wake,
+    audit: &Audit,
+) -> tokio::sync::watch::Sender<bool> {
     let channels = Channels {
         xcpd: None,
         pmir: Some(PmirChannel {
@@ -209,6 +215,10 @@ fn sender(store: &Store, wake: &Wake) -> tokio::sync::watch::Sender<bool> {
             },
         }),
         hl7v2: None,
+        ends: Some(Ends {
+            audit: audit.clone(),
+            registry: url::Url::parse(MASTER).expect("a URL"),
+        }),
     };
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let retention = Outbox::default().resolve().expect("the default retention");

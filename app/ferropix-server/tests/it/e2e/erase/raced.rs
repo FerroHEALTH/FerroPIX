@@ -20,7 +20,7 @@ use crate::e2e::feeds::condition;
 use crate::e2e::pixm::{Harness, synthetic_seeds};
 
 /// Returns once a session of the store waits for a lock.
-async fn a_session_waits(harness: &Harness) {
+pub(super) async fn a_session_waits(harness: &Harness) {
     let blocked = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)";
     while !sqlx::query_scalar::<_, bool>(blocked)
         .fetch_one(harness.store.pool())

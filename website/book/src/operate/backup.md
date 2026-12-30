@@ -123,14 +123,17 @@ and names no patient:
 | Outcome | What it means |
 |---|---|
 | `would be erased` | The records are in the store and go. The other records of the person stay. |
+| `the erased number it names is taken again` | Somebody accepted an erased number after the backup. The store takes it again. |
 | `nothing to do` | The store has none of the records: they were registered after the backup. |
 | `by hand` | The command cannot decide, and says why. |
 
 **2. Do it** with `--apply`. The lines are done in their order, up to the first
 that is `by hand`. Run it again as often as you like: it goes on where it
-stopped. Nobody who was told of an erasure is told again. When a message was
-still waiting in the backup, the answer names its recipient, and you tell them
-yourself (GDPR Art. 19).
+stopped. Every subscriber and consumer is told again, since one that was away at the
+erasure lost its message with the restore (GDPR Art. 19); a second one does no harm. The
+answer names those a message waits for and those you tell yourself. A subscription that
+names the patient is ended. When the store has none of the records, nobody can be told
+from here: look the case number up.
 
 **3. Answer each line that is `by hand`.** Look the case up. `--do 7` erases line
 7 although a source sent the patient again since the restore, or the patient has
@@ -141,6 +144,13 @@ can only be left, and the answer says so: a hold, a line past
 before you leave a damaged line. Erase what you left by a new request, and keep
 your list of what stays: the journal does not know it, so after another restore
 the line is owed again.
+
+Does the store still have a patient whose number another person has by now? Then the line
+of that acceptance is `by hand` and cannot be left, because the messages of the new person
+would be written over the patient. Give the line of the erasure `--do` and do not leave
+it. Did you leave it already? Restore the backup again. When you changed
+`erasure.number_key_file` since, nobody can say from the line whether a record has the
+number: look for it yourself, and leave the line when no record you left has it.
 
 Then start FerroPIX. The command exits 1 while something is still owed.
 

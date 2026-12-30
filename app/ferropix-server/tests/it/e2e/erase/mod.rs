@@ -28,7 +28,9 @@ use super::pixm::{Harness, synthetic_seeds};
 use super::undone::{merge_of, owner, undo};
 use super::{BSN_SYSTEM, admin, bsn};
 
+mod accepted;
 mod asked;
+mod ending;
 mod raced;
 mod refused;
 mod restored;

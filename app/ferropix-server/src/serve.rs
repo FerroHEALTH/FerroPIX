@@ -122,6 +122,10 @@ pub async fn serve_settings(
         .map_err(ServeError::Routes)?;
     let (guarded, mut channels) = with_xcpd(guarded, xcpd, &store, &matching, at, &audit, &wake)?;
     channels.pmir = pmir_channel(&pmir)?;
+    channels.ends = Some(outbox::Ends {
+        audit: audit.clone(),
+        registry: public_base_url.clone(),
+    });
     channels.hl7v2 = mllp_channel(hl7v2.as_ref(), &audit);
     let window = Arc::new(usage_report::window(server.base_path.as_str()));
     let listener = bind(&server).await?;
@@ -274,6 +278,7 @@ fn with_xcpd(
         xcpd: Some(gateway.channel()),
         pmir: None,
         hl7v2: None,
+        ends: None,
     };
     Ok((guarded.merge(xcpd::routes(gateway)), channels))
 }
@@ -408,20 +413,27 @@ fn pmir_channel(
     if !pmir.enabled {
         return Ok(None);
     }
-    // NOTE: no specification governs this: our own design; a subscriber's redirect would steer the server's posts, as D33 refuses for XCPD.
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(ServeError::Pmir)?;
     Ok(Some(outbox::PmirChannel {
-        client,
+        client: feed_client()?,
         consumers: pmir.consumers.clone().into(),
         backoff: outbox::Backoff {
             initial: pmir.initial_backoff,
             max: pmir.max_backoff,
         },
     }))
+}
+
+/// Returns the client of an endpoint under no Consumer's prefix.
+///
+/// # Errors
+/// Returns [`ServeError::Pmir`] when it cannot be built.
+fn feed_client() -> Result<reqwest::Client, ServeError> {
+    // NOTE: no specification governs this: our own design; a subscriber's redirect would steer the server's posts, as D33 refuses for XCPD.
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(ServeError::Pmir)
 }
 
 /// Waits for the outbox sender to finish the message in flight, at most
@@ -632,14 +644,11 @@ fn ci_run() -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use ferropix_testkit::tls::{FAMILY_OFFER, KxPeer};
     use tokio_rustls::rustls::NamedGroup;
     use tokio_rustls::rustls::crypto::aws_lc_rs::kx_group;
 
-    use super::pmir_channel;
-    use crate::config::section::profiles::PmirSettings;
+    use super::feed_client;
 
     /// The ITI-93 channel's client, which the certificate of `peer` does not
     /// satisfy, after one call to `peer`; returns the group it agreed on.
@@ -649,18 +658,8 @@ mod tests {
         drop(rustls::crypto::CryptoProvider::install_default(
             std::sync::Arc::unwrap_or_clone(ferrohealth_server::tls::provider()),
         ));
-        let settings = PmirSettings {
-            enabled: true,
-            max_attempts: 1,
-            initial_backoff: Duration::from_secs(1),
-            max_backoff: Duration::from_secs(1),
-            consumers: Vec::new(),
-        };
-        let channel = pmir_channel(&settings)
-            .expect("the channel builds")
-            .expect("PMIR is on");
-        let answer = channel
-            .client
+        let client = feed_client().expect("the client builds");
+        let answer = client
             .get(format!("https://{}/", peer.address()))
             .send()
             .await;

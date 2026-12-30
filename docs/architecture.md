@@ -278,9 +278,9 @@ row reads in order without a sequence.
 | `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `subscriber_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at`, `returned` | immutable; resolved through the merge chain; `returned` when it was given back after a restore (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
-| `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names |
+| `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at`, `deleted_at`, `ending_until` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names; `ending_until` is how long the message of an erasure is still sent after its end (section 6.3) |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
-| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
+| `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `news`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
 | `audit_quarantine` | `id`, `record_sealed`, `key_id`, `quarantined_at` | a record the repository refused, kept for an operator; the readiness indicator `audit_outbox` is down while it holds one |
 | `v2_receipt` | `control_id`, `sending_facility`, `received_at`, `ack_code`, `lag_seconds`, `event`, `person_id`, `error_code` | the MSH-10 of each v2 message, so a resent message is acknowledged again and not applied twice (section 7), with its lag from the instant its MSH-7 names, its trigger event, the person its record is in and its first error code, which a source's page shows |
@@ -314,13 +314,21 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   the erasure and is named, so an operator can pass over it.
 - **Who is told:** a person who goes is announced as deleted, also when the Source removed
   the record before, and to a subscription that is off too, which finds it when it is
-  enabled (GDPR Art. 19).
+  enabled (GDPR Art. 19). A subscriber whose message was withdrawn, or whose criteria named
+  the patient, and whom no message of the act tells is named to the administrator, as is
+  each HL7 v2 consumer without one and each ending subscription without a deletion. A row
+  says what it tells (`outbox.news`): a deletion, the person who stays with other records, or
+  somebody else whom a withdrawn message named. One that ended is sent the deletions alone,
+  and is named as not told when news of the person who stays waited for it. A message is written only while its subscription takes it, asked in the
+  same statement under the row's lock, so a feed that races with the end writes none.
 - **The way past the triggers:** `pix.erase` alone. It runs as the owner of the schema and
   sets `pix.erasing` for its own time, and `pix.refuse_change` asks for both.
 - **The check:** before the commit `pix.naming` reads the columns of the catalog for each
   erased id, the HMAC of each number and each blocking key that no other record has, and one
-  that is found refuses it all. A subscription whose criteria name a number or the person
-  refuses it too; one that ended is emptied. What is sealed or packed is not read.
+  that is found refuses it all. What is sealed or packed is not read.
+- **A subscription whose criteria name a number or the person** is ended by the erasure, after
+  its messages are written, and emptied, as is one that ended before. The answer names its
+  client, and it has its audit record.
 - **An erased number is refused** (`feed::erase::trace`). The own number of each record that
   went leaves an HMAC over the system of its domain and the number, under a key of its own
   (`erasure.number_key_file`), because an HMAC cannot be written again under a new key. A
@@ -336,6 +344,14 @@ Each message of an erasure carries its act (`outbox.erasure`), so the answer and
   as for any the store does not hold. A server whose key is not the one of the traces does
   not start. The trace is health data, whose ground the site names (GDPR Art. 9(2)(h),
   17(3)(b) and (c)).
+- **An erased number is accepted again** (`feed::erase::accept`) by a steward or an
+  administrator, who says whom it is for (another person, or the same patient) and why. Its
+  trace goes, and the act takes the next line of the journal, since the replay of the
+  erasure would else write the trace back and refuse the new person. The line holds the
+  trace, the id of its key and not the number. While a record has the number, one a replay left standing, it is
+  not accepted for another person, whose messages would be written over that record; a
+  replay then stops at the line, and `--leave` does not pass it. A trace of another key
+  compares with nothing, so a person looks and may leave the line.
 - **The statistics of PostgreSQL** keep samples of names and numbers until an `ANALYZE`, so
   `pix.erase` analyzes each table that has any, and clears those of an empty one.
 - **What stays:** the act in `erasure`, with no id of what it erased, the steward's actions
@@ -1202,8 +1218,9 @@ sender delivers a subscription's messages one at a time and in order, with
 the headers the subscription's `channel.header` asks for (FHIR R4
 `Subscription.channel.header`), within the retry bounds of `[pmir] feed`.
 A change after the `Subscription.end` a subscriber stated is not written for it (FHIR R4
-`Subscription.end`); an erasure is, since the subscriber may hold the patient still, which
-is our own design (GDPR Art. 19).
+`Subscription.end`); the deletion an erasure tells of is, since the subscriber may hold the patient still. The
+update of a patient who stays holds demographics, so it is not, and the erasure names that
+subscriber as one to tell yourself. Both are our own design (GDPR Art. 19).
 It authenticates to each Patient Identity Consumer the operator names in
 `[[pmir.feed.consumers]]`, the family's endpoint table: a message whose
 channel endpoint lies under an entry's URL prefix carries that Consumer's
@@ -1245,7 +1262,14 @@ Subscriptions R5 Backport numbers events and leaves the recovery to the
 subscriber, and states nothing about resuming.
 An operator passes over a message a recipient refuses for good, with a reason in
 the trail (`POST /operator/deliveries/{id}/skip`). An ITI-10 notification waits
-the same way for its consumer. A deleted subscription ends what waited for it. A
+the same way for its consumer. A deleted subscription ends what waited for it,
+with one exception: when an administrator or an erasure ends one that is sent to, the
+deletions of an erasure go out first (GDPR Art. 19), within seven days
+(`store::ending`). It counts as deleted meanwhile, takes nothing new, and keeps its sealed
+headers for them. What it did not take then is dropped, with an audit record that it was not
+told. A subscriber that deletes its own is sent nothing from that moment on (PMIR 1.6.0
+§2:3.94.4.5), and one that is `off` asked for nothing, so those are not told either; the
+answer and the audit record say so. The exception is our own design. A
 consumer the configuration no longer names ends nothing: its notifications wait, as
 an ITI-93 message does while `[pmir]` is off, so a mistyped name loses no merge
 (#1351). No specification sets a retry policy or an order: our own design. The dependency report names each
@@ -1259,7 +1283,9 @@ subscriber side is `ihe_iti::pmir`, already built.
 `Location`), with the criteria the Registry must accept: `Patient`,
 `Patient?_id=`, `Patient?organization=`, `Patient?identifier=` (PMIR 1.6.0
 §2:3.94.4.1.2.1.1); `GET`, the enable and disable `PUT`, and `DELETE` of
-`Subscription/{id}` are §2:3.94.4.3, §2:3.94.4.4 and §2:3.94.4.5. A
+`Subscription/{id}` are §2:3.94.4.3, §2:3.94.4.4 and §2:3.94.4.5. The
+sender takes messages in batches, and asks before each one whether it still waits for that
+address, so a subscription that ended, was disabled or moved meanwhile is sent nothing there. A
 subscription's `channel.endpoint` must be `https`; a loopback `http`
 endpoint is admitted under `[dev]` only.
 
@@ -2034,6 +2060,7 @@ an RFC 9457 problem of a type the book documents (D40).
 | `GET /operator/persons/shared-numbers` | the numbers more than five persons hold, masked, each with how many (section 5.1) |
 | `GET /operator/persons/{id}` | the person with its records, links, history and pseudonyms |
 | `POST /operator/erasures/preview`, `POST /operator/erasures` | what goes with a record, and its erasure (section 4.2); `erasure_scope`, development profile alone |
+| `POST /operator/erased-numbers/accept` | an erased number that is taken again, for whom and why (section 4.2) |
 | `POST /operator/persons/{id}/separate` | one record taken out of the person into one of its own, with the reason (section 5.1) |
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |

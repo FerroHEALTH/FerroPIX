@@ -133,7 +133,7 @@ async fn a_message_that_waits_when_the_end_comes_is_the_last_one() {
     fed(&feeder, MasterChange::Create, "Anna").await;
     ends(&store, id, PASSED).await;
     fed(&feeder, MasterChange::Update, "Berta").await;
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| {
         !rows.is_empty() && rows.iter().all(|row| row.2)
     })

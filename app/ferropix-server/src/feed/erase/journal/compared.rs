@@ -12,7 +12,7 @@ use std::fs;
 
 use uuid::Uuid;
 
-use crate::feed::erase::journal::{Content, Files, Head, JournalError, Line, Newest, at, or_gone};
+use crate::feed::erase::journal::{Files, Head, JournalError, Line, Newest, Says, at, or_gone};
 
 /// A journal that holds what its store does.
 pub(in crate::feed::erase) struct Compared {
@@ -111,7 +111,7 @@ impl Files {
         &self,
         journal: Uuid,
         number: u64,
-    ) -> Result<(Line, Option<Content>), JournalError> {
+    ) -> Result<(Line, Option<Says>), JournalError> {
         let line = self.line(number)?.ok_or(JournalError::Damaged {
             line: number,
             what: "it is missing",

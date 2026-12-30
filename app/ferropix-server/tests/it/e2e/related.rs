@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{FHIR_JSON, FIRST, SECOND, feed, read_patient, with_master};
-use super::told::{on, outcome, vendored, warned};
+use super::told::{on, outcome, relative, vendored, warned};
 use super::undone::owner;
 
 /// A `seealso` link to the related person `reference`.
@@ -40,7 +40,7 @@ async fn iti_78_reads_the_related_person_back_and_an_update_without_the_link_rem
     let harness = Harness::start(with_master()).await;
     let mut created = vendored("Create");
     let answer = feed(&harness, &created, FHIR_JSON).await;
-    let unread = vec![on(1, ".link[0]", "not-supported")];
+    let unread = vec![relative()];
     let told = (String::from("ok"), unread);
     assert_eq!(told, outcome(&answer), "{}", answer.body);
     assert!(
@@ -151,6 +151,56 @@ async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
         .await
         .expect("the candidates count");
     assert_eq!(0, pairs, "nor is a pair waiting for a steward");
+}
+
+// NOTE: FHIR R4 references.html: an absolute reference under a server's own base names a resource
+// of that server, and FerroPIX serves no RelatedPerson.
+#[tokio::test]
+async fn a_related_person_at_ferropix_itself_is_not_stored_and_the_source_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let base = harness.public_base_url.as_str().trim_end_matches('/');
+    for server in [format!("{base}/fhir"), base.to_owned()] {
+        let harness = Harness::start(with_master()).await;
+        let mut create = vendored("Create");
+        create["entry"][1]["resource"]["entry"][1]["fullUrl"] =
+            json!(format!("{server}/Patient/{SECOND}"));
+        let answer = feed(&harness, &create, FHIR_JSON).await;
+        let told = (String::from("ok"), vec![relative()]);
+        assert_eq!(told, outcome(&answer), "{server}: {}", answer.body);
+        assert!(links(&harness, SECOND).await.is_null(), "{server}");
+    }
+    for (value, birth, person) in [
+        ("H-1", "1987-11-30", format!("{base}/fhir/RelatedPerson/1")),
+        ("H-2", "1994-05-06", format!("{base}/RelatedPerson/1")),
+        (
+            "H-3",
+            "1961-02-14",
+            format!("{base}/ehr/fhir/RelatedPerson/1"),
+        ),
+    ] {
+        let mother = json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": HOSPITAL_DOMAIN, "value": value}],
+            "birthDate": birth,
+            "link": [seealso(&person)]
+        });
+        let mother = serde_json::from_value(mother).expect("a document");
+        let answer = harness.feed(HOSPITAL_DOMAIN, value, &mother).await;
+        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+        let owner = owner(&harness, HOSPITAL_DOMAIN, value).await;
+        let read = links(&harness, owner[0].trim_start_matches("Patient/")).await;
+        let told = warned(&answer.json()["issue"]);
+        if value == "H-3" {
+            assert_eq!(json!([seealso(&person)]), read, "another server there");
+            assert!(told.is_empty(), "{}", answer.body);
+        } else {
+            assert!(read.is_null(), "{person}: {read}");
+            assert_eq!(1, told.len(), "{person}: {}", answer.body);
+        }
+    }
 }
 
 // NOTE: FHIR R4 bundle.html §2.36.4.1 and references.html: a relative reference names a resource

@@ -324,6 +324,12 @@ pub(super) fn outcome(answer: &Answer) -> (String, Vec<(String, String)>) {
     (code.to_owned(), warned(&header["contained"][0]["issue"]))
 }
 
+/// The warning on the link of the Create example of PMIR 1.6.0, whose reference is relative
+/// under a `urn:uuid`: nothing says which server holds the related person (#1348).
+pub(super) fn relative() -> (String, String) {
+    on(1, ".link[0]", "not-supported")
+}
+
 /// A warning of `code` on what `path` names in the Patient of `entry`.
 pub(super) fn on(entry: usize, path: &str, code: &str) -> (String, String) {
     let entry = super::registry::entry(entry);
@@ -354,6 +360,7 @@ async fn iti_93_names_each_identifier_it_does_not_store_and_applies_the_message(
                 on(0, ".identifier[1]", "code-invalid"),
                 on(1, ".identifier[0]", "business-rule"),
                 on(1, ".identifier[1]", "required"),
+                relative(),
             ]
         ),
         outcome(&answer),
@@ -381,7 +388,7 @@ async fn an_iti_93_patient_whose_every_identifier_is_unknown_is_applied() {
     let answer = message(&harness, "Create", &unknown).await;
     let [first, second] = [0, 1].map(|entry| on(entry, ".identifier[0]", "code-invalid"));
     assert_eq!(
-        (String::from("ok"), vec![first, second]),
+        (String::from("ok"), vec![first, second, relative()]),
         outcome(&answer),
         "{}",
         answer.body
@@ -422,7 +429,7 @@ async fn an_iti_93_merge_names_the_number_the_survivor_does_not_take() {
     let harness = Harness::start(with_master()).await;
     let numbers = [67, 68].map(|index| json!([number(BSN_SYSTEM, bsn(index).expose())]));
     let created = message(&harness, "Create", &numbers).await;
-    assert_eq!((String::from("ok"), Vec::new()), outcome(&created));
+    assert_eq!((String::from("ok"), vec![relative()]), outcome(&created));
     let merged = message(&harness, "Merge", &[]).await;
     assert_eq!(
         (String::from("ok"), vec![on(0, "", "business-rule")]),
@@ -563,8 +570,9 @@ async fn iti_93_names_a_link_that_merges_nothing_and_applies_the_change() {
     create["entry"][1]["resource"]["entry"][0]["resource"]["link"] =
         json!([link("replaces", &other)]);
     let answer = super::registry::feed(&harness, &create, FHIR_JSON).await;
+    let replaces = on(0, ".link[0]", "not-supported");
     assert_eq!(
-        (String::from("ok"), vec![on(0, ".link[0]", "not-supported")]),
+        (String::from("ok"), vec![replaces, relative()]),
         outcome(&answer),
         "{}",
         answer.body

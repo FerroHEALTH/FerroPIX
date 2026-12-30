@@ -42,6 +42,8 @@ struct Message {
     family: &'static str,
     /// The first given name.
     given: &'static str,
+    /// The use of the name as FHIR R4 has it, empty when it is not stated.
+    named: &'static str,
     /// The birth date, `YYYY-MM-DD` or less of it.
     born: &'static str,
     /// The first and the last day of the number, each empty when it is not stated.
@@ -52,6 +54,7 @@ struct Message {
 const MIRA: Message = Message {
     family: "Zandvliet",
     given: "Mira",
+    named: "",
     born: "1950-01-02",
     days: ("", ""),
 };
@@ -60,6 +63,7 @@ const MIRA: Message = Message {
 const ILSE: Message = Message {
     family: "Verschuur",
     given: "Ilse",
+    named: "",
     born: "1950-11-30",
     days: ("", ""),
 };
@@ -73,6 +77,11 @@ impl Message {
     /// The message with the given name `given`.
     const fn given(self, given: &'static str) -> Self {
         Self { given, ..self }
+    }
+
+    /// The message with its name marked as one of the use `named`.
+    const fn named(self, named: &'static str) -> Self {
+        Self { named, ..self }
     }
 
     /// The message with the family name `family`.
@@ -93,10 +102,14 @@ impl Message {
                 number["period"][name] = json!(day);
             }
         }
+        let mut name = json!({"family": self.family, "given": [self.given]});
+        if !self.named.is_empty() {
+            name["use"] = json!(self.named);
+        }
         json!({
             "resourceType": "Patient",
             "identifier": [number],
-            "name": [{"family": self.family, "given": [self.given]}],
+            "name": [name],
             "gender": "female",
             "birthDate": self.born
         })
@@ -108,11 +121,17 @@ impl Message {
         let (first, last) = (digits(self.days.0), digits(self.days.1));
         let number = format!("{}^^^{first}^{last}", bsn_cx(0));
         let number = number.trim_end_matches('^');
+        // HL7 table 0200, as the v2-to-FHIR guide maps it to the use of a name.
+        let named = match self.named {
+            "temp" => "TEMP",
+            "anonymous" => "MSK",
+            _ => "L",
+        };
         adt("A08", control, number, 0, &digits(self.born))
             .replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1)
             .replacen(
-                "Proefsma^Ada^",
-                &format!("{}^{}^", self.family, self.given),
+                "Proefsma^Ada^^^^^L",
+                &format!("{}^{}^^^^^{named}", self.family, self.given),
                 1,
             )
     }
@@ -415,6 +434,32 @@ async fn an_ordinary_hospital_has_no_message_refused() {
             sent.taken(named, &[]).await;
             sent.taken(named, &[]).await;
             sent.has(named, 1).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_name_given_for_want_of_one_is_no_given_name() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for named in ["temp", "anonymous"] {
+            let mut sent = Sent::start(face).await;
+            let unnamed = MIRA.given("Baby girl").born("2026-10-20").named(named);
+            sent.taken(unnamed, &[]).await;
+            // She gets her name, and her birth date is put right by the same message.
+            let mirabel = MIRA.given("Mirabel").born("2026-10-19");
+            sent.taken(mirabel, &["birth date"]).await;
+            sent.has(mirabel, 1).await;
+            // That the name is gone again is no proof that it is she.
+            sent.refused(unnamed).await;
+            sent.has(mirabel, 1).await;
+            sent.taken(unnamed.born("2026-10-19"), &["name"]).await;
+            // The name alone is no change of a given name.
+            sent.taken(mirabel, &[]).await;
+            // One who had a name of their own is another patient, as before.
+            sent.refused(ILSE.born("2026-10-20")).await;
         }
     }
 }

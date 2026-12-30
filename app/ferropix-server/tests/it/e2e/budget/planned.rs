@@ -4,18 +4,21 @@
 //! The statements of an ITI-78, an ITI-119 and an ITI-83 answer of one patient are planned
 //! once for a connection and kept, behind `FERROPIX_E2E`. A statement PostgreSQL plans on
 //! each request costs more with each table it names, which no count of the buffers it reads
-//! shows. A page of several patients is planned for their number. No specification governs a
-//! request's cost: our own design.
+//! shows. A page of several patients is planned for their number, so it names the tables of
+//! the periods, the numbers that wait and the master identities only for a patient who has
+//! one (#1399). No specification governs a request's cost: our own design.
 
 use std::collections::BTreeMap;
 
 use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::fixtures::Fixture;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::StatusCode;
 
 use super::{
     OWN, POPULATION, REQUESTS, feed_both, hold_statistics, populate, send, synthetic_seeds,
 };
-use crate::e2e::pixm::Harness;
+use crate::e2e::pixm::{Harness, fixture, hospital_identifiers};
 
 /// The requests sent before the count: PostgreSQL plans the first five executions of a
 /// prepared statement for their parameters, and compares the plan it keeps after them
@@ -70,6 +73,49 @@ async fn a_search_a_match_and_a_query_of_one_patient_are_not_planned_on_each_req
     assert!(
         planned.is_empty(),
         "of {REQUESTS} requests each, statements planned anew:\n{}",
+        planned.join("\n")
+    );
+}
+
+/// What a page names only for a patient with a period, a number that waits or a master
+/// identity.
+const RARE: [&str; 3] = ["identifier_period", "identifier_ahead", "pix.beside"];
+
+/// The two patients of the performance gate (`scripts/perf/gate.sh`): the laboratory's
+/// record states no BSN, so nobody joins it to the hospital's of the same name and date.
+#[tokio::test]
+async fn a_page_of_two_plain_patients_plans_no_table_of_periods_or_master_identities() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_on_one_connection(synthetic_seeds()).await;
+    let (hospital, _bsn) = hospital_identifiers();
+    for (domain, value, fed) in [
+        (HOSPITAL_DOMAIN, hospital.as_str(), Fixture::FeedHospital),
+        (LABORATORY_DOMAIN, "L-200001", Fixture::FeedLaboratory),
+    ] {
+        let answer = harness.feed(domain, value, &fixture(fed)).await;
+        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
+    }
+    let mut planned = Vec::new();
+    for name in ["ITI-78 search", "ITI-119 match"] {
+        let before = plans(&harness).await;
+        let answer = send(&harness, name, &hospital).await;
+        let entries = answer.json()["entry"].as_array().map_or(0, Vec::len);
+        assert_eq!(2, entries, "{name}: {}", answer.body);
+        for (statement, runs) in plans(&harness).await {
+            let ran = before.get(&statement) != Some(&runs);
+            for table in RARE.iter().filter(|table| statement.contains(**table)) {
+                if ran {
+                    let text: String = statement.chars().take(60).collect();
+                    planned.push(format!("{name}: {table} in {text}"));
+                }
+            }
+        }
+    }
+    assert!(
+        planned.is_empty(),
+        "nobody on the page has one:\n{}",
         planned.join("\n")
     );
 }

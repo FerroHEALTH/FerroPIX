@@ -9,11 +9,13 @@
     reason = "the test seam: the periods are JSON values"
 )]
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ferropix_server::feed::ended;
 use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::outbox::Wake;
+use ferropix_server::store::xref;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode};
@@ -406,4 +408,49 @@ async fn a_patient_on_a_page_of_several_is_the_patient_read_alone() {
     assert!(!text.contains(bsn(0).expose()), "the first number is over");
     assert!(text.contains(bsn(1).expose()), "the second has begun");
     assert!(text.contains(bsn(2).expose()));
+}
+
+/// The identifiers of the persons `H-1` and `H-2` as `connection` reads them together.
+async fn both(
+    harness: &Harness,
+    connection: &mut sqlx::PgConnection,
+    persons: &[uuid::Uuid],
+) -> BTreeMap<uuid::Uuid, Vec<xref::Held>> {
+    xref::identifiers_of(connection, harness.store.sealer(), persons)
+        .await
+        .expect("the identifiers read")
+}
+
+/// The two statements that read a page of several read one state of the store: a number
+/// that ends and one a Source states meanwhile change nothing in the answer under way.
+#[tokio::test]
+async fn a_page_under_way_sees_no_number_that_ends_or_comes_meanwhile() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    limited(&harness).await;
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &[]).await;
+    let mut persons = Vec::new();
+    for value in ["H-1", "H-2"] {
+        let found = owner(&harness, HOSPITAL_DOMAIN, value).await;
+        let id = found[0].trim_start_matches("Patient/");
+        persons.push(uuid::Uuid::try_parse(id).expect("an id"));
+    }
+    let mut under_way = harness.store.snapshot().await.expect("a snapshot");
+    let before = both(&harness, &mut under_way, &persons).await;
+    let numbers = |read: &BTreeMap<uuid::Uuid, Vec<xref::Held>>| {
+        persons.iter().map(|id| read[id].len()).collect::<Vec<_>>()
+    };
+    assert_eq!(vec![2, 1], numbers(&before));
+
+    over(&harness).await;
+    let period = json!({"end": "2999-01-01"});
+    let number = [valid(BSN_SYSTEM, bsn(1).expose(), &period)];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &number).await;
+
+    assert_eq!(before, both(&harness, &mut under_way, &persons).await);
+    let mut next = harness.store.snapshot().await.expect("a snapshot");
+    let after = both(&harness, &mut next, &persons).await;
+    assert_eq!(vec![1, 2], numbers(&after), "the next answer sees both");
 }

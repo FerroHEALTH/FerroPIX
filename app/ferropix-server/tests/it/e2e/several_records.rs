@@ -408,3 +408,42 @@ async fn an_iti_93_source_is_told_that_its_inactive_identity_stays_active() {
         master(&harness, &inactive).await
     );
 }
+
+/// A page of several patients reads what a master identity states by a statement of its
+/// own: the patient is the one read alone, and the other patient is given none of it.
+#[tokio::test]
+async fn a_page_of_several_shows_what_the_master_identity_states_at_its_own_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let gp = json!([{"reference": "Practitioner/gp-1"}]);
+    master(&harness, &json!({"generalPractitioner": gp})).await;
+    source(&harness, HOSPITAL, &json!({})).await;
+    let other =
+        json!({"name": [{"family": "Zandvliet", "given": ["Ilse"]}], "birthDate": "1950-01-02"});
+    let body = serde_json::from_value(patient(&[(LABORATORY_DOMAIN, "L-9")], &other));
+    let fed = harness
+        .feed(LABORATORY_DOMAIN, "L-9", &body.expect("a patient"))
+        .await;
+    assert!(fed.status.is_success(), "{}", fed.body);
+    let uri = "/fhir/Patient?family=Zandvliet";
+    let page = harness
+        .send(Method::GET, uri, Some(&harness.consumer()), &[], None)
+        .await
+        .json();
+    let entries = page["entry"].as_array().expect("entries");
+    assert_eq!(2, entries.len(), "{page}");
+    for entry in entries {
+        let shown = &entry["resource"];
+        let id = shown["id"].as_str().expect("an id");
+        assert_eq!(&read_patient(&harness, id).await.json(), shown);
+        let stated = if id == SECOND { &gp } else { &Value::Null };
+        assert_eq!(stated, &shown["generalPractitioner"], "{id}");
+    }
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["resource"]["id"] == SECOND)
+    );
+}

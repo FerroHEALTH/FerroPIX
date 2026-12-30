@@ -357,8 +357,13 @@ numbers, and ITI-78 shows the number with its `period` and `use` `old`.
 the later message is the one with the later EVN-2: an older one changes nothing of the period, and
 its answer has a warning. A `PUT` of ITI-104 says no time, and neither does a message without
 EVN-2, so there the message that arrives last counts. When it states the first day and no last day,
-it takes the last day away, and its answer has a warning: send the last day again if the number
-does end.
+it takes the last day away, and its answer has a warning. That is expected when the source does so
+on purpose; if the number does end, send the last day again.
+
+**One last day is dropped and nobody is told:** one that arrives over HL7 v2 after a newer message
+without days, while FerroPIX holds no period with a time for the number. The number then does not
+end. Send the last day again with a new EVN-2
+([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)).
 
 Two patients can then have had one number, and a message names the number alone. **When a
 message does not say which of the two it means, FerroPIX writes over nobody and tells the

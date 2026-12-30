@@ -150,9 +150,12 @@ is kept, never what another source said.
   without an EVN-2 to the minute, or with one more than a day ahead, counts as the
   newest. Write the times of one source alike, all with a time zone or all without.
 - **The first and the last day of the number you feed** have an order of their own. An older
-  message never changes them, and one without CX-7 and CX-8 says nothing of them, however new it
-  is. EVN-6 and MSH-7 are not looked at: they say when the event happened and when the message was
-  written, and EVN-2 when the change was entered.
+  message does not change the ones held, and one without CX-7 and CX-8 leaves them as they are.
+  A last day that arrives after a newer message without days is dropped, and **nobody is told**,
+  while FerroPIX holds no valid days with a time for the number: send it again with a new EVN-2
+  ([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)). EVN-6 and MSH-7
+  are not looked at: they say when the event happened and when the message was written, and EVN-2
+  when the change was entered.
 - **After an ITI-104 revision** or an undone merge, the messages count as they
   arrive.
 
@@ -207,7 +210,7 @@ also when MSH-15 or MSH-16 asks for another:
 | `AE`, ERR `PID^1^3^1^1` code `207` | The number you feed the patient under is or was another patient's, and the message does not say whose it is, states another given name and another birth date, names a nameless child with another sex, comes before the first day, or merges two who differ. Nothing is stored, and ERR-8 says what to send ([each case](../operate/matching.md#a-message-that-is-refused)). |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. It is not stored, and when it is the number you feed the patient under, the patient stays and is not found by it. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | A message with a later EVN-2 stated other valid days of the number you feed the patient under. Those stand. To change them, send them with a new EVN-2. |
-| `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one. Send the last day again if the number does end. |
+| `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one. Expected when you take it away on purpose. If the number does end, send the last day again. |
 | `AA`, ERR `PID^1^3^n^7` code `0`, `W` | Only for a merge: the first valid day of repetition `n` has not begun, and the surviving patient does not get the number. Send an A08 of that patient with it. |
 | `AA`, ERR `PID^1^3^n^7` or `PID^1^3^n^8` code `102`, `W` | The first or the last valid day of repetition `n` is no date. The number is stored as one without that limit. Send `YYYYMMDD`. |
 | `AA`, ERR `PID^1^5` or `PID^1^7` code `0`, `W` | The first given name or the birth year is another one than the record had, or none any more, or the birth date changed together with the given or the family name. It is stored. If the message is about another person, it was written over the one who had the number: [this is what to do](../operate/matching.md#a-message-that-is-refused). |

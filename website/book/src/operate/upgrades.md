@@ -86,7 +86,9 @@ ORDER BY r.own_doubt_at
 
 **Is a last day no real end?** Have the source send that patient unchanged with the first day
 of the number and no last day: `Patient.identifier.period` with `start` alone, or CX-7 filled
-and CX-8 empty. Then run the query again: the patient is no longer in it. Have the source
+and CX-8 empty, over HL7 v2 with a new EVN-2. From v0.0.78 the answer can have a warning that the
+last day is taken away. It is expected here: do not send the last day again. Then run the query
+again: the patient is no longer in it. Have the source
 leave out the expiry date of a card, or the next message sets it again.
 
 **A number that was given to another patient before the upgrade is not protected.** When the
@@ -213,16 +215,20 @@ newer message without one had come. On the day of the upgrade:
 
 - **Check that the source fills EVN-2** to the minute at least, with the time the change was
   entered, and that a message that is sent again keeps it. Without it FerroPIX takes the message
-  that arrives last, as before;
+  that arrives last, as before. Two systems that feed one domain need clocks that agree;
 - **to take a last day away, or to correct it, send a message with a new EVN-2.** An old message
   with another CX-8 in it is not enough: its period is not stored, and the answer now says so;
 - **a last day from before the upgrade has no time.** The next message with a period is ordered as
-  under v0.0.77, and has a warning when it takes the last day away.
+  under v0.0.77, and has a warning when it takes the last day away;
+- **a last day that arrives after a newer message without days is lost, and nobody is told,** while
+  FerroPIX holds no period with a time for the number. v0.0.77 did the same. Have the source send
+  it again with a new EVN-2 ([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)).
 
 **Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
 one that is sent again: a request says no time. The next patient without a first day can then be
-written over the one before. The answer now has a warning. When the request was an old one, send
-the patient again with the last day.
+written over the one before. The answer now has a warning, which is expected when the source takes
+the last day away on purpose. When the request was an old one, send the patient again with the last
+day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
 
 ## Rolling back
 

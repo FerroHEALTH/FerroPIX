@@ -292,28 +292,41 @@ fn sent() -> serde_json::Value {
     })
 }
 
+/// The hospital's record of the pair.
+fn hospital() -> serde_json::Value {
+    candidate().get("a").cloned().unwrap_or_default()
+}
+
 /// The question `id` in `state`, on the hospital's record of the pair's first side.
 fn question(id: &str, state: &str) -> serde_json::Value {
-    let mut question = json!({
+    let question = json!({
         "id": id, "state": state, "asked_at": "2026-12-16T09:12:00Z",
-        "last_at": "2026-12-18T07:40:00Z", "times": 3, "record": candidate()["a"], "messages": []
+        "last_at": "2026-12-18T07:40:00Z", "times": 3, "record": hospital(), "messages": []
     });
-    if state == "open" {
-        question["said"] = sent();
-        question["messages"] = json!([
-            { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "demographics": sent() },
-            { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "demographics": sent() }
-        ]);
+    let changes = if state == "open" {
+        vec![
+            (String::from("/said"), sent()),
+            (
+                String::from("/messages"),
+                json!([
+                    { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "demographics": sent() },
+                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "demographics": sent() }
+                ]),
+            ),
+        ]
     } else {
-        question["before"] = sent();
-        question["answered_at"] = json!("2026-12-18T08:00:00Z");
-    }
-    question
+        vec![
+            (String::from("/before"), sent()),
+            (String::from("/answered_at"), json!("2026-12-18T08:00:00Z")),
+        ]
+    };
+    with(question, changes)
 }
 
 /// The open questions.
 fn questions() -> serde_json::Value {
-    let domain = candidate()["a"]["domain"].clone();
+    let hospital = hospital();
+    let domain = hospital.get("domain");
     let row = |id: &str, held: &str, said: &str, times: u8| {
         json!({
             "id": id, "state": "open", "domain": domain, "times": times,

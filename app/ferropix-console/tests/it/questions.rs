@@ -4,6 +4,10 @@
 //! The messages that may be about another patient, over a `wiremock` FerroPIX server: the
 //! list's page, both persons of one question, and the answer and its undo with the version and
 //! the message the page read. Every name and date is invented.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the wiremock bodies and matchers are the wire seam these tests check"
+)]
 
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::{Value, json};

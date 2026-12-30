@@ -90,7 +90,7 @@ export const nl: ConsoleMessages = {
             count === 1
                 ? '1 bericht gaat misschien over een andere patiënt'
                 : `${shown} berichten gaan misschien over een andere patiënt`,
-        questionsMeta: (waited: string) => `Het oudste wacht ${waited}`,
+        questionsState: (waited: string) => `Wacht ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',

@@ -84,7 +84,7 @@ export const en = {
         sharedNumbersUnread: 'Numbers with too many holders could not be read',
         questionsItem: (count: number, shown: string) =>
             count === 1 ? '1 message may be about another patient' : `${shown} messages may be about another patient`,
-        questionsMeta: (waited: string) => `The oldest has waited ${waited}`,
+        questionsState: (waited: string) => `Waiting ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',

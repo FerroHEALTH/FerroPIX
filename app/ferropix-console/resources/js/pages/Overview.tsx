@@ -122,9 +122,8 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
         attention.push({
             id: 'questions',
             title: o.questionsItem(overview.questions.open, n(overview.questions.open)),
-            meta: o.questionsMeta(format.duration(overview.questions.oldest_seconds)),
             tone: 'warn',
-            state: o.waitingState,
+            state: o.questionsState(format.duration(overview.questions.oldest_seconds)),
             href: '/questions',
         });
     }

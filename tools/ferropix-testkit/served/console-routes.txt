@@ -7,6 +7,10 @@ POST /operator/actions/export
 GET /operator/candidates
 GET /operator/candidates/{id}
 POST /operator/candidates/{id}/decide
+GET /operator/questions
+GET /operator/questions/{id}
+POST /operator/questions/{id}/answer
+POST /operator/questions/{id}/undo
 GET /operator/configuration
 GET /operator/dependencies
 GET /operator/domains

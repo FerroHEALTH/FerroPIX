@@ -70,7 +70,9 @@ export function PersonsTable({
                                 <TableCell>{shown(other[field])}</TableCell>
                                 <TableCell oneLine>
                                     {both ? (
-                                        <StatusBadge tone={same ? 'ok' : 'bad'}>{same ? q.same : q.differs}</StatusBadge>
+                                        <StatusBadge tone={same ? 'ok' : 'bad'}>
+                                            {same ? q.same : q.differs}
+                                        </StatusBadge>
                                     ) : null}
                                 </TableCell>
                             </TableRow>

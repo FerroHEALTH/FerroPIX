@@ -24,7 +24,7 @@ use crate::e2e::pixm::{Harness, synthetic_seeds};
 const SUBSCRIBER: &str = "https://subscriber.example.org/pmir";
 
 /// Queues the update of the hospital's patient, as a change of theirs does.
-async fn updated(harness: &Harness, store: &Store) {
+pub(super) async fn updated(harness: &Harness, store: &Store) {
     let person = person_of(harness, HOSPITAL).await;
     let person = PersonId::from_uuid(Uuid::parse_str(&person).expect("a UUID"));
     let mut connection = store.pool().acquire().await.expect("a connection");
@@ -73,18 +73,22 @@ async fn a_waiting_message_is_withdrawn_and_the_person_who_stays_is_told_of_agai
 
 /// Holds that a subscriber whose subscription has the status `status` is told that the
 /// person is deleted, when the Source removed the record before it is erased.
-async fn assert_deletion_is_told(status: &str) {
+async fn assert_deletion_is_told(status: &str, end: Option<&str>) {
     let harness = Harness::start(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, Some(81), None).await;
     let person = person_of(&harness, HOSPITAL).await;
     let store = feeding(&harness, 3, &Wake::default());
     subscribe(&store, "Patient", SUBSCRIBER).await;
     updated(&harness, &store).await;
-    sqlx::query("UPDATE pix.subscription SET status = $1")
-        .bind(status)
-        .execute(store.pool())
-        .await
-        .expect("the subscription is changed");
+    sqlx::query(
+        "UPDATE pix.subscription
+         SET status = $1, resource = resource || jsonb_strip_nulls(jsonb_build_object('end', $2::text))",
+    )
+    .bind(status)
+    .bind(end)
+    .execute(store.pool())
+    .await
+    .expect("the subscription is changed");
     let removal = format!("/fhir/Patient?{}", condition(HOSPITAL.0, HOSPITAL.1));
     let removed = harness
         .send(Method::DELETE, &removal, Some(&harness.source()), &[], None)
@@ -109,7 +113,15 @@ async fn the_erasure_of_a_removed_record_tells_that_the_person_is_deleted() {
     if !e2e_enabled() {
         return;
     }
-    assert_deletion_is_told("active").await;
+    assert_deletion_is_told("active", None).await;
+}
+
+#[tokio::test]
+async fn a_subscriber_past_its_end_is_told_of_the_erasure_still() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_deletion_is_told("active", Some("2020-01-31T12:00:00Z")).await;
 }
 
 #[tokio::test]
@@ -117,7 +129,7 @@ async fn a_subscriber_that_is_off_finds_the_deletion_when_it_comes_back() {
     if !e2e_enabled() {
         return;
     }
-    assert_deletion_is_told("off").await;
+    assert_deletion_is_told("off", None).await;
 }
 
 /// Queues an XCPD answer with `payload` and returns its id.
@@ -135,6 +147,7 @@ async fn answer(store: &Store, payload: String) -> Uuid {
     outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
         .expect("written")
+        .expect("a row")
 }
 
 #[tokio::test]
@@ -184,7 +197,7 @@ async fn a_waiting_message_that_does_not_open_refuses_the_erasure_and_is_named()
 }
 
 #[tokio::test]
-async fn a_subscription_that_names_the_number_in_any_form_refuses_the_erasure() {
+async fn a_subscription_that_names_the_patient_in_any_form_is_told_and_ended() {
     if !e2e_enabled() {
         return;
     }
@@ -193,29 +206,22 @@ async fn a_subscription_that_names_the_number_in_any_form_refuses_the_erasure() 
     let store = feeding(&harness, 3, &Wake::default());
     let asked = asked(&store, HOSPITAL).await;
     let person = person_of(&harness, HOSPITAL).await;
-    for criteria in [
+    let forms = [
         format!("Patient?identifier={}|{}", HOSPITAL.0, HOSPITAL.1),
         format!("Patient?identifier={}", HOSPITAL.1),
         format!("Patient?_id={person}"),
-    ] {
-        let id = subscribe(&store, &criteria, SUBSCRIBER).await;
-        let refused = erased(&store, &asked).await;
-        assert!(
-            matches!(&refused, Err(EraseError::Named(tables)) if tables == &["subscription"]),
-            "{refused:?}"
-        );
-        assert_eq!(1, count(&store, "source_record").await, "nothing went");
-        sqlx::query("UPDATE pix.subscription SET deleted_at = now(), status = 'off' WHERE id = $1")
-            .bind(id)
-            .execute(store.pool())
-            .await
-            .expect("the subscription ends");
+    ];
+    for criteria in &forms {
+        subscribe(&store, criteria, SUBSCRIBER).await;
     }
-    erased(&store, &asked)
-        .await
-        .expect("an ended one refuses nothing");
+    erased(&store, &asked).await.expect("none refuses it");
+    let live = "subscription WHERE deleted_at IS NULL";
+    assert_eq!(0, count(&store, live).await, "each is ended");
     let left = holding(&harness, &[HOSPITAL.1, &person]).await;
-    assert_eq!(Vec::<String>::new(), left, "an ended one is emptied");
+    assert_eq!(Vec::<String>::new(), left, "and emptied");
+    let waiting = waits(&store).await;
+    assert_eq!(forms.len(), waiting.len(), "each is told first");
+    assert!(waiting.iter().all(|payload| payload.contains("DELETE")));
 }
 
 #[tokio::test]

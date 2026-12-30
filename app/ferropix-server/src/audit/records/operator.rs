@@ -12,6 +12,8 @@ use ihe_atna::balp::{
 use secrecy::SecretString;
 
 use super::{Call, person_data};
+use crate::store::ending::Ended;
+use crate::store::subscription::address;
 
 /// A steward action on a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -387,11 +389,6 @@ pub enum Owning<'a> {
         /// The reason given.
         reason: &'a str,
     },
-    /// An administrator ended it.
-    Ended {
-        /// The reason given.
-        reason: &'a str,
-    },
 }
 
 /// Returns the record of a decision on whose the PMIR subscription `id` is,
@@ -408,20 +405,53 @@ pub fn subscription_decision(
     outcome: Outcome,
 ) -> Exchange {
     let (decision, client, reason) = match decided {
-        Owning::Claimed(client) => ("claim", Some(client), None),
-        Owning::Assigned { client, reason } => ("assign", Some(client), Some(reason)),
-        Owning::Ended { reason } => ("end", None, Some(reason)),
-    };
-    let written = if matches!(decided, Owning::Ended { .. }) {
-        Written::Deleted
-    } else {
-        Written::Updated
+        Owning::Claimed(client) => ("claim", client, None),
+        Owning::Assigned { client, reason } => ("assign", client, Some(reason)),
     };
     let mut details = vec![
         Detail::new("subscription", id.to_string()),
         Detail::new("decision", decision),
+        Detail::new("client", client),
     ];
-    details.extend(client.map(|client| Detail::new("client", client)));
     details.extend(reason.map(|reason| Detail::new("reason", reason)));
-    system_object(call, written, ("subscription_client", details), outcome)
+    let object = ("subscription_client", details);
+    system_object(call, Written::Updated, object, outcome)
+}
+
+/// Returns the record that an erased number is taken again, as `details` say, which name
+/// the number and its line in the journal.
+///
+/// It claims no profile, as [`subscription_decision`]: no patient of the store has the
+/// number.
+#[must_use]
+pub fn erased_number(call: &Call, details: &[(&'static str, String)]) -> Exchange {
+    let details = details.iter();
+    let details = details.map(|(name, value)| Detail::new(*name, value.as_str()));
+    let object = ("erased-number", details.collect());
+    system_object(call, Written::Updated, object, Outcome::Success)
+}
+
+/// Returns the record that the PMIR subscription `ended` ended, for `reason`, in the
+/// commit that ends it or that ends the sending to it.
+///
+/// Each erasure a message of which waited is named by its act: `tells` when the message
+/// goes out still, `not-told` when it does not and somebody has to tell the subscriber
+/// (GDPR Art. 19). It claims no profile, as [`subscription_decision`].
+#[must_use]
+pub fn subscription_end(call: &Call, ended: &Ended, reason: &str) -> Exchange {
+    let mut details = vec![
+        Detail::new("subscription", ended.id.to_string()),
+        Detail::new("decision", "end"),
+        Detail::new("endpoint", address(&ended.endpoint)),
+        Detail::new("reason", reason),
+    ];
+    let client = ended.client.as_deref();
+    details.extend(client.map(|client| Detail::new("client", client)));
+    let until = ended.until.as_deref();
+    details.extend(until.map(|until| Detail::new("until", until)));
+    for (told, acts) in [("tells", &ended.telling), ("not-told", &ended.untold)] {
+        details.extend(acts.iter().map(|act| Detail::new(told, act.to_string())));
+    }
+    let object = ("subscription_client", details);
+    system_object(call, Written::Deleted, object, Outcome::Success)
 }

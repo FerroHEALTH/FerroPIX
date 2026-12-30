@@ -78,6 +78,7 @@ async fn accepted(harness: &Harness, stub: &MockServer, attempts: u32) -> (Chann
         xcpd: Some(gateway.channel()),
         pmir: None,
         hl7v2: None,
+        ends: None,
     };
     let app = routes(gateway);
     let sanne = named("Sanne", "Wolderink", "19660817", FEMALE);
@@ -206,6 +207,7 @@ async fn written(harness: &Harness) -> uuid::Uuid {
     store_outbox::enqueue(harness.store.pool(), harness.store.sealer(), &message)
         .await
         .expect("written")
+        .expect("a row")
 }
 
 #[tokio::test]
@@ -423,6 +425,7 @@ async fn written_to(store: &ferropix_server::store::Store) -> uuid::Uuid {
     store_outbox::enqueue(store.pool(), store.sealer(), &message)
         .await
         .expect("written")
+        .expect("a row")
 }
 
 /// Moves the `next_at` of the row `id` by `seconds` from now.
@@ -452,6 +455,7 @@ async fn idle_commits(store: &ferropix_server::store::Store, admin: &sqlx::PgPoo
         xcpd: None,
         pmir: None,
         hl7v2: None,
+        ends: None,
     };
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let sender = outbox::start(

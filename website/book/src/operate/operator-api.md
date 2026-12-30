@@ -29,7 +29,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `POST /operator/deliveries/{id}/skip` | administrator | Passes over that message for good, with a `reason`: the recipient never learns of the change it tells of, such as a merge undone, and the next message goes out. The action trail keeps who did it and why. |
 | `GET /operator/subscriptions` | administrator | The PMIR subscriptions: the client each belongs to, its address, its `status` and the names of its headers. |
 | `POST /operator/subscriptions/{id}/client` | administrator | Gives the subscription to the client `client_id`, with a `reason`. `204`. |
-| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. |
+| `POST /operator/subscriptions/{id}/end` | administrator | Ends the subscription, with a `reason`: what waited for it is not sent. `204`. When a message of an [erasure](what-is-kept.md) waited: `200`. `erasures` are the acts whose deletion is still sent, until `sent_until`, 7 days at most. `not_told` are the acts the subscriber is not told of, because it was `off` or the patient stays with other records: tell it yourself (GDPR Art. 19). |
 | `POST /operator/search/identifier` | steward | The persons one identifier is cross-referenced to. |
 | `POST /operator/search/demographics` | steward | The persons the scorer finds for the fields you know, the most likely first, each with its score and grade. |
 | `GET /operator/persons/{id}` | steward | One person: `conflicts`, the domains that give a person one number in which it holds several, each number masked with the domains whose records state it; the identifiers per domain, masked; the source records with their demographics; the history; the pseudonyms, masked. |
@@ -38,6 +38,7 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/persons/two-numbers` | steward | How many persons hold two different numbers in a domain that gives a person one ([Persons with two numbers](steward-guide.md#persons-with-two-numbers)). It names no person, so it records no view, and it reads every record's current version. |
 | `POST /operator/erasures/preview` | `operator.erasure_scope` | Under `profile = "development"` only. What goes with a record when it is erased, by ids alone ([Erasing a person](what-is-kept.md)). `503` without a journal of erasures. |
 | `POST /operator/erasures` | `operator.erasure_scope` | Under `profile = "development"` only. Erases one record of a source with what the preview said goes with it. It cannot be undone ([Erasing a person](what-is-kept.md)). |
+| `POST /operator/erased-numbers/accept` | steward or administrator | Under `profile = "development"` only. Has an erased number taken again, with a `reason`: the `system`, the `value`, and `taken_for` `another-person` or `same-patient` ([Erasing a person](what-is-kept.md#an-erased-number-that-is-needed-again)). `404` when the number is not refused, `503` without a journal of erasures. |
 | `POST /operator/persons/{id}/separate` | steward | Takes one record out of the person into one of its own, with the record's id, the `version` you read and a `reason`, and answers the person it got ([Take one record out](steward-guide.md#take-one-record-out)). `400` for the person's only record or a master identity's own, `409` when the record changed or left. |
 | `GET /operator/persons/shared-numbers` | steward | A page of the numbers more than five persons hold, the most held first: the number's id, masked value and domain, how many persons hold it, and when a feed found it ([A number with too many holders](steward-guide.md#a-number-with-too-many-holders)). `offset` and `limit` (at most 100) page it. It names no person, so it records no view. |
 | `POST /operator/persons/{id}/reveal` | steward | One identifier or pseudonym of the person unmasked, with your reason: a privacy disclosure. |
@@ -232,7 +233,7 @@ are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
 `pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
-`pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` and `erase`. An action names the identifier domain it wrote or whose
+`pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` `erase` and `erased-number-accept`. An action names the identifier domain it wrote or whose
 identifier it revealed, and the pseudonymisation domain whose pseudonym it
 revealed.
 
@@ -255,7 +256,8 @@ formula starts with `'`.
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |
 | `POST /operator/erasures/preview` | none | a Read of the erasure, with the id of the record |
-| `POST /operator/erasures` | `erase`, which names nobody | a Delete with the ids of the records, the act, the number of its line, the ground, the case number and who was not told |
+| `POST /operator/erasures` | `erase`, which names nobody | a Delete with the ids of the records, the act, the number of its line, the ground, the case number and who was not told, and a Delete of each subscription it ended |
+| `POST /operator/erased-numbers/accept` | `erased-number-accept`, with your reason | an update that names the number, whom it is for and the number of its line, and no patient |
 | `POST /operator/persons/{id}/separate` | `separate`, with your reason | a Patient Update of each of the two persons |
 | `POST` and `PATCH /operator/domains` | `domain-create`, `domain-update` | a create or update of the domain, naming no patient |
 | `POST` and `PATCH /operator/pseudonym-domains`, `POST …/send` | `pseudonym-domain-create`, `pseudonym-domain-update`, `pseudonym-domain-send` | a create or update of the domain, naming no patient |

@@ -13,6 +13,7 @@ use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::{BSN_SYSTEM, V2, bsn, bsn_cx, code, errors, msh, pdq_query, segments};
+use crate::e2e::told::warned;
 
 /// The time of a death, as PID-29 and as FHIR write it.
 pub(super) const DIED: &str = "20261220041000+0000";
@@ -372,8 +373,13 @@ async fn an_iti_104_revision_replaces_the_record_and_a_message_follows_it() {
     let body = serde_json::from_value(revised).expect("a document");
     let fed = v2.pix.feed(HOSPITAL_DOMAIN, "H-1", &body).await;
     assert_eq!(fed.status, StatusCode::OK, "{}", fed.body);
-    let issues = fed.json()["issue"].as_array().map(Vec::len);
-    assert_eq!(Some(1), issues, "no merge gave a number: {}", fed.body);
+    let left_out = ["Patient.name", "Patient.birthDate"]
+        .map(|place| (place.to_owned(), String::from("business-rule")));
+    assert_eq!(
+        left_out.to_vec(),
+        warned(&fed.json()["issue"]),
+        "no merge gave a number"
+    );
     let after = hospital(&v2).await;
     assert!(after["birthDate"].is_null(), "{after}");
     assert!(after["deceasedDateTime"].is_null(), "{after}");

@@ -295,6 +295,7 @@ export const en = {
         gender_unread: 'The sex a source sent could not be read',
         unnamed: 'Newborn or renamed: no name tells which child',
         two_numbers: 'A young child with two numbers of one source',
+        number_passed_on: 'One number, first of the one and then of the other',
     } as Record<string, string>,
     conflict: {
         title: 'Two different numbers, so probably two patients',
@@ -894,6 +895,7 @@ export const en = {
         'domain-create': 'Added a domain',
         'domain-update': 'Changed a domain',
         erase: 'Erased a record',
+        'erased-number-accept': 'Accepted an erased number again',
         'pseudonym-domain-create': 'Added a pseudonym domain',
         'pseudonym-domain-update': 'Changed a pseudonym domain',
         'pseudonym-domain-send': 'Sent the pseudonyms of a domain again',

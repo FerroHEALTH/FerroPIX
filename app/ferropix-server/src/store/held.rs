@@ -4,7 +4,9 @@
 //! The identifiers a person holds in the domains that give a person one.
 //!
 //! A person holds every identifier the current versions of its records
-//! carry, and each record's own. Two persons that hold different values in
+//! carry, and each record's own: those of now, so one whose period is over counts no more
+//! and one that has begun counts before the pass of [`crate::feed::ended`] has written it
+//! (`carried_now!`). Two persons that hold different values in
 //! one of those domains contradict each other, which no match, link or merge
 //! a steward makes outweighs (`docs/architecture.md` §5.1). The values are
 //! compared by their HMAC, never by a masked text. No specification governs
@@ -21,38 +23,78 @@ use crate::store::blocking::unpacked_keys;
 use crate::store::record::{self, PersonId};
 use crate::store::shared_number::Numbers;
 
-/// The packed identifier keys the open links of the person `p` hold: each
-/// record's own identifier and those its head's block row keeps.
-macro_rules! held_keys {
+/// The packed keys of the identifiers the head of the record `r` carries now, over its
+/// block row `b`: that row's own, and for a record with a period those that are not over and
+/// those that have begun (`begun!`).
+macro_rules! carried_now {
     () => {
-        "(SELECT string_agg(uuid_send(r.domain_id) || r.identifier_hmac
-                            || coalesce(b.carried, ''::bytea), ''::bytea)
-          FROM pix.link l
-          JOIN pix.source_record r ON r.id = l.record_id
-          LEFT JOIN pix.record_block b ON b.record_id = r.id
-          WHERE l.person_id = p.id AND upper_inf(l.valid))"
+        concat!(
+            "CASE WHEN r.dated THEN (
+                 SELECT string_agg(uuid_send(n.domain_id) || n.identifier_hmac, ''::bytea)
+                 FROM (SELECT c.domain_id, c.identifier_hmac
+                       FROM pix.carried_identifier c
+                       LEFT JOIN pix.identifier_period i ON i.carried_id = c.id
+                       WHERE c.record_id = r.id AND c.version = r.head_version
+                         AND (i.over_at IS NULL OR i.over_at > now())
+                       UNION ALL
+                       SELECT a.domain_id, a.identifier_hmac
+                       FROM pix.identifier_ahead a
+                       WHERE ",
+            $crate::store::xref::begun!("r.id", "r.head_version"),
+            ") n
+             ) ELSE b.carried END"
+        )
     };
 }
 
-/// The identifiers `i` the head of the record `r` states, its own and those it
+/// The packed identifier keys the open links of the person `p` hold: each
+/// record's own identifier until it is over and those its head carries now.
+macro_rules! held_keys {
+    () => {
+        concat!(
+            "(SELECT string_agg(CASE WHEN r.own_over_at <= now() THEN ''::bytea
+                                     ELSE uuid_send(r.domain_id) || r.identifier_hmac END
+                                || coalesce(",
+            $crate::store::held::carried_now!(),
+            ", ''::bytea), ''::bytea)
+              FROM pix.link l
+              JOIN pix.source_record r ON r.id = l.record_id
+              LEFT JOIN pix.record_block b ON b.record_id = r.id
+              WHERE l.person_id = p.id AND upper_inf(l.valid))"
+        )
+    };
+}
+
+/// The identifiers `i` the head of the record `r` states now, its own and those it
 /// carries, each with its domain `d`, over the links `l`.
 macro_rules! held_identifiers {
     () => {
-        "pix.link l
-         JOIN pix.source_record r ON r.id = l.record_id
-         CROSS JOIN LATERAL (
-             SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
-                    r.identifier_value AS plain
-             UNION ALL
-             SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
-             FROM pix.carried_identifier c
-             WHERE c.record_id = r.id AND c.version = r.head_version
-         ) i
-         JOIN pix.identifier_domain d ON d.id = i.domain_id"
+        concat!(
+            "pix.link l
+             JOIN pix.source_record r ON r.id = l.record_id
+             CROSS JOIN LATERAL (
+                 SELECT r.domain_id, r.identifier_hmac AS hmac, r.identifier_sealed AS sealed,
+                        r.identifier_value AS plain
+                 WHERE r.own_over_at IS NULL OR r.own_over_at > now()
+                 UNION ALL
+                 SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value
+                 FROM pix.carried_identifier c
+                 LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
+                 WHERE c.record_id = r.id AND c.version = r.head_version
+                   AND (p.over_at IS NULL OR p.over_at > now())
+                 UNION ALL
+                 SELECT a.domain_id, a.identifier_hmac, a.identifier_sealed, a.identifier_value
+                 FROM pix.identifier_ahead a
+                 WHERE ",
+            $crate::store::xref::begun!("r.id", "r.head_version"),
+            "
+             ) i
+             JOIN pix.identifier_domain d ON d.id = i.domain_id"
+        )
     };
 }
 
-pub(crate) use {held_identifiers, held_keys};
+pub(crate) use {carried_now, held_identifiers, held_keys};
 
 /// The identifiers a person holds in the domains that give a person one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -124,14 +166,15 @@ impl<'k> FromIterator<&'k IdentifierKey> for Held {
 /// persons hold is nobody's, so it counts for none.
 ///
 /// A person holds the identifiers of the records whose
-/// open link names it, and those the records' heads carry.
+/// open link names it, and those the records' heads carry now.
 pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
     query.push(
         "SELECT h.person_id
          FROM (SELECT b.person_id, b.domain_id, r.identifier_hmac
                FROM pix.record_block b
                JOIN pix.source_record r ON r.id = b.record_id
-               WHERE b.person_id IS NOT NULL AND NOT EXISTS (
+               WHERE b.person_id IS NOT NULL
+                 AND (r.own_over_at IS NULL OR r.own_over_at > now()) AND NOT EXISTS (
                    SELECT 1 FROM pix.shared_number s
                    WHERE s.domain_id = b.domain_id AND s.identifier_hmac = r.identifier_hmac)
                  AND b.domain_id = ANY(",
@@ -148,8 +191,26 @@ pub fn push_holding_two(query: &mut QueryBuilder<Postgres>, single: &[Uuid]) {
                WHERE b.person_id IS NOT NULL AND b.carried IS NOT NULL AND NOT EXISTS (
                    SELECT 1 FROM pix.shared_number s
                    WHERE s.domain_id = c.domain_id AND s.identifier_hmac = c.identifier_hmac)
+                 AND NOT coalesce(CASE WHEN r.dated THEN (
+                     SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
+                 ) END, false)
                  AND c.domain_id = ANY(",
     );
+    query.push_bind(single.to_vec());
+    query.push(concat!(
+        ")
+               UNION ALL
+               SELECT b.person_id, a.domain_id, a.identifier_hmac
+               FROM pix.identifier_ahead a
+               JOIN pix.source_record r ON ",
+        crate::store::xref::begun!("r.id", "r.head_version"),
+        "
+               JOIN pix.record_block b ON b.record_id = r.id
+               WHERE b.person_id IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM pix.shared_number s
+                   WHERE s.domain_id = a.domain_id AND s.identifier_hmac = a.identifier_hmac)
+                 AND a.domain_id = ANY(",
+    ));
     query.push_bind(single.to_vec());
     query.push(
         ")) h
@@ -178,6 +239,26 @@ pub async fn of_persons(
     rows.into_iter()
         .map(|(person, keys)| Ok((person, Held::read(keys.as_deref(), numbers)?)))
         .collect()
+}
+
+/// Reads the packed keys of the identifiers the heads of `records` carry now.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn carried_by(
+    connection: &mut PgConnection,
+    records: &[Uuid],
+) -> Result<BTreeMap<Uuid, Option<Vec<u8>>>, StoreError> {
+    let rows: Vec<(Uuid, Option<Vec<u8>>)> = sqlx::query_as(concat!(
+        "SELECT r.id, ",
+        carried_now!(),
+        " FROM pix.source_record r LEFT JOIN pix.record_block b ON b.record_id = r.id
+         WHERE r.id = ANY($1)"
+    ))
+    .bind(records)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Reads the domains in which the persons `first` and `second` hold

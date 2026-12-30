@@ -1,1 +1,0 @@
-- `ihe-iti` 0.45.7: `pmir::server::feed::response_with_link_warnings` writes the ITI-93 response with a `LinkWarning` for each `Patient.link` the Registry did not keep of a change it applied. Nothing else changes.

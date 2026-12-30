@@ -640,13 +640,15 @@ fn gender(code: &str) -> Option<&'static str> {
     })
 }
 
-/// The identifiers of a `Patient`'s JSON, each with its system.
+/// The identifiers of a `Patient`'s JSON, each with its system. One marked `old` is left
+/// out, since a CX has no word for it.
 fn identifiers(patient: &Object) -> Vec<(String, String)> {
     patient
         .get("identifier")
         .and_then(Value::as_array)
         .unwrap_or_default()
         .iter()
+        .filter(|identifier| identifier.get("use").and_then(Value::as_str) != Some("old"))
         .filter_map(|identifier| {
             Some((
                 identifier.get("system")?.as_str()?.to_owned(),

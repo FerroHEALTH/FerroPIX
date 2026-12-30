@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::hl7v2::{Consumer, Notification};
+use crate::store::ending::OVER;
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
 
@@ -193,8 +194,9 @@ impl fmt::Debug for Claimed {
 
 /// The rows a sender may claim once due.
 ///
-/// They are every waiting XCPD answer, and the first waiting row of each
-/// subscription that is sent to and of each consumer, so a recipient receives its messages one at a time and in order.
+/// They are every waiting XCPD answer, and the first waiting row of each subscription
+/// that is sent to or ending ([`crate::store::ending`]) and of each consumer, so a
+/// recipient receives its messages one at a time and in order.
 ///
 /// Each recipient costs one index probe, however many rows wait behind its
 /// first.
@@ -207,7 +209,8 @@ const PENDING: &str = "(
         SELECT w.id, w.next_at FROM pix.outbox w
         WHERE w.subscription_id = s.id AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
         ORDER BY w.id LIMIT 1) f
-    WHERE s.status IN ('active', 'error') AND s.deleted_at IS NULL
+    WHERE (s.status IN ('active', 'error') AND s.deleted_at IS NULL)
+       OR s.ending_until > now()
     UNION ALL
     SELECT f.id, f.next_at FROM (
         WITH RECURSIVE waiting(consumer) AS (
@@ -224,6 +227,29 @@ const PENDING: &str = "(
         WHERE w.consumer = c.consumer AND w.delivered_at IS NULL AND w.abandoned_at IS NULL
         ORDER BY w.id LIMIT 1) f
 )";
+
+/// What a message of an erasure tells, as its row keeps it (`outbox.news`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum News {
+    /// That a person is deleted, without demographics.
+    Deletion,
+    /// The person whose record was erased, who stays with their other records.
+    Stays,
+    /// Somebody else, whom a withdrawn message named too.
+    Other,
+}
+
+impl News {
+    /// Returns the word the row has for it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deletion => "deletion",
+            Self::Stays => "stays",
+            Self::Other => "other",
+        }
+    }
+}
 
 /// A claimed row as it is read.
 type Row = (
@@ -247,7 +273,10 @@ fn sealed(sealer: &Sealer, id: Uuid, payload: &SecretString) -> Result<Vec<u8>, 
 }
 
 /// Writes `message` to the outbox through `executor`, sealed under `sealer`,
-/// and returns its id.
+/// and returns its id; `None` when its subscription ended, so that nobody waits for it.
+///
+/// An ending subscription takes the deletions of an erasure alone
+/// ([`crate::store::ending`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Seal`] when the payload is empty or cannot be
@@ -256,7 +285,7 @@ pub async fn enqueue<'c, E>(
     executor: E,
     sealer: &Sealer,
     message: &Message,
-) -> Result<Uuid, StoreError>
+) -> Result<Option<Uuid>, StoreError>
 where
     E: PgExecutor<'c>,
 {
@@ -268,11 +297,20 @@ where
         .map(|payload| sealed(sealer, id, payload))
         .transpose()?;
     let attempts = i32::try_from(message.max_attempts).unwrap_or(i32::MAX);
-    sqlx::query(
-        "INSERT INTO pix.outbox
+    // NOTE: PostgreSQL 18 §13.2.1: a locking SELECT that waited reads the row again as it is
+    // committed, so a feed that waits for the end of the subscription finds it ended.
+    let written = sqlx::query(
+        "WITH taking AS MATERIALIZED (
+             SELECT 1 FROM pix.subscription
+             WHERE id = $8 AND (deleted_at IS NULL OR (ending_until > now()
+                 AND current_setting('pix.erasure_news', true) = 'deletion'))
+             FOR KEY SHARE)
+         INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,
               subscription_id, consumer, pseudonym_domain_id, without_sealed)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+         SELECT $1::uuid, $2::text, $3::text, $4::text, $5::bytea, $6::bytea, $7::integer,
+                $8::uuid, $9::text, $10::uuid, $11::bytea
+         WHERE $8 IS NULL OR EXISTS (SELECT 1 FROM taking)",
     )
     .bind(id)
     .bind(message.channel.as_str())
@@ -287,7 +325,7 @@ where
     .bind(without)
     .execute(executor)
     .await?;
-    Ok(id)
+    Ok((written.rows_affected() > 0).then_some(id))
 }
 
 /// Claims up to `limit` due rows for `lease`, oldest first, and opens their
@@ -380,26 +418,6 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
     Ok(claimed)
 }
 
-/// Whether the claimed row `id` waits still: it is not settled, and its subscription, when
-/// it has one, is not disabled.
-///
-/// The end of a subscription settles what waits for it, so a live one alone is asked
-/// whether it is off.
-///
-/// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
-pub async fn waits(store: &Store, id: Uuid) -> Result<bool, StoreError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT 1 FROM pix.outbox o LEFT JOIN pix.subscription s ON s.id = o.subscription_id
-             WHERE o.id = $1 AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
-               AND (s.id IS NULL OR s.deleted_at IS NOT NULL OR s.status <> 'off'))",
-    )
-    .bind(id)
-    .fetch_one(store.pool())
-    .await?)
-}
-
 /// What the sender does next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Next {
@@ -409,6 +427,8 @@ pub struct Next {
     /// Whether pseudonyms that exist already are to be written for a
     /// subscription nothing else waits for ([`crate::feed::load`]).
     pub load: bool,
+    /// Whether the sending to an ended subscription is over ([`crate::store::ending`]).
+    pub over: bool,
 }
 
 /// The loads of pseudonyms the sender may go on with, as `FROM` and `WHERE`
@@ -421,24 +441,27 @@ pub(crate) const OPEN_LOADS: &str =
                        WHERE o.subscription_id = l.subscription_id
                          AND o.delivered_at IS NULL AND o.abandoned_at IS NULL)";
 
-/// Returns when the next row falls due and whether a load is open, in one
-/// statement, since the sender asks it on every pass.
+/// Returns when the next row falls due, whether a load is open and whether the
+/// sending to an ended subscription is over, in one statement, since the sender
+/// asks it on every pass.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn next_due(store: &Store) -> Result<Next, StoreError> {
     // NOTE: PostgreSQL 18 §9.18.4: GREATEST skips a NULL argument, so the overdue clamp
     // stays in Rust and `min` over no waiting row stays NULL, which is `None` (#490).
-    let (wait, load): (Option<f64>, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
-                EXISTS (SELECT 1 {OPEN_LOADS})
+    let (wait, load, over): (Option<f64>, bool, bool) =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
+                EXISTS (SELECT 1 {OPEN_LOADS}), EXISTS (SELECT 1 {OVER})
          FROM {PENDING} p"
-    )))
-    .fetch_one(store.pool())
-    .await?;
+        )))
+        .fetch_one(store.pool())
+        .await?;
     Ok(Next {
         due: wait.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, 86_400.0))),
         load,
+        over,
     })
 }
 

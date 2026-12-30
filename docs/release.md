@@ -33,6 +33,9 @@ On the branch `release/vX.Y.Z`:
    notes, and reread the reason of a Security section (§ Security entries).
 4. **The gates pass.** The crate-version guard checks that the product
    line, the crate lines, the lock and the changelog section agree.
+   The performance gate measures a `release/` branch against the last
+   published release, as the release run does, so changes that each stayed
+   within its limits cannot add up to a refused tag (#1400).
 
 ## Security entries
 

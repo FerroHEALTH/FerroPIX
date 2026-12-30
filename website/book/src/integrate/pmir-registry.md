@@ -223,10 +223,16 @@ administrator gives a subscription to another client, for one that got a new id
   `off` disables it, and with `requested` enables it again. A disabled
   subscription is sent nothing: messages that already waited go out once it is
   enabled, and changes made while it is disabled are not kept for it. Any other status is refused.
-- **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. The
-  subscription is gone for every later request, and FerroPIX sends it
-  nothing, what waited included. The answer to a message that is being sent at that
-  moment may still come after it.
+- **End:** after the moment that the `Subscription.end` you stated names, no change is
+  written for your subscription. Messages that already waited still go out, and
+  the `status` goes on reading `active`. To be sent nothing at all, delete the
+  subscription. To go on, enable it with a later `end`, or with none.
+- **Delete:** `DELETE {base}/fhir/Subscription/{id}` answers `204`. When a message that a
+  patient was erased still waited, it is not sent any more, and the answer is `200` with an
+  `OperationOutcome` that says so. The subscription is gone for every later request, and
+  FerroPIX sends it nothing, what waited included. A message that is being sent at that
+  moment cannot be called back: when `[[pmir.feed.consumers]]` names you and you
+  answer it with a `5xx`, it is sent up to `pmir.feed.consumers[].retry.max_attempts` times.
 
 The four criteria are:
 

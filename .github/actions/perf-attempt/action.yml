@@ -17,7 +17,7 @@ inputs:
     description: The attempt, 1 for the first run and 2 and 3 for the retries.
     required: true
   base:
-    description: The commit or ref the base is the merge base with; empty takes the previous release.
+    description: The commit or ref the base is the merge base with; empty takes the last published release.
     required: false
     default: ""
   version:
@@ -45,6 +45,8 @@ runs:
       shell: bash
       env:
         BASE: ${{ inputs.base }}
+        # Reads which release was published last.
+        GH_TOKEN: ${{ github.token }}
       run: bash scripts/perf/gate.sh build "$BASE"
     - name: Gate the performance
       id: gate

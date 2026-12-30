@@ -13,6 +13,152 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.76] - 2026-12-30
+
+**This release keeps two patients apart who could become one, and tells a source what
+FerroPIX does not keep of its messages.**
+
+v0.0.75 was tagged and never published. This release holds everything that was meant for it.
+
+- **A patient number that ends stops finding the patient.** Another patient who is given
+  the number after that gets a record of their own. Their name was written over that of
+  the patient before (#1346, #1374).
+- **Two newborns of whom nothing says that they are the same child wait for a steward.**
+  A number typed for both could make them one patient (#1350, #1370).
+- **After a merge the surviving patient is found by the numbers of both** (#1326).
+- **A subscription is sent nothing new after its `end`** (#1396).
+- **A source is told what is left out.** The answer stays `AA`, or a success over FHIR,
+  with one warning for each number, link or field that is not kept, and one when a message
+  changes the given name or the birth year of a patient, as when a newborn gets a name. An
+  interface engine that takes any `ERR` for a refusal has to read MSA-1 or ERR-4 (#1321,
+  #1325, #1331, #1374).
+- **After a restore from an older backup you can give patients their pseudonyms back**
+  (#1280).
+
+**At the upgrade:**
+
+1. Stop every server before you start the new release. The first start writes the matching
+   fields of every record again, and a v0.0.74 server cannot read them. A large store
+   takes longer to start this once.
+2. Name the time zone of every authoritative domain whose numbers end or change:
+   `time_zone` in `[[domain]]`, such as `Europe/Amsterdam`. Without it both numbers find
+   the patient for the hours in which nobody can say which day it is.
+3. Run `ferropix matching unconfirmed`. A steward looks at each patient it lists.
+4. Have your sources send three groups of patients again: those whose number has an end,
+   newborns of a multiple birth, and patients who are not of normal confidentiality. What
+   was dropped before this release is not in the store.
+5. Look at the patients whose number was given to somebody else before this release. Their
+   record can hold the name of the next holder.
+
+**Known faults in this release:**
+
+- **Twins without a name can still become one patient** when their records arrive more than
+  180 days after the birth, or through a third record (#1384).
+- **The next holder of a number whose record was merged away is refused.** Nobody is
+  written over, but that patient cannot be fed under the number (#1381).
+- **A change of a domain's time zone leaves the days the store already read.** Send those
+  patients again (#1380).
+- **An unchanged repeat of one hospital's record brings back what another removed,** such
+  as an old address (#1382).
+- **`RelatedPerson/1` of two hospitals reads as one person** in the answers, since a
+  relative reference is given back as it was sent (#1348).
+- **After a subscription ended, messages that were already taken up for sending can still go
+  out for some minutes** (#1363).
+- **Messages that already waited when a subscription reached its `end` still go out,**
+  without a limit in time when the subscriber was down. Nobody is told that the
+  subscription ended: its `status` stays `active`. To have nothing more sent, end it
+  yourself with `POST /operator/subscriptions/{id}/end` (#1396).
+- **`$match` calls a patient `certain` on little.** A family name and a birth date are
+  enough when nothing else is stated. Have a person look before a system acts on `certain`
+  (#1239).
+
+### Added
+
+- After a restore from an older backup you can give patients the pseudonyms
+  back that they had, so a consumer finds their records again (#1280).
+  `ferropix pseudonym return --file list.jsonl --steward NAME --reason TEXT`
+  says what it would do with each line of a list, and writes it with `--apply`.
+  It refuses every line that contradicts another.
+  `POST {base}/operator/pseudonyms/return` does one. ITI-83 answers a pseudonym
+  given back as the current one while the patient has no other, and with `use`
+  `old` beside a newer one. Undoing the merge it is given back by takes it away
+  again. The list has to come from the system that kept the pseudonyms: FerroPIX
+  cannot check whose a value was.
+- `ihe-iti` 0.45.5: `pmir::server::feed::response_with_warnings` writes the ITI-93 response with a `Warning` for what the Registry did not keep of a change it applied. Nothing else changes (#1325).
+- `ihe-iti` 0.45.7: `pmir::server::feed::response_with_link_warnings` writes the ITI-93 response with a `LinkWarning` for each `Patient.link` the Registry did not keep of a change it applied. Nothing else changes (#1331).
+- The console's page of an identifier domain and `GET /operator/domains/{id}` (`unread`) count the records whose source sent a birth order or a sex FerroPIX cannot read (#1350).
+- An identifier domain can name the body that answers for its records (`answered_by`). The erasure of one record of a source (GDPR Art. 17) is built on it and is off: it is mounted under `profile = "development"` alone and asks for `operator.erasure_scope`, which has no default. No release erases a record yet (#1352).
+- An erased number is not taken again: once erasing is offered (it is not yet), a source that sends the number of an erased record is refused by ITI-104, ITI-93 and HL7 v2, for `erasure.keep_numbers` after it last sent it. `[erasure]` has a fourth key for it, `number_key_file` (#1352).
+- The pseudonym of an erased patient is given to nobody else: `pseudonym return` and `POST /operator/pseudonyms/return` refuse it. An erased number is remembered with the day and not the instant, is forgotten after `erasure.keep_numbers` also while the journal cannot be used, and neither key of `[erasure]` may be the key of the database (#1352).
+- A journal of erasures outside the database, for the erasure that is being built (nothing can be erased yet). With `[erasure]` set, a store restored from a backup made before an erasure is not served until `ferropix erasure replay` has done that erasure again. `ferropix erasure new-journal` begins a journal on a store that holds patients. An installation without `[erasure]` notices nothing (#1353).
+- A store does not join a journal of erasures that another store began. A new server that is pointed at the directory of another by mistake refuses to start and says so (#1365).
+- The review queue says **May be twins** above a pair that may be of two children of one birth, in the side panel and on the page, with the reason, what each record states of the birth, since when FerroPIX knows it, and the numbers of each patient. `GET /operator/candidates/{id}` gives `birth` and `began_at` of each record (#1370).
+- `ferropix matching unconfirmed` prints a fourth column, `reasons`: why each person is listed. It also lists the newborns and young children the new rules would have held, and the patients whom a name alone keeps together beside a birth order or a sex that cannot be read (#1370).
+
+### Changed
+
+- The HL7 v2 face runs on `ferrobridge-hl7v2` 0.67.0. What a sender notices: (#1078)
+  - A message whose MSH-12 names a version there are no tables of, such as 2.2, is
+    answered `AR` at MSH-12. The face reads 2.3 to 2.8.2 and later. It read such a
+    message by the tables of another version before.
+  - Up to version 2.5.1, a time that says how precise it is (`199904011200^L`) is
+    kept at that precision, here April 1999.
+  - A name of the type `NOUSE` is kept as an old one.
+  - Error 207 in `ERR-3` is called "Application internal error", its name in HL7 v2.5.1
+    table 0357.
+  - An answer stays in original mode (`AA`, `AE`, `AR`), whatever MSH-15 and MSH-16 say.
+  - 0.67.0 changes over 0.66.0 only how results, reports and documents are mapped. The
+    face reads none of them, so no answer changes with it.
+- With FerroTERM 0.8.6 the HL7 v2 face needs two directories in place of three
+  packages: `/usr/share/ferroterm/hl7v2`, which is in FerroTERM's image, and
+  FerroBRIDGE's value package. The quickstart does not change (#1078).
+- The console runs on laravel-rust 0.6.0 and `@ferrohealth/ui` 0.36.3 (#1315).
+- The console believes `X-Forwarded-For` and `X-Forwarded-Proto` of a trusted
+  proxy and no other forwarded header. A proxy that passes a client's
+  `X-Forwarded-Host` along no longer lets the client choose the host of a
+  redirect (#1315).
+- The Helm chart runs `ferropix db migrate` in an init container before the server starts, unless `config.db.migrate` is `false`. A long rewrite of the scoring fields is no longer cut short by the startup probe after 150 seconds (#1350).
+- An outbound message (ITI-93, ITI-10 or an XCPD answer) no longer keeps what it says of a patient after it was delivered or given up. That stayed in the database for 30 days, sealed. The row still says when it went, to whom and with what outcome for `outbox.retention`. The upgrade empties the messages settled before it. A backup made earlier still holds them (#1351).
+- A search (ITI-78) and a match (ITI-119) take about as long as in v0.0.74: 1.03 to 1.05 times as long at the median, measured side by side. A page of several patients reads the periods of the numbers and what a master identity states only for a patient who has them (#1399).
+
+### Fixed
+
+- **`$match` compares the birth order with every record of a person.** A person can hold one record that states a birth order and one that says nothing, once a steward linked the two. An input without an order was still answered `certain` on the silent record, although it may be of the other child. It is `probable` at most now, and `possible` at most when it states another order. An input that states the order of one of the records is graded as before. This holds in ITI-119, in XCPD and in the operator's search. **To check:** a client that sends `onlyCertainMatches` finds such a twin only when it sends the order (`multipleBirthInteger`) (#1308).
+- A patient number whose assigning authority (CX-4) gives the name of one domain and the OID of another, without the type `ISO`, is no longer filed under the name. The authority names no domain now. As the sender's own number in PID-3 or MRG-1 it is answered `AE` with code 204, where it was `AA`, and so is a query for it. Beside a good own number it is left out, as any number of an unknown authority. With the type `ISO` the OID decides, as before. When a sender gets this answer, compare the OID it sends with the one of its name in `[hl7v2.namespaces]` (#1320).
+- An ITI-8 message is told which of its patient numbers do not find the patient. The `AA` now carries one `ERR` of severity `W` for each, with its place in PID-3 or MRG-1 and never the number: an assigning authority that names no domain in use here (code 204), a number past its last valid day (CX-8), a second number of the sender's own domain, and a further number in the MRG-1 of an A40. It was a plain `AA`. A message without a number in the sender's own domain is refused as before. An interface engine that takes any `ERR` for a refusal has to read MSA-1 or ERR-4 (#1321).
+- A number that first comes in the PID-3 of an A40, such as a BSN, now goes to the patient who survives, and finds that patient. It went to the merged record, where nobody was found by it. A second number where a person has one is not added, nor is either of two such numbers in one PID-3, and the sender is told. An undo of the merge takes back the numbers that merge added, also after more merges into the same patient or a repeated A40. For an A40 of before this release, send an A08 of the surviving patient with all numbers (#1321).
+- An A40 with more than one pair of patients is refused whole, `AE` with code 100. The first pair was merged and the others were skipped without a word (#1321).
+- An ITI-8 message sent again with the same MSH-10 is told again that a number was left out. After you add the missing domain, send it with a new MSH-10 (#1321).
+- The source page counts a message that was taken without a number of an unknown domain under "Unknown identifiers", beside the refused ones (#1321).
+- An ITI-104 or ITI-93 feed is told which identifiers it did not store or cannot use. Beside the success stands one issue of severity `warning` for each, with its place in the message and never the value: a system that names no domain in use here, an identifier without a system or a value (ITI-93; ITI-104 refuses it), one of an authoritative domain that is `old` or whose period is over, and a second one of the Source's own domain. It was a plain success. For ITI-93 the issues are in the `OperationOutcome` that `MessageHeader.response.details` names, and the code stays `ok`. A feed is refused where it was before (#1325).
+- An ITI-104 revision or ITI-93 update that leaves out a number a merge gave the patient, such as a BSN, is told that the record no longer holds the number. An ITI-93 merge is told when the surviving patient does not take a number, as an ITI-104 merge was (#1325).
+- An ITI-8 message from a sender that feeds an authoritative domain is told of a second number of that domain that is past its last valid day (#1325).
+- After a merge the surviving patient is found by each number the merged patient had, such as a BSN, for an A40 and for ITI-104. Nobody was found by it unless the A40 repeated it. When the survivor has another number where a person has one, the answer warns: `ERR` `MRG^1^1` of severity `W`, or an issue of severity `warning` for ITI-104. A later A08 that leaves such a number out is told that it no longer finds the patient. The undo of the merge gives each number back (#1326).
+- `ihe-iti` 0.45.6: the ITI-104 client answers the warnings a Manager writes beside a success, where it dropped them. `Receipt::warnings` gives each as its issue type and the place of the identifier or the link in the `Patient` you sent, never a value or the Manager's text. It is `None` when the answer could not be read whole; the message is applied then too. **To do:** show or log them, since the patient may not be found by such an identifier (#1330).
+- An ITI-104 or ITI-93 feed is told of a `Patient.link` of type `replaces`, `refer` or `seealso` that names no record of the same patient here: it is not stored and merges nothing. It was a plain success, and you could take two patients for merged by `replaces`, or the link of a mother to her newborn for kept. Beside the success stands one issue of severity `warning` and code `not-supported` for each such link, with its place and never the reference. A link to a record of the same patient, such as `replaces` after the merge, is told nothing. **To do:** to merge, send the patient that is replaced, with a link of type `replaced-by` (#1331).
+- An ITI-93 message that a subscriber answers with `200` and the `MessageHeader.response.code` `transient-error` or `fatal-error` no longer counts as delivered, so you hear of a merge the subscriber missed. After `transient-error` it is tried again like any failed post. After `fatal-error` it is not sent again by itself: the subscription's `status` is `error` at once, the later messages wait behind it, `feed_recipients` is `degraded`, and `GET /operator/deliveries` lists it with the code and the issue types, and without `next_attempt_at`. **To do:** repair the subscriber and `POST /operator/deliveries/{id}/retry`, or pass over the message with `/skip` (#1333).
+- The PMIR Registry keeps the `seealso` link of a mother's `Patient` to the `RelatedPerson` that stands for her at her newborn (PMIR 1.6.0 §2:3.93.4.1.2.5). It dropped it. ITI-78, ITI-119 and the ITI-93 messages to subscribers give it back, and an update without it removes it. Only the reference is stored: an identifier or a name beside it is not kept, and a `warning` says so. The link joins nobody, and FerroPIX still serves no `RelatedPerson`. **To do:** send the link on the mother's `Patient`, never on the child's, where FHIR reads it as mother and child being one person. A link sent before this version was not stored, so send those patients again (#1335).
+- An ITI-8 message whose PID-30 or PID-24 does not read as yes or no, such as `J`, or whose PID-25 is no number, no longer loses the death or the birth order without a word. It took away what the source had said before, so a deceased patient read as alive again. What was known stays now, and the `AA` names the field by an ERR of severity `W`. PID-24 `Y` is read beside a PID-25 that is no number, so two unnamed twins sent that way stay two patients. **To do:** a death lost before stays lost. If a source of yours sends another code than `Y` or `N` in PID-30, ask it for its list of deceased patients. If one sends a birth order that is no number, look at its twins: they may have become one patient (#1339).
+- A patient whose every record its source calls inactive (`Patient.active` `false`) is served as inactive, and `active=true` and `active=false` in ITI-78 find what the answer shows. Such a patient was served as active. While another record of the patient is in use, the patient stays active, and the source is told by a `warning` at `Patient.active` in ITI-104 and at the `Patient` in ITI-93 (#1340).
+- The confidentiality a source states of a patient (`Patient.meta.security`, a code of HL7 v3 Confidentiality such as `R` for restricted) is kept and given back in ITI-78, ITI-119 and the ITI-93 messages. It was dropped, and the source was not told. When several sources know the patient you get the strictest code alone, and it survives when a source merges two of its patients. A label of another kind, such as a sensitivity, is still not kept, since everybody who reads the patient would read it; its sender now gets a warning. **A label does not limit who may read the patient in FerroPIX**: the system that shows the patient has to act on it. **To do:** have your sources send patients that are not of normal confidentiality again (#1341).
+- The `AA` to an ITI-8 message names a number in PID-2, PID-4, PID-19 or PID-20 that PID-3 does not hold, and a mother's identifier in PID-21, by an ERR of severity `W`: none of them is stored. They were dropped without a word. **To do:** a source that sends a patient number in one of these fields alone has to send it in PID-3 with its assigning authority, or the patient is not found by it (#1342).
+- The link to a related person and the general practitioner that only the master identity of a patient states stay in ITI-78, ITI-119 and the ITI-93 messages when another source sends the patient. They were gone from that moment on. What the later record states still leads, and no other element comes from the master identity, so a deleted address, contact or death does not come back. A master identity that is sent again without a change, or with only another link or general practitioner, no longer replaces what a later record states. The upgrade itself sends no message: a subscriber sees it at the next change of the patient (#1343).
+- A patient number of an authoritative domain that is sent with an end, `Identifier.period.end` or CX-8, no longer finds the patient of that record from that moment on. It went on finding the first patient, whom the next holder could be joined to. Another source that states the same number without an end keeps it alive. Subscribers and ITI-10 consumers are told of the change. ITI-78 and the ITI-93 messages now carry the `period` a Source stated. The end was not kept before this release: send the patients again whose numbers have one (#1346).
+- A number of an authoritative domain whose period has not begun, `Identifier.period.start` or CX-7, is kept and finds the patient from its first moment on. It found the patient at once. When it begins it joins no two patients (#1346).
+- A last or a first valid day is a day in the time zone of its domain, a new setting: `time_zone` in `[[domain]]` and in the operator API, an IANA name such as `Europe/Amsterdam`. Without it, it is a day at the offset MSH-7 names, with an hour more on both sides, since the clocks may change before that day. Without either, and that is every date over FHIR, a number finds its patient as long as its day can last anywhere: the old number until 12:00 UTC on the day after its last one, the new one from 10:00 UTC on the day before its first one. It was read in UTC. Name the time zone of every authoritative domain whose numbers end or change. `PATCH /operator/domains/{id}` takes it away with `"time_zone": null`, and tells in `moments_kept` how many numbers keep the moment they had (#1346).
+- A CX-7 or CX-8 that is no date is named in the `AA` with code 102. The number was stored as one without that limit, without a word (#1346).
+- A sex FerroPIX cannot read no longer replaces the one it knew. The sex keeps two people of one name and birth date apart, such as a boy and a girl of one birth. The `AA` to an ITI-8 message names a PID-8 the terminology server does not translate by an ERR of severity `W`, and the rest is applied. **To do:** ITI-104 answers `422` to a `Patient.gender` other than `male`, `female`, `other` or `unknown`, and ITI-93 refuses that one patient. Let a source that sends another code send one of these (#1347).
+- A birth order or a sex FerroPIX cannot read no longer counts as none. Two unnamed twins who share a number and a birth date could become one patient when a source sent such a value for one of them. Such a pair now waits in the review queue, with the `birth_order_unsaid` conflict, or with the new `gender_unread` conflict when the other record states a sex. A PID-25 that is not read ends the order sent before it. ITI-104 and ITI-93 answer a `multipleBirthInteger` below 1, and a birth or sex element without a value, with a `warning`. ITI-78 shows such an element with the `data-absent-reason` `error`. A second given name is no longer compared as the first when the first cannot be read. A birth order or a sex that cannot be read does not keep the records of an older patient apart: it holds only records that began in the first 180 days after the birth, or whose name the source calls temporary. A child known to be one of several still joins only a record of the same order. **To do:** stop every server of an older release before you start this one, because it cannot read the rewritten scoring fields. The server rewrites them once when it starts. Then run `ferropix matching unconfirmed`: it also lists the newborns joined with a record that states such a value, and a steward looks at each. A value an HL7 v2 source sent before this version was not kept, so ask that source to send its newborns again (#1350).
+- An HL7 v2 consumer (ITI-10) that you rename or take out of `[[hl7v2.consumers]]` no longer loses the notifications already written for it. They were given up at the next try, with a line in the log alone. They now wait, as ITI-93 messages do, and `GET /operator/deliveries` lists them. Give the name back to have them delivered. **To do:** pass over them if the consumer is gone for good; until then `feed_recipients` is `degraded` (#1351).
+- Two newborn twins whose records say nothing of the birth, or that both send "no multiple birth", could become one patient by a number typed for both. Two records of one birth date now wait in the review queue, with the new `unnamed` conflict, when neither has a name of the child's own. The same birth order on both still joins them, and so does the one record's own number in the other. A child under five whose hospital gave it two numbers waits too, with the new `two_numbers` conflict, and a third record that fits both joins neither. ITI-119 grades such matches at most `probable`. A number both patients of one hospital carry, such as their mother's, does not make them one. **To do:** ask your laboratory systems to send the hospital's number of the child, so that a newborn does not wait. Send a birth order only for a multiple birth, never a fixed 1 for every child: two twins who both say 1 become one patient. In HL7 v2 a PID-25 `1` beside a PID-24 `N` is now read as no multiple birth. When a hospital registers a child again, let it send the merge (`A40`) or the old number beside the new one. Run `ferropix matching unconfirmed` after the upgrade (#1370).
+- The number of an authoritative domain that a patient is fed under stops finding them when its period ends, `Identifier.period.end`, CX-8 or `use` `old`. It went on finding them for as long as the record stood, also when another patient had the number by then. The record stays, and ITI-78 shows the number as `old` with its `period` (#1374).
+- Another patient fed under an ended number gets a record of their own, the two wait for a steward with the `number_passed_on` conflict, and the Source gets a warning. Their name and birth date were written over those of the former holder, so two patients became one. Check the patients whose number was given out again before this release. A patient whose name, sex or birth date changes while the number is renewed becomes two in the same way: list the number twice, with its old and its new period, to keep one (#1374).
+- A message under a number that two patients had is refused, `422` or `AE`, when it does not say whose it is: a correction or a removal after the number passed on, the next holder sent before the first day, and a merge of two who do not agree. It was written over the patient who had the number (#1374).
+- A message under a number of an authoritative domain is refused, `422` or `AE`, when no given name is the same and the birth year differs from those of the patient who has or had the number, also when that patient was sent without a last day. It was written over them. A patient registered under the wrong person is removed and sent again in ITI-104; in HL7 v2 the book says how (#1374).
+- A message that changes the first given name or the birth year of a record is stored with a warning, in ITI-104, ITI-93 and ITI-8, and its audit record names the field in `outcomeDesc`. A mistyped number of a twin, or of a parent and a child of one name, was written over the patient who had it without a word. An interface sees more warnings beside a success: they are no refusal (#1374).
+- A pair in the review queue stayed there after its source merged the two records (HL7 v2 `A40`, or ITI-104 with `replaced-by`), and a steward could only answer **Not a match** or put it off. The source's merge now closes the pair, and the page of the merge names it. A pair of the replaced record with a record of another patient stays, and closes once that patient is linked with the record that took its place. **To do:** a pair that such a merge left in the queue before the upgrade stays until the patient is part of another merge. Answer it with **Not a match**: that keeps nothing apart, since the two are one patient already (#1385).
+- A PMIR subscriber that states an `end` for its subscription is told of no change after it. FerroPIX kept the `end` and went on sending patients' data. Messages that wait when the end comes still go out, and the `status` still reads `active`: delete a subscription that is to be sent nothing at all (#1396).
+
 ## [0.0.74] - 2026-12-26
 
 **First upgrade FerroEHR to 6.0.0-rc17 and FerroBRIDGE to v0.0.44, and only then

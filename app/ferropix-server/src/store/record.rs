@@ -571,7 +571,8 @@ where
 {
     let hmac = keys.hmac(domain.id.uuid(), value);
     let id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2",
+        "SELECT id FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
+           AND former = 0",
     )
     .bind(domain.id.uuid())
     .bind(hmac.as_slice())

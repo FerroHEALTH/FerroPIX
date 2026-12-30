@@ -18,6 +18,7 @@ use crate::matching::features;
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
 use crate::store::blocking::{FEED_OTHERS, PhoneticBinds, carried_keys, unpacked_keys};
+use crate::store::held;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::seal::SealError;
 
@@ -242,6 +243,33 @@ pub(in crate::feed) fn others(
         }
     }
     Ok(read)
+}
+
+/// Lets each of `others` that contradicted `me` by a number that is over pass.
+///
+/// The rows of [`FEED_OTHERS`] hold the numbers as they were last written, and the pass of
+/// [`crate::feed::ended`] writes a change after its moment. Those that contradict are
+/// read again as they are now, so a feed with none pays no statement. A number that
+/// began and contradicts is found with the locks of the merge, over every record.
+///
+/// # Errors
+/// Returns [`FeedError::Store`] when the statement fails or stored keys do not read.
+pub(super) async fn contradict_now(
+    connection: &mut PgConnection,
+    me: &Me<'_>,
+    others: impl Iterator<Item = &mut Other>,
+) -> Result<(), FeedError> {
+    let mut others: Vec<&mut Other> = others.filter(|other| other.contradicts).collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    let records: Vec<Uuid> = others.iter().map(|other| other.record.uuid()).collect();
+    let carried = held::carried_by(connection, &records).await?;
+    for other in &mut others {
+        let keys = carried.get(&other.record.uuid()).and_then(Option::as_deref);
+        other.contradicts = contradicts(keys, me)?;
+    }
+    Ok(())
 }
 
 /// Reads the scoring features `features` and the identifier keys `keys` a

@@ -18,8 +18,9 @@ use ferropix_server::feed::Feeder;
 use ferropix_server::feed::master::MasterChange;
 use ferropix_server::outbox::Behind;
 use ferropix_server::store::Store;
+use ferropix_server::store::ending::{self, Ender};
 use ferropix_server::store::outbox::Wake;
-use ferropix_server::store::subscription::{self, Ender, Updated};
+use ferropix_server::store::subscription::{self, Updated};
 use ferropix_testkit::containers::e2e_enabled;
 use http::{Method, StatusCode, header};
 use ihe_iti::pmir::server::subscription::RequestedSubscription;
@@ -98,7 +99,7 @@ async fn each_matching_subscription_gets_its_messages_in_order_and_no_other() {
         .expect("updated");
     assert_eq!(4, rows(&store).await.len());
 
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| rows.iter().all(|row| row.2)).await;
     for route in ["/every", "/one"] {
         assert_eq!(
@@ -255,7 +256,7 @@ async fn a_subscriber_away_past_the_attempts_gets_every_message_in_order_once_it
     let feeder =
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
     changed(&feeder, &["Anna", "Annie"]).await;
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     away.tried(&store, 5).await;
     let (status, error) = away.status(&store).await;
     assert_eq!("error", status);
@@ -308,7 +309,7 @@ async fn an_enable_starts_at_once_with_the_first_message_not_taken() {
     let feeder =
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
     changed(&feeder, &["Anna", "Annie"]).await;
-    let stop = sender(&store, &wake);
+    let stop = sender(&store, &wake, &harness.audit);
     away.tried(&store, 1).await;
     stop.send(true).expect("the sender runs");
     // No attempt falls due by itself any more, so what follows is the enable's.
@@ -331,7 +332,7 @@ async fn an_enable_starts_at_once_with_the_first_message_not_taken() {
         .await,
         Ok(Updated::Done { claimed: false, .. })
     ));
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| rows.iter().all(|row| row.2)).await;
     assert_eq!(
         vec![vec!["Anna"], vec!["Annie"]],
@@ -373,11 +374,10 @@ async fn a_disabled_subscription_waits_and_a_deleted_one_leaves_nothing_waiting(
     assert_eq!(None, next, "nothing is sent to it");
     assert!(!rows(&store).await[0].3, "its message waits");
     assert_eq!(vec![true], payloads(&store).await, "with what it says");
-    assert!(
-        subscription::delete(&mut connection, away.id, Ender::Client(SUBSCRIBER))
-            .await
-            .expect("deleted")
-    );
+    let ended = ending::end(&mut connection, away.id, Ender::Client(SUBSCRIBER))
+        .await
+        .expect("deleted");
+    assert!(ended.is_some_and(|ended| ended.telling.is_empty() && ended.untold.is_empty()));
     assert!(rows(&store).await[0].3, "nobody waits for it any more");
     assert_eq!(vec![false], payloads(&store).await, "nor for what it said");
 }
@@ -405,7 +405,7 @@ async fn an_operator_sees_who_is_behind_and_has_it_tried_or_passes_over_it() {
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
     assert_eq!(Vec::<Delivery>::new(), behind(&harness).await);
     changed(&feeder, &["Anna", "Annie"]).await;
-    let stop = sender(&store, &wake);
+    let stop = sender(&store, &wake, &harness.audit);
     away.tried(&store, 1).await;
     stop.send(true).expect("the sender runs");
     let listed = behind(&harness).await;
@@ -465,7 +465,7 @@ async fn an_operator_sees_who_is_behind_and_has_it_tried_or_passes_over_it() {
         "no record names the patient"
     );
     away.back().await;
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     until(&store, |rows| rows.get(1).is_some_and(|row| row.2)).await;
     assert_eq!(vec![vec!["Annie"]], named(&away.stub).await);
     assert_eq!(Vec::<Delivery>::new(), behind(&harness).await);
@@ -486,7 +486,7 @@ async fn a_transient_error_in_a_200_is_tried_again_until_the_message_is_taken() 
     let feeder =
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
     changed(&feeder, &["Anna", "Annie"]).await;
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     away.tried(&store, 3).await;
     let (status, error) = away.status(&store).await;
     assert_eq!("error", status);
@@ -518,7 +518,7 @@ async fn a_fatal_error_in_a_200_is_shown_to_the_operator_and_not_sent_again_by_i
     let feeder =
         super::super::feeds::Fed::with(Feeder::new(store.clone(), &harness.matching), &store);
     changed(&feeder, &["Anna", "Annie"]).await;
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     away.tried(&store, 1).await;
     let listed = behind(&harness).await;
     assert_eq!(1, listed.len(), "one recipient");
@@ -597,7 +597,7 @@ async fn no_identifier_or_name_of_a_message_reaches_the_log() {
         )
         .await
         .expect("created");
-    let _stop = sender(&store, &wake);
+    let _stop = sender(&store, &wake, &harness.audit);
     in_error(&store).await;
     let logs = capture.text();
     assert!(logs.contains("ITI-93"), "the sender logged: {logs}");

@@ -33,11 +33,12 @@ use crate::operator::{
     Operator, OperatorError, Recorded, channel, demographics, domain_ref, opened, record_action,
     snapshot, two_numbers, wire,
 };
-use crate::pdqm::patient::{SERVED, ServedRow};
+use crate::pdqm::patient::{ServedRow, served, shown};
 use crate::problem::{self, Kind};
 use crate::store::pseudonym::returned;
 use crate::store::record::PersonId;
 use crate::store::seal::Sealer;
+use crate::store::xref::asked;
 
 /// The format every timestamp of the document is written in, RFC 3339 UTC.
 pub(super) const UTC: &str = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
@@ -136,12 +137,10 @@ pub(super) async fn leading(
     connection: &mut PgConnection,
     person: Uuid,
 ) -> Result<Option<ferropix_operator_api::patient::Demographics>, OperatorError> {
-    let served: Option<ServedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SERVED} WHERE s.person_id = $1"
-    )))
-    .bind(person)
-    .fetch_optional(&mut *connection)
-    .await?;
+    let served: Option<ServedRow> = sqlx::query_as(served!(one, whole))
+        .bind([person])
+        .fetch_optional(&mut *connection)
+        .await?;
     let served = served.map(|(_, demographics, ..)| demographics);
     Ok(served.as_deref().map(demographics::stored).transpose()?)
 }
@@ -291,6 +290,7 @@ pub(super) async fn carried(
            AND NOT EXISTS (
                SELECT 1 FROM pix.source_record o
                WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
+                 AND (o.own_over_at IS NULL OR o.own_over_at > now())
            )
          ORDER BY d.system, c.identifier_hmac, v.received_at DESC"
     )))

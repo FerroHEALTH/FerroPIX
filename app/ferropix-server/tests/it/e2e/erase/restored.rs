@@ -39,14 +39,14 @@ const SECOND: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7702", "Verzingax");
 const THIRD: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7703", "Quastorix");
 
 /// A server with a store, and what opens a copy of it.
-struct Site {
-    harness: Harness,
+pub(super) struct Site {
+    pub(super) harness: Harness,
     url: String,
     key: SealingKey,
 }
 
 impl Site {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let postgres = postgres().await.expect("PostgreSQL starts");
         let url = app_role(&postgres).await;
         let key = fresh_key();
@@ -65,12 +65,12 @@ impl Site {
     }
 
     /// The store, as the server has it.
-    fn store(&self) -> &Store {
+    pub(super) fn store(&self) -> &Store {
         &self.harness.store
     }
 
     /// Backs the store up, restores the backup beside it and opens that one.
-    async fn night(&self) -> Store {
+    pub(super) async fn night(&self) -> Store {
         let script = r#"
             psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE night'
             pg_dump --format=custom "${ADMIN_URL%/postgres}/ferropix" |
@@ -86,7 +86,7 @@ impl Site {
 
 /// Replays `journal` on `store` with `again` and `leave`, and returns how many lines are
 /// owed still and what was said of each.
-async fn replayed(
+pub(super) async fn replayed(
     (store, journal): (&Store, &Journal),
     apply: bool,
     again: &[u64],
@@ -106,7 +106,7 @@ async fn replayed(
 }
 
 /// Holds that `store` lacks the lines after `number` of `journal`.
-async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
+pub(super) async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
     let refused = standing::admitted(store, Some(journal)).await;
     assert!(
         matches!(&refused, Err(JournalError::Restored { store, .. }) if *store == number),
@@ -115,14 +115,14 @@ async fn assert_lacks_after(store: &Store, journal: &Journal, number: u64) {
 }
 
 /// The file of line `number` of the journal `store` keeps.
-async fn line_of(store: &Store, number: u64) -> std::path::PathBuf {
+pub(super) async fn line_of(store: &Store, number: u64) -> std::path::PathBuf {
     let kept = kept_by(store).await.expect("the store keeps a journal");
     std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("erasures-{kept}/{number:020}.line"))
 }
 
 /// Writes a version of the record `value` in `store`, as a source that sends it does.
-async fn sent_again(store: &Store, value: &str) {
+pub(super) async fn sent_again(store: &Store, value: &str) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "WITH next AS (
              INSERT INTO pix.source_record_version (record_id, version, demographics, channel)
@@ -350,7 +350,7 @@ async fn a_pseudonym_nobody_said_was_dealt_with_is_a_persons() {
 }
 
 #[tokio::test]
-async fn a_replay_tells_no_subscriber_again() {
+async fn a_replay_tells_every_subscriber_again() {
     if !e2e_enabled() {
         return;
     }
@@ -372,7 +372,21 @@ async fn a_replay_tells_no_subscriber_again() {
     let night = night.with_feed(settings);
     let (owed, said) = replayed((&night, &journal), true, &[], &[]).await;
     assert_eq!(0, owed, "{said:?}");
-    assert_eq!(0, count(&night, "outbox").await, "and not a second time");
+    let told = "a message waits for: https://subscriber.example.org/pmir";
+    assert!(said[1].contains(told), "{said:?}");
+    let acts: Vec<Uuid> = sqlx::query_scalar("SELECT erasure FROM pix.outbox")
+        .fetch_all(night.pool())
+        .await
+        .expect("the outbox reads");
+    let act: Uuid = sqlx::query_scalar("SELECT id FROM pix.erasure")
+        .fetch_one(night.pool())
+        .await
+        .expect("the act reads");
+    assert_eq!(
+        vec![act],
+        acts,
+        "it may have lost the message with the restore"
+    );
 }
 
 #[tokio::test]

@@ -14,6 +14,7 @@
 
 use ferropix_operator_api::candidate::{Candidate, IdentifierConflict};
 use ferropix_operator_api::patient::{Grade, IdentifierType};
+use ferropix_operator_api::persons::TwoNumbers;
 use ferropix_server::config::section::domain::{DomainKind, DomainSeed};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
@@ -21,8 +22,9 @@ use fhir_types::codec::Value as Document;
 use http::StatusCode;
 
 use super::decisions::{body, candidate, decide, fed, queue};
+use super::ended::{begun, over};
 use super::merges::{merge, preview};
-use super::operator::document;
+use super::operator::{document, get};
 use super::pixm::{Answer, Harness, SOURCE, synthetic_seeds};
 use super::{BSN_SYSTEM, bsn};
 
@@ -467,6 +469,86 @@ async fn a_merge_over_two_national_numbers_is_refused_and_its_preview_names_them
     assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
     assert_eq!("identifier-conflict", refused_as(&answer));
     assert_eq!(0, merges(&harness).await, "nothing was merged");
+}
+
+/// Feeds Ada of the hospital with the BSN at `0` until a far day and the one at `1` from
+/// the day after it.
+async fn renumbered(harness: &Harness) {
+    Stated::ada(HOSPITAL_DOMAIN, "H-1")
+        .carrying(BSN_SYSTEM, &number(0), r#","period":{"end":"2999-01-01"}"#)
+        .carrying(
+            BSN_SYSTEM,
+            &number(1),
+            r#","period":{"start":"2999-01-02"}"#,
+        )
+        .feed(harness)
+        .await;
+}
+
+/// The persons the server counts that hold two numbers of a domain that gives one.
+async fn with_two(harness: &Harness) -> u64 {
+    let answer = get(harness, "/operator/persons/two-numbers").await;
+    document::<TwoNumbers>(&answer, "the count").persons
+}
+
+#[tokio::test]
+async fn a_feed_joins_on_the_number_that_began_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started(true).await;
+    renumbered(&harness).await;
+    over(&harness).await;
+    assert_eq!(1, begun(&harness).await);
+    Stated::ada(LABORATORY_DOMAIN, "L-1")
+        .carrying(BSN_SYSTEM, &number(1), "")
+        .feed(&harness)
+        .await;
+    assert_eq!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await,
+        "the number that is over contradicts nobody"
+    );
+    Stated::ada(PRACTICE_DOMAIN, "P-1")
+        .carrying(BSN_SYSTEM, &number(0), "")
+        .feed(&harness)
+        .await;
+    assert_ne!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "P-1").await,
+        "the number that began contradicts another one"
+    );
+}
+
+#[tokio::test]
+async fn a_steward_merges_two_persons_by_their_numbers_of_today_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started(false).await;
+    renumbered(&harness).await;
+    Stated::ada(LABORATORY_DOMAIN, "L-1")
+        .carrying(BSN_SYSTEM, &number(1), "")
+        .feed(&harness)
+        .await;
+    let (survivor, merged) = (
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await,
+    );
+    assert_ne!(survivor, merged, "two numbers");
+    let read = waiting(&harness).await;
+    assert_eq!(1, read.link.conflicts.len(), "the page names them");
+    assert_eq!(1, begun(&harness).await);
+    assert_eq!(1, with_two(&harness).await, "the old number and the new");
+    over(&harness).await;
+    assert_eq!(0, with_two(&harness).await, "the new number alone");
+    let read = waiting(&harness).await;
+    assert!(read.link.conflicts.is_empty(), "{:?}", read.link.conflicts);
+    let seen = preview(&harness, &survivor, &merged).await;
+    assert!(seen.conflicts.is_empty(), "{:?}", seen.conflicts);
+    let answer = merge(&harness, &seen).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!(1, merges(&harness).await);
 }
 
 #[tokio::test]

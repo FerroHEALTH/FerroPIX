@@ -65,6 +65,9 @@ pub enum Conflict {
     /// The patient is a young child and holds two numbers of one identifier domain, so
     /// their Source may have given them to two children ([`two_numbers`]).
     TwoNumbers,
+    /// The identifier one of them is fed under was the other's before, and a message that
+    /// does not agree with the other began a record of its own.
+    NumberPassedOn,
 }
 
 /// Returns the hard conflicts between the demographics of `a` and `b`, in

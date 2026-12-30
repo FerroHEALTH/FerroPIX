@@ -55,6 +55,9 @@ use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::received::Received;
 use secrecy::{ExposeSecret, SecretString};
 
+use crate::matching::features::Changed;
+use crate::store::record::PersonId;
+
 pub mod operator;
 
 /// The `ITI-8` subtype (ITI TF-2 §3.8.5.1.2: `EV("ITI-8", "IHE
@@ -194,6 +197,15 @@ impl Call {
         }
     }
 
+    /// Returns the call of what the server of the FHIR base `endpoint` does by itself.
+    #[must_use]
+    pub fn of_server(endpoint: &url::Url) -> Self {
+        Self {
+            on_behalf: OnBehalfOf::System,
+            ..Self::of_command("", endpoint)
+        }
+    }
+
     /// Returns the call of a command `steward` ran beside the server of the
     /// FHIR base `endpoint`: the client is the `ferropix` binary, and the user
     /// is who the command says ran it, which nothing checked.
@@ -322,6 +334,35 @@ pub fn v2_feed(
         outcome,
         vec![identifier.patient()],
     )
+}
+
+/// Returns `exchange` with what it changed of who the patient of each record is, the
+/// person and what a feed [`Changed`], by the names of the fields and never a value.
+// NOTE: FHIR R4 AuditEvent.outcomeDesc, "A free text description of the outcome of the event";
+// the PMIR Feed audit profile closes its entities, so none can say it.
+#[must_use]
+pub fn telling(
+    mut exchange: Exchange,
+    changes: impl Iterator<Item = (Option<PersonId>, Changed)>,
+) -> Exchange {
+    let told: Vec<String> = changes
+        .filter(|(_, changed)| changed.any())
+        .map(|(person, changed)| {
+            let what = match (changed.given, changed.year) {
+                (true, true) => "given name and birth year",
+                (true, false) => "given name",
+                _ => "birth year",
+            };
+            person.map_or_else(
+                || format!("{what} changed"),
+                |person| format!("{what} of Patient/{} changed", person.uuid()),
+            )
+        })
+        .collect();
+    if !told.is_empty() {
+        exchange.outcome_description = Some(told.join("; "));
+    }
+    exchange
 }
 
 /// The query transaction of the HL7 v2 face a record is of.

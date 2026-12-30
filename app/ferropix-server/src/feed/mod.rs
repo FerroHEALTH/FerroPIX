@@ -44,8 +44,10 @@ mod resolve;
 pub mod returned;
 mod revise;
 pub mod steward;
+pub mod unclear;
 pub mod undone;
 pub mod untaken;
+mod whose;
 mod write;
 
 use std::sync::Arc;
@@ -59,7 +61,7 @@ use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::audit::records::Call;
+use crate::audit::records::{self, Call};
 use crate::audit::{Audit, Unrecorded};
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_keys};
@@ -67,7 +69,9 @@ use crate::feed::change::{Completed, Stated};
 use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
 use crate::feed::link::candidates::Binds;
+use crate::feed::unclear::Unclear;
 use crate::feed::write::{Carried, Subjects};
+use crate::matching::features::Changed;
 use crate::matching::scorer::Scorer;
 use crate::matching::subject::Subject;
 use crate::store::demographics::{self, DemographicsError};
@@ -155,6 +159,11 @@ pub struct Applied {
     /// The identifiers a merge names that its survivor did not take, and those
     /// merges gave the record that this message leaves out.
     pub declined: Vec<Declined>,
+    /// Whether the identifier fed was another patient's before, and this message began a
+    /// record of its own.
+    pub passed_on: bool,
+    /// What this message changed of who the patient of its record is.
+    pub changed: Changed,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -372,7 +381,8 @@ impl Feeder {
             }
             (step, _) => {
                 let mut transaction = self.store.pool().begin().await.map_err(store)?;
-                let applied = self.step_in(&mut transaction, step, context).await?;
+                // Boxed, so a revision, which is nearly every message, does not carry its size.
+                let applied = Box::pin(self.step_in(&mut transaction, step, context)).await?;
                 (transaction, applied)
             }
         };
@@ -430,6 +440,10 @@ impl Feeder {
         if locked.removed {
             return Err(FeedError::NotFound);
         }
+        // A removal names the identifier alone, and not whose it is.
+        if locked.reissued() {
+            return Err(FeedError::HolderUnclear(Unclear::Removal));
+        }
         let action = write::recorded(
             &mut *transaction,
             "remove",
@@ -470,13 +484,19 @@ impl Feeder {
             scored: 0,
             domains: None,
             declined: Vec::new(),
+            passed_on: false,
+            changed: Changed::default(),
         })
     }
 
     /// Writes the next version of `locked` from `fed`, with its blocking
     /// keys, the identifiers it carries and the system action of kind
     /// `action` when one is given, reading the other records `reading`
-    /// binds in the same statement.
+    /// binds in the same statement. A merge gives no `action`, and what it states of the
+    /// patient who is replaced is compared with nothing.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] when the record is asked and is another patient's.
     async fn write_version(
         &self,
         connection: &mut PgConnection,
@@ -494,8 +514,15 @@ impl Feeder {
             action,
             stated: fed.stated,
             unchanged: fed.unchanged,
+            holder: (action.is_some() && !locked.created && !locked.removed)
+                .then_some(&fed.subject),
         };
-        Ok(write::add_version(connection, self.store.sealer(), written, context, reading).await?)
+        let written =
+            write::add_version(connection, self.store.sealer(), written, context, reading).await?;
+        if locked.holder == write::Holder::Asked && written.changed.another {
+            return Err(FeedError::HolderUnclear(Unclear::Another));
+        }
+        Ok(written)
     }
 }
 
@@ -558,6 +585,9 @@ pub fn feed_record(
     removal: bool,
     outcome: Result<&Applied, &FeedError>,
 ) -> Exchange {
+    let changes = outcome
+        .ok()
+        .map(|applied| (applied.person, applied.changed));
     let (action, person, outcome) = match outcome {
         Ok(applied) => (
             applied.action.audited(),
@@ -576,13 +606,14 @@ pub fn feed_record(
             (action, None, Outcome::of_answer(Some(answered)))
         }
     };
-    manager_feed(
+    let exchange = manager_feed(
         &call.received(),
         action,
         identifier,
         person.as_deref(),
         outcome,
-    )
+    );
+    records::telling(exchange, changes.into_iter())
 }
 
 /// How a feed records what it did (#742).
@@ -690,6 +721,10 @@ pub enum FeedError {
     /// record of the domain.
     #[error("the surviving identifier names no active record of the domain")]
     SurvivorNotFound,
+    /// The identifier is or was another patient's, and the message does not say which of
+    /// the two it means.
+    #[error("the identifier had another holder, and the message does not say which it means")]
+    HolderUnclear(Unclear),
     /// The administrative gender is a code FHIR R4 does not give one
     /// ([`change::Part::read_in`]).
     #[error("the administrative gender is no code of FHIR R4 administrative-gender")]
@@ -735,6 +770,7 @@ impl FeedError {
                 | Self::Gender
                 | Self::NotFound
                 | Self::SurvivorNotFound
+                | Self::HolderUnclear(_)
         )
     }
 

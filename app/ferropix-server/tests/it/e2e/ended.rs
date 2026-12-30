@@ -9,18 +9,22 @@
     reason = "the test seam: the periods are JSON values"
 )]
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use ferropix_server::feed::ended;
 use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::pdqm::patient;
 use ferropix_server::store::outbox::Wake;
+use ferropix_server::store::xref;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
-use http::StatusCode;
+use http::{Method, StatusCode};
 use serde_json::json;
 
 use super::feed_sender::{feeding, rows, subscribe};
 use super::hl7v2::{V2, adt, bsn_cx, code};
+use super::own_number::{named, number_of, reference, under};
 use super::periods::{fed, valid};
 use super::pixm::{Harness, synthetic_seeds};
 use super::undone::{merge_of, owner, undo};
@@ -37,7 +41,7 @@ async fn limited(harness: &Harness) {
 }
 
 /// Sets every noted end to yesterday.
-async fn over(harness: &Harness) {
+pub(super) async fn over(harness: &Harness) {
     let set = sqlx::query(
         "UPDATE pix.identifier_period
          SET over_at = now() - interval '1 day', due_at = now() - interval '1 day'
@@ -137,7 +141,7 @@ async fn an_ended_number_is_told_to_a_subscriber_once() {
 
 /// Sets the start of every number that waits for one to yesterday, and returns how
 /// many there are.
-async fn begun(harness: &Harness) -> u64 {
+pub(super) async fn begun(harness: &Harness) -> u64 {
     sqlx::query(
         "UPDATE pix.identifier_ahead
          SET from_at = now() - interval '1 day', due_at = now() - interval '1 day'",
@@ -370,4 +374,157 @@ async fn a_late_iti_8_message_changes_no_number_a_newer_one_dated() {
         "a message from before the change brings the old number not back"
     );
     assert_eq!(person, owner(&v2.pix, BSN_SYSTEM, bsn(1).expose()).await);
+}
+
+/// A page of several patients is read by other statements than a page of one
+/// (`store::xref::by_count`): each patient is the same in both.
+#[tokio::test]
+async fn a_patient_on_a_page_of_several_is_the_patient_read_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    renumbered(&harness).await;
+    over(&harness).await;
+    assert_eq!(1, begun(&harness).await, "one number waits");
+    let plain = [json!({"system": BSN_SYSTEM, "value": bsn(2).expose()})];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &plain).await;
+    let read = async |uri: &str| {
+        let answer = harness
+            .send(Method::GET, uri, Some(&harness.consumer()), &[], None)
+            .await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        answer.json()
+    };
+    let page = read("/fhir/Patient?family=Zandvliet").await;
+    let entries = page["entry"].as_array().expect("entries");
+    assert_eq!(2, entries.len(), "{page}");
+    for entry in entries {
+        let id = entry["resource"]["id"].as_str().expect("an id");
+        assert_eq!(
+            read(&format!("/fhir/Patient/{id}")).await,
+            entry["resource"]
+        );
+    }
+    let text = page.to_string();
+    assert!(!text.contains(bsn(0).expose()), "the first number is over");
+    assert!(text.contains(bsn(1).expose()), "the second has begun");
+    assert!(text.contains(bsn(2).expose()));
+}
+
+/// The identifiers of the persons `H-1` and `H-2` as `connection` reads them together.
+async fn both(
+    harness: &Harness,
+    connection: &mut sqlx::PgConnection,
+    persons: &[uuid::Uuid],
+) -> BTreeMap<uuid::Uuid, Vec<xref::Held>> {
+    xref::identifiers_of(connection, harness.store.sealer(), persons)
+        .await
+        .expect("the identifiers read")
+}
+
+/// The two statements that read a page of several read one state of the store: a number
+/// that ends and one a Source states meanwhile change nothing in the answer under way.
+#[tokio::test]
+async fn a_page_under_way_sees_no_number_that_ends_or_comes_meanwhile() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    limited(&harness).await;
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &[]).await;
+    let mut persons = Vec::new();
+    for value in ["H-1", "H-2"] {
+        let found = owner(&harness, HOSPITAL_DOMAIN, value).await;
+        let id = found[0].trim_start_matches("Patient/");
+        persons.push(uuid::Uuid::try_parse(id).expect("an id"));
+    }
+    let mut under_way = harness.store.snapshot().await.expect("a snapshot");
+    let before = both(&harness, &mut under_way, &persons).await;
+    let numbers = |read: &BTreeMap<uuid::Uuid, Vec<xref::Held>>| {
+        persons.iter().map(|id| read[id].len()).collect::<Vec<_>>()
+    };
+    assert_eq!(vec![2, 1], numbers(&before));
+
+    over(&harness).await;
+    let period = json!({"end": "2999-01-01"});
+    let number = [valid(BSN_SYSTEM, bsn(1).expose(), &period)];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-2", "Ilse"), &number).await;
+
+    assert_eq!(before, both(&harness, &mut under_way, &persons).await);
+    let mut next = harness.store.snapshot().await.expect("a snapshot");
+    let after = both(&harness, &mut next, &persons).await;
+    assert_eq!(vec![1, 2], numbers(&after), "the next answer sees both");
+}
+
+/// A page of several shows each patient as the patient read alone: one of two records that
+/// hold one number, the hospital's until a day and the laboratory's for good, one fed under
+/// a number that is over, and one merged into the last.
+#[tokio::test]
+async fn each_patient_of_a_page_of_several_is_the_one_read_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    limited(&harness).await;
+    let shared = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+    let laboratory = (LABORATORY_DOMAIN, "L-1", "Mira");
+    fed(&harness, laboratory, std::slice::from_ref(&shared)).await;
+    under(
+        &harness,
+        (BSN_SYSTEM, bsn(1).expose()),
+        "Nora",
+        &super::own_number::ended(),
+    )
+    .await;
+    for (value, given) in [("H-4", "Tess"), ("H-5", "Wim")] {
+        fed(&harness, (HOSPITAL_DOMAIN, value, given), &[]).await;
+    }
+    let id = |reference: &str| {
+        let id = reference.trim_start_matches("Patient/");
+        uuid::Uuid::try_parse(id).expect("an id")
+    };
+    let mira = id(&owner(&harness, HOSPITAL_DOMAIN, "H-1").await[0]);
+    assert_eq!(
+        mira,
+        id(&owner(&harness, LABORATORY_DOMAIN, "L-1").await[0])
+    );
+    let nora = id(&reference(&named(&harness, "Nora").await)[0]);
+    let subsumed = id(&owner(&harness, HOSPITAL_DOMAIN, "H-4").await[0]);
+    let survivor = id(&owner(&harness, HOSPITAL_DOMAIN, "H-5").await[0]);
+    merge(&harness, "H-4", "H-5").await;
+
+    let mut state = harness.store.snapshot().await.expect("a snapshot");
+    let persons = patient::persons(&mut state, &[mira, nora, subsumed, survivor])
+        .await
+        .expect("the persons read");
+    let persons: Vec<patient::Person> = persons.into_values().collect();
+    assert_eq!(4, persons.len(), "four persons");
+    let sealer = harness.store.sealer();
+    let page = patient::patients(&mut state, sealer, "https://pix.example", &persons)
+        .await
+        .expect("the page reads");
+    for person in &persons {
+        let alone = patient::patients(&mut state, sealer, "https://pix.example", &[*person])
+            .await
+            .expect("the patient reads");
+        assert_eq!(alone.get(&person.id), page.get(&person.id));
+    }
+    let shown = |id| serde_json::to_value(&page[&id]).expect("a patient");
+    let numbers = |id| -> Vec<serde_json::Value> {
+        let patient = shown(id);
+        let held = patient["identifier"].as_array().expect("identifiers");
+        held.iter()
+            .filter(|held| held["system"] == BSN_SYSTEM)
+            .cloned()
+            .collect()
+    };
+    let [held] = numbers(mira).try_into().expect("one number, held twice");
+    assert_eq!(shared["value"], held["value"]);
+    assert!(held["period"].is_null(), "the longest period: {held}");
+    assert_eq!("old", number_of(&shown(nora))["use"]);
+    let merged = shown(subsumed);
+    assert_eq!("replaced-by", merged["link"][0]["type"], "{merged}");
+    assert_eq!(Some(1), merged["identifier"].as_array().map(Vec::len));
+    assert_eq!(0, numbers(survivor).len());
 }

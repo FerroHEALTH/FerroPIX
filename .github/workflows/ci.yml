@@ -988,8 +988,9 @@ jobs:
   # The performance gate (#506): ferrohealth-perf's A/B mode, the release
   # build judged against the build of its base on the same runner, in
   # perf.yml, which the release lane calls on the release commit too. The
-  # base is the pull request's base or the commit before a push; a dispatch
-  # takes the previous release. A pull request that changes nothing the
+  # base is the pull request's base or the commit before a push. A release
+  # pull request and a dispatch take the last published release, so steps that
+  # each passed are seen before the tag (#1400). A pull request that changes nothing the
   # server is built or measured from skips it (scripts/checks/affected.sh,
   # #1311); a push to main always runs it, so a slow drift is seen.
   perf:
@@ -1000,7 +1001,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/perf.yml
     with:
-      base: ${{ github.event.pull_request.base.sha || github.event.before }}
+      base: ${{ !startsWith(github.head_ref, 'release/') && (github.event.pull_request.base.sha || github.event.before) || '' }}
 
   # The quickstart, run as an operator runs it: the server built for the
   # static musl target, the image built from that binary through the staged

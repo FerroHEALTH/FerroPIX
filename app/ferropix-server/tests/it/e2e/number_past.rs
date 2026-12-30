@@ -349,8 +349,11 @@ impl Sent {
     /// the number is its key.
     async fn held(&self) -> BTreeSet<(String, String, String, bool)> {
         let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
-            "SELECT v.demographics #>> '{name,0,given,0}', v.demographics #>> '{name,0,family}',
-                    v.demographics ->> 'birthDate', r.former = 0
+            "SELECT (SELECT coalesce(string_agg(one.given, '^' ORDER BY one.at), '')
+                     FROM jsonb_array_elements_text(v.demographics #> '{name,0,given}')
+                          WITH ORDINALITY AS one (given, at)),
+                    v.demographics #>> '{name,0,family}', v.demographics ->> 'birthDate',
+                    r.former = 0
              FROM pix.source_record r
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version",
         )

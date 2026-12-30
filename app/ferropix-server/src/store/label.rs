@@ -342,7 +342,11 @@ mod tests {
 
     #[test]
     fn a_version_stores_no_label() {
-        let demographics = stored(&labelled(&[(CONFIDENTIALITY, "R"), (ACT_CODE, "PSY")])).unwrap();
+        let demographics = stored(
+            &labelled(&[(CONFIDENTIALITY, "R"), (ACT_CODE, "PSY")]),
+            None,
+        )
+        .unwrap();
         assert!(!demographics.expose().contains("meta"));
     }
 

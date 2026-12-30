@@ -164,7 +164,7 @@ impl Registry {
             Url::parse(&format!("{base}/fhir")).unwrap_or_else(|_| public_base_url.clone());
         Self {
             store: store.clone(),
-            feeder: Feeder::new(store.clone(), matching),
+            feeder: Feeder::new(store.clone(), matching).at(&fhir_base),
             audit: audit.clone(),
             sources: sources.clone(),
             fhir_base,

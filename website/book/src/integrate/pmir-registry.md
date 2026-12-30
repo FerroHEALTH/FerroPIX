@@ -69,8 +69,8 @@ FerroPIX holds already.
 A `seealso` link to a `RelatedPerson` is stored with the patient (PMIR 1.6.0
 §2:3.93.4.1.2.5). It links a mother to her newborn: her own `Patient` points to the
 `RelatedPerson` that stands for her at the child, and the `patient` of that
-`RelatedPerson` is the child (FHIR R4 Patient, §8.1.8). FerroPIX gives the link back as
-you wrote it in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who
+`RelatedPerson` is the child (FHIR R4 Patient, §8.1.8). FerroPIX gives the link back
+in ITI-78 and ITI-119 and in the messages to subscribers, to everyone who
 may read the patient. An update without the link removes it. Five things to know:
 
 - **Put it on the mother's `Patient`, never on the child's.** In FHIR the link
@@ -78,14 +78,23 @@ may read the patient. An update without the link removes it. Five things to know
   the child's `Patient` it says that mother and child are one person, and a reader may join
   their records.
 
-- **Only the reference is stored,** such as `RelatedPerson/123` or
+- **Only the reference is stored,** such as
   `https://ehr.example.org/fhir/RelatedPerson/123`. An identifier or a name beside it is
   not stored, and a `warning` says so: a number of the mother goes to the identifiers of
   her own `Patient`. Do not put a patient number in the reference.
 - **Send a full URL.** FerroPIX serves no `RelatedPerson`, so a reader asks the system
-  that holds it, and the URL says which one that is. A relative reference reads as if
-  FerroPIX held it, and another hospital can send the same one
-  (<https://github.com/FerroHEALTH/FerroPIX/issues/1348>).
+  that holds it, and the URL says which one that is. Two hospitals can both have a
+  `RelatedPerson/123`. A relative reference is completed when the `fullUrl` of its entry is an
+  `http` or `https` address: `https://ehr.example.org/fhir/Patient/7` makes it
+  `https://ehr.example.org/fhir/RelatedPerson/123`. Under a `urn:uuid` `fullUrl`, as in the
+  example of PMIR 1.6.0, and over ITI-104, nothing says which system holds it: the message is
+  accepted, the link is not stored, and a `warning` says so. The same holds for an address of
+  FerroPIX itself (`public_base_url`), which an interface engine writes when it puts
+  FerroPIX's address into each `fullUrl`. An engine that writes its own address there makes
+  the same mistake, and FerroPIX cannot see it: check that the `fullUrl` names the system that
+  holds the `RelatedPerson`. FerroPIX compares with `public_base_url` as it is written, so its own
+  address with `http` in place of `https`, or with an internal host name, is stored as another
+  server's.
 - **It joins nobody.** The matching never reads the link, so a mother and her child, or
   two children of one mother, stay the patients they are.
 - **It is shown beside another Source's record.** A `Patient` shows the demographics of

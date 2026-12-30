@@ -21,7 +21,9 @@ use super::{
 };
 use crate::e2e::feed_sender::context;
 use crate::e2e::hl7v2::{V2, adt, code};
-use crate::e2e::registry::{FHIR_JSON, FIRST, MASTER, bundle, entry, refused, with_master};
+use crate::e2e::registry::{
+    FHIR_JSON, FIRST, MASTER, bundle, created_both, entry, refused, with_master,
+};
 use crate::e2e::{BSN_SYSTEM, app_role, bsn, fresh_key, registry, settings};
 
 /// Another patient of the hospital.
@@ -30,6 +32,9 @@ const SECOND: (&str, &str, &str) = (HOSPITAL_DOMAIN, "HX-7702", "Verzingax");
 /// What every face says of an erased number.
 const ERASED: &str =
     "the record of this identifier was erased, and the identifier is not taken again";
+
+/// What a link with a relative reference to a related person is told.
+const RELATIVE: &str = "the link is not stored: its reference is relative, and nothing says which server holds the RelatedPerson; send the full http or https URL of the RelatedPerson";
 
 /// A server whose store refuses erased numbers, as `serve` starts it.
 async fn refusing(seeds: Vec<DomainSeed>) -> Harness {
@@ -248,18 +253,25 @@ async fn an_iti_93_message_loses_the_erased_identity_alone() {
         )
     };
     let answer = registry::feed(&harness, &created(registry::SECOND), FHIR_JSON).await;
-    assert!(refused(&answer).is_empty(), "{}", answer.body);
+    created_both(&answer);
     let asked = asked(store, (MASTER, FIRST, "")).await;
     erased(store, &asked).await.expect("erased");
 
     let another = "3f0c2a5e-0000-4000-8000-000000000003";
     let answer = registry::feed(&harness, &created(another), FHIR_JSON).await;
     assert_eq!(
-        vec![(
-            entry(0),
-            String::from("business-rule"),
-            format!("422: {ERASED}"),
-        )],
+        vec![
+            (
+                entry(0),
+                String::from("business-rule"),
+                format!("422: {ERASED}"),
+            ),
+            (
+                format!("{}.resource.link[0]", entry(1)),
+                String::from("not-supported"),
+                RELATIVE.to_owned(),
+            ),
+        ],
         refused(&answer),
         "PMIR 1.6.0 §2:3.93.4.2.2"
     );

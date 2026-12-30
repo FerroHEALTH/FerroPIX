@@ -108,7 +108,7 @@ async fn what_the_master_identity_alone_states_stays_beside_a_later_record() {
         return;
     }
     let harness = Harness::start(with_master()).await;
-    let mother = json!({"other": {"reference": "RelatedPerson/mom"}, "type": "seealso"});
+    let mother = json!({"other": {"reference": "https://ehr.example.org/fhir/RelatedPerson/mom"}, "type": "seealso"});
     let gp = json!([{"reference": "Practitioner/gp-1"}]);
     let more = json!({
         "link": [mother],

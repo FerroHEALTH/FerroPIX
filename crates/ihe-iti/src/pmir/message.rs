@@ -101,6 +101,15 @@ pub(super) fn read(media: Option<&str>, body: &[u8]) -> Result<(String, Vec<Even
 }
 
 impl Change {
+    /// The Patient the change writes.
+    fn patient_mut(&mut self) -> Option<&mut Patient> {
+        match self {
+            Self::Created(patient) | Self::Updated(patient) => Some(patient),
+            Self::Merged { deprecated, .. } => Some(deprecated),
+            Self::Deleted { .. } => None,
+        }
+    }
+
     /// The change at history entry `index` as the Consumer keeps it: ids,
     /// identifiers, `active`, links and the three demographics.
     fn event(&self, index: usize) -> Result<Event, FeedError> {
@@ -166,7 +175,12 @@ pub(super) fn read_bundle(object: &Object) -> Result<Message, FeedError> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut changes = Vec::with_capacity(history.entry.len());
     for (index, entry) in history.entry.into_iter().enumerate() {
-        let (change, patient) = change(index, entry)?;
+        let server = bundle::full_url(&entry);
+        let server = server.as_deref().and_then(restful_base);
+        let (mut change, patient) = change(index, entry)?;
+        if let (Some(server), Some(patient)) = (server, change.patient_mut()) {
+            complete_related(patient, server);
+        }
         if let Some(patient) = patient
             && !seen.insert(patient)
         {
@@ -251,6 +265,21 @@ fn restful_base(full_url: &str) -> Option<&str> {
             .chars()
             .all(|character| character.is_ascii_alphabetic());
     restful.then_some(base)
+}
+
+/// Completes each relative reference of a link of `patient` to a `RelatedPerson` with the
+/// `server` the entry's `fullUrl` names, so that it names the same resource outside the message.
+// NOTE: FHIR R4 bundle.html, Resolving references in Bundles: a relative reference is appended to
+// the base of the entry's RESTful `fullUrl`, and a `urn:uuid` one gives it none.
+fn complete_related(patient: &mut Patient, server: &str) {
+    for link in &mut patient.link {
+        if let Some(reference) = &mut link.other.reference
+            && let Some(relative) = &reference.value
+            && relative.starts_with("RelatedPerson/")
+        {
+            reference.value = Some(format!("{server}/{relative}"));
+        }
+    }
 }
 
 /// The change history entry `index` reports, and the Patient it changes when
@@ -484,7 +513,41 @@ pub(super) fn acknowledgement(
 
 #[cfg(test)]
 mod tests {
-    use super::{resolves, restful_base};
+    use fhir_types::r4::patient::{Patient, PatientLink};
+    use fhir_types::r4::reference::Reference;
+
+    use super::{complete_related, resolves, restful_base};
+
+    #[test]
+    fn only_a_relative_reference_to_a_related_person_is_completed() {
+        let server = "https://ehr.example.org/fhir";
+        let absolute = "https://other.example.org/fhir/RelatedPerson/1";
+        for (sent, read) in [
+            (
+                "RelatedPerson/1",
+                "https://ehr.example.org/fhir/RelatedPerson/1",
+            ),
+            (absolute, absolute),
+            ("Patient/1", "Patient/1"),
+        ] {
+            let mut patient = Patient {
+                link: vec![PatientLink {
+                    other: Reference {
+                        reference: Some(sent.into()),
+                        ..Reference::default()
+                    },
+                    ..PatientLink::default()
+                }],
+                ..Patient::default()
+            };
+            complete_related(&mut patient, server);
+            let link = patient
+                .link
+                .first()
+                .and_then(|link| link.other.reference.as_ref());
+            assert_eq!(Some(read), link.and_then(|link| link.value.as_deref()));
+        }
+    }
 
     #[test]
     fn a_relative_reference_resolves_against_a_restful_full_url() {

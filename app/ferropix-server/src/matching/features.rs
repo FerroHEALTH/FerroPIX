@@ -64,6 +64,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         names,
         stand_in,
         birth,
+        birth_month: _,
         gender,
         gender_unread,
         postal_codes,
@@ -233,18 +234,7 @@ pub fn decode_into(
             subject.names.push(name);
         }
     }
-    subject.birth = match reader.byte()? {
-        NO_BIRTH => None,
-        BIRTH_YEAR => Some(Birth {
-            year: reader.short()?,
-            day: None,
-        }),
-        BIRTH_DAY => Some(Birth {
-            year: reader.short()?,
-            day: Some((reader.byte()?, reader.byte()?)),
-        }),
-        _ => return Err(FeaturesError::Malformed),
-    };
+    subject.birth = reader.birth()?;
     reader.optional(&mut subject.gender)?;
     reader.texts(&mut subject.postal_codes)?;
     let n = usize::from(reader.byte()?);
@@ -273,37 +263,45 @@ pub fn decode_into(
 pub struct Changed {
     /// Whether the first given name is another one, or is left out now.
     pub given: bool,
-    /// Whether the birth year is another one, or is left out now.
-    pub year: bool,
-    /// Whether the two are different patients: the birth years differ and no given name of
+    /// Whether the birth year is another one or is left out now, or the birth date is another
+    /// one and so is the given name or the family name.
+    pub born: bool,
+    /// Whether the family name is another one, and so is the birth date.
+    pub family: bool,
+    /// Whether the two are different patients: the birth dates differ and no given name of
     /// one is a given name of the other or its beginning, as an initial is.
     pub another: bool,
 }
 
 impl Changed {
-    /// Whether the message changes the given name or the birth year.
+    /// Whether the message changes who the patient is, as its Source is told.
     #[must_use]
     pub const fn any(self) -> bool {
-        self.given || self.year
+        self.given || self.born || self.family
     }
 }
 
-/// Returns what `fed` changes of `features`, those of a record's head.
+/// Returns what `fed` changes of `features`, those of a record's head. `month` is the one its
+/// birth date is stated to ([`year_alone`]).
 ///
-/// No one correction changes both the given name and the birth year, so a message that
+/// No one correction changes both the given name and the birth date, so a message that
 /// does is of [`Changed::another`] patient. Each of the two alone may be corrected, and a
-/// family name says nothing, since a number can pass to a relative and a marriage changes
-/// one. A sex both state alike says nothing either. Nobody is another patient where one
+/// family name alone says nothing, since a marriage changes one: with another birth date it
+/// is told ([`Changed::family`]). Two dates differ in what both state. A sex both state alike says nothing either. Nobody is another patient where one
 /// states no given name or no birth date. A given name is [`Changed::given`] only when the
 /// message lists the former one no more, as an initial that is written out is, and a name
-/// or a year the head did not state is no change. No specification governs the rule: our
+/// or a date the head did not state is no change. No specification governs the rule: our
 /// own design.
 ///
 /// It copies nothing, so a revision allocates nothing for it.
 ///
 /// # Errors
 /// Returns [`FeaturesError::Malformed`] when the features do not read whole.
-pub fn changed(features: &[u8], fed: &Subject) -> Result<Changed, FeaturesError> {
+pub fn changed(
+    features: &[u8],
+    fed: &Subject,
+    month: Option<u8>,
+) -> Result<Changed, FeaturesError> {
     let mut reader = Reader(features);
     reader.multiple_birth()?;
     let given = || fed.names.iter().flat_map(|name| &name.given);
@@ -311,10 +309,17 @@ pub fn changed(features: &[u8], fed: &Subject) -> Result<Changed, FeaturesError>
         let mut names = fed.names.iter().filter_map(|name| name.given.first());
         names.any(|given| given == held)
     };
+    let family = |held: &str| {
+        fed.names
+            .iter()
+            .any(|name| name.family.as_deref() == Some(held))
+    };
     let (mut named, mut kept, mut shared) = (false, false, false);
+    let (mut titled, mut stays) = (false, false);
     for _ in 0..reader.byte()? {
         if reader.byte()? != 0 {
-            reader.text()?;
+            titled = true;
+            stays |= family(reader.text()?);
         }
         for at in 0..reader.byte()? {
             let held = reader.text()?;
@@ -324,19 +329,56 @@ pub fn changed(features: &[u8], fed: &Subject) -> Result<Changed, FeaturesError>
                 given().any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
         }
     }
-    let year = match reader.byte()? {
-        NO_BIRTH => None,
-        BIRTH_YEAR | BIRTH_DAY => Some(reader.short()?),
-        _ => return Err(FeaturesError::Malformed),
-    };
+    let held = reader.birth()?;
+    let year = held.map(|birth| birth.year);
     let fed_year = fed.birth.map(|birth| birth.year);
-    let years = year.zip(fed_year);
-    let other_year = years.is_some_and(|(held, fed)| held != fed);
+    let other = held
+        .zip(fed.birth)
+        .is_some_and(|(held, now)| other_date((held, month), (now, fed.birth_month)));
+    let given_changed = named && !kept;
+    let family = other && titled && !stays;
     Ok(Changed {
-        given: named && !kept,
-        year: year.is_some() && year != fed_year,
-        another: other_year && named && !shared && given().next().is_some(),
+        given: given_changed,
+        born: (year.is_some() && year != fed_year) || family || (other && given_changed),
+        family,
+        another: other && named && !shared && given().next().is_some(),
     })
+}
+
+/// Whether the birth dates `a` and `b` differ in what both state, each beside the month of
+/// one stated to the month.
+fn other_date(a: (Birth, Option<u8>), b: (Birth, Option<u8>)) -> bool {
+    let differ = |a: Option<u8>, b: Option<u8>| a.zip(b).is_some_and(|(a, b)| a != b);
+    let month =
+        |(birth, month): (Birth, Option<u8>)| birth.day.map_or(month, |(month, _)| Some(month));
+    let day = |(birth, _): (Birth, Option<u8>)| birth.day.map(|(_, day)| day);
+    a.0.year != b.0.year || differ(month(a), month(b)) || differ(day(a), day(b))
+}
+
+/// Whether `features` hold the year of a birth date alone, that `fed` states the same year of
+/// and more: the month of the first, if it states one, then tells whether the two differ.
+///
+/// # Errors
+/// Returns [`FeaturesError::Malformed`] when the features do not read whole.
+pub fn year_alone(features: &[u8], fed: &Subject) -> Result<bool, FeaturesError> {
+    let Some(now) = fed
+        .birth
+        .filter(|now| now.day.is_some() || fed.birth_month.is_some())
+    else {
+        return Ok(false);
+    };
+    let mut reader = Reader(features);
+    reader.multiple_birth()?;
+    for _ in 0..reader.byte()? {
+        if reader.byte()? != 0 {
+            reader.text()?;
+        }
+        for _ in 0..reader.byte()? {
+            reader.text()?;
+        }
+    }
+    let held = reader.birth()?;
+    Ok(held.is_some_and(|held| held.day.is_none() && held.year == now.year))
 }
 
 /// The features not read yet.
@@ -379,6 +421,21 @@ impl<'a> Reader<'a> {
             _ => return Err(FeaturesError::Malformed),
         };
         Ok((birth, first & (STAND_IN | GENDER_UNREAD)))
+    }
+
+    /// Takes the birth date.
+    fn birth(&mut self) -> Result<Option<Birth>, FeaturesError> {
+        let tag = self.byte()?;
+        if tag == NO_BIRTH {
+            return Ok(None);
+        }
+        let year = self.short()?;
+        let day = match tag {
+            BIRTH_YEAR => None,
+            BIRTH_DAY => Some((self.byte()?, self.byte()?)),
+            _ => return Err(FeaturesError::Malformed),
+        };
+        Ok(Some(Birth { year, day }))
     }
 
     /// Takes one text.

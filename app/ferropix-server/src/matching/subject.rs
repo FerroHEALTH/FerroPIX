@@ -119,6 +119,13 @@ impl Birth {
         Some(Self { year, day })
     }
 
+    /// Returns the month of a FHIR R4 `date` stated to the month, `None` for any other.
+    #[must_use]
+    pub fn month_alone(date: &str) -> Option<u8> {
+        let (year, month) = date.split_once('-')?;
+        (year.len() == 4).then(|| month.parse().ok()).flatten()
+    }
+
     /// Returns the date, the last day of the year when it is stated to the year.
     fn date(self) -> Option<jiff::civil::Date> {
         let (month, day) = self.day.unwrap_or((12, 31));
@@ -326,6 +333,9 @@ pub struct Subject {
     /// The birth date.
     #[serde(rename = "b", skip_serializing_if = "Option::is_none")]
     pub birth: Option<Birth>,
+    /// The month of a birth date stated to the month alone, of which `birth` has the year.
+    #[serde(skip)]
+    pub birth_month: Option<u8>,
     /// The administrative gender, `unknown` read as absent.
     #[serde(rename = "s", skip_serializing_if = "Option::is_none")]
     pub gender: Option<String>,
@@ -432,6 +442,11 @@ impl Subject {
                 .as_ref()
                 .and_then(|date| date.value.as_deref())
                 .and_then(Birth::parse),
+            birth_month: patient
+                .birth_date
+                .as_ref()
+                .and_then(|date| date.value.as_deref())
+                .and_then(Birth::month_alone),
             gender: code(patient.gender.as_ref())
                 .filter(|gender| *gender != "unknown")
                 .map(str::to_owned),

@@ -348,10 +348,12 @@ pub fn telling(
     let told: Vec<String> = changes
         .filter(|(_, changed)| changed.any())
         .map(|(person, changed)| {
-            let what = match (changed.given, changed.year) {
-                (true, true) => "given name and birth year",
-                (true, false) => "given name",
-                _ => "birth year",
+            let what = match (changed.given, changed.family, changed.born) {
+                (true, true, _) => "given name, family name and birth date",
+                (true, false, true) => "given name and birth date",
+                (true, false, false) => "given name",
+                (false, true, _) => "family name and birth date",
+                (false, false, _) => "birth date",
             };
             person.map_or_else(
                 || format!("{what} changed"),

@@ -108,13 +108,18 @@ pub(super) fn changed(
         "Patient.name",
         "the given name of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
     ));
-    let year = changed.year.then_some((
+    let family = changed.family.then_some((
+        "Patient.name",
+        "the family name and the birth date of this record were changed together: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+    ));
+    let born = changed.born.then_some((
         "Patient.birthDate",
-        "the birth year of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
+        "the birth date of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
     ));
     given
         .into_iter()
-        .chain(year)
+        .chain(family)
+        .chain(born)
         .map(|(place, text)| (place, (IssueType::BusinessRule, text)))
 }
 

@@ -8,7 +8,7 @@
 /// Why it cannot be told whose record a message means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
-    /// The patient who has the identifier has another given name and another birth year, and
+    /// The patient who has the identifier has another given name and another birth date, and
     /// nothing says that it ended.
     Another,
     /// Two patients had the identifier, and the message fits neither.
@@ -32,7 +32,7 @@ impl Unclear {
     pub const fn in_fhir(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
+                "nothing is stored: a patient with another given name and another birth date has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again"
             }
             Self::Whose => {
                 "nothing is stored: two patients had this identifier, and the message does not say which it means; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before"
@@ -61,7 +61,7 @@ impl Unclear {
     pub const fn in_v2(self) -> &'static str {
         match self {
             Self::Another => {
-                "nothing is stored: a patient with another given name and birth year has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
+                "nothing is stored: a patient with another given name and birth date has this identifier; mistyped: send the right one; passed on: send that patient first with the last day in CX-8, then this one; registered under the wrong name: ask a data steward"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: two patients had this identifier and the message does not say which; the one who has it now: send them unchanged with the first day in CX-7, then the change with it; a former one: send the days sent before; each with a new MSH-10"

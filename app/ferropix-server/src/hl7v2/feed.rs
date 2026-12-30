@@ -511,14 +511,19 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
 /// What a changed given name is told.
 const GIVEN_CHANGED: &str = "the given name of this record was changed; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
 
-/// What a changed birth year is told.
-const YEAR_CHANGED: &str = "the birth year of this record was changed; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
+/// What a family name changed with the birth date is told.
+const FAMILY_CHANGED: &str = "the family name and the birth date were changed together; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
+
+/// What a changed birth date is told.
+const BORN_CHANGED: &str = "the birth date of this record was changed; if it is another patient, the one who had the identifier was written over: check it, send that patient again, and this one under their own identifier, each with a new MSH-10";
 
 /// The warnings for what a message `changed` of who the patient of its record is.
 fn changes(changed: Changed) -> impl Iterator<Item = Error> {
     let given = changed.given.then_some((5, GIVEN_CHANGED));
-    let year = changed.year.then_some((7, YEAR_CHANGED));
-    given.into_iter().chain(year).map(|(field, text)| {
+    let family = changed.family.then_some((5, FAMILY_CHANGED));
+    let born = changed.born.then_some((7, BORN_CHANGED));
+    let all = given.into_iter().chain(family).chain(born);
+    all.map(|(field, text)| {
         let at = location("PID", 1, field, None, None);
         warning_at(at, ErrorCode::Accepted, text)
     })

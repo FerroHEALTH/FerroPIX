@@ -624,7 +624,7 @@ async fn a_twin_or_a_parent_under_a_number_without_a_last_day_is_told_and_audite
             "a child of one name",
             json!({"birthDate": "1987-11-30"}),
             "Patient.birthDate",
-            "birth year of Patient/",
+            "birth date of Patient/",
         ),
     ] {
         let harness = Harness::start(synthetic_seeds()).await;

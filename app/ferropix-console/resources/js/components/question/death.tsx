@@ -13,7 +13,7 @@ type Props = Readonly<{ death?: Death | null }>;
 function useReported(): (death: Death) => string {
     const q = useConsoleMessages().questions;
     const format = useFormat();
-    return (death) => q.death(death.date ? format.date(death.date) : undefined);
+    return (death) => (death.date ? q.death(format.date(death.date)) : q.deathUndated);
 }
 
 /** A death that waits, in a row of the list. */

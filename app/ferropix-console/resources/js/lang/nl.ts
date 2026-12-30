@@ -90,8 +90,7 @@ export const nl: ConsoleMessages = {
             count === 1
                 ? '1 bericht gaat misschien over een andere patiënt'
                 : `${shown} berichten gaan misschien over een andere patiënt`,
-        questionsDeaths: (count: number) =>
-            count === 1 ? '1 meldt een overlijden' : `${count} melden een overlijden`,
+        questionsDeaths: (count: number) => (count === 1 ? '1 overlijden gemeld' : `${count} overlijdens gemeld`),
         questionsState: (waited: string) => `Wacht ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
@@ -475,7 +474,8 @@ export const nl: ConsoleMessages = {
         joined: 'Nummer samengevoegd',
         joinedText:
             'Dit nummer is samengevoegd met een ander nummer terwijl het bericht wachtte. Alleen "Andere patiënt" kan nog. Vraag de bron om deze persoon opnieuw te sturen.',
-        changedText: 'De bron heeft deze patiënt na het antwoord gewijzigd, dus terugdraaien kan hier niet. Laat de bron de juiste patiënt sturen.',
+        changedText:
+            'De bron heeft deze patiënt na het antwoord gewijzigd, dus terugdraaien kan hier niet. Laat de bron de juiste patiënt sturen.',
         before: 'Voor het antwoord',
         now: 'Nu',
         messages: 'Wat er wacht',
@@ -485,7 +485,8 @@ export const nl: ConsoleMessages = {
             address: 'Adres of contact',
             other: 'Iets anders',
         },
-        death: (day?: string) => (day ? `Overlijden gemeld: ${day}` : 'Overlijden gemeld, zonder datum'),
+        death: (day: string) => `Overlijden gemeld: ${day}`,
+        deathUndated: 'Overlijden gemeld, zonder datum',
         deathText: 'Wie de index vraagt, hoort dit pas als u hebt geantwoord.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Gekoppeld aan het nummer',

@@ -104,11 +104,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                         </Button>
                     </>
                 ) : (
-                    <Button
-                        variant="outline"
-                        disabled={processing || question.changed}
-                        onClick={() => start('undo')}
-                    >
+                    <Button variant="outline" disabled={processing || question.changed} onClick={() => start('undo')}>
                         {q.undo}
                     </Button>
                 )}

@@ -84,7 +84,7 @@ export const en = {
         sharedNumbersUnread: 'Numbers with too many holders could not be read',
         questionsItem: (count: number, shown: string) =>
             count === 1 ? '1 message may be about another patient' : `${shown} messages may be about another patient`,
-        questionsDeaths: (count: number) => (count === 1 ? '1 reports a death' : `${count} report a death`),
+        questionsDeaths: (count: number) => (count === 1 ? '1 death reported' : `${count} deaths reported`),
         questionsState: (waited: string) => `Waiting ${waited}`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
@@ -467,7 +467,8 @@ export const en = {
         joined: 'Number merged',
         joinedText:
             'This number was merged into another one while the message waited. Only "Another patient" is left. Ask the source to send this person again.',
-        changedText: 'The source changed this patient after the answer, so it cannot be undone here. Have the source send the right patient.',
+        changedText:
+            'The source changed this patient after the answer, so it cannot be undone here. Have the source send the right patient.',
         before: 'Before the answer',
         now: 'Now',
         messages: 'What waits',
@@ -477,7 +478,8 @@ export const en = {
             address: 'Address or contact',
             other: 'Something else',
         },
-        death: (day?: string) => (day ? `Death reported: ${day}` : 'Death reported, no date given'),
+        death: (day: string) => `Death reported: ${day}`,
+        deathUndated: 'Death reported, no date given',
         deathText: 'Nobody who asks the index learns of it until you answer.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Linked to the number',

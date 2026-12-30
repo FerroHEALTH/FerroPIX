@@ -21,7 +21,7 @@ use crate::feed::untaken::Why;
 use crate::feed::whose::{Periods, start};
 use crate::feed::write::{self, Carried, Locked};
 use crate::store::StoreError;
-use crate::store::record::{DomainId, RecordId};
+use crate::store::record::RecordId;
 
 /// The period held of the identifier a record is fed under.
 #[derive(sqlx::FromRow)]
@@ -99,12 +99,9 @@ pub(super) struct Standing {
     unstated: bool,
     /// How they stand to the one held.
     order: Order,
-    /// When the message was.
-    at: Option<Timestamp>,
-    /// The domain and the HMAC of the identifier.
-    own: (DomainId, [u8; 32]),
-    /// The identifier as the message lists it, for a message that is newer.
-    listed: Option<Carried>,
+    /// The identifier as the message lists it, for a message that is newer. Boxed, so the other
+    /// messages do not carry its size.
+    listed: Option<Box<Carried>>,
 }
 
 impl Standing {
@@ -128,17 +125,16 @@ impl Standing {
             }
             _ => Order::default(),
         };
-        let own = (identity.domain.id, identity.own);
-        let mut carried = identity.carried.iter();
         Ok(Self {
             unstated: periods.is_none(),
             periods: periods.filter(|_periods| !order.older),
             order,
-            at,
-            own,
-            listed: carried
-                .find(|one| order.newer && (one.domain, one.hmac) == own)
-                .cloned(),
+            listed: order
+                .newer
+                .then(|| identity.carried.iter().find(|one| is_own(identity, one)))
+                .flatten()
+                .cloned()
+                .map(Box::new),
         })
     }
 
@@ -148,25 +144,27 @@ impl Standing {
         !since || self.order.newer
     }
 
-    /// Puts the identifier as the message lists it into the `carried` ones of a later message
-    /// that stated the list `since`, and no period of it.
-    pub(super) fn renew(&self, since: bool, carried: &mut Vec<Carried>) {
+    /// Puts the identifier as the message lists it into those `identity` carries, which a later
+    /// message stated `since`, with no period of it.
+    pub(super) fn renew(&self, since: bool, identity: &mut Identity) {
         if since && self.order.newer {
-            carried.retain(|one| (one.domain, one.hmac) != self.own);
-            carried.extend(self.listed.clone());
+            let mut carried = std::mem::take(&mut identity.carried);
+            carried.retain(|one| !is_own(identity, one));
+            carried.extend(self.listed.as_deref().cloned());
+            identity.carried = carried;
         }
     }
 
-    /// Writes the period that lasts longest as the one held of `record`.
+    /// Writes the period that lasts longest as the one held of `record`, stated at the time `at`.
     pub(super) async fn file(
         &self,
         transaction: &mut PgConnection,
-        record: RecordId,
+        (record, at): (RecordId, Option<Timestamp>),
         since: bool,
     ) -> Result<(), StoreError> {
         match &self.periods {
             Some(periods) if self.counts(since) => {
-                write::end_own(transaction, record, (periods.longest.as_ref(), self.at)).await
+                write::end_own(transaction, record, (periods.longest.as_ref(), at)).await
             }
             _ => Ok(()),
         }
@@ -179,4 +177,9 @@ impl Standing {
             .filter(|why| *why == Why::Older || !since)
             .or((over && self.unstated && !since).then_some(Why::Ended))
     }
+}
+
+/// Whether `one` is the identifier `identity` is fed under.
+fn is_own(identity: &Identity, one: &Carried) -> bool {
+    one.domain == identity.domain.id && one.hmac == identity.own
 }

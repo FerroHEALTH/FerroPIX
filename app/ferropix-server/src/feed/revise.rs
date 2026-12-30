@@ -271,7 +271,7 @@ impl Feeder {
             .await?;
         let message = patient;
         let since = completed.as_ref().is_some_and(listed_since);
-        stated.renew(since, &mut identity.carried);
+        stated.renew(since, &mut identity);
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,
@@ -311,7 +311,10 @@ impl Feeder {
             )
             .await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
-        stated.file(&mut *transaction, locked.id, since).await?;
+        let at = revising.stated.and_then(|stated| stated.at);
+        stated
+            .file(&mut *transaction, (locked.id, at), since)
+            .await?;
         if !since {
             self.wait(&mut *transaction, &me, message, (&domains.list, context))
                 .await?;

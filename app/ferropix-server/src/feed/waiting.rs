@@ -19,7 +19,8 @@ use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;
 use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
 use jiff::tz::Offset;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::value::{RawValue, to_raw_value};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -84,6 +85,17 @@ const fn malformed() -> StoreError {
     StoreError::Seal(SealError::Malformed)
 }
 
+/// A kept message as it is sealed.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    /// The system of the number it was sent under.
+    system: String,
+    /// The number.
+    value: String,
+    /// The FHIR R4 `Patient`.
+    patient: Box<RawValue>,
+}
+
 /// Seals `patient`, sent under `value` of `system`, for the row `id`.
 fn sealed(
     keys: &Sealer,
@@ -92,8 +104,13 @@ fn sealed(
     patient: &Patient,
 ) -> Result<Vec<u8>, StoreError> {
     let patient = patient.to_json().map_err(|_encode| DemographicsError)?;
-    let text = serde_json::json!({"system": system, "value": value, "patient": patient});
-    let text = IdentifierValue::new(text.to_string()).ok_or_else(malformed)?;
+    let kept = Kept {
+        system: system.to_owned(),
+        value: value.to_owned(),
+        patient: to_raw_value(&patient).map_err(|_json| malformed())?,
+    };
+    let text = serde_json::to_string(&kept).map_err(|_json| malformed())?;
+    let text = IdentifierValue::new(text).ok_or_else(malformed)?;
     Ok(keys.seal(id, &text)?)
 }
 

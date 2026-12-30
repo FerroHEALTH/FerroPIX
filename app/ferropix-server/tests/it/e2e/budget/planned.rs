@@ -119,3 +119,24 @@ async fn a_page_of_two_plain_patients_plans_no_table_of_periods_or_master_identi
         planned.join("\n")
     );
 }
+
+/// A question about whose a message is stands on the row a revision locks (#1428), so a
+/// message about the patient who has the number asks no table of them.
+#[tokio::test]
+async fn an_ordinary_revision_runs_no_statement_on_the_questions() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_on_one_connection(synthetic_seeds()).await;
+    let (hospital, _bsn) = hospital_identifiers();
+    let feed = fixture(Fixture::FeedHospital);
+    for status in [StatusCode::CREATED, StatusCode::OK, StatusCode::OK] {
+        let answer = harness.feed(HOSPITAL_DOMAIN, &hospital, &feed).await;
+        assert_eq!(status, answer.status, "{}", answer.body);
+    }
+    for (statement, _runs) in plans(&harness).await {
+        for table in ["holder_question", "waiting_message"] {
+            assert!(!statement.contains(table), "{statement}");
+        }
+    }
+}

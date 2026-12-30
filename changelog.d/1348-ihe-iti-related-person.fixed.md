@@ -1,1 +1,0 @@
-- `ihe-iti` 0.45.8: the ITI-93 reader completes a relative reference of a link to a `RelatedPerson` with the server that the `fullUrl` of the entry names (FHIR R4, resolving references in Bundles).

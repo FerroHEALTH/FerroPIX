@@ -143,13 +143,18 @@ gets no record back by this: have them sent under a number that is theirs now.
 
 ## Numbers that were removed or passed on, from v0.0.78
 
-**Under the numbers a hospital gives itself, those of a `local` domain, one message is refused
-that was stored before:** one with another given name and another birth date than the patient who
-has the number. It was written over that patient, with a warning. Send the same patient in two
-messages, the name first, and another patient under a number of their own. Have the systems that
-register an unknown patient or a newborn send the name with the use `temp`, or `TEMP` in XPN-7:
-then the real name and birth date are taken in one message
-([how it is read](matching.md#the-number-a-record-is-fed-under)).
+**Under the numbers a hospital gives itself, those of a `local` domain, a message about another
+person is still written over the patient who has the number**
+([#1428](https://github.com/FerroHEALTH/FerroPIX/issues/1428)). Nothing is refused there. The source
+gets a warning at `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7, which says that the
+given name, the birth date, or the family name and the birth date were changed and asks whether it
+is another patient ([when it is sent](matching.md#a-message-that-is-refused)).
+
+- Have somebody read these warnings and compare each patient with the source.
+- Never give a used number to another person.
+- If it happened, send the patient who had the number again, and the other one under a number of
+  their own. Then let a steward look at what both are linked to, and look in the systems that asked
+  FerroPIX in between: what they stored for the second person can be in the record of the first.
 
 The rest concerns the numbers of an `authoritative` domain. A source sees more messages refused
 than under v0.0.77, each with `422` or `AE` and a text that says what to send:

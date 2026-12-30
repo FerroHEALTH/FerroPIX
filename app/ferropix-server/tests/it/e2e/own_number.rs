@@ -28,7 +28,7 @@ use super::{BSN_SYSTEM, assert_blocks_mirror, bsn};
 
 /// Feeds the patient `given` under `value` of `system`, valid for `period`, and returns
 /// the warnings.
-async fn under(
+pub(super) async fn under(
     harness: &Harness,
     (system, value): (&str, &str),
     given: &str,

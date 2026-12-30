@@ -14,6 +14,7 @@
 
 use ferropix_server::config::section::db::DbSettings;
 use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::pdqm::patient::{Person, patients};
 use ferropix_server::store::{Job, Store};
 use ferropix_testkit::containers::{Postgres, e2e_enabled, postgres};
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
@@ -446,4 +447,55 @@ async fn a_page_of_several_shows_what_the_master_identity_states_at_its_own_pati
             .iter()
             .any(|entry| entry["resource"]["id"] == SECOND)
     );
+}
+
+/// A person merged away between the two reads of a page, as the message of a feed outside
+/// a snapshot can meet, keeps the demographics the first read gave. The policy of the case
+/// hides that person from the second read.
+#[tokio::test]
+async fn a_patient_the_second_read_of_a_page_misses_keeps_its_demographics() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    let gp = json!([{"reference": "Practitioner/gp-1"}]);
+    master(&harness, &json!({"generalPractitioner": gp})).await;
+    source(&harness, HOSPITAL, &json!({})).await;
+    let other = json!({"name": [{"family": "Zandvliet", "given": ["Ilse"]}]});
+    let body = serde_json::from_value(patient(&[(LABORATORY_DOMAIN, "L-9")], &other));
+    let fed = harness
+        .feed(LABORATORY_DOMAIN, "L-9", &body.expect("a patient"))
+        .await;
+    assert!(fed.status.is_success(), "{}", fed.body);
+    let second = uuid::Uuid::try_parse(SECOND).expect("an id");
+    let found = owner(&harness, LABORATORY_DOMAIN, "L-9").await;
+    let beside = found[0].trim_start_matches("Patient/");
+    let beside = uuid::Uuid::try_parse(beside).expect("an id");
+    let pool = harness.store.pool();
+    for statement in [
+        "CREATE SEQUENCE pix.reads",
+        "CREATE POLICY gone ON pix.person_served
+         USING (master_id IS NULL OR nextval('pix.reads') = 1)",
+        "ALTER TABLE pix.person_served ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .expect("the case is set up");
+    }
+    let mut connection = pool.acquire().await.expect("a connection");
+    let persons = [second, beside].map(|id| Person { id, survivor: None });
+    let sealer = harness.store.sealer();
+    let read = patients(&mut connection, sealer, "https://pix.example", &persons)
+        .await
+        .expect("the page reads");
+    let reads: i64 = sqlx::query_scalar("SELECT last_value FROM pix.reads")
+        .fetch_one(pool)
+        .await
+        .expect("the reads are counted");
+    assert_eq!(2, reads, "the second read did not find the person");
+    for id in [second, beside] {
+        let shown = serde_json::to_value(&read[&id]).expect("a patient");
+        assert_eq!("Zandvliet", shown["name"][0]["family"], "{shown}");
+    }
 }

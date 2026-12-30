@@ -186,9 +186,12 @@ pub async fn patients(
     let first = by_count(&ids, served!(one, whole), served!(many, leading));
     let mut rows: Vec<ServedRow> = read_served(&mut *connection, first, &ids).await?;
     let lacking: Vec<Uuid> = rows
-        .extract_if(.., |(_, _, _, _, lacks)| *lacks)
-        .map(|(person, ..)| person)
+        .iter()
+        .filter(|(_, _, _, _, lacks)| *lacks)
+        .map(|(person, ..)| *person)
         .collect();
+    // NOTE: no specification governs this: our own design; the later row of a person stands, and a
+    // person merged away between the two reads outside a snapshot keeps the first.
     if !lacking.is_empty() {
         rows.extend(read_served(&mut *connection, served!(many, whole), &lacking).await?);
     }

@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use ferropix_server::feed::ended;
 use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::pdqm::patient;
 use ferropix_server::store::outbox::Wake;
 use ferropix_server::store::xref;
 use ferropix_testkit::containers::e2e_enabled;
@@ -23,6 +24,7 @@ use serde_json::json;
 
 use super::feed_sender::{feeding, rows, subscribe};
 use super::hl7v2::{V2, adt, bsn_cx, code};
+use super::own_number::{named, number_of, reference, under};
 use super::periods::{fed, valid};
 use super::pixm::{Harness, synthetic_seeds};
 use super::undone::{merge_of, owner, undo};
@@ -453,4 +455,76 @@ async fn a_page_under_way_sees_no_number_that_ends_or_comes_meanwhile() {
     let mut next = harness.store.snapshot().await.expect("a snapshot");
     let after = both(&harness, &mut next, &persons).await;
     assert_eq!(vec![1, 2], numbers(&after), "the next answer sees both");
+}
+
+/// A page of several shows each patient as the patient read alone: one of two records that
+/// hold one number, the hospital's until a day and the laboratory's for good, one fed under
+/// a number that is over, and one merged into the last.
+#[tokio::test]
+async fn each_patient_of_a_page_of_several_is_the_one_read_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    limited(&harness).await;
+    let shared = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+    let laboratory = (LABORATORY_DOMAIN, "L-1", "Mira");
+    fed(&harness, laboratory, std::slice::from_ref(&shared)).await;
+    under(
+        &harness,
+        (BSN_SYSTEM, bsn(1).expose()),
+        "Nora",
+        &super::own_number::ended(),
+    )
+    .await;
+    for (value, given) in [("H-4", "Tess"), ("H-5", "Wim")] {
+        fed(&harness, (HOSPITAL_DOMAIN, value, given), &[]).await;
+    }
+    let id = |reference: &str| {
+        let id = reference.trim_start_matches("Patient/");
+        uuid::Uuid::try_parse(id).expect("an id")
+    };
+    let mira = id(&owner(&harness, HOSPITAL_DOMAIN, "H-1").await[0]);
+    assert_eq!(
+        mira,
+        id(&owner(&harness, LABORATORY_DOMAIN, "L-1").await[0])
+    );
+    let nora = id(&reference(&named(&harness, "Nora").await)[0]);
+    let subsumed = id(&owner(&harness, HOSPITAL_DOMAIN, "H-4").await[0]);
+    let survivor = id(&owner(&harness, HOSPITAL_DOMAIN, "H-5").await[0]);
+    merge(&harness, "H-4", "H-5").await;
+
+    let mut state = harness.store.snapshot().await.expect("a snapshot");
+    let persons = patient::persons(&mut state, &[mira, nora, subsumed, survivor])
+        .await
+        .expect("the persons read");
+    let persons: Vec<patient::Person> = persons.into_values().collect();
+    assert_eq!(4, persons.len(), "four persons");
+    let sealer = harness.store.sealer();
+    let page = patient::patients(&mut state, sealer, "https://pix.example", &persons)
+        .await
+        .expect("the page reads");
+    for person in &persons {
+        let alone = patient::patients(&mut state, sealer, "https://pix.example", &[*person])
+            .await
+            .expect("the patient reads");
+        assert_eq!(alone.get(&person.id), page.get(&person.id));
+    }
+    let shown = |id| serde_json::to_value(&page[&id]).expect("a patient");
+    let numbers = |id| -> Vec<serde_json::Value> {
+        let patient = shown(id);
+        let held = patient["identifier"].as_array().expect("identifiers");
+        held.iter()
+            .filter(|held| held["system"] == BSN_SYSTEM)
+            .cloned()
+            .collect()
+    };
+    let [held] = numbers(mira).try_into().expect("one number, held twice");
+    assert_eq!(shared["value"], held["value"]);
+    assert!(held["period"].is_null(), "the longest period: {held}");
+    assert_eq!("old", number_of(&shown(nora))["use"]);
+    let merged = shown(subsumed);
+    assert_eq!("replaced-by", merged["link"][0]["type"], "{merged}");
+    assert_eq!(Some(1), merged["identifier"].as_array().map(Vec::len));
+    assert_eq!(0, numbers(survivor).len());
 }

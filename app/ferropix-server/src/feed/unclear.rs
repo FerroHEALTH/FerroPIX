@@ -43,7 +43,7 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
             }
             Self::Person => {
-                "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message"
+                "not yet in the index, kept for a data steward: this identifier is of a patient with another given name, birth date or national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send one change at a time, each in a message of its own"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward"
@@ -78,7 +78,7 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Person => {
-                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: use a number of their own; the same, and urgent: only the name changed, then the birth date"
+                "not yet in the index, kept for a data steward: this number is of a patient with another given name, birth date or national number; do not send it again; another patient: use a number of their own; the same, and urgent: send one change at a time"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"

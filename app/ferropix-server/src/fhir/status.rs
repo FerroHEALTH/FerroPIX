@@ -370,7 +370,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message",
+            "not yet in the index, kept for a data steward: this identifier is of a patient with another given name, birth date or national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send one change at a time, each in a message of its own",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Said),

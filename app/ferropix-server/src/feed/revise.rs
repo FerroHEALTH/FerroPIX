@@ -23,6 +23,7 @@ use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::order::Standing;
 use crate::feed::unclear::Holder;
+use crate::feed::waiting::person;
 use crate::feed::whose::{Periods, Target};
 use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
@@ -239,8 +240,7 @@ impl Feeder {
         let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
         if let Some(asked) = target.locked.filter(asked) {
             // Boxed, so the other messages do not carry its size.
-            let keys = self.store.sealer();
-            Box::pin(waiting::ask(&mut *transaction, keys, &asked, patient)).await?;
+            Box::pin(waiting::ask(&mut *transaction, self, &asked, patient)).await?;
         }
         let held = (dated(target.locked), periods);
         let stated = Standing::read(transaction, held, (revising, identity)).await?;
@@ -339,6 +339,10 @@ impl Feeder {
                 context,
             )
             .await?;
+        if written.changed.differs && locked.holder == Holder::Local {
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(person::numbered(&mut *transaction, &locked, &me)).await?;
+        }
         label::state(&mut *transaction, locked.id, confidentiality).await?;
         stated
             .file(&mut *transaction, (locked.id, revising), since)

@@ -153,3 +153,18 @@ async fn a_national_number_put_right_with_a_name_waits_and_each_by_itself_does_n
         );
     }
 }
+
+#[tokio::test]
+async fn a_national_number_and_a_birth_date_put_right_one_by_one_answer_the_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = asking(face, FATHER, SON).await;
+        sent.taken(FATHER.national(2), &[]).await;
+        assert_eq!(1, questions(&sent).await.len(), "{face:?}: not yet");
+        sent.taken(SON, &["birth date"]).await;
+        sent.has(SON, 1).await;
+        assert!(questions(&sent).await.is_empty(), "{face:?}");
+    }
+}

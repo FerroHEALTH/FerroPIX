@@ -283,8 +283,8 @@ pub enum Another {
     /// The one held had no name of their own, and the one of the message is born at another
     /// time or states another sex.
     Unnamed,
-    /// The birth dates differ and no given name of one is a given name of the other or its
-    /// beginning, as an initial is.
+    /// The birth dates differ and no first given name of one is a first given name of the other or
+    /// its beginning, as an initial is.
     Yes,
 }
 
@@ -297,6 +297,9 @@ pub struct Changed {
     pub born: Born,
     /// Whether the two are different patients.
     pub another: Another,
+    /// Whether the birth date or the first given name is one that the two do not share. Each alone
+    /// can be a correction, and says more beside another number of a person.
+    pub differs: bool,
 }
 
 impl Changed {
@@ -314,7 +317,8 @@ impl Changed {
 /// does is of [`Changed::another`] patient. Each of the two alone may be corrected, and a
 /// family name alone says nothing, since a marriage changes one: with another birth date it
 /// is told ([`Born::WithFamily`]). Two dates differ in what both state. A sex both state alike says nothing either. Nobody is another patient where one
-/// states no given name or no birth date. A given name is [`Changed::given`] only when the
+/// states no given name or no birth date. A second name or an initial behind the
+/// first says nothing, since many have it (#1447). A given name is [`Changed::given`] only when the
 /// message lists the former one no more, as an initial that is written out is, and a name
 /// or a date the head did not state is no change. No specification governs the rule: our
 /// own design.
@@ -330,11 +334,7 @@ pub fn changed(
 ) -> Result<Changed, FeaturesError> {
     let mut reader = Reader(features);
     reader.multiple_birth()?;
-    let given = || fed.names.iter().flat_map(|name| &name.given);
-    let first = |held: &str| {
-        let mut names = fed.names.iter().filter_map(|name| name.given.first());
-        names.any(|given| given == held)
-    };
+    let firsts = || fed.names.iter().filter_map(|name| name.given.first());
     let family = |held: &str| {
         fed.names
             .iter()
@@ -350,9 +350,11 @@ pub fn changed(
         for at in 0..reader.byte()? {
             let held = reader.text()?;
             named = true;
-            kept |= at == 0 && first(held);
-            shared |=
-                given().any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
+            if at == 0 {
+                kept |= firsts().any(|given| given == held);
+                shared |= firsts()
+                    .any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
+            }
         }
     }
     let held = reader.birth()?;
@@ -370,10 +372,12 @@ pub fn changed(
     } else {
         Born::Kept
     };
+    let renamed = named && !shared && firsts().next().is_some();
     Ok(Changed {
         given: given_changed,
         born,
-        another: if other && named && !shared && given().next().is_some() {
+        differs: other || renamed,
+        another: if other && renamed {
             Another::Yes
         } else {
             Another::No

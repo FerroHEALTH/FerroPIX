@@ -428,7 +428,8 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   corrected birth date in one message, and both are told. That holds while the two birth dates
   are full and at most 180 days apart and the sex in both is the same. An adult under the number
   of a baby is refused. **Another child with the same birth date is stored over the baby,** with
-  a warning at the name: compare the two. The other way about, "Mirabel"
+  a warning at the name: compare the two. While the patient stays nameless, another birth date is
+  told. The other way about, "Mirabel"
   who becomes "Baby girl" with another birth date is refused. Without the use, FerroPIX reads
   "Baby girl" as the name of the child, and the two corrections need two messages.
 - **A changed given name or birth year is always told, and so is another birth date with

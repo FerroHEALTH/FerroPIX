@@ -61,8 +61,8 @@ fn may_be(held: &Subject, fed: &Subject) -> bool {
 /// for want of one read as no given name.
 ///
 /// Whoever gets a name of their own may be the patient held (`may_be`), and it is told as a
-/// change of the name. To have none any more is no proof of the same patient. Where both have
-/// one of their own, those are compared.
+/// change of the name. To have none any more is no proof of the same patient. Where neither
+/// has one, another birth date is told. Where both have one of their own, those are compared.
 ///
 /// # Errors
 /// Returns [`FeaturesError`] when `held` states more than features hold.
@@ -71,23 +71,24 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
         return Ok(changed);
     }
     let (was, is) = (Given::of(held), Given::of(fed));
+    let apart = features::born_apart(held, fed);
+    let born = match changed.born {
+        Born::Kept if apart => Born::Changed,
+        born => born,
+    };
     Ok(match (was.named, is.named) {
         (false, true) if was.wanting => Changed {
             given: true,
             another: changed.another && !may_be(held, fed),
-            ..changed
+            born,
         },
-        (true, false) if is.wanting => {
-            let other = features::born_apart(held, fed);
-            Changed {
-                given: true,
-                born: match changed.born {
-                    Born::Kept if other => Born::Changed,
-                    born => born,
-                },
-                another: other,
-            }
-        }
+        (true, false) if is.wanting => Changed {
+            given: true,
+            born,
+            another: apart,
+        },
+        // One stand-in is given to many, so another date is told; it can be an estimate put right.
+        (false, false) if was.wanting && is.wanting => Changed { born, ..changed },
         (true, true) => features::changed(&features::encode(&was.own)?, &is.own, held.birth_month)?,
         _ => changed,
     })

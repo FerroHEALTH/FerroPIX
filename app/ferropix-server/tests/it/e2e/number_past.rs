@@ -47,7 +47,7 @@ pub(super) struct Message {
     local: bool,
     /// The family name.
     family: &'static str,
-    /// The first given name.
+    /// The given names, `^` between two.
     given: &'static str,
     /// The use of the name as FHIR R4 has it, empty when it is not stated.
     named: &'static str,
@@ -130,7 +130,7 @@ impl Message {
     }
 
     /// The `Patient` that states it.
-    fn patient(self) -> Value {
+    pub(super) fn patient(self) -> Value {
         let (system, value) = self.number();
         let mut number = json!({"system": system, "value": value});
         for (name, day) in [("start", self.days.0), ("end", self.days.1)] {
@@ -138,7 +138,10 @@ impl Message {
                 number["period"][name] = json!(day);
             }
         }
-        let mut name = json!({"family": self.family, "given": [self.given]});
+        let mut name = json!({"family": self.family});
+        if !self.given.is_empty() {
+            name["given"] = self.given.split('^').collect();
+        }
         if !self.named.is_empty() {
             name["use"] = json!(self.named);
         }
@@ -178,12 +181,19 @@ impl Message {
         } else {
             "|REGISTRY|CITY|"
         };
+        // XPN-7 says what the name is, behind the given names of XPN-2 and XPN-3.
+        let second = 5 - self.given.matches('^').count();
         adt("A08", control, number, 0, &digits(self.born))
             .replacen("|F\rPV1", sex, 1)
             .replacen("|ADT|EAST|", sender, 1)
             .replacen(
                 "Proefsma^Ada^^^^^L",
-                &format!("{}^{}^^^^^{named}", self.family, self.given),
+                &format!(
+                    "{}^{}{}{named}",
+                    self.family,
+                    self.given,
+                    "^".repeat(second)
+                ),
                 1,
             )
     }
@@ -284,6 +294,13 @@ impl Sent {
         let answer = self.v2.send(text).await;
         assert_eq!("AA", code(&answer), "{answer}");
         assert!(answer.contains("kept for a data steward"), "{answer}");
+    }
+
+    /// Sends the HL7 v2 message `text`, which is taken.
+    pub(super) async fn takes(&self, text: &str) {
+        let answer = self.v2.send(text).await;
+        assert_eq!("AA", code(&answer), "{answer}");
+        assert!(!answer.contains("kept for a data steward"), "{answer}");
     }
 
     /// Moves the clock of the store to `moment`.

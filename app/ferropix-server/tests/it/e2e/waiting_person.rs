@@ -25,10 +25,10 @@ use super::{APP_ROLE, fresh_key, settings};
 
 /// What a question is on and how much waits for its answer: its id, its state, the version of
 /// its record, its last message and how many wait.
-type Question = (Uuid, String, i32, Option<Uuid>, i64);
+pub(super) type Question = (Uuid, String, i32, Option<Uuid>, i64);
 
 /// The questions, the first asked first.
-async fn questions(sent: &Sent) -> Vec<Question> {
+pub(super) async fn questions(sent: &Sent) -> Vec<Question> {
     sqlx::query_as(
         "SELECT q.id, q.state, r.head_version,
                 (SELECT m.id FROM pix.waiting_message m WHERE m.question_id = q.id
@@ -43,7 +43,7 @@ async fn questions(sent: &Sent) -> Vec<Question> {
 }
 
 /// The one question there is, and the answer of a steward who was shown it.
-async fn asked(sent: &Sent, waiting: i64) -> Answer {
+pub(super) async fn asked(sent: &Sent, waiting: i64) -> Answer {
     let questions = questions(sent).await;
     let [(question, state, version, Some(message), count)] = questions.as_slice() else {
         panic!("one question: {questions:?}");
@@ -58,7 +58,7 @@ async fn asked(sent: &Sent, waiting: i64) -> Answer {
 }
 
 /// The steward.
-fn steward() -> Context {
+pub(super) fn steward() -> Context {
     Context {
         actor: String::from("steward"),
         channel: Channel::Fhir,
@@ -68,14 +68,14 @@ fn steward() -> Context {
 }
 
 /// Says that both are one patient.
-async fn one(feeder: &Feeder, answer: &Answer) -> Result<(), DecideError> {
+pub(super) async fn one(feeder: &Feeder, answer: &Answer) -> Result<(), DecideError> {
     let (transaction, _) = answer::one(feeder, answer, &steward()).await?;
     transaction.commit().await.expect("the answer is committed");
     Ok(())
 }
 
 /// Says that they are two.
-async fn another(feeder: &Feeder, answer: &Answer) {
+pub(super) async fn another(feeder: &Feeder, answer: &Answer) {
     let answered = answer::another(feeder, answer, &steward()).await;
     let (transaction, _) = answered.expect("two patients");
     transaction.commit().await.expect("the answer is committed");
@@ -96,7 +96,7 @@ async fn undone(sent: &Sent, feeder: &Feeder, question: Uuid) {
 }
 
 /// Mira under a number of the hospital, and a message of Ilse that waits.
-async fn asking(face: Face) -> Sent {
+pub(super) async fn asking(face: Face) -> Sent {
     let mut sent = Sent::start(face).await;
     sent.taken(MIRA.local(), &[]).await;
     sent.refused(ILSE.local()).await;

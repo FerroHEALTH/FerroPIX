@@ -109,7 +109,7 @@ async fn a_death_and_an_address_wait_with_the_correction_and_are_applied_with_it
     if !e2e_enabled() {
         return;
     }
-    let mut sent = asking(Face::V2).await;
+    let sent = asking(Face::V2).await;
     let feeder = sent.feeder();
     let death = ILSE.local().born("").adt("W-1");
     let death = death.replacen("|F\rPV1", &format!("|F{}Y\rPV1", "|".repeat(22)), 1);
@@ -139,7 +139,7 @@ async fn when_one_kept_message_fails_none_is_applied_and_the_question_stays() {
     if !e2e_enabled() {
         return;
     }
-    let mut sent = asking(Face::V2).await;
+    let sent = asking(Face::V2).await;
     let feeder = sent.feeder();
     let address = MIRA.local().given("").born("").adt("W-1");
     sent.waits(&address.replacen("|F\rPV1", "|F|||Lindelaan 1^^Utrecht\rPV1", 1))

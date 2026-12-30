@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::unclear::{Holder, Unclear};
+use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store};
 use crate::matching::features::{self, Changed};
@@ -411,7 +411,7 @@ impl Feeder {
                 Err(FeedError::HolderUnclear(late(when)))
             }
             Whose::Present => Ok(Target {
-                locked: Some(present.asked(Holder::Asked)),
+                locked: Some(present.asked(unclear::Holder::Asked)),
                 head,
                 from: None,
             }),

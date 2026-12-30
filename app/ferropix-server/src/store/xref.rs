@@ -606,8 +606,10 @@ macro_rules! identifiers_of_many {
 }
 
 /// Reads every identifier of each of `persons` as [`identifiers`] reads one
-/// person's, by person: of several in one statement, and in a second those of the persons
-/// with a record that is `dated`, for which the first says nothing.
+/// person's, by person.
+///
+/// Those of several persons come in one statement, and in a second for the persons with a
+/// record that is `dated`, for whom the first says nothing.
 ///
 /// Both read one state of the store, and one moment of the clock, when `connection` is in a
 /// transaction of one snapshot ([`Store::snapshot`]), as an answer's is.

@@ -64,8 +64,9 @@ macro_rules! shown {
 
 pub(crate) use shown;
 
-/// What each person serves, one row per person `asked!` names: the person, its demographics,
-/// the strictest confidentiality of its records, `false` when each of them is one its Source
+/// What each person serves, one row per person `asked!` names.
+///
+/// A row holds the person, its demographics, the strictest confidentiality of its records, `false` when each of them is one its Source
 /// calls inactive, and whether the demographics lack what its master identity states.
 ///
 /// The demographics are the head version's of the record `pix.person_served` names, with

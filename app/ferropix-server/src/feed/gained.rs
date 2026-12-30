@@ -282,6 +282,7 @@ async fn relist(
         action: None,
         stated,
         unchanged: Some(true),
+        holder: None,
     };
     write::add_version(connection, keys, version, context, None).await?;
     Ok(())
@@ -332,7 +333,9 @@ pub(super) async fn take_back(
             active: true,
             removed: false,
             person: None,
+            ending: None,
             began: record::began(began)?,
+            holder: write::Holder::Settled,
         };
         let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
         numbers.retain_mut(|number| {

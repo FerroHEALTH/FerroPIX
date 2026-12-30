@@ -67,6 +67,11 @@ pub enum Why {
     NotFed,
     /// Its Source says it is no longer valid.
     Over,
+    /// It is the one the message feeds, and its Source says it is no longer valid.
+    Ended,
+    /// It is the one the message feeds, another patient had it before, and the message
+    /// began a new patient.
+    PassedOn,
     /// Its Source says it is not valid yet, and a merge gives none that is not.
     Early,
     /// The surviving patient of a merge did not take it.
@@ -124,7 +129,12 @@ pub fn untaken<'a>(
     let merge = applied.action == Action::ResolveDuplicate;
     let mut unlisted = applied.declined.clone();
     let mut untaken = Vec::new();
+    let (mut own, mut valid) = (None, false);
     for (place, identifier) in listed.enumerate() {
+        if identifier.is_fed_by(fed) {
+            own = own.or(Some(place));
+            valid |= !identifier.over;
+        }
         let declined = !applied.declined.is_empty()
             && key(domains, keys, &identifier).is_some_and(|key| {
                 unlisted.retain(|other| *other != key);
@@ -137,6 +147,16 @@ pub fn untaken<'a>(
             });
         }
     }
+    if valid {
+        // A renewed identifier is listed with the period it had too.
+        untaken.retain(|untaken| untaken.why != Why::Ended);
+    }
+    if applied.passed_on {
+        untaken.push(Untaken {
+            place: own,
+            why: Why::PassedOn,
+        });
+    }
     if !unlisted.is_empty() {
         untaken.push(Untaken {
             place: None,
@@ -144,6 +164,16 @@ pub fn untaken<'a>(
         });
     }
     untaken
+}
+
+impl Listed<'_> {
+    /// Whether it is one the message `fed`.
+    fn is_fed_by(&self, fed: &Fed<'_>) -> bool {
+        self.system == Some(fed.system)
+            && self
+                .value
+                .is_some_and(|value| fed.values.iter().any(|own| same(fed.system, own, value)))
+    }
 }
 
 /// Returns why `identifier` does not find the patient, `None` when it does or
@@ -156,7 +186,7 @@ fn judged(
     merge: bool,
     declined: bool,
 ) -> Option<Why> {
-    let (Some(system), Some(value)) = (identifier.system, identifier.value) else {
+    let (Some(system), Some(_)) = (identifier.system, identifier.value) else {
         return Some(Why::Unnamed);
     };
     let Some(domain) = in_use(&domains.list, system) else {
@@ -164,8 +194,8 @@ fn judged(
     };
     let found = domain.kind == DomainKind::Authoritative;
     if system == fed.system {
-        if fed.values.iter().any(|own| same(system, own, value)) {
-            return None;
+        if identifier.is_fed_by(fed) {
+            return (found && identifier.over).then_some(Why::Ended);
         }
         if merge || !found {
             return Some(Why::NotFed);

@@ -26,7 +26,7 @@ use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
 use crate::store::blocking::carried_keys;
 use crate::store::evidence;
-use crate::store::held::Held;
+use crate::store::held::{Held, carried_now};
 use crate::store::record;
 
 /// One record of a pair.
@@ -145,7 +145,7 @@ pub async fn stands(
 }
 
 /// A record's scoring features and their version, and the keys of the
-/// identifiers its head carries.
+/// identifiers its head carries now.
 type HeadRow = (Uuid, Option<Vec<u8>>, Option<i16>, Option<Vec<u8>>);
 
 /// Scores the current versions of `pair` with `scorer`, with the evidence a
@@ -175,10 +175,12 @@ pub async fn rescored(
         .fetch_one(&mut *connection)
         .await?;
     let found = evidence::unpack(&stored)?;
-    let rows: Vec<HeadRow> = sqlx::query_as(
-        "SELECT record_id, features, features_version, carried
-         FROM pix.record_block WHERE record_id IN ($1, $2)",
-    )
+    let rows: Vec<HeadRow> = sqlx::query_as(concat!(
+        "SELECT r.id, b.features, b.features_version, ",
+        carried_now!(),
+        " FROM pix.record_block b JOIN pix.source_record r ON r.id = b.record_id
+         WHERE b.record_id IN ($1, $2)"
+    ))
     .bind(pair.a.record)
     .bind(pair.b.record)
     .fetch_all(&mut *connection)

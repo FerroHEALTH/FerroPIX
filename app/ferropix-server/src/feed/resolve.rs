@@ -20,6 +20,7 @@ use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
+use crate::matching::features::Changed;
 use crate::matching::subject::IdentifierKey;
 use crate::store::Store;
 use crate::store::held::{self, Held};
@@ -64,6 +65,8 @@ impl Feeder {
         let fed = Fed::new(patient, &carried, None)?;
         let locked =
             write::lock_or_insert(&mut *transaction, &self.store, domain, &subsumed, &fed).await?;
+        self.one_patient(&mut *transaction, (&locked, patient), &kept, &domains.list)
+            .await?;
         let before = if locked.active && !locked.created && !locked.removed {
             beside(
                 current(&mut *transaction, keys, locked.id, &domains.list)
@@ -129,6 +132,8 @@ impl Feeder {
             scored: linked.scored,
             domains: Some(Arc::new(domains)),
             declined,
+            passed_on: false,
+            changed: Changed::default(),
         })
     }
 }

@@ -219,6 +219,27 @@ async fn concerned(store: &Store) -> Told {
 }
 
 #[tokio::test]
+async fn a_subscriber_past_its_end_gets_no_update_of_a_person_who_stays_and_is_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    both(&harness).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    subscribe(&store, "Patient", ENDPOINT).await;
+    sqlx::query(
+        "UPDATE pix.subscription
+         SET resource = resource || jsonb_build_object('end', '2020-01-31T12:00:00Z')",
+    )
+    .execute(store.pool())
+    .await
+    .expect("its end has passed");
+    let Told { recipients, .. } = concerned(&store).await;
+    assert_eq!(0, waiting(&store).await, "an update holds demographics");
+    assert!(recipients.untold.contains(ENDPOINT), "{recipients:?}");
+}
+
+#[tokio::test]
 async fn a_subscriber_of_one_number_that_no_message_tells_is_named() {
     if !e2e_enabled() {
         return;

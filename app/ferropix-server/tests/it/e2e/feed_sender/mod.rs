@@ -9,6 +9,7 @@
 //!   `error` with the text once the attempts are spent, and it receives every
 //!   message in order once it takes them again, by itself, after an enable or
 //!   after an operator has it tried (#1264);
+//! - a subscription past the end its subscriber stated gets no later change;
 //! - no identifier or name reaches the log;
 //! - a steward merge and its revert each queue one message per matching
 //!   subscription;
@@ -48,6 +49,7 @@ use super::BSN_SYSTEM;
 use super::pixm::{Harness, SOURCE, synthetic_seeds};
 
 mod delivery;
+mod end;
 mod identifiers;
 mod pseudonyms;
 mod steward;

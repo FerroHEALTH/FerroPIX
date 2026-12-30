@@ -20,7 +20,7 @@ use crate::store::ending::{self, Ended, Ender};
 use crate::store::outbox::{Channel, News};
 use crate::store::record::PersonId;
 use crate::store::seal::{IdentifierValue, SealError};
-use crate::store::subscription::{self, Audience};
+use crate::store::subscription::{self, Audience, past_end};
 
 /// What a message that was withdrawn by an erasure reads as its last failure.
 const WITHDRAWN: &str = "withdrawn: it told of an erased record";
@@ -259,9 +259,10 @@ pub(super) async fn unasked(
 ///
 /// A subscriber held the person when a message to it was withdrawn or its criteria named
 /// them, so one with no message of the act is not told. One that is ending is sent a
-/// deletion alone, so it is named without one, whatever its criteria were: it can hold
-/// the person. An ITI-10 notification names the numbers that are left alone, so a consumer
-/// without one is not told either. A message about somebody else tells nobody of the act.
+/// deletion alone, and so is one past the end its subscriber stated: each is named without
+/// one, whatever its criteria were, since it can hold the person. An ITI-10 notification
+/// names the numbers that are left alone, so a consumer without one is not told either. A
+/// message about somebody else tells nobody of the act.
 pub(super) async fn recipients(
     connection: &mut PgConnection,
     store: &Store,
@@ -279,14 +280,17 @@ pub(super) async fn recipients(
     .await?;
     let waiting: BTreeSet<String> = waiting.into_iter().collect();
     let ids: Vec<Uuid> = ended.iter().map(|one| one.id).collect();
-    let passed: Vec<String> = sqlx::query_scalar(
+    let passed: Vec<String> = sqlx::query_scalar(concat!(
         "SELECT DISTINCT s.endpoint FROM pix.subscription s
          WHERE (s.id = ANY($2) OR s.ending_until IS NOT NULL
+                OR (s.deleted_at IS NULL AND ",
+        past_end!(),
+        ")
                 OR s.id IN (SELECT o.subscription_id FROM pix.outbox o WHERE o.id = ANY($3)))
            AND NOT EXISTS (SELECT 1 FROM pix.outbox w
                 WHERE w.subscription_id = s.id AND w.erasure = $1 AND w.news <> 'other'
-                  AND w.delivered_at IS NULL AND w.abandoned_at IS NULL)",
-    )
+                  AND w.delivered_at IS NULL AND w.abandoned_at IS NULL)"
+    ))
     .bind(act)
     .bind(&ids)
     .bind(messages)

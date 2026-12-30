@@ -33,14 +33,14 @@ use super::undone::owner;
 use super::{BSN_SYSTEM, assert_blocks_mirror, bsn};
 
 /// The clock of the periods a store holds.
-struct Clock<'h> {
+pub(super) struct Clock<'h> {
     harness: &'h Harness,
     now: Timestamp,
 }
 
 impl<'h> Clock<'h> {
     /// Returns the clock of `harness`, at the present moment.
-    fn of(harness: &'h Harness) -> Self {
+    pub(super) fn of(harness: &'h Harness) -> Self {
         Self {
             harness,
             now: Timestamp::now(),
@@ -48,7 +48,7 @@ impl<'h> Clock<'h> {
     }
 
     /// Moves it to `moment`, and lets the pass do what is due by then.
-    async fn to(&mut self, moment: Timestamp) {
+    pub(super) async fn to(&mut self, moment: Timestamp) {
         self.before_the_pass(moment).await;
         ended::step(&self.harness.store).await.expect("a step");
     }
@@ -64,6 +64,10 @@ impl<'h> Clock<'h> {
              SET from_at = from_at - $1::bigint * interval '1 second',
                  over_at = over_at - $1::bigint * interval '1 second',
                  due_at = due_at - $1::bigint * interval '1 second'",
+            "UPDATE pix.source_record
+             SET own_doubt_at = own_doubt_at - $1::bigint * interval '1 second',
+                 own_over_at = own_over_at - $1::bigint * interval '1 second'
+             WHERE own_period IS NOT NULL",
         ] {
             sqlx::query(statement)
                 .bind(seconds)
@@ -83,12 +87,12 @@ fn hours(from: &str, to: &str) -> Vec<Timestamp> {
         .collect()
 }
 
-fn at(moment: &str) -> Timestamp {
+pub(super) fn at(moment: &str) -> Timestamp {
     moment.parse().expect("an instant")
 }
 
 /// The patients ITI-78 finds by the BSN at `index`.
-async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
+pub(super) async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
     let uri = format!(
         "/fhir/Patient?identifier={BSN_SYSTEM}%7C{}",
         bsn(index).expose()
@@ -107,7 +111,7 @@ async fn searched(harness: &Harness, index: usize) -> BTreeSet<String> {
 }
 
 /// ITI-83 for the BSN at `index`.
-async fn asked(harness: &Harness, index: usize) -> Answer {
+pub(super) async fn asked(harness: &Harness, index: usize) -> Answer {
     harness.pix_get(BSN_SYSTEM, bsn(index).expose(), &[]).await
 }
 
@@ -141,8 +145,9 @@ async fn assert_finds(
     }
 }
 
-/// How ITI-119 grades the patients it answers for Mira with the BSN at `index`.
-async fn graded_by(harness: &Harness, index: usize) -> Vec<String> {
+/// How ITI-119 grades the patients it answers for Mira with the BSN at `index`, those that
+/// match for `certain` alone when asked.
+async fn graded_by(harness: &Harness, index: usize, certain: bool) -> Vec<String> {
     let mira = json!({
         "resourceType": "Patient",
         "identifier": [{"system": BSN_SYSTEM, "value": bsn(index).expose()}],
@@ -150,7 +155,7 @@ async fn graded_by(harness: &Harness, index: usize) -> Vec<String> {
         "gender": "female",
         "birthDate": "1950-01-02"
     });
-    graded(&matched(harness, &mira, false).await)
+    graded(&matched(harness, &mira, certain).await)
         .into_iter()
         .map(|(grade, _)| grade)
         .collect()
@@ -209,7 +214,7 @@ async fn at_new_year_a_patient_is_found_at_every_hour_by_the_old_number_the_new_
             let grade = if old && new { "possible" } else { "certain" };
             assert_eq!(
                 vec![grade],
-                graded_by(&harness, index).await,
+                graded_by(&harness, index, false).await,
                 "{hour}: {valid}"
             );
         }
@@ -588,6 +593,35 @@ async fn many_numbers_that_begin_at_one_midnight_find_their_patients_before_the_
         {}
     }
     assert_blocks_mirror(harness.store.pool(), "many numbers that began").await;
+}
+
+#[tokio::test]
+async fn a_number_that_begins_is_a_certain_match_before_the_pass_has_run() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let named = zoned(&harness, "Europe/Amsterdam").await;
+    assert_eq!(StatusCode::OK, named.status, "{}", named.body);
+    renumbered(&harness, (0, "2999-12-31"), (1, "3000-01-01")).await;
+    let mut clock = Clock::of(&harness);
+    clock.before_the_pass(at("2999-12-31T22:30:00Z")).await;
+    assert_eq!(vec!["certain"], graded_by(&harness, 0, true).await);
+    assert_eq!(vec!["possible"], graded_by(&harness, 1, false).await);
+    clock.before_the_pass(at(BEGUN)).await;
+    for passed in [false, true] {
+        assert_eq!(
+            vec!["certain"],
+            graded_by(&harness, 1, true).await,
+            "the number of today, the pass has run: {passed}"
+        );
+        assert_eq!(
+            vec!["possible"],
+            graded_by(&harness, 0, false).await,
+            "the number that is over, the pass has run: {passed}"
+        );
+        ended::step(&harness.store).await.expect("a step");
+    }
 }
 
 #[tokio::test]

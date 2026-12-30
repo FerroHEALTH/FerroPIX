@@ -21,6 +21,7 @@ use ihe_iti::server::format::FormatError;
 
 use crate::audit::reserve::UNAUDITED;
 use crate::feed::erase::trace::ERASED;
+use crate::feed::unclear::Unclear;
 
 /// What a Source is told of a gender that is none, by ITI-104 and ITI-93 alike.
 pub(super) const NO_GENDER: &str =
@@ -74,6 +75,9 @@ pub enum Case {
     /// message names no active record of the domain (§2:3.104.4.2.3;
     /// `422`, §3.1.0.4.2).
     FeedSurvivorNotFound,
+    /// ITI-104: the identifier is or was another patient's, and the message does not say
+    /// which of the two it means (`422`, FHIR R4 http.html §3.1.0.4.2). Our own design.
+    FeedHolderUnclear(Unclear),
     /// Any route: no FHIR encoding the request accepts can be written
     /// (PDQm 3.2.0 §2:3.78.4.1.3, Case 5, the answer every face shares).
     NotAcceptable,
@@ -101,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 28] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -116,6 +120,12 @@ impl Case {
         Self::FeedSubsumed,
         Self::FeedErased,
         Self::FeedSurvivorNotFound,
+        Self::FeedHolderUnclear(Unclear::Another),
+        Self::FeedHolderUnclear(Unclear::Whose),
+        Self::FeedHolderUnclear(Unclear::Returned),
+        Self::FeedHolderUnclear(Unclear::Early),
+        Self::FeedHolderUnclear(Unclear::Removal),
+        Self::FeedHolderUnclear(Unclear::Merge),
         Self::NotAcceptable,
         Self::UnsupportedMediaType,
         Self::PayloadTooLarge,
@@ -132,6 +142,14 @@ impl Case {
     pub fn answer(self) -> Answer<OperationOutcome> {
         let error =
             |status, code, diagnostics| Answer::outcome(status, Severity::Error, code, diagnostics);
+        // A feed that breaks a rule of this server (FHIR R4 http.html §3.1.0.4.2).
+        let refused = |text| {
+            error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                IssueType::BusinessRule,
+                text,
+            )
+        };
         let information = |status, diagnostics| {
             Answer::outcome(
                 status,
@@ -170,31 +188,22 @@ impl Case {
                 IssueType::CodeInvalid,
                 "identifier Assigning Authority not found",
             ),
-            Self::FeedIdentifierRefused => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "an identifier's value is refused by the rule of its domain",
-            ),
+            Self::FeedIdentifierRefused => {
+                refused("an identifier's value is refused by the rule of its domain")
+            }
             Self::FeedGenderRefused => error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 IssueType::CodeInvalid,
                 NO_GENDER,
             ),
-            Self::FeedSubsumed => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "the identifier was subsumed by a resolved duplicate and takes no revision",
-            ),
-            Self::FeedErased => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                ERASED,
-            ),
-            Self::FeedSurvivorNotFound => error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                IssueType::BusinessRule,
-                "the surviving identifier names no active record of the domain",
-            ),
+            Self::FeedSubsumed => {
+                refused("the identifier was subsumed by a resolved duplicate and takes no revision")
+            }
+            Self::FeedErased => refused(ERASED),
+            Self::FeedSurvivorNotFound => {
+                refused("the surviving identifier names no active record of the domain")
+            }
+            Self::FeedHolderUnclear(why) => refused(why.in_fhir()),
             Self::NotAcceptable => FormatError::NotAcceptable.refusal(),
             Self::UnsupportedMediaType => FormatError::UnsupportedMediaType.refusal(),
             Self::PayloadTooLarge => error(
@@ -237,10 +246,11 @@ mod tests {
     use ihe_iti::outcome::IssueType;
 
     use super::Case;
+    use crate::feed::unclear::Unclear;
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 22] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 28] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -344,6 +354,48 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "the surviving identifier names no active record of the domain",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Another),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: a patient with another given name and another birth year has this identifier; if it was mistyped, send the right identifier; if it passed on, send that patient first with the end of Patient.identifier.period, then this one; if this patient was registered under the name of another person, remove the identifier and send the patient again",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Whose),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: one that includes today for the patient who has it now, the one sent before for a former patient",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Returned),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Early),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: another patient has this identifier, and its period for this one has not begun; send that patient with the end of the period, and this one on the first day or later",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Removal),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is removed: two patients had this identifier, and a removal does not say which it means; send the patient with the end of Patient.identifier.period instead",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Merge),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is merged: one identifier may be over or had another patient, and the two patients differ in name, birth date or sex; send the patient under the surviving identifier, then the merge again, or let a steward join them",
         ),
         // PDQm 3.2.0 §2:3.78.4.1.3, Case 5
         (

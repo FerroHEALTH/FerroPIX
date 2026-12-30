@@ -104,6 +104,7 @@ impl V2 {
                 sender("ADT", "EAST", HOSPITAL_DOMAIN),
                 sender("LIS", "WEST", LABORATORY_DOMAIN),
                 sender("PORTAL", "NORTH", ""),
+                sender("REGISTRY", "CITY", BSN_SYSTEM),
             ],
             namespaces: NAMESPACES
                 .iter()

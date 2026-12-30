@@ -24,6 +24,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::config::section::xcpd::AnswerDomain;
 use crate::matching::subject::MOTHERS_MAIDEN_NAME;
+use crate::store::identifier::old;
 use crate::v2::pid::birth_date;
 
 /// The `URL` scheme of a telephone number (RFC 3966).
@@ -113,6 +114,7 @@ pub fn candidate(
         patient
             .identifier
             .iter()
+            .filter(|identifier| !old(identifier))
             .filter(|identifier| system(identifier) == Some(domain.system.as_str()))
             .filter_map(|identifier| {
                 let value = identifier.value.as_ref()?.value.as_deref()?;

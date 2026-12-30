@@ -718,8 +718,41 @@ database the binary holds, so every host reads a name alike. At the offset of a 
 a day begins an hour early and ends an hour late, for a change of the clocks. A change of
 the setting counts for the messages after it, and its answer says how many numbers keep the
 moment they had. One source's end does not
-overrule another source that states the number without one. The links stand,
-and so does the identifier the record is fed under.
+overrule another source that states the number without one. The links stand.
+
+The identifier a record is fed under ends the same way in an `authoritative` domain
+(`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
+stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
+its `period` and `use` `old`. In a `local` domain it is the key of the system's own
+record, and its end changes nothing. The next patient fed under it gets a record of their
+own: the one before passes the identifier on (`former`) and keeps its versions and its
+person. Whose record a message means is asked when the identifier may be over, when it had
+another holder (`reissued`), and when the message states a period that is not now
+(`src/feed/whose.rs`):
+
+1. It states the period that is held of a patient, alone or beside the new one: that patient,
+   unless it agrees with another holder and not with them, since one insurer gives all its
+   patients one period.
+2. Its name and birth date agree with the present holder's on what a shared number asks
+   before it joins two records: the present holder. Only what the message itself states counts.
+3. The identifier may be over: a new patient. The two are always a pair for a steward, with
+   the `number_passed_on` conflict, and the Source is warned.
+4. The present holder has it still, and it had others or the period is not now: the message
+   is refused, unless it states a period of now, which is the present holder's when it agrees
+   with no former one.
+
+Whatever pointed to the holder, present or former, a message is refused when the birth years
+differ and no given name is the same. The statement that writes the version reads the
+features of the head before it for that when the demographics changed, so it costs no further
+statement. One change alone is a correction, and the sex is not weighed. A next holder who
+shares either is still written over the one before. So in every domain a revision that
+changes the first given name or the birth year is stored with a warning to its Source, and
+its audit record names the field in `outcomeDesc` (`features::changed`): the PMIR Feed audit
+profile closes its entities.
+
+Otherwise no record is written over when it cannot be told whose it is. A merge into or out of such
+an identifier needs two patients who agree, and a removal of one that had another holder is
+refused.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created
@@ -1179,6 +1212,9 @@ person as the deprecated `Patient` (PMIR 1.6.0 §2:3.93.4.1.2.4). The
 sender delivers a subscription's messages one at a time and in order, with
 the headers the subscription's `channel.header` asks for (FHIR R4
 `Subscription.channel.header`), within the retry bounds of `[pmir] feed`.
+A change after the `Subscription.end` a subscriber stated is not written for it (FHIR R4
+`Subscription.end`); an erasure is, since the subscriber may hold the patient still, which
+is our own design (GDPR Art. 19).
 It authenticates to each Patient Identity Consumer the operator names in
 `[[pmir.feed.consumers]]`, the family's endpoint table: a message whose
 channel endpoint lies under an entry's URL prefix carries that Consumer's

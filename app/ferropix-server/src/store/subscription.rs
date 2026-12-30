@@ -63,6 +63,17 @@ macro_rules! carried {
 }
 pub(crate) use carried;
 
+/// Whether the subscription `s` is past the end its subscriber stated. An end PostgreSQL
+/// cannot read is none.
+macro_rules! past_end {
+    () => {
+        "(CASE WHEN pg_input_is_valid(s.resource ->> 'end', 'timestamptz')
+               THEN (s.resource ->> 'end')::timestamptz <= now() END) IS TRUE"
+    };
+}
+
+pub(crate) use past_end;
+
 /// What became of an update.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Updated {
@@ -382,9 +393,11 @@ pub enum Audience {
     /// Those that are sent to: `active` or in `error`.
     Sent,
     /// Those that hold what they were told before, which an erasure tells (GDPR Art. 19):
-    /// one its subscriber disabled finds the message when it is enabled.
+    /// one its subscriber disabled finds the message when it is enabled. One past the end its
+    /// subscriber stated is left out, since an update holds the demographics of who stays.
     Holding,
-    /// Those, and the ones that are ending ([`crate::store::ending`]), for a deletion.
+    /// Those, the ones past the end their subscriber stated, and the ones that are ending
+    /// ([`crate::store::ending`]), for a deletion.
     Deleted,
 }
 
@@ -402,6 +415,9 @@ pub async fn fed(store: &Store) -> Result<Vec<Fed>, StoreError> {
 /// Returns every subscription of `audience`, by id, through `executor`: a transaction that
 /// changes a person reads them inside itself.
 ///
+/// One past the end its subscriber stated is told of a deletion alone, since it may hold the
+/// patient ([`Audience::Deleted`]).
+///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
 pub async fn fed_in<'c, E>(executor: E, audience: Audience) -> Result<Vec<Fed>, StoreError>
@@ -416,19 +432,22 @@ where
         Option<Uuid>,
         Option<String>,
     );
-    let rows: Vec<Row> = sqlx::query_as(concat!(
+    // NOTE: FHIR R4 Subscription.end: "The time for the server to turn the subscription off."
+    let rows: Vec<Row> =
+        sqlx::query_as(concat!(
         "SELECT s.id, s.criteria, s.endpoint, s.resource #>> '{channel,payload}', d.id, d.namespace
          FROM pix.subscription s LEFT JOIN LATERAL ",
         carried!(),
         " ON true
-         WHERE (s.deleted_at IS NULL AND ($1 OR s.status IN ('active', 'error')))
+         WHERE (s.deleted_at IS NULL AND ($1 OR s.status IN ('active', 'error'))
+                AND ($2 OR NOT ", past_end!(), "))
             OR ($2 AND s.ending_until > now())
          ORDER BY s.id"
     ))
-    .bind(audience != Audience::Sent)
-    .bind(audience == Audience::Deleted)
-    .fetch_all(executor)
-    .await?;
+        .bind(audience != Audience::Sent)
+        .bind(audience == Audience::Deleted)
+        .fetch_all(executor)
+        .await?;
     Ok(rows
         .into_iter()
         .map(|(id, criteria, endpoint, payload, domain, namespace)| Fed {

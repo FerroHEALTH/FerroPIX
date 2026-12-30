@@ -1,1 +1,0 @@
-- A store does not join a journal of erasures that another store began. A new server that is pointed at the directory of another by mistake refuses to start and says so.

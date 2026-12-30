@@ -73,18 +73,22 @@ async fn a_waiting_message_is_withdrawn_and_the_person_who_stays_is_told_of_agai
 
 /// Holds that a subscriber whose subscription has the status `status` is told that the
 /// person is deleted, when the Source removed the record before it is erased.
-async fn assert_deletion_is_told(status: &str) {
+async fn assert_deletion_is_told(status: &str, end: Option<&str>) {
     let harness = Harness::start(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, Some(81), None).await;
     let person = person_of(&harness, HOSPITAL).await;
     let store = feeding(&harness, 3, &Wake::default());
     subscribe(&store, "Patient", SUBSCRIBER).await;
     updated(&harness, &store).await;
-    sqlx::query("UPDATE pix.subscription SET status = $1")
-        .bind(status)
-        .execute(store.pool())
-        .await
-        .expect("the subscription is changed");
+    sqlx::query(
+        "UPDATE pix.subscription
+         SET status = $1, resource = resource || jsonb_strip_nulls(jsonb_build_object('end', $2::text))",
+    )
+    .bind(status)
+    .bind(end)
+    .execute(store.pool())
+    .await
+    .expect("the subscription is changed");
     let removal = format!("/fhir/Patient?{}", condition(HOSPITAL.0, HOSPITAL.1));
     let removed = harness
         .send(Method::DELETE, &removal, Some(&harness.source()), &[], None)
@@ -109,7 +113,15 @@ async fn the_erasure_of_a_removed_record_tells_that_the_person_is_deleted() {
     if !e2e_enabled() {
         return;
     }
-    assert_deletion_is_told("active").await;
+    assert_deletion_is_told("active", None).await;
+}
+
+#[tokio::test]
+async fn a_subscriber_past_its_end_is_told_of_the_erasure_still() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_deletion_is_told("active", Some("2020-01-31T12:00:00Z")).await;
 }
 
 #[tokio::test]
@@ -117,7 +129,7 @@ async fn a_subscriber_that_is_off_finds_the_deletion_when_it_comes_back() {
     if !e2e_enabled() {
         return;
     }
-    assert_deletion_is_told("off").await;
+    assert_deletion_is_told("off", None).await;
 }
 
 /// Queues an XCPD answer with `payload` and returns its id.

@@ -260,6 +260,8 @@ records in your source before you load them:
 
 Correct them in the source first. After the load run `ferropix matching unconfirmed`.
 
+### When a number changes
+
 When a Source corrects a number, it sends the new one, and the old one either
 no longer or marked as retired: `Identifier.use` is `old`, or
 `Identifier.period.end` has passed (in HL7 v2, the expiration date CX-8 of
@@ -281,6 +283,10 @@ moment. It joins no two patients by itself: when another patient has the
 number too, ITI-83 answers `409`, and the next message of either is matched on it. A
 merge gives no number that begins later to the surviving patient, and its Source is told.
 
+Whether two patients have different numbers is asked of the numbers they have at that moment:
+in ITI-119, when a feed or a steward joins two patients, and in the list of patients with two
+numbers. A number that is over contradicts nobody.
+
 **After a change of many numbers, such as at New Year, some things follow later.** FerroPIX
 writes the change to the patients' records one patient at a time, at most 128 in a row, and
 sends waiting messages in between. Feeds and queries go on meanwhile. How long it takes
@@ -289,8 +295,7 @@ patient's record is written:
 
 - subscribers and ITI-10 consumers have no message of the change yet;
 - a message of another source with the new number is not matched on it, so that patient can
-  be there twice until the next message of either;
-- ITI-119 can grade the patient `possible` where it would say `certain`.
+  be there twice until the next message of either.
 
 ### A date without a time zone
 
@@ -319,10 +324,100 @@ hours:
   grades them `possible`, a first message of another source with one of the numbers waits
   for a steward, and the list of patients with two numbers shows them.
 
-The number a Source feeds a record under finds the patient until the
-Source removes the record, whatever its period says, so it may answer its previous
-holder ([#1374](https://github.com/FerroHEALTH/FerroPIX/issues/1374)). A Source's own `replaced-by`, A40
-or ITI-93 merge joins two patients whatever they hold.
+### The number a record is fed under
+
+A Source can feed a patient under a number of an `authoritative` domain itself. When that
+number ends, it finds the patient no more, and its Source gets a warning when it states an
+end that has come. The record stays: the patient is found by name and by their other
+numbers, and ITI-78 shows the number with its `period` and `use` `old`.
+
+Two patients can then have had one number, and a message names the number alone. **When a
+message does not say which of the two it means, FerroPIX writes over nobody and tells the
+Source.** Once a number may be over, the family name, the first given name, the birth date
+and the sex in the message are compared with those of the patient who has it:
+
+- they agree: it is the same patient, and the number finds them again;
+- they differ, or the message states too little to tell: it begins a new patient, and
+  nothing of the former one is changed. The two always wait in the review queue, with the
+  `number_passed_on` conflict, and the Source gets a warning.
+
+**So a patient can be there twice** whose name, sex or birth date changed while the number
+was renewed: after a marriage, as a transgender patient, after a corrected birth date, or as
+a newborn who got a name. Their history stays with the former record, and a confidentiality
+code sent for it is not on the new one, until a steward joins the two. A hospital keeps one
+patient from the start in either of these ways:
+
+- **list the number twice in one message**, with the period it had, as it was sent before,
+  and with its new one: two entries in `Patient.identifier`, or two repetitions in PID-3.
+  This holds for every single change. A new given name together with another birth year is
+  refused, because a whole insurer can share one period and a mistyped number has it too;
+- after a marriage, send the former name beside the new one, each with the given name: a
+  second `Patient.name`, or a second repetition of PID-5;
+- send the renewed number first with the name, birth date and sex as they were, and the
+  change in a second message.
+
+After the number passed to another patient, these messages under it are read as follows:
+
+| The message | What FerroPIX does |
+|---|---|
+| agrees with the patient who has the number now | it is of that patient |
+| states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
+| agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
+| states a period of now | it is of the patient who has it now |
+| would change the given name and the birth year of the patient it is of | refused |
+| states none of these | refused |
+| removes the number | refused |
+
+#### A message that is refused
+
+The answer is `422` in ITI-104 and `AE` in HL7 v2. Nothing is stored, and the text says which
+of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in PID-3.
+
+| Refused | What to send |
+|---|---|
+| a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today. For a former one: the period you sent for them before, with the same dates, and no other |
+| a patient with another given name and another birth year than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
+| a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
+| the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
+| a removal (ITI-104 only) | The patient, with the last day of the number |
+| a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
+
+- **The last day of the present patient comes first.** Without it FerroPIX does not know that
+  the number ends, and reads the next holder as a correction of the patient who has it. It
+  refuses the message only when no given name is the same and the birth years differ. **A next
+  holder who shares a given name or the birth year, or whose message leaves one of them out,
+  still takes the place of the patient before them.** Twins share the birth year, and a parent
+  and a child can share the name. The sex is not compared here: many next holders have the
+  same one.
+- **A changed given name or birth year is always told,** with a warning, in every domain: at
+  `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7. The message is stored. Let
+  somebody compare it with the patient you meant: when it is another person, send the one who
+  had the number again, and this one under their own number. The audit record of the message
+  names the field that changed, and no value.
+- **Registered under the wrong person, in ITI-104?** The correction changes the name and the
+  birth year at once, so it is refused as well. Remove the number and send the right patient
+  under it. The other records of the wrong person stay with that person.
+- **Registered under the wrong person, in HL7 v2?** There is no removal. Send the new name in
+  one message and the new birth date in the next, right after each other. The links stand, so
+  let a steward look at the patient afterwards, and take the record out when it is linked to
+  records of the wrong person. Never do this for the next holder of a number: it writes over
+  the one before.
+- **A patient without a full birth date or a given name needs the period each time.** When
+  their number had another holder before, nothing else says that the message is theirs, so
+  each message without a period is refused. Send the period with it.
+- **Send the patients of one number in the order of their periods,** the earliest first, such
+  as at a first load. A former holder whom FerroPIX never knew is refused once the number is
+  another patient's.
+- **One refused message is no reason to stop.** It never passes unchanged. Let the interface
+  put it aside and go on with the next patient
+  ([HL7 v2](../integrate/hl7v2-face.md#when-a-message-is-refused), [ITI-104](../integrate/pixm-manager.md#feed-the-cross-reference-iti-104)).
+
+The first patient ever fed under a number is found by it at once, also when its period
+begins later. In a `local` domain none of this applies: the number is the key of the
+system's own record, and its end changes nothing.
+
+A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
+they hold.
 
 ## How a pair is scored
 

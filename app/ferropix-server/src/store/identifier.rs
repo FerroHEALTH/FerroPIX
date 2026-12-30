@@ -98,24 +98,27 @@ pub enum Zone {
 /// its `use` is `old`, or its `period`, whose dates are days in `zone`, ended.
 #[must_use]
 pub fn retired(identifier: &Identifier, now: Timestamp, zone: Option<&Zone>) -> bool {
-    // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
-    let old = identifier
-        .r#use
-        .as_ref()
-        .is_some_and(|code| code.value.as_deref() == Some("old"));
     let end = identifier
         .period
         .as_ref()
         .and_then(|period| period.end.as_ref())
         .and_then(|end| end.value.as_deref());
-    old || end.is_some_and(|end| ended(end, now, zone))
+    old(identifier) || end.is_some_and(|end| ended(end, now, zone))
+}
+
+/// Returns whether the `use` of `identifier` is `old`.
+#[must_use]
+pub fn old(identifier: &Identifier) -> bool {
+    // NOTE: FHIR R4 identifier-use, `old`: "The identifier id no longer considered valid".
+    let code = identifier.r#use.as_ref();
+    code.and_then(|code| code.value.as_deref()) == Some("old")
 }
 
 /// Returns whether a period whose end is the FHIR `dateTime` `end` is over
 /// at `now`.
 #[must_use]
 pub fn ended(end: &str, now: Timestamp, zone: Option<&Zone>) -> bool {
-    over_from(end, zone).is_some_and(|over| over <= now)
+    over_from(end, zone, LATEST).is_some_and(|over| over <= now)
 }
 
 /// Returns the time zone the IANA name `name` stands for, such as `Europe/Amsterdam`,
@@ -156,12 +159,12 @@ const LATEST: Doubt = Doubt {
 /// `end` is over, `None` for an end that is no date.
 ///
 /// The end is inclusive to the precision it states (FHIR R4 `Period.end`). A date
-/// is a day in `zone`. At the offset of a message it is over when that day has ended
-/// there in summer and in winter time, and without a zone when it has ended everywhere:
-/// until then nobody can say that it is, so the number goes on finding its holder.
-/// No specification governs this: our own design. A day its month does not have is
+/// is a day in `zone`. At the offset of a message, and without a zone, it is over when
+/// that day has ended wherever it may be read, at [`LATEST`]: until then nobody can say
+/// that it is, so the number goes on finding its holder. It may be over from [`EARLIEST`]
+/// on. No specification governs this: our own design. A day its month does not have is
 /// read as the month.
-fn over_from(end: &str, zone: Option<&Zone>) -> Option<Timestamp> {
+fn over_from(end: &str, zone: Option<&Zone>, doubt: Doubt) -> Option<Timestamp> {
     if let Ok(instant) = end.parse::<Timestamp>() {
         return instant.checked_add(SignedDuration::from_micros(1)).ok();
     }
@@ -173,7 +176,7 @@ fn over_from(end: &str, zone: Option<&Zone>) -> Option<Timestamp> {
             _ => return None,
         };
         let after = first_day(end.get(..length)?)?.checked_add(step).ok()?;
-        midnight(after, zone, LATEST)
+        midnight(after, zone, doubt)
     })
 }
 
@@ -260,8 +263,56 @@ impl Validity {
         (!start.is_empty() || !end.is_empty()).then(|| Self {
             period: format!("{start}/{end}"),
             begins_from: begins_from(&start, zone),
-            over_from: over_from(&end, zone),
+            over_from: over_from(&end, zone, LATEST),
         })
+    }
+}
+
+/// The end a Source states of the identifier a record is fed under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    /// Its start and its end as they were stated, with a slash between them.
+    pub period: String,
+    /// The first moment at which it may be valid, `None` when it states no start.
+    pub begins_from: Option<Timestamp>,
+    /// The first moment at which it may be over.
+    pub doubt_from: Option<Timestamp>,
+    /// The first moment at which it is over.
+    pub over_from: Option<Timestamp>,
+}
+
+impl Ending {
+    /// Returns what `identifier` states at `now`, its dates days in `zone`, `None` when
+    /// it states no period and is not `old`.
+    #[must_use]
+    pub fn of(identifier: &Identifier, now: Timestamp, zone: Option<&Zone>) -> Option<Self> {
+        let old = old(identifier);
+        let Some(validity) = Validity::of(identifier, zone) else {
+            return old.then(|| Self {
+                period: String::from("/"),
+                begins_from: None,
+                doubt_from: Some(now),
+                over_from: Some(now),
+            });
+        };
+        let (_, end) = validity.period.split_once('/').unwrap_or_default();
+        let earlier = |moment: Option<Timestamp>| match moment {
+            Some(moment) if !old => Some(moment),
+            Some(moment) => Some(moment.min(now)),
+            None => old.then_some(now),
+        };
+        Some(Self {
+            doubt_from: earlier(over_from(end, zone, EARLIEST)),
+            over_from: earlier(validity.over_from),
+            begins_from: validity.begins_from,
+            period: validity.period,
+        })
+    }
+
+    /// Whether the identifier may be over at `now`.
+    #[must_use]
+    pub fn may_be_over(&self, now: Timestamp) -> bool {
+        self.doubt_from.is_some_and(|from| from <= now)
     }
 }
 

@@ -197,11 +197,13 @@ impl Other {
     }
 
     /// Returns whether the name, the order of birth or a number says that `me` and the
-    /// record are of one child of a birth and not of two ([`conflict::unnamed`]).
+    /// record are of one child of a birth and not of two ([`conflict::unnamed`]). The name of
+    /// a young child does not where the second names differ.
     fn tells(&self, me: &Me<'_>) -> bool {
         self.names_own
             || conflict::same_order(me.subject.births(), self.subject.births())
-            || !conflict::unnamed(me.subject, &self.subject)
+            || !(conflict::unnamed(me.subject, &self.subject)
+                || (young(me.subject) && conflict::second_names_differ(me.subject, &self.subject)))
     }
 
     /// Returns the conflicts the evidence of the pair names when it grades

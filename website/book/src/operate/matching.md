@@ -168,6 +168,8 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   order, or when one record carries the other's own number, as a laboratory sends the
   hospital's number of the child. See [How a newborn does not
   wait](#how-a-newborn-does-not-wait).
+  A third record that fits two such children joins neither of them, unless it carries the
+  own number of one. Once you link the two, link the third to them as well.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
   conflict, when each holds a number of one identifier domain that the other does not. A
@@ -245,7 +247,9 @@ of one child when at least one of them bears that name as the patient's own:
   may still show the stand-in years later.
 
 FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
-different second given names settle nothing, because some twins share the first. A name
+different second given names settle nothing, because some twins share the first. So until the
+fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
+name and the second ones differ, such as "Maria Ada" and "Maria Eva". A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 

@@ -196,6 +196,15 @@ fn other_second_names(a: &Name, b: &Name) -> bool {
         .is_some_and(|(a, b)| !a.starts_with(b.as_str()) && !b.starts_with(a.as_str()))
 }
 
+/// Returns whether `a` and `b` share a first given name, and the second names beside it differ
+/// wherever they do.
+///
+/// Two children of one birth can share the first, such as "Maria Ada" and "Maria Eva".
+#[must_use]
+pub fn second_names_differ(a: &Subject, b: &Subject) -> bool {
+    shared_name(a, b, other_second_names) && !shared_name(a, b, |x, y| !other_second_names(x, y))
+}
+
 /// Returns whether the given name says that `a` and `b` are one child of a birth: both
 /// state one name and one full birth date, and it is the patient's own by one of the two
 /// ([`Subject::is_named`]).

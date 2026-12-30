@@ -19,6 +19,7 @@ use crate::store::held::Held;
 use crate::store::record::{PersonId, RecordId};
 
 use super::merge::{candidates, merge};
+use super::third;
 use super::{
     LinkKind, Linked, Me, MergeKind, Other, Ranked, lock_ranked, new_person, open_link, score_pair,
     young,
@@ -229,9 +230,9 @@ pub(super) fn held_for_review(
 }
 
 /// Takes out of `ranked`, which holds `persons`, each one that may not join, and
-/// returns them with why: a steward keeps it apart, it holds another identifier,
-/// it is another child of one birth or may be, or one Source knows it by another number. A person that `stays` is never
-/// taken out.
+/// returns them with why: a name does not say who it is ([`third::waiting`]), a steward keeps
+/// it apart, it holds another identifier, it is another child of one birth or may be, or one
+/// Source knows it by another number. A person that `stays` is never taken out.
 async fn hold_apart(
     connection: &mut PgConnection,
     ranked: &mut Vec<Ranked>,
@@ -240,14 +241,17 @@ async fn hold_apart(
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
     let kept = if persons.len() > 1 {
-        keep_apart(ranked, &apart::kept(connection, persons).await?, &stays)
+        apart::kept(connection, persons).await?
     } else {
-        BTreeSet::new()
+        Vec::new()
     };
-    let mut taken_out: BTreeMap<PersonId, Conflict> = kept
-        .into_iter()
-        .map(|person| (person, Conflict::KeptApart))
-        .collect();
+    let mut taken_out = third::waiting(ranked, (me, matches), &kept, &stays);
+    ranked.retain(|ranked| !taken_out.contains_key(&ranked.person));
+    taken_out.extend(
+        keep_apart(ranked, &kept, &stays)
+            .into_iter()
+            .map(|person| (person, Conflict::KeptApart)),
+    );
     taken_out.extend(
         set_apart(ranked, me, &stays)
             .into_iter()
@@ -268,10 +272,7 @@ async fn hold_apart(
 /// `me`, a person that `stays` or one kept before it, or that may be, and returns
 /// those it took out with which of the two it is ([`conflict::births`]). A value that is
 /// not read holds none of whom a record of `matches` bears the name of `me`
-/// ([`conflict::unless_named`]). A person of whom nothing is said of a birth is held too
-/// unless one of its records that may link to `me` alone tells (`Other::tells`).
-/// Two persons who may be two children of one birth by their own records join `me` neither,
-/// but for one whose own number `me` carries.
+/// ([`conflict::unless_named`]).
 fn births_apart(
     ranked: &mut Vec<Ranked>,
     (me, matches): (&Me<'_>, &[Other]),
@@ -281,7 +282,6 @@ fn births_apart(
     for person in ranked.iter().filter(|ranked| stays(ranked.person)) {
         births.extend(&person.births);
     }
-    let undecided = undecided(ranked, matches);
     let mut apart = BTreeMap::new();
     ranked.retain(|person| {
         if stays(person.person) {
@@ -293,21 +293,7 @@ fn births_apart(
             })
         };
         let stated = (births.as_slice(), person.births.as_slice());
-        let tells = || {
-            matches.iter().any(|other| {
-                other.person == person.person
-                    && conflict::may_link_alone(me.subject, &other.subject)
-                    && other.tells(me)
-            })
-        };
-        let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, named)
-            .or_else(|| {
-                let own = matches
-                    .iter()
-                    .any(|other| other.person == person.person && other.names_own);
-                let named = tells() && (own || !undecided.contains(&person.person));
-                (!conflict::same_order(stated.0, stated.1) && !named).then_some(Conflict::Unnamed)
-            });
+        let found = conflict::unless_named(conflict::births(stated.0, stated.1), stated, named);
         if let Some(conflict) = found {
             apart.insert(person.person, conflict);
         } else {
@@ -316,27 +302,6 @@ fn births_apart(
         found.is_none()
     });
     apart
-}
-
-/// Returns the persons of `ranked` who may be another child of one birth than another of them,
-/// as each two of their records in `matches` that share a name are ([`conflict::unnamed`]).
-///
-/// A record that fits both says nothing of the two, so it does not end their wait.
-fn undecided(ranked: &[Ranked], matches: &[Other]) -> BTreeSet<PersonId> {
-    let of = |person: PersonId| matches.iter().filter(move |other| other.person == person);
-    let mut found = BTreeSet::new();
-    for (index, one) in ranked.iter().enumerate() {
-        for other in ranked.iter().skip(index + 1) {
-            let two = of(one.person)
-                .any(|a| of(other.person).any(|b| conflict::unnamed(&a.subject, &b.subject)));
-            let named = of(one.person)
-                .any(|a| of(other.person).any(|b| conflict::named_alike(&a.subject, &b.subject)));
-            if two && !named && !conflict::same_order(&one.births, &other.births) {
-                found.extend([one.person, other.person]);
-            }
-        }
-    }
-    found
 }
 
 /// Takes out of `ranked` each person that may be another child of one birth than `me` by the

@@ -129,6 +129,18 @@ pub fn multiple_births(packed: &[u8]) -> Result<Vec<MultipleBirth>, FeaturesErro
     Ok(found)
 }
 
+/// Reads the features `versioned`, behind the two bytes of the version they were written under.
+///
+/// # Errors
+/// Returns what [`decode_into`] returns.
+pub fn decode_versioned(versioned: &[u8]) -> Result<Subject, FeaturesError> {
+    let (version, features) = versioned
+        .split_first_chunk::<2>()
+        .ok_or(FeaturesError::Malformed)?;
+    let version = Some(i16::from_be_bytes(*version));
+    decode(Some(features), version, BTreeSet::new())
+}
+
 /// Writes the count of a list.
 fn count(out: &mut Vec<u8>, len: usize) -> Result<(), FeaturesError> {
     out.push(u8::try_from(len).map_err(|_long| FeaturesError::Unwritable)?);

@@ -41,6 +41,7 @@ pub(in crate::feed) mod candidates;
 mod deterministic;
 pub(in crate::feed) mod merge;
 pub(in crate::feed) mod passed;
+mod third;
 
 use self::candidates::{Blocked, Read};
 use self::deterministic::{Joined, join};
@@ -610,7 +611,9 @@ pub(super) struct Ranked {
     pub held: Held,
     /// The packed keys `held` is read from, of every identifier it holds.
     keys: Option<Vec<u8>>,
-    /// What its records state of a multiple birth, read with the identifiers.
+    /// The demographics of each of its records, read with the identifiers.
+    records: Vec<Subject>,
+    /// What its records state of a multiple birth.
     pub births: Vec<MultipleBirth>,
 }
 
@@ -626,9 +629,9 @@ impl Ranked {
 }
 
 /// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,
-/// whether it is active, its packed identifiers and the fronts of its records'
-/// features.
-type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<u8>>);
+/// whether it is active, its packed identifiers and the features of its records,
+/// each behind the two bytes of their version.
+type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<Vec<u8>>>);
 
 /// Takes the advisory lock of each of `persons` in key order, refuses with
 /// [`FeedError::Contention`] when one is gone or no longer active, and returns them
@@ -655,9 +658,10 @@ pub(super) async fn lock_ranked(
          ) AS master, p.status = 'active', CASE WHEN $2 THEN ",
         held_keys!(),
         " END, CASE WHEN $2 THEN (
-             SELECT string_agg(substring(b.features FROM 1 FOR 3), ''::bytea)
+             SELECT array_agg(int2send(coalesce(b.features_version, 0::smallint)) || b.features)
              FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
              WHERE l.person_id = p.id AND upper_inf(l.valid)
+               AND b.features IS NOT NULL
          ) END
          FROM pix.person p WHERE p.id = ANY($1)
          ORDER BY master DESC, p.created_at, p.id"
@@ -671,18 +675,24 @@ pub(super) async fn lock_ranked(
         return Err(FeedError::Contention);
     }
     rows.into_iter()
-        .map(|(id, master, _, keys, births)| {
+        .map(|(id, master, _, keys, features)| {
             let held = match numbers {
                 Some(numbers) => Held::read(keys.as_deref(), numbers)?,
                 None => Held::default(),
             };
+            let records = features
+                .unwrap_or_default()
+                .iter()
+                .map(|versioned| features::decode_versioned(versioned))
+                .collect::<Result<Vec<Subject>, _>>()
+                .map_err(StoreError::from)?;
             Ok(Ranked {
                 person: PersonId::from_uuid(id),
                 master,
                 held,
                 keys,
-                births: features::multiple_births(births.as_deref().unwrap_or_default())
-                    .map_err(StoreError::from)?,
+                births: records.iter().flat_map(Subject::births).copied().collect(),
+                records,
             })
         })
         .collect()

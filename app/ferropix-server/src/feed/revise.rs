@@ -252,28 +252,6 @@ impl Feeder {
         attempt::identified(transaction, &self.store, named, (patient, context.zone)).await
     }
 
-    /// Refuses `message` when it waits with a question that stands on `locked`
-    /// ([`waiting::ask`]).
-    async fn waits(
-        &self,
-        transaction: &mut PgConnection,
-        locked: Option<Locked>,
-        message: &Patient,
-    ) -> Result<(), FeedError> {
-        let Some(asked) = locked.filter(|one| one.question.stands() && one.holder == Holder::Local)
-        else {
-            return Ok(());
-        };
-        // Boxed, so the other messages do not carry its size.
-        Box::pin(waiting::ask(
-            transaction,
-            self.store.sealer(),
-            &asked,
-            message,
-        ))
-        .await
-    }
-
     /// Writes the revision `revising` with the patient `message` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     pub(super) async fn revise_in(
@@ -302,7 +280,17 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        self.waits(&mut *transaction, locked, message).await?;
+        let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
+        if let Some(asked) = locked.filter(asked) {
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(waiting::ask(
+                &mut *transaction,
+                self.store.sealer(),
+                &asked,
+                message,
+            ))
+            .await?;
+        }
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(message));

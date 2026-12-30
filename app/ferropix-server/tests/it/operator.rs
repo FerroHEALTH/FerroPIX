@@ -152,7 +152,7 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
         }
         checked += 1;
     }
-    assert_eq!(47, checked, "every served route was driven");
+    assert_eq!(51, checked, "every served route was driven");
 }
 
 /// The addresses that work on an erasure, which no release has.

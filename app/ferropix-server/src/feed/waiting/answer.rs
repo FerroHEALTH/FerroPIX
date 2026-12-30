@@ -358,6 +358,10 @@ async fn apart(
     Ok(())
 }
 
+/// A question that is undone: its record, the version of that, its state, the patient before and the
+/// version the answer wrote.
+type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
+
 /// Undoes the answer to a question.
 ///
 /// After [`one`] the record holds the patient again whom it
@@ -376,7 +380,6 @@ pub async fn undo(
     let keys = feeder.store.sealer();
     let question = undo.question;
     let mut transaction = feeder.store.pool().begin().await?;
-    type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
     let kept: Option<Kept> = sqlx::query_as(
         "SELECT q.record_id, r.head_version, q.state, q.before_sealed, q.answered_version
          FROM pix.holder_question q

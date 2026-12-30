@@ -121,6 +121,10 @@ pub struct Question {
     pub answered_at: Option<String>,
     /// The record that has the number, with its person, as it is now.
     pub record: CandidateRecord,
+    /// The person the messages that wait state together, each part as it was last stated;
+    /// absent once it is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Demographics>,
     /// The messages that wait, in the order they came in: none once it is answered.
     pub messages: Vec<WaitingMessage>,
     /// The patient the record held before both were said to be one, whom an undo brings back.

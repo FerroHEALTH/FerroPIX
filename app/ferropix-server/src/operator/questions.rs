@@ -319,6 +319,8 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         .transpose()?;
     let (record, version) = (fields.record_id, fields.head_version);
     let waiting = waiting::messages(&mut snapshot, keys, &[id]).await?;
+    let waiting: Vec<Waiting> = waiting.into_values().flatten().collect();
+    let said = (!waiting.is_empty()).then(|| demographics::of(&waiting::said(&waiting)));
     Ok(Some(Question {
         id: id.to_string(),
         state: state(&fields.state)?,
@@ -327,7 +329,8 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         times: u64::try_from(fields.times).unwrap_or_default(),
         answered_at: fields.answered_at,
         record: candidates::record(&mut snapshot, keys, record, version).await?,
-        messages: waiting.into_values().flatten().map(message).collect(),
+        said,
+        messages: waiting.into_iter().map(message).collect(),
         before: before.as_ref().map(demographics::of),
     }))
 }

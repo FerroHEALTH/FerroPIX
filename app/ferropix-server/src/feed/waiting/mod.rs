@@ -180,8 +180,8 @@ impl Waiting {
     }
 }
 
-/// Returns who the messages `waiting` say the patient is: of the name, the birth date and the
-/// sex what the last message that states each says.
+/// Returns who the messages `waiting` say the patient is: of the name, the birth date, the
+/// sex, the addresses and the contact points what the last message that states each says.
 #[must_use]
 pub fn said(waiting: &[Waiting]) -> Patient {
     let mut said = Patient::default();
@@ -194,6 +194,12 @@ pub fn said(waiting: &[Waiting]) -> Patient {
         }
         if patient.gender.is_some() {
             said.gender.clone_from(&patient.gender);
+        }
+        if !patient.address.is_empty() {
+            said.address.clone_from(&patient.address);
+        }
+        if !patient.telecom.is_empty() {
+            said.telecom.clone_from(&patient.telecom);
         }
     }
     said

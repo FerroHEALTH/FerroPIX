@@ -72,7 +72,7 @@ false, restore no backup. A pseudonym of an erased patient is never given out ag
 |---|---|
 | Records with all their versions and numbers, removed ones too | without an end |
 | Persons, links, waiting and decided pairs, merges, pseudonyms | without an end |
-| A message about another person that waits for a data steward, sealed | until the answer, or until the record is erased or its number removed; there is no end date |
+| A message about another person that waits for a data steward, sealed; beside it, unsealed, whether it reports a death | until the answer, or until the record is erased or its number removed; there is no end date |
 | After "one patient": the patient the record held before, sealed, for the undo | until the undo, or as long as the record |
 | After "another patient": keyed digests of the given names of that person, and nothing else of them | as long as the record has the number, or until the answer is undone |
 | The actions of stewards and administrators, with their reasons | without an end |

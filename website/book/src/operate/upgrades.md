@@ -144,7 +144,7 @@ gets no record back by this: have them sent under a number that is theirs now.
 ## Numbers that were removed or passed on, from v0.0.78
 
 **Under the numbers a hospital gives itself, those of a `local` domain, a message about another
-person is still written over the patient who has the number**
+person is still written over the patient who has the number, until v0.0.79**
 ([#1428](https://github.com/FerroHEALTH/FerroPIX/issues/1428)). Nothing is refused there. The source
 gets a warning at `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7, which says that the
 given name, the birth date, or the family name and the birth date were changed and asks whether it
@@ -269,8 +269,14 @@ first. Set an alarm on the two gauges `ferropix_questions_open` and
   of an engine.
 
 **While a question is open,** a message under that number that states neither the given name nor
-the birth date of the patient in the index waits as well, such as a death without a birth date.
+the birth date of the patient in the index waits as well, such as a death without a birth date. The
+steward sees that a death waits, and it stands first in the list.
 A message that states one of them is taken as before.
+
+**Tell the wards what they see at night.** Until the answer the number shows the first patient, and
+the second is not found by name, birth date or number. When the patient in the bed is the second
+one, do not use what the number shows: register them under a new number and send that. It works
+without a steward.
 
 **An urgent correction does not have to wait.** The source sends the new name with the birth date
 as it was, and then the birth date in a second message. Both are taken, and the question ends.
@@ -279,6 +285,10 @@ as it was, and then the birth date in a second message. Both are taken, and the 
 `temp`,** or `TEMP` in XPN-7. Then the real name is taken in one message in the ordinary cases
 ([which ones](matching.md#the-number-a-record-is-fed-under)). Without that use FerroPIX reads
 "Unknown" as a name, and the message that names the patient waits.
+
+**Not every second patient is caught.** Twins, a father and son with one given name, a missing name
+or birth date, an initial in common and a person sent in two messages are still written over the
+patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
 
 A patient who was written over before the upgrade stays as they are. Nothing asks about them.
 

@@ -504,6 +504,20 @@ these holds and the sex does not change:
   unknown patient of the emergency department. **Somebody who was really born on 1 January is
   treated the same.**
 
+**What still goes over the patient who has the number.** The rule asks for another given name and
+another birth date in one message. These are written on that patient, with at most a warning:
+
+- twins, who have the same birth date;
+- a person with the same given name, such as a father and son;
+- a given name or a birth date that is missing on either side;
+- a second name or an initial in common: "Mira" and "Ilse M." count as sharing one. HL7 v2 messages
+  often have initials in PID-5.3;
+- another person whose name and birth date come in two messages;
+- a master identity of ITI-93.
+
+After "another patient" that person is refused by their first given name, also with the birth date of
+the patient who has the number.
+
 Every other such message waits. No specification governs this: these limits are FerroPIX's own.
 Without the use FerroPIX reads "Unknown" as a name. A master identity of ITI-93 is not asked: its
 manager can come to state another of its records.

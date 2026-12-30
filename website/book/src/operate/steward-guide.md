@@ -112,29 +112,54 @@ another birth date, somebody corrected a registration, or a second patient was e
 number of the first. FerroPIX cannot tell which, so it keeps the message and asks you. Until you
 answer, the number stays with the patient who had it.
 
-**Same patient?** (`/questions`) lists what waits, the oldest first, and the overview says how
-many there are. Open one to see both persons side by side, what is linked to the number and when
-the messages came. Look in the source system, or ask the ward, before you answer. Give a reason and
+**Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
+oldest. The overview says how many there are and how many of them report a death. Open one to see
+both persons side by side with their national numbers, masked, and whether those are the same. The
+page also shows what is linked to the number, when the messages came and what each brings: a death,
+a correction of the name, birth date or sex, or an address. **Another national number is the best
+sign of two patients.** Look in the source system, or ask the ward, before you answer. Give a reason and
 choose:
 
-- **One patient:** the messages are applied in the order they came in, all of them or none. The
-  number keeps its links and its pseudonym.
-- **Another patient:** the messages are deleted, and the person's given names stay as keyed
-  digests, by which FerroPIX knows them. The source is refused when it sends that person under this
-  number again, with the request to use a number of their own. Tell the source as well, and ask
+- **One patient:** the messages are applied in the order they came in, all of them or none.
+  Everything they state replaces what the number has: also the address, the contact, a death and the
+  national numbers, by which the record can join or leave others. A FHIR message is the whole
+  patient, so what it leaves out goes. A death the number has stays. The number keeps its pseudonym,
+  and other systems see the change at once. When the source has sent newer data since, nothing
+  changes, and the console says so.
+- **Another patient:** the messages are deleted, and the person's first given name stays as a keyed
+  digest, by which FerroPIX knows them. The source is refused when it sends that person under this
+  number again, whatever the birth date, with the request to use a number of their own. Tell the source as well, and ask
   which results were filed under the wrong number: FerroPIX does not move those.
 
+**At night, when nobody answers:** the number shows the first patient. The second one is not found by
+name, birth date or number. When the patient in the bed is the second one, do not use what the
+number shows. One of two things helps without a steward:
+
+- **it is another patient:** register them under a new number and send that;
+- **it is the same patient with a correction:** send the new name with the birth date as it was, then
+  the birth date in a second message.
+
+**A death waits like the rest.** Until you answer, nobody who asks the index learns of it. The page
+says so above both persons, with the day the message states. "Another patient" deletes it with the
+messages, also when it was of the patient who has the number: then have the source send it again.
+
 A question can also end by itself: the source sends the correction in two messages, or removes the
-number.
+number. When the number is merged into another one, the question stays, and only "another patient"
+is left: have the source send that person again.
+
+**One person answers in both products.** Where FerroBRIDGE holds results for the same question, answer
+here first, and there in the same words.
 
 **Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
-back, in place of what the source sent since. After "another patient" the next message about that
+back, as long as the source has changed nothing since. After that the undo is refused, and the source
+has to send the right patient. Systems are told of the change, but what they filed in between stays
+where it is. After "another patient" the next message about that
 person is asked again. When something changed since you opened the page, your answer is refused and
 you read it again.
 
 Three limits:
 
-- after "another patient", a message with no name and no birth date is written on the patient who has
+- after "another patient", a message with no given name and no birth date is written on the patient who has
   the number;
 - after a [key rotation](configuration.md#the-store) FerroPIX no longer knows the digests, and asks once more;
 - an erasure of the second person does not find what waits under the number of the first. Answer

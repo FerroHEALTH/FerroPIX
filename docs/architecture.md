@@ -468,9 +468,15 @@ boundaries: our own design.
   §2.3.2: a message in a queue as safe as the database may be acknowledged), ITI-104 `422`, since
   FHIR R4 names no accepted status for an update. **One patient** applies what waits in its order
   in one transaction and keeps the patient before, sealed; **another patient** deletes it and
-  keeps digests of the given names, by which that person is refused; the undo takes either back.
-  Each carries the version and the last message the steward read. The Source ends a question by
-  its own correction in two messages or by a removal. A name for a patient without one is taken
+  keeps a digest of the first given name, by which that person is refused whatever the birth date;
+  the undo takes either back, "one patient" only while the record is as the answer left it. Each
+  carries the version and the last message the steward read. "One patient" keeps a death the record
+  has, and tells when what waited was too old to write anything. A question says whether what waits
+  reports a death, to the day, whether the national numbers of both are the same, and which kinds of
+  change each message brings; one with a death is listed first (`holder_question.death`, cleared by
+  the answer). An open one stays listed when its number is merged away. The Source ends a question by
+  its own correction in two messages, which gives the record the first name of that person, or by a
+  removal. A name for a patient without one is taken
   when the dates are at most 7 days apart, none was held, or the one held can be an estimate (a
   year, 1 January) of an adult. No specification governs this: our own design.
 - **The lock order.** A transaction first takes an advisory lock on every
@@ -2005,7 +2011,8 @@ per candidate, with the score bar and the grade, and the row actions in a
 menu.
 
 **Same patient?** (`/questions`, `/questions/{question}`). Lists the messages about another
-person that wait, the oldest first, or the answered ones. One question shows the patient who has
+person that wait, those that report a death first and then the oldest, or the answered ones. One
+question names a death that waits above all else, and shows the patient who has
 the number and the person of the messages field by field, each row marked same or different, what
 is linked to the number and when the messages came; below them the reason with **One patient**
 and **Another patient**, or **Undo the answer**. Each names its effect before it is confirmed. A

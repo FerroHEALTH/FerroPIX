@@ -339,10 +339,7 @@ impl Feeder {
                 context,
             )
             .await?;
-        if written.changed.differs && locked.holder == Holder::Local {
-            // Boxed, so the other messages do not carry its size.
-            Box::pin(person::numbered(&mut *transaction, &locked, &me)).await?;
-        }
+        numbered(&mut *transaction, (&locked, &me), written.changed).await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
         stated
             .file(&mut *transaction, (locked.id, revising), since)
@@ -510,6 +507,21 @@ fn unread_gender(patient: &Patient) -> bool {
         .as_ref()
         .is_some_and(|code| code.value.is_some());
     sent && !Part::Gender.read_in(patient)
+}
+
+/// Refuses a message under a number a system gives itself that `changed` the name or the birth
+/// date of the patient `locked` holds, when its national number is another as well
+/// ([`person::numbered`]).
+async fn numbered(
+    transaction: &mut PgConnection,
+    (locked, me): (&Locked, &link::Me<'_>),
+    changed: Changed,
+) -> Result<(), FeedError> {
+    if !changed.differs || locked.holder != Holder::Local {
+        return Ok(());
+    }
+    // Boxed, so the other messages do not carry its size.
+    Box::pin(person::numbered(transaction, locked, me)).await
 }
 
 /// Returns what the revision of `locked` did, which `linked` it, its

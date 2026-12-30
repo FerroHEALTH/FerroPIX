@@ -102,8 +102,8 @@ pub(super) fn digests(
 ) -> Vec<Vec<u8>> {
     let theirs = &marks(keys, domains, person) - &marks(keys, domains, held);
     theirs
-        .iter()
-        .filter_map(|mark| IdentifierValue::new(mark))
+        .into_iter()
+        .filter_map(IdentifierValue::new)
         .map(|mark| keys.hmac(record.uuid(), &mark).to_vec())
         .collect()
 }

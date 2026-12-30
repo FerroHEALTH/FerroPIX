@@ -253,6 +253,13 @@ struct Former {
     demographics: String,
 }
 
+/// Whether the `period` held of the present holder says who a message means that states it, beside
+/// the `former` ones. A whole insurer can state one last day, so it needs a first one, and a
+/// period that begins as a former holder's does can be the one theirs was at first.
+fn proves(period: &str, former: &[Former]) -> bool {
+    !start(period).is_empty() && !former.iter().any(|one| begin_alike(period, one))
+}
+
 /// Whether `period` begins as the one held of `former` does.
 fn begin_alike(period: &str, former: &Former) -> bool {
     let held = former.period.as_deref().map(start);
@@ -326,12 +333,7 @@ impl Feeder {
         .fetch_all(&mut *transaction)
         .await
         .map_err(store)?;
-        // A whole insurer can state one last day, so a period proves by its first day, and one
-        // that begins as a former holder's does can be the one theirs was at first.
-        let proves = |period: &&String| {
-            !start(period).is_empty() && !rows.iter().any(|one| begin_alike(period, one))
-        };
-        let holder = common(&text, period.as_ref().filter(proves))?;
+        let holder = common(&text, period.as_ref().filter(|held| proves(held, &rows)))?;
         let former = rows
             .iter()
             .map(|one| common(&one.demographics, one.period.as_ref()))

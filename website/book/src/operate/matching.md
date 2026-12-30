@@ -365,8 +365,8 @@ After the number passed to another patient, these messages under it are read as 
 | agrees with the patient who has the number now | it is of that patient |
 | states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
 | agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
-| states the period held of the patient who has it now, or a period of now that begins after the last day of each former holder | it is of the patient who has it now: this is how you send a correction |
-| states another period of now | refused: a former holder can have sent it before their number ended |
+| states the period held of the patient who has it now, or a period of now that begins after the last day of each former holder while no other first day is held of the patient who has it now | it is of the patient who has it now: this is how you send a correction |
+| states another period of now | refused: a former holder can have sent it before their number ended, and another first day can be a third patient's |
 | would change the given name and the birth year of the patient it is of | refused |
 | states none of these | refused |
 | removes the number | refused |
@@ -378,7 +378,7 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 
 | Refused | What to send |
 |---|---|
-| a patient without a period, or with one that fits neither patient | For the patient who has the number now: a period that includes today, with the first day, after the last day of the former one. For a former one: the period you sent for them before, with the same dates, and no other |
+| a patient without a period, or with one that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change with that same period. For a former one: the period you sent for them before, with the same dates, and no other |
 | a patient with another given name and another birth year than the patient who has or had the number | Mistyped: the right number. Passed on: first the patient who has it, with the last day, then the next holder. Registered under the wrong person: see below |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |

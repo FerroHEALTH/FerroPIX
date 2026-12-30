@@ -726,7 +726,8 @@ until a message states another period, since a repeat of an old message states n
 4. The present holder has it still, and it had others or the period is not now: the message
    is refused, unless it agrees with no former one and states a period of now that begins
    after the ends of the former ones: a former holder stated a period of now too, before
-   theirs ended.
+   theirs ended. One with another first day than the period held of the present holder is
+   refused too: it can be a third patient's.
 
 Whatever pointed to the holder, present or former, a message is refused when the birth years
 differ and no given name is the same. The statement that writes the version reads the

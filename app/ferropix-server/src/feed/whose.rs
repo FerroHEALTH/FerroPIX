@@ -339,7 +339,13 @@ impl Feeder {
         // With no former holder the store knows, nothing says that the period is not theirs.
         let follows = !rows.is_empty()
             && periods.is_some_and(|all| rows.iter().all(|one| all.follow(one.over)));
+        // Another first day than the one held is a next holder's, or the present one's anew.
+        let renewed = !holder.agrees
+            && periods
+                .zip(period.as_deref())
+                .is_some_and(|(all, held)| all.restart(held));
         match whose((when, follows), (holder, over), &former) {
+            Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),
             Whose::Present => Ok(Target {
                 locked: Some(present.asked()),
                 head,

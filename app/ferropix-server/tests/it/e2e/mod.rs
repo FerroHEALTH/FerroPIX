@@ -16,6 +16,7 @@ mod blocking;
 mod book_tutorial;
 mod budget;
 mod cli;
+mod corrected_number;
 mod decisions;
 mod ended;
 mod erase;

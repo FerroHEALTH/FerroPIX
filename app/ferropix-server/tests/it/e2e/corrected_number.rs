@@ -1,0 +1,201 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A Source that corrects the number of another it sent for its patient takes that record
+//! away from the first patient, and makes the two no one patient (#1384), behind
+//! `FERROPIX_E2E`. Every name, date and identifier is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies and answers are JSON values"
+)]
+
+use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
+use http::StatusCode;
+use serde_json::{Value, json};
+
+use super::assert_blocks_mirror;
+use super::decisions::{body, candidate, decide, queue};
+use super::pixm::{Harness, synthetic_seeds};
+use super::silent::{ago, carrying, of};
+use super::undone::owner;
+use super::unread::fed;
+
+/// The three patients of the hospital's H-1 and H-2 and of the laboratory's L-1.
+async fn owners(harness: &Harness) -> [Vec<String>; 3] {
+    [
+        owner(harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(harness, HOSPITAL_DOMAIN, "H-2").await,
+        owner(harness, LABORATORY_DOMAIN, "L-1").await,
+    ]
+}
+
+/// Asserts that the two children are two, and that the laboratory's record is of the second.
+async fn is_of_the_second(harness: &Harness, when: &str) {
+    let [first, second, laboratory] = owners(harness).await;
+    assert_ne!(first, second, "{when}: two children");
+    assert_eq!(
+        second, laboratory,
+        "{when}: the laboratory says whose it is"
+    );
+}
+
+/// The laboratory's record of the child `given`, born `days` days ago, with the hospital's
+/// number `value`.
+fn of_child(days: i64, given: &str, value: &str) -> Value {
+    of(&ago(days), &[given], carrying(value))
+}
+
+#[tokio::test]
+async fn a_corrected_number_takes_the_record_to_the_other_child_and_joins_no_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    // Two newborns without a name, two of one year with a name, and two of six years.
+    for (days, names) in [
+        (1, ["Baby", "Baby"]),
+        (400, ["Ada", "Eva"]),
+        (2300, ["Ada", "Eva"]),
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let hospital = names.map(|given| of(&ago(days), &[given], json!({})));
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital[0]).await;
+        fed(&harness, HOSPITAL_DOMAIN, "H-2", &hospital[1]).await;
+        fed(
+            &harness,
+            LABORATORY_DOMAIN,
+            "L-1",
+            &of_child(days, names[0], "H-1"),
+        )
+        .await;
+        let [first, second, laboratory] = owners(&harness).await;
+        assert_ne!(first, second);
+        assert_eq!(first, laboratory, "the first number names the first child");
+
+        let corrected = of_child(days, names[1], "H-2");
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &corrected).await;
+        is_of_the_second(&harness, "corrected").await;
+        assert_blocks_mirror(harness.store.pool(), "a corrected number").await;
+        for round in 0..2 {
+            fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital[0]).await;
+            fed(&harness, LABORATORY_DOMAIN, "L-1", &corrected).await;
+            fed(&harness, HOSPITAL_DOMAIN, "H-2", &hospital[1]).await;
+            is_of_the_second(&harness, &format!("sent again, round {round}")).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_number_corrected_before_the_hospital_sent_the_second_child_joins_no_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let baby = json!({});
+    // The laboratory comes first, so the first child joins the patient it began.
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &baby).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-2")).await;
+    assert_ne!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+        "the laboratory took its word back"
+    );
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &baby).await;
+    is_of_the_second(&harness, "the second child came last").await;
+}
+
+#[tokio::test]
+async fn a_number_corrected_twice_brings_the_record_back_to_the_first_child() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    for value in ["H-1", "H-2"] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &json!({})).await;
+    }
+    for value in ["H-1", "H-2", "H-1"] {
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying(value)).await;
+        assert_eq!(
+            owner(&harness, HOSPITAL_DOMAIN, value).await,
+            owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+            "{value}"
+        );
+    }
+    let [first, second, _] = owners(&harness).await;
+    assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn what_a_steward_linked_stays_and_a_corrected_number_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &json!({})).await;
+    let rows = queue(&harness, "").await.rows;
+    assert_eq!(1, rows.len(), "the two newborns wait");
+    let read = candidate(&harness, &rows[0].id).await;
+    let answer = decide(&harness, &rows[0].id, &body("link", &read, "")).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &json!({})).await;
+
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-2")).await;
+    let [first, second, laboratory] = owners(&harness).await;
+    assert_ne!(first, second, "two children");
+    assert_eq!(first, laboratory, "a steward said whose it is");
+    assert!(
+        queue(&harness, "").await.total > 0,
+        "the pair waits for a steward"
+    );
+}
+
+#[tokio::test]
+async fn one_order_of_birth_joins_no_girl_and_boy_through_a_record_without_a_sex() {
+    if !e2e_enabled() {
+        return;
+    }
+    let of_sex = |said: Value| of(&ago(1), &["Baby"], said);
+    let records = [
+        (
+            HOSPITAL_DOMAIN,
+            "H-1",
+            of_sex(json!({"gender": "female", "multipleBirthInteger": 1})),
+        ),
+        (
+            LABORATORY_DOMAIN,
+            "L-1",
+            of_sex(json!({"gender": "male", "multipleBirthInteger": 1})),
+        ),
+        (
+            PRACTICE_DOMAIN,
+            "P-1",
+            of_sex(json!({"multipleBirthInteger": 1})),
+        ),
+    ];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        for round in 0..3 {
+            for index in order {
+                let (system, value, said) = &records[index];
+                fed(&harness, system, value, said).await;
+                if round > 0 || index == order[2] {
+                    assert_ne!(
+                        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+                        owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+                        "round {round} of the order {order:?}, after {value}"
+                    );
+                }
+            }
+        }
+    }
+}

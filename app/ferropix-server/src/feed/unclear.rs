@@ -78,7 +78,7 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Person => {
-                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: send them under a number of their own; the same, and urgent: only the name changed, then the birth date"
+                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: use a number of their own; the same, and urgent: only the name changed, then the birth date"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"

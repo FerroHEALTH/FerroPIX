@@ -159,7 +159,7 @@ async fn an_undo_takes_nothing_away_that_the_source_sent_since() {
         return;
     }
     for face in FACES {
-        let mut sent = asking(face).await;
+        let sent = asking(face).await;
         one(&sent.feeder(), &asked(&sent, 1).await)
             .await
             .expect("one");

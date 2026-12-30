@@ -8,7 +8,6 @@
 //! design.
 
 use std::collections::BTreeSet;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use fhir_types::r4::patient::Patient;
@@ -225,7 +224,8 @@ impl Feeder {
     }
 
     /// Returns the record a message of `revising` with `patient` is written on, as [`Self::held`]
-    /// does, and how its periods stand to the one held of that record.
+    /// does, and how its periods stand to the one held of that record. A message that waits
+    /// with a question that stands on the record is refused here ([`waiting::ask`]).
     async fn standing(
         &self,
         transaction: &mut PgConnection,
@@ -236,6 +236,12 @@ impl Feeder {
         let periods = own_periods(identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
         let target = self.held(&mut *transaction, fed, identity, under).await?;
+        let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
+        if let Some(asked) = target.locked.filter(asked) {
+            // Boxed, so the other messages do not carry its size.
+            let keys = self.store.sealer();
+            Box::pin(waiting::ask(&mut *transaction, keys, &asked, patient)).await?;
+        }
         let held = (dated(target.locked), periods);
         let stated = Standing::read(transaction, held, (revising, identity)).await?;
         Ok((target, stated))
@@ -251,23 +257,6 @@ impl Feeder {
     ) -> Result<(Arc<Domains>, attempt::Identity), FeedError> {
         let named = (revising.system, revising.value);
         attempt::identified(transaction, &self.store, named, (patient, context.zone)).await
-    }
-
-    /// Returns what refuses `message` when it waits with a question that stands on `locked`
-    /// ([`waiting::ask`]), `None` for nearly every message, which so does not carry its size.
-    fn asks<'a>(
-        &'a self,
-        transaction: &'a mut PgConnection,
-        locked: Option<Locked>,
-        message: &'a Patient,
-    ) -> Option<Pin<Box<dyn Future<Output = Result<(), FeedError>> + Send + 'a>>> {
-        let asked = locked?;
-        if !asked.question.stands() || asked.holder != Holder::Local {
-            return None;
-        }
-        Some(Box::pin(async move {
-            waiting::ask(transaction, self.store.sealer(), &asked, message).await
-        }))
     }
 
     /// Writes the revision `revising` with the patient `message` in `transaction`, which
@@ -298,9 +287,6 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        if let Some(asked) = self.asks(&mut *transaction, locked, message) {
-            asked.await?;
-        }
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(message));

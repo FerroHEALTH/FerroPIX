@@ -159,7 +159,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness usage-report-off conformance post-quantum vex-coverage image-registry; do
+          for guard in comment-style versions fast bash-compat file-length todo-issues crate-version-guard chart-version-guard semver changelog-guard changelog-released changelog-security changelog-structure docs-claims book-guard writing-style pin-freshness usage-report-off conformance post-quantum vex-coverage image-registry lock-integrity; do
             bash "scripts/checks/$guard.sh" --self-test
           done
       - name: self-tests / The lane selection classifies console, docs, server, mixed and CI changes against the workspace graph
@@ -280,6 +280,13 @@ jobs:
       - name: image-registry
         if: ${{ !cancelled() }}
         run: bash scripts/checks/image-registry.sh
+
+      # ---- lock-integrity ----------------------------------------------
+      # Every registry package of a package-lock.json states its address and
+      # its checksum, so npm ci checks what it downloads (#1406).
+      - name: lock-integrity
+        if: ${{ !cancelled() }}
+        run: bash scripts/checks/lock-integrity.sh
 
       # ---- usage-report-off --------------------------------------------
       # Every launcher of the server in a test lane switches the usage report off.

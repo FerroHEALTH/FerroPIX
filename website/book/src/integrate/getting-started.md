@@ -35,6 +35,11 @@ the environment. Beside `compose.yaml`, make the five files:
 {{#include ../../../../scripts/quickstart/tour.sh:secrets}}
 ```
 
+Compose mounts each file with the mode it has on your machine, and the server
+runs as a user of its own (uid 65532), so the files have to be readable. The
+directory is yours alone (`chmod 700`), so no other user of the machine
+reaches them.
+
 Then start the stack and ask for readiness:
 
 ```sh

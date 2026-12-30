@@ -49,8 +49,8 @@ readme_body() {
 }
 
 # self_test: every anchor opens and closes once, every anchor the book
-# includes from this script exists, and README.md shows every anchor as the
-# script holds it.
+# includes from this script exists, README.md shows every anchor as the script
+# holds it, and the head of compose.yaml holds every command of `secrets`.
 self_test() {
   cd "$root"
   bash -n "$SELF" || { echo "tour: self-test failed: $SELF does not parse." >&2; exit 1; }
@@ -95,6 +95,12 @@ self_test() {
       failed=1
     fi
   done < <(sed -n 's/^<!-- tour:\([a-z-]*\) -->$/\1/p' README.md)
+  while IFS= read -r name; do
+    if ! grep -qxF -- "#   $name" compose.yaml; then
+      echo "tour: self-test failed: the head of compose.yaml lacks a command of the anchor 'secrets': $name" >&2
+      failed=1
+    fi
+  done < <(anchor_body secrets)
   [[ "$failed" == 0 ]] || exit 1
   echo "tour: self-test OK."
 }
@@ -114,7 +120,7 @@ cd "$root"
 export FERROPIX__USAGE_REPORT__ENABLED=false
 
 # ANCHOR: secrets
-mkdir -p secrets && umask 077
+mkdir -p secrets && chmod 700 secrets
 openssl rand -base64 32 > secrets/ferropix-data-key
 openssl rand -hex 16 > secrets/postgres-password
 openssl rand -hex 16 > secrets/ferropix-db-password
@@ -122,6 +128,7 @@ printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslr
   "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 openssl rand -hex 16 > secrets/console-oidc-client-secret
 printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
+chmod 644 secrets/*
 # ANCHOR_END: secrets
 
 # ANCHOR: start

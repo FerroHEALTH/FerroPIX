@@ -126,7 +126,7 @@ Write the secrets, start the stack and ask for readiness:
 
 <!-- tour:secrets -->
 ```sh
-mkdir -p secrets && umask 077
+mkdir -p secrets && chmod 700 secrets
 openssl rand -base64 32 > secrets/ferropix-data-key
 openssl rand -hex 16 > secrets/postgres-password
 openssl rand -hex 16 > secrets/ferropix-db-password
@@ -134,6 +134,7 @@ printf 'postgresql://ferropix:%s@postgres:5432/ferropix?sslmode=verify-full&sslr
   "$(cat secrets/ferropix-db-password)" > secrets/ferropix-db-url
 openssl rand -hex 16 > secrets/console-oidc-client-secret
 printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
+chmod 644 secrets/*
 ```
 
 <!-- tour:start -->

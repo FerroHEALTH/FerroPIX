@@ -207,6 +207,18 @@ async fn a_subscription_that_is_off_is_sent_nothing_when_it_ends() {
     assert_eq!(1, untold(&harness, act).await);
 }
 
+/// Lets the end of every subscription have passed, each with the status `status`.
+async fn past(store: &Store, status: &str) {
+    sqlx::query(
+        "UPDATE pix.subscription SET status = $1,
+             resource = resource || jsonb_build_object('end', '2020-01-31T12:00:00Z')",
+    )
+    .bind(status)
+    .execute(store.pool())
+    .await
+    .expect("its end has passed");
+}
+
 /// Erases the hospital's patient, and returns whom that concerned.
 async fn concerned(store: &Store) -> Told {
     let journal = journal_of(store).await;
@@ -227,16 +239,72 @@ async fn a_subscriber_past_its_end_gets_no_update_of_a_person_who_stays_and_is_n
     both(&harness).await;
     let store = feeding(&harness, 3, &Wake::default());
     subscribe(&store, "Patient", ENDPOINT).await;
-    sqlx::query(
-        "UPDATE pix.subscription
-         SET resource = resource || jsonb_build_object('end', '2020-01-31T12:00:00Z')",
-    )
-    .execute(store.pool())
-    .await
-    .expect("its end has passed");
+    past(&store, "active").await;
     let Told { recipients, .. } = concerned(&store).await;
     assert_eq!(0, waiting(&store).await, "an update holds demographics");
     assert!(recipients.untold.contains(ENDPOINT), "{recipients:?}");
+}
+
+#[tokio::test]
+async fn a_subscriber_past_its_end_that_is_off_finds_the_deletion_and_no_update() {
+    if !e2e_enabled() {
+        return;
+    }
+    for stays in [false, true] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        if stays {
+            both(&harness).await;
+        } else {
+            feed(&harness, HOSPITAL, None, None).await;
+        }
+        let store = feeding(&harness, 3, &Wake::default());
+        subscribe(&store, "Patient", ENDPOINT).await;
+        past(&store, "off").await;
+        let recipients = concerned(&store).await.recipients;
+        assert_eq!(
+            !stays,
+            recipients.waiting.contains(ENDPOINT),
+            "{recipients:?}"
+        );
+        assert_eq!(
+            stays,
+            recipients.untold.contains(ENDPOINT),
+            "{recipients:?}"
+        );
+        assert_eq!(i64::from(!stays), waiting(&store).await);
+    }
+}
+
+#[tokio::test]
+async fn a_subscription_past_its_end_that_an_administrator_ends_takes_the_deletion_first() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (store, id, act) = told(&harness, &Wake::default(), ENDPOINT).await;
+    past(&store, "active").await;
+    let said: Ended = document(&ended(&harness, id).await, "the end");
+    assert_eq!(vec![act.to_string()], Vec::from_iter(said.erasures));
+    assert!(said.sent_until.is_some(), "it is sent for a while");
+    assert_eq!(1, waiting(&store).await, "the deletion waits still");
+}
+
+/// The book tells the operator to ask who had a subscription before.
+#[tokio::test]
+async fn a_subscription_that_was_over_before_the_erasure_gets_nothing_and_is_not_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    feed(&harness, HOSPITAL, None, None).await;
+    let store = feeding(&harness, 3, &Wake::default());
+    let id = subscribe(&store, "Patient", ENDPOINT).await;
+    past(&store, "active").await;
+    let said: Ended = document(&ended(&harness, id).await, "the end");
+    assert_eq!(None, said.sent_until, "nothing waited for it");
+    let recipients = concerned(&store).await.recipients;
+    assert_eq!(0, waiting(&store).await);
+    assert!(!recipients.untold.contains(ENDPOINT), "{recipients:?}");
 }
 
 #[tokio::test]

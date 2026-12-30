@@ -36,6 +36,11 @@ names the HL7 v2 consumers and the subscribers no message tells (Art. 19), `wait
 those a message waits for and who may not have it yet. `subscriptions_ended` names each
 PMIR subscription whose criteria named the patient: it is ended, and takes the message of
 this erasure first. While `line_safe` is false, restore no backup.
+
+The answer cannot name a subscriber whose subscription was over before the erasure, ended by
+the subscriber itself or by an administrator. It gets no message, and may have kept what it
+had: tell it yourself.
+
 When the answer is `503` [`outcome-unknown`](problems.md#outcome-unknown), ask for the
 preview again: it finds the record when nothing was erased.
 

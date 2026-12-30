@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use crate::feed::load;
 use crate::store::channel_header::{Headers, NoValue};
+use crate::store::outbox::Claimed;
 use crate::store::seal::Sealer;
 use crate::store::{Store, StoreError};
 
@@ -479,21 +480,38 @@ pub async fn carries(store: &Store, id: Uuid, domain: Uuid) -> Result<bool, Stor
     .await?)
 }
 
-/// Returns the headers the subscription `id`, live or ending, asks each message to carry
-/// (FHIR R4 `Subscription.channel.header`), empty when it asks none or is gone.
+/// Returns the headers the claimed `row` is sent with (FHIR R4
+/// `Subscription.channel.header`), empty for one of another channel and for a subscription
+/// that asks none; `None` when the row is not to be sent now.
+///
+/// That is one settled since its claim, one that goes to another address by now, and one
+/// whose subscription ended or is disabled (PMIR 1.6.0 §2:3.94.4.4 and §2:3.94.4.5). An
+/// ending one is sent to within its time ([`crate::store::ending`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails and
-/// [`StoreError::Seal`] when they do not open.
-pub async fn headers(store: &Store, id: Uuid) -> Result<Headers, StoreError> {
-    let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
-        "SELECT headers_sealed FROM pix.subscription
-         WHERE id = $1 AND (deleted_at IS NULL OR ending_until IS NOT NULL)",
+/// [`StoreError::Seal`] when the headers do not open.
+pub async fn sending(store: &Store, row: &Claimed) -> Result<Option<Headers>, StoreError> {
+    let sent: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT s.headers_sealed
+         FROM pix.outbox o LEFT JOIN pix.subscription s ON s.id = o.subscription_id
+         WHERE o.id = $1 AND o.destination = $2
+           AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
+           AND (o.subscription_id IS NULL
+             OR (s.status IN ('active', 'error') AND s.deleted_at IS NULL)
+             OR s.ending_until > now())",
     )
-    .bind(id)
+    .bind(row.id)
+    .bind(&row.destination)
     .fetch_optional(store.pool())
     .await?;
-    Headers::opened(store.sealer(), id, sealed.flatten().as_deref())
+    let Some(sealed) = sent else {
+        return Ok(None);
+    };
+    match row.subscription {
+        Some(id) => Headers::opened(store.sealer(), id, sealed.as_deref()).map(Some),
+        None => Ok(Some(Headers::default())),
+    }
 }
 
 /// Sets the subscription `id` to `error` with `text`, its latest failure.

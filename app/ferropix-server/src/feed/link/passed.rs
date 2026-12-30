@@ -41,24 +41,24 @@ pub(in crate::feed) async fn holders(
 /// Records that the identifier of `me`, a new record that is `linked`, was that of the
 /// record `from`: whose record a later message means is asked
 /// ([`crate::feed::whose`]), and the two are a pair for a steward, unless they are in one
-/// person.
+/// person. Returns whether the record before is in one, which one that was removed is not.
 pub(in crate::feed) async fn on(
     connection: &mut PgConnection,
     feeder: &Feeder,
     me: &Me<'_>,
     from: RecordId,
     (linked, context): (&mut Linked, &Context),
-) -> Result<(), FeedError> {
+) -> Result<bool, FeedError> {
     sqlx::query("UPDATE pix.source_record SET reissued = true WHERE id = $1")
         .bind(me.record.uuid())
         .execute(&mut *connection)
         .await
         .map_err(store)?;
     let Some(person) = open_person(&mut *connection, from).await? else {
-        return Ok(());
+        return Ok(false);
     };
     if linked.person == Some(person) {
-        return Ok(());
+        return Ok(true);
     }
     let domains = record::domains(&mut *connection).await?;
     let keys = feeder.store.sealer();
@@ -77,5 +77,5 @@ pub(in crate::feed) async fn on(
     let written = candidates(connection, me, &[(&other, scored)], context).await?;
     linked.candidates.retain(|known| !written.contains(known));
     linked.candidates.extend(written);
-    Ok(())
+    Ok(true)
 }

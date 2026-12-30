@@ -7,26 +7,27 @@
 //! (`docs/architecture.md` §4.3). No specification governs the steps: our own
 //! design.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 
 use crate::config::section::domain::DomainKind;
-use crate::feed::ahead;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
+use crate::feed::{ahead, ended};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::whose::{Periods, Target};
-use crate::feed::write::{self, Carried, Locked, Valid};
+use crate::feed::write::{self, Carried, Holder, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
 };
 use crate::matching::features::Changed;
-use crate::matching::subject::IdentifierKey;
+use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
 use crate::store::demographics;
 use crate::store::identifier::{Ending, Rule};
@@ -136,23 +137,45 @@ impl Feeder {
         Ok(stated)
     }
 
-    /// Keeps the identifiers `message` states whose period begins later beside the
-    /// record of `me`, unless `completed` says that a newer message stated the
-    /// identifiers.
-    async fn keep_ahead(
+    /// Writes the end `message` states of the identifier the record of `me` is fed under in one
+    /// of `periods`, and keeps the identifiers whose period begins later beside the record.
+    ///
+    /// A message that states no period says nothing of an end sent before, which stands.
+    async fn date(
         &self,
         transaction: &mut PgConnection,
         me: &link::Me<'_>,
-        (message, completed): (&Patient, Option<&Completed>),
+        (message, periods): (&Patient, Option<&Periods>),
         (domains, context): (&[record::Domain], &Context),
     ) -> Result<(), FeedError> {
-        if completed.is_some_and(|made| !made.stated.parts.has(Part::Identifiers)) {
-            return Ok(());
+        if let Some(periods) = periods {
+            write::end_own(&mut *transaction, me.record, periods.longest.as_ref()).await?;
         }
         let keys = self.store.sealer();
         let later = (Valid::Later, context.zone);
         let ahead = write::carried(message, domains, keys, later)?;
         Ok(ahead::keep(transaction, keys, (me.record, me.version), &ahead).await?)
+    }
+
+    /// Cross-references the record of `me` with the others `read`, and lets its identifier pass
+    /// on from the record `from` when it was that one's. Returns whether the patient of `from`
+    /// is told of ([`passed::on`]).
+    async fn linked(
+        &self,
+        transaction: &mut PgConnection,
+        me: &link::Me<'_>,
+        (read, from): (candidates::Read, Option<RecordId>),
+        context: &Context,
+    ) -> Result<(link::Linked, bool), FeedError> {
+        let mut linked =
+            link::cross_reference(&mut *transaction, self, me, Some(read), context).await?;
+        let Some(from) = from else {
+            return Ok((linked, false));
+        };
+        // Boxed, so the other messages do not carry its size.
+        let passed = passed::on(transaction, self, me, from, (&mut linked, context));
+        let passed_on = Box::pin(passed).await?;
+        Ok((linked, passed_on))
     }
 
     /// Locks the record a message is a revision of as `locked` does, none when it begins
@@ -173,9 +196,19 @@ impl Feeder {
         }
         let now = jiff::Timestamp::now();
         let elsewhen = periods.is_some_and(Periods::elsewhen);
-        let unsure = |locked: &Locked| locked.unsure(now) || (!locked.removed && elsewhen);
-        let Some(present) = locked.filter(unsure) else {
-            let numbered = identity.domain.kind == DomainKind::Authoritative;
+        let numbered = identity.domain.kind == DomainKind::Authoritative;
+        let unsure = |locked: &Locked| {
+            locked.unsure(now) || if locked.removed { numbered } else { elsewhen }
+        };
+        let restarted = match (periods, locked.filter(|one| !unsure(one))) {
+            (Some(periods), Some(one)) if !one.removed && one.ending.is_some() => {
+                ended::own_period(&mut *transaction, one.id)
+                    .await?
+                    .is_some_and(|held| periods.restart(&held))
+            }
+            _ => false,
+        };
+        let Some(present) = locked.filter(|locked| restarted || unsure(locked)) else {
             return Ok(Target {
                 locked: locked.map(|locked| if numbered { locked.asked() } else { locked }),
                 head,
@@ -185,22 +218,6 @@ impl Feeder {
         // Boxed, so the other messages do not carry its size.
         let of = (&identity.domain, &identity.own);
         Box::pin(self.whose(transaction, (present, head), of, (patient, periods))).await
-    }
-
-    /// Writes the end `ending` the message states of the identifier `locked` is fed
-    /// under, unless `completed` says that a newer message stated the identifiers.
-    async fn end_own(
-        &self,
-        transaction: &mut PgConnection,
-        locked: &Locked,
-        completed: Option<&Completed>,
-        ending: Option<&Ending>,
-    ) -> Result<(), FeedError> {
-        let newer = completed.is_some_and(|made| !made.stated.parts.has(Part::Identifiers));
-        if !newer && (ending.is_some() || locked.ending.is_some()) {
-            write::end_own(transaction, locked.id, ending).await?;
-        }
-        Ok(())
     }
 
     /// Writes the revision `revising` with `patient` in `transaction`, which
@@ -234,7 +251,8 @@ impl Feeder {
         let fed = (revising, patient, periods.as_deref());
         let Target { locked, head, from } =
             self.held(&mut *transaction, fed, &identity, under).await?;
-        let ending = periods.as_ref().and_then(|all| all.longest.as_ref());
+        let undated = locked.filter(|_locked| periods.is_none());
+        let over = stands(&mut *transaction, undated, &mut identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(patient));
         let completed = self
             .completed(
@@ -246,6 +264,7 @@ impl Feeder {
             )
             .await?;
         let message = patient;
+        let newer = completed.as_ref().is_some_and(listed_since);
         let patient = completed.as_ref().map_or(patient, |made| &made.patient);
         let attempt::Identity {
             domain,
@@ -253,11 +272,11 @@ impl Feeder {
             carried,
             own,
         } = identity;
-        let domain = &domain;
         let fed = Fed::new(patient, &carried, locked)?.stating(completed.as_ref(), revising.stated);
+        let fed = asking(fed, message, locked, revising);
         let locked = match locked {
             Some(locked) => locked,
-            None => write::insert(&mut *transaction, &self.store, domain, &value, &fed).await?,
+            None => write::insert(&mut *transaction, &self.store, &domain, &value, &fed).await?,
         };
         unmerged(&mut *transaction, revising, &locked).await?;
         let mut me = me(
@@ -268,7 +287,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(domain, own, ending);
+        me.own = valid_own(&domain, own, periods.as_deref()).filter(|_own| !over);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -285,11 +304,11 @@ impl Feeder {
             )
             .await?;
         label::state(&mut *transaction, locked.id, confidentiality).await?;
-        let states = (message, completed.as_ref());
-        self.end_own(&mut *transaction, &locked, states.1, ending)
-            .await?;
-        self.keep_ahead(&mut *transaction, &me, states, (&domains.list, context))
-            .await?;
+        if !newer {
+            let stated = (message, periods.as_deref());
+            self.date(&mut *transaction, &me, stated, (&domains.list, context))
+                .await?;
+        }
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, &carried, &domains.list);
@@ -297,19 +316,16 @@ impl Feeder {
         }
         let read = candidates::others(written.rows, &me)?;
         me.unchanged = written.unchanged;
-        let mut linked =
-            link::cross_reference(&mut *transaction, self, &me, Some(read), context).await?;
-        if let Some(from) = from {
-            // Boxed, so the other messages do not carry its size.
-            let passed = passed::on(&mut *transaction, self, &me, from, (&mut linked, context));
-            Box::pin(passed).await?;
-        }
+        let (linked, passed_on) = self
+            .linked(&mut *transaction, &me, (read, from), context)
+            .await?;
         let created = revising.master.is_some_and(|master| !master.known) && locked.created;
         let changes = announced(linked.person, &linked.merged, created);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
         Ok(Applied {
             declined: lost,
-            passed_on: from.is_some(),
+            passed_on,
+            ended: over && !newer,
             changed: written.changed,
             ..applied(&locked, linked, domains)
         })
@@ -332,6 +348,62 @@ async fn unmerged(
     Ok(())
 }
 
+/// Whether a newer message than the one `made` is made of stated the identifiers.
+fn listed_since(made: &Completed) -> bool {
+    !made.stated.parts.has(Part::Identifiers)
+}
+
+/// Holds the end sent before of the identifier of `identity`, which `undated` is fed under,
+/// against its message, which states no period of it: one that ends later is carried with that
+/// end, and one that is over is carried no more. Returns whether it is over.
+///
+/// What a message leaves out says nothing of the end, and a repeat of an old message leaves
+/// it out as well. No specification governs this: our own design.
+async fn stands(
+    transaction: &mut PgConnection,
+    undated: Option<Locked>,
+    identity: &mut attempt::Identity,
+) -> Result<bool, FeedError> {
+    let Some(record) = undated.filter(|record| record.ending.is_some()) else {
+        return Ok(false);
+    };
+    // Boxed, so the other messages do not carry its size.
+    let Some(end) = Box::pin(ended::held(transaction, record.id)).await? else {
+        return Ok(false);
+    };
+    let (domain, own) = (identity.domain.id, identity.own);
+    let is_own = |one: &Carried| one.domain == domain && one.hmac == own;
+    let over = end
+        .over_from
+        .is_some_and(|over| over <= jiff::Timestamp::now());
+    if over {
+        identity.carried.retain(|one| !is_own(one));
+    } else if let Some(one) = identity.carried.iter_mut().find(|one| is_own(one)) {
+        one.validity = Some(Box::new(end));
+    }
+    Ok(over)
+}
+
+/// Returns `fed` with the patient `message` states itself when the record `locked` is asked
+/// and newer messages than that of `revising` stated the name or the birth date of the version.
+fn asking<'a>(
+    fed: Fed<'a>,
+    message: &Patient,
+    locked: Option<Locked>,
+    revising: &Revising<'_>,
+) -> Fed<'a> {
+    let has = |stated: Option<Stated>, part| stated.is_some_and(|all| all.parts.has(part));
+    let older = |part| has(revising.stated, part) && !has(fed.stated, part);
+    let asked = locked.is_some_and(|locked| locked.holder == Holder::Asked);
+    if !asked || ![Part::Names, Part::BirthDate].into_iter().any(older) {
+        return fed;
+    }
+    Fed {
+        message: Some(Box::new(Subject::from_patient(message, BTreeSet::new()))),
+        ..fed
+    }
+}
+
 /// Returns the version that follows the head of `locked`.
 fn following(locked: &Locked) -> Result<i32, StoreError> {
     locked
@@ -341,13 +413,14 @@ fn following(locked: &Locked) -> Result<i32, StoreError> {
 }
 
 /// Returns the key of the identifier `own` of `domain` a record is fed under, `None` when
-/// `ending` says that it is over: it is no number of the patient any more.
+/// the longest of `periods` says that it is over: it is no number of the patient any more.
 fn valid_own(
     domain: &record::Domain,
     own: [u8; 32],
-    ending: Option<&Ending>,
+    periods: Option<&Periods>,
 ) -> Option<IdentifierKey> {
     let now = jiff::Timestamp::now();
+    let ending = periods.and_then(|all| all.longest.as_ref());
     let over = ending.and_then(|ending| ending.over_from);
     over.is_none_or(|over| over > now)
         .then(|| IdentifierKey::new(domain.id.uuid(), own))
@@ -407,6 +480,7 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         domains: Some(domains),
         declined: Vec::new(),
         passed_on: false,
+        ended: false,
         changed: Changed::default(),
     }
 }

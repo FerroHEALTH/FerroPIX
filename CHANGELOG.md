@@ -13,6 +13,123 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.77] - 2026-12-30
+
+**This release concerns a hospital that sends patients under a number that can end or pass to
+another patient, such as an insurance number.** A late message about the former patient is no
+longer written over the next one. **Before 31 December ends, look at the numbers whose last day
+it is: a last day that was sent once now stands.** Nothing changes for a hospital that never
+gives a number twice and sends no first or last day with it, nor for the numbers of a `local`
+domain, such as your own patient numbers.
+
+Do you come from a release before v0.0.76? Then do what its section below asks as well. Such a
+store holds no last day yet, so the query below runs only after the upgrade.
+
+**Before the upgrade:**
+
+1. List the patients whose number ends within a month or has ended: the first query of
+   [Upgrading the server](https://ferropix.eu/docs/operate/upgrades.html), on the store of
+   v0.0.76. From the day after its last day a number no longer finds the patient, and a message
+   without a period that changes the name, the birth date or the sex begins a second patient.
+   Up to v0.0.76 the next message without a period took the last day away.
+2. Is a last day no real end, such as the expiry date of a card that was sent once at the
+   admission? Have the source send that patient unchanged with the first day and no last day:
+   `Patient.identifier.period` with `start` alone, or CX-7 filled and CX-8 empty. Then have it
+   leave the expiry date out.
+
+**We warned of four ways in which a patient could be written over (#1412). Now:**
+
+1. **An old message about the former patient with a period of now** changes nothing of the next
+   patient. It is refused with `422` or `AE`, and the answer says what to send.
+2. **A number that was freed with a removal** passes on to the next patient, who gets a record
+   of their own. A late message, a second removal and a late merge are refused.
+3. **An ITI-8 message with an earlier event time** about the former patient is refused, and
+   brings no death to the next one.
+4. **A last day** is no longer lost to a message without a period. When FerroPIX never had it,
+   as after a restore from an older backup, the next patient is refused only when both were
+   sent with a first day, and not the same one, or when the given name and the birth year both
+   differ. Send the former patient with the last day first.
+
+A few orders of messages are still open: see the known faults.
+
+**After the upgrade:**
+
+1. **A number given to another patient before this release is not protected**, and neither is
+   one that was removed and then sent for another patient. The store holds one record for the
+   two, so a late message about the first patient can still be written over the second.
+2. **Look for patients this has happened to.** The same page has the queries, and names the
+   audit records to look at: those whose `outcomeDesc` names a given name or a birth year,
+   written since v0.0.76. Compare each patient with the source, and have the source send the
+   patient who has the number now again.
+3. **Do you remove numbers (`remove_patient`, off by default)?** Once another patient, or the
+   same one with a change, is sent under a removed number, a later change of the name, the
+   birth date or the sex is refused until the source has sent that patient unchanged with the
+   first day of the number.
+4. **Does a source send first days?** A new first day together with a changed name, birth date
+   or sex is refused. Send the patient unchanged with the new first day, and then the change.
+
+**Known faults in this release:**
+
+- **Without periods a next patient cannot be told from a correction,** and is written over the
+  former one unless the given name and the birth year both differ. The source gets a warning
+  when either changes, and none when both are the same (#1419). Have your sources send the
+  first and the last day of each number.
+- **Four orders of messages can still have one patient written over another:** an old message
+  after a removal when both began on the same day (#1414), an old message with the first day
+  alone after one with the last day (#1415), a changed message about the former patient
+  between their last day and the next patient (#1416), and a late message between a removal
+  and the next patient (#1418). They were found by reading the code.
+- **A patient without a given name or a full birth date is refused after their number was
+  removed,** until the source sends a period (#1417).
+- **Twins without a name can still become one patient** when their records arrive more than
+  180 days after the birth, or through a third record (#1384).
+- **The next holder of a number whose record was merged away is refused.** Nobody is
+  written over, but that patient cannot be fed under the number (#1381).
+- **A change of a domain's time zone leaves the days the store already read.** Send those
+  patients again (#1380).
+- **An unchanged repeat of one hospital's record brings back what another removed,** such
+  as an old address (#1382).
+- **`RelatedPerson/1` of two hospitals reads as one person** in the answers, since a
+  relative reference is given back as it was sent (#1348).
+- **Messages that already waited when a subscription reached its `end` still go out,**
+  without a limit in time when the subscriber was down. Nobody is told that the
+  subscription ended: its `status` stays `active`. To stop it, end it yourself
+  with `POST /operator/subscriptions/{id}/end`: from then on it hears of erased patients
+  alone, for 7 days at most (#1396).
+- **`$match` calls a patient `certain` on little.** A family name and a birth date are
+  enough when nothing else is stated. Have a person look before a system acts on `certain`
+  (#1239).
+
+### Added
+
+- A steward or an administrator has an erased number taken again with `POST /operator/erased-numbers/accept`, for another person or for the same patient, with a reason. The acceptance is in the audit trail and in the journal of erasures, so a restored backup does not refuse the number again (#1352).
+- A PMIR subscription that an administrator ends, or whose criteria name an erased patient, still takes the deletions of an erasure, for 7 days at most (GDPR Art. 19), and hears of nobody who stays. An erasure ends such a subscription by itself and is refused no more. A subscriber that deletes its own is sent nothing from then on (PMIR 1.6.0 §2:3.94.4.5). Whoever is not told is named in the answer and in the audit trail (#1352).
+
+### Changed
+
+- `ferropix erasure replay` tells every subscriber and HL7 v2 consumer of the erasure again, and says whom you tell yourself: one that was away at the erasure lost its message with the restore (#1353).
+
+### Fixed
+
+- A subscriber is sent nothing after its PMIR subscription ended or was disabled, also when the sender had taken its message with others and not sent it yet (PMIR 1.6.0 §2:3.94.4.4 and §2:3.94.4.5). Before, such a message still went out, up to some minutes later. A subscriber that moves to another `endpoint` gets such a message there, where before it went to the old address with the headers of the new one. A message that is being sent at that moment cannot be called back (#1363).
+- A late or repeated message about a patient whose number passed on is never written over
+  the patient who has the number now, in ITI-104 and ITI-8. A period of now counts as the
+  present patient's when it is the one sent before, or begins after the last day of the
+  former one while no other first day is held. A number that was removed passes on to another
+  patient, who gets a record of their own, and a removal or a merge that is sent again leaves
+  that patient alone. An older ITI-8 message about somebody with another given name and birth
+  year is refused. A number that was given to a second patient before this release is not
+  protected: the store holds one record for the two (#1412).
+- A last day that was sent stands until a message states another period. A message without a
+  period took it away, and the next patient was then written over the one before. The Source
+  gets a warning when it sends the number without a period after its last day. From the day
+  after it the number no longer finds the patient, and a message without a period that changes
+  the name, the birth date or the sex begins a second patient. The book's upgrade page has a
+  query for the numbers that end soon, and says how to take an end away (#1412).
+- A patient who differs from the one who has the number, both with a first day and not the
+  same one, is refused with `422` or `AE`, and the answer says what to send. That holds for a
+  third patient of the number as well, who was written over the second (#1412).
+
 ## [0.0.76] - 2026-12-30
 
 **This release keeps two patients apart who could become one, and tells a source what

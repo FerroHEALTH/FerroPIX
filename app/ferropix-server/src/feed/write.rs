@@ -683,6 +683,7 @@ pub(super) async fn add_version(
         stated,
         unchanged,
         holder,
+        message,
     } = written;
     let version = record
         .head
@@ -747,7 +748,13 @@ pub(super) async fn add_version(
     let unchanged: Option<bool> = first.try_get("unchanged")?;
     let partial: Option<i64> = first.try_get("head")?;
     let changed = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
-        (Some(fed), Some(before)) => features::changed(before, fed)?,
+        (Some(fed), Some(before)) => {
+            let mut changed = features::changed(before, fed)?;
+            if let Some(message) = message {
+                changed.another |= features::changed(before, message)?.another;
+            }
+            changed
+        }
         _ => Changed::default(),
     };
     mark(connection, record.id, version, carried).await?;
@@ -892,6 +899,8 @@ pub(super) struct Version<'a> {
     pub unchanged: Option<bool>,
     /// The patient it states, when it is to be compared with the head before it.
     pub holder: Option<&'a Subject>,
+    /// The patient its message states, when newer messages stated some of it.
+    pub message: Option<&'a Subject>,
 }
 
 /// What [`add_version`] wrote and read.

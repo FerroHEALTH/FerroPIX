@@ -151,6 +151,12 @@ pub fn untaken<'a>(
         // A renewed identifier is listed with the period it had too.
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
+    if applied.ended {
+        untaken.push(Untaken {
+            place: own,
+            why: Why::Ended,
+        });
+    }
     if applied.passed_on {
         untaken.push(Untaken {
             place: own,

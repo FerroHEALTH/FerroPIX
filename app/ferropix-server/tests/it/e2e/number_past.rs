@@ -12,7 +12,9 @@
 
 use std::collections::BTreeSet;
 
+use ferropix_server::feed::Feeder;
 use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::store::Store;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::Method;
@@ -149,7 +151,7 @@ impl Message {
     }
 
     /// The ADT^A08 `control` that states it.
-    fn adt(self, control: &str) -> String {
+    pub(super) fn adt(self, control: &str) -> String {
         let digits = |day: &str| day.replace('-', "");
         let (first, last) = (digits(self.days.0), digits(self.days.1));
         let own = if self.local {
@@ -225,6 +227,12 @@ impl Sent {
             Face::V2 => {
                 let control = format!("P-{}", self.count);
                 let answer = self.v2.send(&message.adt(&control)).await;
+                // Kept for a data steward: nothing of it is in the index yet (#1428).
+                if answer.contains("kept for a data steward") {
+                    assert_eq!("AA", code(&answer), "{answer}");
+                    assert!(answer.contains("|W|"), "{answer}");
+                    return None;
+                }
                 if code(&answer) != "AA" {
                     assert_eq!("AE", code(&answer), "{answer}");
                     return None;
@@ -247,12 +255,29 @@ impl Sent {
         assert_eq!(Some(fields), told, "{:?}: {message:?}", self.face);
     }
 
-    /// Sends `message`, which is refused and changes nothing.
+    /// Sends `message`, which is not applied and changes nothing.
     pub(super) async fn refused(&mut self, message: Message) {
         let before = self.held().await;
         let told = self.send(message).await;
         assert_eq!(None, told, "{:?}: {message:?}", self.face);
         assert_eq!(before, self.held().await, "{:?}", self.face);
+    }
+
+    /// The store of the server under test.
+    pub(super) fn store(&self) -> &Store {
+        &self.v2.pix.store
+    }
+
+    /// A feeder over that store, as a steward's route has it.
+    pub(super) fn feeder(&self) -> Feeder {
+        Feeder::new(self.store().clone(), &self.v2.pix.matching)
+    }
+
+    /// Sends the HL7 v2 message `text`, which is kept for a steward.
+    pub(super) async fn waits(&self, text: &str) {
+        let answer = self.v2.send(text).await;
+        assert_eq!("AA", code(&answer), "{answer}");
+        assert!(answer.contains("kept for a data steward"), "{answer}");
     }
 
     /// Moves the clock of the store to `moment`.

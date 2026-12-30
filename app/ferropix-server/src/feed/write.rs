@@ -458,24 +458,14 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<bool>,
     );
-    let (
-        fingerprint,
-        id,
-        head,
-        active,
-        removed,
-        person,
-        ending,
-        demographics,
-        stated,
-        began,
-        standing,
-    ): Row = sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
         .bind(domain.uuid())
         .bind(hmac.as_slice())
         .bind(completing)
         .fetch_one(&mut *connection)
         .await?;
+    let (fingerprint, id, head, active, removed, person, ending, text, stated, began, standing) =
+        row;
     let locked = match (id, head, active, removed, began) {
         (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
             let standing = standing.unwrap_or_default();
@@ -484,7 +474,7 @@ async fn lock_seeing_domains(
         }
         _ => None,
     };
-    let head = demographics.map(|text| Head::read(text, stated.as_deref()));
+    let head = text.map(|text| Head::read(text, stated.as_deref()));
     Ok((locked, head, fingerprint))
 }
 

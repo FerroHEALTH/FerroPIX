@@ -65,7 +65,7 @@ impl Filed {
     /// Returns how `periods` of a message of the time `at` stand to it.
     ///
     /// Of two messages of one time, or of an unknown one, the one that arrived last counts. Its
-    /// Source is told when it takes a last day away and names no other first day.
+    /// Source is told when it takes a last day away and does not say that the number begins anew.
     fn order(&self, periods: &Periods, at: Option<Timestamp>) -> Order {
         let compared = at
             .zip(self.stated_at)
@@ -77,8 +77,11 @@ impl Filed {
         let longest = periods.longest.as_ref();
         let stated = longest.map_or("", |one| one.period.as_str());
         let (held_from, from) = (start(&self.period), start(stated));
+        let last = self.period.rsplit('/').next().unwrap_or_default();
         let open = longest.is_none_or(|one| one.over_from.is_none());
-        let renewed = !held_from.is_empty() && !from.is_empty() && held_from != from;
+        // Another first day, or one after the last day: the number begins anew.
+        let anew = !held_from.is_empty() && held_from != from;
+        let renewed = !from.is_empty() && (anew || (!last.is_empty() && from > last));
         let told = if older {
             (stated != self.period).then_some(Why::Older)
         } else {

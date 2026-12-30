@@ -22,8 +22,9 @@ use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::order::Standing;
+use crate::feed::unclear::Holder;
 use crate::feed::whose::{Periods, Target};
-use crate::feed::write::{self, Carried, Holder, Locked, Valid};
+use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
 };

@@ -5,6 +5,8 @@
 //! identifier is, and what it sends instead (#1374). No specification governs this: our
 //! own design.
 
+use crate::matching::features::Another;
+
 /// Why it cannot be told whose record a message means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
@@ -87,6 +89,31 @@ impl Unclear {
             Self::Merge => {
                 "nothing is merged: one identifier may be over or had another patient, and the two differ in name, birth date or sex; send an A08 of the patient under the surviving one, then the A40 with a new MSH-10, or let a steward join them"
             }
+        }
+    }
+}
+
+/// Whether a locked record is known to be of the patient a message is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holder {
+    /// It is, or it is a master identity of another manager.
+    Settled,
+    /// Its head is still to be asked ([`Another`]).
+    Asked,
+    /// Its head is still to be asked, and the number is one a system gives itself.
+    Local,
+}
+
+impl Holder {
+    /// Returns why a message that is of `another` patient is refused, `None` when it is taken.
+    ///
+    /// A system registers somebody under its own number before it knows who it is, so there a
+    /// name for a patient without one is taken with any birth date.
+    pub(super) fn refuses(self, another: Another) -> Option<Unclear> {
+        match self {
+            Self::Settled => None,
+            Self::Asked => (another != Another::No).then_some(Unclear::Another),
+            Self::Local => (another == Another::Yes).then_some(Unclear::Person),
         }
     }
 }

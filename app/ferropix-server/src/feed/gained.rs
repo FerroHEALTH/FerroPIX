@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::feed::ahead;
 use crate::feed::attempt::{current, local_keys};
 use crate::feed::change::{Part, Parts, Stated, complete};
+use crate::feed::unclear::Holder;
 use crate::feed::write::{self, Carried, Given, Locked, Version};
 use crate::feed::{Context, FeedError};
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -336,7 +337,7 @@ pub(super) async fn take_back(
             person: None,
             ending: None,
             began: record::began(began)?,
-            holder: write::Holder::Settled,
+            holder: Holder::Settled,
         };
         let (_, mut numbers, _) = current(&mut *connection, keys, kept.id, &domains).await?;
         numbers.retain_mut(|number| {

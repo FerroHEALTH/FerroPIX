@@ -18,11 +18,11 @@ use uuid::Uuid;
 use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
-use crate::feed::unclear::Unclear;
+use crate::feed::unclear::Holder;
 use crate::feed::whose::compared;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
-use crate::matching::features::{Another, Changed, FEATURES_VERSION};
+use crate::matching::features::{Changed, FEATURES_VERSION};
 use crate::matching::subject::Subject;
 use crate::store::blocking;
 use crate::store::identifier::{Ending, Rule, Validity, early, retired};
@@ -263,31 +263,6 @@ pub(super) struct Locked {
     pub began: jiff::Timestamp,
     /// Whether it is the patient's the message is about.
     pub holder: Holder,
-}
-
-/// Whether a locked record is known to be of the patient a message is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Holder {
-    /// It is, or it is a master identity of another manager.
-    Settled,
-    /// Its head is still to be asked ([`Changed::another`]).
-    Asked,
-    /// Its head is still to be asked, and the number is one a system gives itself.
-    Local,
-}
-
-impl Holder {
-    /// Returns why a message that is of `another` patient is refused, `None` when it is taken.
-    ///
-    /// A system registers somebody under its own number before it knows who it is, so there a
-    /// name for a patient without one is taken with any birth date.
-    pub(super) fn refuses(self, another: Another) -> Option<Unclear> {
-        match self {
-            Self::Settled => None,
-            Self::Asked => (another != Another::No).then_some(Unclear::Another),
-            Self::Local => (another == Another::Yes).then_some(Unclear::Person),
-        }
-    }
 }
 
 /// The [`Locked::ending`] of a record whose identifier had another holder, and of one that

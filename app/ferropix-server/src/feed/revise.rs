@@ -260,14 +260,13 @@ impl Feeder {
         }
         let opened = foreseen.is_some();
         let mut read;
-        let (domains, identity) = match foreseen {
-            Some(foreseen) => foreseen,
-            None => {
-                read = self
-                    .identified(&mut *transaction, revising, message, context)
-                    .await?;
-                &mut read
-            }
+        let (domains, identity) = if let Some(foreseen) = foreseen {
+            foreseen
+        } else {
+            read = self
+                .identified(&mut *transaction, revising, message, context)
+                .await?;
+            &mut read
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let sent = (revising, message, context);

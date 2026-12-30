@@ -377,6 +377,7 @@ async fn an_ordinary_day_asks_a_steward_nothing() {
         return;
     }
     let mira = MIRA.local();
+    let known = mira.national(1);
     let newborn = mira.given("Baby girl").born("2026-10-20").named("temp");
     let day = [
         ("a marriage", mira, mira.family("Verschuur")),
@@ -387,6 +388,37 @@ async fn an_ordinary_day_asks_a_steward_nothing() {
             "a newborn named",
             newborn,
             newborn.given("Noor").named("official"),
+        ),
+        // The national number beside the hospital's own (#1448).
+        (
+            "a marriage of a known number",
+            known,
+            known.family("Verschuur"),
+        ),
+        ("a national number put right", known, mira.national(2)),
+        ("both at once", known, mira.national(2).family("Verschuur")),
+        (
+            "a second name, and the number put right",
+            known,
+            mira.national(2).given("Mira^Johanna"),
+        ),
+        (
+            "a name spelled right, one number",
+            known,
+            known.given("Myra"),
+        ),
+        (
+            "a date put right, one number",
+            known,
+            known.born("1950-01-03"),
+        ),
+        ("a first number and another name", mira, known.given("Myra")),
+        ("no number and another name", known, mira.given("Myra")),
+        ("no number and another date", known, mira.born("1950-01-03")),
+        (
+            "a newborn named, with a first number",
+            newborn,
+            newborn.given("Noor").named("official").national(1),
         ),
         ("the same again", mira, mira),
     ];

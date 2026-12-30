@@ -51,7 +51,7 @@ fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_date() {
 }
 
 #[test]
-fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
+fn an_initial_and_too_little_tell_no_two_apart_and_a_second_name_in_common_does() {
     let patient = |given: &str, born: &str| {
         format!(
             r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma"{given}}}],"birthDate":"{born}"}}"#
@@ -68,13 +68,23 @@ fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
     ));
     for (given, born) in [
         (r#","given":["A."]"#, "1985-03-14"),
-        (r#","given":["Cato"]"#, "1985-03-14"),
+        (r#","given":["Ada"]"#, "1985-03-14"),
+        (r#","given":["A.","C."]"#, "1985-03-14"),
         ("", "1985-03-14"),
         (r#","given":["Elin"]"#, "1958-03-14"),
         (r#","given":["Elin"]"#, "1958-03"),
         (r#","given":["Elin"]"#, "1958"),
     ] {
         assert!(!another(&held, &patient(given, born)), "{given} {born}");
+    }
+    for given in [
+        r#","given":["Cato"]"#,
+        r#","given":["Cato","Ada"]"#,
+        r#","given":["Elin","A."]"#,
+        r#","given":["Elin","Ada"]"#,
+    ] {
+        assert!(another(&held, &patient(given, "1985-03-14")), "{given}");
+        assert!(!another(&held, &patient(given, "1958-03-14")), "{given}");
     }
     let undated = r#"{"resourceType":"Patient","name":[{"given":["Elin"]}]}"#;
     assert!(!another(&held, undated));

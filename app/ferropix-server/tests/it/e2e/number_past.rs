@@ -54,6 +54,8 @@ pub(super) struct Message {
     born: &'static str,
     /// The sex, as FHIR R4 has it.
     sex: &'static str,
+    /// The national number stated beside the hospital's own.
+    national: Option<usize>,
     /// The first and the last day of the number, each empty when it is not stated.
     days: (&'static str, &'static str),
 }
@@ -66,6 +68,7 @@ pub(super) const MIRA: Message = Message {
     named: "",
     born: "1950-01-02",
     sex: "female",
+    national: None,
     days: ("", ""),
 };
 
@@ -77,6 +80,7 @@ pub(super) const ILSE: Message = Message {
     named: "",
     born: "1950-11-30",
     sex: "female",
+    national: None,
     days: ("", ""),
 };
 
@@ -128,6 +132,14 @@ impl Message {
         Self { sex, ..self }
     }
 
+    /// The message with the national number at `index` beside its own.
+    pub(super) const fn national(self, index: usize) -> Self {
+        Self {
+            national: Some(index),
+            ..self
+        }
+    }
+
     /// The `Patient` that states it.
     pub(super) fn patient(self) -> Value {
         let (system, value) = self.number();
@@ -137,6 +149,10 @@ impl Message {
                 number["period"][name] = json!(day);
             }
         }
+        let national = self
+            .national
+            .map(|index| json!({"system": BSN_SYSTEM, "value": bsn(index).expose()}));
+        let numbers: Vec<Value> = [number].into_iter().chain(national).collect();
         let mut name = json!({"family": self.family});
         if !self.given.is_empty() {
             name["given"] = self.given.split('^').collect();
@@ -146,7 +162,7 @@ impl Message {
         }
         json!({
             "resourceType": "Patient",
-            "identifier": [number],
+            "identifier": numbers,
             "name": [name],
             "gender": self.sex,
             "birthDate": self.born
@@ -163,7 +179,12 @@ impl Message {
             bsn_cx(0)
         };
         let number = format!("{own}^^^{first}^{last}");
-        let number = number.trim_end_matches('^');
+        let national = self.national.map(|index| format!("~{}", bsn_cx(index)));
+        let number = format!(
+            "{}{}",
+            number.trim_end_matches('^'),
+            national.unwrap_or_default()
+        );
         // HL7 table 0200, as the v2-to-FHIR guide maps it to the use of a name.
         let named = match self.named {
             "temp" => "TEMP",
@@ -182,7 +203,7 @@ impl Message {
         };
         // XPN-7 says what the name is, behind the given names of XPN-2 and XPN-3.
         let second = 5 - self.given.matches('^').count();
-        adt("A08", control, number, 0, &digits(self.born))
+        adt("A08", control, &number, 0, &digits(self.born))
             .replacen("|F\rPV1", sex, 1)
             .replacen("|ADT|EAST|", sender, 1)
             .replacen(

@@ -31,7 +31,7 @@
 //! The statement reads the domain row by that id, so whether the domain is
 //! retired is read from the store on every query.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{PoisonError, RwLock};
 
 use ferropix_operator_api::patient::IdentifierType;
@@ -45,6 +45,10 @@ use crate::store::pseudonym::PseudonymDomain;
 use crate::store::record::{self, DomainId, PersonId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 use crate::store::{Store, StoreError};
+
+mod identified;
+
+use identified::{dating, held_records, identified_cte};
 
 /// The hops a chain of subsumed records or merged persons is followed.
 const MAX_HOPS: i32 = 64;
@@ -67,6 +71,33 @@ macro_rules! begun {
 }
 
 pub(crate) use begun;
+
+/// The condition of a read of the persons `$1`, an array of ids: `one` for an array of one
+/// id, `many` for any other. [`by_count`] picks the statement.
+///
+/// PostgreSQL plans a statement over an array on each request, since it knows how many ids
+/// the array holds and a plan it keeps is made for any number, and for one person the
+/// planning costs many times what the read does. A plan for one id is as good for the next,
+/// so it is kept. No specification governs this: our own design.
+// NOTE: PostgreSQL 19, PREPARE, Notes: the generic plan is used when its cost "is not so much higher
+// than the average custom-plan cost as to make repeated replanning seem preferable".
+macro_rules! asked {
+    (one) => {
+        "= ($1::uuid[])[1]"
+    };
+    (many) => {
+        "= ANY($1)"
+    };
+}
+
+pub(crate) use asked;
+
+/// Returns `one`, the statement written with `asked!(one)`, when `ids` is one id, and `many`
+/// otherwise.
+#[must_use]
+pub(crate) const fn by_count(ids: &[Uuid], one: &'static str, many: &'static str) -> &'static str {
+    if ids.len() == 1 { one } else { many }
+}
 
 /// The persons an identifier is cross-referenced to, as the CTEs ending in
 /// `found`, over `$1` (the domain), `$2` (the HMAC) and `$3` (the hops).
@@ -127,135 +158,6 @@ macro_rules! persons_ctes {
     };
 }
 
-/// The identifiers of the person in the CTE `pick`, as the CTE `identified`:
-/// its records' own (`part` 0, by record id) and the authoritative ones they
-/// carry with no record of their own (`part` 1, by HMAC), both from the
-/// records read once as `held`: the person's open records, or with `closed`
-/// the records whose links to it the last action that ended one of them
-/// closed, a removed record among them.
-///
-/// A carried identifier whose period is over is none of them, one a record is fed under
-/// is marked `over`, one that has begun and waits beside its record is there (`begun!`),
-/// and a number held twice has the period that lasts longest. Only a record that is `dated`
-/// has its periods read.
-macro_rules! identified_cte {
-    () => {
-        identified_cte!(
-            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version, r.dated, r.identifier_hmac, r.own_period, r.own_over_at
-             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
-             WHERE l.person_id = (SELECT id FROM pick) AND upper_inf(l.valid)
-               AND r.active AND r.removed_at IS NULL"
-        )
-    };
-    // NOTE: no specification governs this: our own design; OFFSET 0 keeps the subquery per person,
-    // so each person is an index probe on pix.link and no hash join scans the whole table.
-    (many) => {
-        identified_cte!(
-            "SELECT r.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version, r.dated, r.identifier_hmac, r.own_period, r.own_over_at
-             FROM unnest($1::uuid[]) AS pk (id)
-             CROSS JOIN LATERAL (
-                 SELECT l.person_id, s.id, s.domain_id, s.identifier_sealed,
-                        s.identifier_value, s.head_version, s.dated, s.identifier_hmac,
-                        s.own_period, s.own_over_at
-                 FROM pix.link l JOIN pix.source_record s ON s.id = l.record_id
-                 WHERE l.person_id = pk.id AND upper_inf(l.valid)
-                   AND s.active AND s.removed_at IS NULL
-                 OFFSET 0
-             ) r"
-        )
-    };
-    (closed) => {
-        identified_cte!(
-            "SELECT l.person_id, r.id, r.domain_id, r.identifier_sealed, r.identifier_value,
-                    r.head_version, r.dated, r.identifier_hmac, r.own_period, r.own_over_at
-             FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
-             WHERE l.person_id = (SELECT id FROM pick)
-               AND l.ended_by_action = (
-                   SELECT e.ended_by_action FROM pix.link e
-                   WHERE e.person_id = (SELECT id FROM pick) AND NOT upper_inf(e.valid)
-                   ORDER BY upper(e.valid) DESC LIMIT 1
-               )"
-        )
-    };
-    ($held:literal) => {
-        concat!(
-            "held AS MATERIALIZED (
-             ",
-            $held,
-            "
-         ),
-         identified (person_id, domain_id, system, sealed, plain, part, rid, hmac, itype,
-                     period, over) AS (
-             SELECT h.person_id, h.domain_id, d.system, h.identifier_sealed, h.identifier_value,
-                    0, h.id, NULL::bytea, d.identifier_type,
-                    CASE WHEN h.dated THEN coalesce(h.own_period, (
-                        SELECT i.period FROM pix.carried_identifier c
-                        JOIN pix.identifier_period i ON i.carried_id = c.id
-                        WHERE c.record_id = h.id AND c.version = h.head_version
-                          AND c.domain_id = h.domain_id
-                          AND c.identifier_hmac = h.identifier_hmac
-                    )) END,
-                    coalesce(h.own_over_at <= now(), false)
-             FROM held h
-             JOIN pix.identifier_domain d ON d.id = h.domain_id
-             WHERE d.retired_at IS NULL
-             UNION ALL
-             SELECT * FROM (
-                 SELECT DISTINCT ON (n.person_id, n.system, n.hmac)
-                        n.person_id, n.domain_id, n.system, n.sealed, n.plain,
-                        1, NULL::uuid, n.hmac, n.itype, n.period, false
-                 FROM (
-                 SELECT h.person_id, c.domain_id, d.system, c.identifier_sealed,
-                        c.identifier_value, c.identifier_hmac, d.identifier_type,
-                        CASE WHEN h.dated THEN (
-                            SELECT i.period FROM pix.identifier_period i WHERE i.carried_id = c.id
-                        ) END,
-                        CASE WHEN h.dated THEN (
-                            SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id
-                        ) END
-                 FROM held h
-                 JOIN pix.carried_identifier c
-                   ON c.record_id = h.id AND c.version = h.head_version
-                 JOIN pix.identifier_domain d ON d.id = c.domain_id
-                 WHERE d.kind = 'authoritative' AND d.retired_at IS NULL
-                   AND NOT coalesce(CASE WHEN h.dated THEN (
-                       SELECT i.over_at <= now() FROM pix.identifier_period i WHERE i.carried_id = c.id
-                   ) END, false)
-                   AND NOT EXISTS (
-                       SELECT 1 FROM pix.source_record o
-                       WHERE o.domain_id = c.domain_id
-                         AND o.identifier_hmac = c.identifier_hmac
-                         AND (o.own_over_at IS NULL OR o.own_over_at > now())
-                   )
-                 UNION ALL
-                 SELECT h.person_id, w.*
-                 FROM held h CROSS JOIN LATERAL (
-                     SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value,
-                            a.identifier_hmac, d.identifier_type, a.period, a.over_at
-                     FROM pix.identifier_ahead a
-                     JOIN pix.identifier_domain d ON d.id = a.domain_id
-                     WHERE h.dated AND ",
-            begun!("h.id", "h.head_version"),
-            "
-                       AND d.kind = 'authoritative' AND d.retired_at IS NULL
-                       AND NOT EXISTS (
-                           SELECT 1 FROM pix.source_record o
-                           WHERE o.domain_id = a.domain_id
-                             AND o.identifier_hmac = a.identifier_hmac
-                             AND (o.own_over_at IS NULL OR o.own_over_at > now())
-                       )
-                     OFFSET 0
-                 ) w
-                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at)
-                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST
-             ) carried
-         )"
-        )
-    };
-}
-
 /// The statement of [`query`]: `$1` the domain, `$2` the HMAC (`NULL` for a
 /// value the domain's rule refuses), `$3` the hops, `$4` the target systems
 /// and `$5` whether the pseudonymisation domains are read. Each row's first
@@ -287,7 +189,7 @@ const QUERY: &str = concat!(
          ORDER BY s.domain_id, holder.changed_at DESC, holder.id DESC
      ),
      ",
-    identified_cte!(),
+    identified_cte!(one, dated),
     "
      SELECT part, id, text, sealed, plain, consumers, readers, flag, value, olds FROM (
          SELECT 0 AS part, d.id AS id, NULL::text AS text, NULL::bytea AS sealed,
@@ -474,7 +376,7 @@ type TypedRow = (
     bool,
 );
 
-/// A [`TypedRow`] read for one of several persons, its person first.
+/// A [`TypedRow`] read for one of several persons, its person first and its part last.
 type PersonRow = (
     Uuid,
     Uuid,
@@ -484,6 +386,7 @@ type PersonRow = (
     String,
     Option<String>,
     bool,
+    i32,
 );
 
 /// One row of [`QUERY`]: part, id, text, sealed, plain, consumers, readers, flag,
@@ -673,7 +576,7 @@ pub async fn identifiers(
         person,
         concat!(
             "WITH pick (id) AS (SELECT $1::uuid), ",
-            identified_cte!(),
+            identified_cte!(one, dated),
             " SELECT domain_id, system, sealed, plain, itype, period, over FROM identified \
              WHERE NOT over ORDER BY part, rid, hmac"
         ),
@@ -681,42 +584,97 @@ pub async fn identifiers(
     .await
 }
 
-/// The statement of [`identifiers_of`], `$1` the persons.
-const IDENTIFIERS_OF: &str = concat!(
-    "WITH ",
-    identified_cte!(many),
-    " SELECT person_id, domain_id, system, sealed, plain, itype, period, over FROM identified \
-     ORDER BY person_id, part, rid, hmac"
+/// The statement of [`identifiers_of`] for one person, `$1` an array of its id (`asked!`).
+const IDENTIFIERS_OF_ONE: &str = concat!(
+    "WITH pick (id) AS (SELECT ($1::uuid[])[1]), ",
+    identified_cte!(one, dated),
+    " SELECT person_id, domain_id, system, sealed, plain, itype, period, over, part \
+     FROM identified ORDER BY person_id, part, rid, hmac"
 );
 
+/// The statement of [`identifiers_of`] for any other number of persons, `$1` their ids, in
+/// the form `$form` of `identified`.
+macro_rules! identifiers_of_many {
+    ($form:ident) => {
+        concat!(
+            "WITH ",
+            identified_cte!(many, $form),
+            " SELECT person_id, domain_id, system, sealed, plain, itype, period, over, part \
+             FROM identified ORDER BY person_id, part, rid, hmac"
+        )
+    };
+}
+
 /// Reads every identifier of each of `persons` as [`identifiers`] reads one
-/// person's, in one statement, by person.
+/// person's, by person.
+///
+/// Those of several persons come in one statement, and in a second for the persons with a
+/// record that is `dated`, for whom the first says nothing.
+///
+/// Both read one state of the store, and one moment of the clock, when `connection` is in a
+/// transaction of one snapshot ([`Store::snapshot`]), as an answer's is.
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails, and
+/// Returns [`StoreError::Query`] when a statement fails, and
 /// [`StoreError::Seal`] when a sealed value does not open under `keys`.
 pub async fn identifiers_of(
     connection: &mut PgConnection,
     keys: &Sealer,
     persons: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Vec<Held>>, StoreError> {
-    let mut by_person: BTreeMap<Uuid, Vec<TypedRow>> = BTreeMap::new();
-    // Each row goes to its person as it comes, so no list of all of them is kept.
-    sqlx::query(IDENTIFIERS_OF)
-        .bind(persons)
-        .try_map(|row: PgRow| {
-            let (person, domain, system, sealed, plain, kind, period, over) =
-                PersonRow::from_row(&row)?;
-            let theirs = by_person.entry(person).or_default();
-            theirs.push((domain, system, sealed, plain, kind, period, over));
-            Ok(())
-        })
-        .fetch_all(&mut *connection)
-        .await?;
-    by_person
+    let mut rows = Rows::default();
+    let first = by_count(persons, IDENTIFIERS_OF_ONE, identifiers_of_many!(undated));
+    rows.read(&mut *connection, first, persons).await?;
+    let dated: Vec<Uuid> = std::mem::take(&mut rows.dated).into_iter().collect();
+    if !dated.is_empty() {
+        rows.by_person.retain(|person, _| !dated.contains(person));
+        rows.read(&mut *connection, identifiers_of_many!(dated), &dated)
+            .await?;
+    }
+    rows.by_person
         .into_iter()
         .map(|(person, rows)| Ok((person, opened(keys, rows)?)))
         .collect()
+}
+
+/// The part of `identified` whose rows name a record whose periods were not read.
+const UNREAD: i32 = 2;
+
+/// What the statements of [`identifiers_of`] read.
+#[derive(Default)]
+struct Rows {
+    /// The identifiers of each person, as stored.
+    by_person: BTreeMap<Uuid, Vec<TypedRow>>,
+    /// The persons with a record whose periods were not read.
+    dated: BTreeSet<Uuid>,
+}
+
+impl Rows {
+    /// Adds what `statement` reads of `persons`. Each row goes to its person as it comes,
+    /// so no list of all of them is kept.
+    async fn read(
+        &mut self,
+        connection: &mut PgConnection,
+        statement: &'static str,
+        persons: &[Uuid],
+    ) -> Result<(), StoreError> {
+        sqlx::query(statement)
+            .bind(persons)
+            .try_map(|row: PgRow| {
+                let (person, domain, system, sealed, plain, kind, period, over, part) =
+                    PersonRow::from_row(&row)?;
+                if part == UNREAD {
+                    self.dated.insert(person);
+                } else {
+                    let theirs = self.by_person.entry(person).or_default();
+                    theirs.push((domain, system, sealed, plain, kind, period, over));
+                }
+                Ok(())
+            })
+            .fetch_all(&mut *connection)
+            .await?;
+        Ok(())
+    }
 }
 
 /// Runs `statement`, one of the `identified` reads of `person`, and opens
@@ -780,7 +738,7 @@ pub async fn closed_identifiers(
         person,
         concat!(
             "WITH pick (id) AS (SELECT $1::uuid), ",
-            identified_cte!(closed),
+            identified_cte!(closed, dated),
             " SELECT domain_id, system, sealed, plain, itype, period, over FROM identified ORDER BY part, rid, hmac"
         ),
     )

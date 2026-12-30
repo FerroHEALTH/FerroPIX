@@ -37,7 +37,7 @@ use crate::pdqm::PdqError;
 use crate::store::demographics;
 use crate::store::label;
 use crate::store::seal::Sealer;
-use crate::store::xref;
+use crate::store::xref::{self, asked, by_count};
 
 /// The canonical URL of the PDQm Patient profile every served `Patient`
 /// claims (PDQm 3.2.0 §2:3.78.4.2.2.1).
@@ -64,25 +64,47 @@ macro_rules! shown {
 
 pub(crate) use shown;
 
-/// What each person serves, one row per person: the person, the demographics of
-/// the head version of the record `pix.person_served` names with what `pix.beside`
-/// takes of the master identity, the strictest confidentiality of its records,
-/// and `false` when each of them is one its Source calls inactive. `pix.serve` keeps
-/// them at the end of every statement that changes them (#722).
+/// What each person serves, one row per person `asked!` names.
+///
+/// A row holds the person, its demographics, the strictest confidentiality of its records, `false` when each of them is one its Source
+/// calls inactive, and whether the demographics lack what its master identity states.
+///
+/// The demographics are the head version's of the record `pix.person_served` names, with
+/// `whole` as `shown!` joins the master identity to them, and with `leading` that record's
+/// alone. A page of several persons reads `leading` first, since PostgreSQL plans it on
+/// each request and the tables of a master identity would make that longer for everybody:
+/// our own design, no specification governs it. `pix.serve` keeps the rows at the end of
+/// every statement that changes them (#722).
 ///
 /// The ITI-78 search reads the same rows, so a search matches the values
 /// the answer shows.
-pub(crate) const SERVED: &str = concat!(
-    "SELECT s.person_id, ",
-    shown!(),
-    "::text, s.confidentiality, s.active
+macro_rules! served {
+    ($count:ident, whole) => {
+        served!($count, shown!(), "false")
+    };
+    ($count:ident, leading) => {
+        served!($count, "v.demographics", "s.master_id IS NOT NULL")
+    };
+    ($count:ident, $demographics:expr, $lacks:expr) => {
+        concat!(
+            "SELECT s.person_id, (",
+            $demographics,
+            ")::text, s.confidentiality, s.active, ",
+            $lacks,
+            "
      FROM pix.person_served s
      JOIN pix.source_record r ON r.id = s.record_id
-     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version"
-);
+     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+     WHERE s.person_id ",
+            asked!($count)
+        )
+    };
+}
 
-/// A row of [`SERVED`].
-pub(crate) type ServedRow = (Uuid, String, Option<i16>, Option<bool>);
+pub(crate) use served;
+
+/// A row of `served!`.
+pub(crate) type ServedRow = (Uuid, String, Option<i16>, Option<bool>, bool);
 
 /// One person as the store holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +123,24 @@ impl Person {
     }
 }
 
+/// The statement of [`persons`], `$1` their ids as `asked!` names them and `$2` the hops.
+macro_rules! chain {
+    ($count:ident) => {
+        concat!(
+            "WITH RECURSIVE chain (start, id, merged_into, hops) AS (
+             SELECT id, id, merged_into, 0 FROM pix.person WHERE id ",
+            asked!($count),
+            "
+             UNION ALL
+             SELECT c.start, p.id, p.merged_into, c.hops + 1
+             FROM pix.person p JOIN chain c ON p.id = c.merged_into
+             WHERE c.hops < $2
+         )
+         SELECT start, id FROM chain WHERE merged_into IS NULL"
+        )
+    };
+}
+
 /// Reads the persons of `ids`, each with its active survivor when it was
 /// merged; an id the store holds no person of is left out.
 ///
@@ -110,21 +150,12 @@ pub async fn persons(
     connection: &mut PgConnection,
     ids: &[Uuid],
 ) -> Result<BTreeMap<Uuid, Person>, PdqError> {
-    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "WITH RECURSIVE chain (start, id, merged_into, hops) AS (
-             SELECT id, id, merged_into, 0 FROM pix.person WHERE id = ANY($1)
-             UNION ALL
-             SELECT c.start, p.id, p.merged_into, c.hops + 1
-             FROM pix.person p JOIN chain c ON p.id = c.merged_into
-             WHERE c.hops < $2
-         )
-         SELECT start, id FROM chain WHERE merged_into IS NULL",
-    )
-    .bind(ids)
-    .bind(MAX_HOPS)
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(store)?;
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(by_count(ids, chain!(one), chain!(many)))
+        .bind(ids)
+        .bind(MAX_HOPS)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(store)?;
     Ok(rows
         .into_iter()
         .map(|(id, survivor)| {
@@ -152,16 +183,21 @@ pub async fn patients(
     persons: &[Person],
 ) -> Result<BTreeMap<Uuid, Patient>, PdqError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.id).collect();
-    let served: Vec<ServedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SERVED} WHERE s.person_id = ANY($1)"
-    )))
-    .bind(&ids)
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(store)?;
-    let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = served
+    let first = by_count(&ids, served!(one, whole), served!(many, leading));
+    let mut rows: Vec<ServedRow> = read_served(&mut *connection, first, &ids).await?;
+    let lacking: Vec<Uuid> = rows
+        .iter()
+        .filter(|(_, _, _, _, lacks)| *lacks)
+        .map(|(person, ..)| *person)
+        .collect();
+    // NOTE: no specification governs this: our own design; the later row of a person stands, and a
+    // person merged away between the two reads outside a snapshot keeps the first.
+    if !lacking.is_empty() {
+        rows.extend(read_served(&mut *connection, served!(many, whole), &lacking).await?);
+    }
+    let mut served: BTreeMap<Uuid, (String, Option<i16>, bool)> = rows
         .into_iter()
-        .map(|(person, demographics, place, active)| {
+        .map(|(person, demographics, place, active, _)| {
             (person, (demographics, place, active.unwrap_or(true)))
         })
         .collect();
@@ -205,6 +241,19 @@ pub async fn patients(
         patients.insert(person.id, patient);
     }
     Ok(patients)
+}
+
+/// Runs `statement`, one of `served!`, for the persons `ids`.
+async fn read_served(
+    connection: &mut PgConnection,
+    statement: &'static str,
+    ids: &[Uuid],
+) -> Result<Vec<ServedRow>, PdqError> {
+    sqlx::query_as(statement)
+        .bind(ids)
+        .fetch_all(connection)
+        .await
+        .map_err(store)
 }
 
 /// The HL7 Identifier Type code system.

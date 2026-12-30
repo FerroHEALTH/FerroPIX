@@ -90,7 +90,7 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
     done.unwrap_or_else(|refused| *refused)
 }
 
-/// [`answer`], with a refusal of what was posted as the error.
+/// [`answer()`], with a refusal of what was posted as the error.
 async fn answered(operator: &Operator, request: Request) -> Result<Response, Box<Response>> {
     let stated = |posted: &Answer| posted.reason.clone();
     let (parts, question, posted, reason) = reasoned(request, NO_SUCH_QUESTION, stated).await?;

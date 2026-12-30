@@ -139,6 +139,30 @@ of them. Open a patient in the console by its `person_id`.
 Then let a steward look at what that patient is linked to. The patient who was written over
 gets no record back by this: have them sent under a number that is theirs now.
 
+## Numbers that were removed or passed on, from v0.0.78
+
+This concerns the numbers of an `authoritative` domain. A source sees more messages refused
+than under v0.0.77, each with `422` or `AE` and a text that says what to send:
+
+- **another given name and another birth date in one message,** also within one birth year.
+  Up to v0.0.77 only another birth year was refused. Send the two corrections in two
+  messages, or a name given for want of one with its use
+  ([how it is read](matching.md#a-message-that-is-refused));
+- **a change of a patient whose number was removed once** and who was sent again. Send the
+  patient unchanged with the first day of the number, then the change with that same day;
+- **a change of a patient whose number another patient had before,** when the message states
+  a first day and FerroPIX holds none of this patient. The same two messages put it right.
+
+Nothing is stored of a refused message, so have somebody read the refusals in the first days.
+
+**A removal from before the upgrade is not recognised.** FerroPIX reads such a number as one
+that was never removed: a late message about the patient of before the removal, or one about
+the next patient, is still written over the patient who has the number. It is told only when
+the given name, the birth year, or the birth date together with the family name changes, and
+refused only when the given name and the birth date both do. The last query of
+[the section above](#numbers-that-end-or-pass-on-from-v0077) lists these numbers. One is
+recognised from its next removal on.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

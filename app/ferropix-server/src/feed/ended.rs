@@ -233,6 +233,17 @@ pub(super) async fn pass_on(
     Ok(())
 }
 
+/// Returns the period held of the identifier `record` is fed under, `None` when its Source
+/// stated none.
+pub(super) async fn own_period(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<Option<String>, StoreError> {
+    let sql = "SELECT own_period FROM pix.source_record WHERE id = $1";
+    let period = sqlx::query_scalar(sql).bind(record.uuid());
+    Ok(period.fetch_one(connection).await?)
+}
+
 /// Returns the end held of the identifier the locked `record` is fed under, `None` when its
 /// Source stated none.
 pub(super) async fn held(

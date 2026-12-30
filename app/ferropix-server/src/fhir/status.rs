@@ -105,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -124,6 +124,7 @@ impl Case {
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Returned),
         Self::FeedHolderUnclear(Unclear::Early),
+        Self::FeedHolderUnclear(Unclear::Renewed),
         Self::FeedHolderUnclear(Unclear::Removal),
         Self::FeedHolderUnclear(Unclear::Merge),
         Self::NotAcceptable,
@@ -250,7 +251,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 28] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 29] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -367,7 +368,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: one that includes today for the patient who has it now, the one sent before for a former patient",
+            "nothing is stored: two patients had this identifier, and the message does not say which it means; send Patient.identifier.period with it: for the patient who has it now, one that includes today and states the first day, after the last one of the former patient; for a former patient, the one sent before",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Returned),
@@ -375,6 +376,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "nothing is stored: this patient had the identifier before, and another patient has it now; if it is this patient's again, or was never the other one's, send the other patient first with the end of Patient.identifier.period, then this one",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Renewed),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Early),

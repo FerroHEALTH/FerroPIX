@@ -17,6 +17,8 @@ pub enum Unclear {
     Returned,
     /// Another patient has the identifier, and the period stated has not begun.
     Early,
+    /// The patient who has the identifier was sent with another start of it, and the two differ.
+    Renewed,
     /// A removal names an identifier two patients had.
     Removal,
     /// A merge names an identifier that may be over or had another holder, and the two
@@ -40,6 +42,9 @@ impl Unclear {
             }
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its period for this one has not begun; send that patient with the end of the period, and this one on the first day or later"
+            }
+            Self::Renewed => {
+                "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one"
             }
             Self::Removal => {
                 "nothing is removed: two patients had this identifier, and a removal does not say which it means; send the patient with the end of Patient.identifier.period instead"
@@ -67,6 +72,9 @@ impl Unclear {
             Self::Early => {
                 "nothing is stored: another patient has this identifier, and its first day for this one has not come; send that patient with the last day in CX-8, and this one on the first day or later with a new MSH-10"
             }
+            Self::Renewed => {
+                "nothing is stored: the one who has this identifier was sent with another first day and differs in name, birth date or sex; same patient: send the new days first, then the change; another: send the first one with the last day in CX-8, then this one"
+            }
             Self::Merge => {
                 "nothing is merged: one identifier may be over or had another patient, and the two differ in name, birth date or sex; send an A08 of the patient under the surviving one, then the A40 with a new MSH-10, or let a steward join them"
             }
@@ -85,6 +93,7 @@ mod tests {
             Unclear::Whose,
             Unclear::Returned,
             Unclear::Early,
+            Unclear::Renewed,
             Unclear::Removal,
             Unclear::Merge,
         ] {

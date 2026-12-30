@@ -712,7 +712,9 @@ record, and its end changes nothing. The next patient fed under it gets a record
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had
 another holder (`reissued`), and when the message states a period that is not now
-(`src/feed/whose.rs`):
+(`src/feed/whose.rs`). A record that was removed passes its identifier on in the same way to
+a patient who does not agree with it, and is brought back only by one who does. An end stands
+until a message states another period, since a repeat of an old message states none:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
    unless it agrees with another holder and not with them, since one insurer gives all its
@@ -722,13 +724,15 @@ another holder (`reissued`), and when the message states a period that is not no
 3. The identifier may be over: a new patient. The two are always a pair for a steward, with
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others or the period is not now: the message
-   is refused, unless it states a period of now, which is the present holder's when it agrees
-   with no former one.
+   is refused, unless it agrees with no former one and states a period of now that begins
+   after the ends of the former ones: a former holder stated a period of now too, before
+   theirs ended.
 
 Whatever pointed to the holder, present or former, a message is refused when the birth years
 differ and no given name is the same. The statement that writes the version reads the
 features of the head before it for that when the demographics changed, so it costs no further
-statement. One change alone is a correction, and the sex is not weighed. A next holder who
+statement. An older message is compared as it was sent, not as newer ones complete it.
+One change alone is a correction, and the sex is not weighed. A next holder who
 shares either is still written over the one before. So in every domain a revision that
 changes the first given name or the birth year is stored with a warning to its Source, and
 its audit record names the field in `outcomeDesc` (`features::changed`): the PMIR Feed audit

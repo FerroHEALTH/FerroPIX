@@ -200,7 +200,15 @@ impl Feeder {
         let unsure = |locked: &Locked| {
             locked.unsure(now) || if locked.removed { numbered } else { elsewhen }
         };
-        let Some(present) = locked.filter(unsure) else {
+        let restarted = match (periods, locked.filter(|one| !unsure(one))) {
+            (Some(periods), Some(one)) if !one.removed && one.ending.is_some() => {
+                ended::own_period(&mut *transaction, one.id)
+                    .await?
+                    .is_some_and(|held| periods.restart(&held))
+            }
+            _ => false,
+        };
+        let Some(present) = locked.filter(|locked| restarted || unsure(locked)) else {
             return Ok(Target {
                 locked: locked.map(|locked| if numbered { locked.asked() } else { locked }),
                 head,

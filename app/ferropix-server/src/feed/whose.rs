@@ -106,6 +106,15 @@ impl Periods {
             .is_some_and(|(begins, over)| over <= begins)
     }
 
+    /// Whether the message states the identifier for now from another start than the one of
+    /// the `period` held of its patient.
+    pub(super) fn restart(&self, period: &str) -> bool {
+        let held = start(period);
+        let stated = self.longest.as_ref().map_or("", |one| start(&one.period));
+        let both = !held.is_empty() && !stated.is_empty();
+        self.when == When::Now && both && held != stated && !self.state(period)
+    }
+
     /// Whether the message states the identifier for another time than now.
     pub(super) const fn elsewhen(&self) -> bool {
         matches!(self.when, When::Before | When::Later)
@@ -216,6 +225,16 @@ pub(super) struct Target {
     pub from: Option<RecordId>,
 }
 
+impl Target {
+    /// Returns that of a message that begins a record, to which `from` passed its identifier.
+    fn next(from: RecordId) -> Self {
+        Self {
+            from: Some(from),
+            ..Self::default()
+        }
+    }
+}
+
 /// A former holder.
 #[derive(sqlx::FromRow)]
 struct Former {
@@ -286,10 +305,7 @@ impl Feeder {
                 })
             } else {
                 ended::pass_on(transaction, &self.store, present.id).await?;
-                Ok(Target {
-                    from: Some(present.id),
-                    ..Target::default()
-                })
+                Ok(Target::next(present.id))
             };
         }
         let rows: Vec<Former> = sqlx::query_as(
@@ -320,7 +336,9 @@ impl Feeder {
             .map(|one| common(&one.demographics, one.period.as_ref()))
             .collect::<Result<Vec<_>, _>>()?;
         let when = periods.map_or(When::Unsaid, |periods| periods.when);
-        let follows = periods.is_some_and(|all| rows.iter().all(|one| all.follow(one.over)));
+        // With no former holder the store knows, nothing says that the period is not theirs.
+        let follows = !rows.is_empty()
+            && periods.is_some_and(|all| rows.iter().all(|one| all.follow(one.over)));
         match whose((when, follows), (holder, over), &former) {
             Whose::Present => Ok(Target {
                 locked: Some(present.asked()),
@@ -345,13 +363,13 @@ impl Feeder {
             }
             Whose::New => {
                 ended::pass_on(transaction, &self.store, present.id).await?;
-                Ok(Target {
-                    from: Some(present.id),
-                    ..Target::default()
-                })
+                Ok(Target::next(present.id))
             }
             Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
             Whose::Unclear if when == When::Later => Err(FeedError::HolderUnclear(Unclear::Early)),
+            Whose::Unclear if when == When::Now && !present.reissued() => {
+                Err(FeedError::HolderUnclear(Unclear::Renewed))
+            }
             Whose::Unclear => Err(FeedError::HolderUnclear(Unclear::Whose)),
         }
     }

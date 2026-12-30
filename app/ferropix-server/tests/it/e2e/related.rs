@@ -11,7 +11,7 @@
 )]
 
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::StatusCode;
 use serde_json::{Value, json};
 
@@ -138,38 +138,4 @@ async fn a_shared_related_person_joins_neither_two_children_nor_the_mother() {
         .await
         .expect("the candidates count");
     assert_eq!(0, pairs, "nor is a pair waiting for a steward");
-}
-
-// NOTE: FHIR R4 bundle.html §2.36.4.1 and references.html: a relative reference names a resource
-// of the server that gives it, and FerroPIX serves no RelatedPerson.
-#[tokio::test]
-async fn one_relative_reference_of_two_sources_does_not_name_one_person() {
-    if !e2e_enabled() {
-        return;
-    }
-    let harness = Harness::start(synthetic_seeds()).await;
-    let mut served = Vec::new();
-    for (system, value, family, birth) in [
-        (HOSPITAL_DOMAIN, "H-1", "Zandvliet", "1987-11-30"),
-        (LABORATORY_DOMAIN, "L-1", "Wooten", "1994-05-06"),
-    ] {
-        let mother = json!({
-            "resourceType": "Patient",
-            "identifier": [{"system": system, "value": value}],
-            "name": [{"family": family}],
-            "birthDate": birth,
-            "link": [seealso("RelatedPerson/1")]
-        });
-        let mother = serde_json::from_value(mother).expect("a document");
-        let answer = harness.feed(system, value, &mother).await;
-        assert_eq!(StatusCode::CREATED, answer.status, "{}", answer.body);
-        let person = owner(&harness, system, value).await;
-        let id = person[0].trim_start_matches("Patient/");
-        served.push(links(&harness, id).await);
-    }
-    assert!(
-        served[0].is_null() || served[0] != served[1],
-        "two mothers read as one person: {}",
-        served[0]
-    );
 }

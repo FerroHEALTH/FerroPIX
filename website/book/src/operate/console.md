@@ -49,8 +49,8 @@ the sources that fed them and the HL7 v2 messages refused, and the merges
 of the last 7 days with the stewards who made them and those undone.
 **Review queue** opens the queue.
 
-Below them, **Needs attention** lists what waits on you: pairs waiting
-more than 7 days, an HL7 v2 sender whose last message arrived more than a
+Below them, **Needs attention** lists what waits on you: messages that may be
+about another patient, pairs waiting more than 7 days, an HL7 v2 sender whose last message arrived more than a
 minute after it was sent, a destination whose notifications are failing,
 and subscriptions in error. It is absent when nothing waits. Two charts show
 the queue's depth over 30 or 7 days and the records fed per hour by

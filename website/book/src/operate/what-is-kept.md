@@ -72,6 +72,9 @@ false, restore no backup. A pseudonym of an erased patient is never given out ag
 |---|---|
 | Records with all their versions and numbers, removed ones too | without an end |
 | Persons, links, waiting and decided pairs, merges, pseudonyms | without an end |
+| A message about another person that waits for a data steward, sealed | until the answer, or until the record is erased or its number removed; there is no end date |
+| After "one patient": the patient the record held before, sealed, for the undo | until the undo, or as long as the record |
+| After "another patient": keyed digests of the given names of that person, and nothing else of them | as long as the record has the number, or until the answer is undone |
 | The actions of stewards and administrators, with their reasons | without an end |
 | What an outbound message says of a patient (ITI-93, ITI-10, XCPD) | until it is delivered or given up; a message that a recipient does not take waits until it does, or until you pass over it |
 | The row of a delivered or abandoned message: when, to whom, the outcome | [`outbox.retention`](configuration.md#outbox), 30 days by default |

@@ -61,6 +61,10 @@ problem, `application/problem+json`, whose detail never quotes the request;
 | `GET /operator/candidates` | steward | A page of the review queue, `limit` candidates (50 by default, at most 100): the open candidates and the deferred ones whose day has come, the grade first, then the score, then the age, each with the two records' domains and the leading names and birth dates they state now, and in `changed` whether that differs from what was scored. `total` counts every candidate the filters admit, also for a page past the last one. `grade`, `domain` (a system), `older_than_days` and `deferred=true` (the deferred candidates whose day has not come) filter it, `offset` pages it. |
 | `GET /operator/candidates/{id}` | steward | One candidate: the score, the grade and the evidence of every field, the two records with their persons' identifiers masked, whether a record of a waiting candidate `changed` since it was queued (the score, the evidence and the records are then the current ones) or is `gone`, the thresholds, whether a link merges two persons and what it would do (the surviving person, the identifiers that move, the domains both persons hold a record in, the authoritative identifiers after it, and in `conflicts` the domains that give a person one identifier and in which the two hold different ones, for which a link is refused with `identifier-conflict`), the other pairs in the queue that hold either record with their score and the fields that differ, and the candidates before and after it in the queue. |
 | `POST /operator/candidates/{id}/decide` | steward | Your decision with the two versions you read and your reason: `link`, `not-a-match`, or `defer` with an `until` day after today. |
+| `GET /operator/questions` | steward | A page of the messages about another person that wait ([Same patient?](steward-guide.md#same-patient)), `limit` questions (50 by default, at most 100), the oldest first: the domain, the name, birth date and sex of the patient who has the number and of the person of the message, when it was asked first and last, and how often. `answered=true` lists the answered ones, the latest first. |
+| `GET /operator/questions/{id}` | steward | One question: the record that has the number with its person's identifiers masked, the person the messages state, each message with its moment and channel, and after `one-patient` the patient of before. `404` once the number was removed. |
+| `POST /operator/questions/{id}/answer` | steward | Your `verdict`, `one-patient` or `another-patient`, with the `version` of the record and the id of the last `message` you read, and your `reason`. `409` when either changed since. |
+| `POST /operator/questions/{id}/undo` | steward | Takes the answer back, with the `version` you read and your `reason`. |
 | `GET /operator/merges` | steward | A page of the merges, the newest first: both persons with their name, birth date and sex, the kind (`steward`, `source`, `deterministic`, `probabilistic`), who made it and when, whether it stands, and whether it is the survivor's latest, the one a revert may undo. `kind`, `actor` and `state` (`active`, `undone`) filter it. Each person shown is recorded as viewed. |
 | `POST /operator/merges/filter` | steward | The same page with `text` in the JSON body: a merge's or a person's id prefix, or name words. |
 | `GET /operator/merges/{id}` | steward | One merge: its reason, the pair it settled with its score, its request id, the undo when there was one, the identifiers it moved (masked), the survivor's identifier count, the pseudonyms that resolve to the survivor, the notifications its transaction wrote while the outbox keeps them, and the open pairs it closed. |
@@ -230,7 +234,8 @@ other one of a pair kept apart, which the `person` filter finds too), record, ca
 concerns, the reason given and the request id. The kinds a feed records
 are `feed`, `link`, `merge`, `auto-link`, `candidate`, `remove` and
 `resolve-duplicate`. The operator API records `link` and `merge` too, with the
-steward's reason, and `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
+steward's reason, and `one-patient`, `another-patient`, `one-patient-undo`,
+`another-patient-undo`, `not-a-match`, `defer`, `unmerge`, `separate`, `view`, `reveal`,
 `export`, `domain-create`, `domain-update`, `pseudonym-domain-create`,
 `pseudonym-domain-update`, `pseudonym-domain-send`, `pseudonym-mint`,
 `pseudonym-return`, `pseudonym-resolve`, `retry-delivery`, `skip-delivery` `erase` and `erased-number-accept`. An action names the identifier domain it wrote or whose
@@ -252,6 +257,10 @@ formula starts with `'`.
 | `GET /operator/candidates` | `view` of each person the page shows, none for an empty page | one Patient Query record per person the page shows, or one Query record when it shows none, with the raw request |
 | `GET /operator/candidates/{id}` | `view` of each of the two persons and of the person of each other pair it names | a Patient Read of each of the two persons |
 | `POST /operator/candidates/{id}/decide` | `link`, `not-a-match` or `defer`, with your reason | a Patient Update of the person the records end in |
+| `GET /operator/questions` | `view` of the patient who has each number, and nothing of the person of the message, who is in no index | one Patient Query record per patient the page shows, or one Query record when it shows none |
+| `GET /operator/questions/{id}` | `view` of the patient who has the number | a Patient Read of that patient |
+| `POST /operator/questions/{id}/answer` | `one-patient` or `another-patient`, with your reason | a Patient Update of the person the record is in |
+| `POST /operator/questions/{id}/undo` | `one-patient-undo` or `another-patient-undo`, with your reason | a Patient Update of the person the record is in |
 | `GET /operator/merges/preview` | `view` of each of the two persons | a Patient Read of each of the two persons |
 | `POST /operator/merges` | `merge`, with your reason | a Patient Update of the survivor |
 | `POST /operator/merges/{id}/revert` | `unmerge`, with your reason | a Patient Update of the person the revert reactivates |

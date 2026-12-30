@@ -1,0 +1,1 @@
+- **Same patient?** in the console lists the messages that may be about another patient, shows both persons side by side, and takes one patient, another patient or the undo, with a reason. The operator API has it under `/operator/questions`, the overview counts what waits, and `/metrics` has `ferropix_questions_open` and `ferropix_questions_oldest_age_seconds`.

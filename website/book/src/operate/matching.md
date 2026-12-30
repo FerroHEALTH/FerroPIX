@@ -485,17 +485,28 @@ begins later. In a `local` domain the number is the key of the system's own reco
 changes nothing.
 
 **A number of a `local` domain does not pass on to another patient.** A message that changes the
-given name and the birth date at once is refused there too, with `422` or `AE`:
+given name and the birth date at once waits for a data steward, who says whether both are one
+patient ([Same patient?](steward-guide.md#same-patient)). Nothing of it is in the index until
+then. The answer is `AA` with a warning in HL7 v2 and `422` in ITI-104, and it says that the
+message is kept. The source has two ways that do not wait:
 
 - **the same patient:** send the new name with the birth date as it was, then the birth date in a
-  second message. A system that sends the whole patient each time is refused at every message until
-  the two are saved apart;
+  second message;
 - **another patient:** send them under a number of their own.
 
 A patient without a name of their own, sent with the use `temp` or `anonymous` or as `TEMP` in
-XPN-7, gets a name and any birth date in one message, with a warning at each, such as an unknown
-patient of the emergency department. Without that use FerroPIX reads "Unknown" as a name. A master
-identity of ITI-93 is not asked: its manager can come to state another of its records.
+XPN-7, gets a name and another birth date in one message, with a warning at each, when one of
+these holds and the sex does not change:
+
+- the two birth dates are at most 7 days apart, as with a newborn;
+- none was held;
+- the one held can be an estimate, a year alone or 1 January, and both are adults, as with an
+  unknown patient of the emergency department. **Somebody who was really born on 1 January is
+  treated the same.**
+
+Every other such message waits. No specification governs this: these limits are FerroPIX's own.
+Without the use FerroPIX reads "Unknown" as a name. A master identity of ITI-93 is not asked: its
+manager can come to state another of its records.
 
 A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
 they hold.

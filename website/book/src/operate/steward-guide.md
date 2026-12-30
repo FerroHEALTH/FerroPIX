@@ -105,6 +105,41 @@ of each patient.
   sources' own records and of `authoritative` domains; for another number a record carries,
   look in its source.
 
+## Same patient?
+
+A hospital's own number belongs to one patient. When a message gives it another given name and
+another birth date, somebody corrected a registration, or a second patient was entered under the
+number of the first. FerroPIX cannot tell which, so it keeps the message and asks you. Until you
+answer, the number stays with the patient who had it.
+
+**Same patient?** (`/questions`) lists what waits, the oldest first, and the overview says how
+many there are. Open one to see both persons side by side, what is linked to the number and when
+the messages came. Look in the source system, or ask the ward, before you answer. Give a reason and
+choose:
+
+- **One patient:** the messages are applied in the order they came in, all of them or none. The
+  number keeps its links and its pseudonym.
+- **Another patient:** the messages are deleted, and the person's given names stay as keyed
+  digests, by which FerroPIX knows them. The source is refused when it sends that person under this
+  number again, with the request to use a number of their own. Tell the source as well, and ask
+  which results were filed under the wrong number: FerroPIX does not move those.
+
+A question can also end by itself: the source sends the correction in two messages, or removes the
+number.
+
+**Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
+back, in place of what the source sent since. After "another patient" the next message about that
+person is asked again. When something changed since you opened the page, your answer is refused and
+you read it again.
+
+Three limits:
+
+- after "another patient", a message with no name and no birth date is written on the patient who has
+  the number;
+- after a [key rotation](configuration.md#the-store) FerroPIX no longer knows the digests, and asks once more;
+- an erasure of the second person does not find what waits under the number of the first. Answer
+  "another patient" first, which deletes it.
+
 ## Merge
 
 A merge joins two persons when you know they are one, outside the queue.

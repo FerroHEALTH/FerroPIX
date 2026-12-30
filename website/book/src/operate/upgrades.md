@@ -53,6 +53,92 @@ lists the state an upgrade carries across.
   server delivers them. Stop the old server with `SIGTERM`, so the requests
   in flight finish within `server.shutdown_timeout`.
 
+## Numbers that end or pass on, from v0.0.77
+
+This concerns you when a source sends the last day of a number in an `authoritative`
+domain (`Patient.identifier.period.end` or CX-8), or when such a number is given to another
+patient.
+
+**A last day that was sent once now stands** until a message states another period. Up to
+v0.0.76 the next message without a period took it away. From the day after it:
+
+- the number no longer finds the patient;
+- a message without a period that changes the family name, the first given name, the birth
+  date or the sex begins a second patient. The source gets a warning, and the two wait for a
+  steward.
+
+Many insurance numbers end on 31 December. A source that sends the expiry date of a card at
+the admission and leaves it out afterwards has set such a last day.
+
+**Before the upgrade, list the numbers that end within a month or have ended.** The query
+reads a store of v0.0.76, names no number and writes nothing. An older release kept no last
+day, so there it does not run:
+
+```sql
+SELECT l.person_id, d.name AS source, r.own_period AS period, r.own_doubt_at AS ends
+FROM pix.source_record r
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+WHERE r.active AND r.removed_at IS NULL AND r.former = 0
+  AND r.own_doubt_at < now() + interval '1 month'
+ORDER BY r.own_doubt_at
+```
+
+**Is a last day no real end?** Have the source send that patient unchanged with the first day
+of the number and no last day: `Patient.identifier.period` with `start` alone, or CX-7 filled
+and CX-8 empty. Then run the query again: the patient is no longer in it. Have the source
+leave out the expiry date of a card, or the next message sets it again.
+
+**A number that was given to another patient before the upgrade is not protected.** When the
+second patient was written over the first, or was sent after the first was removed, the store
+holds one record, and does not know that two patients had the number. A late message about
+the first one can still be written over the second, and a removal that is sent again removes
+the second.
+
+**Find the patients this can have happened to.** Three places show it, and none is a proof: a
+corrected name and a newborn who got a name are there too. Compare each with the source.
+
+- The audit records whose `outcomeDesc` names the given name or the birth year, written since
+  v0.0.76 ([The audit trail](audit-trail.md)).
+- The records in which the first given name or the birth year changed, from any release:
+
+```sql
+SELECT l.person_id, d.name AS source, v.version, v.received_at, c.changed
+FROM pix.source_record r
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+JOIN pix.source_record_version v ON v.record_id = r.id
+JOIN pix.source_record_version p ON p.record_id = r.id AND p.version = v.version - 1
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+CROSS JOIN LATERAL (VALUES
+  ('given name', v.demographics #>> '{name,0,given,0}', p.demographics #>> '{name,0,given,0}'),
+  ('birth year', left(v.demographics ->> 'birthDate', 4), left(p.demographics ->> 'birthDate', 4))
+) AS c (changed, new_value, old_value)
+WHERE c.new_value <> c.old_value
+ORDER BY v.received_at DESC, l.person_id
+```
+
+- The records that were removed and then sent again:
+
+```sql
+SELECT l.person_id, d.name AS source, max(a.at) AS removed_at
+FROM pix.steward_action a
+JOIN pix.source_record r ON r.id = a.record_id
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+WHERE a.kind = 'remove'
+  AND EXISTS (SELECT 1 FROM pix.steward_action f
+              WHERE f.record_id = a.record_id AND f.kind = 'feed' AND f.at > a.at)
+GROUP BY l.person_id, d.name
+ORDER BY removed_at DESC
+```
+
+A death or an address that an older HL7 v2 message filled in on the wrong patient is in none
+of them. Open a patient in the console by its `person_id`.
+
+**Put a patient right** by having the source send the patient who has the number now again.
+Then let a steward look at what that patient is linked to. The patient who was written over
+gets no record back by this: have them sent under a number that is theirs now.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

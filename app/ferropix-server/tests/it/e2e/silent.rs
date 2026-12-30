@@ -608,3 +608,35 @@ async fn a_newborn_with_a_name_still_waits_when_both_sources_send_it_at_age_one(
     assert!(!joined(&harness).await);
     waiting(&harness, "unnamed", 1).await;
 }
+
+#[tokio::test]
+async fn a_late_record_under_the_stand_in_leaves_two_children_who_wait_apart() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    from_birth(&harness).await;
+    assert!(!joined(&harness).await, "the two wait");
+    let late = of(&ago(200), &["Baby"], json!({}));
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &late).await;
+    assert!(
+        !joined(&harness).await,
+        "nobody said that the two are one child"
+    );
+}
+
+#[tokio::test]
+async fn two_young_children_whose_second_names_differ_wait() {
+    if !e2e_enabled() {
+        return;
+    }
+    let maria = |second: &str| of(&ago(400), &["Maria", second], json!({}));
+    let harness = Harness::start(synthetic_seeds()).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &maria("Ada")).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &maria("Eva")).await;
+    assert!(
+        !joined(&harness).await,
+        "two children of one birth can share a first name"
+    );
+    assert_eq!(1, queue(&harness, "").await.total);
+}

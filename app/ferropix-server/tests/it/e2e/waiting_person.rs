@@ -79,6 +79,20 @@ async fn another(feeder: &Feeder, answer: &Answer) {
     transaction.commit().await.expect("the answer is committed");
 }
 
+/// Undoes the answer to `question`, as a steward who sees the record as it is now.
+async fn undone(sent: &Sent, feeder: &Feeder, question: Uuid) {
+    let questions = questions(sent).await;
+    let found = questions.iter().find(|row| row.0 == question);
+    let undo = answer::Undo {
+        question,
+        version: found.expect("the question").2,
+        reason: String::from("a mistake"),
+    };
+    let undone = answer::undo(feeder, &undo, &steward()).await;
+    let (transaction, _) = undone.expect("undone");
+    transaction.commit().await.expect("the undo is committed");
+}
+
 /// Mira under a number of the hospital, and a message of Ilse that waits.
 async fn asking(face: Face) -> Sent {
     let mut sent = Sent::start(face).await;
@@ -115,6 +129,7 @@ async fn a_death_and_an_address_wait_with_the_correction_and_are_applied_with_it
     let death = death.replacen("|F\rPV1", &format!("|F{}Y\rPV1", "|".repeat(22)), 1);
     sent.waits(&death).await;
     let address = MIRA.local().given("").born("").adt("W-2");
+    let address = address.replacen("Zandvliet^^^^^^L", "", 1);
     let address = address.replacen("|F\rPV1", "|F|||Lindelaan 1^^Utrecht\rPV1", 1);
     sent.waits(&address).await;
     one(&feeder, &asked(&sent, 3).await).await.expect("one");
@@ -175,6 +190,10 @@ async fn another_patient_is_refused_from_then_on_and_nothing_of_them_is_kept() {
             "{questions:?}"
         );
         sent.taken(MIRA.family("Verschuur").local(), &[]).await;
+        // Undone, the next message of that person asks again.
+        undone(&sent, &feeder, questions[0].0).await;
+        sent.refused(ILSE.local()).await;
+        asked(&sent, 1).await;
     }
 }
 
@@ -188,9 +207,7 @@ async fn one_patient_is_undone_and_the_first_one_is_back() {
         let feeder = sent.feeder();
         let answer = asked(&sent, 1).await;
         one(&feeder, &answer).await.expect("one");
-        let undone = answer::undo(&feeder, answer.question, "a mistake", &steward()).await;
-        let (transaction, _) = undone.expect("undone");
-        transaction.commit().await.expect("committed");
+        undone(&sent, &feeder, answer.question).await;
         sent.has(MIRA.local(), 1).await;
         sent.refused(ILSE.local()).await;
         sent.taken(MIRA.local(), &[]).await;
@@ -271,9 +288,7 @@ async fn what_waits_and_who_was_held_before_are_opened_by_the_new_key() {
         .await
         .expect("resealed");
     let feeder = Feeder::new(new, &sent.pix().matching);
-    let undone = answer::undo(&feeder, first.question, "a mistake", &steward()).await;
-    let (transaction, _) = undone.expect("the patient before opens");
-    transaction.commit().await.expect("committed");
+    undone(&sent, &feeder, first.question).await;
     sent.has(MIRA.local(), 1).await;
     let questions = questions(&sent).await;
     let [_, (question, _, version, Some(message), 1)] = questions.as_slice() else {

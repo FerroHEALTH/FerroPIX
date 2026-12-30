@@ -58,6 +58,7 @@ pub mod pair;
 pub mod person;
 pub mod persons;
 pub mod pseudonyms;
+pub mod questions;
 pub mod reveal;
 pub mod search;
 pub mod separate;

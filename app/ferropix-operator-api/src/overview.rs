@@ -33,6 +33,8 @@ pub const MERGE_DAYS: u32 = 7;
 pub struct Overview {
     /// The review queue now.
     pub queue: Queue,
+    /// The messages about another person that wait for a steward.
+    pub questions: Asked,
     /// The source records created in the last 24 hours.
     pub records_created_24h: u64,
     /// Of those, the records the scorer linked alone, with `auto_link` on:
@@ -113,6 +115,16 @@ pub struct Queue {
     pub waiting_over_week: u64,
     /// The candidates a steward deferred to a day that has not come.
     pub deferred: u64,
+}
+
+/// The open questions of [`crate::question`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    /// How many wait for a steward.
+    pub open: u64,
+    /// How long the oldest has waited, in seconds; zero when there is none.
+    pub oldest_seconds: u64,
 }
 
 /// One day of the queue depth series.

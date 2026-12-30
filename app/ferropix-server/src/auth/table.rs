@@ -161,7 +161,7 @@ const fn row(
 /// operator API (§12.4), with what it requires.
 // NOTE: SMART App Launch 2.2.0, Scopes and Launch Context: "u" admits an
 // update that creates, so ITI-104's conditional update needs `u` alone.
-pub static ROUTES: [Route; 62] = [
+pub static ROUTES: [Route; 66] = [
     row(
         Method::GET,
         "/fhir/metadata",
@@ -435,6 +435,34 @@ pub static ROUTES: [Route; 62] = [
     ),
     row(
         Method::GET,
+        "/operator/questions",
+        "operator-questions",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::GET,
+        "/operator/questions/{id}",
+        "operator-question",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::POST,
+        "/operator/questions/{id}/answer",
+        "operator-question-answer",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::POST,
+        "/operator/questions/{id}/undo",
+        "operator-question-undo",
+        Mount::Operator,
+        Need::Steward,
+    ),
+    row(
+        Method::GET,
         "/operator/merges",
         "operator-merges",
         Mount::Operator,
@@ -623,7 +651,7 @@ const UNAUDITED_OPERATOR: [&str; 12] = [
 
 /// The operator routes that write the store, and so keep their BALP record
 /// in the audit outbox with the change.
-const WRITING_OPERATOR: [&str; 19] = [
+const WRITING_OPERATOR: [&str; 21] = [
     "operator-erased-number-accept",
     "operator-erasure",
     "operator-delivery-retry",
@@ -635,6 +663,8 @@ const WRITING_OPERATOR: [&str; 19] = [
     "operator-merge",
     "operator-unmerge",
     "operator-separate",
+    "operator-question-answer",
+    "operator-question-undo",
     "operator-domain-create",
     "operator-domain-update",
     "operator-pseudonym-domain-create",

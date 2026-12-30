@@ -54,6 +54,7 @@ mod pixm;
 mod pseudo_bsn;
 mod pseudonym_source;
 mod pseudonyms;
+mod questions;
 mod quickstart;
 mod registry;
 mod related;

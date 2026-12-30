@@ -1,0 +1,173 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The questions a message about another person asks: `GET {base}/operator/questions`, one of
+//! them, and a steward's answer and its undo.
+//!
+//! A message under a number of a `local` domain whose patient has another given name and
+//! another birth date waits until a steward says whether both are one patient. It shows both,
+//! so reading it is a read of the person who has the number. No specification governs these
+//! documents: our own design.
+
+use serde::{Deserialize, Serialize};
+
+use crate::candidate::CandidateRecord;
+use crate::patient::{Channel, Demographics, DomainRef, Summary};
+
+/// The questions of a page when the request states no limit.
+pub const PAGE: u32 = 50;
+
+/// The most questions of a page.
+pub const MAX_LIMIT: u32 = 100;
+
+/// Where a question stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum State {
+    /// It waits for a steward.
+    Open,
+    /// A steward said that both are one patient, and what waited was applied.
+    OnePatient,
+    /// A steward said that they are two, and what waited was deleted.
+    AnotherPatient,
+}
+
+/// Which questions a page lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionQuery {
+    /// Lists the answered questions, the last answered first, in place of the open ones.
+    #[serde(default)]
+    pub answered: bool,
+    /// The questions to skip.
+    #[serde(default)]
+    pub offset: u32,
+    /// The questions of the page, [`PAGE`] when absent and at most [`MAX_LIMIT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// One question of the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionRow {
+    /// The question's id.
+    pub id: String,
+    /// Where it stands.
+    pub state: State,
+    /// The domain of the number.
+    pub domain: DomainRef,
+    /// The patient who has the number.
+    pub held: Summary,
+    /// The person of the messages that wait; absent once it is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Summary>,
+    /// When it was first asked, RFC 3339 UTC.
+    pub asked_at: String,
+    /// When a message last asked it, RFC 3339 UTC.
+    pub last_at: String,
+    /// How many messages asked it.
+    pub times: u64,
+    /// When it was answered, RFC 3339 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<String>,
+}
+
+/// What `GET {base}/operator/questions` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Questions {
+    /// The questions the filter admits, on every page.
+    pub total: u64,
+    /// The questions skipped before this page.
+    pub offset: u32,
+    /// The offset of the next page, absent on the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<u32>,
+    /// The questions: the open ones by age, the oldest first.
+    pub rows: Vec<QuestionRow>,
+}
+
+/// One message that waits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitingMessage {
+    /// Its id.
+    pub id: String,
+    /// When it was received, RFC 3339 UTC.
+    pub received_at: String,
+    /// The channel it came in on.
+    pub channel: Channel,
+    /// What it states of the patient, without an identifier.
+    pub demographics: Demographics,
+}
+
+/// What `GET {base}/operator/questions/{id}` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    /// The question's id.
+    pub id: String,
+    /// Where it stands.
+    pub state: State,
+    /// When it was first asked, RFC 3339 UTC.
+    pub asked_at: String,
+    /// When a message last asked it, RFC 3339 UTC.
+    pub last_at: String,
+    /// How many messages asked it.
+    pub times: u64,
+    /// When it was answered, RFC 3339 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<String>,
+    /// The record that has the number, with its person, as it is now.
+    pub record: CandidateRecord,
+    /// The messages that wait, in the order they came in: none once it is answered.
+    pub messages: Vec<WaitingMessage>,
+    /// The patient the record held before both were said to be one, whom an undo brings back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Demographics>,
+}
+
+/// Whether both are one patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    /// They are: what waits is applied.
+    OnePatient,
+    /// They are not: what waits is deleted.
+    AnotherPatient,
+}
+
+/// What `POST {base}/operator/questions/{id}/answer` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    /// Whether both are one patient.
+    pub verdict: Verdict,
+    /// The version of the record you read.
+    pub version: i32,
+    /// The id of the last message you read.
+    pub message: String,
+    /// Why, at most 500 characters.
+    pub reason: String,
+}
+
+/// What `POST {base}/operator/questions/{id}/undo` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Undo {
+    /// The version of the record you read.
+    pub version: i32,
+    /// Why, at most 500 characters.
+    pub reason: String,
+}
+
+/// What an answer and an undo answer with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answered {
+    /// The steward action that records it.
+    pub action: String,
+    /// The person the record is in.
+    pub person: String,
+}

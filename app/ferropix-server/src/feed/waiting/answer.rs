@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What a steward answers to a question on a record ([`super`], #1428): one patient, another
-//! patient, or the undo of the first. Each is one transaction, and is refused when what the
-//! steward was shown changed. No specification governs this: our own design.
+//! patient, or the undo of either.
+//!
+//! Each is one transaction, and is refused when what the steward was shown changed. No
+//! specification governs this: our own design.
 
 use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
@@ -26,7 +28,9 @@ pub const ONE: &str = "one-patient";
 /// The kind of the answer that both are different patients.
 pub const ANOTHER: &str = "another-patient";
 /// The kind of the undo of [`ONE`].
-pub const UNDO: &str = "one-patient-undo";
+pub const ONE_UNDONE: &str = "one-patient-undo";
+/// The kind of the undo of [`ANOTHER`].
+pub const ANOTHER_UNDONE: &str = "another-patient-undo";
 
 /// A steward's answer to a question, on what they were shown.
 #[derive(Debug, Clone)]
@@ -37,6 +41,17 @@ pub struct Answer {
     pub version: i32,
     /// The last message that waited.
     pub message: Uuid,
+    /// Why.
+    pub reason: String,
+}
+
+/// The undo of an answer, by a steward who was shown what the record holds now.
+#[derive(Debug, Clone)]
+pub struct Undo {
+    /// The question.
+    pub question: Uuid,
+    /// The version of the record they were shown.
+    pub version: i32,
     /// Why.
     pub reason: String,
 }
@@ -111,6 +126,16 @@ async fn recorded(
     })
 }
 
+/// Returns the patient the record of `question` held before both were said to be one, as [`one`]
+/// kept them `sealed`.
+///
+/// # Errors
+/// Returns [`StoreError`] when it does not open.
+pub fn before(keys: &Sealer, question: Uuid, sealed: &[u8]) -> Result<Patient, StoreError> {
+    let (_system, _value, patient) = opened(keys, question, sealed)?;
+    Ok(patient)
+}
+
 /// Returns the patient the head of `record` holds as a message that states all of them, with
 /// each identifier their Source stated and its period.
 async fn whole(
@@ -180,7 +205,8 @@ pub async fn one(
     let store: &Store = &feeder.store;
     let keys = store.sealer();
     let mut transaction = store.pool().begin().await?;
-    let waiting = messages(&mut transaction, keys, answer.question).await?;
+    let waiting = messages(&mut transaction, keys, &[answer.question]).await?;
+    let waiting = waiting.into_values().next().unwrap_or_default();
     let (Some(first), Some(last)) = (waiting.first(), waiting.last()) else {
         return Err(DecideError::Stale);
     };
@@ -254,7 +280,8 @@ pub async fn another(
     let keys = feeder.store.sealer();
     let mut transaction = feeder.store.pool().begin().await?;
     let asked = asked(&mut transaction, answer.question, "open").await?;
-    let waiting = messages(&mut transaction, keys, answer.question).await?;
+    let waiting = messages(&mut transaction, keys, &[answer.question]).await?;
+    let waiting = waiting.into_values().next().unwrap_or_default();
     if asked.version != answer.version || waiting.last().map(|last| last.id) != Some(answer.message)
     {
         return Err(DecideError::Stale);
@@ -289,30 +316,48 @@ async fn apart(
     Ok(())
 }
 
-/// Undoes [`one`]: the record holds the patient again whom it held before, and the other
-/// person is another patient from now on. The caller commits.
+/// Undoes the answer to a question.
+///
+/// After [`one`] the record holds the patient again whom it
+/// held before, and the other person is another patient from now on. After [`another`] the
+/// question is as if it was never asked, and the next message of that person asks it. The
+/// caller commits.
 ///
 /// # Errors
 /// As [`one`].
 pub async fn undo(
     feeder: &Feeder,
-    question: Uuid,
-    reason: &str,
+    undo: &Undo,
     context: &Context,
 ) -> Result<(Transaction<'static, Postgres>, Answered), DecideError> {
     let keys = feeder.store.sealer();
+    let question = undo.question;
     let mut transaction = feeder.store.pool().begin().await?;
-    let kept: Option<(Uuid, Option<Vec<u8>>)> = sqlx::query_as(
-        "SELECT q.record_id, q.before_sealed FROM pix.holder_question q
+    let kept: Option<(Uuid, i32, String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT q.record_id, r.head_version, q.state, q.before_sealed FROM pix.holder_question q
          JOIN pix.source_record r ON r.id = q.record_id AND r.active AND r.removed_at IS NULL
          WHERE q.id = $1",
     )
     .bind(question)
     .fetch_optional(&mut *transaction)
     .await?;
-    let (record, before) = kept.ok_or(DecideError::NotFound)?;
-    let before = before.ok_or(DecideError::Stale)?;
+    let (record, version, state, before) = kept.ok_or(DecideError::NotFound)?;
+    if version != undo.version {
+        return Err(DecideError::Stale);
+    }
     let record = RecordId::from_uuid(record);
+    if state == "another" {
+        let asked = asked(&mut transaction, question, "another").await?;
+        sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
+            .bind(question)
+            .execute(&mut *transaction)
+            .await?;
+        stand(&mut transaction, record).await?;
+        let kind = (ANOTHER_UNDONE, &asked);
+        let answered = recorded(&mut transaction, kind, &undo.reason, context).await?;
+        return Ok((transaction, answered));
+    }
+    let before = before.ok_or(DecideError::Stale)?;
     let person = subject(&whole(&mut transaction, keys, record).await?);
     let (system, value, patient) = opened(keys, question, &before)?;
     let back = Waiting {
@@ -327,11 +372,20 @@ pub async fn undo(
         .take(&mut transaction, std::slice::from_ref(&back))
         .await?;
     let asked = asked(&mut transaction, question, "one").await?;
-    if asked.before.as_deref() != Some(before.as_slice()) {
+    // The patient before is one version more than what was shown.
+    if asked.before.as_deref() != Some(before.as_slice())
+        || undo.version.checked_add(1) != Some(asked.version)
+    {
         return Err(DecideError::Stale);
     }
     apart(&mut transaction, question, digests(keys, record, &person)).await?;
     stand(&mut transaction, record).await?;
-    let answered = recorded(&mut transaction, (UNDO, &asked), reason, context).await?;
+    let answered = recorded(
+        &mut transaction,
+        (ONE_UNDONE, &asked),
+        &undo.reason,
+        context,
+    )
+    .await?;
     Ok((transaction, answered))
 }

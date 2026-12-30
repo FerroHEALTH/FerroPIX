@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! How many questions wait for a steward and since when ([`super`], #1428), as gauges an
+//! operator can set an alarm on.
+//!
+//! No specification governs this: our own design.
+
+use std::time::Duration;
+
+use ferrohealth_telemetry::telemetry::Telemetry;
+use sqlx::PgConnection;
+use tokio::task::JoinHandle;
+use tokio::time::MissedTickBehavior;
+
+use crate::METER;
+use crate::store::{Store, StoreError};
+
+/// How often the questions are counted.
+const EVERY: Duration = Duration::from_mins(1);
+
+/// The open questions a steward can answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Open {
+    /// How many there are.
+    pub questions: u64,
+    /// How long the oldest has waited, in whole seconds; zero when there is none.
+    pub oldest_seconds: u64,
+}
+
+/// Counts the open questions, those of a removed or replaced record left out.
+///
+/// # Errors
+/// Returns [`StoreError`] when the statement fails.
+pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
+    let (questions, seconds): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint
+         FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
+         WHERE q.state = 'open' AND r.active AND r.removed_at IS NULL",
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(Open {
+        questions: u64::try_from(questions).unwrap_or_default(),
+        oldest_seconds: u64::try_from(seconds).unwrap_or_default(),
+    })
+}
+
+/// Counts the questions of `store` every minute into two gauges of `telemetry`, until the
+/// task is aborted.
+#[must_use]
+pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
+    let meter = telemetry.meter(METER);
+    let questions = meter
+        .u64_gauge("ferropix.questions.open")
+        .with_description("Messages about another person that wait for a steward, by question.")
+        .build();
+    let oldest = meter
+        .u64_gauge("ferropix.questions.oldest.age")
+        .with_unit("s")
+        .with_description("How long the oldest open question has waited.")
+        .build();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(EVERY);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let counted = match store.pool().acquire().await {
+                Ok(mut connection) => open(&mut connection).await,
+                Err(error) => Err(error.into()),
+            };
+            match counted {
+                Ok(open) => {
+                    questions.record(open.questions, &[]);
+                    oldest.record(open.oldest_seconds, &[]);
+                }
+                Err(error) => tracing::warn!(
+                    error = %ferrohealth_server::run::chain(&error),
+                    "the questions for a steward could not be counted"
+                ),
+            }
+        }
+    })
+}

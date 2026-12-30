@@ -10,7 +10,8 @@
 //! [`overview`] the dashboard; [`search`] the two searches; [`person`] the
 //! person with its identifiers, records, history and pseudonyms, and
 //! [`reveal`] the reveal of one of them; [`persons`] the list of every
-//! person; [`candidate`] the review queue; [`merge`] the merges, one merge
+//! person; [`candidate`] the review queue; [`question`] the messages about
+//! another person that wait for a steward; [`merge`] the merges, one merge
 //! and the preview and writes of a merge and its revert; [`domain`] the
 //! identifier domains and their writes; [`pseudonym`] the pseudonymisation
 //! domains, the mint and the reverse resolution; [`source`] the systems
@@ -35,6 +36,7 @@ pub mod person;
 pub mod persons;
 pub mod problem;
 pub mod pseudonym;
+pub mod question;
 pub mod reveal;
 pub mod search;
 pub mod source;

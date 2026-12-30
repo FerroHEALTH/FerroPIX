@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The messages about another person that wait for a steward, and their answer
+//! ([`crate::feed::waiting`], #1428).
+//!
+//! `GET {base}/operator/questions` lists the open questions, the oldest first, or the
+//! answered ones, and `GET {base}/operator/questions/{id}` shows both persons with what
+//! waits. Both show the patient who has the number, so they are recorded as a read of that
+//! person; the person of the messages is in no index, and no record names them. An answer and
+//! its undo carry the version the steward read and a reason, are refused `409` when what
+//! they read changed, and write one steward action and a BALP Patient Update before they
+//! commit. No specification governs this: our own design.
+
+use std::collections::BTreeMap;
+
+use axum::extract::Request;
+use axum::response::Response;
+use ferropix_operator_api::patient::{Channel, Summary};
+use ferropix_operator_api::question::{
+    Answer, Answered, MAX_LIMIT, PAGE, Question, QuestionQuery, QuestionRow, Questions, State,
+    Undo, Verdict, WaitingMessage,
+};
+use http::StatusCode;
+use http::request::Parts;
+use ihe_atna::balp::Outcome;
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::audit::records::{self, operator::StewardAction};
+use crate::feed::Feeder;
+use crate::feed::steward::DecideError;
+use crate::feed::waiting::{self, Waiting, answer};
+use crate::operator::change::requested;
+use crate::operator::merges::{context, reason};
+use crate::operator::person::UTC;
+use crate::operator::{
+    Operator, OperatorError, candidates, count, demographics, domain_ref, snapshot, wire,
+};
+use crate::outcome;
+use crate::problem::{self, Kind};
+use crate::store::record;
+
+/// The detail of an id that names no question.
+pub const NO_SUCH_QUESTION: &str = "no question has this id, or its number was removed since";
+
+/// The detail of an answer on what changed since it was read.
+pub const STALE: &str =
+    "the question was answered, or a message or the record changed since it was read; reload it";
+
+/// The detail of an answer that names no message.
+pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
+
+/// The records a question can be answered on: neither removed nor replaced by another.
+const ASKED: &str = "r.active AND r.removed_at IS NULL";
+
+/// Answers one page of the questions.
+pub async fn list(operator: &Operator, request: Request) -> Response {
+    let (parts, _body) = request.into_parts();
+    let query: QuestionQuery = match wire::query(&parts) {
+        Ok(query) => query,
+        Err(refused) => return *refused,
+    };
+    let (page, persons) = match read_list(operator, &query).await {
+        Ok(read) => read,
+        Err(error) => return wire::failed(&error),
+    };
+    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
+        return *refused;
+    }
+    outcome::body(StatusCode::OK, &page, wire::JSON)
+}
+
+/// Answers the question the matched route's `{id}` names.
+pub async fn one(operator: &Operator, request: Request) -> Response {
+    let (parts, _body) = request.into_parts();
+    let Some(id) = wire::path_id(&parts) else {
+        return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION);
+    };
+    let question = match read_one(operator, id).await {
+        Ok(Some(question)) => question,
+        Ok(None) => return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION),
+        Err(error) => return wire::failed(&error),
+    };
+    let persons = [question.record.person.as_str()];
+    if let Err(refused) = wire::record_read(operator, &parts, &persons).await {
+        return *refused;
+    }
+    outcome::body(StatusCode::OK, &question, wire::JSON)
+}
+
+/// Gives the answer the request posts to the question the matched route's `{id}` names.
+pub async fn answer(operator: &Operator, request: Request) -> Response {
+    let (parts, question, posted) = match requested::<Answer>(request, NO_SUCH_QUESTION).await {
+        Ok(asked) => asked,
+        Err(refused) => return *refused,
+    };
+    let reason = match reason(&posted.reason) {
+        Ok(reason) => reason,
+        Err(refused) => return *refused,
+    };
+    let Some(message) = wire::uuid(&posted.message) else {
+        return problem::refuse(Kind::InvalidRequest, NOT_A_MESSAGE);
+    };
+    let given = answer::Answer {
+        question,
+        version: posted.version,
+        message,
+        reason,
+    };
+    let feeder = Feeder::new(operator.store.clone(), &operator.matching);
+    let context = context(&parts);
+    let made = match posted.verdict {
+        Verdict::OnePatient => answer::one(&feeder, &given, &context).await,
+        Verdict::AnotherPatient => answer::another(&feeder, &given, &context).await,
+    };
+    finish(operator, &parts, made).await
+}
+
+/// Undoes the answer to the question the matched route's `{id}` names.
+pub async fn undo(operator: &Operator, request: Request) -> Response {
+    let (parts, question, posted) = match requested::<Undo>(request, NO_SUCH_QUESTION).await {
+        Ok(asked) => asked,
+        Err(refused) => return *refused,
+    };
+    let reason = match reason(&posted.reason) {
+        Ok(reason) => reason,
+        Err(refused) => return *refused,
+    };
+    let undo = answer::Undo {
+        question,
+        version: posted.version,
+        reason,
+    };
+    let feeder = Feeder::new(operator.store.clone(), &operator.matching);
+    let made = answer::undo(&feeder, &undo, &context(&parts)).await;
+    finish(operator, &parts, made).await
+}
+
+/// Commits what was `made` with its audit record, and answers it.
+async fn finish(
+    operator: &Operator,
+    parts: &Parts,
+    made: Result<(Transaction<'static, Postgres>, answer::Answered), DecideError>,
+) -> Response {
+    let (transaction, answered) = match made {
+        Ok(made) => made,
+        Err(DecideError::NotFound) => return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION),
+        Err(DecideError::Stale) => return problem::refuse(Kind::Stale, STALE),
+        Err(DecideError::Feed(error)) if error.retryable() => {
+            return problem::refuse(Kind::Stale, STALE);
+        }
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "an answer to a question could not be applied");
+            return wire::failed(&OperatorError::Unadmitted("waiting message"));
+        }
+    };
+    let Some(person) = answered.person else {
+        return wire::failed(&OperatorError::Unadmitted("record without a person"));
+    };
+    let person = person.uuid().to_string();
+    let call = records::Call::of_request(parts, &operator.endpoint);
+    let patient = format!("Patient/{person}");
+    let exchange =
+        records::operator::steward(&call, StewardAction::Decide, &patient, Outcome::Success);
+    if let Err(refused) = wire::commit(operator, transaction, &[exchange]).await {
+        return *refused;
+    }
+    operator.store.announced();
+    tracing::info!("a steward answered a question about a waiting message or undid the answer");
+    let answer = Answered {
+        action: answered.action.to_string(),
+        person,
+    };
+    outcome::body(StatusCode::OK, &answer, wire::JSON)
+}
+
+/// Returns where a question stands that the store spells `stored`.
+fn state(stored: &str) -> Result<State, OperatorError> {
+    match stored {
+        "open" => Ok(State::Open),
+        "one" => Ok(State::OnePatient),
+        "another" => Ok(State::AnotherPatient),
+        _ => Err(OperatorError::Unadmitted("question state")),
+    }
+}
+
+/// One question as the list reads it.
+#[derive(sqlx::FromRow)]
+struct ListRow {
+    id: Uuid,
+    state: String,
+    domain_id: Uuid,
+    system: String,
+    name: String,
+    kind: String,
+    demographics: String,
+    person: Uuid,
+    asked_at: String,
+    last_at: String,
+    times: i32,
+    answered_at: Option<String>,
+}
+
+/// Reads the page `query` asks for, and the persons it shows.
+async fn read_list(
+    operator: &Operator,
+    query: &QuestionQuery,
+) -> Result<(Questions, Vec<Uuid>), OperatorError> {
+    let limit = query.limit.unwrap_or(PAGE).clamp(1, MAX_LIMIT);
+    let mut snapshot = snapshot(&operator.store).await?;
+    let (which, order) = if query.answered {
+        ("q.state <> 'open'", "q.answered_at DESC, q.id DESC")
+    } else {
+        ("q.state = 'open'", "q.asked_at, q.id")
+    };
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM pix.holder_question q
+         JOIN pix.source_record r ON r.id = q.record_id
+         WHERE {which} AND {ASKED}"
+    )))
+    .fetch_one(&mut *snapshot)
+    .await?;
+    let total = count(total);
+    let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT q.id, q.state, d.id AS domain_id, d.system, d.name, d.kind,
+                v.demographics::text AS demographics, l.person_id AS person,
+                to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
+                to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at, q.times,
+                to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
+         FROM pix.holder_question q
+         JOIN pix.source_record r ON r.id = q.record_id
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+         JOIN pix.identifier_domain d ON d.id = r.domain_id
+         JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+         WHERE {which} AND {ASKED}
+         ORDER BY {order} LIMIT $1 OFFSET $2"
+    )))
+    .bind(i64::from(limit))
+    .bind(i64::from(query.offset))
+    .fetch_all(&mut *snapshot)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let waiting = waiting::messages(&mut snapshot, operator.store.sealer(), &ids).await?;
+    let mut persons: Vec<Uuid> = rows.iter().map(|row| row.person).collect();
+    persons.sort_unstable();
+    persons.dedup();
+    let rows = rows
+        .into_iter()
+        .map(|row| listed(row, &waiting))
+        .collect::<Result<Vec<_>, _>>()?;
+    let shown = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+    let next = (u64::from(query.offset).saturating_add(shown) < total)
+        .then(|| query.offset.saturating_add(limit));
+    let page = Questions {
+        total,
+        offset: query.offset,
+        next,
+        rows,
+    };
+    Ok((page, persons))
+}
+
+/// Returns the row of the list that `row` is, with the person of the messages `waiting`.
+fn listed(
+    row: ListRow,
+    waiting: &BTreeMap<Uuid, Vec<Waiting>>,
+) -> Result<QuestionRow, OperatorError> {
+    let said = |waiting: &Vec<Waiting>| -> Summary {
+        demographics::shown(demographics::of(&waiting::said(waiting)))
+    };
+    Ok(QuestionRow {
+        id: row.id.to_string(),
+        state: state(&row.state)?,
+        domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
+        held: demographics::summary(Some(&row.demographics))?,
+        said: waiting.get(&row.id).map(said),
+        asked_at: row.asked_at,
+        last_at: row.last_at,
+        times: u64::try_from(row.times).unwrap_or_default(),
+        answered_at: row.answered_at,
+    })
+}
+
+/// One question as its page reads it.
+#[derive(sqlx::FromRow)]
+struct Fields {
+    record_id: Uuid,
+    head_version: i32,
+    state: String,
+    asked_at: String,
+    last_at: String,
+    times: i32,
+    answered_at: Option<String>,
+    before_sealed: Option<Vec<u8>>,
+}
+
+/// Reads the question `id`, `None` when the store holds none that can be answered.
+async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT q.record_id, r.head_version, q.state, q.times, q.before_sealed,
+                to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
+                to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
+                to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
+         FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
+         WHERE q.id = $1 AND {ASKED}"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *snapshot)
+    .await?;
+    let Some(fields) = fields else {
+        return Ok(None);
+    };
+    let keys = operator.store.sealer();
+    let before = fields
+        .before_sealed
+        .map(|sealed| answer::before(keys, id, &sealed))
+        .transpose()?;
+    let (record, version) = (fields.record_id, fields.head_version);
+    let waiting = waiting::messages(&mut snapshot, keys, &[id]).await?;
+    Ok(Some(Question {
+        id: id.to_string(),
+        state: state(&fields.state)?,
+        asked_at: fields.asked_at,
+        last_at: fields.last_at,
+        times: u64::try_from(fields.times).unwrap_or_default(),
+        answered_at: fields.answered_at,
+        record: candidates::record(&mut snapshot, keys, record, version).await?,
+        messages: waiting.into_values().flatten().map(message).collect(),
+        before: before.as_ref().map(demographics::of),
+    }))
+}
+
+/// Returns `waiting` as the page of its question shows it.
+fn message(waiting: Waiting) -> WaitingMessage {
+    WaitingMessage {
+        id: waiting.id.to_string(),
+        received_at: waiting
+            .received_at
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string(),
+        channel: match waiting.channel() {
+            record::Channel::V2 => Channel::V2,
+            record::Channel::Fhir | record::Channel::Pmir => Channel::Fhir,
+        },
+        demographics: demographics::of(&waiting.patient),
+    }
+}

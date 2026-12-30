@@ -21,8 +21,8 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::candidate::CandidateRow;
 use ferropix_operator_api::overview::{
-    Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS, Merges,
-    MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, Quiet,
+    Asked, Backlog, Behind, DayCount, FEED_HOURS, HourFeeds, HttpListener, Listeners, MERGE_DAYS,
+    Merges, MllpListener, NotificationChannel, OLDEST, Overview, QUEUE_DAYS, Queue, Quiet,
 };
 use ferropix_operator_api::patient::Channel;
 use ferropix_operator_api::source::{SLOW_LAG_SECONDS, is_quiet};
@@ -31,6 +31,7 @@ use sqlx::PgConnection;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+use crate::feed::waiting::watch;
 use crate::operator::candidates::{IN_QUEUE, QueueRow, queue_rows, shown_persons};
 use crate::operator::person::UTC;
 use crate::operator::sources::{FEED_KINDS, admitted, days_sent, lags};
@@ -75,6 +76,7 @@ async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorErro
     )))
     .fetch_one(&mut *snapshot)
     .await?;
+    let asked = watch::open(&mut snapshot).await?;
     let activity = activity(operator, &mut snapshot).await?;
     let notifications = notifications(&mut snapshot).await?;
     let queue_depth = queue_depth(&mut snapshot).await?;
@@ -86,6 +88,10 @@ async fn read(operator: &Operator) -> Result<(Overview, Vec<Uuid>), OperatorErro
             open: count(open),
             waiting_over_week: count(waiting),
             deferred: count(deferred),
+        },
+        questions: Asked {
+            open: asked.questions,
+            oldest_seconds: asked.oldest_seconds,
         },
         records_created_24h: count(created),
         records_linked_24h: count(linked),

@@ -4,7 +4,7 @@
 //! The overview over a `wiremock` FerroPIX server: the steward's own token
 //! goes to the server, and each refusal answers its own page.
 
-use ferropix_operator_api::overview::{HttpListener, Listeners, Merges, Overview, Queue};
+use ferropix_operator_api::overview::{Asked, HttpListener, Listeners, Merges, Overview, Queue};
 use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{header, method, path};
@@ -18,6 +18,10 @@ fn overview() -> Overview {
             open: 3,
             waiting_over_week: 1,
             deferred: 0,
+        },
+        questions: Asked {
+            open: 2,
+            oldest_seconds: 90_000,
         },
         records_created_24h: 12,
         records_linked_24h: 9,

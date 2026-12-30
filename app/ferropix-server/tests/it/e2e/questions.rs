@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The operator routes of the questions a message about another person asks, behind
+//! `FERROPIX_E2E` (#1428): both persons are shown, an answer and its undo do what the
+//! steward said, what they read is audited without the person who is in no index, and the
+//! dashboard and the gauges count what waits. No specification governs this: our own design.
+//! Every name, date and identifier is synthetic.
+
+use std::sync::Arc;
+
+use ferrohealth_telemetry::section::TelemetrySection;
+use ferrohealth_telemetry::telemetry::{Service, Telemetry};
+use ferropix_operator_api::overview::Overview;
+use ferropix_operator_api::question::{Answered, Question, Questions, State};
+use ferropix_server::feed::waiting::watch;
+use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
+use http::StatusCode;
+use serde_json::json;
+
+use super::decisions::patient;
+use super::operator::{document, get, post};
+use super::pixm::{Answer, Harness, synthetic_seeds};
+
+/// Sends the hospital's `H-1` as the patient `given` `family` born on `born`.
+async fn sent(harness: &Harness, family: &str, given: &str, born: &str) -> StatusCode {
+    let patient = patient(HOSPITAL_DOMAIN, "H-1", family, given, born);
+    harness.feed(HOSPITAL_DOMAIN, "H-1", &patient).await.status
+}
+
+/// Mira under a number of the hospital, and a message of Ilse that waits.
+async fn asking() -> Harness {
+    let harness = Harness::start(synthetic_seeds()).await;
+    let mira = sent(&harness, "Zandvliet", "Mira", "1950-01-02").await;
+    assert!(mira.is_success(), "{mira}");
+    let ilse = sent(&harness, "Verschuur", "Ilse", "1950-11-30").await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, ilse);
+    harness
+}
+
+/// The questions of the list at `query`.
+async fn listed(harness: &Harness, query: &str) -> Questions {
+    let answer = get(harness, &format!("/operator/questions{query}")).await;
+    document(&answer, "the questions")
+}
+
+/// The question `id`.
+async fn read(harness: &Harness, id: &str) -> Question {
+    let answer = get(harness, &format!("/operator/questions/{id}")).await;
+    document(&answer, "the question")
+}
+
+/// The one open question.
+async fn asked(harness: &Harness) -> Question {
+    let listed = listed(harness, "").await;
+    assert_eq!((1, 1), (listed.total, listed.rows.len()));
+    read(harness, &listed.rows[0].id).await
+}
+
+/// Answers `question` with `verdict`, as somebody who read it.
+async fn answered(harness: &Harness, question: &Question, verdict: &str, reason: &str) -> Answer {
+    let last = question.messages.last().expect("a message waits");
+    let body = json!({
+        "verdict": verdict, "version": question.record.version,
+        "message": last.id, "reason": reason
+    });
+    let uri = format!("/operator/questions/{}/answer", question.id);
+    post(harness, &uri, &body.to_string()).await
+}
+
+/// Undoes the answer to `question`, as somebody who read it.
+async fn undone(harness: &Harness, question: &Question) -> Answer {
+    let body = json!({"version": question.record.version, "reason": "a mistake"});
+    let uri = format!("/operator/questions/{}/undo", question.id);
+    post(harness, &uri, &body.to_string()).await
+}
+
+/// The given names the record of `question` holds.
+fn held(question: &Question) -> Option<&str> {
+    let name = question.record.demographics.names.first()?;
+    name.given.first().map(String::as_str)
+}
+
+#[tokio::test]
+async fn a_question_shows_both_persons_and_the_record_of_the_read_names_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = asking().await;
+    let page = listed(&harness, "").await;
+    let [row] = page.rows.as_slice() else {
+        panic!("one question: {}", page.total);
+    };
+    let said = row.said.as_ref().expect("the person of the message");
+    assert_eq!(
+        (Some("Mira Zandvliet"), Some("Ilse Verschuur")),
+        (row.held.name.as_deref(), said.name.as_deref())
+    );
+    assert_eq!((State::Open, 1), (row.state, row.times));
+    let question = read(&harness, &row.id).await;
+    assert_eq!(Some("Mira"), held(&question));
+    let [message] = question.messages.as_slice() else {
+        panic!("one message waits: {}", question.messages.len());
+    };
+    assert_eq!(
+        Some("1950-11-30"),
+        message.demographics.birth_date.as_deref()
+    );
+    assert!(question.before.is_none());
+    for record in harness.audit_texts().await {
+        assert!(!record.contains("Ilse") && !record.contains("Verschuur"));
+    }
+}
+
+#[tokio::test]
+async fn one_patient_is_applied_listed_as_answered_and_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = asking().await;
+    let question = asked(&harness).await;
+    let refused = answered(&harness, &question, "one-patient", " ").await;
+    assert!(refused.status.is_client_error(), "a reason is needed");
+    let one = answered(&harness, &question, "one-patient", "a wrong registration").await;
+    let one: Answered = document(&one, "the answer");
+    assert_eq!(question.record.person, one.person);
+    assert_eq!(0, listed(&harness, "").await.total);
+    let again = answered(&harness, &question, "one-patient", "once more").await;
+    assert_eq!(StatusCode::CONFLICT, again.status, "{}", again.body);
+    let page = listed(&harness, "?answered=true").await;
+    assert_eq!(State::OnePatient, page.rows[0].state);
+    let after = read(&harness, &question.id).await;
+    assert_eq!(Some("Ilse"), held(&after));
+    assert!(after.before.is_some() && after.messages.is_empty());
+    let stale = undone(&harness, &question).await;
+    assert_eq!(StatusCode::CONFLICT, stale.status, "{}", stale.body);
+    let undo = undone(&harness, &after).await;
+    assert_eq!(StatusCode::OK, undo.status, "{}", undo.body);
+    let back = read(&harness, &question.id).await;
+    assert_eq!(
+        (Some("Mira"), State::AnotherPatient),
+        (held(&back), back.state)
+    );
+}
+
+#[tokio::test]
+async fn another_patient_is_refused_until_the_answer_is_undone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = asking().await;
+    let question = asked(&harness).await;
+    let another = answered(&harness, &question, "another-patient", "two charts").await;
+    assert_eq!(StatusCode::OK, another.status, "{}", another.body);
+    let ilse = sent(&harness, "Verschuur", "Ilse", "1950-11-30").await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, ilse);
+    assert_eq!(
+        0,
+        listed(&harness, "").await.total,
+        "she is not asked again"
+    );
+    let undo = undone(&harness, &read(&harness, &question.id).await).await;
+    assert_eq!(StatusCode::OK, undo.status, "{}", undo.body);
+    let gone = get(&harness, &format!("/operator/questions/{}", question.id)).await;
+    assert_eq!(StatusCode::NOT_FOUND, gone.status, "{}", gone.body);
+    sent(&harness, "Verschuur", "Ilse", "1950-11-30").await;
+    assert_eq!(1, listed(&harness, "").await.total, "she is asked again");
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT kind FROM pix.steward_action WHERE kind LIKE 'another-%' ORDER BY id",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the actions read");
+    assert_eq!(vec!["another-patient", "another-patient-undo"], kinds);
+}
+
+#[tokio::test]
+async fn the_dashboard_and_the_gauges_count_what_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = asking().await;
+    sqlx::query("UPDATE pix.holder_question SET asked_at = asked_at - interval '2 hours'")
+        .execute(harness.store.pool())
+        .await
+        .expect("two hours pass");
+    let overview: Overview = document(&get(&harness, "/operator/overview").await, "overview");
+    assert_eq!(1, overview.questions.open);
+    assert!(overview.questions.oldest_seconds >= 7200);
+    let telemetry = Telemetry::new(
+        &TelemetrySection::default(),
+        Service::new("ferropix", "0.0.0"),
+    );
+    let telemetry = Arc::new(telemetry.expect("the telemetry"));
+    let watching = watch::start(&telemetry, harness.store.clone());
+    let shown = async {
+        loop {
+            let text = telemetry.render_prometheus().expect("the metrics");
+            if text.contains("ferropix_questions_open") {
+                break text;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let text = tokio::time::timeout(std::time::Duration::from_secs(30), shown).await;
+    watching.abort();
+    let text = text.expect("the questions are counted");
+    let open = text
+        .lines()
+        .find(|line| line.starts_with("ferropix_questions_open"));
+    assert!(open.is_some_and(|line| line.ends_with(" 1")), "{open:?}");
+    assert!(text.contains("ferropix_questions_oldest_age_seconds"));
+}

@@ -11,7 +11,7 @@
 //! neither the given name nor the birth date of the patient held waits with it, since it may
 //! be about either. No specification governs this: our own design.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fhir_types::codec::Json as _;
 use fhir_types::r4::patient::Patient;
@@ -35,11 +35,14 @@ use crate::store::record::{self, Channel, RecordId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
+pub mod watch;
 
 /// A message that waits, opened.
 pub struct Waiting {
     /// Its row.
     pub id: Uuid,
+    /// When it was received.
+    pub received_at: jiff::Timestamp,
     /// The patient it states, with their identifiers.
     pub patient: Patient,
     /// The parts it states, `None` when it states the whole patient.
@@ -63,6 +66,8 @@ impl std::fmt::Debug for Waiting {
 /// One row of [`messages`].
 type Row = (
     Uuid,
+    Uuid,
+    i64,
     String,
     String,
     Option<String>,
@@ -121,47 +126,58 @@ fn opened(
     ))
 }
 
-/// Returns the messages that wait for the answer to `question`, in the order they came in.
+/// Returns the messages that wait for the answer to each of `questions`, in the order they
+/// came in, by their question.
 ///
 /// # Errors
 /// Returns [`StoreError`] when a statement fails or a message does not open.
 pub async fn messages(
     connection: &mut PgConnection,
     keys: &Sealer,
-    question: Uuid,
-) -> Result<Vec<Waiting>, StoreError> {
+    questions: &[Uuid],
+) -> Result<BTreeMap<Uuid, Vec<Waiting>>, StoreError> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, actor, channel, request_id, zone_seconds, stated, message_sealed
-         FROM pix.waiting_message WHERE question_id = $1 ORDER BY id",
+        "SELECT question_id, id, (extract(epoch FROM received_at) * 1000000)::bigint, actor, channel, request_id, zone_seconds, stated, message_sealed
+         FROM pix.waiting_message WHERE question_id = ANY($1) ORDER BY id",
     )
-    .bind(question)
+    .bind(questions)
     .fetch_all(connection)
     .await?;
-    rows.into_iter()
-        .map(|(id, actor, channel, request_id, zone, stated, message)| {
-            let (system, value, patient) = opened(keys, id, &message)?;
-            let zone = zone.map(Offset::from_seconds).transpose();
-            Ok(Waiting {
-                id,
-                patient,
-                stated: stated
-                    .map(|packed| Stated::unpack(&packed).ok_or_else(malformed))
-                    .transpose()?,
-                system,
-                value,
-                context: Context {
-                    actor,
-                    channel: if channel == Channel::V2.as_str() {
-                        Channel::V2
-                    } else {
-                        Channel::Fhir
-                    },
-                    request_id,
-                    zone: zone.map_err(|_range| malformed())?,
+    let mut waiting: BTreeMap<Uuid, Vec<Waiting>> = BTreeMap::new();
+    for (question, id, received, actor, channel, request_id, zone, stated, message) in rows {
+        let (system, value, patient) = opened(keys, id, &message)?;
+        let zone = zone.map(Offset::from_seconds).transpose();
+        let received = jiff::Timestamp::from_microsecond(received);
+        waiting.entry(question).or_default().push(Waiting {
+            id,
+            received_at: received.map_err(|_range| malformed())?,
+            patient,
+            stated: stated
+                .map(|packed| Stated::unpack(&packed).ok_or_else(malformed))
+                .transpose()?,
+            system,
+            value,
+            context: Context {
+                actor,
+                channel: if channel == Channel::V2.as_str() {
+                    Channel::V2
+                } else {
+                    Channel::Fhir
                 },
-            })
-        })
-        .collect()
+                request_id,
+                zone: zone.map_err(|_range| malformed())?,
+            },
+        });
+    }
+    Ok(waiting)
+}
+
+impl Waiting {
+    /// Returns the channel it came in on.
+    #[must_use]
+    pub const fn channel(&self) -> Channel {
+        self.context.channel
+    }
 }
 
 /// Returns who the messages `waiting` say the patient is: of the name, the birth date and the
@@ -288,11 +304,9 @@ async fn open(
     .bind(record.uuid())
     .fetch_all(&mut *connection)
     .await?;
-    let mut questions = Vec::with_capacity(ids.len());
-    for id in ids {
-        questions.push((id, messages(&mut *connection, keys, id).await?));
-    }
-    Ok(questions)
+    let mut waiting = messages(connection, keys, &ids).await?;
+    let with = |id| (id, waiting.remove(&id).unwrap_or_default());
+    Ok(ids.into_iter().map(with).collect())
 }
 
 impl Feeder {

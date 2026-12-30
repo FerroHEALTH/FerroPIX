@@ -55,7 +55,7 @@ use ihe_iti::pixm::audit::FeedAction;
 use ihe_iti::received::Received;
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::matching::features::Changed;
+use crate::matching::features::{Born, Changed};
 use crate::store::record::PersonId;
 
 pub mod operator;
@@ -348,12 +348,12 @@ pub fn telling(
     let told: Vec<String> = changes
         .filter(|(_, changed)| changed.any())
         .map(|(person, changed)| {
-            let what = match (changed.given, changed.family, changed.born) {
-                (true, true, _) => "given name, family name and birth date",
-                (true, false, true) => "given name and birth date",
-                (true, false, false) => "given name",
-                (false, true, _) => "family name and birth date",
-                (false, false, _) => "birth date",
+            let what = match (changed.given, changed.born) {
+                (true, Born::WithFamily) => "given name, family name and birth date",
+                (true, Born::Changed) => "given name and birth date",
+                (true, Born::Kept) => "given name",
+                (false, Born::WithFamily) => "family name and birth date",
+                (false, _) => "birth date",
             };
             person.map_or_else(
                 || format!("{what} changed"),

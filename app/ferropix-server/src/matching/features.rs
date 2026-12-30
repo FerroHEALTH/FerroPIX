@@ -258,16 +258,26 @@ pub fn decode_into(
     }
 }
 
+/// What a message changes of the birth date of a record, as its Source is told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Born {
+    /// Nothing, or another day of one year alone.
+    #[default]
+    Kept,
+    /// The birth year is another one or is left out now, or the date is another one and so is
+    /// the given name.
+    Changed,
+    /// The date is another one, and so is the family name.
+    WithFamily,
+}
+
 /// What a message changes of who the patient of a record is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Changed {
     /// Whether the first given name is another one, or is left out now.
     pub given: bool,
-    /// Whether the birth year is another one or is left out now, or the birth date is another
-    /// one and so is the given name or the family name.
-    pub born: bool,
-    /// Whether the family name is another one, and so is the birth date.
-    pub family: bool,
+    /// What is told of the birth date.
+    pub born: Born,
     /// Whether the two are different patients: the birth dates differ and no given name of
     /// one is a given name of the other or its beginning, as an initial is.
     pub another: bool,
@@ -277,7 +287,7 @@ impl Changed {
     /// Whether the message changes who the patient is, as its Source is told.
     #[must_use]
     pub const fn any(self) -> bool {
-        self.given || self.born || self.family
+        self.given || !matches!(self.born, Born::Kept)
     }
 }
 
@@ -287,7 +297,7 @@ impl Changed {
 /// No one correction changes both the given name and the birth date, so a message that
 /// does is of [`Changed::another`] patient. Each of the two alone may be corrected, and a
 /// family name alone says nothing, since a marriage changes one: with another birth date it
-/// is told ([`Changed::family`]). Two dates differ in what both state. A sex both state alike says nothing either. Nobody is another patient where one
+/// is told ([`Born::WithFamily`]). Two dates differ in what both state. A sex both state alike says nothing either. Nobody is another patient where one
 /// states no given name or no birth date. A given name is [`Changed::given`] only when the
 /// message lists the former one no more, as an initial that is written out is, and a name
 /// or a date the head did not state is no change. No specification governs the rule: our
@@ -336,11 +346,17 @@ pub fn changed(
         .zip(fed.birth)
         .is_some_and(|(held, now)| other_date((held, month), (now, fed.birth_month)));
     let given_changed = named && !kept;
-    let family = other && titled && !stays;
+    let year_changed = year.is_some() && year != fed_year;
+    let born = if other && titled && !stays {
+        Born::WithFamily
+    } else if year_changed || (other && given_changed) {
+        Born::Changed
+    } else {
+        Born::Kept
+    };
     Ok(Changed {
         given: given_changed,
-        born: (year.is_some() && year != fed_year) || family || (other && given_changed),
-        family,
+        born,
         another: other && named && !shared && given().next().is_some(),
     })
 }

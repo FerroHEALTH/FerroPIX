@@ -203,6 +203,15 @@ const fn unclear(when: When, past: bool) -> Unclear {
     }
 }
 
+/// Returns what the Source of an earlier message about a former holder is told, which states
+/// the identifier for `when`.
+const fn late(when: When) -> Unclear {
+    match when {
+        When::Now => Unclear::Returned,
+        When::Unsaid | When::Before | When::Later => Unclear::Whose,
+    }
+}
+
 /// The record a message is written on, with its head when the message states only what
 /// changed, and the record that passed the identifier on to a new one.
 #[derive(Default)]
@@ -332,10 +341,7 @@ impl Feeder {
             Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),
             // Two patients can begin on one day, so the period alone does not say who.
             Whose::Present if !holder.agrees && was_said(transaction, &rows, &fed).await? => {
-                Err(FeedError::HolderUnclear(match when {
-                    When::Now => Unclear::Returned,
-                    _ => Unclear::Whose,
-                }))
+                Err(FeedError::HolderUnclear(late(when)))
             }
             Whose::Present => Ok(Target {
                 locked: Some(present.asked()),

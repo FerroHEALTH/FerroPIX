@@ -518,6 +518,7 @@ impl fmt::Debug for Subject {
             .field("names", &self.names.len())
             .field("stand_in", &self.stand_in)
             .field("birth", &self.birth.is_some())
+            .field("birth_month", &self.birth_month.is_some())
             .field("gender", &self.gender.is_some())
             .field("gender_unread", &self.gender_unread)
             .field("postal_codes", &self.postal_codes.len())

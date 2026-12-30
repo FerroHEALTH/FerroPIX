@@ -7,7 +7,7 @@
 //! two short lists, so these counts say how the rule treats each kind of change, not how
 //! often a hospital meets it. No specification governs the rule: our own design.
 
-use ferropix_server::matching::features::{changed, encode};
+use ferropix_server::matching::features::{Born, changed, encode};
 use ferropix_testkit::duplicates::{Variation, true_pairs};
 
 use crate::blocking_recall::subject;
@@ -106,7 +106,7 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named() {
         let changed = changed(&held, &subject(&patient(names, birth)), None).unwrap();
         assert_eq!(
             (given, born),
-            (changed.given, changed.born),
+            (changed.given, changed.born != Born::Kept),
             "{names} {birth}"
         );
     }

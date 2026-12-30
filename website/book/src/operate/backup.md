@@ -97,8 +97,7 @@ lacks. Then ask for a patient you know by their number, and check
 
 What was registered after the dump is not in the restored store. An answer a data
 steward gave after it is gone as well, so that question under **Same patient?** is open again.
-Have your
-sources send those patients again, and then bring their pseudonyms back.
+Have your sources send those patients again, and then bring their pseudonyms back.
 
 ## Erase again what the backup brought back
 

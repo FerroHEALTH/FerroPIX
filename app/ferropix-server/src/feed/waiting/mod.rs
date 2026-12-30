@@ -231,8 +231,8 @@ fn fits(person: &Subject, message: &Subject) -> Result<bool, StoreError> {
 /// The first given name of each name of `subject`: what a person is told apart by, where a
 /// second name or an initial can be of anybody.
 fn firsts(subject: &Subject) -> BTreeSet<&str> {
-    let first = |name: &'_ crate::matching::subject::Name| name.given.first().map(String::as_str);
-    subject.names.iter().filter_map(first).collect()
+    let first = subject.names.iter().filter_map(|name| name.given.first());
+    first.map(String::as_str).collect()
 }
 
 /// The digests of the given names `names`, keyed for `record`.

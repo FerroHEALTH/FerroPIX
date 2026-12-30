@@ -353,7 +353,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
     } else {
         Vec::new()
     };
-    let head: String = sqlx::query_scalar(
+    let now: String = sqlx::query_scalar(
         "SELECT demographics::text FROM pix.source_record_version
          WHERE record_id = $1 AND version = $2",
     )
@@ -361,7 +361,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
     .bind(version)
     .fetch_one(&mut *snapshot)
     .await?;
-    let head = crate::store::demographics::patient(&head)?;
+    let now = crate::store::demographics::patient(&now)?;
     let said = (!waiting.is_empty()).then(|| demographics::of(&waiting::said(&waiting)));
     Ok(Some(Question {
         id: id.to_string(),
@@ -372,7 +372,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         times: u64::try_from(fields.times).unwrap_or_default(),
         answered_at: fields.answered_at,
         record: candidates::record(&mut snapshot, keys, record, version).await?,
-        held_death: reports::reported(&head),
+        held_death: reports::reported(&now),
         numbers,
         said,
         death: reports::death(&waiting),

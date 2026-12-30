@@ -6,7 +6,7 @@
 //! Every name, date and identifier is synthetic.
 
 use ferropix_server::feed::steward::DecideError;
-use ferropix_server::feed::waiting::{self, Answer};
+use ferropix_server::feed::waiting::answer::{self, Answer};
 use ferropix_server::feed::{Context, Feeder};
 use ferropix_server::store::record::Channel;
 use ferropix_server::store::{Store, reseal};
@@ -67,14 +67,14 @@ fn steward() -> Context {
 
 /// Says that both are one patient.
 async fn one(feeder: &Feeder, answer: &Answer) -> Result<(), DecideError> {
-    let (transaction, _) = waiting::one(feeder, answer, &steward()).await?;
+    let (transaction, _) = answer::one(feeder, answer, &steward()).await?;
     transaction.commit().await.expect("the answer is committed");
     Ok(())
 }
 
 /// Says that they are two.
 async fn another(feeder: &Feeder, answer: &Answer) {
-    let answered = waiting::another(feeder, answer, &steward()).await;
+    let answered = answer::another(feeder, answer, &steward()).await;
     let (transaction, _) = answered.expect("two patients");
     transaction.commit().await.expect("the answer is committed");
 }
@@ -188,7 +188,7 @@ async fn one_patient_is_undone_and_the_first_one_is_back() {
         let feeder = sent.feeder();
         let answer = asked(&sent, 1).await;
         one(&feeder, &answer).await.expect("one");
-        let undone = waiting::undo(&feeder, answer.question, "a mistake", &steward()).await;
+        let undone = answer::undo(&feeder, answer.question, "a mistake", &steward()).await;
         let (transaction, _) = undone.expect("undone");
         transaction.commit().await.expect("committed");
         sent.has(MIRA.local(), 1).await;
@@ -271,7 +271,7 @@ async fn what_waits_and_who_was_held_before_are_opened_by_the_new_key() {
         .await
         .expect("resealed");
     let feeder = Feeder::new(new, &sent.pix().matching);
-    let undone = waiting::undo(&feeder, first.question, "a mistake", &steward()).await;
+    let undone = answer::undo(&feeder, first.question, "a mistake", &steward()).await;
     let (transaction, _) = undone.expect("the patient before opens");
     transaction.commit().await.expect("committed");
     sent.has(MIRA.local(), 1).await;

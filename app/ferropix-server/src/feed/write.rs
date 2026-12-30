@@ -918,8 +918,8 @@ pub(super) struct Written {
     /// does that holds an identifier a merge gave. Read with the demographics,
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
-    /// What it changed of who the patient is ([`features::changed`]), nothing when that
-    /// was not asked.
+    /// What it changed of who the patient is ([`crate::matching::features::changed`]),
+    /// nothing when that was not asked.
     pub changed: Changed,
     /// The rows of the other records read.
     pub rows: std::vec::IntoIter<PgRow>,

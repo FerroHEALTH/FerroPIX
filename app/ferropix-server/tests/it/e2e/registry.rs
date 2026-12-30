@@ -231,8 +231,8 @@ fn applied(answer: &Answer) {
     assert_eq!(Vec::<(String, String, String)>::new(), refused(answer));
 }
 
-/// Asserts the response applied both creates of the vendored message, with nothing to
-/// tell.
+/// Asserts the response applied both creates of the vendored message, and tells that
+/// its relative reference is not stored.
 pub(super) fn created_both(answer: &Answer) {
     assert_eq!(
         (String::from("ok"), vec![relative()]),
@@ -254,21 +254,28 @@ fn targets(answer: &Answer) -> Vec<String> {
         .collect()
 }
 
-/// Creates both master identities from the vendored create Bundle, the
-/// second carrying the BSN, and feeds a hospital record with that BSN,
-/// which joins the second.
-async fn create_both(harness: &Harness, media_type: &str) {
+/// The vendored Create of the two identities, the second with the BSN, its related person at
+/// `mother`.
+fn both(mother: &str) -> Value {
     let mut created = bundle(
         "Create",
         &[
             ("ex-patient-create1", FIRST),
             ("ex-patient-create2", SECOND),
+            ("RelatedPerson/", mother),
         ],
     );
     created["entry"][1]["resource"]["entry"][1]["resource"]["identifier"] =
         json!([{"system": BSN_SYSTEM, "value": BSN}]);
+    created
+}
+
+/// Creates both master identities from the vendored create Bundle, the
+/// second carrying the BSN, and feeds a hospital record with that BSN,
+/// which joins the second.
+async fn create_both(harness: &Harness, media_type: &str) {
     let before = harness.records().await;
-    created_both(&feed(harness, &created, media_type).await);
+    created_both(&feed(harness, &both("RelatedPerson/"), media_type).await);
     assert_eq!(
         before + 1,
         harness.records().await,
@@ -395,7 +402,8 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
         return;
     }
     let harness = Harness::start(with_master()).await;
-    create_both(&harness, FHIR_JSON).await;
+    let mother = "https://ehr.example.org/fhir/RelatedPerson/";
+    applied(&feed(&harness, &both(mother), FHIR_JSON).await);
     merge_second_into_first(&harness, FHIR_JSON).await;
     let merge: String = sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE kind = 'source'")
         .fetch_one(harness.store.pool())
@@ -419,6 +427,10 @@ async fn the_undo_of_an_iti_93_merge_gives_the_master_identity_back() {
     let links = read["link"].as_array().expect("the links it stated");
     let kinds: Vec<_> = links.iter().map(|link| link["type"].as_str()).collect();
     assert_eq!(vec![Some("seealso")], kinds, "replaced by none");
+    assert_eq!(
+        format!("{mother}ex-related-mom"),
+        links[0]["other"]["reference"]
+    );
     let update = bundle("Update", &[("ex-patient-update", SECOND)]);
     assert_eq!(
         (

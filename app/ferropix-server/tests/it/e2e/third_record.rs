@@ -71,12 +71,12 @@ async fn patients(harness: &Harness) -> usize {
         .len()
 }
 
-/// Decides `decision` for the pair of the records `a` and `b` that waits.
+/// Decides `decision` for the pair that waits of the record of the domain `a` and that of `b`.
 async fn decided(harness: &Harness, decision: &str, a: &str, b: &str) {
     for row in queue(harness, "").await.rows {
         let read = candidate(harness, &row.id).await;
-        let text = serde_json::to_string(&[&read.a, &read.b]).expect("a pair");
-        if text.contains(&format!("\"{a}\"")) && text.contains(&format!("\"{b}\"")) {
+        let systems = [read.a.domain.system.as_str(), read.b.domain.system.as_str()];
+        if systems == [a, b] || systems == [b, a] {
             let answer = decide(harness, &row.id, &body(decision, &read, "")).await;
             assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
             return;
@@ -145,9 +145,9 @@ async fn after_a_steward_says_two_patients_a_late_record_joins_neither_alone() {
     let harness = Harness::start(synthetic_seeds()).await;
     from_birth(&harness).await;
     fed(&harness, PRACTICE_DOMAIN, "P-1", &baby()).await;
-    decided(&harness, "not-a-match", "H-1", "L-1").await;
+    decided(&harness, "not-a-match", HOSPITAL_DOMAIN, LABORATORY_DOMAIN).await;
     stay_through_repeats(&harness, [&baby(), &baby(), &baby()]).await;
-    decided(&harness, "link", "L-1", "P-1").await;
+    decided(&harness, "link", LABORATORY_DOMAIN, PRACTICE_DOMAIN).await;
     let [_, laboratory, practice] = owners(&harness).await;
     assert_eq!(laboratory, practice, "the steward says whose it is");
     assert_eq!(2, patients(&harness).await);
@@ -161,8 +161,8 @@ async fn a_link_of_two_children_that_is_undone_leaves_them_two() {
     }
     let harness = Harness::start(synthetic_seeds()).await;
     from_birth(&harness).await;
-    let younger = owners(&harness).await[1][0].clone();
-    decided(&harness, "link", "H-1", "L-1").await;
+    let younger = owner(&harness, LABORATORY_DOMAIN, "L-1").await[0].clone();
+    decided(&harness, "link", HOSPITAL_DOMAIN, LABORATORY_DOMAIN).await;
     fed(&harness, PRACTICE_DOMAIN, "P-1", &baby()).await;
     assert_eq!(
         1,

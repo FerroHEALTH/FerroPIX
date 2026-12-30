@@ -276,7 +276,7 @@ async fn relist(
     let subject = Subject::from_patient(patient, local_keys(&numbers)).begun(kept.began);
     let version = Version {
         record: kept,
-        demographics: &demographics::stored(patient)?,
+        demographics: &demographics::stored(patient, None)?,
         blocks: &Blocks::of(&subject)?,
         carried: &numbers,
         action: None,

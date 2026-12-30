@@ -88,7 +88,11 @@ may read the patient. An update without the link removes it. Five things to know
   `http` or `https` address: `https://ehr.example.org/fhir/Patient/7` makes it
   `https://ehr.example.org/fhir/RelatedPerson/123`. Under a `urn:uuid` `fullUrl`, as in the
   example of PMIR 1.6.0, and over ITI-104, nothing says which system holds it: the message is
-  accepted, the link is not stored, and a `warning` says so.
+  accepted, the link is not stored, and a `warning` says so. The same holds for an address of
+  FerroPIX itself (`public_base_url`), which an interface engine writes when it puts
+  FerroPIX's address into each `fullUrl`. An engine that writes its own address there makes
+  the same mistake, and FerroPIX cannot see it: check that the `fullUrl` names the system that
+  holds the `RelatedPerson`.
 - **It joins nobody.** The matching never reads the link, so a mother and her child, or
   two children of one mother, stay the patients they are.
 - **It is shown beside another Source's record.** A `Patient` shows the demographics of

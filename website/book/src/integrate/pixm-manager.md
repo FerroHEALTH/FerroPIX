@@ -108,7 +108,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | `Patient.active` `false` without a `replaced-by` link, while another record of the patient is in use | `business-rule`: the record is kept, and the patient is served with `active` `true` |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
-| a `seealso` link to a `RelatedPerson` by a relative reference, such as `RelatedPerson/123` | `not-supported`: not stored; send its [full URL](pmir-registry.md#the-feed-a-source-sends-iti-93) |
+| a `seealso` link to a `RelatedPerson` by a relative reference, such as `RelatedPerson/123`, or at the address of FerroPIX | `not-supported`: not stored; send its [full URL](pmir-registry.md#the-feed-a-source-sends-iti-93) |
 | a `seealso` link to a `RelatedPerson` with an identifier or a name beside its reference | `not-supported`: stored with [its reference alone](pmir-registry.md#the-feed-a-source-sends-iti-93) |
 | a `multipleBirthInteger` below 1, or a `multipleBirth[x]` or `gender` without a value, unless its `data-absent-reason` says that you know none, such as `unknown` (`masked` and `as-text` say that there is a value) | `value`: the record of a newborn may wait for a data steward instead of joining another ([Hard conflicts](../operate/matching.md#hard-conflicts)) |
 

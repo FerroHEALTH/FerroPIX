@@ -86,6 +86,12 @@ const RELATIVE: (IssueType, &str) = (
     "the link is not stored: its reference is relative, and nothing says which server holds the RelatedPerson; send the full http or https URL of the RelatedPerson",
 );
 
+/// What a `seealso` link is told that names a related person at FerroPIX itself.
+const AT_THIS_SERVER: (IssueType, &str) = (
+    IssueType::NotSupported,
+    "the link is not stored: its reference names a RelatedPerson at FerroPIX, which holds none; send the full http or https URL of the RelatedPerson at the server that holds it",
+);
+
 /// What a link to a related person is told of which the reference alone is kept.
 const REFERENCE_ALONE: (IssueType, &str) = (
     IssueType::NotSupported,
@@ -196,9 +202,12 @@ pub(super) async fn unused_links(
             Some("replaced-by") => continue,
             Some("replaces") => MERGES_NOTHING,
             Some("seealso") if names_relative(link) => RELATIVE,
+            Some("seealso") if demographics::is_own(link, base) => AT_THIS_SERVER,
             _ => NOT_STORED,
         };
-        if let Some(kept) = demographics::related(link) {
+        if words != AT_THIS_SERVER
+            && let Some(kept) = demographics::related(link)
+        {
             let mut said = link.clone();
             said.other.r#type = None;
             if said != kept {

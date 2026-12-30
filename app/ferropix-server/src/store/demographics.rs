@@ -25,12 +25,13 @@ use crate::store::record::Demographics;
 /// its [`related`] ones.
 const DROPPED: [&str; 6] = ["id", "meta", "text", "contained", "identifier", "link"];
 
-/// Returns the demographics `patient` stores.
+/// Returns the demographics `patient` stores, `own` the FHIR base of this server when it is
+/// known: no reference to a related person there is stored ([`is_own`]).
 ///
 /// # Errors
 /// Returns [`DemographicsError`] when the generated model cannot write the
 /// Patient, which a Patient it read never causes.
-pub fn stored(patient: &Patient) -> Result<Demographics, DemographicsError> {
+pub fn stored(patient: &Patient, own: Option<&Url>) -> Result<Demographics, DemographicsError> {
     let mut object = patient.to_json().map_err(|_encode| DemographicsError)?;
     for member in DROPPED {
         object.remove(member);
@@ -38,6 +39,7 @@ pub fn stored(patient: &Patient) -> Result<Demographics, DemographicsError> {
     let kept: Vec<Value> = patient
         .link
         .iter()
+        .filter(|link| !own.is_some_and(|own| is_own(link, own)))
         .filter_map(related)
         .map(|link| link.to_json().map(Value::Object))
         .collect::<Result<_, _>>()
@@ -72,6 +74,25 @@ pub fn related(link: &PatientLink) -> Option<PatientLink> {
         r#type: "seealso".into(),
         ..PatientLink::default()
     })
+}
+
+/// Whether `link` names a `RelatedPerson` at this server, whose FHIR base is `own`: under it, or
+/// under the public base URL it is a path of.
+///
+/// FerroPIX serves none, so such a reference says as little as a relative one (#1348).
+#[must_use]
+pub fn is_own(link: &PatientLink, own: &Url) -> bool {
+    let fhir = own.as_str().trim_end_matches('/');
+    let public = fhir.strip_suffix("/fhir").unwrap_or(fhir);
+    let reference = link.other.reference.as_ref();
+    reference
+        .and_then(|reference| Url::parse(reference.value.as_deref()?).ok())
+        .is_some_and(|named| {
+            [fhir, public].iter().any(|base| {
+                let rest = named.as_str().strip_prefix(base);
+                rest.is_some_and(|rest| rest.starts_with("/RelatedPerson/"))
+            })
+        })
 }
 
 /// Whether `reference` is an absolute literal reference to a `RelatedPerson`, of one version or
@@ -136,7 +157,9 @@ mod tests {
     use fhir_types::codec::{Json as _, Path, Value};
     use fhir_types::r4::patient::Patient;
 
-    use super::{patient, related, stored};
+    use url::Url;
+
+    use super::{is_own, patient, related, stored};
 
     #[test]
     fn the_stored_demographics_hold_no_identifier_and_read_back_as_the_patient() {
@@ -147,7 +170,7 @@ mod tests {
             "link":[{{"other":{{"identifier":{{"system":"{HOSPITAL_DOMAIN}","value":"H-777002"}}}},"type":"replaced-by"}}]}}"#
         ))
         .unwrap();
-        let demographics = stored(&fed).unwrap();
+        let demographics = stored(&fed, None).unwrap();
         let text = demographics.expose();
         assert!(!text.contains("H-777001"), "the identifier is dropped");
         assert!(
@@ -173,6 +196,26 @@ mod tests {
     }
 
     #[test]
+    fn a_related_person_at_this_server_is_told_from_one_at_another() {
+        let own = Url::parse("https://pix.example.org/fhir").unwrap();
+        for (reference, at_this) in [
+            ("https://pix.example.org/fhir/RelatedPerson/1", true),
+            ("https://PIX.example.org:443/fhir/RelatedPerson/1", true),
+            ("https://pix.example.org/RelatedPerson/1", true),
+            ("https://pix.example.org/ehr/fhir/RelatedPerson/1", false),
+            (
+                "https://pix.example.org.evil.example/fhir/RelatedPerson/1",
+                false,
+            ),
+            ("RelatedPerson/1", false),
+        ] {
+            let link = format!(r#"{{"other":{{"reference":"{reference}"}},"type":"seealso"}}"#);
+            let read = fed(&format!(r#"{{"resourceType":"Patient","link":[{link}]}}"#));
+            assert_eq!(at_this, is_own(&read.link[0], &own), "{reference}");
+        }
+    }
+
+    #[test]
     fn a_relative_reference_an_earlier_release_stored_is_not_read() {
         let link = r#"{"other":{"reference":"RelatedPerson/1"},"type":"seealso"}"#;
         let stored = format!(r#"{{"resourceType":"Patient","link":[{link}]}}"#);
@@ -185,7 +228,7 @@ mod tests {
             let read = fed(&format!(
                 r#"{{"resourceType":"Patient","link":[{{"other":{other},"type":"{code}"}}]}}"#
             ));
-            let back = patient(stored(&read).unwrap().expose()).unwrap();
+            let back = patient(stored(&read, None).unwrap().expose()).unwrap();
             assert_eq!(back.link.first(), related(&read.link[0]).as_ref());
             let reference = back.link.first()?.other.reference.as_ref()?;
             reference.value.clone()
@@ -222,7 +265,7 @@ mod tests {
             r#"{{"resourceType":"Patient","link":[{{"other":{named},"type":"seealso"}}]}}"#
         ))
         .unwrap();
-        let demographics = stored(&read).unwrap();
+        let demographics = stored(&read, None).unwrap();
         let text = demographics.expose();
         assert!(text.contains("RelatedPerson/mom"));
         for value in ["H-777002", FAMILY_NAMES[1]] {

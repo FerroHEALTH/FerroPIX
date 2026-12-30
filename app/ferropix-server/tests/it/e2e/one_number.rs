@@ -445,7 +445,15 @@ async fn a_patient_whose_number_was_removed_gets_their_record_back() {
         .await
         .expect("the records count");
     assert_eq!(1, rows);
-    taken(&harness, 0, &patient(RIGHT, 0, &Value::Null)).await;
+    // A number removed once can be another patient's by now, so a change takes two messages.
+    let answer = sent(&harness, 0, &patient(RIGHT, 0, &Value::Null)).await;
+    assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+    let told = &answer.json()["issue"][0]["diagnostics"];
+    assert_eq!(Unclear::Whose.in_fhir(), told);
+    for who in [FIRST, RIGHT] {
+        taken(&harness, 0, &patient(who, 0, &next())).await;
+    }
+    assert_eq!(RIGHT.1, named(&harness, RIGHT.0).await["birthDate"]);
 }
 
 #[tokio::test]

@@ -184,6 +184,7 @@ fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whos
         _ if present.agrees => (Whose::Present, present),
         (_, When::Now) if over => return Whose::New,
         (None, When::Unsaid | When::Before) if over && !agrees => return Whose::New,
+        (None, When::Now) if agrees => return Whose::Returned,
         _ => return Whose::Unclear,
     };
     match when {
@@ -369,6 +370,9 @@ impl Feeder {
                 Ok(Target::next(present.id))
             }
             Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
+            Whose::Unclear if renewed && when == When::Now => {
+                Err(FeedError::HolderUnclear(Unclear::Renewed))
+            }
             Whose::Unclear => {
                 let why = unclear(when, present.reissued() || present.returned());
                 Err(FeedError::HolderUnclear(why))

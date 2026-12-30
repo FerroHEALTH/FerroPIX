@@ -424,6 +424,11 @@ async fn an_ordinary_hospital_has_no_message_refused() {
             sent.taken(right, &[]).await;
             sent.taken(married, &[]).await;
             sent.has(married, 1).await;
+            // A backlog comes out of order: the oldest message last but two.
+            sent.taken(mistyped, &["name", "birth date"]).await;
+            sent.taken(right, &[]).await;
+            sent.taken(married, &[]).await;
+            sent.has(married, 1).await;
 
             // A newborn gets a name, then the family name of the father.
             let mut sent = Sent::start(face).await;

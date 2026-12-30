@@ -368,7 +368,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is stored: two patients had this identifier, and the message does not say which it means; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before",
+            "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; for the patient who has it now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period; for a former patient: send the period that was sent before",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Returned),

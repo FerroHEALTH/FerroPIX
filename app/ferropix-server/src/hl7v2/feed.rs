@@ -520,7 +520,9 @@ const BORN_CHANGED: &str = "the birth date of this record was changed; if it is 
 /// The warnings for what a message `changed` of who the patient of its record is.
 fn changes(changed: Changed) -> impl Iterator<Item = Error> {
     let given = changed.given.then_some((5, GIVEN_CHANGED));
-    let family = (changed.born == Born::WithFamily).then_some((5, FAMILY_CHANGED));
+    // A changed given name is told at the same place, and says the same.
+    let family = changed.born == Born::WithFamily && !changed.given;
+    let family = family.then_some((5, FAMILY_CHANGED));
     let born = (changed.born != Born::Kept).then_some((7, BORN_CHANGED));
     let all = given.into_iter().chain(family).chain(born);
     all.map(|(field, text)| {

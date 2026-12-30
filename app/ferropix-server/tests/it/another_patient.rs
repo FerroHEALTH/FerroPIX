@@ -22,12 +22,14 @@ fn another(held: &str, fed: &str) -> bool {
 }
 
 #[test]
-fn no_labelled_change_of_one_patient_is_taken_for_another() {
+fn only_another_given_name_with_another_birth_date_is_taken_for_another_patient() {
     let pairs = true_pairs(PERSONS);
     assert_eq!(3200, pairs.len());
     for pair in &pairs {
         for (held, fed) in [(&pair.first, &pair.second), (&pair.second, &pair.first)] {
-            assert!(!another(held, fed), "{:?}", pair.variation);
+            // One of the two alone is a correction (#1427).
+            let both = pair.variation == Variation::BirthMonthMistypedGivenOther;
+            assert_eq!(both, another(held, fed), "{:?}", pair.variation);
         }
     }
 }
@@ -45,7 +47,7 @@ fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_date() {
             told += u32::from(at != other && another(held, fed));
         }
     }
-    assert_eq!((200, 34_632), (persons.len(), told), "of 39,800 pairs");
+    assert_eq!((200, 34_944), (persons.len(), told), "of 39,800 pairs");
 }
 
 #[test]

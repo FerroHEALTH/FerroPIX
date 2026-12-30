@@ -102,6 +102,27 @@ impl Unclear {
     }
 }
 
+/// Whether a question stands on whose a locked record is ([`crate::feed::waiting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Question {
+    /// None does.
+    None,
+    /// A message waits for a steward, or a steward said that its person is another patient.
+    Stands,
+}
+
+impl Question {
+    /// Reads the column of the record.
+    pub(super) const fn of(standing: bool) -> Self {
+        if standing { Self::Stands } else { Self::None }
+    }
+
+    /// Whether one stands.
+    pub(super) const fn stands(self) -> bool {
+        matches!(self, Self::Stands)
+    }
+}
+
 /// Whether a locked record is known to be of the patient a message is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Holder {

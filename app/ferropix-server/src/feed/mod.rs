@@ -496,7 +496,7 @@ impl Feeder {
         .execute(&mut *transaction)
         .await
         .map_err(store)?;
-        if locked.standing {
+        if locked.question.stands() {
             waiting::end(&mut *transaction, locked.id).await?;
         }
         let former = link::close_link(&mut *transaction, locked.id, action).await?;

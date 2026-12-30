@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
-use crate::feed::unclear::Holder;
+use crate::feed::unclear::{Holder, Question};
 use crate::feed::whose::compared;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
@@ -262,7 +262,7 @@ pub(super) struct Locked {
     /// When it began, as [`record::began`] reads it.
     pub began: jiff::Timestamp,
     /// Whether a question stands on whose it is ([`crate::feed::waiting`]).
-    pub standing: bool,
+    pub question: Question,
     /// Whether it is the patient's the message is about.
     pub holder: Holder,
 }
@@ -273,7 +273,7 @@ const REISSUED: i64 = i64::MIN;
 const RETURNED: i64 = i64::MIN + 1;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
-/// removed, its person, when it began, its [`Locked::ending`] and its [`Locked::standing`].
+/// removed, its person, when it began, its [`Locked::ending`] and its [`Locked::question`].
 type LockedRow = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>, bool);
 
 impl Locked {
@@ -289,7 +289,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending,
             began: record::began(began)?,
-            standing,
+            question: Question::of(standing),
             holder: Holder::Settled,
         })
     }
@@ -311,7 +311,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
-            standing: false,
+            question: Question::None,
             holder: Holder::Asked,
         }
     }
@@ -599,7 +599,7 @@ pub(super) async fn insert(
         person: None,
         ending: None,
         began: jiff::Timestamp::now(),
-        standing: false,
+        question: Question::None,
         holder: Holder::Settled,
     })
 }

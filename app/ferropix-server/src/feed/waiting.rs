@@ -121,14 +121,13 @@ fn opened(
     sealed: &[u8],
 ) -> Result<(String, IdentifierValue, Patient), StoreError> {
     let text = keys.open(id, sealed)?;
-    let whole: Value = serde_json::from_str(text.expose()).map_err(|_json| malformed())?;
-    let member = |name: &str| whole.get(name).and_then(Value::as_str);
-    let system = member("system").ok_or_else(malformed)?.to_owned();
-    let value = member("value")
-        .and_then(IdentifierValue::new)
-        .ok_or_else(malformed)?;
-    let patient = whole.get("patient").ok_or_else(malformed)?;
-    Ok((system, value, demographics::patient(&patient.to_string())?))
+    let kept: Kept = serde_json::from_str(text.expose()).map_err(|_json| malformed())?;
+    let value = IdentifierValue::new(kept.value).ok_or_else(malformed)?;
+    Ok((
+        kept.system,
+        value,
+        demographics::patient(kept.patient.get())?,
+    ))
 }
 
 /// Returns the messages that wait for the answer to `question`, in the order they came in.

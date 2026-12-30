@@ -252,6 +252,28 @@ impl Feeder {
         attempt::identified(transaction, &self.store, named, (patient, context.zone)).await
     }
 
+    /// Refuses `message` when it waits with a question that stands on `locked`
+    /// ([`waiting::ask`]).
+    async fn waits(
+        &self,
+        transaction: &mut PgConnection,
+        locked: Option<Locked>,
+        message: &Patient,
+    ) -> Result<(), FeedError> {
+        let Some(asked) = locked.filter(|one| one.question.stands() && one.holder == Holder::Local)
+        else {
+            return Ok(());
+        };
+        // Boxed, so the other messages do not carry its size.
+        Box::pin(waiting::ask(
+            transaction,
+            self.store.sealer(),
+            &asked,
+            message,
+        ))
+        .await
+    }
+
     /// Writes the revision `revising` with the patient `message` in `transaction`, which
     /// holds the locks of the identity `foreseen` when one is given.
     pub(super) async fn revise_in(
@@ -280,11 +302,7 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        if let Some(asked) = locked.filter(|one| one.standing && one.holder == Holder::Local) {
-            // Boxed, so the other messages do not carry its size.
-            let keys = self.store.sealer();
-            Box::pin(waiting::ask(&mut *transaction, keys, &asked, message)).await?;
-        }
+        self.waits(&mut *transaction, locked, message).await?;
         let undated = locked.filter(|_locked| stated.periods.is_none());
         let over = stands(&mut *transaction, undated, identity).await?;
         let (mut lost, confidentiality) = (Vec::new(), label::stated(message));
@@ -363,7 +381,7 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
-            standing: locked.standing && !locked.removed && !revising.said,
+            standing: locked.question.stands() && !locked.removed && !revising.said,
             ..applied(&locked, linked, Arc::clone(domains))
         })
     }

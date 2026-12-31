@@ -160,9 +160,10 @@ async fn a_pseudonym_given_by_an_answer_is_asked_about_when_the_record_leaves() 
         return;
     }
     let harness = started().await;
-    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
+    hospital_as(&harness, "H-1").await;
     let made = only(&harness, HOSPITAL).await;
-    feed(&harness, LABORATORY, "Ada", Some(0)).await;
+    laboratory(&harness, "H-1").await;
+    assert_eq!(made, only(&harness, LABORATORY).await, "one patient");
     take_out(&harness, LABORATORY).await;
     all_answered(&harness, "other").await;
     assert_eq!((false, true), named_at(&harness, &made).await);

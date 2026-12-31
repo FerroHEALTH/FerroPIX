@@ -70,10 +70,11 @@ pub(super) struct Held {
     value: Uuid,
     /// The pseudonymisation domain.
     domain: Uuid,
-    /// The person its row names.
-    holder: Uuid,
     /// Whether a steward gave it back.
     returned: bool,
+    /// Whether the record of the patient is read by it: their own one, or the last one given
+    /// back while they have none.
+    current: bool,
     /// Whether a record that leaves was in its person when it was made.
     leaves: bool,
     /// Whether a record that stays was.
@@ -100,10 +101,6 @@ impl Held {
             (false, false) => None,
         }
     }
-    /// Whether it is the current one of the person `person` itself.
-    fn current_of(&self, person: PersonId) -> bool {
-        self.holder == person.uuid() && !self.returned
-    }
 }
 
 /// Reads whose the pseudonyms of the active `person` are, when the records `leaving` leave
@@ -117,7 +114,7 @@ pub(super) async fn read(
     leaving: &[RecordId],
 ) -> Result<Vec<Held>, StoreError> {
     let leaving: Vec<Uuid> = leaving.iter().map(|record| record.uuid()).collect();
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(concat!(
         "WITH RECURSIVE tree (id) AS (
              SELECT $1::uuid
              UNION
@@ -139,14 +136,19 @@ pub(super) async fn read(
              SELECT n.value, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.record
              WHERE r.replaced_by IS NOT NULL AND n.record <> ALL($2)
          )
-         SELECT s.value, s.domain_id AS domain, s.person_id AS holder, s.returned,
+         SELECT s.value, s.domain_id AS domain, s.returned,
+                s.value IS NOT DISTINCT FROM coalesce(
+                    (SELECT o.value FROM pix.pseudonym o
+                     WHERE o.person_id = $1 AND o.domain_id = s.domain_id), ",
+        pseudonym::returned!("$1", "s.domain_id"),
+        ") AS current,
                 EXISTS (SELECT 1 FROM now n WHERE n.value = s.value AND n.record = ANY($2)) AS leaves,
                 EXISTS (SELECT 1 FROM now n JOIN pix.link l ON l.record_id = n.record
                         WHERE n.value = s.value AND n.record <> ALL($2)
                           AND l.person_id = $1 AND upper_inf(l.valid)) AS stays
          FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id
          ORDER BY s.minted_at DESC, s.value",
-    )
+    ))
     .bind(person.uuid())
     .bind(&leaving)
     .bind(RETURN)
@@ -169,7 +171,9 @@ pub(super) async fn settle(
         give(connection, (value, false), person).await?;
     }
     for one in held {
-        if one.current_of(sides.staying) {
+        if one.current {
+            // It can stand on the person an undo takes apart again.
+            give(connection, (one.value, false), sides.staying).await?;
             doubt::ask(connection, one.value, sides, false).await?;
         } else {
             place(connection, one, sides).await?;

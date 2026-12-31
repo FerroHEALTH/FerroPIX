@@ -50,12 +50,12 @@ macro_rules! again {
             ".value AND l.stated_at > ",
             $row,
             ".stated_at)
-              AND EXISTS (SELECT 1 FROM pix.pseudonym h
+              AND EXISTS (SELECT 1 FROM pix.pseudonym h JOIN pix.person w ON w.id = h.person_id
                           WHERE h.value = ",
             $row,
-            ".value AND h.person_id = ",
+            ".value AND ",
             $row,
-            ".first_person))"
+            ".first_person IN (w.id, w.merged_into)))"
         )
     };
 }

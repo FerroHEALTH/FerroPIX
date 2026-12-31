@@ -16,6 +16,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::apart::within;
 use crate::feed::doubt;
 use crate::feed::returned::RETURN;
 use crate::store::StoreError;
@@ -246,19 +247,16 @@ async fn give(
     (value, returned): (Uuid, bool),
     person: PersonId,
 ) -> Result<(), StoreError> {
-    let (there, has): (bool, bool) = sqlx::query_as(
-        "WITH RECURSIVE chain (id, merged_into) AS (
-             SELECT p.id, p.merged_into FROM pix.pseudonym s
-             JOIN pix.person p ON p.id = s.person_id WHERE s.value = $1
-             UNION
-             SELECT p.id, p.merged_into FROM pix.person p JOIN chain c ON p.id = c.merged_into
-         )
-         SELECT EXISTS (SELECT 1 FROM chain WHERE id = $2),
-                EXISTS (SELECT 1 FROM pix.pseudonym WHERE person_id = $2 AND domain_id = (
-                    SELECT domain_id FROM pix.pseudonym WHERE value = $1))",
-    )
+    let (there, has): (bool, bool) = sqlx::query_as(concat!(
+        within!(),
+        " SELECT EXISTS (SELECT 1 FROM pix.pseudonym s JOIN within w ON w.id = s.person_id
+                         WHERE s.value = $2),
+                 EXISTS (SELECT 1 FROM pix.pseudonym
+                         WHERE person_id = ANY($1) AND domain_id = (
+                             SELECT domain_id FROM pix.pseudonym WHERE value = $2))",
+    ))
+    .bind([person.uuid()])
     .bind(value)
-    .bind(person.uuid())
     .fetch_one(&mut *connection)
     .await?;
     if there {

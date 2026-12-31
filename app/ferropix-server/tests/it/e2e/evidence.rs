@@ -152,7 +152,11 @@ async fn hold_json(harness: &Harness, candidates: &[(Uuid, Evidence)], links: &[
         "DROP FUNCTION pix.empty_settled()",
         "ALTER TABLE pix.outbox DROP CONSTRAINT outbox_payload_check,
              ALTER COLUMN payload_sealed SET NOT NULL",
-        "ALTER TABLE pix.pseudonym DROP COLUMN returned",
+        "DROP TABLE pix.pseudonym_question",
+        "DROP FUNCTION pix.question_stated()",
+        "ALTER TABLE pix.outbox DROP COLUMN decides",
+        "DROP FUNCTION pix.hand_over(uuid, uuid, boolean)",
+        "ALTER TABLE pix.pseudonym DROP COLUMN returned, DROP COLUMN minted_for",
         "DELETE FROM pix._sqlx_migrations WHERE version >= 45",
     ] {
         sqlx::query(statement)

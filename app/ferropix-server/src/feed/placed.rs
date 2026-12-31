@@ -15,6 +15,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::feed::announce;
+use crate::feed::apart::within;
 use crate::feed::belonging::{self, Minted};
 use crate::feed::link::MergeKind;
 use crate::feed::link::merge::{Merged, Recording, merge_recorded};
@@ -244,13 +245,9 @@ pub(super) async fn given(
     value: Uuid,
     (person, merge): (PersonId, Uuid),
 ) -> Result<Vec<PersonId>, StoreError> {
-    let closed: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-        "WITH RECURSIVE within (id) AS (
-             SELECT $2::uuid
-             UNION
-             SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
-         )
-         UPDATE pix.pseudonym_question SET by_steward = true, stated_in = NULL,
+    let closed: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(concat!(
+        within!(),
+        " UPDATE pix.pseudonym_question SET by_steward = true, stated_in = NULL,
              answered_at = CASE WHEN state = 'open' THEN now() ELSE answered_at END,
              merge_id = CASE WHEN state = 'open' THEN $3 ELSE merge_id END, state =
              CASE WHEN state = 'neither' THEN 'neither'
@@ -258,12 +255,12 @@ pub(super) async fn given(
                   WHEN second_person IN (SELECT id FROM within) THEN 'second'
                   ELSE 'neither' END
          WHERE state IN ('open', 'neither') AND id = (
-             SELECT q.id FROM pix.pseudonym_question q WHERE q.value = $1
+             SELECT q.id FROM pix.pseudonym_question q WHERE q.value = $2
              ORDER BY q.stated_at DESC LIMIT 1)
          RETURNING first_person, second_person",
-    )
+    ))
+    .bind([person.uuid()])
     .bind(value)
-    .bind(person.uuid())
     .bind(merge)
     .fetch_optional(&mut *connection)
     .await?;

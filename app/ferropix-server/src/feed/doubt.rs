@@ -12,6 +12,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::apart::within;
 use crate::store::StoreError;
 use crate::store::record::{PersonId, RecordId};
 
@@ -71,12 +72,9 @@ pub(super) async fn follow(
     record: RecordId,
     sides: Sides,
 ) -> Result<Vec<(Uuid, PersonId)>, StoreError> {
-    let open: Vec<Open> = sqlx::query_as(
-        "WITH RECURSIVE within (id) AS (
-             SELECT $1::uuid
-             UNION
-             SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
-         ), asked AS (
+    let open: Vec<Open> = sqlx::query_as(concat!(
+        within!(),
+        ", asked AS (
              SELECT q.*, coalesce(q.first_person IN (SELECT id FROM within), false) AS first
              FROM pix.pseudonym_question q
              WHERE q.state = 'open'
@@ -99,10 +97,10 @@ pub(super) async fn follow(
            AND NOT EXISTS (
                SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
                WHERE m.question = a.id AND m.record <> $2
-                 AND l.person_id = $1 AND upper_inf(l.valid))
+                 AND l.person_id = ANY($1) AND upper_inf(l.valid))
          ORDER BY a.id",
-    )
-    .bind(sides.staying.uuid())
+    ))
+    .bind([sides.staying.uuid()])
     .bind(record.uuid())
     .fetch_all(&mut *connection)
     .await?;

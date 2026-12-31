@@ -8,7 +8,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::apart::held_records;
+use crate::feed::apart::{held_records, within};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError};
 use crate::matching::scorer::Scored;
@@ -132,21 +132,19 @@ pub(super) async fn merge_moving(
         recording.reason,
     )
     .await?;
-    let moved = sqlx::query(
+    let moved = sqlx::query(concat!(
         // A pseudonym its patient has that could be of either of the two is in no doubt.
-        "WITH RECURSIVE within (id) AS (
-             SELECT unnest(ARRAY[$1::uuid, $2::uuid])
-             UNION
-             SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
-         ), joined AS (
+        within!(),
+        ", joined AS (
              UPDATE pix.pseudonym_question SET state = 'first', answered_at = now()
              WHERE state = 'open' AND NOT aside
                AND first_person IN (SELECT id FROM within)
                AND second_person IN (SELECT id FROM within)
          )
-         UPDATE pix.person SET status = 'merged', merged_into = $2
-         WHERE id = $1 AND status = 'active'",
-    )
+         UPDATE pix.person SET status = 'merged', merged_into = $3
+         WHERE id = $2 AND status = 'active'",
+    ))
+    .bind([merged.uuid(), survivor.uuid()])
     .bind(merged.uuid())
     .bind(survivor.uuid())
     .execute(&mut *connection)

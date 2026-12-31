@@ -15,6 +15,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::http::handlers::{Page, answered, filter_word, refused, route_id};
 use crate::pix::{AccessToken, Pix};
@@ -188,8 +189,12 @@ pub async fn place(
 ) -> laravel::Result<Response> {
     let id = route_id(&request, "question")?;
     let form: PlaceForm = request.parse()?;
+    let whose = filter_word::<Place>(Some(&form.whose))?.or_abort(422)?;
+    if let Place::Other(person) = &whose {
+        Uuid::try_parse(person).ok().or_abort(422)?;
+    }
     let body = PlaceAnswer {
-        whose: filter_word::<Place>(Some(&form.whose))?.or_abort(422)?,
+        whose,
         reason: form.reason.trim().to_owned(),
     };
     let path = ["operator", "pseudonyms", "questions", &id, "answer"];

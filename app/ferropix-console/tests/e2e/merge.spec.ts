@@ -153,6 +153,6 @@ test('the undo leads to the question whose the results are', async ({ page }) =>
     await undo.getByLabel('Reason').fill('two patients');
     await undo.getByRole('button', { name: 'Undo merge' }).click();
     await page.waitForURL(`**/questions?asked=${asked}`);
-    await expect(page.getByText(/The two are separate patients now/)).toBeVisible();
+    await expect(page.getByText(/They are separate patients now/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Answer', exact: true }).first()).toBeInViewport();
 });

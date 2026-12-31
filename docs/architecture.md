@@ -279,7 +279,8 @@ row reads in order without a sequence.
 | `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at`, `returned`, `minted_for` | immutable but for `person_id`, which `pix.hand_over` alone changes when two persons are taken apart, `minted_for` keeping whom it was made for; resolved through the merge chain; `returned` when it was given back after a restore (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at`, `deleted_at`, `ending_until` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names; `ending_until` is how long the message of an erasure is still sent after its end (section 6.3) |
-| `pseudonym_question` | `id`, `value`, `first_person`, `second_person`, `aside`, `state`, `asked_at`, `answered_at`, `merge_id`, `by_steward`, `stated_at`, `stated_in` | whose a pseudonym is that two persons taken apart can both have (section 8); `aside` while it is named at nobody |
+| `pseudonym_question` | `id`, `value`, `first_person`, `aside`, `state`, `asked_at`, `answered_at`, `merge_id`, `by_steward`, `stated_at`, `stated_in` | whose a pseudonym is that persons taken apart can each have (section 8); `aside` while it is named at nobody |
+| `pseudonym_question_other` | `question`, `person` | each patient of a question but the first (#1473) |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
 | `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `news`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
@@ -1568,8 +1569,10 @@ answer gives the pseudonym to a patient as a value given back is, below, and the
 merge (`merge_id`) opens the question again. Whom it was minted for is told as a hint
 (`made_for`). A pseudonym is named at nobody only while its question is open, or after a steward
 answered "neither". A former one that can be of either is named at nobody, and asked about. The
-question follows the record when it moves on, and closes when both are one person. An answer
-that leaves a current one where it is makes no merge, so it is answered again. Each `Patient` of
+question follows the record when it moves on, and closes
+when all are one person. The patient of a second record that leaves the same person joins the open
+question, so one answer decides for all (#1473). An answer that leaves a current one where it is
+makes no merge, so it is answered again. Each `Patient` of
 a message to a subscriber that carries the domain says it by the extension
 `pseudonym-in-question`, whose definition the site serves: an open one in every message of
 either patient, and an answer in the one message of its transaction (`stated_in`; GDPR

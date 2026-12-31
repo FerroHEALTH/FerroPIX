@@ -201,16 +201,16 @@ export const en = {
     whose: {
         question: 'Whose results are these?',
         left:
-            'The two are separate patients now. While they were one, results, allergies and medicines of both can have been filed together. Do you know whose they are? Answer now. If not, the question stays on this list.',
+            'They are separate patients now. While they were one, results, allergies and medicines of each can have been filed together. Do you know whose they are? Answer now. If not, the question stays on this list.',
         choose: 'Choose whose they are, and give a reason.',
         title: (count: string) => `Whose results are these? (${count})`,
         description:
-            'They were filed while two patients were one. Until you answer, results, allergies and medicines can be missing from a record.',
+            'They were filed while the patients were one. Until you answer, results, allergies and medicines can be missing from a record.',
         made: (moment: string) => `Made on ${moment}.`,
         madeFor: (moment: string, name: string) => `Made on ${moment}, for ${name}.`,
-        aside: 'Shown at neither patient.',
+        aside: 'Shown at no patient.',
         current: (name: string) =>
-            `Shown at ${name} until you answer. Some of these results can be of the other patient.`,
+            `Shown at ${name} until you answer. Some of these results can be of another patient.`,
         deaths: 'Answer these first: they report a death',
         again: 'Answer again',
         answeredTitle: 'Results left where they were',
@@ -221,7 +221,7 @@ export const en = {
         look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,
         given: 'They are shown at this patient, beside what they have.',
         stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
-        neither: 'Neither of the two',
+        neither: (others: number) => (others > 1 ? 'None of them' : 'Neither of the two'),
         neitherLine: (system: string) =>
             `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',

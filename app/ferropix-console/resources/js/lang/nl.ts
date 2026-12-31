@@ -208,16 +208,16 @@ export const nl: ConsoleMessages = {
     whose: {
         question: 'Van wie zijn deze uitslagen?',
         left:
-            'Het zijn nu twee aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van beiden bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
+            'Het zijn nu aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van elk van hen bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
         choose: 'Kies van wie ze zijn en geef een reden.',
         title: (count: string) => `Van wie zijn deze uitslagen? (${count})`,
         description:
-            'Ze zijn opgeslagen toen twee patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
+            'Ze zijn opgeslagen toen de patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
         made: (moment: string) => `Gemaakt op ${moment}.`,
         madeFor: (moment: string, name: string) => `Gemaakt op ${moment}, voor ${name}.`,
-        aside: 'Staat bij geen van beiden.',
+        aside: 'Staat bij geen patiënt.',
         current: (name: string) =>
-            `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van de andere patiënt zijn.`,
+            `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van een andere patiënt zijn.`,
         deaths: 'Beantwoord deze eerst: ze melden een overlijden',
         again: 'Opnieuw antwoorden',
         answeredTitle: 'Uitslagen die bleven waar ze waren',
@@ -228,7 +228,7 @@ export const nl: ConsoleMessages = {
         look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
         stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
-        neither: 'Geen van beiden',
+        neither: (others: number) => (others > 1 ? 'Geen van hen' : 'Geen van beiden'),
         neitherLine: (system: string) =>
             `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',

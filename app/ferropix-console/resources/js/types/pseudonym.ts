@@ -5,8 +5,8 @@ import type { Summary } from '@/types/person';
 
 // The operator API's pseudonymisation domain documents (`ferropix-operator-api`).
 
-/** `ferropix_operator_api::pseudonym::Place`. */
-export type Place = 'first' | 'second' | 'neither';
+/** `ferropix_operator_api::pseudonym::Place`: `first`, `neither`, or the person of one of the others. */
+export type Place = string;
 
 /** `ferropix_operator_api::pseudonym::QuestionedPatient`. */
 export interface QuestionedPatient {
@@ -23,12 +23,13 @@ export interface PseudonymQuestion {
     last: string;
     made_at: string;
     asked_at: string;
-    /** Whether it is shown at neither patient meanwhile; else it is the first one's. */
+    /** Whether it is shown at no patient meanwhile; else it is the first one's. */
     aside: boolean;
-    /** Whom alone it was made for, a hint; absent when for both. */
+    /** Whom alone it was made for, a hint; absent when for more. */
     made_for?: Place;
     first?: QuestionedPatient;
-    second?: QuestionedPatient;
+    /** Every other patient it can be of. */
+    others: QuestionedPatient[];
 }
 
 /** `ferropix_operator_api::pseudonym::PseudonymQuestions`. */

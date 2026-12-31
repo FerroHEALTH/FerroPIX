@@ -28,7 +28,7 @@ import { postJson, Refused } from '@/lib/fetch';
 import { patientWords, sexWord } from '@/lib/words';
 import type { Place, PseudonymQuestion, PseudonymQuestions, QuestionedPatient } from '@/types/pseudonym';
 
-/** The pseudonyms nobody could tell the patient of, each with both patients and the answer; `asked` when an act has just left them; none draws nothing. */
+/** The pseudonyms nobody could tell the patient of, each with its patients and the answer; `asked` when an act has just left them; none draws nothing. */
 export function WhoseQuestions({ questions, asked }: Readonly<{ questions: PseudonymQuestions; asked: boolean }>) {
     const w = useConsoleMessages().whose;
     const format = useFormat();
@@ -83,7 +83,7 @@ function QuestionCard({ title, description, action, rows, answered = false }: Ca
     );
 }
 
-/** One question: both patients, the pseudonym with its reveal, which is logged, and where it is shown meanwhile. */
+/** One question: its patients, the pseudonym with its reveal, which is logged, and where it is shown meanwhile. */
 function QuestionItem({
     question,
     action,
@@ -94,11 +94,14 @@ function QuestionItem({
     const w = t.whose;
     const format = useFormat();
     const seconds = usePage().props.preferences.revealSeconds;
-    const { reveal, dialog } = useReveal((question.first ?? question.second)?.person ?? '', seconds);
-    const madeFor = question.made_for === 'second' ? question.second : question.made_for && question.first;
+    const { reveal, dialog } = useReveal((question.first ?? question.others[0])?.person ?? '', seconds);
+    const madeFor =
+        question.made_for === 'first'
+            ? question.first
+            : question.others.find((one) => one.person === question.made_for);
     const patient = (one: QuestionedPatient | undefined) =>
         one ? (
-            <AppLink href={`/persons/${one.person}`} className="min-w-0">
+            <AppLink key={one.person} href={`/persons/${one.person}`} className="min-w-0">
                 <PersonSummary
                     name={one.summary.name ?? t.queue.unnamed}
                     birthDate={one.summary.birth_date ? format.date(one.summary.birth_date) : t.queue.noBirthDate}
@@ -109,7 +112,7 @@ function QuestionItem({
     return (
         <li className="grid gap-3 py-3 first:pt-0 last:pb-0 md:grid-cols-[1fr_1fr_1fr_auto] md:items-center">
             {patient(question.first)}
-            {patient(question.second)}
+            <div className="grid min-w-0 gap-3">{question.others.map(patient)}</div>
             <div className="min-w-0 text-sm text-muted-foreground">
                 <p>
                     {question.name}{' '}
@@ -201,8 +204,12 @@ function AnswerDialog({
                     onChange={(next) => setPlace(next as Place)}
                     choices={[
                         ...(answered ? [] : choice('first', question.first)),
-                        ...choice('second', question.second),
-                        { value: 'neither', title: w.neither, description: w.neitherLine(question.name) },
+                        ...question.others.flatMap((one) => choice(one.person, one)),
+                        {
+                            value: 'neither',
+                            title: w.neither(question.others.length),
+                            description: w.neitherLine(question.name),
+                        },
                     ]}
                 />
                 {answered ? null : <p className="text-sm text-muted-foreground">{w.notYet}</p>}

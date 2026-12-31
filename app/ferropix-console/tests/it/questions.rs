@@ -211,13 +211,13 @@ async fn whose_a_pseudonym_is_is_posted_with_its_reason() {
             "/operator/pseudonyms/questions/{QUESTION}/answer"
         )))
         .and(body_json(
-            json!({ "whose": "second", "reason": "read in the record" }),
+            json!({ "whose": PERSON, "reason": "read in the record" }),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "action": MESSAGE })))
         .expect(1)
         .mount(&console.pix)
         .await;
-    for (whose, status) in [("second", 200), ("both", 422)] {
+    for (whose, status) in [(PERSON, 200), ("both", 422)] {
         console
             .app
             .post(format!("/questions/pseudonyms/{QUESTION}/answer"))

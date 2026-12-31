@@ -326,7 +326,7 @@ test('whose results are asked about is answered with what each answer does', asy
     const deaths = page.getByRole('heading', { level: 2, name: 'Answer these first: they report a death' });
     const top = async (one: typeof heading) => (await one.boundingBox())?.y ?? 0;
     expect(await top(deaths)).toBeLessThan(await top(heading));
-    await expect(page.getByText('Some of these results can be of the other patient.')).toBeVisible();
+    await expect(page.getByText('Some of these results can be of another patient.')).toBeVisible();
     const answer = page.getByRole('button', { name: 'Answer', exact: true });
     await answer.last().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
@@ -336,6 +336,9 @@ test('whose results are asked about is answered with what each answer does', asy
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await answer.first().click();
     await expect(dialog).toContainText('They stay at this patient, as now.');
+    await expect(dialog.getByRole('radio')).toHaveCount(4);
+    await expect(dialog).toContainText('None of them');
+    await capture(page, 'questions-whose-three');
 });
 
 test('results left at the patient who had them are answered again', async ({ page }) => {

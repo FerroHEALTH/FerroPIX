@@ -196,6 +196,19 @@ async fn in_iti_8_the_next_patient_is_not_written_over_one_whose_last_day_came_l
 }
 
 #[tokio::test]
+async fn in_iti_8_a_next_patient_with_one_birth_date_is_two_patients_after_a_late_last_day() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    event(&v2, "140000", "/").await;
+    event(&v2, "120000", OVER).await;
+    let twin = patient(("Nora", FIRST.1), 0, &Value::Null);
+    taken(&v2.pix, 0, &twin).await;
+    assert_eq!(vec![None, Some(OVER.to_owned())], held(&v2.pix).await);
+}
+
+#[tokio::test]
 async fn in_iti_8_a_late_last_day_beside_a_period_of_no_known_time_is_told() {
     if !e2e_enabled() {
         return;

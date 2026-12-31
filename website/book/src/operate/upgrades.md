@@ -236,7 +236,12 @@ newer message without one had come. On the day of the upgrade:
 - **up to v0.0.78 a last day that arrives after a newer message without days is lost, and nobody is
   told,** while FerroPIX holds no period with a time for the number. From v0.0.79 it is held. When a
   period without a time is held, it is not, and the answer has a warning. A last day that was lost
-  before stays lost: have the source send it again with a new EVN-2.
+  before stays lost: have the source send it again with a new EVN-2;
+- **up to v0.0.78 the last day of an old card, sent over HL7 v2 with a new EVN-2 after the new
+  period, replaces it,** and from the first day of the new period the number finds nobody. Before that
+  day the answer has no warning. From v0.0.79 the new period stands and the answer has one. The upgrade
+  repairs no number that ended this way: have the source send the patient unchanged with the new
+  period and a new EVN-2.
 
 **Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
 one that is sent again: a request says no time. The next patient without a first day can then be

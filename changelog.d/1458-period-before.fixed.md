@@ -1,0 +1,1 @@
+- The last day of an old card, sent again after the new period, no longer replaces it. Over HL7 v2 with a new EVN-2 the number then found nobody, and before the first day of the new period the answer had no warning. The new period stands, and the source gets a warning.

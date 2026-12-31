@@ -360,6 +360,11 @@ EVN-2, so there the message that arrives last counts. When it states the first d
 it takes the last day away, and its answer has a warning. That is expected when the source does so
 on purpose; if the number does end, send the last day again.
 
+**The period before the one held changes nothing,** whatever its EVN-2: the last day of an old card, sent
+again after the new period, is before the first day held. The new period stands, the patient is found
+by the number, and the answer has a warning. A number that was sent with a wrong first day ends in two
+messages: the right first day alone, and then the last day.
+
 **A last day that arrives late over HL7 v2 counts,** also after a newer message without days, which
 says nothing of the period. One case is left: the period held came without a time, over ITI-104 or
 without EVN-2. FerroPIX then does not know which of the two is the later one. It keeps the one it

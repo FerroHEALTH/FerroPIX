@@ -71,6 +71,8 @@ pub enum Why {
     Ended,
     /// It is the one the message feeds, and a later message stated another period of it.
     Older,
+    /// It is the one the message feeds, and its period ended before the first day held of it.
+    Before,
     /// It is the one the message feeds, a period of it is held of which the time is not known,
     /// and a later message did not repeat the one stated here.
     Unordered,
@@ -159,7 +161,7 @@ pub fn untaken<'a>(
         // A renewed identifier is listed with the period it had too.
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
-    if matches!(applied.period, Some(Why::Older | Why::Unordered)) {
+    if matches!(applied.period, Some(Why::Older | Why::Before | Why::Unordered)) {
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
     if let Some(why) = applied.period {

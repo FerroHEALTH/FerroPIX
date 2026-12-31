@@ -80,7 +80,19 @@ impl Filed {
     ///
     /// Of two messages of one time, or of an unknown one, the one that arrived last counts. Its
     /// Source is told when it takes a last day away and does not say that the number begins anew.
+    /// A period that ends before the first day held is the one before it, whatever its time.
     fn order(&self, periods: &Periods, at: Option<Timestamp>) -> Order {
+        let longest = periods.longest.as_ref();
+        let stated = longest.map_or("", |one| one.period.as_str());
+        let (held_from, from) = (start(&self.period), start(stated));
+        let ends = stated.rsplit('/').next().unwrap_or_default();
+        if !ends.is_empty() && ends < held_from && !held_from.starts_with(ends) {
+            return Order {
+                age: Age::Older,
+                other: true,
+                told: Some(Why::Before),
+            };
+        }
         let compared = at
             .zip(self.stated_at)
             .map(|(at, held)| at.as_microsecond().cmp(&held));
@@ -90,9 +102,6 @@ impl Filed {
             Some(_) => Age::Later,
         };
         let newer = compared.is_some_and(Ordering::is_gt);
-        let longest = periods.longest.as_ref();
-        let stated = longest.map_or("", |one| one.period.as_str());
-        let (held_from, from) = (start(&self.period), start(stated));
         let last = self.period.rsplit('/').next().unwrap_or_default();
         let open = longest.is_none_or(|one| one.over_from.is_none());
         // Another first day, or one after the last day: the number begins anew.
@@ -159,16 +168,31 @@ impl Standing {
         })
     }
 
+    /// Puts the identifier back into those `identity` carries when the message states the period
+    /// before the one held of it, as for a message that states none.
+    pub(super) fn keep(&self, identity: &mut Identity) {
+        if self.order.told != Some(Why::Before) {
+            return;
+        }
+        let own = Carried {
+            domain: identity.domain.id,
+            kind: identity.domain.kind,
+            sensitive: identity.domain.sensitive,
+            value: identity.value.clone(),
+            hmac: identity.own,
+            given: None,
+            validity: None,
+        };
+        list(identity, Some(own));
+    }
+
     /// Holds the periods against the identifiers `identity` carries, which a later message stated
     /// with no period of this one: a period that counts is put into them, and one that is not
     /// known to be the later one does not count. Returns whether it was one that does not.
     pub(super) fn renew(&mut self, identity: &mut Identity) -> bool {
         match self.order.age {
             Age::Later => {
-                let mut carried = std::mem::take(&mut identity.carried);
-                carried.retain(|one| !is_own(identity, one));
-                carried.extend(self.listed.as_deref().cloned());
-                identity.carried = carried;
+                list(identity, self.listed.as_deref().cloned());
             }
             Age::Unknown if self.periods.take().is_some() => {
                 self.order.told = self.order.other.then_some(Why::Unordered);
@@ -184,7 +208,8 @@ impl Standing {
     pub(super) async fn file(
         &self,
         transaction: &mut PgConnection,
-        (record, revising): (RecordId, &Revising<'_>),
+        record: RecordId,
+        revising: &Revising<'_>,
     ) -> Result<(), StoreError> {
         let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
@@ -203,6 +228,14 @@ impl Standing {
             .told
             .or((over && self.unstated && !since).then_some(Why::Ended))
     }
+}
+
+/// Puts `own` in the place of the identifier `identity` is fed under among those it carries.
+fn list(identity: &mut Identity, own: Option<Carried>) {
+    let mut carried = std::mem::take(&mut identity.carried);
+    carried.retain(|one| !is_own(identity, one));
+    carried.extend(own);
+    identity.carried = carried;
 }
 
 /// Whether `one` is the identifier `identity` is fed under.

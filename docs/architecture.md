@@ -777,7 +777,8 @@ until a message states another period, since a repeat of an old message states n
 message whose EVN-2 is before that of the one that stated the period held (`own_stated_at`)
 states none either (`src/feed/order.rs`). With no period held, one with a time counts. Without both
 times the message that arrives last counts, and its Source is told when it takes an end away; one
-that comes after a newer message which stated no period changes nothing, and is told so:
+that comes after a newer message which stated no period changes nothing, and is told so. A period that ended before the first day held changes
+nothing whatever its time, and is told:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
    unless it agrees with another holder and not with them, since one insurer gives all its

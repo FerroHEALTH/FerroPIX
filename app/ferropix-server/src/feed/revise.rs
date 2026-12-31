@@ -344,9 +344,7 @@ impl Feeder {
         let dead = (patient, died);
         told_apart(&mut *transaction, (&locked, &me), written.changed, dead).await?;
         label::state(&mut *transaction, locked.id, label::stated(message)).await?;
-        stated
-            .file(&mut *transaction, (locked.id, revising))
-            .await?;
+        stated.file(&mut *transaction, locked.id, revising).await?;
         if !since {
             self.wait(&mut *transaction, &me, message, (&domains.list, context))
                 .await?;
@@ -406,6 +404,7 @@ async fn stands(
     (locked, stated): (Option<Locked>, &Standing),
     identity: &mut attempt::Identity,
 ) -> Result<bool, FeedError> {
+    stated.keep(identity);
     let undated = |record: &Locked| stated.periods.is_none() && record.ending.is_some();
     let Some(record) = locked.filter(undated) else {
         return Ok(false);

@@ -76,7 +76,7 @@ pub(super) async fn latest_merge(harness: &Harness) -> String {
 }
 
 /// Undoes the latest merge.
-async fn undo_latest(harness: &Harness) {
+pub(super) async fn undo_latest(harness: &Harness) {
     let merge = latest_merge(harness).await;
     let seen = revert_preview(harness, &merge).await;
     let undone = revert(harness, &merge, &seen).await;
@@ -319,7 +319,7 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
 
 /// Feeds Ada's record `survivor` of `system`, and merges `subsumed` into it as its Source does
 /// (PIXm 3.1.0 §2:3.104.4.2).
-async fn merged_by(harness: &Harness, system: &str, subsumed: &str, survivor: &str) {
+pub(super) async fn merged_by(harness: &Harness, system: &str, subsumed: &str, survivor: &str) {
     feed(harness, (system, survivor), "Ada", None).await;
     let message: Document = serde_json::from_str(&format!(
         r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{system}","value":"{subsumed}"}}],"name":[{{"family":"Wolderink","given":["Ada"]}}],"gender":"female","birthDate":"1966-08-17","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{system}","value":"{survivor}"}}}}}}]}}"#

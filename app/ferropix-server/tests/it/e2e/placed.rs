@@ -13,16 +13,19 @@ use ferropix_operator_api::pseudonym::{PlaceAnswered, PseudonymQuestions, Questi
 use ferropix_operator_api::reveal::Revealed;
 use ferropix_server::store::schema;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::PRACTICE_DOMAIN;
+use ferropix_testkit::synthetic::{LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
 
 use super::admin;
-use super::apart::{HOSPITAL, LABORATORY, feed, latest_merge, page, person_of, separate};
+use super::apart::{
+    HOSPITAL, LABORATORY, feed, latest_merge, merged_by, page, person_of, separate, undo_latest,
+};
 use super::merges::{merge, preview, revert, revert_preview};
 use super::numbers_at_upgrade::queries;
 use super::operator::{document, get, post};
 use super::pixm::{Answer, Harness};
 use super::pseudonyms::{current_and_old, started};
+use super::returned::posted;
 use super::taken_out::{
     HOSPITAL_FIRST, LABORATORY_FIRST, asked, made_while_one, merged, only, open_questions,
     taken_out_as,
@@ -218,10 +221,8 @@ async fn before_the_upgrade(harness: &Harness) {
 }
 
 /// Takes the laboratory's record out as the versions before 0118 did, which left every
-/// pseudonym where it stood, and upgrades the store. Returns what the query of the upgrade page
-/// counts before it: the questions, and those about one that is then shown at nobody.
-async fn taken_out_before(harness: &Harness) -> (i64, i64) {
-    before_the_upgrade(harness).await;
+/// pseudonym where it stood.
+async fn taken_out_before(harness: &Harness) {
     for statement in [
         "WITH moved AS (
              UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp())
@@ -243,6 +244,42 @@ async fn taken_out_before(harness: &Harness) -> (i64, i64) {
             .await
             .expect("the record is taken out");
     }
+}
+
+/// Undoes the latest merge as the versions before 0118 did: the records it moved go back, and
+/// the pseudonyms stay where they stood.
+async fn undone_before(harness: &Harness) {
+    for statement in [
+        "WITH back AS (
+             UPDATE pix.link l SET valid = tstzrange(lower(l.valid), clock_timestamp())
+             FROM pix.merge_effect e JOIN pix.merge m ON m.id = e.merge_id
+             WHERE m.reverted_at IS NULL AND l.record_id = e.record_id AND upper_inf(l.valid)
+               AND l.person_id = m.survivor_id
+             RETURNING l.record_id, e.from_person
+         )
+         INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
+         SELECT record_id, from_person, 'steward', tstzrange(clock_timestamp(), NULL),
+                'synthetic-steward'
+         FROM back",
+        "WITH undone AS (
+             UPDATE pix.merge SET reverted_at = now(), reverted_by = 'synthetic-steward',
+                 revert_reason = 'two patients'
+             WHERE reverted_at IS NULL RETURNING merged_id
+         )
+         UPDATE pix.person SET status = 'active', merged_into = NULL
+         WHERE id IN (SELECT merged_id FROM undone)",
+    ] {
+        sqlx::query(statement)
+            .execute(harness.store.pool())
+            .await
+            .expect("the merge is undone");
+    }
+}
+
+/// Upgrades the store from 0117. Returns what the query of the upgrade page counts before it:
+/// the questions, and those about one that is then shown at nobody.
+async fn upgraded(harness: &Harness) -> (i64, i64) {
+    before_the_upgrade(harness).await;
     let query = queries().pop().expect("the last query of the page");
     let counted = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .fetch_one(harness.store.pool())
@@ -266,11 +303,8 @@ async fn the_upgrade_asks_whose_a_current_pseudonym_is_and_leaves_it_until_the_a
         (LABORATORY_FIRST, "neither", (false, false)),
     ] {
         let (harness, made) = made_while_one(order).await;
-        assert_eq!(
-            (1, 0),
-            taken_out_before(&harness).await,
-            "the page counts it"
-        );
+        taken_out_before(&harness).await;
+        assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
         assert_eq!((true, false), named_at(&harness, &made).await, "it stays");
         let list = listed(&harness).await;
         assert_eq!(1, list.total, "a steward is asked");
@@ -289,11 +323,8 @@ async fn the_upgrade_takes_a_former_pseudonym_from_the_other_patient_and_asks() 
     }
     let (harness, hospital, laboratory) = merged(HOSPITAL_FIRST).await;
     assert!(names(&harness, HOSPITAL, &laboratory).await, "as old");
-    assert_eq!(
-        (1, 1),
-        taken_out_before(&harness).await,
-        "the page counts it"
-    );
+    taken_out_before(&harness).await;
+    assert_eq!((1, 1), upgraded(&harness).await, "the page counts it");
     assert_eq!((true, false), named_at(&harness, &hospital).await);
     assert_eq!((false, false), named_at(&harness, &laboratory).await);
     let list = listed(&harness).await;
@@ -302,4 +333,149 @@ async fn the_upgrade_takes_a_former_pseudonym_from_the_other_patient_and_asks() 
     let answer = answered(&harness, &list.rows[0].id, "second").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     assert_eq!((false, true), named_at(&harness, &laboratory).await);
+}
+
+/// Asserts that the upgrade asks about the laboratory's former pseudonym `value` alone, that
+/// the patient of the record `at` is the second of the question, and that the answer gives it
+/// to them. Returns the first patient the question names.
+async fn asked_at_the_upgrade(harness: &Harness, value: &str, at: &str) -> Option<String> {
+    assert_eq!((1, 1), upgraded(harness).await, "the page counts it");
+    let list = listed(harness).await;
+    assert_eq!(1, list.total, "a steward is asked");
+    let row = &list.rows[0];
+    assert!(row.aside, "it is named at nobody");
+    let second = row.second.as_ref().expect("whose record was taken out");
+    assert_eq!(second.person, person_of(harness, at).await.to_string());
+    assert!(!names(harness, HOSPITAL, value).await, "not at the first");
+    let answer = answered(harness, &row.id, "second").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    row.first.as_ref().map(|first| first.person.clone())
+}
+
+#[tokio::test]
+async fn the_upgrade_asks_about_a_first_patient_who_was_merged_on_since() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, _hospital, laboratory) = merged(HOSPITAL_FIRST).await;
+    taken_out_before(&harness).await;
+    feed(&harness, (PRACTICE_DOMAIN, "P-1"), "Cor", None).await;
+    let first = person_of(&harness, "H-1").await.to_string();
+    let survivor = person_of(&harness, "P-1").await.to_string();
+    let seen = preview(&harness, &survivor, &first).await;
+    let done = merge(&harness, &seen).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    assert_eq!(survivor, person_of(&harness, "H-1").await.to_string());
+    let named = asked_at_the_upgrade(&harness, &laboratory, "L-1").await;
+    assert_eq!(Some(survivor), named, "who the first patient is now");
+    assert_eq!((false, true), named_at(&harness, &laboratory).await);
+}
+
+#[tokio::test]
+async fn the_upgrade_asks_about_a_record_its_source_replaced_since() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, _hospital, laboratory) = merged(HOSPITAL_FIRST).await;
+    taken_out_before(&harness).await;
+    merged_by(&harness, LABORATORY_DOMAIN, "L-1", "L-2").await;
+    let first = person_of(&harness, "H-1").await.to_string();
+    let named = asked_at_the_upgrade(&harness, &laboratory, "L-2").await;
+    assert_eq!(Some(first), named);
+    assert!(names(&harness, (LABORATORY_DOMAIN, "L-2"), &laboratory).await);
+}
+
+#[tokio::test]
+async fn the_upgrade_asks_about_a_pseudonym_the_undo_of_the_merge_left_without_a_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    for order in [HOSPITAL_FIRST, LABORATORY_FIRST] {
+        let (harness, hospital, laboratory) = merged(order).await;
+        taken_out_before(&harness).await;
+        undone_before(&harness).await;
+        let named = asked_at_the_upgrade(&harness, &laboratory, "L-1").await;
+        assert_eq!(None, named, "{order:?}: it was made for the second alone");
+        assert_eq!((false, true), named_at(&harness, &laboratory).await);
+        assert_eq!((true, false), named_at(&harness, &hospital).await);
+    }
+}
+
+#[tokio::test]
+async fn the_undo_of_an_answer_opens_its_question_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    let taken = taken_out_as(&harness, "unknown").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    let asked = listed(&harness).await.rows[0].id.clone();
+    for (whose, at) in [("second", (false, true)), ("first", (true, false))] {
+        let answer = answered(&harness, &asked, whose).await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        assert_eq!(at, named_at(&harness, &made).await, "{whose}");
+        undo_latest(&harness).await;
+        assert_eq!((false, false), named_at(&harness, &made).await, "{whose}");
+        let list = listed(&harness).await;
+        assert_eq!(1, list.total, "{whose}: it is asked again");
+        assert_eq!((&asked, true), (&list.rows[0].id, list.rows[0].aside));
+        let overview = get(&harness, "/operator/overview").await;
+        let overview: Overview = document(&overview, "the overview");
+        assert_eq!(1, overview.questions.open, "{whose}: and counted");
+    }
+}
+
+#[tokio::test]
+async fn the_undo_of_an_answer_to_the_upgrade_opens_its_question_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    taken_out_before(&harness).await;
+    assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
+    let asked = listed(&harness).await.rows[0].id.clone();
+    let answer = answered(&harness, &asked, "second").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    undo_latest(&harness).await;
+    assert_eq!((false, false), named_at(&harness, &made).await);
+    let list = listed(&harness).await;
+    assert_eq!(1, list.total, "it is asked again");
+    assert!(list.rows[0].aside, "the first patient has another one now");
+    let answer = answered(&harness, &asked, "first").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    assert_eq!((true, false), named_at(&harness, &made).await);
+}
+
+#[tokio::test]
+async fn the_undo_of_a_pseudonym_given_back_opens_the_question_it_closed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    let taken = taken_out_as(&harness, "unknown").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    let given = posted(&harness, "H-1", &made).await;
+    assert_eq!(StatusCode::OK, given.status, "{}", given.body);
+    assert_eq!(0, open_questions(&harness).await, "it is answered");
+    undo_latest(&harness).await;
+    assert_eq!((false, false), named_at(&harness, &made).await);
+    assert_eq!(1, open_questions(&harness).await, "it is asked again");
+}
+
+#[tokio::test]
+async fn a_question_answered_with_neither_stays_closed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    let taken = taken_out_as(&harness, "unknown").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    let asked = listed(&harness).await.rows[0].id.clone();
+    let answer = answered(&harness, &asked, "neither").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let given = posted(&harness, "H-1", &made).await;
+    assert_eq!(StatusCode::OK, given.status, "{}", given.body);
+    undo_latest(&harness).await;
+    assert_eq!((false, false), named_at(&harness, &made).await);
+    assert_eq!(0, open_questions(&harness).await, "somebody looked");
 }

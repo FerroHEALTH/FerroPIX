@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use ferropix_operator_api::person::{Person, Separate};
 use ferropix_operator_api::question::{Joins, Question};
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN};
+use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
 
 use super::BSN_SYSTEM;
@@ -296,4 +296,37 @@ async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_
             assert_eq!(ilse, own, "{case}: she has hers back");
         }
     }
+}
+
+#[tokio::test]
+async fn one_of_two_records_taken_out_leaves_the_undo_of_the_answer_refused() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::Fhir).await;
+    sent.taken(FIRST, &[]).await;
+    let held = identifiers(&sent).await;
+    sent.taken(ILSE, &[]).await;
+    let mut second = ILSE.patient();
+    second["identifier"] = serde_json::json!([
+        {"system": LABORATORY_DOMAIN, "value": "L-1"},
+        second["identifier"][0]
+    ]);
+    let second = serde_json::from_value(second).expect("a patient");
+    let fed = sent.pix().feed(LABORATORY_DOMAIN, "L-1", &second).await;
+    assert!(fed.status.is_success(), "{}", fed.body);
+    sent.refused(SECOND).await;
+    let answer = asked(&sent, 1).await;
+    let answered = one(&sent, &answer).await;
+    assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+    let joined = person_of(sent.pix(), "H-1").await;
+    assert_eq!(joined, person_of(sent.pix(), "L-1").await, "one person");
+    taken_out(&sent).await;
+    let kept = undo(&sent, answer.question).await;
+    assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
+    assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+    merge_undone(&sent, joined).await;
+    let undone = undo(&sent, answer.question).await;
+    assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+    assert_eq!(held, identifiers(&sent).await, "as before");
 }

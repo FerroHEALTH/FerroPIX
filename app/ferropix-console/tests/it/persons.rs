@@ -473,6 +473,7 @@ async fn a_merge_posts_the_persons_and_versions_it_previewed_and_answers_the_sur
             merged: Some(PERSON.to_owned()),
             moved: 1,
             removed: 0,
+            questions: Vec::new(),
         }))
         .expect(1)
         .mount(&console.pix)
@@ -588,6 +589,7 @@ async fn an_undo_posts_the_merge_and_version_it_previewed_and_answers_json() {
             merged: Some(SURVIVOR.to_owned()),
             moved: 1,
             removed: 0,
+            questions: Vec::new(),
         }))
         .expect(1)
         .mount(&console.pix)

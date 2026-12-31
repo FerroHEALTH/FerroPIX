@@ -13,7 +13,7 @@
 //! as JSON, which the page holds in React state only. What a steward typed
 //! travels in a body, never in an address.
 
-use ferropix_operator_api::person::{Person, Separate, Separated, Whose};
+use ferropix_operator_api::person::{Person, Separate, Separated};
 use ferropix_operator_api::persons::{
     PersonFilter, PersonState, Persons, SharedNumbers, TwoNumbers,
 };
@@ -270,8 +270,6 @@ pub struct SeparateForm {
     pub record: String,
     /// The record's version the page shows.
     pub version: u32,
-    /// Whose a pseudonym of either patient is: `this-patient`, `other-patient` or `unknown`.
-    pub pseudonyms: Option<String>,
     /// Why.
     pub reason: String,
 }
@@ -292,7 +290,6 @@ pub async fn separate(
     let body = Separate {
         record: minted(&form.record)?,
         version: form.version,
-        pseudonyms: filter_word::<Whose>(form.pseudonyms.as_deref())?,
         reason: form.reason,
     };
     let answer = pix

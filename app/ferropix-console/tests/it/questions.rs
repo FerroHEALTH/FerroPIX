@@ -171,6 +171,38 @@ async fn an_answer_says_why_a_waiting_message_was_refused() {
 }
 
 #[tokio::test]
+async fn the_questions_an_act_left_are_asked_alone() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("GET"))
+        .and(path("/operator/questions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "total": 0, "offset": 0, "rows": [] })),
+        )
+        .mount(&console.pix)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/pseudonyms/questions"))
+        .and(query_param("ids", format!("{QUESTION},{MESSAGE}")))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "total": 0, "rows": [], "answered": [] })),
+        )
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    let page = console
+        .app
+        .get(format!("/questions?asked={QUESTION},{MESSAGE}"))
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    let page = page.assert_inertia();
+    assert_eq!(json!(true), page.page().props["filters"]["asked"]);
+}
+
+#[tokio::test]
 async fn whose_a_pseudonym_is_is_posted_with_its_reason() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");

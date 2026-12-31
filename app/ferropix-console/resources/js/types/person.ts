@@ -169,6 +169,7 @@ export interface Party {
 
 /** A merge or an undo the server made. */
 export interface Outcome {
+    questions: string[];
     merge: string;
     action: string;
     survivor: string;

@@ -62,16 +62,17 @@ pub(super) async fn passed(
     Ok(())
 }
 
-/// Follows the record `record`, which left one of `sides` for the other, in the open questions
-/// that name the person it left for no other record, and returns the pseudonyms set aside of
+/// Follows the records `moved`, which left one of `sides` for the other, in the open questions
+/// that name the person they left for no other record, and returns the pseudonyms set aside of
 /// which the doubt is over, each of the patient it is of now.
 ///
 /// One that its first patient has meanwhile is left to them ([`passed`]).
 pub(super) async fn follow(
     connection: &mut PgConnection,
-    record: RecordId,
+    moved: &[RecordId],
     sides: Sides,
 ) -> Result<Vec<(Uuid, PersonId)>, StoreError> {
+    let moved: Vec<Uuid> = moved.iter().map(|record| record.uuid()).collect();
     let open: Vec<Open> = sqlx::query_as(concat!(
         within!(),
         ", asked AS (
@@ -93,15 +94,15 @@ pub(super) async fn follow(
          SELECT a.id, a.value, a.first, a.aside,
                 CASE WHEN a.first THEN a.second_person ELSE a.first_person END AS other
          FROM asked a
-         WHERE EXISTS (SELECT 1 FROM made m WHERE m.question = a.id AND m.record = $2)
+         WHERE EXISTS (SELECT 1 FROM made m WHERE m.question = a.id AND m.record = ANY($2))
            AND NOT EXISTS (
                SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
-               WHERE m.question = a.id AND m.record <> $2
+               WHERE m.question = a.id AND m.record <> ALL($2)
                  AND l.person_id = ANY($1) AND upper_inf(l.valid))
          ORDER BY a.id",
     ))
     .bind([sides.staying.uuid()])
-    .bind(record.uuid())
+    .bind(&moved)
     .fetch_all(&mut *connection)
     .await?;
     let mut known = Vec::new();

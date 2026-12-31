@@ -200,11 +200,8 @@ export const en = {
     },
     whose: {
         question: 'Whose results are these?',
-        filed: 'Results, allergies and medicines may have been filed while both were one patient. Nothing is changed yet.',
-        theirs: 'They are shown at this patient from now on, and no longer at the other.',
-        unknown: 'Nobody can tell now',
-        unknownLine:
-            'Not sure? Choose this: nothing is lost. They stay under the old pseudonym and are shown at neither patient until somebody answers under "Same patient?".',
+        left:
+            'The two are separate patients now. While they were one, results, allergies and medicines of both can have been filed together. Do you know whose they are? Answer now. If not, the question stays on this list.',
         choose: 'Choose whose they are, and give a reason.',
         title: (count: string) => `Whose results are these? (${count})`,
         description:
@@ -234,8 +231,6 @@ export const en = {
         refused: 'The answer was not saved. Try again.',
     },
     separate: {
-        staying: (patient: string) => `${patient} (this page)`,
-        leaving: (patient: string, source: string) => `${patient} (the ${source} record)`,
         row: 'Another patient?',
         action: 'Take out',
         title: (source: string) => `Take the ${source} record out of this person`,
@@ -677,8 +672,6 @@ export const en = {
         unnamed: 'No name',
         reason: 'Reason',
         confirm: 'Merge',
-        staying: (patient: string) => `${patient} (this page)`,
-        leaving: (patient: string) => `${patient} (comes back)`,
         undoTitle: 'Undo the latest merge',
         undoDescription: 'What the merge took goes back to where it was, and the subscribers are told.',
         undo: 'Undo merge',

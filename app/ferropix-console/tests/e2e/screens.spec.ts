@@ -113,7 +113,7 @@ test('one record is taken out of a person', async ({ page }) => {
 });
 
 for (const language of ['en', 'nl'] as const) {
-    test(`whose the results are is asked before a record is taken out, in ${language}`, async ({ page }) => {
+    test(`whose the results are is asked once a record is taken out, in ${language}`, async ({ page }) => {
         await signIn(page);
         if (language === 'nl') await inDutch(page);
         await page.goto(`/persons/${PERSON}?tab=records`);
@@ -125,8 +125,9 @@ for (const language of ['en', 'nl'] as const) {
         const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
         await dialog.getByRole('textbox').fill('two patients');
         await dialog.getByRole('button', { name: act }).click();
-        await expect(dialog.getByRole('radio')).toHaveCount(3);
-        await dialog.getByRole('radio').last().click();
+        await page.waitForURL('**/questions?asked=*');
+        const answer = language === 'nl' ? 'Antwoord' : 'Answer';
+        await expect(page.getByRole('button', { name: answer, exact: true }).first()).toBeInViewport();
         await capture(page, `person-separate-whose-${language}`);
     });
 }

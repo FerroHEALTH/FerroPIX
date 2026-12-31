@@ -258,6 +258,15 @@ pub struct Resolution {
 /// The most questions `GET {base}/operator/pseudonyms/questions` lists.
 pub const QUESTIONS: u32 = 50;
 
+/// The query string of `GET {base}/operator/pseudonyms/questions`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PseudonymQuestionQuery {
+    /// Only the questions with these ids, separated by commas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<String>,
+}
+
 /// What `GET {base}/operator/pseudonyms/questions` answers with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

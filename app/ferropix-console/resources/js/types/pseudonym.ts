@@ -5,9 +5,6 @@ import type { Summary } from '@/types/person';
 
 // The operator API's pseudonymisation domain documents (`ferropix-operator-api`).
 
-/** `ferropix_operator_api::person::Whose`. */
-export type Whose = 'this-patient' | 'other-patient' | 'unknown';
-
 /** `ferropix_operator_api::pseudonym::Place`. */
 export type Place = 'first' | 'second' | 'neither';
 

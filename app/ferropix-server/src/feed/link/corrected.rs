@@ -116,5 +116,5 @@ pub(super) async fn settled(
         staying: left,
         leaving,
     };
-    Ok(belonging::settle_unseen(connection, held, sides, moved).await?)
+    Ok(belonging::settle(connection, held, sides, &[moved]).await?)
 }

@@ -207,11 +207,8 @@ export const nl: ConsoleMessages = {
     },
     whose: {
         question: 'Van wie zijn deze uitslagen?',
-        filed: 'Uitslagen, allergieën en medicijnen kunnen zijn opgeslagen toen beiden één patiënt waren. Er is nog niets gewijzigd.',
-        theirs: 'Ze staan voortaan bij deze patiënt, en niet meer bij de andere.',
-        unknown: 'Dat weet nu niemand',
-        unknownLine:
-            'Niet zeker? Kies dit: er gaat niets verloren. Ze blijven onder het oude pseudoniem en staan bij geen van beiden tot iemand antwoordt onder "Dezelfde patiënt?".',
+        left:
+            'Het zijn nu twee aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van beiden bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
         choose: 'Kies van wie ze zijn en geef een reden.',
         title: (count: string) => `Van wie zijn deze uitslagen? (${count})`,
         description:
@@ -241,8 +238,6 @@ export const nl: ConsoleMessages = {
         refused: 'Het antwoord is niet bewaard. Probeer het opnieuw.',
     },
     separate: {
-        staying: (patient: string) => `${patient} (deze pagina)`,
-        leaving: (patient: string, source: string) => `${patient} (het record van ${source})`,
         row: 'Andere patiënt?',
         action: 'Uitnemen',
         title: (source: string) => `Neem het record van ${source} uit deze persoon`,
@@ -695,8 +690,6 @@ export const nl: ConsoleMessages = {
         unnamed: 'Geen naam',
         reason: 'Reden',
         confirm: 'Samenvoegen',
-        staying: (patient: string) => `${patient} (deze pagina)`,
-        leaving: (patient: string) => `${patient} (komt terug)`,
         undoTitle: 'De laatste samenvoeging ongedaan maken',
         undoDescription: 'Wat de samenvoeging meenam gaat terug naar waar het was, en de abonnees horen het.',
         undo: 'Ongedaan maken',

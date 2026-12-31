@@ -21,7 +21,6 @@ use ferropix_operator_api::merge::{
     NewMerge, Outcome as MergeOutcome, Party, Preview, PreviewQuery, PseudonymMove, Revert,
 };
 use ferropix_operator_api::patient::{DomainRef, Masked, Summary};
-use ferropix_operator_api::person::Whose;
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
@@ -52,9 +51,6 @@ pub const NOT_FOUND: &str = "no person or merge has this id";
 /// The detail of a change made on what moved since it was read.
 pub const STALE: &str =
     "a person changed or the merge was reverted since it was read; reload the preview";
-
-/// The detail of a change that leaves a pseudonym of either patient.
-pub(super) const WHOSE_PSEUDONYM: &str = "a pseudonym was made while the two patients were one person, so what is filed under it can be of either; nothing was changed: say in `pseudonyms` whose it is, or `unknown`";
 
 /// The detail of a preview or a merge that does not name two
 /// different persons, or names a merge too.
@@ -167,7 +163,6 @@ pub async fn revert(operator: &Operator, request: Request) -> Response {
         merge,
         read: posted.survivor_version,
         reason,
-        whose: posted.pseudonyms.map(whose),
     };
     let made = merging::revert(&operator.store, &asked, &context(&parts)).await;
     let (transaction, change) = match made {
@@ -215,18 +210,10 @@ async fn finish(
             merged: change.merged.map(|merged| merged.uuid().to_string()),
             moved: change.moved,
             removed: change.removed,
+            questions: change.questions.iter().map(Uuid::to_string).collect(),
         },
         wire::JSON,
     )
-}
-
-/// Whose a pseudonym is, as the operator document says it.
-pub(super) const fn whose(stated: Whose) -> belonging::Whose {
-    match stated {
-        Whose::ThisPatient => belonging::Whose::Staying,
-        Whose::OtherPatient => belonging::Whose::Leaving,
-        Whose::Unknown => belonging::Whose::Unknown,
-    }
 }
 
 /// The actor, channel and request of `parts`.
@@ -273,7 +260,6 @@ pub(super) fn refused(error: &DecideError) -> Response {
             problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS)
         }
         DecideError::StillJoined => problem::refuse(Kind::StillOnePerson, STILL_JOINED),
-        DecideError::WhosePseudonym => problem::refuse(Kind::WhosePseudonym, WHOSE_PSEUDONYM),
         // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
         // persons moved with the transaction that won it.
         DecideError::Feed(error) if error.retryable() => problem::refuse(Kind::Stale, STALE),

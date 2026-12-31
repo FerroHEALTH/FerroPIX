@@ -55,7 +55,7 @@ export function Records({ person }: Readonly<{ person: Person }>) {
     const separable =
         person.status === 'active' && person.records.filter((record) => record.state === 'active').length > 1;
     const records = leading ? [leading, ...person.records.filter((record) => record.id !== leading.id)] : [];
-    const { separate, dialog } = useSeparate(person.id, records);
+    const { separate, dialog } = useSeparate(person.id);
     const shown = (field: Field, value: string): string => {
         if (field === 'birth') {
             return format.date(value);

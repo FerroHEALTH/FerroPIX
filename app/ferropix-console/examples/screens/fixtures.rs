@@ -752,16 +752,16 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         .respond_with(refusal("still-one-person")?)
         .mount(pix)
         .await;
-    Mock::given(method("POST"))
-        .and(path(format!("/operator/persons/{PERSON}/separate")))
-        .respond_with(refusal("whose-pseudonym")?)
-        .mount(pix)
-        .await;
     for (verb, at, body) in [
         (
             "GET",
             String::from("/operator/pseudonyms/questions"),
             pseudonym_questions(),
+        ),
+        (
+            "POST",
+            format!("/operator/persons/{PERSON}/separate"),
+            json!({ "action": ANSWERED, "person": PERSON, "questions": [ANSWERED] }),
         ),
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),

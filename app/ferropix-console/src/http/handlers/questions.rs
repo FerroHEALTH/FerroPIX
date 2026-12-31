@@ -27,6 +27,8 @@ pub struct QuestionsQuery {
     /// The answered questions, in place of the open ones.
     #[default = false]
     pub answered: bool,
+    /// The questions about a pseudonym an act has just left, separated by commas, in place of all.
+    pub asked: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The questions a page holds: 25, 50 or 100.
@@ -71,6 +73,8 @@ pub struct UndoForm {
 #[derive(Debug, Serialize)]
 struct Filters {
     answered: bool,
+    /// Whether the questions about a pseudonym are those an act has just left alone.
+    asked: bool,
     page: u32,
     size: u32,
 }
@@ -109,11 +113,13 @@ pub async fn index(
     }
     let filters = Filters {
         answered: query.answered,
+        asked: query.asked.is_some(),
         page: page.number,
         size: page.size,
     };
+    let asked: Vec<(&str, String)> = query.asked.map(|ids| ("ids", ids)).into_iter().collect();
     let mut pseudonyms = pix
-        .read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &[])
+        .read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &asked)
         .await
         .map_err(|error| refused(&error))?;
     if query.answered {

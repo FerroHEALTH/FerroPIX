@@ -28,14 +28,14 @@ import { postJson, Refused } from '@/lib/fetch';
 import { patientWords, sexWord } from '@/lib/words';
 import type { Place, PseudonymQuestion, PseudonymQuestions, QuestionedPatient } from '@/types/pseudonym';
 
-/** The pseudonyms nobody could tell the patient of, each with both patients and the answer; none draws nothing. */
-export function WhoseQuestions({ questions }: Readonly<{ questions: PseudonymQuestions }>) {
+/** The pseudonyms nobody could tell the patient of, each with both patients and the answer; `asked` when an act has just left them; none draws nothing. */
+export function WhoseQuestions({ questions, asked }: Readonly<{ questions: PseudonymQuestions; asked: boolean }>) {
     const w = useConsoleMessages().whose;
     const format = useFormat();
     return (
         <QuestionCard
             title={w.title(format.number(questions.total))}
-            description={w.description}
+            description={asked ? w.left : w.description}
             action={w.answer}
             rows={questions.rows}
         />

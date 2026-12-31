@@ -59,7 +59,6 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`identifier-conflict`](#identifier-conflict) | `409` | The two persons hold different identifiers in a domain that gives a person one |
 | [`message-refused`](#message-refused) | `409` | A message that waited is refused when it is applied |
 | [`still-one-person`](#still-one-person) | `409` | A record of another patient would stay in the person |
-| [`whose-pseudonym`](#whose-pseudonym) | `409` | A pseudonym can be of either patient |
 | [`answer-in-message`](#answer-in-message) | `409` | The message says whose a pseudonym is |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
@@ -161,14 +160,6 @@ record with a national number of theirs. Two patients would then be one person. 
 Undo the latest merge on the page of the person when it was made at the time of the answer, or when the
 number got the other patient. Otherwise [take the record of the
 other patient out](steward-guide.md#take-one-record-out). Then answer or undo again.
-
-### `whose-pseudonym`
-
-A record is taken out of a person, or a merge is undone, and a pseudonym was made while the two patients
-were one person. What a consumer filed under it can be of either. Nothing was changed. Send the request
-again with `pseudonyms`: `this-patient`, `other-patient`, or `unknown` when nobody can tell now. After
-`unknown` the pseudonym is named at neither, and [a question stays
-open](steward-guide.md#whose-results).
 
 ### `answer-in-message`
 

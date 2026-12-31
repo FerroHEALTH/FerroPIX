@@ -32,9 +32,9 @@ $$;
 REVOKE ALL ON FUNCTION pix.hand_over(uuid, uuid, boolean) FROM PUBLIC;
 
 -- One pseudonym and the two patients it can be of, one of whom can be erased since. `aside`
--- says that it is named at nobody meanwhile. One that is a patient's current one is not, when
--- no steward was there to say whose it is: it stays with the first until the answer, since the
--- record of the patient is read by it (#1470). `merge_id` is the merge that gave it to the
+-- says that it is named at nobody meanwhile. One that is a patient's current one is not, for it
+-- stays with the first until the answer, since the
+-- record of the patient is read by it (#1470, #1472). `merge_id` is the merge that gave it to the
 -- patient of the answer, whose undo asks again. `by_steward` tells the answer of a steward from a
 -- question that closed itself, since a wrong one can be answered again. `stated_at` orders what a subscriber was told of
 -- the pseudonym, and `stated_in` is the transaction whose messages carry an answer.
@@ -97,7 +97,7 @@ ALTER TABLE pix.pseudonym_load ADD COLUMN questions boolean NOT NULL DEFAULT fal
 -- The records a steward took out before this file, and those that left by a number their Source
 -- corrected, each followed to the one that replaced it. A
 -- pseudonym that was made while the record was in its person can be of either patient, as
--- they are now, and so can the current one of the person a corrected number left, whoever it was
+-- they are now, and so can the current one of the person the record left, whoever it was
 -- made for: results of both were filed under it. A current one stays until the steward answers,
 -- since the patient's record is read by it. A former one is set aside, and so is one whose person the undo of a merge left
 -- without a record: nobody is shown it, and the first patient is whose record was there too.
@@ -126,7 +126,7 @@ BEGIN
             JOIN pix.link w ON w.record_id = a.id
             JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
                                 AND p.minted_at < s.at AND (w.valid @> p.minted_at
-                                    OR s.kind = 'correct-number' AND w.person_id = s.person_id)
+                                    OR w.person_id = s.person_id)
         ), up (named, id, merged_into) AS (
             SELECT p.id, p.id, p.merged_into FROM pix.person p
             WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)

@@ -21,15 +21,6 @@ export function patientWords(t: ConsoleMessages, date: (value: string) => string
     );
 }
 
-/** What `record` states of its patient: the leading name and the birth date. */
-export function recordSummary(record?: SourceRecord): Summary {
-    const name = record?.demographics.names?.[0];
-    return {
-        name: [...(name?.given ?? []), name?.family].filter(Boolean).join(' ') || undefined,
-        birth_date: record?.demographics.birth_date,
-    };
-}
-
 /** The tone the health of a source is drawn in. */
 export const healthTone = {
     healthy: 'ok',

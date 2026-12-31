@@ -1553,20 +1553,19 @@ through `merged_into`, and ITI-83 answers both, the merged person's with
 business identifier of the patient; the `use` is our own design. A survivor
 without one gets its own.
 
-**Taken apart** (#1466). When a merge is undone or a record is taken out, each
-pseudonym goes to the person of the records it was minted for, and each of the two
-has a current one of their own afterwards. One minted while the records of both were
-one person can be of either. The change is refused with `whose-pseudonym` until the
-steward says whose, or that nobody can tell. It is then named at nobody, on a person
-without a record, and a question stays open (`pseudonym_question`), which
-`GET {base}/operator/pseudonyms/questions` lists and `POST .../{id}/answer` closes: the
-answer gives it to a patient as a value given back is, below, and the undo of that merge
-(`merge_id`) opens the question again. So a pseudonym is named at nobody only while its question
-is open, or after a steward answered "neither". When a Source corrects the number that put its
-record into a person (section 5.1), no steward is there (#1470): **no automatic step empties the
-record of a patient, and none leaves results of another there unasked.** Results of both can be
-filed under the current pseudonym by then, whoever it was made for, so it stays with the person the
-record left and a steward is asked; whom it was made for is told as a hint (`made_for`). A former
+**Taken apart** (#1466, #1470, #1472). When a merge is undone, a record is taken out or a Source
+corrects the number that put its record into a person (section 5.1), each of the two has a current
+pseudonym of their own afterwards. Results of both can be filed under each one that was in use
+while they were one person: ITI-83 names the former ones too, with `old`, and nothing stops a
+Consumer from filing under them. So **no automatic step empties the record of a patient, and none
+leaves results of another there unasked.** The current pseudonym stays with the person the record
+left, whoever it was minted for, one that the other patient had before goes back to them, and a
+question stays open about both (`pseudonym_question`). The answer to the steward names the
+questions, `GET {base}/operator/pseudonyms/questions` lists them and `POST .../{id}/answer` closes
+one: the answer gives the pseudonym to a patient as a value given back is, below, and the undo of
+that merge (`merge_id`) opens the question again. Whom it was minted for is told as a hint
+(`made_for`). A pseudonym is named at nobody only while its question is open, or after a steward
+answered "neither". A former
 one that can be of either is named at nobody, and asked about. The question follows the record when
 it moves on, and closes when both are one person. An answer that leaves a current one where it is
 makes no merge, so it is answered again. Each `Patient` of a message to a subscriber

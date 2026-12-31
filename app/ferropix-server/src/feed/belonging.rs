@@ -4,12 +4,12 @@
 //! Whose a pseudonym is once two persons are taken apart (#1466, #1470).
 //!
 //! A pseudonym belongs to the records its person held when it was made. So it is read
-//! whose each one is before the persons change, and each then stands on its patient. One
-//! made while the records of both were one can be of either: the steward says whose, or
-//! that nobody knows. Then it is named at nobody and a question stays open. When a Source takes
-//! them apart by the number it corrects, no steward is there. Results of both can be filed under
-//! the current one by then, whoever it was made for, so it stays with the patient whose record
-//! is read by it, until a steward answers. Each of the two
+//! whose each one is before the persons change, and each then stands on its patient. But
+//! while the records of both were one patient, results of both can be filed under each. So the
+//! current one stays with the patient whose record is read by it, whoever it was made for, one
+//! that goes back to its patient is theirs again, and a steward is asked whose the results are.
+//! A former one that can be of either is named at nobody until the answer. It is the same
+//! whether a steward or a Source takes them apart (#1472). Each of the two
 //! has a current one of their own afterwards, so that what comes next has a place that is
 //! theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
 //! 1.6.0 §2:3.93.4.1.3 leaves an unmerge to local policy: the rules are our own design.
@@ -24,26 +24,15 @@ use crate::store::StoreError;
 use crate::store::pseudonym;
 use crate::store::record::{PersonId, RecordId};
 
-/// Whose a doubtful pseudonym is, as a steward says it.
+/// Whose a pseudonym is by the records its person held when it was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Whose {
+enum Whose {
     /// The patient whose records stay.
     Staying,
     /// The patient whose records leave.
     Leaving,
-    /// Nobody can tell.
+    /// Either's.
     Unknown,
-}
-
-impl Whose {
-    /// The same answer with the two patients exchanged.
-    pub(super) const fn turned(self) -> Self {
-        match self {
-            Self::Staying => Self::Leaving,
-            Self::Leaving => Self::Staying,
-            Self::Unknown => Self::Unknown,
-        }
-    }
 }
 
 /// The two persons after they were taken apart.
@@ -53,6 +42,16 @@ pub(super) struct Sides {
     pub(super) staying: PersonId,
     /// The person of the records that leave.
     pub(super) leaving: PersonId,
+}
+
+impl Sides {
+    /// The two exchanged.
+    const fn turned(self) -> Self {
+        Self {
+            staying: self.leaving,
+            leaving: self.staying,
+        }
+    }
 }
 
 /// A pseudonym made for a person who had none left.
@@ -72,7 +71,7 @@ pub(super) struct Held {
     /// The pseudonymisation domain.
     domain: Uuid,
     /// The person its row names.
-    pub(super) holder: Uuid,
+    holder: Uuid,
     /// Whether a steward gave it back.
     returned: bool,
     /// Whether a record that leaves was in its person when it was made.
@@ -93,7 +92,7 @@ impl std::fmt::Debug for Held {
 
 impl Held {
     /// Whose it is, `None` when no record that is left says so.
-    pub(super) const fn whose(&self) -> Option<Whose> {
+    const fn whose(&self) -> Option<Whose> {
         match (self.stays, self.leaves) {
             (true, true) => Some(Whose::Unknown),
             (true, false) => Some(Whose::Staying),
@@ -155,38 +154,16 @@ pub(super) async fn read(
     .await?)
 }
 
-/// Returns whether a steward has to say whose one of `held` is.
-pub(super) fn in_doubt(held: &[Held]) -> bool {
-    held.iter().any(|one| one.whose() == Some(Whose::Unknown))
-}
-
-/// Puts each of `held` on its patient of `sides`, a doubtful one where `said` says, and
-/// returns what was made for a person who had none left.
+/// Puts each of `held` on its patient of `sides` after the records `moved` left the one for the
+/// other, asks a steward about each that results of both can be filed under, and returns what
+/// was made for a person who had none left (#1470, #1472).
 ///
 /// The caller holds both persons, changed their records, and announces them afterwards.
 pub(super) async fn settle(
     connection: &mut PgConnection,
     held: &[Held],
     sides: Sides,
-    said: Whose,
-) -> Result<Vec<Minted>, StoreError> {
-    for one in held {
-        place(connection, one, sides, said).await?;
-    }
-    owned(connection, held, sides).await
-}
-
-/// Puts each of `held` on its patient of `sides` after the record `moved` left the one for the
-/// other by the word of its Source, and returns what was made for a person who had none left.
-///
-/// No steward has looked yet, so the current one stays where the results are read by it,
-/// whoever it was made for, and the question is open. The caller holds both persons, and
-/// announces them.
-pub(super) async fn settle_unseen(
-    connection: &mut PgConnection,
-    held: &[Held],
-    sides: Sides,
-    moved: RecordId,
+    moved: &[RecordId],
 ) -> Result<Vec<Minted>, StoreError> {
     for (value, person) in doubt::follow(connection, moved, sides).await? {
         give(connection, (value, false), person).await?;
@@ -195,28 +172,40 @@ pub(super) async fn settle_unseen(
         if one.current_of(sides.staying) {
             doubt::ask(connection, one.value, sides, false).await?;
         } else {
-            place(connection, one, sides, Whose::Unknown).await?;
+            place(connection, one, sides).await?;
         }
     }
     owned(connection, held, sides).await
 }
 
-/// Puts `one` on its patient of `sides`, a doubtful one where `said` says.
-async fn place(
+/// Returns the open questions about one of `held`, and those asked in this transaction.
+pub(super) async fn asked(
     connection: &mut PgConnection,
-    one: &Held,
-    sides: Sides,
-    said: Whose,
-) -> Result<(), StoreError> {
-    let whose = match one.whose() {
-        Some(Whose::Unknown) => said,
-        Some(known) => known,
-        None => return Ok(()),
-    };
-    match whose {
-        Whose::Staying => give(connection, (one.value, one.returned), sides.staying).await,
-        Whose::Leaving => give(connection, (one.value, one.returned), sides.leaving).await,
-        Whose::Unknown => {
+    held: &[Held],
+) -> Result<Vec<Uuid>, StoreError> {
+    let values: Vec<Uuid> = held.iter().map(|one| one.value).collect();
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM pix.pseudonym_question
+         WHERE state = 'open' AND (value = ANY($1) OR stated_in = pg_current_xact_id())
+         ORDER BY aside, id",
+    )
+    .bind(values)
+    .fetch_all(&mut *connection)
+    .await?)
+}
+
+/// Puts `one`, a former pseudonym, on its patient of `sides`, and asks about one that goes back
+/// to the patient who leaves or can be of either.
+async fn place(connection: &mut PgConnection, one: &Held, sides: Sides) -> Result<(), StoreError> {
+    let given = (one.value, one.returned);
+    match one.whose() {
+        None => Ok(()),
+        Some(Whose::Staying) => give(connection, given, sides.staying).await,
+        Some(Whose::Leaving) => {
+            give(connection, given, sides.leaving).await?;
+            doubt::ask(connection, one.value, sides.turned(), false).await
+        }
+        Some(Whose::Unknown) => {
             withdraw(connection, one.value).await?;
             doubt::ask(connection, one.value, sides, true).await
         }

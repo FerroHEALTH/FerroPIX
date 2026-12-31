@@ -16,8 +16,8 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::patient::{Masked, Summary};
 use ferropix_operator_api::pseudonym::{
-    Place, PlaceAnswer, PlaceAnswered, PseudonymQuestion, PseudonymQuestions, QUESTIONS,
-    QuestionedPatient,
+    Place, PlaceAnswer, PlaceAnswered, PseudonymQuestion, PseudonymQuestionQuery,
+    PseudonymQuestions, QUESTIONS, QuestionedPatient,
 };
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
@@ -39,15 +39,31 @@ use crate::store::xref::asked;
 /// The detail of an id that names no question.
 const NO_SUCH_QUESTION: &str = "no question about a pseudonym has this id";
 
+/// The detail of a list asked by what is no id.
+const NOT_IDS: &str = "`ids` names questions about a pseudonym, separated by commas";
+
 /// The detail of a question that was answered, or whose patients moved, meanwhile.
 const STALE: &str =
     "the question was answered or its patients changed meanwhile; read the list again";
 
 /// Answers the open questions, those about a pseudonym its patient has first and then the
-/// oldest, and the ones that can be answered again.
+/// oldest, and the ones that can be answered again; with `ids` those questions alone.
 pub async fn list(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
-    wire::shown(operator, &parts, read(operator).await).await
+    let query: PseudonymQuestionQuery = match wire::query(&parts) {
+        Ok(query) => query,
+        Err(refused) => return *refused,
+    };
+    let ids = match query.ids.map(|ids| {
+        ids.split(',')
+            .map(wire::uuid)
+            .collect::<Option<Vec<Uuid>>>()
+    }) {
+        Some(None) => return problem::refuse(Kind::InvalidRequest, NOT_IDS),
+        Some(ids) => ids,
+        None => None,
+    };
+    wire::shown(operator, &parts, read(operator, ids.as_deref()).await).await
 }
 
 /// Answers the question the matched route's `{id}` names as the request says.
@@ -115,20 +131,28 @@ struct Row {
     second: Option<Uuid>,
 }
 
-/// Reads the open questions and those that can be answered again, and the persons they show.
-async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), OperatorError> {
+/// Reads the open questions and those that can be answered again, of `ids` alone when given, and
+/// the persons they show.
+async fn read(
+    operator: &Operator,
+    ids: Option<&[Uuid]>,
+) -> Result<(PseudonymQuestions, Vec<Uuid>), OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
-    let total: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym_question WHERE state = 'open'")
-            .fetch_one(&mut *snapshot)
-            .await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.pseudonym_question
+         WHERE state = 'open' AND ($1::uuid[] IS NULL OR id = ANY($1))",
+    )
+    .bind(ids)
+    .fetch_one(&mut *snapshot)
+    .await?;
     let open = rows(
         &mut snapshot,
         "q.state = 'open'",
         "q.aside, q.asked_at, q.id",
+        ids,
     )
     .await?;
-    let answered = rows(&mut snapshot, again!("q"), "q.answered_at DESC, q.id").await?;
+    let answered = rows(&mut snapshot, again!("q"), "q.answered_at DESC, q.id", ids).await?;
     let mut persons: Vec<Uuid> = open
         .iter()
         .chain(&answered)
@@ -158,15 +182,16 @@ async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), Op
     Ok((questions, persons))
 }
 
-/// Reads the first questions `q` in `order` for which `which` holds, both SQL of this module.
+/// Reads the first questions `q` in `order` for which `which` holds, of `ids` alone when given, both SQL of this module.
 async fn rows(
     connection: &mut PgConnection,
     which: &'static str,
     order: &'static str,
+    ids: Option<&[Uuid]>,
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH RECURSIVE listed AS (
-             SELECT q.* FROM pix.pseudonym_question q WHERE {which}
+             SELECT q.* FROM pix.pseudonym_question q WHERE {which} AND ($2::uuid[] IS NULL OR q.id = ANY($2))
              ORDER BY {order} LIMIT $1
          ), up (named, id, merged_into) AS (
              SELECT p.id, p.id, p.merged_into
@@ -201,6 +226,7 @@ async fn rows(
          ORDER BY {order}"
     )))
     .bind(i64::from(QUESTIONS))
+    .bind(ids)
     .fetch_all(connection)
     .await
 }

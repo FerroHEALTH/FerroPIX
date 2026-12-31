@@ -355,10 +355,9 @@ impl Feeder {
                 if let FeedError::Erased(trace) = &error {
                     trace.sent_again(self.store.pool()).await?;
                 }
-                if let (
-                    FeedError::HolderUnclear(Unclear::Person),
-                    Step::Revise(revising, patient),
-                ) = (&error, step)
+                if let (FeedError::HolderUnclear(why), Step::Revise(revising, patient)) =
+                    (&error, step)
+                    && why.waits()
                 {
                     // Boxed, so the other messages do not carry its size.
                     Box::pin(self.keep(&revising, patient, context)).await?;

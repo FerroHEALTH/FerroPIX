@@ -21,13 +21,13 @@ use serde_json::value::{RawValue, to_raw_value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use self::person::{digests, firsts, fits, share_a_name, subject};
+use self::person::{digests, firsts, fits, leaves_out, share_a_name, subject};
 use crate::feed::attempt::{Revising, condition};
 use crate::feed::change::Stated;
 use crate::feed::unclear::Unclear;
 use crate::feed::write::{self, Locked};
 use crate::feed::{Context, FeedError, Feeder, store};
-use crate::matching::features;
+use crate::matching::features::{self, leading};
 use crate::store::StoreError;
 use crate::store::demographics::{self, DemographicsError};
 use crate::store::record::{Channel, RecordId};
@@ -211,7 +211,9 @@ pub fn said(waiting: &[Waiting]) -> Patient {
 ///
 /// What a steward said comes first: neither the birth date of the patient held nor a second
 /// name or an initial shared with them brings the other person in, and a message with another
-/// birth date and no given name is not taken for the patient held.
+/// birth date and no given name is not taken for the patient held. One with the first given name
+/// of a person who waits and the birth date of the patient held is a correction of the second or
+/// a twin of theirs, so it waits when it leaves out the number the first one stated.
 ///
 /// # Errors
 /// Returns [`FeedError::HolderUnclear`] for such a message, and [`FeedError::Store`] when a
@@ -226,8 +228,9 @@ pub(super) async fn ask(
     let domains = feeder.store.domains().read(&mut *connection).await?;
     let held = answer::whole(&mut *connection, keys, locked.id).await?;
     let others = digests((keys, &domains), locked.id, (message, &held));
-    let (held, message) = (subject(&held), subject(message));
-    let (open, answered, said): (bool, bool, bool) = sqlx::query_as(
+    let (whole, stated) = (held, message);
+    let (held, message) = (subject(&whole), subject(stated));
+    let (asks, answered, said): (bool, bool, bool) = sqlx::query_as(
         "SELECT coalesce(bool_or(state = 'open'), false),
                 coalesce(bool_or(state = 'another'), false),
                 coalesce(bool_or(given && $2), false)
@@ -235,7 +238,7 @@ pub(super) async fn ask(
     )
     .bind(locked.id.uuid())
     .bind(others)
-    .fetch_one(connection)
+    .fetch_one(&mut *connection)
     .await
     .map_err(store)?;
     let nameless = firsts(&message).is_empty();
@@ -244,10 +247,27 @@ pub(super) async fn ask(
     if said {
         return Err(FeedError::HolderUnclear(Unclear::Said));
     }
-    if dated || share_a_name(&held, &message) {
+    if share_a_name(&held, &message) {
         return Ok(());
     }
-    if open {
+    if dated {
+        let waiting = if asks && !nameless {
+            open(&mut *connection, keys, locked.id).await?
+        } else {
+            Vec::new()
+        };
+        let unsaid = waiting.iter().any(|(_, waiting)| {
+            let person = person::of(waiting);
+            share_a_name(&subject(&person), &message)
+                && leaves_out((keys, &domains), (&person, &whole), stated)
+        });
+        return if unsaid {
+            Err(FeedError::HolderUnclear(Unclear::Person))
+        } else {
+            Ok(())
+        };
+    }
+    if asks {
         return Err(FeedError::HolderUnclear(Unclear::Person));
     }
     if answered && nameless && apart {
@@ -327,6 +347,11 @@ impl Feeder {
                     (Some(now), Some(before)) => now.replaces(&before),
                     (Some(_), None) => false,
                 })
+                // The one message that states the number of the person is not lost to a later one.
+                .filter(|before| {
+                    let before = (&before.patient, &Patient::default());
+                    !leaves_out((keys, &domains), before, patient)
+                })
                 .map(|before| before.id)
                 .collect();
             sqlx::query("DELETE FROM pix.waiting_message WHERE id = ANY($1)")
@@ -397,7 +422,8 @@ impl Feeder {
     /// message gave it another first name and that is the first name of the person: a second
     /// name or an initial of theirs that the patient held has too says nothing.
     /// It holds them as well once nothing the messages state tells the two apart, as after a
-    /// national number and a birth date put right one by one.
+    /// national number and a birth date put right one by one. A death that waits needs that: the
+    /// first name alone does not bring it in.
     ///
     /// What waits is applied when each message says what it states and the record knows the
     /// same of its own; one that states the whole patient is older than the one just taken.
@@ -429,11 +455,14 @@ impl Feeder {
             let former = subject(&former.unwrap_or_default());
             let person = subject(&said(&waiting));
             let given = &firsts(&head) - &firsts(&former);
-            let theirs =
-                |name: &&str| name.chars().nth(1).is_some() && firsts(&person).contains(name);
+            let theirs = |name: &&str| {
+                leading(name).chars().nth(1).is_some() && firsts(&person).contains(name)
+            };
             let told = (&person::of(&waiting), &now);
-            let one = digests((keys, &domains), record, told).is_empty();
-            if !one && !given.iter().any(theirs) {
+            let one = digests((keys, &domains), record, told).is_empty()
+                && !features::born_apart(&person, &subject(&now));
+            let dies = reports::death(&waiting).is_some() && reports::reported(&now).is_none();
+            if !one && (dies || !given.iter().any(theirs)) {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {

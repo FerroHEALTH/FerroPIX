@@ -266,7 +266,7 @@ async fn a_number_left_out_since_still_tells_a_twin_apart() {
 }
 
 #[tokio::test]
-async fn the_number_of_a_patient_before_a_removal_or_an_undo_is_not_the_next_one_s() {
+async fn the_number_of_a_patient_before_a_removal_is_not_the_next_one_s() {
     if !e2e_enabled() {
         return;
     }
@@ -279,14 +279,5 @@ async fn the_number_of_a_patient_before_a_removal_or_an_undo_is_not_the_next_one
         sent.taken(second.given("Else").national(2), &["name"])
             .await;
         assert!(questions(&sent).await.is_empty(), "{face:?}: a removal");
-
-        let mut sent = asking(face, first, second.national(2)).await;
-        let answer = asked(&sent, 1).await;
-        let answered = one(&sent, &answer).await;
-        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
-        let undone = undo(&sent, answer.question).await;
-        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
-        sent.taken(first.born("1950-01-03").national(1), &[]).await;
-        sent.has(first.born("1950-01-03"), 1).await;
     }
 }

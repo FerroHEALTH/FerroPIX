@@ -352,8 +352,7 @@ pub fn changed(
             named = true;
             if at == 0 {
                 kept |= firsts().any(|given| given == held);
-                shared |= firsts()
-                    .any(|given| given.starts_with(held) || held.starts_with(given.as_str()));
+                shared |= firsts().any(|given| one_name(given, held));
             }
         }
     }
@@ -383,6 +382,25 @@ pub fn changed(
             Another::No
         },
     })
+}
+
+/// Returns what the first given name `given` is compared by: of initials written together, as
+/// the "J.M." of Johannes Maria, the first one, and any other as it is.
+#[must_use]
+pub fn leading(given: &str) -> &str {
+    let mut words = given.split(' ');
+    match words.next() {
+        Some(first) if given.split(' ').all(|word| word.chars().nth(1).is_none()) => first,
+        _ => given,
+    }
+}
+
+/// Whether the first given names `a` and `b` can be one: the same, or one the beginning of the
+/// other, as an initial is.
+#[must_use]
+pub fn one_name(a: &str, b: &str) -> bool {
+    let (a, b) = (leading(a), leading(b));
+    a.starts_with(b) || b.starts_with(a)
 }
 
 /// Whether the birth dates `held` and `fed` state differ in what both state.

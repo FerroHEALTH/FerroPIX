@@ -717,7 +717,7 @@ fn refusal(error: &FeedError) -> Settled {
         )),
         // NOTE: HL7 v2.5.1 §2.3.2: a receiver may acknowledge a message it placed in a queue as
         // safe as its database and has yet to process, and an AE can stop a sender's queue (#1428).
-        FeedError::HolderUnclear(why @ Unclear::Person) => Settled {
+        FeedError::HolderUnclear(why) if why.waits() => Settled {
             code: Code::Accept,
             faults: vec![warning_at(
                 identifier(),

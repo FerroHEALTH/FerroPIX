@@ -12,15 +12,16 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{Waiting, malformed, reports, said};
-use crate::feed::unclear::Unclear;
-use crate::feed::write::Locked;
+use crate::feed::unclear::{Holder, Unclear};
+use crate::feed::write::{Carried, Locked};
 use crate::feed::{FeedError, link, store};
 use crate::matching::features::{self, Another};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
-
+use crate::store::demographics;
 use crate::store::record::{Domains, RecordId};
 use crate::store::seal::{IdentifierValue, Sealer};
+use crate::store::shared_number::Numbers;
 
 /// Returns `patient` as the matching reads it, without an identifier.
 pub(super) fn subject(patient: &Patient) -> Subject {
@@ -46,8 +47,8 @@ pub(super) fn firsts(subject: &Subject) -> BTreeSet<&str> {
 /// Whether a first given name of `one` is one of `other` or its beginning, as an initial is.
 pub(super) fn share_a_name(one: &Subject, other: &Subject) -> bool {
     let other = firsts(other);
-    let begins = |a: &str| other.iter().any(|b| a.starts_with(b) || b.starts_with(a));
-    firsts(one).into_iter().any(begins)
+    let shared = |a: &str| other.iter().any(|b| features::one_name(a, b));
+    firsts(one).into_iter().any(shared)
 }
 
 /// The numbers `patient` states of which a person has one, those many persons hold aside.
@@ -63,6 +64,23 @@ fn numbers(keys: &Sealer, domains: &Domains, patient: &Patient) -> BTreeSet<Iden
 fn numbers_apart(one: &BTreeSet<IdentifierKey>, other: &BTreeSet<IdentifierKey>) -> bool {
     one.iter()
         .any(|a| !other.contains(a) && other.iter().any(|b| a.contradicts(b)))
+}
+
+/// Whether `message` leaves out a number of which a person has one that `person` states and the
+/// patient `held` does not have: it does not say then which of the two it is about.
+pub(super) fn leaves_out(
+    (keys, domains): (&Sealer, &Domains),
+    (person, held): (&Patient, &Patient),
+    message: &Patient,
+) -> bool {
+    let stated = numbers(keys, domains, message);
+    let left_out = |number: &IdentifierKey| {
+        stated
+            .iter()
+            .all(|stated| stated.domain() != number.domain())
+    };
+    let theirs = &numbers(keys, domains, person) - &numbers(keys, domains, held);
+    theirs.iter().any(left_out)
 }
 
 /// Whether `message` can be about `person`, whom a question asks about.
@@ -94,13 +112,22 @@ fn marks(keys: &Sealer, domains: &Domains, patient: &Patient) -> BTreeSet<String
 }
 
 /// The digests, keyed for `record`, of what `person` is told apart by and the patient `held`
-/// does not have.
+/// does not have. A first given name that can be the one held, as an initial of it, is of both.
 pub(super) fn digests(
     (keys, domains): (&Sealer, &Domains),
     record: RecordId,
     (person, held): (&Patient, &Patient),
 ) -> Vec<Vec<u8>> {
-    let theirs = &marks(keys, domains, person) - &marks(keys, domains, held);
+    let mut theirs = &marks(keys, domains, person) - &marks(keys, domains, held);
+    let (person, held) = (subject(person), subject(held));
+    for name in firsts(&person) {
+        if firsts(&held)
+            .iter()
+            .any(|held| features::one_name(name, held))
+        {
+            theirs.remove(name);
+        }
+    }
     theirs
         .into_iter()
         .filter_map(IdentifierValue::new)
@@ -121,9 +148,34 @@ pub(in crate::feed) async fn numbered(
     me: &link::Me<'_>,
 ) -> Result<(), FeedError> {
     let mine: BTreeSet<IdentifierKey> = me.single().copied().collect();
+    if numbers_apart(&mine, &last_stated(connection, locked, me.numbers).await?) {
+        return Err(FeedError::HolderUnclear(Unclear::Person));
+    }
+    Ok(())
+}
+
+/// Returns the numbers of which a person has one that the patient `locked` held before this
+/// message was last stated with, of each domain those of the newest version that has any: a
+/// message without the number takes it off the record, and says nothing of whose it is. What
+/// was stated before a removal is of somebody else.
+async fn last_stated(
+    connection: &mut PgConnection,
+    locked: &Locked,
+    numbers: &Numbers,
+) -> Result<BTreeSet<IdentifierKey>, FeedError> {
     let held: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
-        "SELECT domain_id, identifier_hmac FROM pix.carried_identifier
-         WHERE record_id = $1 AND version = $2",
+        "WITH stated AS (
+             SELECT c.domain_id, c.identifier_hmac, c.version,
+                    max(c.version) OVER (PARTITION BY c.domain_id) AS last
+             FROM pix.carried_identifier c
+             JOIN pix.source_record_version v
+               ON v.record_id = c.record_id AND v.version = c.version
+             WHERE c.record_id = $1 AND c.version <= $2
+               AND v.received_at >= coalesce(
+                   (SELECT max(a.at) FROM pix.link l
+                    JOIN pix.steward_action a ON a.id = l.ended_by_action
+                    WHERE l.record_id = $1 AND a.kind = 'remove'), '-infinity'))
+         SELECT domain_id, identifier_hmac FROM stated WHERE version = last",
     )
     .bind(locked.id.uuid())
     .bind(locked.head)
@@ -134,12 +186,58 @@ pub(in crate::feed) async fn numbered(
     for (domain, hmac) in held {
         let hmac = hmac.try_into().map_err(|_length| malformed())?;
         let key = IdentifierKey::new(domain, hmac);
-        if me.numbers.names_one(&key) {
+        if numbers.names_one(&key) {
             theirs.insert(key);
         }
     }
-    if numbers_apart(&mine, &theirs) {
-        return Err(FeedError::HolderUnclear(Unclear::Person));
+    Ok(theirs)
+}
+
+/// Returns the numbers of which a person has one among `carried`, those the message `patient`
+/// states itself, when it says that the patient died.
+pub(in crate::feed) fn of_a_death(
+    patient: &Patient,
+    carried: &[Carried],
+    numbers: &Numbers,
+) -> Option<BTreeSet<IdentifierKey>> {
+    reports::reported(patient)?;
+    let keys = carried
+        .iter()
+        .map(|one| IdentifierKey::new(one.domain.uuid(), one.hmac));
+    Some(keys.filter(|key| numbers.names_one(key)).collect())
+}
+
+/// Refuses a message that the patient `locked` held as living died when it states itself
+/// another first given name or birth date than that patient has, as `differs` says, or another
+/// number than theirs among `mine`: one difference is enough. A death written on somebody who
+/// lives stops their care, and one that waits is an invitation too many.
+///
+/// # Errors
+/// Returns [`FeedError::HolderUnclear`] for such a message, and [`FeedError::Store`] when a
+/// statement fails.
+pub(in crate::feed) async fn died(
+    connection: &mut PgConnection,
+    locked: &Locked,
+    (mine, numbers): (&BTreeSet<IdentifierKey>, &Numbers),
+    differs: bool,
+) -> Result<(), FeedError> {
+    let before: String = sqlx::query_scalar(
+        "SELECT demographics::text FROM pix.source_record_version
+         WHERE record_id = $1 AND version = $2",
+    )
+    .bind(locked.id.uuid())
+    .bind(locked.head)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(store)?;
+    if reports::reported(&demographics::patient(&before)?).is_some() {
+        return Ok(());
+    }
+    if differs || numbers_apart(mine, &last_stated(connection, locked, numbers).await?) {
+        return Err(FeedError::HolderUnclear(match locked.holder {
+            Holder::Local => Unclear::Death,
+            _ => Unclear::DeathRefused,
+        }));
     }
     Ok(())
 }

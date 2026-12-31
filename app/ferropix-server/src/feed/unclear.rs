@@ -5,6 +5,8 @@
 //! identifier is, and what it sends instead (#1374). No specification governs this: our
 //! own design.
 
+use ihe_iti::pixm::refusal::FeedRefusal;
+
 use crate::matching::features::Another;
 
 /// Why it cannot be told whose record a message means.
@@ -35,6 +37,22 @@ pub enum Unclear {
 }
 
 impl Unclear {
+    /// The code of it, as ITI-104 and HL7 v2 state it (#1453).
+    #[must_use]
+    pub const fn refusal(self) -> FeedRefusal {
+        match self {
+            Self::Another => FeedRefusal::AnotherPatient,
+            Self::Person => FeedRefusal::KeptForDataSteward,
+            Self::Said => FeedRefusal::SaidAnotherPatient,
+            Self::Whose => FeedRefusal::HolderUnclear,
+            Self::Returned => FeedRefusal::Returned,
+            Self::Early => FeedRefusal::NotBegun,
+            Self::Renewed => FeedRefusal::OtherFirstDay,
+            Self::Removal => FeedRefusal::RemovalUnclear,
+            Self::Merge => FeedRefusal::MergeUnclear,
+        }
+    }
+
     /// The answer in the words of FHIR R4.
     #[must_use]
     pub const fn in_fhir(self) -> &'static str {

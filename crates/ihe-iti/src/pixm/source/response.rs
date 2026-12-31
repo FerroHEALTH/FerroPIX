@@ -110,17 +110,22 @@ fn place(expression: &str, patient: &Patient) -> Option<Place> {
 }
 
 /// The error of a failure answer, read for its `OperationOutcome`'s issue
-/// types; the status decides.
+/// types and codings; the status decides.
 async fn refusal(response: reqwest::Response) -> SourceError {
     let status = response.status();
-    let issues = match exchange::read(response, LIMIT, |_status| SourceError::Timeout).await {
-        Ok(answer) => outcome::issues(answer.media.as_deref(), &answer.body),
+    let read = match exchange::read(response, LIMIT, |_status| SourceError::Timeout).await {
+        Ok(answer) => outcome::read(answer.media.as_deref(), &answer.body),
         // NOTE: no specification governs this: our own design, the status decides a
         // failure, so a body too long or cut off leaves only its issues unread.
-        Err(_unread) => Vec::new(),
+        Err(_unread) => None,
     };
+    let issues = read.as_ref().map_or_else(Vec::new, outcome::of);
     if status == StatusCode::PRECONDITION_FAILED {
         return SourceError::NotSelective { issues };
     }
-    SourceError::Rejected { status, issues }
+    SourceError::Rejected {
+        status,
+        issues,
+        codings: read.as_ref().map_or_else(Vec::new, outcome::codings),
+    }
 }

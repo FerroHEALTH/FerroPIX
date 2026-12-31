@@ -91,6 +91,13 @@ is a typed error: `Refused` with the status, `NotAFhirServer` for a `200`
 that is no FHIR R4 `CapabilityStatement`, and `Timeout`, `Transport` or
 `Unauthenticated` when no answer was had.
 
+`ihe_iti::pixm::refusal::NumberHolder::of` reads from that statement whether the
+Manager states that a message about another person is never written over the
+patient who has the number, as FerroPIX does
+([what a source can rely on](../integrate/pixm-manager.md#what-a-source-can-rely-on)).
+Any Manager that does not state it, or states it twice or with another value,
+reads as `NotStated`.
+
 ## PIXm Patient Identity Source (`pixm-source`)
 
 `ihe_iti::pixm::source::PixmSourceClient` feeds a PIX Manager the patient
@@ -108,7 +115,10 @@ A `201` is `Fed::Created` and a `200` `Fed::Updated`, each with the
 `Location` the Manager named and its warnings; a delete answered `200` or `204` is
 `Removed::Deleted` and `202` `Removed::Accepted`. A `412` (the identifier
 matched more than one resource) and every other answer are typed errors
-with the status and the issue types of the `OperationOutcome`. A Patient
+with the status and the issue types of the `OperationOutcome`. `Rejected` has
+the codes of `issue.details` as well, each with its system and as the Manager
+wrote it, and `ihe_iti::pixm::refusal::FeedRefusal::of` reads
+[those of a FerroPIX](../integrate/pixm-manager.md#the-code-of-a-refusal). A Patient
 that does not carry the identifier the message names is refused before
 anything is sent. With `balp`, each message is recorded as the PIXm Feed
 Update or Delete Source audit profile fixes it.

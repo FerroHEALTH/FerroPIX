@@ -16,8 +16,9 @@ use fhir_types::r4::patient::{Patient, PatientLink};
 use fhir_types::r4::reference::Reference;
 use http::StatusCode;
 use ihe_atna::user::OnBehalfOf;
-use ihe_iti::outcome::IssueType;
+use ihe_iti::outcome::{IssueCoding, IssueType};
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
 use ihe_iti::pixm::source::error::{InvalidFeed, SourceError};
 use ihe_iti::pixm::source::{Fed, PixmSourceClient, Removed};
 use secrecy::{ExposeSecret as _, SecretString};
@@ -306,6 +307,7 @@ async fn every_other_answer_is_a_rejection_with_its_status_and_issues() {
         let SourceError::Rejected {
             status: answered,
             issues,
+            codings,
         } = &error
         else {
             panic!("{status}: {error:?}");
@@ -314,8 +316,72 @@ async fn every_other_answer_is_a_rejection_with_its_status_and_issues() {
         if status != 204 {
             assert_eq!(issues, &[IssueType::from_code(code)], "{status}");
         }
+        assert!(codings.is_empty(), "{status}");
         names_nothing(&error);
     }
+}
+
+/// The answer `422` whose issue has `codings` in its `details`, beside the Manager's text.
+async fn refused_with(codings: &str) -> Vec<IssueCoding> {
+    let body = format!(
+        r#"{{"resourceType":"OperationOutcome","issue":[{{"severity":"error","code":"business-rule","details":{{"coding":{codings},"text":"{MANAGER_TEXT}"}},"diagnostics":"{MANAGER_TEXT}"}}]}}"#
+    );
+    let server = manager(
+        "PUT",
+        ResponseTemplate::new(422).set_body_raw(body, FHIR_JSON),
+    )
+    .await;
+    let error = source(&server)
+        .feed(&red(RED_VALUE), &alissa(), &OnBehalfOf::System, PROMPT)
+        .await
+        .expect_err("not applied");
+    names_nothing(&error);
+    let SourceError::Rejected { codings, .. } = error else {
+        panic!("{error:?}");
+    };
+    codings
+}
+
+#[tokio::test]
+async fn each_code_of_a_refused_feed_is_read() {
+    for refusal in FeedRefusal::ALL {
+        let codings = refused_with(&format!(
+            r#"[{{"system":"{FEED_REFUSAL}","code":"{}","display":"{MANAGER_TEXT}"}}]"#,
+            refusal.code()
+        ))
+        .await;
+        assert_eq!(Some(refusal), FeedRefusal::of(&codings), "{refusal:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_code_the_crate_does_not_know_is_kept_as_it_is() {
+    let codings = refused_with(&format!(
+        r#"[{{"system":"{FEED_REFUSAL}","code":"a-later-code"}},{{"system":"https://example.org/codes","code":"kept-for-data-steward"}}]"#
+    ))
+    .await;
+    let read: Vec<(&str, &str)> = codings
+        .iter()
+        .map(|one| (one.system(), one.code()))
+        .collect();
+    assert_eq!(
+        vec![
+            (FEED_REFUSAL, "a-later-code"),
+            ("https://example.org/codes", "kept-for-data-steward")
+        ],
+        read
+    );
+    assert_eq!(None, FeedRefusal::of(&codings), "no code of another system");
+}
+
+#[tokio::test]
+async fn a_coding_that_is_no_code_of_a_system_is_left_out() {
+    let long = "a".repeat(65);
+    let codings = refused_with(&format!(
+        r#"[{{"code":"no-system"}},{{"system":"{FEED_REFUSAL}"}},{{"system":"{FEED_REFUSAL}","code":"{MANAGER_TEXT}"}},{{"system":"{FEED_REFUSAL}","code":"{long}"}}]"#
+    ))
+    .await;
+    assert!(codings.is_empty(), "{}", codings.len());
 }
 
 #[tokio::test]
@@ -330,7 +396,7 @@ async fn a_rejection_without_an_operation_outcome_carries_no_issues() {
         .await
         .expect_err("not applied");
     assert!(
-        matches!(&error, SourceError::Rejected { status, issues } if *status == StatusCode::BAD_REQUEST && issues.is_empty()),
+        matches!(&error, SourceError::Rejected { status, issues, codings } if *status == StatusCode::BAD_REQUEST && issues.is_empty() && codings.is_empty()),
         "{error:?}"
     );
 }

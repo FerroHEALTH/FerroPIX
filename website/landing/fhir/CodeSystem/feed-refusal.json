@@ -1,0 +1,88 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "feed-refusal",
+  "url": "https://ferropix.eu/fhir/CodeSystem/feed-refusal",
+  "version": "1.0.0",
+  "name": "FeedRefusal",
+  "title": "Feed refusal",
+  "status": "active",
+  "experimental": false,
+  "date": "2026-12-31",
+  "publisher": "FerroHEALTH",
+  "description": "Why FerroPIX refused a message about a patient. OperationOutcome.issue.details of each 422 of Patient Identity Feed FHIR (ITI-104) has one of these codes, and so has ERR-5 of the acknowledgment of Patient Identity Feed (ITI-8), with 99PIX as the coding system. What to do is in the text beside the code. A code can be added in a later version, so treat one you do not know as a refusal that a person looks at.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 14,
+  "concept": [
+    {
+      "code": "kept-for-data-steward",
+      "display": "Kept for a data steward",
+      "definition": "The message is stored and nothing of it is in the index yet. The number has a patient, and a data steward says whether the message is about them. It is not sent again."
+    },
+    {
+      "code": "said-another-patient",
+      "display": "A data steward said that this is another patient",
+      "definition": "A data steward said that the person of the message is another patient than the one who has the number. Nothing is stored. The person is sent under a number of their own."
+    },
+    {
+      "code": "another-patient",
+      "display": "Another patient has the number",
+      "definition": "The message states another person than the patient who has the number: another given name and another birth date, or another sex for a patient without a name of their own. Nothing is stored."
+    },
+    {
+      "code": "holder-unclear",
+      "display": "Whose number it is cannot be told",
+      "definition": "The number was of another patient before, or was removed once, and the message does not say whose it is. Nothing is stored."
+    },
+    {
+      "code": "returned",
+      "display": "A former patient of the number",
+      "definition": "The patient had the number before and states it for now, and another patient has it. Nothing is stored."
+    },
+    {
+      "code": "not-begun",
+      "display": "The first day has not come",
+      "definition": "Another patient has the number, and its first day for the patient of the message has not come. Nothing is stored."
+    },
+    {
+      "code": "other-first-day",
+      "display": "Another first day of the number",
+      "definition": "The patient who has the number was sent with another first day of it, and differs in name, birth date or sex. The new first day is sent first, with the patient as they were, or the last day of the patient who has the number when this is the next one. Nothing is stored."
+    },
+    {
+      "code": "removal-unclear",
+      "display": "Whose number is removed cannot be told",
+      "definition": "Two patients had the number, and a removal does not say which of them it means. Nothing is removed."
+    },
+    {
+      "code": "merge-unclear",
+      "display": "Whether two patients are one cannot be told",
+      "definition": "One number of the merge may be over or had another patient, and the two patients differ in name, birth date or sex. Nothing is merged."
+    },
+    {
+      "code": "identifier-refused",
+      "display": "The value of an identifier is refused",
+      "definition": "The value of an identifier breaks the rule of its domain. Nothing is stored."
+    },
+    {
+      "code": "gender-invalid",
+      "display": "The gender is no code",
+      "definition": "Patient.gender is none of male, female, other and unknown. Nothing is stored."
+    },
+    {
+      "code": "identifier-merged",
+      "display": "The identifier was merged",
+      "definition": "The identifier was merged into another one and takes no revision. Nothing is stored."
+    },
+    {
+      "code": "identifier-erased",
+      "display": "The record of the identifier was erased",
+      "definition": "The record of an identifier was erased, and the message would bring it back. Nothing is stored."
+    },
+    {
+      "code": "survivor-not-found",
+      "display": "The surviving identifier is not found",
+      "definition": "The surviving identifier of a merge names no active record of its domain. Nothing is merged."
+    }
+  ]
+}

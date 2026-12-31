@@ -12,6 +12,7 @@ use http::StatusCode;
 use http::header::{ACCEPT, AUTHORIZATION};
 use ihe_iti::pixm::PixmClient;
 use ihe_iti::pixm::capabilities::{CapabilitiesError, NotACapabilityStatement};
+use ihe_iti::pixm::refusal::{NUMBER_HOLDER_KEPT, NumberHolder};
 use secrecy::SecretString;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -133,4 +134,47 @@ async fn an_unreachable_manager_is_a_transport_failure() {
         unreachable_client().capabilities(PROMPT).await,
         Err(CapabilitiesError::Transport(_))
     ));
+}
+
+/// What a Manager whose statement has the root extensions `extension` states.
+async fn stated(extension: &str) -> NumberHolder {
+    let body = STATEMENT.replacen('{', &format!(r#"{{"extension": {extension},"#), 1);
+    let server = manager(200, FHIR_JSON, &body).await;
+    let statement = client(&server).capabilities(PROMPT).await;
+    NumberHolder::of(&statement.expect("a statement"))
+}
+
+#[tokio::test]
+async fn a_manager_that_keeps_the_patient_of_a_number_is_read_as_one() {
+    let one = format!(r#"{{"url":"{NUMBER_HOLDER_KEPT}","valueBoolean":true}}"#);
+    let other = r#"{"url":"https://example.org/other","valueBoolean":true}"#;
+    assert_eq!(NumberHolder::Kept, stated(&format!("[{one}]")).await);
+    assert_eq!(
+        NumberHolder::Kept,
+        stated(&format!("[{other},{one}]")).await
+    );
+    assert_eq!(
+        NumberHolder::NotStated,
+        stated(&format!("[{one},{one}]")).await,
+        "stated twice"
+    );
+    assert_eq!(NumberHolder::NotStated, stated(&format!("[{other}]")).await);
+}
+
+#[tokio::test]
+async fn any_other_value_states_nothing() {
+    for value in [r#""valueBoolean":false"#, r#""valueString":"true""#] {
+        let extension = format!(r#"[{{"url":"{NUMBER_HOLDER_KEPT}",{value}}}]"#);
+        assert_eq!(NumberHolder::NotStated, stated(&extension).await, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn a_statement_without_the_extension_states_nothing() {
+    let server = manager(200, FHIR_JSON, STATEMENT).await;
+    let statement = client(&server).capabilities(PROMPT).await;
+    assert_eq!(
+        NumberHolder::NotStated,
+        NumberHolder::of(&statement.expect("a statement"))
+    );
 }

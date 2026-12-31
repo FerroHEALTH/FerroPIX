@@ -1,0 +1,41 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "number-holder-kept",
+  "url": "https://ferropix.eu/fhir/StructureDefinition/number-holder-kept",
+  "version": "1.0.0",
+  "name": "NumberHolderKept",
+  "title": "Number holder kept",
+  "status": "active",
+  "date": "2026-12-31",
+  "publisher": "FerroHEALTH",
+  "description": "States that the server never writes a message about another person over the patient who has the number it names. True: it refuses each message that adds or revises a patient, over Patient Identity Feed FHIR (ITI-104) or Patient Identity Feed (ITI-8), when the number is one of an active patient, both state a given name of their own and a birth date, the birth dates differ in what both state, and no given name of one is a given name of the other or its beginning. It holds in each kind of identifier domain. A name with the use temp or anonymous is no name of their own. It says nothing of a merge, whose sender states that two are one patient, of the Mobile Patient Identity Feed (ITI-93), of a pair of messages that each change one of the two, or of a data steward who says that both are one patient. The server that answers states it of itself: while an upgrade replaces servers, one that does not state it can take the next message. False, or no extension: the server does not state it.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [{ "type": "element", "expression": "CapabilityStatement" }],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Whether a message about another person is never written over the patient who has the number",
+        "max": "1"
+      },
+      { "id": "Extension.extension", "path": "Extension.extension", "max": "0" },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferropix.eu/fhir/StructureDefinition/number-holder-kept"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "min": 1,
+        "type": [{ "code": "boolean" }]
+      }
+    ]
+  }
+}

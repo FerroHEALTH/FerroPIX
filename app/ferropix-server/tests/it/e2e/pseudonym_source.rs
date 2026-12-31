@@ -116,7 +116,15 @@ async fn a_pseudonym_finds_the_others_of_its_person_and_nothing_else() {
     assert_eq!(before, minted(&harness).await, "the question mints nothing");
 
     let seen = super::merges::revert_preview(&harness, &merge).await;
-    let undone = super::merges::revert(&harness, &merge, &seen).await;
+    // The one for research was made while both were one, so it is asked whose it is (#1466).
+    let asked = super::merges::revert(&harness, &merge, &seen).await;
+    assert_eq!(StatusCode::CONFLICT, asked.status, "{}", asked.body);
+    let body = format!(
+        r#"{{"survivor_version":"{}","pseudonyms":"unknown","reason":"two patients"}}"#,
+        seen.survivor.version
+    );
+    let uri = format!("/operator/merges/{merge}/revert");
+    let undone = super::operator::post(&harness, &uri, &body).await;
     assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
     for own in [&current, &old] {
         let source = (NAMESPACE, own.as_str());

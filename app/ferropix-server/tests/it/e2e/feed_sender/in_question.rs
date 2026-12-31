@@ -11,6 +11,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use ferropix_operator_api::delivery::Deliveries;
 use ferropix_operator_api::pseudonym::PseudonymQuestions;
@@ -32,13 +33,14 @@ use super::super::unread::fed;
 use super::pseudonyms::{
     EHR, NAMESPACE, bodies, carried, loaded, minted_of, of, settled, started, subscribe,
 };
-use super::{rows, sender, until};
+use super::{rows, sender};
 
 /// The extension as its definition names it.
 const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question";
 
-/// What the Patients of `body` say of `pseudonym`, by patient: its state, and since when.
-fn said(body: &str, pseudonym: &str) -> BTreeMap<String, (String, String)> {
+/// What the Patients of `body` say of each pseudonym, by patient and pseudonym: its state, and
+/// since when.
+fn all_said(body: &str) -> BTreeMap<(String, String), (String, String)> {
     let message: Value = serde_json::from_str(body).expect("a JSON message");
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let mut found = BTreeMap::new();
@@ -59,13 +61,23 @@ fn said(body: &str, pseudonym: &str) -> BTreeMap<String, (String, String)> {
             };
             let identifier = &part("identifier")["valueIdentifier"];
             assert_eq!(NAMESPACE, identifier["system"]);
-            assert_eq!(pseudonym, identifier["value"]);
             let since = text(&part("since")["valueDateTime"]);
             assert_eq!(32, since.len(), "microseconds and an offset: {since}");
             let state = text(&part("state")["valueCode"]);
-            let before = found.insert(text(&patient["id"]), (state, since));
+            let named = (text(&patient["id"]), text(&identifier["value"]));
+            let before = found.insert(named, (state, since));
             assert_eq!(None, before, "one for each pseudonym");
         }
+    }
+    found
+}
+
+/// What the Patients of `body` say of `pseudonym`, by patient, where `body` speaks of no other.
+fn said(body: &str, pseudonym: &str) -> BTreeMap<String, (String, String)> {
+    let mut found = BTreeMap::new();
+    for ((patient, named), what) in all_said(body) {
+        assert_eq!(pseudonym, named);
+        found.insert(patient, what);
     }
     found
 }
@@ -293,17 +305,30 @@ async fn first_erased(harness: &Harness) {
     erased(&harness.store, &one).await.expect("the first goes");
 }
 
-/// Sends what waits and what each load has left, whatever number of messages that is.
+/// Sends what waits and what each load has left, whatever number of messages that is. The
+/// sender takes the steps of the loads itself, and one statement reads whether any is left.
 async fn drained(harness: &Harness) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
-    loop {
-        let stop = sender(&harness.store, wake, &harness.audit);
-        until(&harness.store, |rows| rows.iter().all(|row| row.2 || row.3)).await;
-        drop(stop);
-        if !load::step(&harness.store).await.expect("the load goes on") {
+    let _stop = sender(&harness.store, wake, &harness.audit);
+    for _ in 0..400 {
+        let left: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pix.outbox
+                            WHERE channel = 'pmir' AND delivered_at IS NULL AND abandoned_at IS NULL)
+                 OR EXISTS (SELECT 1 FROM pix.pseudonym_load
+                            WHERE domain_id IS NOT NULL AND done_at IS NULL)",
+        )
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("what is left reads");
+        if !left {
             return;
         }
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
+    panic!(
+        "messages or loads are left: {:?}",
+        rows(&harness.store).await
+    );
 }
 
 /// The last state `patient` was said to have of `pseudonym` on `route`.
@@ -411,8 +436,11 @@ async fn a_load_reaches_a_patient_in_question_after_two_with_many_questions() {
     .expect("an open question");
     subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
     drained(&harness).await;
+    let sent = bodies(&stub, "/later").await;
     for patient in [holder, without] {
-        let word = last_word(&stub, "/later", &theirs, &patient.to_string()).await;
+        let named = (patient.to_string(), theirs.clone());
+        let mut words = sent.iter().filter_map(|body| all_said(body).remove(&named));
+        let (word, _since) = words.next_back().unwrap_or_default();
         assert_eq!("open", word, "both patients of the open question are told");
     }
 }

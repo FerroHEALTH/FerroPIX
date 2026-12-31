@@ -212,6 +212,7 @@ export const en = {
         aside: 'Shown at neither patient.',
         current: (name: string) => `Shown at ${name} until you answer.`,
         answer: 'Answer',
+        of: 'They belong to',
         look: (pseudonym: string) => `Look in the record under ${pseudonym} first.`,
         given: 'They are shown at this patient, beside what they have.',
         neither: 'Neither, or nobody can tell',

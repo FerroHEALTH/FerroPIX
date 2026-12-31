@@ -157,6 +157,8 @@ test('the undo asks whose the results are before anything changes, and posts the
     const confirm = undo.getByRole('button', { name: 'Undo merge' });
     await confirm.click();
     await expect(undo.getByRole('radio')).toHaveCount(3);
+    await expect(undo.getByText('Whose results are these?')).toBeInViewport();
+    await expect(undo.getByRole('radio', { name: 'The patient of this page' })).toBeInViewport();
     await confirm.click();
     await expect(page.getByText('Choose whose they are, and give a reason.')).toBeVisible();
     expect(posted, 'nothing is sent without a choice').toHaveLength(1);

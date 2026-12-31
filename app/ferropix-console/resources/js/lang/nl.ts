@@ -218,6 +218,7 @@ export const nl: ConsoleMessages = {
         aside: 'Staat bij geen van beiden.',
         current: (name: string) => `Staat bij ${name} tot u antwoordt.`,
         answer: 'Antwoord',
+        of: 'Ze zijn van',
         look: (pseudonym: string) => `Kijk eerst in het dossier onder ${pseudonym}.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
         neither: 'Geen van beiden, of niemand weet het',

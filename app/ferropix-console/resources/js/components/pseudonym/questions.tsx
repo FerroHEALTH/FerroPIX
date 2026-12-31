@@ -127,7 +127,7 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
         >
             <div className="grid gap-4">
                 <ChoiceField
-                    legend={w.question}
+                    legend={w.of}
                     name="whose"
                     value={place}
                     onChange={(next) => setPlace(next as Place)}

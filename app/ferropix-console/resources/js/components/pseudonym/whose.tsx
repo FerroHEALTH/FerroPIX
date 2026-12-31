@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import { ChoiceField } from '@ferrohealth/ui';
+import { useEffect, useRef } from 'react';
 
 import { useConsoleMessages } from '@/lang';
 import type { Whose } from '@/types/pseudonym';
 
 /**
  * Whose a pseudonym is that was made while two patients were one person, each choice with what it does to the
- * results filed under it: `staying` keeps the page's person and `leaving` gets their own.
+ * results filed under it: `staying` keeps the page's person and `leaving` gets their own. It comes into view when the server asks, since a long dialog
+ * would hide it under its edge.
  */
 export function WhoseField({
     staying,
@@ -17,8 +19,10 @@ export function WhoseField({
     onChange,
 }: Readonly<{ staying: string; leaving: string; value: Whose | ''; onChange: (value: Whose) => void }>) {
     const w = useConsoleMessages().whose;
+    const field = useRef<HTMLDivElement>(null);
+    useEffect(() => field.current?.scrollIntoView({ block: 'start' }), []);
     return (
-        <div className="grid gap-2 pb-4">
+        <div ref={field} className="grid gap-2 pb-4">
             <p>{w.filed}</p>
             <ChoiceField
                 legend={w.question}

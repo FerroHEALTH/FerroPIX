@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidate::{IdentifierConflict, PersonIdentifier};
 use crate::patient::{Masked, Summary};
+use crate::person::Whose;
 
 /// The query of `GET {base}/operator/merges/preview`: the two persons of a
 /// merge, or the merge a revert would undo.
@@ -134,6 +135,10 @@ pub struct NewMerge {
 pub struct Revert {
     /// The survivor's version as the steward read it.
     pub survivor_version: String,
+    /// Whose a pseudonym is that was made while the merge stood, the survivor being this
+    /// patient; needed when there is one, refused with `whose-pseudonym` without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pseudonyms: Option<Whose>,
     /// Why, required and at most 500 characters.
     pub reason: String,
 }

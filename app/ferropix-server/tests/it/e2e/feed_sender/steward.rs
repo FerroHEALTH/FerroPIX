@@ -88,9 +88,12 @@ async fn a_steward_merge_and_its_revert_each_queue_one_message_per_matching_subs
     );
     let (transaction, _reverted) = merging::revert(
         &store,
-        change.merge,
-        &version(FIRST).await,
-        "two patients",
+        &merging::Undo {
+            merge: change.merge,
+            read: version(FIRST).await,
+            reason: String::from("two patients"),
+            whose: None,
+        },
         &steward,
     )
     .await
@@ -201,9 +204,12 @@ async fn a_merge_and_its_revert_state_every_patients_active_and_links() {
         .expect("the survivor updated");
     let (transaction, _reverted) = merging::revert(
         &store,
-        change.merge,
-        &version(FIRST).await,
-        "two patients",
+        &merging::Undo {
+            merge: change.merge,
+            read: version(FIRST).await,
+            reason: String::from("two patients"),
+            whose: None,
+        },
         &steward,
     )
     .await
@@ -280,10 +286,18 @@ async fn the_undo_of_a_sources_merge_tells_the_subscribers_both_persons_stand() 
         request_id: None,
         zone: None,
     };
-    let (transaction, reverted) =
-        merging::revert(&store, merge, &version, "two patients", &steward)
-            .await
-            .expect("reverted");
+    let (transaction, reverted) = merging::revert(
+        &store,
+        &merging::Undo {
+            merge,
+            read: version.clone(),
+            reason: String::from("two patients"),
+            whose: None,
+        },
+        &steward,
+    )
+    .await
+    .expect("reverted");
     transaction.commit().await.expect("committed");
     assert_eq!(1, reverted.moved, "the number goes back");
 
@@ -357,9 +371,12 @@ async fn a_subscriber_away_during_a_merge_and_its_revert_ends_with_two_patients(
     in_error(&store).await;
     let (transaction, _reverted) = merging::revert(
         &store,
-        change.merge,
-        &version(FIRST).await,
-        "two patients",
+        &merging::Undo {
+            merge: change.merge,
+            read: version(FIRST).await,
+            reason: String::from("two patients"),
+            whose: None,
+        },
         &steward,
     )
     .await

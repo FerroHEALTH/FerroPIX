@@ -288,9 +288,18 @@ pub(crate) async fn merge(started: &Started, survivor: PersonId, merged: PersonI
 /// Reverts the merge `merge` of `survivor`.
 pub(crate) async fn revert(started: &Started, merge: Uuid, survivor: PersonId) {
     let read = version(started, survivor).await;
-    let (transaction, _change) = merging::revert(&started.store, merge, &read, "two", &context())
-        .await
-        .expect("reverted");
+    let (transaction, _change) = merging::revert(
+        &started.store,
+        &merging::Undo {
+            merge,
+            read: read.clone(),
+            reason: String::from("two"),
+            whose: None,
+        },
+        &context(),
+    )
+    .await
+    .expect("reverted");
     transaction.commit().await.expect("the revert commits");
 }
 

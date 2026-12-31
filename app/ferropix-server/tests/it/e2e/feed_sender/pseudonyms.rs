@@ -249,10 +249,18 @@ async fn undo(harness: &Harness) {
         request_id: None,
         zone: None,
     };
-    let (transaction, _change) =
-        merging::revert(&harness.store, merge, &version, "two patients", &steward)
-            .await
-            .expect("reverted");
+    let (transaction, _change) = merging::revert(
+        &harness.store,
+        &merging::Undo {
+            merge,
+            read: version.clone(),
+            reason: String::from("two patients"),
+            whose: None,
+        },
+        &steward,
+    )
+    .await
+    .expect("reverted");
     transaction.commit().await.expect("committed");
 }
 

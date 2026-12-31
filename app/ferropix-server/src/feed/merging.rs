@@ -334,6 +334,7 @@ pub(super) async fn undo(
         .execute(&mut *connection)
         .await?;
     let mut minted = Vec::new();
+    let mut asked_again = None;
     if let Some(leaving) = merged {
         let sides = Sides {
             staying: survivor,
@@ -341,7 +342,7 @@ pub(super) async fn undo(
         };
         let said = asked.whose.unwrap_or(Whose::Unknown);
         minted = belonging::settle(&mut *connection, &held, sides, said).await?;
-        placed::reopened(&mut *connection, merge, leaving).await?;
+        asked_again = placed::reopened(&mut *connection, merge, leaving).await?;
     }
     let mut changes = Vec::new();
     for person in std::iter::once(survivor).chain(merged) {
@@ -352,6 +353,13 @@ pub(super) async fn undo(
     announce::announce(&mut *connection, store, &changes)
         .await
         .map_err(DecideError::Feed)?;
+    if let Some((mut others, domain)) = asked_again {
+        // The other patient the pseudonym can be of hears that the question is open again.
+        others.retain(|other| *other != survivor);
+        announce::pseudonyms(&mut *connection, store, &others, domain)
+            .await
+            .map_err(DecideError::Feed)?;
+    }
     sqlx::query(
         "UPDATE pix.merge SET reverted_at = now(), reverted_by = $2, revert_reason = $3 WHERE id = $1",
     )

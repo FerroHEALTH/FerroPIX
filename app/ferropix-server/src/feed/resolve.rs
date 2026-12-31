@@ -128,6 +128,7 @@ impl Feeder {
             record: locked.id,
             person: linked.person,
             merged,
+            minted: linked.minted,
             candidates: linked.candidates,
             scored: linked.scored,
             domains: Some(Arc::new(domains)),

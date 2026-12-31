@@ -301,7 +301,7 @@ impl Manager {
                         &domain.namespace,
                         Outcome::Success,
                     ));
-                    feed::announce::minted(&mut transaction, &self.store, person, domain.id)
+                    feed::announce::pseudonyms(&mut transaction, &self.store, &[person], domain.id)
                         .await
                         .map_err(|error| untold(&error))?;
                 }
@@ -353,7 +353,11 @@ impl Manager {
             _ => return wire::send(&Case::Internal.answer(), format),
         };
         let records = |outcome: Result<&Applied, &FeedError>| {
-            vec![feed::feed_record(&call, condition, false, outcome)]
+            let mut exchanges = vec![feed::feed_record(&call, condition, false, outcome)];
+            if let Ok(applied) = outcome {
+                exchanges.extend(feed::minted_records(&call, &applied.minted));
+            }
+            exchanges
         };
         let recording = Recording::new(&self.audit, &records);
         let applied = match &message {

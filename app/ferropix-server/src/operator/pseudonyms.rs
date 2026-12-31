@@ -565,7 +565,7 @@ pub async fn mint(operator: &Operator, request: Request) -> Response {
         let resolved = pseudonym::resolve(&mut transaction, survivor, domain, true).await?;
         let minted = resolved.is_some_and(|resolved| resolved.minted);
         if minted {
-            announce::minted(&mut transaction, &operator.store, survivor, domain)
+            announce::pseudonyms(&mut transaction, &operator.store, &[survivor], domain)
                 .await
                 .map_err(|error| {
                     tracing::error!(error = %ferrohealth_server::run::chain(&error), "a pseudonym is not made: its subscribers could not be told");

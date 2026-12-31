@@ -264,8 +264,12 @@ pub const QUESTIONS: u32 = 50;
 pub struct PseudonymQuestions {
     /// How many are open.
     pub total: u64,
-    /// The oldest of them, [`QUESTIONS`] at most.
+    /// The first of them, [`QUESTIONS`] at most: those about a pseudonym its patient has
+    /// meanwhile, then the oldest.
     pub rows: Vec<PseudonymQuestion>,
+    /// The latest answered with the first patient, who had the pseudonym, [`QUESTIONS`] at
+    /// most: a wrong one is answered again.
+    pub answered: Vec<PseudonymQuestion>,
 }
 
 /// A pseudonym that was made while two patients were one person, and whose it is.

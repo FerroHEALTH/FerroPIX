@@ -21,7 +21,7 @@ use ihe_atna::balp::Outcome;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::apart::{self, SeparateError, Separation};
-use crate::operator::merges::{NOT_LATEST, context, made_for, reasoned, refused, whose};
+use crate::operator::merges::{NOT_LATEST, context, reasoned, refused, whose};
 use crate::operator::{Operator, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
@@ -77,7 +77,7 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
             )
         })
         .to_vec();
-    exchanges.extend(made_for(&call, &separated.minted));
+    exchanges.extend(minted_records(&call, &separated.minted));
     if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
         return *refused;
     }

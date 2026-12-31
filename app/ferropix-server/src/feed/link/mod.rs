@@ -24,6 +24,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
+use crate::feed::belonging::Minted;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
@@ -165,6 +166,8 @@ pub(super) struct Linked {
     pub merged: Vec<PersonId>,
     /// The person it was in before its Source corrected the number that put it there.
     pub left: Option<PersonId>,
+    /// The pseudonyms made for one of the two then ([`corrected::settled`]).
+    pub minted: Vec<Minted>,
     /// The candidates recorded or refreshed.
     pub candidates: Vec<CandidateId>,
     /// The pairs the probabilistic tier scored.
@@ -289,7 +292,7 @@ pub(super) async fn cross_reference(
         None => candidates::read(connection, feeder, me, current).await?,
     };
     if let Some(person) = current
-        && corrected::left(connection, me, (person, &read), context).await?
+        && let Some(held) = corrected::left(connection, me, (person, &read), context).await?
     {
         let mut me = me.clone();
         (me.current, me.unchanged) = (Current::Read(None), false);
@@ -301,10 +304,10 @@ pub(super) async fn cross_reference(
             Some(read),
             context,
         ));
-        return Ok(Linked {
-            left: Some(person),
-            ..linked.await?
-        });
+        let mut linked = linked.await?;
+        linked.minted = corrected::settled(connection, me.record, (&held, person), &linked).await?;
+        linked.left = Some(person);
+        return Ok(linked);
     }
     let noted = noted(connection, me, current, &read).await?;
     if noted.is_empty() {

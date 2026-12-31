@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Whose a pseudonym is once a steward takes two persons apart (#1466).
+//! Whose a pseudonym is once two persons are taken apart (#1466, #1470).
 //!
 //! A pseudonym belongs to the records its person held when it was made. So it is read
 //! whose each one is before the persons change, and each then stands on its patient. One
 //! made while the records of both were one can be of either: the steward says whose, or
-//! that nobody knows. Then it is named at nobody and a question stays open. Each of the two
+//! that nobody knows. Then it is named at nobody and a question stays open. When a Source takes
+//! them apart by the number it corrects, no steward is there: a current one then stays with the
+//! patient whose record is read by it, until a steward answers. Each of the two
 //! has a current one of their own afterwards, so that what comes next has a place that is
 //! theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
 //! 1.6.0 §2:3.93.4.1.3 leaves an unmerge to local policy: the rules are our own design.
@@ -14,6 +16,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::doubt;
 use crate::feed::returned::RETURN;
 use crate::store::StoreError;
 use crate::store::pseudonym;
@@ -96,6 +99,10 @@ impl Held {
             (false, false) => None,
         }
     }
+    /// Whether it is the current one of the person `person` itself.
+    fn current_of(&self, person: PersonId) -> bool {
+        self.holder == person.uuid() && !self.returned
+    }
 }
 
 /// Reads whose the pseudonyms of the active `person` are, when the records `leaving` leave
@@ -162,17 +169,64 @@ pub(super) async fn settle(
     said: Whose,
 ) -> Result<Vec<Minted>, StoreError> {
     for one in held {
-        let whose = match one.whose() {
-            Some(Whose::Unknown) => said,
-            Some(known) => known,
-            None => continue,
-        };
-        match whose {
-            Whose::Staying => give(connection, one, sides.staying).await?,
-            Whose::Leaving => give(connection, one, sides.leaving).await?,
-            Whose::Unknown => set_aside(connection, one, sides).await?,
+        place(connection, one, sides, said).await?;
+    }
+    owned(connection, held, sides).await
+}
+
+/// Puts each of `held` on its patient of `sides` after the record `moved` left the one for the
+/// other by the word of its Source, and returns what was made for a person who had none left.
+///
+/// No steward has looked yet, so a current one that can be of either stays where the results
+/// are read by it, and the question is open. The caller holds both persons, and announces them.
+pub(super) async fn settle_unseen(
+    connection: &mut PgConnection,
+    held: &[Held],
+    sides: Sides,
+    moved: RecordId,
+) -> Result<Vec<Minted>, StoreError> {
+    for (value, person) in doubt::follow(connection, moved, sides).await? {
+        give(connection, (value, false), person).await?;
+    }
+    for one in held {
+        if one.whose() == Some(Whose::Unknown) && one.current_of(sides.staying) {
+            doubt::ask(connection, one.value, sides, false).await?;
+        } else {
+            place(connection, one, sides, Whose::Unknown).await?;
         }
     }
+    owned(connection, held, sides).await
+}
+
+/// Puts `one` on its patient of `sides`, a doubtful one where `said` says.
+async fn place(
+    connection: &mut PgConnection,
+    one: &Held,
+    sides: Sides,
+    said: Whose,
+) -> Result<(), StoreError> {
+    let whose = match one.whose() {
+        Some(Whose::Unknown) => said,
+        Some(known) => known,
+        None => return Ok(()),
+    };
+    match whose {
+        Whose::Staying => give(connection, (one.value, one.returned), sides.staying).await,
+        Whose::Leaving => give(connection, (one.value, one.returned), sides.leaving).await,
+        Whose::Unknown => {
+            withdraw(connection, one.value).await?;
+            doubt::ask(connection, one.value, sides, true).await
+        }
+    }
+}
+
+/// Sees to it that each of `sides` has a current pseudonym in the domains of `held`, and
+/// returns what was made.
+async fn owned(
+    connection: &mut PgConnection,
+    held: &[Held],
+    sides: Sides,
+) -> Result<Vec<Minted>, StoreError> {
     let mut domains: Vec<Uuid> = held.iter().map(|one| one.domain).collect();
     domains.sort_unstable();
     domains.dedup();
@@ -185,10 +239,11 @@ pub(super) async fn settle(
     Ok(minted)
 }
 
-/// Gives the pseudonym `one` to `person`, unless it leads there already.
+/// Gives the pseudonym `value` to `person`, unless it leads there already; `returned` when a
+/// steward gave it back before.
 async fn give(
     connection: &mut PgConnection,
-    one: &Held,
+    (value, returned): (Uuid, bool),
     person: PersonId,
 ) -> Result<(), StoreError> {
     let (there, has): (bool, bool) = sqlx::query_as(
@@ -199,11 +254,11 @@ async fn give(
              SELECT p.id, p.merged_into FROM pix.person p JOIN chain c ON p.id = c.merged_into
          )
          SELECT EXISTS (SELECT 1 FROM chain WHERE id = $2),
-                EXISTS (SELECT 1 FROM pix.pseudonym WHERE person_id = $2 AND domain_id = $3)",
+                EXISTS (SELECT 1 FROM pix.pseudonym WHERE person_id = $2 AND domain_id = (
+                    SELECT domain_id FROM pix.pseudonym WHERE value = $1))",
     )
-    .bind(one.value)
+    .bind(value)
     .bind(person.uuid())
-    .bind(one.domain)
     .fetch_one(&mut *connection)
     .await?;
     if there {
@@ -214,37 +269,9 @@ async fn give(
     } else {
         person.uuid()
     };
-    hand_over(connection, one.value, receiver, has && one.returned).await?;
+    hand_over(connection, value, receiver, has && returned).await?;
     // A question about one its patient still has goes with it.
-    sqlx::query(
-        "UPDATE pix.pseudonym_question SET first_person = $2
-         WHERE value = $1 AND state = 'open' AND NOT aside",
-    )
-    .bind(one.value)
-    .bind(person.uuid())
-    .execute(&mut *connection)
-    .await?;
-    Ok(())
-}
-
-/// Takes the pseudonym `one` from both of `sides` and asks a steward whose it is.
-async fn set_aside(
-    connection: &mut PgConnection,
-    one: &Held,
-    sides: Sides,
-) -> Result<(), StoreError> {
-    withdraw(connection, one.value).await?;
-    sqlx::query(
-        "INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-         VALUES ($1, $2, $3, true)
-         ON CONFLICT (value) WHERE state = 'open' DO UPDATE SET aside = true",
-    )
-    .bind(one.value)
-    .bind(sides.staying.uuid())
-    .bind(sides.leaving.uuid())
-    .execute(&mut *connection)
-    .await?;
-    Ok(())
+    doubt::passed(connection, value, person).await
 }
 
 /// Takes the pseudonym `value` from its patient: it is named at nobody, on the person without

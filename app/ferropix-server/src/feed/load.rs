@@ -7,10 +7,12 @@
 //! PMIR 1.6.0 has no first load, so this is our own design: each person with
 //! a pseudonym in the domain is sent as an update (§2:3.93.4.1.1), [`STEP`]
 //! persons to a message. A pseudonym given back and taken away again is no
-//! patient's and is left out. The sender writes the next message only while
+//! patient's and is left out, but for what was said of one in question, since a message with
+//! an answer is sent once. The sender writes the next message only while
 //! nothing else waits for the subscription, so a change waits behind one of
 //! them at most. A load begins when a subscription is made or enabled, when a
-//! client is named on the domain, and when an administrator asks for it.
+//! client is named on the domain, and when an administrator asks for it. The upgrade to
+//! v0.0.80 begins one of the patients in question alone (#1470).
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -19,7 +21,7 @@ use crate::feed::announce::tell_pseudonyms;
 use crate::feed::{FeedError, merging};
 use crate::pdqm::patient;
 use crate::store::outbox::OPEN_LOADS;
-use crate::store::pseudonym::withdrawn;
+use crate::store::pseudonym::{Questions, withdrawn};
 use crate::store::record::PersonId;
 use crate::store::subscription::{self, Audience, carried};
 use crate::store::{Store, StoreError};
@@ -48,7 +50,8 @@ pub async fn align(connection: &mut PgConnection) -> Result<(), StoreError> {
         carried!(),
         " WHERE s.deleted_at IS NULL
          ON CONFLICT (subscription_id) DO UPDATE
-         SET domain_id = EXCLUDED.domain_id, after_person = NULL, asked_at = now(), done_at = NULL
+         SET domain_id = EXCLUDED.domain_id, after_person = NULL, questions = false, asked_at = now(),
+             done_at = NULL
          WHERE l.domain_id IS DISTINCT FROM EXCLUDED.domain_id"
     ))
     .execute(&mut *connection)
@@ -63,7 +66,8 @@ pub async fn align(connection: &mut PgConnection) -> Result<(), StoreError> {
 pub async fn begin(connection: &mut PgConnection, id: Uuid) -> Result<(), StoreError> {
     align(connection).await?;
     sqlx::query(
-        "UPDATE pix.pseudonym_load SET after_person = NULL, asked_at = now(), done_at = NULL
+        "UPDATE pix.pseudonym_load SET after_person = NULL, questions = false, asked_at = now(),
+             done_at = NULL
          WHERE subscription_id = $1 AND domain_id IS NOT NULL",
     )
     .bind(id)
@@ -83,25 +87,36 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
         return Ok(false);
     }
     let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
-    let open: Option<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT l.subscription_id, l.domain_id, l.after_person {OPEN_LOADS}
+    let open: Option<(Uuid, Uuid, Option<Uuid>, bool)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT l.subscription_id, l.domain_id, l.after_person, l.questions {OPEN_LOADS}
          ORDER BY l.asked_at LIMIT 1 FOR UPDATE OF l SKIP LOCKED"
-    )))
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(StoreError::from)?;
-    let Some((id, domain, after)) = open else {
+        )))
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(StoreError::from)?;
+    let Some((id, domain, after, questions)) = open else {
         return Ok(false);
     };
     let holders: Vec<Uuid> = sqlx::query_scalar(concat!(
-        "SELECT s.person_id FROM pix.pseudonym s
-         WHERE s.domain_id = $1 AND ($2::uuid IS NULL OR s.person_id > $2) AND NOT ",
+        "SELECT n.id FROM (
+             (SELECT s.person_id AS id FROM pix.pseudonym s
+             WHERE s.domain_id = $1 AND ($2::uuid IS NULL OR s.person_id > $2) AND NOT $4
+               AND NOT ",
         withdrawn!("s"),
-        " ORDER BY s.person_id LIMIT $3",
+        " ORDER BY s.person_id LIMIT $3)
+             UNION
+             (SELECT p.id FROM pix.pseudonym_question q
+             JOIN pix.pseudonym s ON s.value = q.value AND s.domain_id = $1
+             CROSS JOIN LATERAL (VALUES (q.first_person), (q.second_person)) AS p (id)
+             WHERE p.id IS NOT NULL AND ($2::uuid IS NULL OR p.id > $2)
+              ORDER BY p.id LIMIT $3)
+         ) n ORDER BY n.id LIMIT $3",
     ))
     .bind(domain)
     .bind(after)
     .bind(STEP)
+    .bind(questions)
     .fetch_all(&mut *transaction)
     .await
     .map_err(StoreError::from)?;
@@ -110,7 +125,8 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
         merging::hold(&mut transaction, &persons, Vec::new()).await?;
         let mut subscriptions = subscription::fed_in(&mut *transaction, Audience::Sent).await?;
         subscriptions.retain(|fed| fed.id == id);
-        tell_pseudonyms(&mut transaction, store, (&persons, domain), &subscriptions).await?;
+        let told = (persons.as_slice(), domain, Questions::All);
+        tell_pseudonyms(&mut transaction, store, told, &subscriptions).await?;
     }
     sqlx::query(
         "UPDATE pix.pseudonym_load

@@ -548,6 +548,7 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         record: locked.id,
         person: linked.person,
         merged: linked.merged,
+        minted: linked.minted,
         candidates: linked.candidates,
         scored: linked.scored,
         domains: Some(domains),

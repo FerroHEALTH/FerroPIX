@@ -11,12 +11,14 @@
 //! subscription's payload format (§2:3.94.4.1.2.1.1). A person is matched
 //! as the PDQm Supplier serves it. The sender delivers each subscription's
 //! messages in order. A subscription that carries the pseudonyms of a domain
-//! gets them among the identifiers, and no other learns that there are any. The
+//! gets them among the identifiers, with what is said of one in question
+//! ([`IN_QUESTION`]), and no other learns that there are any. The
 //! same call writes the ITI-10 notifications of the
 //! change. No specification governs the outbox: our own design.
 
 use std::collections::BTreeMap;
 
+use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use ihe_iti::pmir::server::notification::{self, Addressing, Notice};
@@ -31,9 +33,16 @@ use crate::feed::{FeedError, merging};
 use crate::pdqm::PdqError;
 use crate::pdqm::patient;
 use crate::store::outbox::{self, Carrying, Channel, Message};
+use crate::store::pseudonym::{self, Questions};
 use crate::store::record::PersonId;
 use crate::store::subscription::{self, Audience, Carries, Fed, FeedSettings};
-use crate::store::{Store, pseudonym, xref};
+use crate::store::{Store, xref};
+
+/// The extension of a `Patient` that says whose a pseudonym is that can be, or could have been,
+/// of one of two patients, one for each pseudonym (#1470).
+///
+/// No specification governs it: our own design, published where its URL says.
+pub const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question";
 
 /// One change a transaction made to a person, as the feed reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,12 +127,17 @@ pub(super) async fn feed(
             carrying: None,
         };
         if let Some(carries) = &fed.carries {
-            let holding = with_pseudonyms(connection, &patients, carries).await?;
+            let (holding, decides) =
+                with_pseudonyms(connection, &patients, carries, Questions::Now).await?;
             if !holding.is_empty() {
                 let mut all = patients.clone();
                 all.extend(holding);
                 let without = std::mem::replace(&mut message.notices, notices(fed, changes, &all));
-                message.carrying = Some((carries.domain, Some(without)));
+                message.carrying = Some(Pseudonyms {
+                    domain: carries.domain,
+                    without: Some(without),
+                    decides,
+                });
             }
         }
         written += usize::from(write(connection, store, settings, fed, &message).await?);
@@ -135,18 +149,19 @@ pub(super) async fn feed(
 }
 
 /// Writes for each subscription of `store` that carries the pseudonyms of
-/// `domain` that `person` has one more, just made, and returns how many
+/// `domain` which ones each of `persons` has now, and returns how many
 /// messages it wrote; no other subscription hears of it.
 ///
-/// A pseudonym is a business identifier of the patient, and a new one a change
-/// to announce (PMIR 1.6.0 §2:3.93.4.1.1). The caller's transaction made it.
+/// A pseudonym is a business identifier of the patient, so a new one and one that is
+/// another patient's are changes to announce (PMIR 1.6.0 §2:3.93.4.1.1). The caller's
+/// transaction made the change.
 ///
 /// # Errors
 /// As [`announce`].
-pub async fn minted(
+pub async fn pseudonyms(
     connection: &mut PgConnection,
     store: &Store,
-    person: PersonId,
+    persons: &[PersonId],
     domain: Uuid,
 ) -> Result<usize, FeedError> {
     if store.feed().is_none() {
@@ -161,14 +176,15 @@ pub async fn minted(
     if subscriptions.is_empty() {
         return Ok(0);
     }
-    // A change of the person written meanwhile would otherwise be overtaken.
-    merging::hold(connection, &[person], Vec::new()).await?;
-    tell_pseudonyms(connection, store, (&[person], domain), &subscriptions).await
+    // A change of a person written meanwhile would otherwise be overtaken.
+    merging::hold(connection, persons, Vec::new()).await?;
+    let told = (persons, domain, Questions::Now);
+    tell_pseudonyms(connection, store, told, &subscriptions).await
 }
 
 /// Writes for each of `subscriptions` that carries the pseudonyms of `domain`
-/// the message that states those of `persons` in it, each person with one as an
-/// update, and returns how many it wrote.
+/// the message that states those of `persons` in it with the `questions` about them, each
+/// person with one of either as an update, and returns how many it wrote.
 ///
 /// The caller holds the persons. The message has no form without pseudonyms:
 /// it says nothing else.
@@ -178,7 +194,7 @@ pub async fn minted(
 pub(super) async fn tell_pseudonyms(
     connection: &mut PgConnection,
     store: &Store,
-    (persons, domain): (&[PersonId], Uuid),
+    (persons, domain, questions): (&[PersonId], Uuid, Questions),
     subscriptions: &[Fed],
 ) -> Result<usize, FeedError> {
     let Some(settings) = store.feed() else {
@@ -191,10 +207,14 @@ pub(super) async fn tell_pseudonyms(
         let Some(carries) = fed.carries.as_ref().filter(|has| has.domain == domain) else {
             continue;
         };
-        let holding = with_pseudonyms(connection, &patients, carries).await?;
+        let (holding, decides) = with_pseudonyms(connection, &patients, carries, questions).await?;
         let message = Written {
             notices: notices(fed, &changes, &holding),
-            carrying: Some((domain, None)),
+            carrying: Some(Pseudonyms {
+                domain,
+                without: None,
+                decides,
+            }),
         };
         if !message.notices.is_empty() {
             written += usize::from(write(connection, store, settings, fed, &message).await?);
@@ -207,9 +227,18 @@ pub(super) async fn tell_pseudonyms(
 struct Written {
     /// What it tells.
     notices: Vec<Notice>,
-    /// The domain of the pseudonyms in it, with what the same message tells
-    /// without them, if anything.
-    carrying: Option<(Uuid, Option<Vec<Notice>>)>,
+    /// The pseudonyms in it, if any.
+    carrying: Option<Pseudonyms>,
+}
+
+/// What a message with pseudonyms in it says of them.
+struct Pseudonyms {
+    /// Their domain.
+    domain: Uuid,
+    /// What the same message tells without them, if anything.
+    without: Option<Vec<Notice>>,
+    /// Whether it says whose one that was in question is.
+    decides: bool,
 }
 
 /// Returns the `Patient` of each person `changes` concern, by id, as the PDQm
@@ -254,7 +283,8 @@ fn notices(fed: &Fed, changes: &[Change], patients: &BTreeMap<Uuid, Patient>) ->
 
 /// Returns each of `patients` that has a pseudonym in the domain `carries`
 /// names, or whose merged persons have one, with those pseudonyms among its
-/// identifiers.
+/// identifiers and what is said of each in question beside them, and whether one of these is
+/// decided.
 ///
 /// The one of a merged person has `use` `old` (FHIR R4 `Identifier.use`). PMIR
 /// says nothing of a pseudonym: our own design.
@@ -262,22 +292,67 @@ async fn with_pseudonyms(
     connection: &mut PgConnection,
     patients: &BTreeMap<Uuid, Patient>,
     carries: &Carries,
-) -> Result<BTreeMap<Uuid, Patient>, FeedError> {
+    questions: Questions,
+) -> Result<(BTreeMap<Uuid, Patient>, bool), FeedError> {
     let ids: Vec<Uuid> = patients.keys().copied().collect();
     let mut holding: BTreeMap<Uuid, Patient> = BTreeMap::new();
-    for told in pseudonym::told(connection, &ids, carries.domain).await? {
-        let Some(served) = patients.get(&told.person) else {
+    let mut decides = false;
+    for stated in pseudonym::stated(connection, &ids, carries.domain, questions).await? {
+        let Some(served) = patients.get(&stated.person) else {
             continue;
         };
-        let holder = holding.entry(told.person).or_insert_with(|| served.clone());
-        holder.identifier.push(Identifier {
-            r#use: (!told.current).then(|| "old".into()),
+        let holder = holding
+            .entry(stated.person)
+            .or_insert_with(|| served.clone());
+        let identifier = Identifier {
             system: Some(carries.namespace.as_str().into()),
-            value: Some(told.value.to_string().as_str().into()),
+            value: Some(stated.value.to_string().as_str().into()),
             ..Identifier::default()
-        });
+        };
+        if let Some(question) = &stated.question {
+            decides |= question.is_decided();
+            holder
+                .extension
+                .push(in_question(identifier.clone(), question));
+        }
+        if let Some(current) = stated.current {
+            holder.identifier.push(Identifier {
+                r#use: (!current).then(|| "old".into()),
+                ..identifier
+            });
+        }
     }
-    Ok(holding)
+    Ok((holding, decides))
+}
+
+/// The extension that says whose the pseudonym `identifier` is ([`IN_QUESTION`]).
+///
+/// Of the other patient it says nothing: this one can be told of the one pseudonym alone
+/// (GDPR Art. 5(1)(c)).
+fn in_question(identifier: Identifier, question: &pseudonym::Question) -> Extension {
+    let part = |url: &str, value: ExtensionValue| Extension {
+        url: url.to_owned(),
+        value: Some(value),
+        ..Extension::default()
+    };
+    Extension {
+        url: IN_QUESTION.to_owned(),
+        extension: vec![
+            part(
+                "identifier",
+                ExtensionValue::Identifier(Box::new(identifier)),
+            ),
+            part(
+                "state",
+                ExtensionValue::Code(question.state.as_str().into()),
+            ),
+            part(
+                "since",
+                ExtensionValue::DateTime(question.since.as_str().into()),
+            ),
+        ],
+        ..Extension::default()
+    }
 }
 
 /// Writes `message` to the outbox for `fed`, and returns whether it could be
@@ -295,9 +370,10 @@ async fn write(
     let format = Format::of_content_type(Some(&fed.payload)).unwrap_or(Format::Json);
     let compose = |notices: &[Notice]| payload(notices, settings, &destination, format);
     let carrying = match &message.carrying {
-        Some((domain, without)) => Some(Carrying {
-            domain: *domain,
-            without: without.as_deref().map(compose).transpose()?,
+        Some(pseudonyms) => Some(Carrying {
+            domain: pseudonyms.domain,
+            without: pseudonyms.without.as_deref().map(compose).transpose()?,
+            decides: pseudonyms.decides,
         }),
         None => None,
     };

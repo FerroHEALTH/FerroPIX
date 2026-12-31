@@ -31,10 +31,10 @@ use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::apart::held_records;
-use crate::feed::belonging::{self, Minted};
+use crate::feed::belonging;
 use crate::feed::merging::{self, Change, MergeRequest, RevertError, Undo};
 use crate::feed::steward::DecideError;
-use crate::feed::{Context, undone};
+use crate::feed::{Context, minted_records, undone};
 use crate::operator::candidates::TWO_IDENTIFIERS;
 use crate::operator::change::requested;
 use crate::operator::person::{UTC, carried, leading, records as person_records};
@@ -197,7 +197,7 @@ async fn finish(
         Outcome::Success,
     );
     let mut exchanges = vec![exchange];
-    exchanges.extend(made_for(&call, &change.minted));
+    exchanges.extend(minted_records(&call, &change.minted));
     if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
         return *refused;
     }
@@ -227,15 +227,6 @@ pub(super) const fn whose(stated: Whose) -> belonging::Whose {
         Whose::OtherPatient => belonging::Whose::Leaving,
         Whose::Unknown => belonging::Whose::Unknown,
     }
-}
-
-/// The BALP record of each pseudonym `minted` for a person taken apart from another.
-pub(super) fn made_for(call: &records::Call, minted: &[Minted]) -> Vec<Exchange> {
-    let made = |one: &Minted| {
-        let person = format!("Patient/{}", one.person.uuid());
-        records::pseudonym_minted(call, &person, &one.namespace, Outcome::Success)
-    };
-    minted.iter().map(made).collect()
 }
 
 /// The actor, channel and request of `parts`.

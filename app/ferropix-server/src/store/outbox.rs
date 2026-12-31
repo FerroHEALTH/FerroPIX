@@ -137,6 +137,8 @@ pub struct Carrying {
     /// may not read the domain any more; `None` for a message that tells of a
     /// pseudonym alone, which then goes to nobody.
     pub without: Option<SecretString>,
+    /// Whether it says whose a pseudonym in question is, which no later message repeats.
+    pub decides: bool,
 }
 
 impl fmt::Debug for Carrying {
@@ -264,6 +266,7 @@ type Row = (
     Option<String>,
     Option<Uuid>,
     Option<Vec<u8>>,
+    bool,
 );
 
 /// The text a payload seals.
@@ -307,9 +310,10 @@ where
              FOR KEY SHARE)
          INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,
-              subscription_id, consumer, pseudonym_domain_id, without_sealed)
+              subscription_id, consumer, pseudonym_domain_id, without_sealed, decides)
          SELECT $1::uuid, $2::text, $3::text, $4::text, $5::bytea, $6::bytea, $7::integer,
-                $8::uuid, $9::text, $10::uuid, $11::bytea
+                $8::uuid, $9::text, $10::uuid, $11::bytea,
+                $12::boolean
          WHERE $8 IS NULL OR EXISTS (SELECT 1 FROM taking)",
     )
     .bind(id)
@@ -323,6 +327,7 @@ where
     .bind(message.consumer.as_deref())
     .bind(carrying.map(|carrying| carrying.domain))
     .bind(without)
+    .bind(carrying.is_some_and(|carrying| carrying.decides))
     .execute(executor)
     .await?;
     Ok((written.rows_affected() > 0).then_some(id))
@@ -351,7 +356,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
                AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
              ORDER BY o.next_at, o.id LIMIT $1 FOR UPDATE OF o SKIP LOCKED)
          RETURNING id, channel, destination, media_type, payload_sealed, attempts, max_attempts,
-                   subscription_id, consumer, pseudonym_domain_id, without_sealed"
+                   subscription_id, consumer, pseudonym_domain_id, without_sealed, decides"
     )))
     .bind(limit)
     .bind(lease_ms)
@@ -370,6 +375,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
         consumer,
         pseudonyms,
         without,
+        decides,
     ) in rows
     {
         let opened = Channel::of(&channel).map(|channel| {
@@ -411,6 +417,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
             carrying: pseudonyms.map(|domain| Carrying {
                 domain,
                 without: without.map(|text| SecretString::from(text.expose().to_owned())),
+                decides,
             }),
         });
     }

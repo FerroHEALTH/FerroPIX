@@ -11,19 +11,20 @@
 use sqlx::PgConnection;
 
 use crate::feed::apart::within;
+use crate::feed::belonging::{self, Held, Minted, Sides};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError};
 use crate::matching::conflict;
-use crate::store::record::PersonId;
+use crate::store::record::{PersonId, RecordId};
 
 use super::candidates::Read;
-use super::{Me, Own, close_link, store, young};
+use super::{Linked, Me, Own, close_link, store, young};
 
 /// The kind of the system action that takes a record out of a person by its Source's word.
 const CORRECTED: &str = "correct-number";
 
 /// Takes the record of `me` out of `person` when its Source corrected the number that put it
-/// there, and returns whether it did.
+/// there, and returns whose the pseudonyms of the person are then, `None` when it did not.
 ///
 /// The version before carried the own number of a record of the person. This one carries none
 /// of them, and in its place another number of that domain or the own number of a record of
@@ -35,7 +36,7 @@ pub(super) async fn left(
     me: &Me<'_>,
     (person, read): (PersonId, &Read),
     context: &Context,
-) -> Result<bool, FeedError> {
+) -> Result<Option<Vec<Held>>, FeedError> {
     let others = || read.deterministic.iter();
     let named = others().any(|other| other.person == person && other.names_own());
     let elsewhere = others().any(|other| other.person != person && other.names_own());
@@ -44,7 +45,7 @@ pub(super) async fn left(
         other.person == person && conflict::may_link_alone(me.subject, &other.subject)
     });
     if me.master || named || !(elsewhere || another) || (same && !young(me.subject)) {
-        return Ok(false);
+        return Ok(None);
     }
     write::advisory(connection, vec![write::person_key(person)]).await?;
     let corrected: bool = sqlx::query_scalar(concat!(
@@ -81,14 +82,39 @@ pub(super) async fn left(
     .await
     .map_err(store)?;
     if !corrected {
-        return Ok(false);
+        return Ok(None);
     }
     let subjects = Subjects {
         person: Some(person),
         record: Some(me.record),
         ..Subjects::default()
     };
+    let held = belonging::read(connection, person, &[me.record]).await?;
     let action = write::recorded(connection, CORRECTED, context, subjects, None).await?;
     close_link(connection, me.record, action).await?;
-    Ok(true)
+    Ok(Some(held))
+}
+
+/// Puts the pseudonyms `held` of the person `left` on their patients once its record `moved`
+/// is in the person `linked` names, and returns what was made for one who had none left (#1470).
+///
+/// A record that is back in the person it left, or in the one that took its place, changed
+/// nothing of whose they are.
+pub(super) async fn settled(
+    connection: &mut PgConnection,
+    moved: RecordId,
+    (held, left): (&[Held], PersonId),
+    linked: &Linked,
+) -> Result<Vec<Minted>, FeedError> {
+    let Some(leaving) = linked
+        .person
+        .filter(|now| *now != left && !linked.merged.contains(&left))
+    else {
+        return Ok(Vec::new());
+    };
+    let sides = Sides {
+        staying: left,
+        leaving,
+    };
+    Ok(belonging::settle_unseen(connection, held, sides, moved).await?)
 }

@@ -204,10 +204,14 @@ pub async fn give(
         FeedError::Contention => ReturnError::Changed,
         other => ReturnError::Feed(other),
     })?;
+    let mut told = vec![person];
     if spare.is_some() {
-        placed::given(&mut transaction, asked.value, (person, merged.merge)).await?;
+        let merge = (person, merged.merge);
+        told.extend(placed::given(&mut transaction, asked.value, merge).await?);
+        told.sort_unstable();
+        told.dedup();
     }
-    announce::minted(&mut transaction, store, person, domain).await?;
+    announce::pseudonyms(&mut transaction, store, &told, domain).await?;
     let returned = Returned {
         person,
         domain,

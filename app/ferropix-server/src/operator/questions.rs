@@ -33,7 +33,7 @@ use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports::{self, Numbers};
 use crate::feed::waiting::{self, Waiting, answer};
-use crate::feed::{FeedError, Feeder};
+use crate::feed::{FeedError, Feeder, minted_records};
 use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
 use crate::operator::{
@@ -188,7 +188,9 @@ async fn finish(
     let patient = format!("Patient/{person}");
     let exchange =
         records::operator::steward(&call, StewardAction::Decide, &patient, Outcome::Success);
-    if let Err(refused) = wire::commit(operator, transaction, &[exchange]).await {
+    let mut exchanges = vec![exchange];
+    exchanges.extend(minted_records(&call, &answered.minted));
+    if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
         return *refused;
     }
     operator.store.announced();

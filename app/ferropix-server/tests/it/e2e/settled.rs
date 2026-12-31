@@ -128,6 +128,7 @@ async fn the_form_without_pseudonyms_goes_with_the_payload() {
         carrying: Some(Carrying {
             domain,
             without: Some(SecretString::from(String::from("synthetic"))),
+            decides: false,
         }),
     };
     let id = outbox::enqueue(store.pool(), store.sealer(), &message)

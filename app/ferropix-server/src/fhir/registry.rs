@@ -60,7 +60,7 @@ use crate::config::section::matching::Matching;
 use crate::feed::erase::trace::ERASED;
 use crate::feed::master::{MasterChange, MasterStep, Outcomes};
 use crate::feed::untaken::{Fed, listed, untaken};
-use crate::feed::{Context, FeedError, Feeder};
+use crate::feed::{Context, FeedError, Feeder, minted_records};
 use crate::fhir::left_out;
 use crate::fhir::pmir::{Refusal, answer_format, kept, refused, written};
 use crate::fhir::status::{Case, NO_GENDER};
@@ -251,7 +251,11 @@ async fn receive(registry: Arc<Registry>, request: Request) -> Response {
         let changes = outcomes.iter().flatten().flatten();
         let changes = changes.map(|applied| (applied.person, applied.changed));
         let exchange = exchange(&call, &message, outcome_of(&applied));
-        vec![records::telling(exchange, changes)]
+        let mut exchanges = vec![records::telling(exchange, changes)];
+        for applied in outcomes.iter().flatten().flatten() {
+            exchanges.extend(minted_records(&call, &applied.minted));
+        }
+        exchanges
     };
     let committed = registry
         .feeder

@@ -133,7 +133,18 @@ pub(super) async fn merge_moving(
     )
     .await?;
     let moved = sqlx::query(
-        "UPDATE pix.person SET status = 'merged', merged_into = $2
+        // A pseudonym its patient has that could be of either of the two is in no doubt.
+        "WITH RECURSIVE within (id) AS (
+             SELECT unnest(ARRAY[$1::uuid, $2::uuid])
+             UNION
+             SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
+         ), joined AS (
+             UPDATE pix.pseudonym_question SET state = 'first', answered_at = now()
+             WHERE state = 'open' AND NOT aside
+               AND first_person IN (SELECT id FROM within)
+               AND second_person IN (SELECT id FROM within)
+         )
+         UPDATE pix.person SET status = 'merged', merged_into = $2
          WHERE id = $1 AND status = 'active'",
     )
     .bind(merged.uuid())

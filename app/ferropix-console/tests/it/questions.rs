@@ -77,7 +77,8 @@ async fn the_answered_questions_are_a_page_of_their_own() {
     let left = |id: &str| {
         json!({
             "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record", "last": "3e1",
-            "made_at": "2026-12-12T08:30:00Z", "asked_at": "2026-12-18T07:40:00Z", "aside": false
+            "made_at": "2026-12-12T08:30:00Z", "asked_at": "2026-12-18T07:40:00Z", "aside": false,
+            "others": []
         })
     };
     Mock::given(method("GET"))

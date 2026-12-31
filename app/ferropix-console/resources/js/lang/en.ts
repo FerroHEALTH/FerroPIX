@@ -221,7 +221,7 @@ export const en = {
         look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,
         given: 'They are shown at this patient, beside what they have.',
         stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
-        neither: (others: number) => (others > 1 ? 'A mix, or nobody can tell' : 'Neither of the two'),
+        neither: (others: number): string => (others > 1 ? 'A mix, or nobody can tell' : 'Neither of the two'),
         neitherLine: (system: string) =>
             `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',

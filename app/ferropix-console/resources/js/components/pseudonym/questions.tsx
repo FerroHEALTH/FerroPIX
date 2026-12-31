@@ -151,7 +151,7 @@ function AnswerDialog({
     const t = useConsoleMessages();
     const w = t.whose;
     const format = useFormat();
-    const [place, setPlace] = useState<Place | ''>('');
+    const [place, setPlace] = useState<Place>('');
     const [reason, setReason] = useState('');
     const [missing, setMissing] = useState(false);
     const [processing, setProcessing] = useState(false);
@@ -201,7 +201,7 @@ function AnswerDialog({
                     legend={w.of}
                     name="whose"
                     value={place}
-                    onChange={(next) => setPlace(next as Place)}
+                    onChange={(next) => setPlace(next)}
                     choices={[
                         ...(answered ? [] : choice('first', question.first)),
                         ...question.others.flatMap((one) => choice(one.person, one)),

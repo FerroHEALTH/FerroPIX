@@ -176,7 +176,7 @@ and nothing is changed. [Take the other person's own record out](#take-one-recor
 answer or undo again. The question keeps its place until you do.
 
 **The pseudonyms of both then stay with the first patient,** and the other person gets a new one
-([#1460](https:\/\/github.com\/FerroHEALTH\/FerroPIX\/issues\/1460)). One of the two is the current one: that of
+([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). One of the two is the current one: that of
 the person who was in the index first, so it can be the other person's. For the systems that file under
 pseudonyms this means:
 

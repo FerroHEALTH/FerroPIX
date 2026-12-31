@@ -72,9 +72,9 @@ pub(super) struct Held {
     domain: Uuid,
     /// Whether a steward gave it back.
     returned: bool,
-    /// Whether the record of the patient is read by it: their own one, or the last one given
-    /// back while they have none.
-    current: bool,
+    /// The one the record of the patient is read by in that domain: their own one, or the last
+    /// one given back while they have none.
+    current: Option<Uuid>,
     /// Whether a record that leaves was in its person when it was made.
     leaves: bool,
     /// Whether a record that stays was.
@@ -137,7 +137,7 @@ pub(super) async fn read(
              WHERE r.replaced_by IS NOT NULL AND n.record <> ALL($2)
          )
          SELECT s.value, s.domain_id AS domain, s.returned,
-                s.value IS NOT DISTINCT FROM coalesce(
+                coalesce(
                     (SELECT o.value FROM pix.pseudonym o
                      WHERE o.person_id = $1 AND o.domain_id = s.domain_id), ",
         pseudonym::returned!("$1", "s.domain_id"),
@@ -171,7 +171,7 @@ pub(super) async fn settle(
         give(connection, (value, false), person).await?;
     }
     for one in held {
-        if one.current {
+        if one.current == Some(one.value) {
             // It can stand on the person an undo takes apart again.
             give(connection, (one.value, false), sides.staying).await?;
             doubt::ask(connection, one.value, sides, false).await?;

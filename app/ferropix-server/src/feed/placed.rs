@@ -15,11 +15,11 @@ use uuid::Uuid;
 use crate::feed::announce::{self, Change};
 use crate::feed::belonging::{self, Minted};
 use crate::feed::link::MergeKind;
-use crate::feed::link::merge::{Recording, merge_recorded};
+use crate::feed::link::merge::{Merged, Recording, merge_recorded};
 use crate::feed::returned::RETURN;
 use crate::feed::steward::DecideError;
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, merging};
+use crate::feed::{Context, FeedError, merging};
 use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -142,43 +142,29 @@ pub async fn answer(
     .execute(&mut *transaction)
     .await?;
 
-    let (action, merge) = match to.filter(|_| !stays) {
-        Some(person) => {
-            let record = made_with(&mut transaction, seen.value, person).await?;
-            let recording = Recording {
-                context,
-                kind: RETURN,
-                names: Subjects {
-                    record,
-                    pseudonym_domain: Some(seen.domain),
-                    ..Subjects::default()
-                },
-                reason: Some(reason),
-            };
-            let kind = MergeKind::Steward;
-            let merged = merge_recorded(&mut transaction, holder, person, kind, recording)
-                .await
-                .map_err(DecideError::Feed)?;
-            announce::minted(&mut transaction, store, person, seen.domain)
-                .await
-                .map_err(DecideError::Feed)?;
-            minted.push(Minted {
-                person,
-                namespace: seen.namespace.clone(),
-            });
-            (merged.action, Some(merged.merge))
-        }
-        None => {
-            let subjects = Subjects {
-                person: persons.first().copied(),
-                second_person: persons.get(1).copied(),
-                pseudonym_domain: Some(seen.domain),
-                ..Subjects::default()
-            };
-            let connection = &mut transaction;
-            let action = write::recorded(connection, PLACE, context, subjects, Some(reason));
-            (action.await?, None)
-        }
+    let (action, merge) = if let Some(person) = to.filter(|_| !stays) {
+        let merged = give(
+            &mut transaction,
+            store,
+            &seen,
+            (holder, person),
+            (reason, context),
+        );
+        let merged = merged.await.map_err(DecideError::Feed)?;
+        minted.push(Minted {
+            person,
+            namespace: seen.namespace.clone(),
+        });
+        (merged.action, Some(merged.merge))
+    } else {
+        let subjects = Subjects {
+            person: persons.first().copied(),
+            second_person: persons.get(1).copied(),
+            pseudonym_domain: Some(seen.domain),
+            ..Subjects::default()
+        };
+        let action = write::recorded(&mut transaction, PLACE, context, subjects, Some(reason));
+        (action.await?, None)
     };
     let placed = Placed {
         action,
@@ -187,6 +173,31 @@ pub async fn answer(
         merge,
     };
     Ok((transaction, placed))
+}
+
+/// Merges `holder`, which stands for the pseudonym of `asked`, into `person`, and tells the
+/// subscribers.
+async fn give(
+    connection: &mut PgConnection,
+    store: &Store,
+    asked: &Asked,
+    (holder, person): (PersonId, PersonId),
+    (reason, context): (&str, &Context),
+) -> Result<Merged, FeedError> {
+    let record = made_with(connection, asked.value, person).await?;
+    let recording = Recording {
+        context,
+        kind: RETURN,
+        names: Subjects {
+            record,
+            pseudonym_domain: Some(asked.domain),
+            ..Subjects::default()
+        },
+        reason: Some(reason),
+    };
+    let merged = merge_recorded(connection, holder, person, MergeKind::Steward, recording).await?;
+    announce::minted(connection, store, person, asked.domain).await?;
+    Ok(merged)
 }
 
 /// Closes the open question about `value`, which `person` was given another way.

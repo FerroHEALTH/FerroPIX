@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `GET {base}/operator/pseudonyms/questions`: the pseudonyms nobody could tell the patient of
-//! when two persons were taken apart, and `POST .../{id}/answer`, by which a steward says
-//! whose one is ([`crate::feed::placed`]).
+//! The questions about whose a pseudonym is, and a steward's answer to one.
+//!
+//! `GET {base}/operator/pseudonyms/questions` lists the pseudonyms nobody could tell the patient
+//! of when two persons were taken apart, and `POST .../{id}/answer` says whose one is
+//! ([`crate::feed::placed`]).
 //!
 //! The list masks the pseudonym and is recorded as shown for each patient it names. No
 //! specification governs the routes: our own design.

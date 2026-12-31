@@ -290,6 +290,26 @@ async fn the_upgrade_tells_the_patients_in_question_and_no_other() {
     assert!(!sent[before].contains(&other), "nobody else is sent");
 }
 
+#[tokio::test]
+async fn a_subscriber_without_the_pseudonyms_learns_of_no_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = one_patient().await;
+    subscribe(&harness.store, &stub, "/plain", None).await;
+    let taken = taken_out_as(&harness, "unknown").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    settled(&harness, 3).await;
+    let plain = bodies(&stub, "/plain").await;
+    assert_eq!(1, plain.len(), "it is told of the two patients");
+    assert!(!plain[0].contains(IN_QUESTION), "and of no question");
+    assert!(!plain[0].contains(&made), "nor of the pseudonym");
+    answered(&harness, false, "second").await;
+    settled(&harness, 4).await;
+    let plain = bodies(&stub, "/plain").await;
+    assert_eq!(1, plain.len(), "an answer changes nothing for it");
+}
+
 /// Passes over the message `id` as an administrator, by `body`.
 async fn skipped(harness: &Harness, id: &str, body: &Value) -> Answer {
     harness

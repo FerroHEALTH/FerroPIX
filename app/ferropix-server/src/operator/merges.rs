@@ -24,7 +24,7 @@ use ferropix_operator_api::patient::{DomainRef, Masked, Summary};
 use ferropix_operator_api::person::Whose;
 use http::StatusCode;
 use http::request::Parts;
-use ihe_atna::balp::{Exchange, Outcome};
+use ihe_atna::balp::Outcome;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use uuid::Uuid;

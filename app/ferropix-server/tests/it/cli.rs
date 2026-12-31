@@ -129,6 +129,45 @@ fn an_unknown_override_variable_refuses_the_start_and_names_the_key() {
 }
 
 #[test]
+fn config_check_warns_of_a_reader_that_would_get_no_pseudonyms_in_the_feed() {
+    let secrets = Secrets::new();
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("ferropix.toml");
+    let text = std::fs::read_to_string(quickstart()).expect("the quickstart is read");
+    let domain = "
+[[pseudonym_domain]]
+namespace = 'urn:oid:2.999.7.1'
+name = 'Clinical domain'
+reader_client_ids = ['synthetic-named', 'synthetic-reader']
+subscriber_client_ids = ['synthetic-named']
+";
+    std::fs::write(&path, text + domain).expect("the configuration is written");
+    let checked = |enabled: &str| {
+        let path = path.to_str().expect("a UTF-8 path");
+        let output = ferropix(
+            &["config", "check", "--config", path, "--set", enabled],
+            &secrets,
+        );
+        assert_eq!(
+            Some(0),
+            output.status.code(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        stdout
+            .lines()
+            .filter(|line| line.contains("warning:"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let warned = checked("pmir.enabled=true");
+    assert_eq!(1, warned.len(), "{warned:?}");
+    assert!(warned[0].contains("synthetic-reader"), "{warned:?}");
+    assert_eq!(Vec::<String>::new(), checked("pmir.enabled=false"));
+}
+
+#[test]
 fn config_check_names_the_first_error_and_exits_with_ex_config() {
     let secrets = Secrets::new();
     let directory = tempfile::tempdir().expect("a temporary directory");

@@ -93,6 +93,9 @@ pub struct PseudonymDomainPage {
     /// The pseudonyms whose person was merged into another since the first
     /// of the month, which now resolve to the survivor.
     pub repointed_this_month: u64,
+    /// The client ids that may read its pseudonyms, have a subscription that is sent to,
+    /// and are sent no pseudonyms.
+    pub subscribers_without: Vec<String>,
     /// The latest resolutions, the newest first, at most [`LATEST`].
     pub latest: Vec<ResolutionEntry>,
 }

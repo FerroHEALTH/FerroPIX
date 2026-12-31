@@ -59,6 +59,7 @@ use crate::operator::{
 use crate::problem::{self, Kind};
 use crate::store::pseudonym;
 use crate::store::record::PersonId;
+use crate::store::subscriber;
 
 /// The detail of an id that names no pseudonymisation domain.
 pub const NO_SUCH_DOMAIN: &str = "no pseudonymisation domain has this id";
@@ -269,8 +270,10 @@ async fn read_page(
     .bind(limit)
     .fetch_all(&mut *snapshot)
     .await?;
+    let without = subscriber::left_out_of(&mut *snapshot, id).await?;
     snapshot.commit().await?;
     Ok(Some(PseudonymDomainPage {
+        subscribers_without: without,
         domain: PseudonymDomain::from(row),
         added_this_month: count(added),
         repointed_this_month: count(repointed),

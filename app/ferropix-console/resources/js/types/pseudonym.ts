@@ -72,5 +72,6 @@ export interface PseudonymDomainPage {
     domain: PseudonymDomain;
     added_this_month: number;
     repointed_this_month: number;
+    subscribers_without: string[];
     latest: ResolutionEntry[];
 }

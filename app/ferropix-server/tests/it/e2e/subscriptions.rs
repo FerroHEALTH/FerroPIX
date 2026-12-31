@@ -13,7 +13,7 @@
 )]
 
 use ferropix_operator_api::overview::Overview;
-use ferropix_server::store::subscription;
+use ferropix_server::store::{subscriber, subscription};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use fhir_types::codec::Json as _;
@@ -177,17 +177,23 @@ async fn a_subscription_is_read_disabled_enabled_and_deleted() {
     let read = send(&harness, Method::GET, &uri, None).await;
     assert_eq!(StatusCode::OK, read.status, "{}", read.body);
     let mut off: Value = serde_json::from_str(&read.body).expect("JSON");
-    let resumes = serde_json::json!([{
-        "url": subscription::RESUMES,
-        "valueBoolean": true
-    }]);
-    assert_eq!(resumes, off["extension"], "the feed states that it resumes");
+    let states = serde_json::json!([
+        { "url": subscription::RESUMES, "valueBoolean": true },
+        { "url": subscriber::PSEUDONYMS, "extension": [
+            { "url": subscriber::CARRIED, "valueBoolean": false },
+            { "url": subscriber::TEXT, "valueString": subscriber::NONE },
+        ] },
+    ]);
+    assert_eq!(
+        states, off["extension"],
+        "the feed states that it resumes and carries no pseudonyms"
+    );
     off["status"] = Value::String(String::from("off"));
     let disabled = send(&harness, Method::PUT, &uri, Some(&off)).await;
     assert_eq!(StatusCode::OK, disabled.status, "{}", disabled.body);
     let written: Value = serde_json::from_str(&disabled.body).expect("JSON");
     assert_eq!(
-        resumes, written["extension"],
+        states, written["extension"],
         "once, when it is written back"
     );
     assert!(

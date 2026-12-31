@@ -62,6 +62,13 @@ fn shown(listed: Listed) -> wired::Subscription {
         status: listed.status,
         headers: listed.headers,
         made_at: listed.made_at,
+        pseudonyms_of: listed.told.carries.map(|domain| domain.namespace),
+        pseudonyms_left_out: listed
+            .told
+            .left_out
+            .into_iter()
+            .map(|domain| domain.namespace)
+            .collect(),
     }
 }
 

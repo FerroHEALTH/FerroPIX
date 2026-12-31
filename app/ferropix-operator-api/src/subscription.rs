@@ -35,6 +35,13 @@ pub struct Subscription {
     pub headers: Vec<String>,
     /// When it was made, RFC 3339 UTC.
     pub made_at: String,
+    /// The namespace of the pseudonym domain whose pseudonyms its messages carry;
+    /// absent when they carry none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pseudonyms_of: Option<String>,
+    /// The namespaces of the pseudonym domains its client may read and whose
+    /// pseudonyms its messages do not carry.
+    pub pseudonyms_left_out: Vec<String>,
 }
 
 /// What `GET {base}/operator/subscriptions` answers with.

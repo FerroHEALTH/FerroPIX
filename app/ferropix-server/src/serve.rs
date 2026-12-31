@@ -323,6 +323,11 @@ async fn start_store(
     store::pseudonym::seed(&store, &settings.pseudonym_domains)
         .await
         .map_err(ServeError::Store)?;
+    if settings.pmir.enabled {
+        store::subscriber::warn_left_out(&store)
+            .await
+            .map_err(ServeError::Store)?;
+    }
     let mut store = announcing(store, settings, wake);
     if let Some(journal) = &journal {
         store = store.with_journal(journal.clone());

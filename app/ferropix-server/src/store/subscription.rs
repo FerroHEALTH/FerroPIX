@@ -35,6 +35,7 @@ use crate::feed::load;
 use crate::store::channel_header::{Headers, NoValue};
 use crate::store::outbox::Claimed;
 use crate::store::seal::Sealer;
+use crate::store::subscriber::{self, PSEUDONYMS, Told};
 use crate::store::{Store, StoreError};
 
 /// The extension by which a `Subscription` states that its feed goes on with the
@@ -128,7 +129,10 @@ pub async fn create(
     .execute(&mut *connection)
     .await?;
     load::begin(&mut *connection, id).await?;
-    Ok(Ok(answered(resource, &headers)))
+    let told = subscriber::told(&mut *connection, &[client]).await?;
+    let told = told.get(client).cloned().unwrap_or_default();
+    told.warn(client);
+    Ok(Ok(answered(resource, &headers, &told)))
 }
 
 /// Reads the live subscription `id` of the client `client`, `None` when it has
@@ -156,13 +160,15 @@ pub async fn read(
     .bind(client)
     .fetch_optional(store.pool())
     .await?;
+    let told = subscriber::told(store.pool(), &[client]).await?;
+    let told = told.get(client).cloned().unwrap_or_default();
     found
         .map(|(resource, status, error, sealed)| {
             let mut resource = resource.0;
             resource.status = status.as_str().into();
             resource.error = error.map(|error| error.as_str().into());
             let headers = Headers::opened(store.sealer(), id, sealed.as_deref())?;
-            Ok(answered(resource, &headers))
+            Ok(answered(resource, &headers, &told))
         })
         .transpose()
 }
@@ -250,11 +256,14 @@ pub async fn update(
     .bind(status == "active")
     .execute(&mut *connection)
     .await?;
+    let told = subscriber::told(&mut *connection, &[client]).await?;
+    let told = told.get(client).cloned().unwrap_or_default();
     if status == "active" {
         load::begin(&mut *connection, id).await?;
+        told.warn(client);
     }
     Ok(Updated::Done {
-        subscription: Box::new(answered(resource, &headers)),
+        subscription: Box::new(answered(resource, &headers, &told)),
         claimed: owner.is_none(),
     })
 }
@@ -302,6 +311,8 @@ pub struct Listed {
     pub headers: Vec<String>,
     /// When it was made, RFC 3339 UTC.
     pub made_at: String,
+    /// What its messages carry of the pseudonyms its client may read.
+    pub told: Told,
 }
 
 /// Returns every live subscription, those with no client on record first and
@@ -327,8 +338,11 @@ pub async fn list(store: &Store) -> Result<Vec<Listed>, StoreError> {
     )
     .fetch_all(store.pool())
     .await?;
+    let clients: Vec<&str> = rows.iter().filter_map(|row| row.1.as_deref()).collect();
+    let told = subscriber::told(store.pool(), &clients).await?;
     rows.into_iter()
         .map(|(id, client, endpoint, status, sealed, made_at)| {
+            let told = client.as_ref().and_then(|client| told.get(client));
             let headers = Headers::opened(store.sealer(), id, sealed.as_deref())?;
             Ok(Listed {
                 id,
@@ -338,6 +352,7 @@ pub async fn list(store: &Store) -> Result<Vec<Listed>, StoreError> {
                 status,
                 headers: headers.names(),
                 made_at,
+                told: told.cloned().unwrap_or_default(),
             })
         })
         .collect()
@@ -611,16 +626,17 @@ fn stored(requested: &RequestedSubscription, id: Uuid, status: &str) -> (Subscri
     resource.id = Some(id.to_string());
     resource.status = status.into();
     resource.error = None;
-    // A subscriber that writes back what it read carries the Registry's statement.
+    // A subscriber that writes back what it read carries the Registry's statements.
     resource
         .extension
-        .retain(|extension| extension.url != RESUMES);
+        .retain(|extension| extension.url != RESUMES && extension.url != PSEUDONYMS);
     (resource, headers)
 }
 
-/// `resource` as the Registry answers it: with the names of its `headers`, and
-/// the statement that its feed resumes ([`RESUMES`]).
-fn answered(mut resource: Subscription, headers: &Headers) -> Subscription {
+/// `resource` as the Registry answers it: with the names of its `headers`, the
+/// statement that its feed resumes ([`RESUMES`]) and what it carries of the
+/// pseudonyms ([`PSEUDONYMS`]).
+fn answered(mut resource: Subscription, headers: &Headers, told: &Told) -> Subscription {
     resource.channel.header = headers
         .names()
         .into_iter()
@@ -631,6 +647,7 @@ fn answered(mut resource: Subscription, headers: &Headers) -> Subscription {
         value: Some(ExtensionValue::Boolean(true.into())),
         ..Extension::default()
     });
+    resource.extension.push(told.extension());
     resource
 }
 

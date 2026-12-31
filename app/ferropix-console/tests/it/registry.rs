@@ -310,6 +310,7 @@ async fn the_pseudonym_domains_and_one_domain_read_the_server() {
                 domain: pseudonym_domain(),
                 added_this_month: 1,
                 repointed_this_month: 0,
+                subscribers_without: vec![String::from("synthetic-research")],
                 latest: Vec::new(),
             }),
         )

@@ -102,6 +102,21 @@ operator API or the console. Name a client only when its software takes a
 pseudonym in the feed: one that refuses the message holds back every later
 message to it.
 
+**To see who gets none:** a client that may read a domain and subscribes without
+being in `subscriber_client_ids` gets a feed without pseudonyms. FerroPIX says so in
+five places:
+
+- each answer to the client's `Subscription`, in words
+  ([Subscriptions](pmir-registry.md#subscriptions-iti-94));
+- a warning in the log when it subscribes and at each start, with the client and the
+  domain;
+- `GET {base}/operator/subscriptions`: `pseudonyms_of` is the domain a subscription
+  carries, and `pseudonyms_left_out` are those its client may read and is not sent;
+- the page of the domain in the console;
+- `ferropix config check`, which reads the file alone. It cannot know who subscribes,
+  so it names every client that may read a domain and is in no list of subscribers.
+  For a client that never subscribes, such as an interface engine, you can ignore it.
+
 The subscriptions that client makes then carry the pseudonyms of the domain:
 
 - **With every change of a patient,** as one more `Patient.identifier`: the

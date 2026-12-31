@@ -223,9 +223,9 @@ async fn before_the_upgrade(harness: &Harness) {
     }
 }
 
-/// Takes the laboratory's record out as the versions before 0118 did, which left every
-/// pseudonym where it stood.
-async fn taken_out_before(harness: &Harness) {
+/// Takes the laboratory's record out as the versions before 0118 did by an action of `kind`,
+/// which left every pseudonym where it stood.
+pub(super) async fn taken_out_before(harness: &Harness, kind: &str) {
     for statement in [
         "WITH moved AS (
              UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp())
@@ -236,13 +236,14 @@ async fn taken_out_before(harness: &Harness) {
              INSERT INTO pix.person DEFAULT VALUES RETURNING id
          )
          INSERT INTO pix.steward_action (kind, actor, person_id, second_person_id, record_id, reason)
-         SELECT 'separate', 'synthetic-steward', m.person_id, p.id, m.record_id, 'two patients'
+         SELECT $1, 'synthetic-steward', m.person_id, p.id, m.record_id, 'two patients'
          FROM moved m, made p",
         "INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
          SELECT record_id, second_person_id, 'steward', tstzrange(clock_timestamp(), NULL), actor
-         FROM pix.steward_action WHERE kind = 'separate'",
+         FROM pix.steward_action WHERE kind = $1",
     ] {
         sqlx::query(statement)
+            .bind(kind)
             .execute(harness.store.pool())
             .await
             .expect("the record is taken out");
@@ -281,7 +282,7 @@ async fn undone_before(harness: &Harness) {
 
 /// Upgrades the store from 0117. Returns what the query of the upgrade page counts before it:
 /// the questions, and those about one that is then shown at nobody.
-async fn upgraded(harness: &Harness) -> (i64, i64) {
+pub(super) async fn upgraded(harness: &Harness) -> (i64, i64) {
     before_the_upgrade(harness).await;
     let query = queries().pop().expect("the last query of the page");
     let counted = sqlx::query_as(sqlx::AssertSqlSafe(query))
@@ -306,7 +307,7 @@ async fn the_upgrade_asks_whose_a_current_pseudonym_is_and_leaves_it_until_the_a
         (LABORATORY_FIRST, "neither", (false, false)),
     ] {
         let (harness, made) = made_while_one(order).await;
-        taken_out_before(&harness).await;
+        taken_out_before(&harness, "separate").await;
         assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
         assert_eq!((true, false), named_at(&harness, &made).await, "it stays");
         let list = listed(&harness).await;
@@ -326,7 +327,7 @@ async fn the_upgrade_takes_a_former_pseudonym_from_the_other_patient_and_asks() 
     }
     let (harness, hospital, laboratory) = merged(HOSPITAL_FIRST).await;
     assert!(names(&harness, HOSPITAL, &laboratory).await, "as old");
-    taken_out_before(&harness).await;
+    taken_out_before(&harness, "separate").await;
     assert_eq!((1, 1), upgraded(&harness).await, "the page counts it");
     assert_eq!((true, false), named_at(&harness, &hospital).await);
     assert_eq!((false, false), named_at(&harness, &laboratory).await);
@@ -361,7 +362,7 @@ async fn the_upgrade_asks_about_a_first_patient_who_was_merged_on_since() {
         return;
     }
     let (harness, _hospital, laboratory) = merged(HOSPITAL_FIRST).await;
-    taken_out_before(&harness).await;
+    taken_out_before(&harness, "separate").await;
     feed(&harness, (PRACTICE_DOMAIN, "P-1"), "Cor", None).await;
     let first = person_of(&harness, "H-1").await.to_string();
     let survivor = person_of(&harness, "P-1").await.to_string();
@@ -380,7 +381,7 @@ async fn the_upgrade_asks_about_a_record_its_source_replaced_since() {
         return;
     }
     let (harness, _hospital, laboratory) = merged(HOSPITAL_FIRST).await;
-    taken_out_before(&harness).await;
+    taken_out_before(&harness, "separate").await;
     merged_by(&harness, LABORATORY_DOMAIN, "L-1", "L-2").await;
     let first = person_of(&harness, "H-1").await.to_string();
     let named = asked_at_the_upgrade(&harness, &laboratory, "L-2").await;
@@ -395,13 +396,26 @@ async fn the_upgrade_asks_about_a_pseudonym_the_undo_of_the_merge_left_without_a
     }
     for order in [HOSPITAL_FIRST, LABORATORY_FIRST] {
         let (harness, hospital, laboratory) = merged(order).await;
-        taken_out_before(&harness).await;
+        taken_out_before(&harness, "separate").await;
         undone_before(&harness).await;
         let named = asked_at_the_upgrade(&harness, &laboratory, "L-1").await;
         assert_eq!(None, named, "{order:?}: it was made for the second alone");
         assert_eq!((false, true), named_at(&harness, &laboratory).await);
         assert_eq!((true, false), named_at(&harness, &hospital).await);
     }
+}
+
+#[tokio::test]
+async fn the_upgrade_asks_about_a_record_that_left_by_a_corrected_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    taken_out_before(&harness, "correct-number").await;
+    assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
+    let list = listed(&harness).await;
+    assert_eq!((1, false), (list.total, list.rows[0].aside));
+    assert_eq!((true, false), named_at(&harness, &made).await);
 }
 
 #[tokio::test]
@@ -434,7 +448,7 @@ async fn the_undo_of_an_answer_to_the_upgrade_opens_its_question_again() {
         return;
     }
     let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
-    taken_out_before(&harness).await;
+    taken_out_before(&harness, "separate").await;
     assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
     let asked = listed(&harness).await.rows[0].id.clone();
     let answer = answered(&harness, &asked, "second").await;

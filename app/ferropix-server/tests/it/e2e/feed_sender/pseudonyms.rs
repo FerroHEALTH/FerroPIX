@@ -154,6 +154,14 @@ pub(super) async fn settled(harness: &Harness, count: usize) {
     .await;
 }
 
+/// Sends what waits until `count` rows are settled and each load found its end, so that none
+/// goes on beside what follows.
+pub(super) async fn loaded(harness: &Harness, count: usize) {
+    settled(harness, count).await;
+    while load::step(&harness.store).await.expect("the load goes on") {}
+    settled(harness, count).await;
+}
+
 /// The bodies `stub` received on `route`, in order.
 pub(super) async fn bodies(stub: &MockServer, route: &str) -> Vec<String> {
     stub.received_requests()

@@ -23,12 +23,14 @@ use wiremock::MockServer;
 use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of, undo_latest};
 use super::super::operator::{document, get, post};
 use super::super::pixm::{Answer, Harness};
+use super::super::placed::{taken_out_before, upgraded};
 use super::super::silent::carrying;
 use super::super::taken_out::taken_out_as;
 use super::super::unread::fed;
 use super::pseudonyms::{
-    EHR, NAMESPACE, bodies, carried, minted_of, of, settled, started, subscribe,
+    EHR, NAMESPACE, bodies, carried, loaded, minted_of, of, settled, started, subscribe,
 };
+use super::rows;
 
 /// The extension as its definition names it.
 const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question";
@@ -110,7 +112,7 @@ async fn one_patient() -> (Harness, MockServer, String) {
     feed(&harness, LABORATORY, "Ada", Some(0)).await;
     let made = minted_of(&harness, HOSPITAL).await;
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
-    settled(&harness, 1).await;
+    loaded(&harness, 1).await;
     (harness, stub, made)
 }
 
@@ -213,7 +215,7 @@ async fn a_corrected_number_tells_both_patients_and_a_wrong_first_is_answered_ag
     fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
     let made = minted_of(&harness, HOSPITAL).await;
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
-    settled(&harness, 1).await;
+    loaded(&harness, 1).await;
     fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-2")).await;
     settled(&harness, 2).await;
     let (hospital, laboratory) = patients(&harness).await;
@@ -264,6 +266,28 @@ async fn a_later_subscription_is_sent_the_last_word_on_each() {
     let sent = bodies(&stub, "/later").await;
     let decided = each([(&hospital, "neither"), (&laboratory, "neither")]);
     assert_eq!(decided, states(&sent[0], &made));
+}
+
+#[tokio::test]
+async fn the_upgrade_tells_the_patients_in_question_and_no_other() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = one_patient().await;
+    let elsewhere = (HOSPITAL_DOMAIN, "H-9");
+    feed(&harness, elsewhere, "Bea", Some(1)).await;
+    let _theirs = minted_of(&harness, elsewhere).await;
+    let before = rows(&harness.store).await.len();
+    settled(&harness, before).await;
+    taken_out_before(&harness, "separate").await;
+    assert_eq!((1, 0), upgraded(&harness).await, "one question");
+    settled(&harness, before + 1).await;
+    let (hospital, laboratory) = patients(&harness).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let open = each([(&hospital, "open"), (&laboratory, "open")]);
+    assert_eq!(open, states(&sent[before], &made));
+    let other = person_of(&harness, elsewhere.1).await.to_string();
+    assert!(!sent[before].contains(&other), "nobody else is sent");
 }
 
 /// Passes over the message `id` as an administrator, by `body`.

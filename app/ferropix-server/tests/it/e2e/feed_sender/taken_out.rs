@@ -14,7 +14,7 @@ use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of};
 use super::super::operator::{document, get, post};
 use super::super::pixm::Harness;
 use super::super::taken_out::taken_out_as;
-use super::pseudonyms::{EHR, bodies, carried, minted_of, of, settled, started, subscribe};
+use super::pseudonyms::{EHR, bodies, carried, loaded, minted_of, of, settled, started, subscribe};
 
 /// The current pseudonym the store has for `person`.
 async fn own(harness: &Harness, person: &str) -> String {
@@ -37,7 +37,7 @@ async fn a_doubtful_pseudonym_is_told_of_nobody_until_a_steward_says_whose_it_is
     feed(&harness, LABORATORY, "Ada", Some(0)).await;
     let made = minted_of(&harness, HOSPITAL).await;
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
-    settled(&harness, 1).await;
+    loaded(&harness, 1).await;
     let taken = taken_out_as(&harness, "unknown").await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     settled(&harness, 2).await;

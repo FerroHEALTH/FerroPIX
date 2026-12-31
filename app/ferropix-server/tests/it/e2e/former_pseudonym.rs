@@ -341,3 +341,28 @@ async fn a_former_pseudonym_with_no_record_left_that_was_there_stays_and_is_aske
     assert!(!about.aside, "at the first patient");
     assert_eq!(patients(&harness, &["P-1", "H-7"]).await, named(about));
 }
+
+#[tokio::test]
+async fn an_undo_gives_back_the_only_pseudonym_the_two_had_after_a_record_was_taken_out() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    for record in HOSPITAL_FIRST {
+        feed(&harness, record, "Ada", Some(0)).await;
+    }
+    feed(&harness, PRACTICE, "Bea", None).await;
+    let theirs = only(&harness, PRACTICE).await;
+    merged_into(&harness, "P-1", "H-1").await;
+    take_out(&harness, LABORATORY).await;
+    let (current, old) = current_and_old(&asked(&harness, HOSPITAL).await);
+    assert_ne!(vec![theirs.clone()], current, "a new one of their own");
+    assert_eq!(vec![theirs.clone()], old, "it stays with who had it");
+
+    let last = latest_merge(&harness).await;
+    let seen = revert_preview(&harness, &last).await;
+    let undone = revert(&harness, &last, &seen).await;
+    assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+    assert_eq!(theirs, only(&harness, PRACTICE).await, "what they had");
+    assert_eq!(current, vec![only(&harness, HOSPITAL).await], "their own");
+}

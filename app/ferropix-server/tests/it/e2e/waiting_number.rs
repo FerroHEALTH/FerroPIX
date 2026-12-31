@@ -8,7 +8,7 @@
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
-use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::waiting_person::{another, asked, nothing_asked, one, questions, undo};
 
 /// A father with a national number of his own.

@@ -28,6 +28,8 @@ pub struct Open {
     pub deaths: u64,
     /// How long the oldest has waited, in whole seconds; zero when there is none.
     pub oldest_seconds: u64,
+    /// How long the oldest that reports a death has waited, as [`Self::oldest_seconds`].
+    pub oldest_death_seconds: u64,
 }
 
 /// Counts the open questions, those of a removed record left out.
@@ -35,9 +37,10 @@ pub struct Open {
 /// # Errors
 /// Returns [`StoreError`] when the statement fails.
 pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
-    let (questions, deaths, seconds): (i64, i64, i64) = sqlx::query_as(
+    let (questions, deaths, seconds, death_seconds): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE q.death),
-                coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint
+                coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint,
+                coalesce(extract(epoch FROM now() - min(q.asked_at) FILTER (WHERE q.death)), 0)::bigint
          FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
          WHERE q.state = 'open' AND r.removed_at IS NULL",
     )
@@ -47,10 +50,11 @@ pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
         questions: u64::try_from(questions).unwrap_or_default(),
         deaths: u64::try_from(deaths).unwrap_or_default(),
         oldest_seconds: u64::try_from(seconds).unwrap_or_default(),
+        oldest_death_seconds: u64::try_from(death_seconds).unwrap_or_default(),
     })
 }
 
-/// Counts the questions of `store` every minute into two gauges of `telemetry`, until the
+/// Counts the questions of `store` every minute into four gauges of `telemetry`, until the
 /// task is aborted.
 #[must_use]
 pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
@@ -63,6 +67,15 @@ pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
         .u64_gauge("ferropix.questions.oldest.age")
         .with_unit("s")
         .with_description("How long the oldest open question has waited.")
+        .build();
+    let deaths = meter
+        .u64_gauge("ferropix.questions.deaths")
+        .with_description("Open questions with a message that reports a death.")
+        .build();
+    let oldest_death = meter
+        .u64_gauge("ferropix.questions.oldest.death.age")
+        .with_unit("s")
+        .with_description("How long the oldest open question that reports a death has waited.")
         .build();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(EVERY);
@@ -77,6 +90,8 @@ pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
                 Ok(open) => {
                     questions.record(open.questions, &[]);
                     oldest.record(open.oldest_seconds, &[]);
+                    deaths.record(open.deaths, &[]);
+                    oldest_death.record(open.oldest_death_seconds, &[]);
                 }
                 Err(error) => tracing::warn!(
                     error = %ferrohealth_server::run::chain(&error),

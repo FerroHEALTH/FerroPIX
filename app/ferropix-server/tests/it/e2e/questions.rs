@@ -235,7 +235,13 @@ async fn the_dashboard_and_the_gauges_count_what_waits() {
         .lines()
         .find(|line| line.starts_with("ferropix_questions_open"));
     assert!(open.is_some_and(|line| line.ends_with(" 1")), "{open:?}");
-    assert!(text.contains("ferropix_questions_oldest_age_seconds"));
+    for gauge in [
+        "ferropix_questions_oldest_age_seconds",
+        "ferropix_questions_deaths",
+        "ferropix_questions_oldest_death_age_seconds",
+    ] {
+        assert!(text.contains(gauge), "{gauge}");
+    }
 }
 
 #[tokio::test]
@@ -253,6 +259,25 @@ async fn a_message_that_reports_a_death_stands_first_with_its_day_until_it_is_an
     let oda = serde_json::from_str(&oda.replacen(r#""gender""#, died, 1)).expect("a patient");
     let kept = harness.feed(HOSPITAL_DOMAIN, "H-2", &oda).await;
     assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, kept.status);
+    sqlx::query(
+        "UPDATE pix.holder_question
+         SET asked_at = asked_at - CASE WHEN death THEN interval '1 hour' ELSE interval '5 hours' END",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("the hours pass");
+    let counted = async || {
+        let mut connection = harness.store.pool().acquire().await.expect("a connection");
+        let open = watch::open(&mut connection)
+            .await
+            .expect("the questions count");
+        (
+            open.deaths,
+            open.oldest_death_seconds.checked_div(3600),
+            open.oldest_seconds.checked_div(3600),
+        )
+    };
+    assert_eq!((1, Some(1), Some(5)), counted().await);
     let page = listed(&harness, "").await;
     let day = |death: &Option<question::Death>| death.as_ref().and_then(|one| one.date.clone());
     let days: Vec<Option<String>> = page.rows.iter().map(|row| day(&row.death)).collect();
@@ -270,6 +295,7 @@ async fn a_message_that_reports_a_death_stands_first_with_its_day_until_it_is_an
     let another = answered(&harness, &question, Verdict::AnotherPatient, "two charts").await;
     assert_eq!(StatusCode::OK, another.status, "{}", another.body);
     assert_eq!((1, 0), count().await);
+    assert_eq!((0, Some(0), Some(5)), counted().await);
     let marked: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.holder_question WHERE death")
         .fetch_one(harness.store.pool())
         .await

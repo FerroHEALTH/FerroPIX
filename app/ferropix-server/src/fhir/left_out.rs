@@ -53,6 +53,14 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
             IssueType::BusinessRule,
             "the period is not stored: a later message stated another one for this identifier",
         ),
+        Why::Before => (
+            IssueType::BusinessRule,
+            "the period is not stored: it ended before the first day held of this identifier; if that first day is wrong, send the right one alone, and then the last day",
+        ),
+        Why::Unordered => (
+            IssueType::BusinessRule,
+            "the period is not stored: another one is held, and it is not known which is the later one; if this one is right, send the patient again with it",
+        ),
         Why::Lifted => (
             IssueType::BusinessRule,
             "the last day sent before is taken away: this message states the identifier without one; if the identifier does end, send the patient again with the last day",

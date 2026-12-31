@@ -158,9 +158,23 @@ is left: have the source send that person again.
 **One person answers in both products.** Where FerroBRIDGE holds results for the same question, answer
 here first, and there in the same words.
 
+**"One patient" can be refused,** when a message that waits cannot be stored any more. The page says
+so, and nothing was changed. Have the source send two messages: the new name with the birth date as
+it was, and then the birth date. That answers the question. When the domain of the number was
+retired, no message under it is taken any more.
+
+**Look at the person after "one patient" and after its undo.** When the other person has a record of their
+own from another source, under their own national number, "one patient" joins it to this one. The undo
+puts the number right and leaves that record where it is: both are still one person, and nobody asks
+you ([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). [Take that record
+out](#take-one-record-out). They are two from then on, and the pseudonyms of both stay with the first
+patient: tell the systems that filed under them.
+
 **Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
 back, as long as the source has changed nothing since. After that the undo is refused, and the source
-has to send the right patient. Systems are told of the change, but what they filed in between stays
+has to send the right patient. What the source sent in the meantime about the patient of before is
+stored as well, a death too, and its question ends. A death that states another name, birth date or
+national number stays for you to answer. Systems are told of the change, but what they filed in between stays
 where it is. After "another patient" the next message about that
 person is asked again. When something changed since you opened the page, your answer is refused and
 you read it again.

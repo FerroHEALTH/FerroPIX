@@ -29,10 +29,10 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
-use crate::feed::Feeder;
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports::{self, Numbers};
 use crate::feed::waiting::{self, Waiting, answer};
+use crate::feed::{FeedError, Feeder};
 use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
 use crate::operator::{
@@ -48,6 +48,19 @@ pub const NO_SUCH_QUESTION: &str = "no question has this id, or its number was r
 /// The detail of an answer on what changed since it was read.
 pub const STALE: &str =
     "the question was answered, or a message or the record changed since it was read; reload it";
+
+/// The detail of an answer about a number whose domain was retired since the message came.
+pub const RETIRED: &str =
+    "the domain of the number was retired, so no message under it is applied; nothing was changed";
+
+/// The detail of an answer whose messages do not say which patient of the number they mean.
+pub const UNCLEAR: &str = "the number had another patient, and a message that waits does not say which of them it means; nothing was changed: have the source send the new name with the birth date as it was, and then the birth date";
+
+/// The detail of an answer whose messages hold a number that is refused.
+pub const NUMBER_REFUSED: &str = "a number in a message that waits is not taken any more: its domain refuses it, or it was erased; nothing was changed: have the source send the new name with the birth date as it was, and then the birth date";
+
+/// The detail of an answer whose messages are refused for another reason.
+pub const NOT_APPLIED: &str = "a message that waits is not taken any more; nothing was changed: have the source send the new name with the birth date as it was, and then the birth date";
 
 /// The detail of an answer that names no message.
 pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
@@ -148,6 +161,12 @@ async fn finish(
         Err(DecideError::Feed(error)) if error.retryable() => {
             return problem::refuse(Kind::Stale, STALE);
         }
+        Err(DecideError::Feed(FeedError::UnknownDomain)) => {
+            return problem::refuse(Kind::Retired, RETIRED);
+        }
+        Err(DecideError::Feed(error)) if error.refuses_change() => {
+            return problem::refuse(Kind::MessageRefused, unapplied(&error));
+        }
         Err(error) => {
             tracing::error!(error = %ferrohealth_server::run::chain(&error), "an answer to a question could not be applied");
             return wire::failed(&OperatorError::Unadmitted("waiting message"));
@@ -172,6 +191,15 @@ async fn finish(
         written: answered.written,
     };
     outcome::body(StatusCode::OK, &answer, wire::JSON)
+}
+
+/// Returns why `error` refuses a message that waits, with what helps.
+const fn unapplied(error: &FeedError) -> &'static str {
+    match error {
+        FeedError::HolderUnclear(_) => UNCLEAR,
+        FeedError::Identifier { .. } | FeedError::Erased(_) => NUMBER_REFUSED,
+        _ => NOT_APPLIED,
+    }
 }
 
 /// Returns where a question stands that the store spells `stored`.

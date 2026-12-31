@@ -5,6 +5,7 @@
 //! steward, behind `FERROPIX_E2E` (#1428). No specification governs this: our own design.
 //! Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::problem::Problem;
 use ferropix_operator_api::question::{self, Kind, Verdict};
 use ferropix_server::feed::waiting::answer::{self, Answer};
 use ferropix_server::feed::{Context, Feeder};
@@ -16,8 +17,8 @@ use http::{Method, StatusCode};
 use uuid::Uuid;
 
 use super::decisions::patient;
+use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::feeds::condition;
-use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::operator::{document, get, post};
 use super::pixm;
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};
@@ -185,6 +186,42 @@ async fn when_one_kept_message_fails_none_is_applied_and_the_question_stays() {
     assert_eq!(StatusCode::INTERNAL_SERVER_ERROR, failed.status);
     sent.has(MIRA.local(), 1).await;
     asked(&sent, 2).await;
+}
+
+#[tokio::test]
+async fn one_patient_says_why_a_kept_message_is_refused_and_changes_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    // A number that had another patient, as one of a domain that was `authoritative` before, and
+    // a domain that was retired while the message waited.
+    let reissued = "UPDATE pix.source_record SET reissued = true";
+    let retired = "UPDATE pix.identifier_domain SET retired_at = now() WHERE kind = 'local'";
+    for face in FACES {
+        for (before, refusal, says) in [
+            (reissued, "message-refused", "does not say which"),
+            (retired, "retired", "was retired"),
+        ] {
+            let sent = asking(face).await;
+            let answer = asked(&sent, 1).await;
+            sqlx::raw_sql(before)
+                .execute(sent.store().pool())
+                .await
+                .expect("what changed since the message came");
+            let refused = one(&sent, &answer).await;
+            assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+            let problem: Problem = serde_json::from_str(&refused.body).expect("a problem");
+            assert_eq!(Some(refusal), problem.slug(), "{face:?}");
+            let detail = problem.detail.unwrap_or_default();
+            assert!(detail.contains(says) && detail.contains("nothing was changed"));
+            assert!(
+                !detail.contains("Ilse") && !detail.contains("H-1"),
+                "{detail}"
+            );
+            sent.has(MIRA.local(), 1).await;
+            asked(&sent, 1).await;
+        }
+    }
 }
 
 #[tokio::test]

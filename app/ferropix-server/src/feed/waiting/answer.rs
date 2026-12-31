@@ -11,11 +11,11 @@ use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;
 use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{Connection as _, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::person::{self, digests};
-use super::{Waiting, messages, opened, sealed, stand};
+use super::person::{self, digests, firsts, subject};
+use super::{Waiting, messages, open, opened, sealed, stand};
 use crate::feed::attempt::current;
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports;
@@ -273,7 +273,7 @@ pub async fn one(
     let before = sealed(keys, answer.question, number, &held)?;
     reports::keep_death(&mut waiting, &held);
     // The feed takes its locks first, and what was shown is asked again under them.
-    feeder.take(&mut transaction, &waiting).await?;
+    feeder.take(&mut transaction, &waiting, true).await?;
     let asked = asked(&mut transaction, answer.question, "open").await?;
     let last: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM pix.waiting_message WHERE question_id = $1 ORDER BY id DESC LIMIT 1",
@@ -366,6 +366,40 @@ async fn apart(
     Ok(())
 }
 
+/// Applies what waits on `record` about the patient `back`, who has it again: a message of
+/// theirs was asked about while the record held the other person. A question is one of these
+/// when its messages state the first given name of `back`, and it stays when one of them would
+/// wait again, as a death with another birth date does.
+///
+/// No specification governs this: our own design.
+async fn returned(
+    feeder: &Feeder,
+    transaction: &mut Transaction<'static, Postgres>,
+    (record, back): (RecordId, &Patient),
+) -> Result<(), DecideError> {
+    let back = subject(back);
+    let mut waiting = open(&mut *transaction, feeder.store.sealer(), record).await?;
+    waiting.sort_by_key(|(_question, messages)| messages.first().map(|first| first.id));
+    for (question, messages) in waiting {
+        let person = subject(&person::of(&messages));
+        if firsts(&person).is_disjoint(&firsts(&back)) {
+            continue;
+        }
+        let mut step = transaction.begin().await?;
+        sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
+            .bind(question)
+            .execute(&mut *step)
+            .await?;
+        stand(&mut step, record).await?;
+        match feeder.take(&mut step, &messages, false).await {
+            Ok(()) => step.commit().await?,
+            Err(error) if error.refuses_change() => step.rollback().await?,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 /// A question that is undone: its record, the version of that, its state, the patient before and the
 /// version the answer wrote.
 type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
@@ -373,7 +407,8 @@ type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
 /// Undoes the answer to a question.
 ///
 /// After [`one`] the record holds the patient again whom it
-/// held before, and the other person is another patient from now on. It is refused as stale
+/// held before, with what they were sent since, and the other person is another
+/// patient from now on. It is refused as stale
 /// once its Source changed the record since, whose change it would take away. After [`another`] the
 /// question is as if it was never asked, and the next message of that person asks it. The
 /// caller commits.
@@ -432,7 +467,7 @@ pub async fn undo(
         context: context.clone(),
     };
     feeder
-        .take(&mut transaction, std::slice::from_ref(&back))
+        .take(&mut transaction, std::slice::from_ref(&back), true)
         .await?;
     let asked = asked(&mut transaction, question, "one").await?;
     // The patient before is one version more than what was shown.
@@ -443,6 +478,7 @@ pub async fn undo(
     }
     apart(&mut transaction, question, given).await?;
     stand(&mut transaction, record).await?;
+    returned(feeder, &mut transaction, (record, &back.patient)).await?;
     let answered = recorded(
         &mut transaction,
         (ONE_UNDONE, &asked),

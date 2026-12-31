@@ -510,6 +510,10 @@ export const nl: ConsoleMessages = {
         reason: 'Reden',
         reasonHint: 'Waarom u dit zegt. De reden wordt bij het antwoord bewaard.',
         refused: 'Het antwoord is geweigerd.',
+        messageRefused:
+            'Een bericht dat wacht, kan niet meer worden opgeslagen. Er is niets veranderd. Laat de bron de nieuwe naam sturen met de geboortedatum zoals die was, en daarna de geboortedatum in een tweede bericht. Daarmee is ook de vraag beantwoord.',
+        retired:
+            'Het domein van dit nummer is buiten gebruik gesteld terwijl het bericht wachtte. Er is niets veranderd. Berichten onder dit nummer worden niet meer aangenomen.',
         changed: 'Er is iets veranderd sinds u dit opende. Laad het opnieuw en antwoord nog eens.',
         savedOne: 'Beantwoord: één patiënt. Wat de bron later stuurde, blijft staan',
         savedNothing: 'Eén patiënt, maar er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',

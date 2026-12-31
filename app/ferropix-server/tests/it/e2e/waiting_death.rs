@@ -9,8 +9,8 @@
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
+use super::fed_message::{FACES, Face, MIRA, Message, Sent};
 use super::hl7v2::code;
-use super::number_past::{FACES, Face, MIRA, Message, Sent};
 use super::waiting_kept::dead;
 use super::waiting_person::{another, asked, one, questions, undo};
 

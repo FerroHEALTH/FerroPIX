@@ -13,8 +13,8 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::{Method, StatusCode};
 
+use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::feeds::condition;
-use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::operator::{document, get};
 use super::waiting_person::{another, asked, asking, one, questions, undo};
 
@@ -158,6 +158,68 @@ async fn an_undo_takes_nothing_away_that_the_source_sent_since() {
         assert_eq!(StatusCode::CONFLICT, refused.status, "{face:?}");
         assert!(dead(&sent).await, "{face:?}");
         sent.has(ILSE.local(), 1).await;
+    }
+}
+
+/// The open questions, each with how many messages wait.
+async fn waits(sent: &Sent) -> Vec<i64> {
+    let questions = questions(sent).await;
+    let open = questions.iter().filter(|question| question.1 == "open");
+    open.map(|question| question.4).collect()
+}
+
+#[tokio::test]
+async fn an_undo_applies_what_came_about_the_patient_who_is_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let noor = MIRA
+        .local()
+        .given("Noor")
+        .family("Terpstra")
+        .born("1944-03-04");
+    for face in FACES {
+        let mut sent = asking(face).await;
+        let answer = asked(&sent, 1).await;
+        let answered = one(&sent, &answer).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        // Mira is asked about while the number has Ilse, and so is a third person.
+        sent.refused(MIRA.local().family("Verschuur")).await;
+        sent.refused(MIRA.local().family("Verschuur").died()).await;
+        sent.refused(noor).await;
+        assert_eq!(2, waits(&sent).await.len(), "{face:?}");
+        let undone = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+        sent.has(MIRA.local().family("Verschuur"), 1).await;
+        assert!(dead(&sent).await, "{face:?}: the death is on the record");
+        assert_eq!(vec![1], waits(&sent).await, "{face:?}: the third person");
+        // Ilse is another patient, and Mira is asked about no more.
+        sent.refused(ILSE.local()).await;
+        sent.taken(MIRA.local().family("Verschuur").died(), &[])
+            .await;
+        assert_eq!(vec![1], waits(&sent).await, "{face:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_undo_leaves_a_death_with_another_birth_date_to_a_steward() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = asking(face).await;
+        let answer = asked(&sent, 1).await;
+        let answered = one(&sent, &answer).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        sent.refused(MIRA.local().born("1950-01-03").died()).await;
+        let undone = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+        sent.has(MIRA.local(), 1).await;
+        assert!(
+            !dead(&sent).await,
+            "{face:?}: nobody said whose death it is"
+        );
+        assert_eq!(vec![1], waits(&sent).await, "{face:?}");
     }
 }
 

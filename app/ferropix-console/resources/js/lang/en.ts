@@ -503,6 +503,10 @@ export const en = {
         reason: 'Reason',
         reasonHint: 'Why you say so. It is kept with the answer.',
         refused: 'The answer was refused.',
+        messageRefused:
+            'A message that waits cannot be stored any more, so nothing was changed. Have the source send the new name with the birth date as it was, and then the birth date in a second message. That answers the question as well.',
+        retired:
+            'The domain of this number was retired while the message waited, so nothing was changed. No message under this number is taken any more.',
         changed: 'Something changed since you opened this. Load it again and answer once more.',
         savedOne: 'Answered: one patient. What the source sent later stays',
         savedNothing: 'One patient, but nothing changed: the source has sent newer data since',

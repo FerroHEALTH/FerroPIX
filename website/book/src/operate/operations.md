@@ -96,6 +96,22 @@ and is counted in `http_server_active_requests`, the requests in flight by
 method and scheme, both of which `GET {base}/metrics` serves and
 `[telemetry.otlp]` pushes.
 
+### The questions for a data steward
+
+`GET {base}/metrics` serves four gauges of the
+[messages that wait for a data steward](steward-guide.md#same-patient), counted each minute. All are
+`0` when nothing waits:
+
+| Gauge | What it counts |
+|---|---|
+| `ferropix_questions_open` | the open questions |
+| `ferropix_questions_oldest_age_seconds` | how long ago the oldest of them was asked |
+| `ferropix_questions_deaths` | the open questions with a message that reports a death |
+| `ferropix_questions_oldest_death_age_seconds` | how long ago the oldest of those was asked |
+
+Set an alarm on `ferropix_questions_deaths` above `0`: until the answer nobody who asks the index
+learns of the death.
+
 A panic writes one `error` line that names the thread and the source
 location and leaves the panic message out, since a message can quote a
 patient identifier. When the panicking thread is serving a request, the

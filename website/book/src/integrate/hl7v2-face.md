@@ -153,10 +153,10 @@ is kept, never what another source said.
   newest. Write the times of one source alike, all with a time zone or all without.
 - **The first and the last day of the number you feed** have an order of their own. An older
   message does not change the ones held, and one without CX-7 and CX-8 leaves them as they are.
-  A last day that arrives after a newer message without days is dropped, and **nobody is told**,
-  while FerroPIX holds no valid days with a time for the number: send it again with a new EVN-2
-  ([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)). EVN-6 and MSH-7
-  are not looked at: they say when the event happened and when the message was written, and EVN-2
+  So a last day that arrives after a newer message without days still counts. When the days held
+  have no time, as those of an ITI-104 request, FerroPIX does not know which are the later ones:
+  the late message changes nothing, and its answer has a warning. Send the days again with a new
+  EVN-2. EVN-6 and MSH-7 are not looked at: they say when the event happened and when the message was written, and EVN-2
   when the change was entered.
 - **After an ITI-104 revision** or an undone merge, the messages count as they
   arrive.
@@ -213,6 +213,8 @@ also when MSH-15 or MSH-16 asks for another:
 | `AA`, ERR `PID^1^3^1^1` code `207`, `W`, "not yet in the index, kept for a data steward" | **Not done yet.** The number is one of the sender's own and belongs to a patient who differs in two of the given name, the birth date and the national number, or the message says that the patient died and one of the three differs. The message is kept and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. Another patient: send them under a number of their own. The same patient, and it cannot wait: send one change at a time, a death last. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day of repetition `n` is over. It is not stored, and when it is the number you feed the patient under, the patient stays and is not found by it. |
 | `AA`, ERR `PID^1^3^n` code `0`, `W` | A message with a later EVN-2 stated other valid days of the number you feed the patient under. Those stand. To change them, send them with a new EVN-2. |
+| `AA`, ERR `PID^1^3^n` code `0`, `W`, "which days are the later ones is not known" | The valid days are not stored: others are held, and a message with a later EVN-2 without days came in between. Look the patient up, and resend only when the number really ends, with a new EVN-2. |
+| `AA`, ERR `PID^1^3^n^8` code `0`, `W`, "it is before the first valid day held" | The last valid day is that of the period before, such as an old card. The days held stand, and the patient is still found by the number. When the first day held is wrong, send the right one alone, and then the last day. |
 | `AA`, ERR `PID^1^3^n^8` code `0`, `W` | The last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one. Expected when you take it away on purpose. If the number does end, send the last day again. |
 | `AA`, ERR `PID^1^3^n^7` code `0`, `W` | Only for a merge: the first valid day of repetition `n` has not begun, and the surviving patient does not get the number. Send an A08 of that patient with it. |
 | `AA`, ERR `PID^1^3^n^7` or `PID^1^3^n^8` code `102`, `W` | The first or the last valid day of repetition `n` is no date. The number is stored as one without that limit. Send `YYYYMMDD`. |

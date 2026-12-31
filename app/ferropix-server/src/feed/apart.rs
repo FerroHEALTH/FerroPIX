@@ -346,7 +346,7 @@ async fn brought(
     let latest = merging::latest(&mut *connection, asked.person).await?;
     for (merge, merged) in merges {
         let effects = undone::returning(&mut *connection, merge).await?;
-        let whole = effects
+        let moved_back = effects
             .iter()
             .all(|effect| effect.moved_to().map(PersonId::uuid) == Some(merged));
         let back = |record: RecordId| effects.iter().any(|effect| effect.record() == record);
@@ -354,7 +354,7 @@ async fn brought(
         let rest = !back(asked.record)
             && effects.len() == others.len()
             && others.iter().all(|other| back(other.record));
-        if !whole || !(alone || rest) {
+        if !moved_back || !(alone || rest) {
             continue;
         }
         if latest != Some(merge) {

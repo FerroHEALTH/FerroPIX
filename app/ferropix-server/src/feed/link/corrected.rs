@@ -29,8 +29,8 @@ const CORRECTED: &str = "correct-number";
 ///
 /// The version before carried the own number of a record of the person. This one carries none
 /// of them, and in its place another number of that domain or the own number of a record of
-/// somebody else. The records `read` say whether that can be, so a feed without one pays no
-/// statement. A person a steward or a Source merged others into keeps the record, since a
+/// somebody else. The records `read` and whether the version changed its numbers say whether
+/// that can be, so any other feed pays no statement. A person a steward or a Source merged others into keeps the record, since a
 /// person decided that, and so does one whose name an older patient still bears. A pseudonym
 /// given back or placed is a merge too, of a person without a record, and says nothing of who
 /// belongs together.
@@ -47,7 +47,10 @@ pub(super) async fn left(
     let same = others().any(|other| {
         other.person == person && conflict::may_link_alone(me.subject, &other.subject)
     });
-    if me.master || named || !(elsewhere || another) || (same && !young(me.subject)) {
+    // The read finds the records that share a number with the version, so none of the person's
+    // among them says that the new numbers join it to nobody there (#1485).
+    let unshared = me.renumbered && !others().any(|other| other.person == person);
+    if me.master || named || !(elsewhere || another || unshared) || (same && !young(me.subject)) {
         return Ok(None);
     }
     write::advisory(connection, vec![write::person_key(person)]).await?;

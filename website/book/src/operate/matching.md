@@ -186,7 +186,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   typing error, or a new hospital number that is sent before the hospital merges the two. It
   holds for a child under five, and for a patient whose name changed in the same message. The record then
   waits beside its patient, the pair is in the queue, and the results are on two patients until
-  the source sends the right number again, which joins them at once. When a steward linked that
+  the source sends the right number again, which joins them at once. When no number joins
+  the record to its patient any more, it leaves an adult of the same name as well, and is matched as one that
+  is new. When a steward linked that
   record, or a steward or a source merged its patient, it stays, and the pair waits, also when that
   merge had nothing to do with this record: take the record out yourself.
   A pseudonym that was given back to the patient does not hold it.

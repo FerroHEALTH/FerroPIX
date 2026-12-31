@@ -301,3 +301,22 @@ async fn a_record_whose_every_number_is_corrected_to_nobodys_leaves_the_first_pa
         );
     }
 }
+
+#[tokio::test]
+async fn an_adult_who_still_shares_a_number_stays_when_the_hospitals_is_nobodys() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let said = |value| of("1973-09-08", &["Ada"], carrying(value));
+    let hospital = of("1973-09-08", &["Ada"], json!({}));
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
+    for value in ["H-1", "H-7"] {
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &said(value)).await;
+        assert_eq!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+            "{value}: the national number names one patient"
+        );
+    }
+}

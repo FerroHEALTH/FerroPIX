@@ -650,7 +650,11 @@ macro_rules! version_written {
                      THEN (SELECT b.features FROM pix.record_block b
                            WHERE b.record_id = $1 AND b.features_version = $11)
                 END AS features,
-                NULL::smallint AS features_version, NULL::bytea AS carried,
+                NULL::smallint AS features_version,
+                CASE WHEN NOT $7
+                     THEN (SELECT b.carried FROM pix.record_block b
+                           WHERE b.record_id = $1 AND b.carried IS DISTINCT FROM $19)
+                END AS carried,
                 coalesce($23::boolean, (SELECT same FROM before)) AS unchanged"
     };
 }
@@ -762,6 +766,8 @@ pub(super) async fn add_version(
     let first = rows.next().ok_or(sqlx::Error::RowNotFound)?;
     let unchanged: Option<bool> = first.try_get("unchanged")?;
     let partial: Option<i64> = first.try_get("head")?;
+    let before: Option<&[u8]> = first.try_get("carried")?;
+    let renumbered = before.is_some_and(|before| !before.is_empty());
     let changed = match (holder, first.try_get::<Option<&[u8]>, _>("features")?) {
         (Some(fed), Some(before)) => compared(connection, record, before, (fed, message)).await?,
         _ => Changed::default(),
@@ -771,6 +777,7 @@ pub(super) async fn add_version(
     Ok(Written {
         unchanged: unchanged.unwrap_or(false),
         partial: partial.is_some(),
+        renumbered,
         changed,
         rows,
     })
@@ -923,6 +930,8 @@ pub(super) struct Written {
     /// does that holds an identifier a merge gave. Read with the demographics,
     /// so `false` when the caller told whether those are unchanged.
     pub partial: bool,
+    /// Whether that head carried identifiers, and others than the version does.
+    pub renumbered: bool,
     /// What it changed of who the patient is ([`crate::matching::features::changed`]),
     /// nothing when that was not asked.
     pub changed: Changed,

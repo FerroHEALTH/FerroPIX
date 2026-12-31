@@ -130,6 +130,8 @@ pub(super) struct Me<'a> {
     /// Whether the version states the demographics of the head before it,
     /// so a pair it scores as its open candidate holds is left as it is.
     pub unchanged: bool,
+    /// Whether the head before it carried identifiers, and others than it does.
+    pub renumbered: bool,
     /// The person its open link names, as the record's lock read it.
     pub current: Current,
     /// The records of the other patients who had its own identifier ([`passed::holders`]).
@@ -295,7 +297,7 @@ pub(super) async fn cross_reference(
         && let Some(held) = corrected::left(connection, me, (person, &read), context).await?
     {
         let mut me = me.clone();
-        (me.current, me.unchanged) = (Current::Read(None), false);
+        (me.current, me.unchanged, me.renumbered) = (Current::Read(None), false, false);
         let read = candidates::read(connection, feeder, &me, None).await?;
         let linked = Box::pin(cross_reference(
             connection,

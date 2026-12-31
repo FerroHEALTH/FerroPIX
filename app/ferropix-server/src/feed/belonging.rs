@@ -7,11 +7,11 @@
 //! pseudonym. So the current one stays with the patient whose record is read by it, whoever it
 //! was made for, the undo of a merge gives the patient who comes back what they had, and a
 //! steward is asked whose the results are. A former one goes by every record that was in its
-//! person since it was made: to the patient who has them all, and to nobody until the answer
-//! when either has one. It is the same
-//! whether a steward or a Source takes them apart (#1472). Each of the two
-//! has a current one of their own afterwards, so that what comes next has a place that is
-//! theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
+//! person since it was made: to the patient who has them all. When each has one, it stays too
+//! and is asked about, and is named at nobody until the answer only when a record of each was
+//! there as it was made. It is the same whether a steward or a Source takes them apart
+//! (#1472). Each of the two has a current one of their own afterwards, so that what comes
+//! next has a place that is theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
 //! 1.6.0 §2:3.93.4.1.3 leaves an unmerge to local policy: the rules are our own design.
 
 use sqlx::PgConnection;
@@ -30,11 +30,11 @@ use crate::store::record::{PersonId, RecordId};
 enum Whose {
     /// The patient whose records stay.
     Staying,
-    /// The patient whose records stay as far as anybody knows, so a steward is asked.
+    /// The patient whose records stay meanwhile: it can be of either, so a steward is asked.
     Doubted,
     /// The patient whose records leave.
     Leaving,
-    /// Either's.
+    /// Either's, since a record of each was there as it was made.
     Either,
 }
 
@@ -97,7 +97,9 @@ impl std::fmt::Debug for Held {
 ///
 /// Every record counts that was in the person of the pseudonym since it was made, and for one
 /// that a steward gave to a patient, every record of that patient since. The record it was given
-/// by says whose it is before the others do.
+/// by says whose it is before the others do. It can be of either when a record of each side is
+/// among them: it stays, and only one that a record of each was there for as it was made is
+/// named at nobody.
 ///
 /// A record its Source replaced counts as the one that replaced it, but for one that leaves:
 /// the undo of that merge gives it back.
@@ -114,33 +116,37 @@ pub(super) async fn read(
              UNION
              SELECT p.id, t.back OR p.id IS NOT DISTINCT FROM $4
              FROM pix.person p JOIN tree t ON p.merged_into = t.id
-         ), made (value, record, named) AS (
-             SELECT s.value, l.record_id, false
+         ), made (value, record, named, making) AS (
+             SELECT s.value, l.record_id, false,
+                    l.valid @> s.minted_at AND l.person_id = coalesce(s.minted_for, s.person_id)
              FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id AND NOT s.returned
              JOIN pix.link l ON l.person_id IN (s.minted_for, s.person_id)
                             AND (upper_inf(l.valid) OR upper(l.valid) > s.minted_at)
              UNION
-             SELECT s.value, l.record_id, false
+             SELECT s.value, l.record_id, false, false
              FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id
              JOIN pix.person h ON h.id = s.person_id
               AND NOT EXISTS (SELECT 1 FROM pix.link o WHERE o.person_id = h.id)
              JOIN pix.link l ON l.person_id = h.merged_into
                             AND (upper_inf(l.valid) OR upper(l.valid) > h.created_at)
              UNION
-             SELECT s.value, a.record_id, true
+             SELECT s.value, a.record_id, true, false
              FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id AND s.returned
              JOIN pix.merge m ON m.merged_id = s.person_id AND m.reverted_at IS NULL
              JOIN pix.steward_action a ON a.merge_id = m.id AND a.kind = $3
                                       AND a.record_id IS NOT NULL
-         ), now (value, record, named) AS (
-             SELECT value, record, named FROM made
+         ), now (value, record, named, making) AS (
+             SELECT value, record, named, making FROM made
              UNION
-             SELECT n.value, r.replaced_by, n.named FROM now n JOIN pix.source_record r ON r.id = n.record
+             SELECT n.value, r.replaced_by, n.named, n.making
+             FROM now n JOIN pix.source_record r ON r.id = n.record
              WHERE r.replaced_by IS NOT NULL AND n.record <> ALL($2)
-         ), there (value, leaves, stays, named_leaves, named_stays) AS (
+         ), there (value, leaves, stays, named_leaves, named_stays, making) AS (
              SELECT n.value, bool_or(n.record = ANY($2)), bool_or(l.id IS NOT NULL),
                     bool_or(n.named AND n.record = ANY($2)),
-                    bool_or(n.named AND l.id IS NOT NULL)
+                    bool_or(n.named AND l.id IS NOT NULL),
+                    bool_or(n.making AND n.record = ANY($2))
+                        AND bool_or(n.making AND l.id IS NOT NULL)
              FROM now n
              LEFT JOIN pix.link l ON l.record_id = n.record AND l.person_id = $1
                                  AND upper_inf(l.valid) AND n.record <> ALL($2)
@@ -153,10 +159,9 @@ pub(super) async fn read(
         pseudonym::returned!("$1", "s.domain_id"),
         ") AS current,
                 CASE WHEN t.back OR (e.named_leaves AND NOT e.named_stays) THEN 'leaving'
-                     WHEN e.named_stays AND NOT e.named_leaves AND e.leaves THEN 'doubted'
-                     WHEN e.leaves AND e.stays THEN 'either'
-                     WHEN e.leaves THEN 'leaving'
-                     WHEN e.stays THEN 'staying'
+                     WHEN e.making THEN 'either'
+                     WHEN e.leaves AND NOT e.stays THEN 'leaving'
+                     WHEN e.stays AND NOT e.leaves THEN 'staying'
                      ELSE 'doubted' END AS whose
          FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id
          LEFT JOIN there e ON e.value = s.value

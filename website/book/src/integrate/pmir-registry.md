@@ -192,7 +192,7 @@ one for each such pseudonym, with the pseudonym as `identifier`, its `state` and
 | `state` | What it says of the patient who carries it | What your record does |
 |---|---|---|
 | `open`, and the pseudonym is not among the identifiers | nobody has said whose it is | do not show here what is filed under it, and warn that data can be missing |
-| `open`, and the pseudonym is among the identifiers | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
+| `open`, and the pseudonym is among the identifiers, as the current one or with `use` `old` | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
 | `this-patient` | it is theirs | show it here |
 | `other-patient` | it is another patient's | show it here no longer |
 | `neither` | what is filed is a mix of more than one patient, or nobody can tell, for good | do not show it here, warn that documents can be missing, and have somebody move each one: some can be this patient's |

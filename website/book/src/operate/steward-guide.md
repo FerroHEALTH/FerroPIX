@@ -303,7 +303,8 @@ numbers of each patient, masked, which tell twins of one name and one birth date
 
 There can be more than one question: one for each pseudonym that was in use while the patients were
 one. A former pseudonym can be of either when a record of each was in its person since it was made.
-It is then shown at no patient until you answer. You are not asked about a former pseudonym that
+It stays with the patient the record left until you answer. Only one that was made while the records
+of both were there is shown at no patient until then. You are not asked about a former pseudonym that
 only the patient who stays had, though results of the other can stand under it. When a second record leaves the
 same person before you answered, its patient joins the open question, and one answer is enough.
 

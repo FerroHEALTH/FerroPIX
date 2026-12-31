@@ -1566,13 +1566,15 @@ person who comes back every pseudonym that stood on them, whoever it was minted 
 about it. Any other former one goes by the records that were in its person at any time since it
 was minted, or in the patient's since a steward gave it, where the record it was given by comes
 first. When all of them are on one side, it is that patient's: it is asked about when it leaves,
-and not when it stays. When a record of each side was there, it can be of either. When none is
-left on either, it stays and is asked about. The answer to the steward names the questions,
+and not when it stays. When a record of each side was there, or none is left on either,
+it stays with the person the record left and is asked about, since what was filed for them must
+not go missing by a corrected number with nobody present. The answer to the steward names the questions,
 `GET {base}/operator/pseudonyms/questions` lists them and `POST .../{id}/answer` closes one: the
 answer gives the pseudonym to a patient as a value given back is, below, and the undo of that
 merge (`merge_id`) opens the question again. Whom it was minted for is told as a hint
 (`made_for`). A pseudonym is named at nobody only while its question is open, or after a steward
-answered "neither". A former one that can be of either is named at nobody, and asked about. The
+answered "neither". A former one is set aside so when a record
+of each side was in its person as it was minted, since then it was never of one of them alone. The
 question follows the record when it moves on, names its patient beside the one it left while
 another record that counts is there, and closes
 when all are one person. The patient of a second record that leaves the same person joins the open

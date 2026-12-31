@@ -298,8 +298,8 @@ pub struct PseudonymQuestion {
     pub made_at: String,
     /// When the question was asked, RFC 3339 UTC.
     pub asked_at: String,
-    /// Whether the pseudonym is named at nobody meanwhile; else it is the first patient's
-    /// until the answer.
+    /// Whether the pseudonym is named at nobody meanwhile, as a former one is that was made while
+    /// the records of both were one patient; else it is the first patient's until the answer.
     pub aside: bool,
     /// Whom alone it was made for, a hint and no answer: what was filed under it while all
     /// were one person can be of each. Absent when it was made for more, or nobody can tell.

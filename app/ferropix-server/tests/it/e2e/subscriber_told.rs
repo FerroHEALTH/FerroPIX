@@ -163,6 +163,25 @@ async fn a_named_subscriber_is_told_that_its_feed_carries_pseudonyms() {
 }
 
 #[tokio::test]
+async fn a_named_subscriber_that_reads_another_domain_is_told_that_one_is_left_out() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    sqlx::query("UPDATE pix.pseudonym_domain SET consumer_client_ids = $2 WHERE namespace = $1")
+        .bind(SECOND)
+        .bind(vec![NAMED])
+        .execute(harness.store.pool())
+        .await
+        .expect("it may read the second domain too");
+    let created = made(&harness, NAMED).await;
+    assert_eq!(
+        vec![(json!(true), json!(subscriber::OTHERS_LEFT_OUT))],
+        stated(&created)
+    );
+}
+
+#[tokio::test]
 async fn a_client_two_domains_name_is_told_that_its_feed_carries_none() {
     if !e2e_enabled() {
         return;

@@ -357,10 +357,17 @@ fn questions() -> serde_json::Value {
 /// first patient's until the answer.
 fn pseudonym_questions() -> serde_json::Value {
     let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
-    let patient = |person: &str, name: &str, born: &str| {
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let patient = |person: &str, name: &str, last: &str| {
         json!({
             "person": person,
-            "summary": { "name": name, "birth_date": born, "gender": "female" }
+            "summary": { "name": name, "birth_date": "1980-01-01", "gender": "female" },
+            "numbers": [{ "domain": ehr, "last": last }]
         })
     };
     let row = |id: &str, last: &str, aside: bool, second: &str, made_for: Option<&str>| {
@@ -368,8 +375,8 @@ fn pseudonym_questions() -> serde_json::Value {
             "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record",
             "last": last, "made_at": "2026-12-12T08:30:00Z",
             "asked_at": "2026-12-18T07:40:00Z", "aside": aside, "made_for": made_for,
-            "first": patient(PERSON, "Jordan A. Sample", "1980-01-01"),
-            "second": patient(CHANGED, second, "1980-01-01"),
+            "first": patient(PERSON, "Jordan A. Sample", "417"),
+            "second": patient(CHANGED, second, "938"),
         })
     };
     json!({ "total": 2, "rows": [

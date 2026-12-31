@@ -25,7 +25,7 @@ import { useReveal } from '@/components/person/reveal';
 import { Missing } from '@/components/pseudonym/whose';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
-import { patientWords, sexWord } from '@/lib/words';
+import { masked, patientWords, sexWord } from '@/lib/words';
 import type { Place, PseudonymQuestion, PseudonymQuestions, QuestionedPatient } from '@/types/pseudonym';
 
 /** The pseudonyms nobody could tell the patient of, each with both patients and the answer; `asked` when an act has just left them; none draws nothing. */
@@ -172,13 +172,16 @@ function AnswerDialog({
             setProcessing(false);
         }
     };
+    // Twins can share a name and a birth date, so the numbers tell the two apart.
+    const numbers = (one: QuestionedPatient) =>
+        (one.numbers ?? []).map(({ domain, last }) => `${domain.name} ${masked(last)}. `).join('');
     const choice = (value: Place, one: QuestionedPatient | undefined) =>
         one
             ? [
                   {
                       value,
                       title: patientWords(t, format.date, one.summary),
-                      description: value === 'first' && !question.aside ? w.stays : w.given,
+                      description: `${numbers(one)}${value === 'first' && !question.aside ? w.stays : w.given}`,
                   },
               ]
             : [];

@@ -190,7 +190,7 @@ one for each such pseudonym, with the pseudonym as `identifier`, its `state` and
 | `open`, and the pseudonym is among the identifiers | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
 | `this-patient` | it is theirs | show it here |
 | `other-patient` | it is the other patient's | show it here no longer |
-| `neither` | nobody can tell, for good | take it from both, and have somebody move what is filed |
+| `neither` | what is filed is a mix of both, or nobody can tell, for good | take it from both, warn at both that documents can be missing, and have somebody move each one |
 
 - Every message about either patient carries an `open` one. **An answer comes once, in the
   message that tells of it.** Of two statements about one pseudonym, the one with the later

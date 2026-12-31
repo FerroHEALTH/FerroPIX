@@ -225,12 +225,13 @@ export const nl: ConsoleMessages = {
             'Iemand antwoordde dat ze zijn van de patiënt die ze had. Was dat fout? Antwoord opnieuw, dan horen de abonnees het.',
         answer: 'Antwoord',
         of: 'Ze zijn van',
-        look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
+        look: (system: string) =>
+            `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}. Bekijk elk document: kies een patiënt alleen als ze allemaal van die patiënt zijn.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
         stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
-        neither: 'Geen van beiden',
+        neither: 'Van allebei, of niemand kan het zeggen',
         neitherLine: (system: string) =>
-            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
+            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, dus in beide dossiers kunnen documenten ontbreken. Laat iemand elk document naar de juiste patiënt verplaatsen in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',
         reason: 'Reden',
         saved: 'Het antwoord is bewaard en de abonnees horen het.',

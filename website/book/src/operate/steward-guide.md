@@ -291,8 +291,11 @@ opens the question at once, with both patients. Do you know whose the results ar
 | Your answer | What is filed under that pseudonym |
 |---|---|
 | one of the two patients | is shown at that patient, and no longer at the other |
-| neither of the two | is shown at no patient, and the question closes |
+| a mix of both, or nobody can tell | is shown at no patient, and the question closes |
 | cancel, when you cannot tell yet | stays where it is, and the question stays on the list |
+
+Look at every document, and choose a patient only when all of them are theirs. The choice shows the
+numbers of each patient, masked, which tell twins of one name and one birth date apart.
 
 There can be two questions: one for the pseudonym of each patient.
 
@@ -300,9 +303,9 @@ An open question stands under **Same patient?**, above the messages that wait. S
 whole pseudonym in the list, which is logged with your reason, look in the record under it, and
 answer the same day: until then results, allergies and medicines of one patient can stand in the
 record of the other, or be missing where the list says that they are shown at neither patient. The patient you name gets the pseudonym beside their
-own. "Neither of the two" closes the question: what is filed stays under that
-pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
-can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
+own. "A mix of both, or nobody can tell" closes the question: what is filed stays under that
+pseudonym, at no patient, so documents can be missing from both records until somebody moves each
+one to its patient in the system that filed it. When nobody can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
 wrong patient is a merge under **Merges**. Undo it there, and the question opens again for the right
 answer. One answer makes no merge: that a pseudonym stays with the patient who has it. If that was
 wrong, choose **Answered** under **Same patient?** and **Answer again** there.

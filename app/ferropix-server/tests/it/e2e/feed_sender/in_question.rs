@@ -27,7 +27,7 @@ use super::super::operator::{document, get, post};
 use super::super::pixm::{Answer, Harness};
 use super::super::placed::{taken_out_before, upgraded};
 use super::super::silent::carrying;
-use super::super::taken_out::taken_out_as;
+use super::super::taken_out::taken_out;
 use super::super::unread::fed;
 use super::pseudonyms::{
     EHR, NAMESPACE, bodies, carried, loaded, minted_of, of, settled, started, subscribe,
@@ -118,10 +118,10 @@ async fn one_patient() -> (Harness, MockServer, String) {
     (harness, stub, made)
 }
 
-/// The same, once a steward took the laboratory's record out and could not say whose it is.
+/// The same, once a steward took the laboratory's record out.
 async fn in_doubt() -> (Harness, MockServer, String) {
     let (harness, stub, made) = one_patient().await;
-    let taken = taken_out_as(&harness, "unknown").await;
+    let taken = taken_out(&harness).await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     settled(&harness, 2).await;
     (harness, stub, made)
@@ -138,10 +138,9 @@ async fn an_open_question_is_in_every_message_of_either_patient_and_its_answer_i
     assert!(said(&sent[0], &made).is_empty(), "nothing was in doubt");
     let open = each([(&hospital, "open"), (&laboratory, "open")]);
     assert_eq!(open, states(&sent[1], &made));
-    let named = carried(&sent[1]);
     assert!(
-        named.iter().all(|(_patient, value, _use)| *value != made),
-        "it is an identifier of neither"
+        carried(&sent[1]).contains(&of(&hospital, &made, false)),
+        "it stays the first patient's meanwhile"
     );
 
     feed(&harness, HOSPITAL, "Ada Maria", Some(0)).await;
@@ -187,10 +186,10 @@ async fn neither_is_told_of_both_and_an_undone_answer_is_open_again() {
     }
     let (harness, stub, made) = in_doubt().await;
     let (hospital, laboratory) = patients(&harness).await;
-    answered(&harness, false, "first").await;
+    answered(&harness, false, "second").await;
     settled(&harness, 3).await;
     let sent = bodies(&stub, "/ehr").await;
-    let decided = each([(&hospital, "this-patient"), (&laboratory, "other-patient")]);
+    let decided = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
     assert_eq!(decided, states(&sent[2], &made));
 
     undo_latest(&harness).await;
@@ -446,7 +445,7 @@ async fn a_subscriber_without_the_pseudonyms_learns_of_no_question() {
     }
     let (harness, stub, made) = one_patient().await;
     subscribe(&harness.store, &stub, "/plain", None).await;
-    let taken = taken_out_as(&harness, "unknown").await;
+    let taken = taken_out(&harness).await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     settled(&harness, 3).await;
     let plain = bodies(&stub, "/plain").await;

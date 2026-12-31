@@ -4,15 +4,16 @@
 //! Whose a pseudonym is once a steward takes a record out (#1466), over PostgreSQL 18 and 19.
 //!
 //! Behind `FERROPIX_E2E`: a pseudonym belongs to the records its person held when it was
-//! made, so after "Take out" a real ITI-83 answer names it at that patient alone, whichever
-//! of the two is the older. Every name, date and identifier is synthetic.
+//! made. The current one was in use while both patients were one, so it stays with the person
+//! the record leaves and a steward is asked whose it is (#1472). A real ITI-83 answer shows it. Every name, date and identifier is synthetic.
 
+use ferropix_operator_api::pseudonym::{Place, PseudonymQuestion, PseudonymQuestions};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::{Method, StatusCode, header};
 
-use super::apart::{HOSPITAL, LABORATORY, feed, page, separate};
-use super::operator::post;
+use super::apart::{HOSPITAL, LABORATORY, feed, page, person_of, separate};
+use super::operator::{document, get};
 use super::pixm::{Answer, Harness, pix_uri};
 use super::pseudonyms::{EHR, NAMESPACE, current_and_old, started, token};
 
@@ -73,6 +74,7 @@ async fn each_has_their_own(order: [(&str, &str); 2]) {
         .version;
     let taken = separate(&harness, &before, version, "two patients").await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    let asked_of = asked_about(&harness, &taken).await;
     let told = |answer: &Answer| current_and_old(answer);
     assert_eq!(
         (vec![hospital], Vec::new()),
@@ -83,6 +85,15 @@ async fn each_has_their_own(order: [(&str, &str); 2]) {
         (vec![laboratory], Vec::new()),
         told(&asked(&harness, LABORATORY).await),
         "the laboratory's patient has theirs back"
+    );
+    let places: Vec<_> = asked_of
+        .iter()
+        .map(|row| (row.aside, row.made_for))
+        .collect();
+    assert_eq!(
+        vec![(false, Some(Place::First)); 2],
+        places,
+        "each has their own, and results of the other can stand under it"
     );
 }
 
@@ -100,69 +111,90 @@ async fn taking_out_the_older_of_two_merged_gives_each_their_pseudonym_back() {
     }
 }
 
+/// The questions `taken` says are open, as the list a steward reads names them.
+pub(super) async fn asked_about(harness: &Harness, taken: &Answer) -> Vec<PseudonymQuestion> {
+    let ids: Vec<String> =
+        serde_json::from_value(taken.json()["questions"].clone()).unwrap_or_default();
+    let list = get(harness, "/operator/pseudonyms/questions").await;
+    let list: PseudonymQuestions = document(&list, "the list");
+    let mut open: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
+    let mut told: Vec<&str> = ids.iter().map(String::as_str).collect();
+    open.sort_unstable();
+    told.sort_unstable();
+    assert_eq!(open, told, "the steward is told of each question at once");
+    list.rows
+}
+
+/// Asserts that `taken` left the current pseudonym `made` with the hospital's patient, gave the
+/// laboratory's one of their own, and asks whose it is, with the hint `made_for`.
+async fn stays_and_is_asked(
+    harness: &Harness,
+    taken: &Answer,
+    (made, made_for): (&str, Option<Place>),
+) {
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    assert_eq!(made, only(harness, HOSPITAL).await, "no record is emptied");
+    assert_ne!(made, only(harness, LABORATORY).await, "a new one");
+    let rows = asked_about(harness, taken).await;
+    assert_eq!(1, rows.len(), "results of either can stand under it");
+    assert!(!rows[0].aside, "the first patient has it meanwhile");
+    assert_eq!(made_for, rows[0].made_for, "a hint, and no answer");
+    let named = [&rows[0].first, &rows[0].second].map(|one| one.as_ref().map(|one| &one.person));
+    let patients = [
+        person_of(harness, "H-1").await.to_string(),
+        person_of(harness, "L-1").await.to_string(),
+    ];
+    assert_eq!(patients.each_ref().map(Some), named);
+}
+
 /// Feeds the records of `order`, the first with a pseudonym before the second joined it, takes
-/// the laboratory's out, and asserts that the first alone keeps it.
-async fn the_first_keeps_it(order: [(&str, &str); 2]) {
+/// the laboratory's out, and asserts that the pseudonym stays and is asked about.
+async fn made_for_one(order: [(&str, &str); 2], made_for: Place) {
     let harness = started().await;
     let [first, second] = order;
     feed(&harness, first, "Ada", Some(0)).await;
     let made = only(&harness, first).await;
     feed(&harness, second, "Ada", Some(0)).await;
     assert_eq!(made, only(&harness, second).await, "one person");
-    let before = page(&harness, "H-1").await;
-    let taken = separate(&harness, &before, 1, "two patients").await;
-    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
-    assert_eq!(made, only(&harness, first).await, "it was made for them");
-    assert_ne!(made, only(&harness, second).await, "a new one of their own");
+    let taken = taken_out(&harness).await;
+    stays_and_is_asked(&harness, &taken, (&made, Some(made_for))).await;
 }
 
 #[tokio::test]
-async fn a_pseudonym_made_before_the_record_joined_stays_with_the_patient_it_was_made_for() {
+async fn a_pseudonym_made_before_the_record_joined_stays_and_is_asked_about() {
     if e2e_enabled() {
-        the_first_keeps_it(HOSPITAL_FIRST).await;
+        made_for_one(HOSPITAL_FIRST, Place::First).await;
     }
 }
 
 #[tokio::test]
-async fn a_pseudonym_made_for_the_record_taken_out_goes_with_it() {
+async fn a_pseudonym_made_for_the_record_taken_out_stays_and_is_asked_about() {
     if e2e_enabled() {
-        the_first_keeps_it(LABORATORY_FIRST).await;
+        made_for_one(LABORATORY_FIRST, Place::Second).await;
     }
 }
 
 #[tokio::test]
-async fn a_pseudonym_made_while_both_were_one_is_asked_about() {
+async fn a_pseudonym_made_while_both_were_one_stays_and_is_asked_about() {
     if !e2e_enabled() {
         return;
     }
-    let harness = started().await;
-    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
-    feed(&harness, LABORATORY, "Ada", Some(0)).await;
-    let made = only(&harness, HOSPITAL).await;
-    let before = page(&harness, "H-1").await;
-    let taken = separate(&harness, &before, 1, "two patients").await;
-    assert_eq!(StatusCode::CONFLICT, taken.status, "{}", taken.body);
-    assert!(!taken.body.contains(&made), "no refusal names it");
-    assert_eq!(made, only(&harness, LABORATORY).await, "nothing changed");
+    for order in [HOSPITAL_FIRST, LABORATORY_FIRST] {
+        let (harness, made) = made_while_one(order).await;
+        let taken = taken_out(&harness).await;
+        stays_and_is_asked(&harness, &taken, (&made, None)).await;
+    }
 }
 
-/// Takes the laboratory's record out of the hospital's person and says `whose` a pseudonym is.
-pub(super) async fn taken_out_as(harness: &Harness, whose: &str) -> Answer {
+/// Takes the laboratory's record out of the hospital's person.
+pub(super) async fn taken_out(harness: &Harness) -> Answer {
     let before = page(harness, "H-1").await;
     let record = before
         .records
         .iter()
         .find(|record| record.domain.system != HOSPITAL_DOMAIN)
         .expect("the laboratory's record");
-    post(
-        harness,
-        &format!("/operator/persons/{}/separate", before.id),
-        &format!(
-            r#"{{"record":"{}","version":{},"pseudonyms":"{whose}","reason":"two patients"}}"#,
-            record.id, record.version
-        ),
-    )
-    .await
+    separate(harness, &before, record.version, "two patients").await
 }
 
 /// One person of both records, with a pseudonym made since, and the pseudonym.
@@ -181,42 +213,4 @@ pub(super) async fn open_questions(harness: &Harness) -> i64 {
         .fetch_one(harness.store.pool())
         .await
         .expect("the questions")
-}
-
-#[tokio::test]
-async fn a_pseudonym_nobody_can_place_is_named_at_nobody_and_both_get_a_new_one() {
-    if !e2e_enabled() {
-        return;
-    }
-    for order in [HOSPITAL_FIRST, LABORATORY_FIRST] {
-        let (harness, made) = made_while_one(order).await;
-        let taken = taken_out_as(&harness, "unknown").await;
-        assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
-        let hospital = only(&harness, HOSPITAL).await;
-        let laboratory = only(&harness, LABORATORY).await;
-        assert_ne!(hospital, laboratory, "each has their own");
-        assert!(
-            ![&hospital, &laboratory].contains(&&made),
-            "named at nobody"
-        );
-        assert_eq!(1, open_questions(&harness).await, "a steward is asked");
-    }
-}
-
-#[tokio::test]
-async fn a_pseudonym_goes_to_the_patient_the_steward_says() {
-    if !e2e_enabled() {
-        return;
-    }
-    for (whose, theirs, other) in [
-        ("this-patient", HOSPITAL, LABORATORY),
-        ("other-patient", LABORATORY, HOSPITAL),
-    ] {
-        let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
-        let taken = taken_out_as(&harness, whose).await;
-        assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
-        assert_eq!(made, only(&harness, theirs).await, "{whose}");
-        assert_ne!(made, only(&harness, other).await, "{whose}: a new one");
-        assert_eq!(0, open_questions(&harness).await, "nothing is left to ask");
-    }
 }

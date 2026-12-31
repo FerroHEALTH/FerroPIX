@@ -101,7 +101,7 @@ impl Unclear {
                 "not yet in the index, kept for a data steward: a death, and the living patient with this number has another given name, birth date or national number; another patient: a number of their own; the same, and urgent: the correction first, then the death"
             }
             Self::DeathRefused => {
-                "nothing is stored: a death, and the living patient with this number has another given name, birth date or national number; the same: first the correction, then the death; mistyped: the right one; passed on: first that patient with a last day in CX-8"
+                "nothing is stored: a death, and the living patient with this number has another name, birth date or national number; the same: the correction, then the death; mistyped: the right one; passed on: first that patient with a last day in CX-8; new MSH-10"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"

@@ -145,7 +145,9 @@ number shows. One of two things helps without a steward:
 
 **Answer a death first.** It waits also when only the name, the birth date or the national number
 differs. Until you answer, nobody who asks the index learns of it. The source can go on without
-you: it sends the correction first, then the death. The page
+you: it sends the correction first, then the death. Over ITI-104 the question stays after the
+correction, with the same person on both sides, until the death arrives again: "one patient" writes
+it. The page
 says so above both persons, with the day the message states. "Another patient" deletes it with the
 messages, also when it was of the patient who has the number: then have the source send it again.
 

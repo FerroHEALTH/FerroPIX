@@ -503,7 +503,10 @@ date or national number. A death on the wrong record ends the care of somebody w
 that waits is an invitation too many. The death of a patient who is the same in what the message
 states is written at once, also with a marriage name, an added second name or no national number.
 Under the number of an `authoritative` domain no message waits, so there such a death is refused,
-and the answer says what to send.
+and the answer says what to send. **Nobody in FerroPIX is told of a refused death,** so have somebody
+read the refusals of the source each day. A system that repeats the death in every message cannot
+send the correction without it: let somebody send the correction by hand
+([#1443](https://github.com/FerroHEALTH/FerroPIX/issues/1443)).
 
 Nothing of it is in the index until then. The answer is `AA` with a warning in HL7 v2 and `422` in
 ITI-104, and it says that the message is kept. The source has two ways that do not wait:

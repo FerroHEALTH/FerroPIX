@@ -299,7 +299,9 @@ and the question ends.
 **A death waits at one difference.** A message that says that the patient died is not written on a
 living patient with another first given name, birth date or national number. Over a `local` number it
 waits for a data steward, first in the list. Under an `authoritative` one it is refused with `AE` or
-`422`. A desk that corrects the birth date in the message of the death sends two: the correction
+`422`, and nobody in FerroPIX is told: have somebody read the refused deaths each day, and send the
+correction by hand for a system that repeats the death in every message. The death then needs a new
+MSH-10. A desk that corrects the birth date in the message of the death sends two: the correction
 first, then the death. A death of the same patient is written at once. Count such messages of the
 last months before the upgrade, and tell the desk that registers deaths.
 

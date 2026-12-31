@@ -426,7 +426,9 @@ impl Feeder {
     /// first name alone does not bring it in.
     ///
     /// What waits is applied when each message says what it states and the record knows the
-    /// same of its own; one that states the whole patient is older than the one just taken.
+    /// same of its own; one that states the whole patient is older than the one just taken. A
+    /// death among those is not lost with the question, which stays until it is sent again or a
+    /// steward answers.
     pub(super) async fn settle(
         &self,
         transaction: &mut PgConnection,
@@ -467,6 +469,8 @@ impl Feeder {
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {
                 self.take(&mut *transaction, &waiting).await?;
+            } else if dies {
+                continue;
             }
             sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
                 .bind(id)

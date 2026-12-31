@@ -360,10 +360,10 @@ EVN-2, so there the message that arrives last counts. When it states the first d
 it takes the last day away, and its answer has a warning. That is expected when the source does so
 on purpose; if the number does end, send the last day again.
 
-**One last day is dropped and nobody is told:** one that arrives over HL7 v2 after a newer message
-without days, while FerroPIX holds no period with a time for the number. The number then does not
-end. Send the last day again with a new EVN-2
-([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)).
+**A last day that arrives late over HL7 v2 counts,** also after a newer message without days, which
+says nothing of the period. One case is left: the period held came without a time, over ITI-104 or
+without EVN-2. FerroPIX then does not know which of the two is the later one. It keeps the one it
+holds, and the answer has a warning: send the last day again with a new EVN-2.
 
 Two patients can then have had one number, and a message names the number alone. **When a
 message does not say which of the two it means, FerroPIX writes over nobody and tells the

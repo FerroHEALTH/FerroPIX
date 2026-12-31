@@ -153,10 +153,10 @@ is kept, never what another source said.
   newest. Write the times of one source alike, all with a time zone or all without.
 - **The first and the last day of the number you feed** have an order of their own. An older
   message does not change the ones held, and one without CX-7 and CX-8 leaves them as they are.
-  A last day that arrives after a newer message without days is dropped, and **nobody is told**,
-  while FerroPIX holds no valid days with a time for the number: send it again with a new EVN-2
-  ([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)). EVN-6 and MSH-7
-  are not looked at: they say when the event happened and when the message was written, and EVN-2
+  So a last day that arrives after a newer message without days still counts. When the days held
+  have no time, as those of an ITI-104 request, FerroPIX does not know which are the later ones:
+  the late message changes nothing, and its answer has a warning. Send the days again with a new
+  EVN-2. EVN-6 and MSH-7 are not looked at: they say when the event happened and when the message was written, and EVN-2
   when the change was entered.
 - **After an ITI-104 revision** or an undone merge, the messages count as they
   arrive.

@@ -3,7 +3,7 @@
 
 //! The queries of the book's upgrade page, run as it prints them over the store, behind
 //! `FERROPIX_E2E`: the numbers that end soon, and the patients who can have been written
-//! over. Every name, date and identifier is synthetic. No specification governs the
+//! over, over the numbers of a hospital as well (#1450). Every name, date and identifier is synthetic. No specification governs the
 //! queries: our own design.
 #![expect(
     clippy::disallowed_types,
@@ -15,23 +15,29 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::Method;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
-use sqlx::AssertSqlSafe;
+use sqlx::{AssertSqlSafe, Column as _, Row as _};
 
+use super::fed_message::{FACES, MIRA};
 use super::feeds::condition;
 use super::own_number::under;
 use super::pixm::{Harness, synthetic_seeds};
+use super::waiting_person::{asked, asking, one};
 use super::{BSN_SYSTEM, bsn};
 
-/// How many rows each query of the page finds, in the order of the page.
-async fn found(harness: &Harness) -> Vec<usize> {
-    let queries: Vec<String> = book::blocks("sql")
+/// The queries of the page, in its order.
+fn queries() -> Vec<String> {
+    book::blocks("sql")
         .expect("the book is read")
         .into_iter()
         .filter(|block| block.page.ends_with("operate/upgrades.md"))
         .map(|block| block.body)
-        .collect();
+        .collect()
+}
+
+/// How many rows each query about the numbers that end or pass on finds, in the order of the page.
+async fn found(harness: &Harness) -> Vec<usize> {
     let mut counts = Vec::new();
-    for query in queries {
+    for query in queries().into_iter().take(4) {
         let rows = sqlx::query(AssertSqlSafe(query))
             .fetch_all(harness.store.pool())
             .await
@@ -92,4 +98,53 @@ async fn the_queries_of_the_upgrade_page_find_what_they_say() {
     assert_eq!(vec![0, 1, 1, 1], none, "passed on, and no first day held");
     sent(&harness, 3, "Nora", &late).await;
     assert_eq!(vec![0, 1, 1, 0], found(&harness).await, "her first day");
+}
+
+#[tokio::test]
+async fn the_page_counts_and_lists_who_was_written_over_under_a_number_of_the_hospital() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut queries = queries().into_iter().skip(4);
+    let (Some(months), Some(records), None) = (queries.next(), queries.next(), queries.next())
+    else {
+        panic!("the page has two queries about the numbers of a hospital");
+    };
+    for face in FACES {
+        let mut sent = asking(face).await;
+        let pool = sent.store().pool().clone();
+        let count = async || -> Vec<(String, i64)> {
+            sqlx::query_as(AssertSqlSafe(months.clone()))
+                .fetch_all(&pool)
+                .await
+                .expect("the months")
+        };
+        // One change at a time is a correction, and so is the name of a patient without one.
+        sent.taken(MIRA.local().born("1950-02-01"), &[]).await;
+        sent.taken(MIRA.local().given("Mara").born("1950-02-01"), &["name"])
+            .await;
+        assert_eq!(Vec::<(String, i64)>::new(), count().await, "{face:?}");
+        let answered = one(&sent, &asked(&sent, 1).await).await;
+        assert!(answered.status.is_success(), "{}", answered.body);
+        let now: String = sqlx::query_scalar("SELECT to_char(now(), 'YYYY-MM')")
+            .fetch_one(&pool)
+            .await
+            .expect("the month");
+        assert_eq!(vec![(now, 1)], count().await, "{face:?}");
+        let rows = sqlx::query(AssertSqlSafe(records.clone()))
+            .fetch_all(&pool)
+            .await
+            .expect("the records");
+        let [row] = rows.as_slice() else {
+            panic!("one record: {}", rows.len());
+        };
+        let columns: Vec<&str> = row.columns().iter().map(|one| one.name()).collect();
+        assert_eq!(vec!["person_id", "version", "received_at"], columns);
+        let person: uuid::Uuid =
+            sqlx::query_scalar("SELECT person_id FROM pix.link WHERE upper_inf(valid)")
+                .fetch_one(&pool)
+                .await
+                .expect("the person");
+        assert_eq!((person, 4), (row.get(0), row.get::<i32, _>(1)), "{face:?}");
+    }
 }

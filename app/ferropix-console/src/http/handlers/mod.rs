@@ -208,7 +208,12 @@ pub fn refused(error: &PixError) -> laravel::Error {
 
 /// The server's words for a refusal a page explains in a sentence of its own,
 /// beside its status.
-const EXPLAINED: [&str; 2] = ["later-merge", "identifier-conflict"];
+const EXPLAINED: [&str; 4] = [
+    "later-merge",
+    "identifier-conflict",
+    "message-refused",
+    "retired",
+];
 
 /// What a page reads of a refusal it explains.
 #[derive(Debug, Serialize)]

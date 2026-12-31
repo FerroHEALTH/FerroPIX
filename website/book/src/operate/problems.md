@@ -57,6 +57,7 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`stale`](#stale) | `409` | What the request was decided on changed since it was read |
 | [`later-merge`](#later-merge) | `409` | A later merge of the survivor has to be reverted first |
 | [`identifier-conflict`](#identifier-conflict) | `409` | The two persons hold different identifiers in a domain that gives a person one |
+| [`message-refused`](#message-refused) | `409` | A message that waited is refused when it is applied |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
 | [`several-persons`](#several-persons) | `409` | More than one person carries this identifier |
@@ -142,11 +143,19 @@ two are one patient, one of the identifiers is wrong: its source corrects it
 in a new feed, and the link or the merge can then be made. A person that
 already held two may be the result of an earlier merge; undo that one first.
 
+### `message-refused`
+
+"One patient" on [a message that waits for a data steward](steward-guide.md#same-patient) applies
+that message, and it is not taken any more. The `detail` says why. Nothing was changed and the
+question stays open. Have the source send the new name with the birth date as it was, and then the
+birth date in a second message: that answers the question.
+
 ### `retired`
 
 The identifier domain or the pseudonymisation domain is retired, and a
 retired domain stays as it was retired: it takes no change and mints no
-pseudonym.
+pseudonym. A message that waits for a data steward under a number of such a
+domain is not applied either.
 
 ### `already-held`
 

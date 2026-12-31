@@ -233,9 +233,10 @@ newer message without one had come. On the day of the upgrade:
   with another CX-8 in it is not enough: its period is not stored, and the answer now says so;
 - **a last day from before the upgrade has no time.** The next message with a period is ordered as
   under v0.0.77, and has a warning when it takes the last day away;
-- **a last day that arrives after a newer message without days is lost, and nobody is told,** while
-  FerroPIX holds no period with a time for the number. v0.0.77 did the same. Have the source send
-  it again with a new EVN-2 ([#1438](https://github.com/FerroHEALTH/FerroPIX/issues/1438)).
+- **up to v0.0.78 a last day that arrives after a newer message without days is lost, and nobody is
+  told,** while FerroPIX holds no period with a time for the number. From v0.0.79 it is held. When a
+  period without a time is held, it is not, and the answer has a warning. A last day that was lost
+  before stays lost: have the source send it again with a new EVN-2.
 
 **Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
 one that is sent again: a request says no time. The next patient without a first day can then be
@@ -268,7 +269,68 @@ rollback to v0.0.78 the statement is gone.
 source system or ask the ward. Agree also who does it at night and at the weekend: until the
 answer, the results and letters filed under the number are found under the patient who had it
 first. Set an alarm on the two gauges `ferropix_questions_open` and
-`ferropix_questions_oldest_age_seconds` of [`GET {base}/metrics`](operations.md).
+`ferropix_questions_oldest_age_seconds` of [`GET {base}/metrics`](operations.md#the-questions-for-a-data-steward).
+**Set a sharper one on a death: `ferropix_questions_deaths` above 0.** Until the answer nobody who
+asks the index learns that the patient died. `ferropix_questions_oldest_death_age_seconds` tells how long the oldest waits.
+
+**Count before the upgrade how much work it will be.** This query counts by month how often a
+number of a hospital got another person: two versions of one record that follow each other, with
+another first given name and another birth date. It names no patient. It reads every version of
+every record, so run it at a quiet hour:
+
+```sql
+WITH named AS (
+    SELECT v.record_id, v.version, v.received_at, v.demographics ->> 'birthDate' AS born,
+           ARRAY(SELECT lower(one #>> '{given,0}')
+                 FROM jsonb_path_query(v.demographics, '$.name[*]') AS one
+                 WHERE one #>> '{given,0}' IS NOT NULL
+                   AND coalesce(one ->> 'use', '') NOT IN ('temp', 'anonymous')) AS given
+    FROM pix.source_record_version v
+    JOIN pix.source_record r ON r.id = v.record_id
+    JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'local'
+), pairs AS (
+    SELECT received_at, born, given, lag(born) OVER one AS born_before,
+           lag(given) OVER one AS given_before
+    FROM named WINDOW one AS (PARTITION BY record_id ORDER BY version)
+)
+SELECT to_char(received_at, 'YYYY-MM') AS month, count(*) AS changes
+FROM pairs
+WHERE given <> '{}' AND given_before <> '{}' AND NOT given && given_before
+  AND NOT starts_with(born, born_before) AND NOT starts_with(born_before, born)
+GROUP BY 1 ORDER BY 1
+```
+
+The number of a month is about how many questions the data stewards get in a month for this reason.
+A death with one difference waits as well, and so does another national number with another name or
+birth date: the query counts neither.
+
+**List the records it counted,** and look at each in the source system. A pair can be a correction:
+a patient who was registered under a wrong name and birth date looks the same here. The patient of
+before is in the **History** of the person. The list has the person, the version that brought the
+other one and when it came:
+
+```sql
+WITH named AS (
+    SELECT v.record_id, v.version, v.received_at, v.demographics ->> 'birthDate' AS born,
+           ARRAY(SELECT lower(one #>> '{given,0}')
+                 FROM jsonb_path_query(v.demographics, '$.name[*]') AS one
+                 WHERE one #>> '{given,0}' IS NOT NULL
+                   AND coalesce(one ->> 'use', '') NOT IN ('temp', 'anonymous')) AS given
+    FROM pix.source_record_version v
+    JOIN pix.source_record r ON r.id = v.record_id
+    JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'local'
+), pairs AS (
+    SELECT record_id, version, received_at, born, given, lag(born) OVER one AS born_before,
+           lag(given) OVER one AS given_before
+    FROM named WINDOW one AS (PARTITION BY record_id ORDER BY version)
+)
+SELECT l.person_id, p.version, p.received_at
+FROM pairs p
+LEFT JOIN pix.link l ON l.record_id = p.record_id AND upper_inf(l.valid)
+WHERE given <> '{}' AND given_before <> '{}' AND NOT given && given_before
+  AND NOT starts_with(born, born_before) AND NOT starts_with(born_before, born)
+ORDER BY l.person_id, p.version
+```
 
 **What an interface engine sees:**
 
@@ -326,7 +388,8 @@ a time are still written over the patient who has the number ([the whole list](m
 counts as the same given name.** "Mira" and "Ilse M." with another birth date are two patients, so
 such a message is refused with `AE` or `422`, which says what to send.
 
-A patient who was written over before the upgrade stays as they are. Nothing asks about them.
+A patient who was written over before the upgrade stays as they are. Nothing asks about them: the
+second query above finds the ones who had another first given name and birth date.
 
 ## Rolling back
 

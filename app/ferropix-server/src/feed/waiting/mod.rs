@@ -468,7 +468,7 @@ impl Feeder {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {
-                self.take(&mut *transaction, &waiting).await?;
+                self.take(&mut *transaction, &waiting, true).await?;
             } else if dies {
                 continue;
             }
@@ -482,11 +482,13 @@ impl Feeder {
         Ok(())
     }
 
-    /// Applies `waiting` in its order, each as its Source sent it, asking nothing.
+    /// Applies `waiting` in its order, each as its Source sent it. It asks nothing when it is
+    /// `said` that they are of the patient the record holds.
     async fn take(
         &self,
         transaction: &mut PgConnection,
         waiting: &[Waiting],
+        said: bool,
     ) -> Result<(), FeedError> {
         for one in waiting {
             let revising = Revising {
@@ -494,7 +496,7 @@ impl Feeder {
                 value: one.value.expose(),
                 master: None,
                 stated: one.stated,
-                said: true,
+                said,
             };
             Box::pin(self.revise_in(
                 &mut *transaction,

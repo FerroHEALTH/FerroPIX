@@ -9,6 +9,7 @@
     reason = "the wiremock bodies and matchers are the wire seam these tests check"
 )]
 
+use ferropix_testkit::problem::refusal;
 use laravel::testing::MakesHttpRequests as _;
 use serde_json::{Value, json};
 use wiremock::matchers::{body_json, method, path, query_param};
@@ -113,6 +114,36 @@ async fn a_question_shows_both_persons() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_not_found();
+}
+
+#[tokio::test]
+async fn an_answer_says_why_a_waiting_message_was_refused() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    for (code, word) in [
+        ("message-refused", json!("message-refused")),
+        ("retired", json!("retired")),
+        ("stale", json!(null)),
+    ] {
+        console.pix.reset().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/operator/questions/{QUESTION}/answer")))
+            .respond_with(refusal(code).expect("a type the server has"))
+            .expect(1)
+            .mount(&console.pix)
+            .await;
+        let refused = console
+            .app
+            .post(format!("/questions/{QUESTION}/answer"))
+            .header("accept", "application/json")
+            .form(json!({
+                "verdict": "one-patient", "version": "3", "message": MESSAGE, "reason": "papers"
+            }))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        refused.assert_status(409);
+        assert_eq!(word, refused.json()["refusal"], "{code}");
+    }
 }
 
 #[tokio::test]

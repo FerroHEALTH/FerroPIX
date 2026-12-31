@@ -11,6 +11,13 @@ import type { Question, QuestionVerdict } from '@/types/question';
 
 type Act = QuestionVerdict | 'undo';
 
+/** Which sentence says why the answer was refused. */
+function failure(refusal: Refused): 'messageRefused' | 'retired' | 'changed' | 'refused' {
+    if (refusal.refusal === 'message-refused') return 'messageRefused';
+    if (refusal.refusal === 'retired') return 'retired';
+    return refusal.status === 409 ? 'changed' : 'refused';
+}
+
 /**
  * The reason and what a steward says: one patient or another patient while the question is open, and the undo once
  * it is answered. Each names its effect before it is confirmed, and a refusal shows in place.
@@ -21,6 +28,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const [asking, setAsking] = useState<Act | null>(null);
     const [refusal, setRefusal] = useState<Refused | null>(null);
     const [processing, setProcessing] = useState(false);
+    const why = refusal && failure(refusal);
     const field = useRef<HTMLTextAreaElement>(null);
     const last = question.messages.at(-1);
     // A FHIR message states the whole patient, so what it leaves out goes.
@@ -67,11 +75,11 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
 
     return (
         <div className="flex flex-col gap-3">
-            {refusal === null ? null : (
+            {refusal === null || why === null ? null : (
                 <ErrorState
                     status={refusal.status}
-                    title={refusal.status === 409 ? q.changed : q.refused}
-                    onRetry={refusal.status === 409 ? () => router.reload() : undefined}
+                    title={q[why]}
+                    onRetry={why === 'changed' ? () => router.reload() : undefined}
                 />
             )}
             <div className="grid gap-2">

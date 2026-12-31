@@ -1,0 +1,1 @@
+- The upgrade page has two queries over your own store: how often a number of a hospital got another person, by month, and in which records.

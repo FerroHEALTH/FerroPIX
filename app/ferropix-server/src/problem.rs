@@ -53,6 +53,8 @@ pub enum Kind {
     IdentifierConflict,
     /// `409`: a message that waits for a steward is refused when the answer applies it.
     MessageRefused,
+    /// `409`: a record of another patient would stay in the person.
+    StillOnePerson,
     /// `409`: the domain is retired.
     Retired,
     /// `409`: another domain holds the system or the namespace.
@@ -81,7 +83,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::TooFewFields,
@@ -92,6 +94,7 @@ impl Kind {
         Self::LaterMerge,
         Self::IdentifierConflict,
         Self::MessageRefused,
+        Self::StillOnePerson,
         Self::Retired,
         Self::AlreadyHeld,
         Self::SeveralPersons,
@@ -160,6 +163,11 @@ impl Kind {
             Self::MessageRefused => (
                 "message-refused",
                 "A message that waited is refused when it is applied",
+                StatusCode::CONFLICT,
+            ),
+            Self::StillOnePerson => (
+                "still-one-person",
+                "A record of another patient would stay in the person",
                 StatusCode::CONFLICT,
             ),
             Self::Retired => ("retired", "The domain is retired", StatusCode::CONFLICT),

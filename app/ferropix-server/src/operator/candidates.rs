@@ -39,6 +39,7 @@ use crate::feed::steward::{self, DecideError};
 use crate::feed::{self, Context};
 use crate::matching::subject::{MultipleBirth, Subject};
 use crate::operator::person::{UTC, carried, records as person_records};
+use crate::operator::questions::STILL_JOINED;
 use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, grade, pair, snapshot, wire,
 };
@@ -140,6 +141,9 @@ pub async fn decide(operator: &Operator, request: Request) -> Response {
             }
             Err(DecideError::IdentifierConflict) => {
                 return problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS);
+            }
+            Err(DecideError::StillJoined) => {
+                return problem::refuse(Kind::StillOnePerson, STILL_JOINED);
             }
             // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
             // pair moved with the transaction that won it.

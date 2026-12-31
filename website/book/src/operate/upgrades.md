@@ -276,21 +276,23 @@ day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
 **Do you run FerroBRIDGE? Let one person answer in both, in FerroPIX first and then the same in
 FerroBRIDGE.** FerroBRIDGE asks its own operator when the given name and the birth date both differ
 (`number-of-another-person` in its failures queue), and it does not know what a data steward answered
-here. This is read in the code of FerroBRIDGE v0.0.50; no run shows it:
+here. This is read in the code of FerroBRIDGE v0.0.50, but for what is said to be tried:
 
 - **"One patient" here:** have the message sent again, or retry the entry there. FerroBRIDGE asks the
   index again and takes it.
 - **"Another patient" here:** dismiss the entry there, and have the source send the second person under a
   number of their own.
-- **"Same patient" there, and "another patient" or no answer yet here:** the message goes into the record
-  of the first patient, also a result of the second person, and so can one more message about the same
-  two people. FerroPIX does not take the new name and birth date from FerroBRIDGE, which lists that as
-  `feed-refused`. So nobody says "same patient" there
-  before the answer here, but for a registration that came through FerroBRIDGE (below).
+- **"Same patient" there on a result that waits, and "another patient" or no answer yet here:** that
+  message goes into the record of the first patient, also when it is of the second person, and so can one
+  more message about the same two people. So nobody says "same patient" there before the answer here, but
+  for a registration that came through FerroBRIDGE (below).
 - **An answer here alone:** FerroBRIDGE stores nothing of the message until it is sent again.
 - **A registration that reaches FerroPIX through FerroBRIDGE** waits there first, and nothing is asked
-  here yet. Look in the source system. When both are one patient, say so there, answer "one patient" here,
-  and then retry the entry `feed-refused`.
+  here yet. Look in the source system. When both are one patient, say so there. FerroPIX then asks here,
+  and the entry there is `parked` with the reason `feed-refused`. Answer "one patient" here, and retry the
+  entry. This was tried with FerroBRIDGE as it was developed after v0.0.50: until the answer here the
+  results of the second person got `AE` and were stored nowhere, and those of the first went on. After
+  "another patient" they stay `AE`, and the entry can be dismissed. What got `AE` has to be sent again.
 - **When only the given name or only the birth date differs,** FerroBRIDGE stores the message in the record
   of the first patient with a warning, also while a question about it is open here. Look at those
   warnings.
@@ -436,8 +438,9 @@ second query above finds the ones who had another first given name and birth dat
 The next message of the patient who had the number first waits, since the number now shows the other
 one. When the papers say that the number is theirs, "one patient" gives it back to them. "Another
 patient" is wrong here: the rightful patient is refused from then on, until you undo it. The other
-person then needs a number of their own. When that person also has a record of another source, both
-are still one person: [take that record out](steward-guide.md#take-one-record-out).
+person then needs a number of their own. When that person also has a record of another source, "one
+patient" is refused while both are one person. [Undo the merge that joined
+them](steward-guide.md#same-patient) first, and then answer.
 
 ## Rolling back
 

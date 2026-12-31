@@ -177,6 +177,24 @@ pub struct Question {
     /// Whether the record changed since both were said to be one, so that it cannot be undone.
     #[serde(default)]
     pub changed: bool,
+    /// Whom `one-patient` can join to the person of the record; absent when nobody else has a
+    /// national number the messages state, and once it is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joins: Option<Joins>,
+}
+
+/// The other persons who have a national number the messages state, whose records an answer
+/// `one-patient` can join to the person of the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Joins {
+    /// The names of the domains their records are in, each once.
+    pub sources: Vec<String>,
+    /// How many records they have.
+    pub records: u64,
+    /// Whether one of them and the person of the record both have a pseudonym in one
+    /// pseudonymisation domain, so that the joined person has two.
+    pub pseudonyms: bool,
 }
 
 /// A death that waiting messages report.

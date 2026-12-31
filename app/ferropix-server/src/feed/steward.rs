@@ -84,6 +84,10 @@ pub enum DecideError {
     /// person one, so nothing makes them one person.
     #[error("the two persons hold different identifiers in a domain that gives a person one")]
     IdentifierConflict,
+    /// Another record of the person has a number the answer takes from this one, so two
+    /// patients would stay one person.
+    #[error("another record of the person has a number the answer takes away")]
+    StillJoined,
     /// The store refused the decision.
     #[error("the store refused the decision")]
     Feed(#[from] FeedError),

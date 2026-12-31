@@ -303,7 +303,8 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await page.goto(`/questions/${QUESTION}`);
     await expect(page.getByRole('row', { name: /^Birth date/ })).toContainText('Differs');
     await expect(page.getByRole('row', { name: /^National number/ })).toContainText('Differs');
-    await expect(page.getByRole('alert')).toContainText('Death reported');
+    await expect(page.getByRole('alert').first()).toContainText('Death reported');
+    await expect(page.getByRole('alert').nth(1)).toContainText('2 records (City registry, GP practice)');
     const one = page.getByRole('button', { name: 'One patient' });
     await one.click();
     await expect(page.getByLabel('Reason')).toBeFocused();
@@ -311,6 +312,7 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await page.getByLabel('Reason').fill('Checked with the ward');
     await one.click();
     await expect(page.getByRole('alertdialog')).toContainText('A death it has now stays');
+    await expect(page.getByRole('alertdialog')).toContainText('undo the merge first and then the answer.');
 });
 
 test('a question in Dutch', async ({ page }) => {
@@ -319,7 +321,8 @@ test('a question in Dutch', async ({ page }) => {
     await page.goto(`/questions/${QUESTION}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Dezelfde patiënt?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Andere patiënt' })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Overlijden gemeld');
+    await expect(page.getByRole('alert').first()).toContainText('Overlijden gemeld');
+    await expect(page.getByRole('alert').nth(1)).toContainText('kan een andere persoon erbij voegen');
     await capture(page, 'question-nl');
 });
 
@@ -329,6 +332,20 @@ test('an answered question shows who was there before and can be undone', async 
     await expect(page.getByRole('columnheader', { name: 'Before the answer' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Undo the answer' })).toBeEnabled();
     await capture(page, 'question-answered');
+});
+
+test('an undo that would leave two patients as one person leads to the history', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${ANSWERED}`);
+    await page.getByLabel('Reason').fill('Two patients after all');
+    await page.getByRole('button', { name: 'Undo the answer' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Undo the answer' }).click();
+    await expect(page.getByText('Choose "Undo latest merge"')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open the history of the person' })).toHaveAttribute(
+        'href',
+        /\?tab=history$/,
+    );
+    await capture(page, 'question-still-one-person');
 });
 
 test('the merges', async ({ page }) => {

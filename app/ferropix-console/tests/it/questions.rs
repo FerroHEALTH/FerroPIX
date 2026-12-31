@@ -122,6 +122,7 @@ async fn an_answer_says_why_a_waiting_message_was_refused() {
     let (session, _) = console.sign_in().await.expect("the steward signs in");
     for (code, word) in [
         ("message-refused", json!("message-refused")),
+        ("still-one-person", json!("still-one-person")),
         ("retired", json!("retired")),
         ("stale", json!(null)),
     ] {

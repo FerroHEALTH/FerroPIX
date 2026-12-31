@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { Button, ConfirmDialog, ErrorState, Label, Textarea, toast } from '@ferrohealth/ui';
+import { AppLink, Button, ConfirmDialog, ErrorState, Label, Textarea, buttonVariants, toast } from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
+import { useJoins } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
 import type { Question, QuestionVerdict } from '@/types/question';
@@ -12,7 +13,8 @@ import type { Question, QuestionVerdict } from '@/types/question';
 type Act = QuestionVerdict | 'undo';
 
 /** Which sentence says why the answer was refused. */
-function failure(refusal: Refused): 'messageRefused' | 'retired' | 'changed' | 'refused' {
+function failure(refusal: Refused): 'stillOnePerson' | 'messageRefused' | 'retired' | 'changed' | 'refused' {
+    if (refusal.refusal === 'still-one-person') return 'stillOnePerson';
     if (refusal.refusal === 'message-refused') return 'messageRefused';
     if (refusal.refusal === 'retired') return 'retired';
     return refusal.status === 409 ? 'changed' : 'refused';
@@ -24,6 +26,7 @@ function failure(refusal: Refused): 'messageRefused' | 'retired' | 'changed' | '
  */
 export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
+    const joins = useJoins();
     const [reason, setReason] = useState('');
     const [asking, setAsking] = useState<Act | null>(null);
     const [refusal, setRefusal] = useState<Refused | null>(null);
@@ -37,7 +40,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: q.oneTitle,
-            text: whole ? `${q.oneText} ${q.oneWholeText}` : q.oneText,
+            text: [q.oneText, whole && q.oneWholeText, question.joins && joins(question.joins)]
+                .filter(Boolean)
+                .join(' '),
             confirm: q.one,
             saved: q.savedOne,
         },
@@ -79,9 +84,18 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 <ErrorState
                     status={refusal.status}
                     title={q[why]}
+                    description={why === 'stillOnePerson' ? q.stillOnePersonText : undefined}
                     onRetry={why === 'changed' ? () => router.reload() : undefined}
                 />
             )}
+            {why === 'stillOnePerson' ? (
+                <AppLink
+                    href={`/persons/${question.record.person}?tab=history`}
+                    className={buttonVariants({ variant: 'outline', className: 'self-center' })}
+                >
+                    {q.personHistory}
+                </AppLink>
+            ) : null}
             <div className="grid gap-2">
                 <Label htmlFor="question-reason">{q.reason}</Label>
                 <Textarea

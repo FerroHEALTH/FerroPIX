@@ -58,6 +58,7 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`later-merge`](#later-merge) | `409` | A later merge of the survivor has to be reverted first |
 | [`identifier-conflict`](#identifier-conflict) | `409` | The two persons hold different identifiers in a domain that gives a person one |
 | [`message-refused`](#message-refused) | `409` | A message that waited is refused when it is applied |
+| [`still-one-person`](#still-one-person) | `409` | A record of another patient would stay in the person |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
 | [`several-persons`](#several-persons) | `409` | More than one person carries this identifier |
@@ -149,6 +150,15 @@ already held two may be the result of an earlier merge; undo that one first.
 that message, and it is not taken any more. The `detail` says why. Nothing was changed and the
 question stays open. Have the source send the new name with the birth date as it was, and then the
 birth date in a second message: that answers the question.
+
+### `still-one-person`
+
+"One patient", or its undo, on [a message about another person](steward-guide.md#same-patient) sets the
+number right, and the other patient would stay in the same person: by the merge that joined the two, or by a
+record with a national number of theirs. Two patients would then be one person. Nothing was changed.
+Undo the latest merge on the page of the person when it was made at the time of the answer, or when the
+number got the other patient. Otherwise [take the record of the
+other patient out](steward-guide.md#take-one-record-out). Then answer or undo again.
 
 ### `retired`
 

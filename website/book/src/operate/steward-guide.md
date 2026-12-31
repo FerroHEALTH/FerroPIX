@@ -163,12 +163,40 @@ so, and nothing was changed. Have the source send two messages: the new name wit
 it was, and then the birth date. That answers the question. When the domain of the number was
 retired, no message under it is taken any more.
 
-**Look at the person after "one patient" and after its undo.** When the other person has a record of their
-own from another source, under their own national number, "one patient" joins it to this one. The undo
-puts the number right and leaves that record where it is: both are still one person, and nobody asks
-you ([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). [Take that record
-out](#take-one-record-out). They are two from then on, and the pseudonyms of both stay with the first
-patient: tell the systems that filed under them.
+**Read above both persons whether "one patient" can join another person.** Somebody else can have the
+national number that the message states: most often the other person, with a record of their own from
+another source. The page then says how many records they have, from which sources, and whether both have
+a pseudonym. "One patient" can make both one person. With
+[`matching.auto_link`](configuration.md) on, a record can also join on the name and the birth date
+alone, and the page does not say that.
+
+**When "one patient" joined two patients, undo the merge first and then the answer.** The undo of the answer
+is refused as long as both are one person, and nothing is changed. The page leads to the person:
+
+1. Go by the time. Was the latest merge in **History** made at the time of the answer, or when the number got
+   the other patient? Then choose **Undo latest merge**, also when the dialog shows one name twice. Each
+   patient has their own records and their own pseudonym again. When a later merge stands on top, undo
+   that one first, and make it again afterwards.
+2. When there is no such merge, or a record of the other patient is still there, [take that record
+   out](#take-one-record-out): it joined by a number, after the answer.
+3. Undo the answer at once. Until then the hospital's number still shows the other patient.
+
+Do not take a record out in place of step 1. It becomes a new person with a new pseudonym, and the first
+patient can be left with the other one's. When somebody did so, **Undo latest merge** on the person it
+left still gives the first patient their own pseudonym back. The other patient keeps the new one, and what was
+filed under their old one has to be moved. Until then a system that asks for the other patient finds an
+empty record: their earlier results, allergies and medicines are still under the old pseudonym. When the
+hospital's own record was the one taken out, find the merge under **Merges**, by its time.
+
+"One patient" that gives the number back to a patient who was written over is refused in the same way while
+the other person is still with them. The steps are the same, and then you answer again.
+
+**Results can be in the wrong record: those stored between the answer and the undo of the merge.** The
+histories of both persons give the two times. In that time both patients had one current pseudonym, that
+of the person who was in the index first. FerroBRIDGE stores what comes in for either of them under it, and
+FerroEHR shows the records of both as one patient's (both read in the code, of v0.0.50 and 6.0.0-rc21). Have the people who
+look after those systems compare the two records over that time and move what is with the wrong person.
+Until that is done, nobody uses either record alone.
 
 **Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
 back, as long as the source has changed nothing since. After that the undo is refused, and the source

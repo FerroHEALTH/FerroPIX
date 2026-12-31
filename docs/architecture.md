@@ -462,10 +462,13 @@ boundaries: our own design.
 - **A message about another person under a number of a `local` domain waits for a steward**
   (`src/feed/waiting/`, #1428). It is refused in its own transaction when two
   of the first given name, the birth date and the number of a domain that gives a person one
-  differ (#1447, #1448), then kept whole and sealed in a second one, beside a question on the
+  differ (#1447, #1448), or one of them for a message that writes the death of a patient who lives,
+  each as the message itself states it; an `authoritative` number refuses such a death. A number the
+  record no longer has is compared as its Source last stated it. The message is then kept whole and sealed in a second transaction, beside a question on the
   record; `source_record.standing` says that one stands, so an ordinary message learns it from
   the row it locks and runs no statement more. While it stands, a message that states neither the
-  given name nor the birth date held waits too. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
+  given name nor the birth date held waits too, and so does one with the first name of the person
+  who waits that leaves out their number. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
   §2.3.2: a message in a queue as safe as the database may be acknowledged), ITI-104 `422`, since
   FHIR R4 names no accepted status for an update. **One patient** applies what waits in its order
   in one transaction and keeps the patient before, sealed; **another patient** deletes it and
@@ -477,8 +480,8 @@ boundaries: our own design.
   reports a death, to the day, whether the national numbers of both are the same, and which kinds of
   change each message brings; one with a death is listed first (`holder_question.death`, cleared by
   the answer). An open one stays listed when its number is merged away. The Source ends a question by
-  its own correction in two messages, which gives the record the first name of that person, or by a
-  removal. A name for a patient without one is taken
+  its own correction in two messages, which gives the record the first name of that person, or, when
+  a death waits, puts every difference right, or by a removal. A name for a patient without one is taken
   when the dates are at most 7 days apart, none was held, or the one held can be an estimate (a
   year, 1 January) of an adult. No specification governs this: our own design.
 - **The lock order.** A transaction first takes an advisory lock on every

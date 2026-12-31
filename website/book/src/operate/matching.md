@@ -419,6 +419,7 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 |---|---|
 | a patient without a period, with a last day alone, or with a period that fits neither patient | For the patient who has the number now: first the patient unchanged, with a period that includes today and states the first day, then the change of that same person with that same period. For a former one: the period you sent for them before, with the same dates, and no other. For the next patient: first the one who has the number now, unchanged with the last day, then the next one |
 | a patient with another given name and another birth date than the patient who has or had the number, or a name for a nameless child with another sex | The same patient: first the new name with the birth date and the sex as they were, then the rest in a second message. Mistyped: the right number. Passed on: first the patient who has it, unchanged with the last day, then the next holder once that day is over. Registered under the wrong person: see below |
+| the message that a patient died, when the living patient who has the number has another given name, birth date or national number: one of the three is enough | The same patient: first the correction, then the death in a second message. Mistyped: the right number. Passed on: as in the row above |
 | a former patient, with a period that includes today, while another patient has the number | First the other patient, with the last day of the number. Then this one, who begins a new patient that a steward joins with the former record |
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
@@ -489,17 +490,26 @@ two of these three at once waits for a data steward, who says whether both are o
 ([Same patient?](steward-guide.md#same-patient)):
 
 - the first given name. "M." and "Mira" are the same, and so are "Mira" and "Mira Johanna". A second
-  name or an initial behind the first says nothing: "Mira" and "Ilse M." are two;
+  name or an initial behind the first says nothing: "Mira" and "Ilse M." are two. Initials written
+  together count by the first one: "J.M." can be "Johannes Maria", and not "Pieter";
 - the birth date;
 - the number of an `authoritative` domain whose identifier type gives a person one, such as a
-  national number. A message that states none changes none, and a number many persons hold does not
-  count.
+  national number. A message that states none changes none, and the next one is compared with the
+  last number the source stated. A number many persons hold does not count.
+
+**A death waits at one difference.** A message that says that the patient died, while the patient
+who has the number lives in the index, waits when it states itself another first given name, birth
+date or national number. A death on the wrong record ends the care of somebody who lives, and one
+that waits is an invitation too many. The death of a patient who is the same in what the message
+states is written at once, also with a marriage name, an added second name or no national number.
+Under the number of an `authoritative` domain no message waits, so there such a death is refused,
+and the answer says what to send.
 
 Nothing of it is in the index until then. The answer is `AA` with a warning in HL7 v2 and `422` in
 ITI-104, and it says that the message is kept. The source has two ways that do not wait:
 
 - **the same patient:** send one change at a time, each in a message of its own. A corrected national
-  number together with a corrected name is two changes;
+  number together with a corrected name is two changes. A death comes after the correction;
 - **another patient:** send them under a number of their own.
 
 A patient without a name of their own, sent with the use `temp` or `anonymous` or as `TEMP` in
@@ -514,16 +524,27 @@ these holds and the sex does not change:
 
 Every other such message waits. Without the use FerroPIX reads "Unknown" as a name.
 
+**Two ordinary corrections wait as well,** because they look like a second patient:
+
+- a newborn registered under the mother's national number, who gets a name and a number of their own
+  in one message, when the first name was sent without the use `temp`;
+- a desk that fetches the official data with the national number, when the name, the birth date or
+  the number change together, as "Jan" to "Johannes" with another birth date.
+
 **What still goes over the patient who has the number.** The rule asks for two
-differences in one message. These are written on that patient, with at most a warning:
+differences in one message, and for one at a death. These are written on that patient, with at
+most a warning:
 
 - twins, and a father and son with one given name, when the national number of either is not known
   or not stated;
 - a person with one first given name and one birth date;
 - a given name or a birth date that is missing on either side;
 - another person whose first given name begins like the first: "M." and "Mira", "Jan" and "Janneke";
-- another person whose changes come one at a time;
-- a master identity of ITI-93.
+- another person whose changes come one at a time. When the birth date of a son came alone, it was
+  taken as a correction, and his death is then written on his father;
+- the death of a son with his father's first given name, when the message states no birth date and no
+  national number;
+- a master identity of ITI-93, a death included.
 
 After "another patient" that person is refused by their first given name, their birth date or their
 national number, each where it differs from the patient who has the number.

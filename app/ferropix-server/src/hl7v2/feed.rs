@@ -40,7 +40,6 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::feed::change::Stated;
 use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
-use crate::feed::unclear::Unclear;
 use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
 use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};

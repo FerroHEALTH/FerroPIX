@@ -8,6 +8,7 @@ import { capture, signIn } from './capture';
 const PERSON = '0193f2a4-7c1e-7000-8000-000000000001';
 const SEEN = '0193f2a3-d740-7000-8000-000000000009';
 const OTHER = '0193f2a3-d740-7000-8000-000000000010';
+const THIRD = '0193f2b0-1a2b-7000-8000-000000010493';
 const LONG = 'Wilhelmina Alexandra Sample-Testperson van den Voorbeeldenberg-Proefstra';
 
 const EHR = { id: 'd-ehr', system: 'urn:oid:2.999.10.1', name: 'Hospital EHR', kind: 'local' };
@@ -164,9 +165,9 @@ test('the undo leads to the question whose the results are', async ({ page }) =>
     });
     await page.getByRole('button', { name: 'Answer', exact: true }).first().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
-    await dialog.getByRole('radio', { name: /Wilhelmina/ }).click();
+    await dialog.getByRole('radio', { name: /Robin/ }).click();
     await dialog.getByLabel('Reason').fill('read in the record');
     await dialog.getByRole('button', { name: 'Answer', exact: true }).click();
     await expect(page.getByText('The answer is saved, and the subscribers are told.')).toBeVisible();
-    expect(sent).toEqual({ whose: 'second', reason: 'read in the record' });
+    expect(sent).toEqual({ whose: THIRD, reason: 'read in the record' });
 });

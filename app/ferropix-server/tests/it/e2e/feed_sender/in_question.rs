@@ -369,6 +369,55 @@ async fn a_later_subscription_is_sent_the_last_word_on_each() {
 }
 
 #[tokio::test]
+async fn a_load_reaches_a_patient_in_question_after_two_with_many_questions() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    answered(&harness, false, "neither").await;
+    let (without, holder) = ((HOSPITAL_DOMAIN, "H-8"), (HOSPITAL_DOMAIN, "H-9"));
+    feed(&harness, without, "Bea", Some(1)).await;
+    feed(&harness, holder, "Cleo", Some(2)).await;
+    let theirs = minted_of(&harness, holder).await;
+    let first = person_of(&harness, HOSPITAL.1).await;
+    let second = person_of(&harness, LABORATORY.1).await;
+    let without = person_of(&harness, without.1).await;
+    let holder = person_of(&harness, holder.1).await;
+    assert!(
+        first.max(second) < without && without < holder,
+        "the load goes by the patient's id, and the one without a pseudonym is between"
+    );
+    sqlx::query(
+        "INSERT INTO pix.pseudonym_question
+             (value, first_person, second_person, aside, state, answered_at)
+         SELECT $1::uuid, $2, $3, true, 'neither', now() FROM generate_series(1, $4)",
+    )
+    .bind(&made)
+    .bind(first)
+    .bind(second)
+    .bind(i32::try_from(load::STEP).expect("a small step"))
+    .execute(harness.store.pool())
+    .await
+    .expect("closed questions about the same two");
+    sqlx::query(
+        "INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
+         VALUES ($1::uuid, $2, $3, false)",
+    )
+    .bind(&theirs)
+    .bind(holder)
+    .bind(without)
+    .execute(harness.store.pool())
+    .await
+    .expect("an open question");
+    subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
+    drained(&harness).await;
+    for patient in [holder, without] {
+        let word = last_word(&stub, "/later", &theirs, &patient.to_string()).await;
+        assert_eq!("open", word, "both patients of the open question are told");
+    }
+}
+
+#[tokio::test]
 async fn the_upgrade_tells_the_patients_in_question_and_no_other() {
     if !e2e_enabled() {
         return;

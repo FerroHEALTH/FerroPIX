@@ -121,8 +121,10 @@ struct Asked {
     second: Option<Uuid>,
 }
 
-/// Answers the question `question`, an open one or one that can be answered again, with `place` for `reason`, as `context`'s actor, and
-/// returns the transaction open so the caller writes the audit record before it commits.
+/// Answers the question `question` with `place` for `reason`, as `context`'s actor.
+///
+/// It is an open one or one that can be answered again. The transaction is returned open, so
+/// the caller writes the audit record before it commits.
 ///
 /// # Errors
 ///

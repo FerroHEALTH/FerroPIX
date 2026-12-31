@@ -448,8 +448,9 @@ type Aligned<'a> = (
 );
 
 /// Holds the domain just written to one feed, and begins and ends the loads of
-/// the subscriptions it concerns in the same transaction. Returns the write with the
-/// clients whose subscriptions carry its pseudonyms no more.
+/// the subscriptions it concerns in the same transaction.
+///
+/// Returns the write with the clients whose subscriptions carry its pseudonyms no more.
 async fn subscribing(written: change::Written<'_>) -> Result<Aligned<'_>, Box<Response>> {
     let (mut transaction, write) = written?;
     let failed = |error: OperatorError| Box::new(wire::failed(&error));

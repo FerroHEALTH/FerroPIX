@@ -30,8 +30,9 @@ use crate::store::{Store, StoreError};
 pub const STEP: i64 = 50;
 
 /// Begins the load of each subscription that carries another domain than its
-/// load has, and ends the one of a subscription that carries none. Returns the
-/// clients of the subscriptions whose domain no longer names them.
+/// load has, and ends the one of a subscription that carries none.
+///
+/// Returns the clients of the subscriptions whose domain no longer names them.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.

@@ -1,0 +1,1 @@
+- **Same patient?** says above both persons whom "one patient" can join by a national number of the message: how many records, from which sources, and whether both have a pseudonym. `GET /operator/questions/{id}` has it in `joins`, and the read is recorded for each person it counts.

@@ -2025,11 +2025,13 @@ menu.
 
 **Same patient?** (`/questions`, `/questions/{question}`). Lists the messages about another
 person that wait, those that report a death first and then the oldest, or the answered ones. One
-question names a death that waits above all else, and shows the patient who has
+question names a death that waits above all else, then whom "one patient" can join by a national number of
+the messages (their sources, how many records, and whether both have a pseudonym), and shows the patient who has
 the number and the person of the messages field by field, each row marked same or different, what
 is linked to the number and when the messages came; below them the reason with **One patient**
 and **Another patient**, or **Undo the answer**. Each names its effect before it is confirmed. A
-`409` offers the page again.
+`409` offers the page again, or, when two patients would stay one person, leads to the records of the
+person.
 
 **Compare and decide** (`/queue/{candidate}`). Reads `GET
 /operator/candidates/{id}`. The screen is the **record compare**

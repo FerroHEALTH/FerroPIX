@@ -508,8 +508,9 @@ export const en = {
         reason: 'Reason',
         reasonHint: 'Why you say so. It is kept with the answer.',
         refused: 'The answer was refused.',
-        stillOnePerson:
-            'Another record of this person has a number of the other patient, so two patients would stay one person. Nothing was changed. Take that record out on the page of the person, and then answer again.',
+        stillOnePerson: 'Two patients would stay one person',
+        stillOnePersonText:
+            'Another record of this person has a number of the other patient. Nothing was changed. Take that record out on the page of the person, and then answer or undo again.',
         personRecords: 'Open the records of the person',
         messageRefused:
             'A message that waits cannot be stored any more, so nothing was changed. Have the source send the new name with the birth date as it was, and then the birth date in a second message. That answers the question as well.',

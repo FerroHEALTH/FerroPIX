@@ -40,7 +40,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: q.oneTitle,
-            text: [q.oneText, whole && q.oneWholeText, question.joins && joins(question.joins)].filter(Boolean).join(' '),
+            text: [q.oneText, whole && q.oneWholeText, question.joins && joins(question.joins)]
+                .filter(Boolean)
+                .join(' '),
             confirm: q.one,
             saved: q.savedOne,
         },
@@ -82,13 +84,14 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 <ErrorState
                     status={refusal.status}
                     title={q[why]}
+                    description={why === 'stillOnePerson' ? q.stillOnePersonText : undefined}
                     onRetry={why === 'changed' ? () => router.reload() : undefined}
                 />
             )}
             {why === 'stillOnePerson' ? (
                 <AppLink
                     href={`/persons/${question.record.person}?tab=records`}
-                    className={buttonVariants({ variant: 'outline' })}
+                    className={buttonVariants({ variant: 'outline', className: 'self-center' })}
                 >
                     {q.personRecords}
                 </AppLink>

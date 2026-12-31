@@ -515,8 +515,9 @@ export const nl: ConsoleMessages = {
         reason: 'Reden',
         reasonHint: 'Waarom u dit zegt. De reden wordt bij het antwoord bewaard.',
         refused: 'Het antwoord is geweigerd.',
-        stillOnePerson:
-            'Een ander record van deze persoon heeft een nummer van de andere patiënt, dus twee patiënten zouden één persoon blijven. Er is niets veranderd. Neem dat record uit op de pagina van de persoon en antwoord daarna opnieuw.',
+        stillOnePerson: 'Twee patiënten zouden één persoon blijven',
+        stillOnePersonText:
+            'Een ander record van deze persoon heeft een nummer van de andere patiënt. Er is niets veranderd. Neem dat record uit op de pagina van de persoon en antwoord daarna opnieuw, of draai het antwoord daarna terug.',
         personRecords: 'Open de records van de persoon',
         messageRefused:
             'Een bericht dat wacht, kan niet meer worden opgeslagen. Er is niets veranderd. Laat de bron de nieuwe naam sturen met de geboortedatum zoals die was, en daarna de geboortedatum in een tweede bericht. Daarmee is ook de vraag beantwoord.',

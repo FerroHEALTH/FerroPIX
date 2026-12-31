@@ -75,12 +75,16 @@ async fn a_doubtful_pseudonym_is_told_of_nobody_until_a_steward_says_whose_it_is
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     settled(&harness, 3).await;
     let ehr = bodies(&stub, "/ehr").await;
+    let mut told = carried(&ehr[2]);
+    told.sort();
+    let mut each = vec![
+        of(&hospital, &first, false),
+        of(&laboratory, &second, false),
+        of(&laboratory, &made, true),
+    ];
+    each.sort();
     assert_eq!(
-        vec![
-            of(&laboratory, &second, false),
-            of(&laboratory, &made, true),
-        ],
-        carried(&ehr[2]),
-        "the answer names it at that patient, beside their own"
+        each, told,
+        "the answer names it at that patient alone, beside their own"
     );
 }

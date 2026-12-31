@@ -60,6 +60,7 @@ when you report it. Every problem answer carries `Cache-Control: no-store`.
 | [`message-refused`](#message-refused) | `409` | A message that waited is refused when it is applied |
 | [`still-one-person`](#still-one-person) | `409` | A record of another patient would stay in the person |
 | [`whose-pseudonym`](#whose-pseudonym) | `409` | A pseudonym can be of either patient |
+| [`answer-in-message`](#answer-in-message) | `409` | The message says whose a pseudonym is |
 | [`retired`](#retired) | `409` | The domain is retired |
 | [`already-held`](#already-held) | `409` | Another domain holds this system or namespace |
 | [`several-persons`](#several-persons) | `409` | More than one person carries this identifier |
@@ -168,6 +169,13 @@ were one person. What a consumer filed under it can be of either. Nothing was ch
 again with `pseudonyms`: `this-patient`, `other-patient`, or `unknown` when nobody can tell now. After
 `unknown` the pseudonym is named at neither, and [a question stays
 open](steward-guide.md#whose-results).
+
+### `answer-in-message`
+
+You pass over a message that says whose a pseudonym is, and no later message repeats that. A
+subscriber that never receives it can keep a record open or closed wrongly. Nothing was changed.
+Say `load` `true` to have the last word on each pseudonym that was in question sent to it
+afterwards, or `false` when it needs none.
 
 ### `retired`
 

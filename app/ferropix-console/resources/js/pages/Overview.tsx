@@ -119,15 +119,19 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
         });
     }
     if (overview.questions.open > 0) {
+        const { deaths, current_pseudonyms: mixed } = overview.questions;
         attention.push({
             id: 'questions',
             title: o.questionsItem(overview.questions.open, n(overview.questions.open)),
-            // A death that waits is told in place of how long the oldest has waited.
-            tone: overview.questions.deaths > 0 ? 'bad' : 'warn',
+            // A death that waits is told in place of a record that can hold results of two
+            // patients, and either in place of how long the oldest has waited.
+            tone: deaths > 0 || mixed > 0 ? 'bad' : 'warn',
             state:
-                overview.questions.deaths > 0
-                    ? o.questionsDeaths(overview.questions.deaths)
-                    : o.questionsState(format.duration(overview.questions.oldest_seconds)),
+                deaths > 0
+                    ? o.questionsDeaths(deaths)
+                    : mixed > 0
+                      ? o.questionsMixed(mixed)
+                      : o.questionsState(format.duration(overview.questions.oldest_seconds)),
             href: '/questions',
         });
     }

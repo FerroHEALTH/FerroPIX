@@ -179,6 +179,29 @@ pub async fn resolve(
     }))
 }
 
+/// Each person `$1` with those merged into it, at most `$3` hops away, as the table `line`, and
+/// the current pseudonym of an active one in the domain `$2`, as the table `head`.
+macro_rules! line {
+    () => {
+        concat!(
+            "line (person, id, active, hops) AS (
+             SELECT p.id, p.id, p.merged_into IS NULL, 0 FROM pix.person p WHERE p.id = ANY($1)
+             UNION ALL
+             SELECT l.person, p.id, l.active, l.hops + 1
+             FROM pix.person p JOIN line l ON p.merged_into = l.id
+             WHERE l.hops < $3
+         ), head (person, value) AS (
+             SELECT l.person, coalesce(s.value, ",
+            returned!("l.person", "$2"),
+            ")
+             FROM line l
+             LEFT JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
+             WHERE l.hops = 0 AND l.active
+         )"
+        )
+    };
+}
+
 /// One pseudonym of a person, as a reader of its domain is told it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Told {
@@ -203,20 +226,9 @@ pub async fn told(
     domain: Uuid,
 ) -> Result<Vec<Told>, StoreError> {
     let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(concat!(
-        "WITH RECURSIVE line (person, id, active, hops) AS (
-             SELECT p.id, p.id, p.merged_into IS NULL, 0 FROM pix.person p WHERE p.id = ANY($1)
-             UNION ALL
-             SELECT l.person, p.id, l.active, l.hops + 1
-             FROM pix.person p JOIN line l ON p.merged_into = l.id
-             WHERE l.hops < $3
-         ), head (person, value) AS (
-             SELECT l.person, coalesce(s.value, ",
-        returned!("l.person", "$2"),
-        ")
-             FROM line l
-             LEFT JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
-             WHERE l.hops = 0 AND l.active
-         )
+        "WITH RECURSIVE ",
+        line!(),
+        "
          SELECT l.person, s.value, h.value IS NOT NULL AS current
          FROM line l JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
          LEFT JOIN head h ON h.person = l.person AND h.value = s.value
@@ -233,6 +245,115 @@ pub async fn told(
             person,
             value,
             current,
+        })
+        .collect())
+}
+
+/// Which questions about a pseudonym a message states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Questions {
+    /// The open ones, and one the transaction of the message decided.
+    Now,
+    /// The last word on each that was ever in question.
+    All,
+}
+
+/// A pseudonym as a message about a person names it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Stated {
+    /// The person the message is about.
+    pub person: Uuid,
+    /// The pseudonym.
+    pub value: Uuid,
+    /// Whether it is the current one ([`Told::current`]), `None` when the person does not
+    /// have it.
+    pub current: Option<bool>,
+    /// Whose it is, once a steward was asked.
+    pub question: Option<Question>,
+}
+
+/// Whose a pseudonym in question is, as the message about one of its two patients says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// `open`, `this-patient`, `other-patient` or `neither`.
+    pub state: String,
+    /// Since when, as a FHIR R4 `dateTime` with its offset and microseconds.
+    pub since: String,
+}
+
+impl Question {
+    /// Whether somebody or something decided it.
+    #[must_use]
+    pub fn is_decided(&self) -> bool {
+        self.state != "open"
+    }
+}
+
+impl std::fmt::Debug for Stated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stated")
+            .field("person", &self.person)
+            .field("current", &self.current)
+            .field("question", &self.question)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Returns what [`told`] does of each of `persons`, and with it each of `questions` that names
+/// the person, in one statement.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn stated(
+    connection: &mut PgConnection,
+    persons: &[Uuid],
+    domain: Uuid,
+    questions: Questions,
+) -> Result<Vec<Stated>, StoreError> {
+    type Row = (Uuid, Uuid, Option<bool>, Option<String>, Option<String>);
+    // NOTE: PostgreSQL 18 §9.9: now() is the start of the transaction, so a question another
+    // cluster numbered alike before a restore is not of this one.
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "WITH RECURSIVE ",
+        line!(),
+        ", held (person, value, current, minted_at) AS (
+             SELECT l.person, s.value, h.value IS NOT NULL, s.minted_at
+             FROM line l JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
+             LEFT JOIN head h ON h.person = l.person AND h.value = s.value
+         ), asked (person, value, state, stated_at) AS (
+             SELECT DISTINCT ON (l.person, q.value) l.person, q.value, q.state, q.stated_at
+             FROM line l
+             JOIN pix.pseudonym_question q ON l.id = q.first_person OR l.id = q.second_person
+             JOIN pix.pseudonym s ON s.value = q.value AND s.domain_id = $2
+             WHERE l.active
+               AND ($4 OR q.state = 'open'
+                    OR (q.stated_in = pg_current_xact_id() AND q.stated_at >= now()))
+             ORDER BY l.person, q.value, q.stated_at DESC
+         )
+         SELECT person, value, h.current,
+                CASE WHEN a.state = 'open' THEN 'open'
+                     WHEN a.state IS NOT NULL AND h.value IS NOT NULL THEN 'this-patient'
+                     WHEN a.state = 'neither' THEN 'neither'
+                     WHEN a.state IS NOT NULL THEN 'other-patient' END,
+                to_char(a.stated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') || '+00:00'
+         FROM held h FULL JOIN asked a USING (person, value)
+         ORDER BY person, h.current DESC NULLS LAST, h.minted_at, value",
+    ))
+    .bind(persons)
+    .bind(domain)
+    .bind(MAX_HOPS)
+    .bind(questions == Questions::All)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(person, value, current, state, since)| Stated {
+            person,
+            value,
+            current,
+            question: state
+                .zip(since)
+                .map(|(state, since)| Question { state, since }),
         })
         .collect())
 }

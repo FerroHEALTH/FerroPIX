@@ -32,6 +32,7 @@ mod attempt;
 pub mod belonging;
 pub mod change;
 pub mod coded;
+mod doubt;
 pub mod ended;
 pub mod erase;
 pub mod gained;
@@ -70,6 +71,7 @@ use crate::audit::{Audit, Unrecorded};
 use crate::config::section::domain::DomainKind;
 use crate::config::section::matching::{BlockingKey, Matching};
 use crate::feed::attempt::{Resolving, Revising, condition, identity_keys, local_keys};
+use crate::feed::belonging::Minted;
 use crate::feed::change::{Completed, Stated};
 use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
@@ -155,6 +157,8 @@ pub struct Applied {
     pub person: Option<PersonId>,
     /// The persons merged into [`Applied::person`].
     pub merged: Vec<PersonId>,
+    /// The pseudonyms made for a person who had none left once the record left another.
+    pub minted: Vec<Minted>,
     /// The candidates recorded or refreshed.
     pub candidates: Vec<CandidateId>,
     /// The pairs the probabilistic tier scored.
@@ -386,7 +390,7 @@ impl Feeder {
             ),
             _ => None,
         };
-        let (mut transaction, applied) = match (step, foreseen) {
+        let (mut transaction, mut applied) = match (step, foreseen) {
             (Step::Revise(revising, patient), Some(mut foreseen)) => {
                 let (_, identity) = &foreseen;
                 let opening = write::begin_holding(identity_keys(&identity.own, &identity.carried));
@@ -416,7 +420,8 @@ impl Feeder {
         };
         if applied.standing {
             // Boxed, so the other messages do not carry its size.
-            Box::pin(self.settle(&mut transaction, applied.record)).await?;
+            let minted = Box::pin(self.settle(&mut transaction, applied.record)).await?;
+            applied.minted.extend(minted);
         }
         recording.enlist(&mut transaction, Ok(&applied)).await?;
         transaction.commit().await.map_err(store)?;
@@ -517,6 +522,7 @@ impl Feeder {
             record: locked.id,
             person: None,
             merged: Vec::new(),
+            minted: Vec::new(),
             candidates: Vec::new(),
             scored: 0,
             domains: None,
@@ -658,6 +664,16 @@ pub fn feed_record(
         outcome,
     );
     records::telling(exchange, changes.into_iter())
+}
+
+/// Returns the BALP record of each pseudonym `minted` for a person who had none left.
+#[must_use]
+pub fn minted_records(call: &Call, minted: &[Minted]) -> Vec<Exchange> {
+    let made = |one: &Minted| {
+        let person = format!("Patient/{}", one.person.uuid());
+        records::pseudonym_minted(call, &person, &one.namespace, Outcome::Success)
+    };
+    minted.iter().map(made).collect()
 }
 
 /// How a feed records what it did (#742).

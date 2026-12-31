@@ -26,6 +26,7 @@ use ihe_atna::balp::Outcome;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::Disclosed};
+use crate::feed::placed::again;
 use crate::operator::{Operator, OperatorError, Recorded, opened, record_action, wire};
 use crate::problem::{self, Kind};
 use crate::store::pseudonym::returned;
@@ -248,7 +249,7 @@ async fn find(
             let Some(id) = wire::uuid(id) else {
                 return Ok(None);
             };
-            let row: Option<(Uuid, String, Uuid)> = sqlx::query_as(
+            let row: Option<(Uuid, String, Uuid)> = sqlx::query_as(concat!(
                 "WITH RECURSIVE within (id) AS (
                      SELECT $1::uuid
                      UNION
@@ -258,10 +259,12 @@ async fn find(
                  FROM pix.pseudonym_question q
                  JOIN pix.pseudonym s ON s.value = q.value
                  JOIN pix.pseudonym_domain d ON d.id = s.domain_id
-                 WHERE q.id = $2 AND q.state = 'open'
+                 WHERE q.id = $2 AND (q.state = 'open' OR ",
+                again!("q"),
+                ")
                    AND EXISTS (SELECT 1 FROM within w
-                               WHERE w.id IN (q.first_person, q.second_person))",
-            )
+                               WHERE w.id IN (q.first_person, q.second_person))"
+            ))
             .bind(person)
             .bind(id)
             .fetch_optional(pool)

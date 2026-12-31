@@ -137,6 +137,8 @@ pub struct Carrying {
     /// may not read the domain any more; `None` for a message that tells of a
     /// pseudonym alone, which then goes to nobody.
     pub without: Option<SecretString>,
+    /// Whether it says whose a pseudonym in question is, which no later message repeats.
+    pub decides: bool,
 }
 
 impl fmt::Debug for Carrying {
@@ -264,6 +266,7 @@ type Row = (
     Option<String>,
     Option<Uuid>,
     Option<Vec<u8>>,
+    bool,
 );
 
 /// The text a payload seals.
@@ -307,9 +310,10 @@ where
              FOR KEY SHARE)
          INSERT INTO pix.outbox
              (id, channel, destination, media_type, payload_sealed, key_id, max_attempts,
-              subscription_id, consumer, pseudonym_domain_id, without_sealed)
+              subscription_id, consumer, pseudonym_domain_id, without_sealed, decides)
          SELECT $1::uuid, $2::text, $3::text, $4::text, $5::bytea, $6::bytea, $7::integer,
-                $8::uuid, $9::text, $10::uuid, $11::bytea
+                $8::uuid, $9::text, $10::uuid, $11::bytea,
+                $12::boolean
          WHERE $8 IS NULL OR EXISTS (SELECT 1 FROM taking)",
     )
     .bind(id)
@@ -323,6 +327,7 @@ where
     .bind(message.consumer.as_deref())
     .bind(carrying.map(|carrying| carrying.domain))
     .bind(without)
+    .bind(carrying.is_some_and(|carrying| carrying.decides))
     .execute(executor)
     .await?;
     Ok((written.rows_affected() > 0).then_some(id))
@@ -351,7 +356,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
                AND o.delivered_at IS NULL AND o.abandoned_at IS NULL
              ORDER BY o.next_at, o.id LIMIT $1 FOR UPDATE OF o SKIP LOCKED)
          RETURNING id, channel, destination, media_type, payload_sealed, attempts, max_attempts,
-                   subscription_id, consumer, pseudonym_domain_id, without_sealed"
+                   subscription_id, consumer, pseudonym_domain_id, without_sealed, decides"
     )))
     .bind(limit)
     .bind(lease_ms)
@@ -370,6 +375,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
         consumer,
         pseudonyms,
         without,
+        decides,
     ) in rows
     {
         let opened = Channel::of(&channel).map(|channel| {
@@ -411,6 +417,7 @@ pub async fn claim(store: &Store, limit: i64, lease: Duration) -> Result<Vec<Cla
             carrying: pseudonyms.map(|domain| Carrying {
                 domain,
                 without: without.map(|text| SecretString::from(text.expose().to_owned())),
+                decides,
             }),
         });
     }
@@ -622,6 +629,8 @@ pub struct Behind {
     /// When the next attempt falls due, RFC 3339 UTC; `None` for a message the
     /// recipient refused for good ([`refused`]).
     pub next_attempt_at: Option<String>,
+    /// Whether that message says whose a pseudonym in question is ([`Carrying::decides`]).
+    pub decides: bool,
 }
 
 /// Returns the recipients of ITI-93 messages and ITI-10 notifications that are
@@ -642,7 +651,7 @@ where
                 o.attempts, o.last_failure AS failure,
                 CASE WHEN isfinite(o.next_at)
                      THEN to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
-                END AS next_attempt_at
+                END AS next_attempt_at, o.decides
          FROM {PENDING} p JOIN pix.outbox o ON o.id = p.id
          WHERE o.channel <> 'xcpd' AND o.last_failure IS NOT NULL
          ORDER BY o.created_at, o.id"
@@ -661,8 +670,17 @@ pub enum Decision {
     PassOver,
 }
 
-/// Writes `decision` on the message `id`, and returns whether it holds its
-/// recipient back ([`behind`]).
+/// A message an operator decided on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::FromRow)]
+pub struct Decided {
+    /// The subscription it is for, `None` on the HL7 v2 channel.
+    pub subscription: Option<Uuid>,
+    /// Whether it says whose a pseudonym in question is ([`Carrying::decides`]).
+    pub decides: bool,
+}
+
+/// Writes `decision` on the message `id`, and returns what it was, `None` when it does not
+/// hold its recipient back ([`behind`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -670,22 +688,21 @@ pub async fn decide(
     connection: &mut PgConnection,
     id: Uuid,
     decision: Decision,
-) -> Result<bool, StoreError> {
+) -> Result<Option<Decided>, StoreError> {
     let change = match decision {
         Decision::TryNow => "next_at = now()",
         Decision::PassOver => "abandoned_at = now()",
     };
-    let changed = sqlx::query(sqlx::AssertSqlSafe(format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE pix.outbox SET {change}
          WHERE id = $1 AND id IN (SELECT p.id FROM {PENDING} p)
            AND channel <> 'xcpd' AND last_failure IS NOT NULL
-           AND delivered_at IS NULL AND abandoned_at IS NULL"
+           AND delivered_at IS NULL AND abandoned_at IS NULL
+         RETURNING subscription_id AS subscription, decides"
     )))
     .bind(id)
-    .execute(&mut *connection)
-    .await?
-    .rows_affected();
-    Ok(changed > 0)
+    .fetch_optional(&mut *connection)
+    .await?)
 }
 
 /// The latest attempted ITI-10 notification to one consumer, as the

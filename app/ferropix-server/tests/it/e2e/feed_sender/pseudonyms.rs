@@ -43,7 +43,7 @@ use crate::auth::bearer;
 pub(super) const NAMESPACE: &str = "urn:oid:2.999.7.1";
 
 /// The client that mints in the clinical domain.
-pub(super) const BRIDGE: &str = "synthetic-bridge";
+const BRIDGE: &str = "synthetic-bridge";
 
 /// The client whose subscriptions carry its pseudonyms.
 pub(super) const EHR: &str = "synthetic-ehr";
@@ -121,10 +121,15 @@ async fn both(harness: &Harness) {
 
 /// Asks the pseudonym of the master identity `id`, which makes it.
 async fn minted(harness: &Harness, id: &str) -> String {
+    minted_of(harness, (MASTER, id)).await
+}
+
+/// Asks the pseudonym of the patient whose number `value` of `system` is, which makes it.
+pub(super) async fn minted_of(harness: &Harness, (system, value): (&str, &str)) -> String {
     let answer = harness
         .send(
             Method::GET,
-            &pix_uri(MASTER, id, &[NAMESPACE]),
+            &pix_uri(system, value, &[NAMESPACE]),
             Some(&bearer(&harness.issuer.token(BRIDGE, "system/Patient.rs"))),
             &[(header::ACCEPT, "application/fhir+json")],
             None,
@@ -139,14 +144,25 @@ async fn minted(harness: &Harness, id: &str) -> String {
         .to_owned()
 }
 
-/// Sends what waits until `count` rows are settled.
+/// Sends what waits until `count` rows are settled, and returns once the sender has ended, so
+/// that it takes no step of a load that begins afterwards.
 pub(super) async fn settled(harness: &Harness, count: usize) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
-    let _stop = sender(&harness.store, wake, &harness.audit);
+    let stop = sender(&harness.store, wake, &harness.audit);
     until(&harness.store, |rows| {
         rows.len() == count && rows.iter().all(|row| row.2 || row.3)
     })
     .await;
+    stop.send_replace(true);
+    stop.closed().await;
+}
+
+/// Sends what waits until `count` rows are settled and each load found its end, so that none
+/// goes on beside what follows.
+pub(super) async fn loaded(harness: &Harness, count: usize) {
+    settled(harness, count).await;
+    while load::step(&harness.store).await.expect("the load goes on") {}
+    settled(harness, count).await;
 }
 
 /// The bodies `stub` received on `route`, in order.

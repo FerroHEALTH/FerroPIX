@@ -112,16 +112,15 @@ pub async fn index(
         page: page.number,
         size: page.size,
     };
-    let pseudonyms = if query.answered {
-        PseudonymQuestions {
-            total: 0,
-            rows: Vec::new(),
-        }
+    let mut pseudonyms = pix
+        .read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &[])
+        .await
+        .map_err(|error| refused(&error))?;
+    if query.answered {
+        pseudonyms.rows = Vec::new();
     } else {
-        pix.read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &[])
-            .await
-            .map_err(|error| refused(&error))?
-    };
+        pseudonyms.answered = Vec::new();
+    }
     let props = props! {
         questions => questions,
         pseudonyms => pseudonyms,

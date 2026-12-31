@@ -97,7 +97,7 @@ async fn record(store: &Store, value: &str) -> (Uuid, i32) {
 const BODY: &str = "Synthetic Hospital";
 
 /// The erasure of the record `value` of `system`, with what goes with it now.
-async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure {
+pub(super) async fn asked(store: &Store, (system, value, _): (&str, &str, &str)) -> Erasure {
     let record = RecordId::from_uuid(record(store, value).await.0);
     let goes = reach::goes(store, system, record).await.expect("it goes");
     sqlx::query("UPDATE pix.identifier_domain SET answered_by = $2 WHERE system = $1")
@@ -162,7 +162,7 @@ async fn anew(store: &Store, journal: Option<&Journal>) -> Result<(), AnewError>
 }
 
 /// Erases as `asked` and commits.
-async fn erased(store: &Store, asked: &Erasure) -> Result<Erased, EraseError> {
+pub(super) async fn erased(store: &Store, asked: &Erasure) -> Result<Erased, EraseError> {
     let journal = journal_of(store).await;
     let erasing = erase(store, asked, &context()).await?;
     let done = erasing.done();

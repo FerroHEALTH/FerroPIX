@@ -28,6 +28,8 @@ export interface PseudonymQuestion {
     asked_at: string;
     /** Whether it is shown at neither patient meanwhile; else it is the first one's. */
     aside: boolean;
+    /** Whom alone it was made for, a hint; absent when for both. */
+    made_for?: Place;
     first?: QuestionedPatient;
     second?: QuestionedPatient;
 }
@@ -36,6 +38,8 @@ export interface PseudonymQuestion {
 export interface PseudonymQuestions {
     total: number;
     rows: PseudonymQuestion[];
+    /** The ones left at the first patient, which can be answered again. */
+    answered: PseudonymQuestion[];
 }
 
 /** `ferropix_operator_api::pseudonym::PseudonymDomain`. */

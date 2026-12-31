@@ -6,13 +6,16 @@
 //! A pseudonym nobody could tell the patient of when two persons were taken apart
 //! ([`crate::feed::belonging`]) is named at nobody, and a question stays open. The answer
 //! gives it to one of the two beside the one they have, by the merge that gives a pseudonym
-//! back ([`crate::feed::returned`]), or leaves it at nobody. No specification governs it:
-//! our own design.
+//! back ([`crate::feed::returned`]), or leaves it at nobody. An answer that left it at the
+//! first patient made no merge an undo could take back, so it is answered again instead
+//! (#1470). The subscribers are told each answer once, in the one message about both
+//! patients. No specification governs it: our own design.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::feed::announce::{self, Change};
+use crate::feed::announce;
+use crate::feed::apart::within;
 use crate::feed::belonging::{self, Minted};
 use crate::feed::link::MergeKind;
 use crate::feed::link::merge::{Merged, Recording, merge_recorded};
@@ -23,6 +26,41 @@ use crate::feed::{Context, FeedError, merging};
 use crate::store::pseudonym::withdrawn;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError};
+
+/// Whether the question of the row `$row` can be answered again: a steward said that the
+/// pseudonym is the first patient's, who had it, nothing was said of it since, and it is
+/// theirs still. An answer that made a merge is undone instead.
+macro_rules! again {
+    ($row:literal) => {
+        concat!(
+            "(",
+            $row,
+            ".state = 'first' AND NOT ",
+            $row,
+            ".aside AND ",
+            $row,
+            ".by_steward AND ",
+            $row,
+            ".merge_id IS NULL AND ",
+            $row,
+            ".first_person IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM pix.pseudonym_question l
+                              WHERE l.value = ",
+            $row,
+            ".value AND l.stated_at > ",
+            $row,
+            ".stated_at)
+              AND EXISTS (SELECT 1 FROM pix.pseudonym h
+                          WHERE h.value = ",
+            $row,
+            ".value AND h.person_id = ",
+            $row,
+            ".first_person))"
+        )
+    };
+}
+
+pub(crate) use again;
 
 /// The kind of the steward action that answers a question and gives nobody a pseudonym.
 pub const PLACE: &str = "pseudonym-place";
@@ -62,7 +100,7 @@ pub struct Placed {
     pub merge: Option<Uuid>,
 }
 
-/// An open question as an answer reads it.
+/// A question as an answer reads it.
 #[derive(Clone, PartialEq, Eq, sqlx::FromRow)]
 struct Asked {
     /// The pseudonym.
@@ -75,19 +113,23 @@ struct Asked {
     holder: Uuid,
     /// Whether it is named at nobody.
     aside: bool,
+    /// Whether a steward said before that it is the first patient's.
+    answered: bool,
     /// The first patient, as they are now.
     first: Option<Uuid>,
     /// The second patient, as they are now.
     second: Option<Uuid>,
 }
 
-/// Answers the open question `question` with `place` for `reason`, as `context`'s actor, and
-/// returns the transaction open so the caller writes the audit record before it commits.
+/// Answers the question `question` with `place` for `reason`, as `context`'s actor.
+///
+/// It is an open one or one that can be answered again. The transaction is returned open, so
+/// the caller writes the audit record before it commits.
 ///
 /// # Errors
 ///
 /// Returns [`DecideError::NotFound`] when no question has the id, [`DecideError::Stale`] when
-/// it was answered, a patient moved meanwhile or the answer names one who was erased, and
+/// it was answered with a merge or as this one says, a patient moved meanwhile or the answer names one who was erased, and
 /// [`DecideError::Feed`] when the store refuses a statement.
 pub async fn answer(
     store: &Store,
@@ -122,25 +164,19 @@ pub async fn answer(
     .map(PersonId::from_uuid);
 
     let stays = !seen.aside && place == Place::First;
+    if stays && seen.answered {
+        return Err(DecideError::Stale);
+    }
     let mut minted = Vec::new();
     let mut holder = PersonId::from_uuid(seen.holder);
     if !seen.aside && !stays {
         holder = belonging::withdraw(&mut transaction, seen.value).await?;
         if let Some(first) = seen.first.map(PersonId::from_uuid) {
             minted.extend(belonging::own(&mut transaction, first, seen.domain).await?);
-            announce::announce(&mut transaction, store, &[Change::Updated(first)])
-                .await
-                .map_err(DecideError::Feed)?;
         }
     }
     let (action, merge) = if let Some(person) = to.filter(|_| !stays) {
-        let merged = give(
-            &mut transaction,
-            store,
-            &seen,
-            (holder, person),
-            (reason, context),
-        );
+        let merged = give(&mut transaction, &seen, (holder, person), (reason, context));
         let merged = merged.await.map_err(DecideError::Feed)?;
         minted.push(Minted {
             person,
@@ -159,7 +195,7 @@ pub async fn answer(
     };
     sqlx::query(
         "UPDATE pix.pseudonym_question
-         SET state = $2, aside = $3, answered_at = now(), merge_id = $4
+         SET state = $2, aside = $3, answered_at = now(), merge_id = $4, by_steward = true
          WHERE id = $1",
     )
     .bind(question)
@@ -168,6 +204,9 @@ pub async fn answer(
     .bind(merge)
     .execute(&mut *transaction)
     .await?;
+    announce::pseudonyms(&mut transaction, store, &persons, seen.domain)
+        .await
+        .map_err(DecideError::Feed)?;
     let placed = Placed {
         action,
         persons,
@@ -177,11 +216,9 @@ pub async fn answer(
     Ok((transaction, placed))
 }
 
-/// Merges `holder`, which stands for the pseudonym of `asked`, into `person`, and tells the
-/// subscribers.
+/// Merges `holder`, which stands for the pseudonym of `asked`, into `person`.
 async fn give(
     connection: &mut PgConnection,
-    store: &Store,
     asked: &Asked,
     (holder, person): (PersonId, PersonId),
     (reason, context): (&str, &Context),
@@ -197,56 +234,94 @@ async fn give(
         },
         reason: Some(reason),
     };
-    let merged = merge_recorded(connection, holder, person, MergeKind::Steward, recording).await?;
-    announce::minted(connection, store, person, asked.domain).await?;
-    Ok(merged)
+    merge_recorded(connection, holder, person, MergeKind::Steward, recording).await
 }
 
-/// Closes the open question about `value`, which `merge` gave to `person` another way.
+/// Closes the open question about `value`, which `merge` gave to `person` another way, and
+/// returns its patients as they are now.
+///
+/// One that was answered with neither stays so, since somebody looked, and is told again: the
+/// patient who got the pseudonym has it.
 pub(super) async fn given(
     connection: &mut PgConnection,
     value: Uuid,
     (person, merge): (PersonId, Uuid),
-) -> Result<(), StoreError> {
-    sqlx::query(
-        "WITH RECURSIVE within (id) AS (
-             SELECT $2::uuid
-             UNION
-             SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
-         )
-         UPDATE pix.pseudonym_question SET answered_at = now(), merge_id = $3, state =
-             CASE WHEN first_person IN (SELECT id FROM within) THEN 'first'
+) -> Result<Vec<PersonId>, StoreError> {
+    let closed: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(concat!(
+        within!(),
+        " UPDATE pix.pseudonym_question SET by_steward = true, stated_in = NULL,
+             answered_at = CASE WHEN state = 'open' THEN now() ELSE answered_at END,
+             merge_id = CASE WHEN state = 'open' THEN $3 ELSE merge_id END, state =
+             CASE WHEN state = 'neither' THEN 'neither'
+                  WHEN first_person IN (SELECT id FROM within) THEN 'first'
                   WHEN second_person IN (SELECT id FROM within) THEN 'second'
                   ELSE 'neither' END
-         WHERE value = $1 AND state = 'open'",
-    )
+         WHERE state IN ('open', 'neither') AND id = (
+             SELECT q.id FROM pix.pseudonym_question q WHERE q.value = $2
+             ORDER BY q.stated_at DESC LIMIT 1)
+         RETURNING first_person, second_person",
+    ))
+    .bind([person.uuid()])
     .bind(value)
-    .bind(person.uuid())
     .bind(merge)
-    .execute(&mut *connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    Ok(())
+    let (first, second) = closed.unwrap_or_default();
+    now(connection, [first, second]).await
+}
+
+/// Returns who the patients `named` of a question are now, each once.
+async fn now(
+    connection: &mut PgConnection,
+    named: [Option<Uuid>; 2],
+) -> Result<Vec<PersonId>, StoreError> {
+    let named: Vec<Uuid> = named.into_iter().flatten().collect();
+    let persons: Vec<Uuid> = sqlx::query_scalar(
+        "WITH RECURSIVE up (id, merged_into) AS (
+             SELECT p.id, p.merged_into FROM pix.person p WHERE p.id = ANY($1)
+             UNION
+             SELECT p.id, p.merged_into FROM pix.person p JOIN up u ON p.id = u.merged_into
+         )
+         SELECT id FROM up WHERE merged_into IS NULL ORDER BY id",
+    )
+    .bind(named)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(persons.into_iter().map(PersonId::from_uuid).collect())
 }
 
 /// Opens the question again that `merge` answered, once its undo left the pseudonym on
-/// `merged`, which has no record: it is named at nobody only while somebody is asked (#1466).
+/// `merged`, which has no record: it is named at nobody only while somebody is asked (#1466). One answered
+/// with neither before the merge stays so. It returns the patients of the question as they are
+/// now, with the domain of the pseudonym.
 pub(super) async fn reopened(
     connection: &mut PgConnection,
     merge: Uuid,
     merged: PersonId,
-) -> Result<(), StoreError> {
-    sqlx::query(concat!(
+) -> Result<Option<(Vec<PersonId>, Uuid)>, StoreError> {
+    let opened: Option<(Option<Uuid>, Option<Uuid>, Uuid)> = sqlx::query_as(concat!(
         "UPDATE pix.pseudonym_question q
-         SET state = 'open', answered_at = NULL, aside = true, merge_id = NULL
+         SET state = CASE WHEN q.merge_id = $1 THEN 'open' ELSE q.state END,
+             answered_at = CASE WHEN q.merge_id = $1 THEN NULL ELSE q.answered_at END,
+             by_steward = q.merge_id IS DISTINCT FROM $1,
+             aside = true, merge_id = NULL, stated_in = NULL
          FROM pix.pseudonym s
-         WHERE q.merge_id = $1 AND s.value = q.value AND s.person_id = $2 AND ",
+         WHERE (q.merge_id = $1 OR q.state = 'neither') AND s.value = q.value
+           AND s.person_id = $2
+           AND q.id = (SELECT l.id FROM pix.pseudonym_question l WHERE l.value = q.value
+                       ORDER BY l.stated_at DESC LIMIT 1)
+           AND ",
         withdrawn!("s"),
+        " RETURNING q.first_person, q.second_person, s.domain_id",
     ))
     .bind(merge)
     .bind(merged.uuid())
-    .execute(&mut *connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    Ok(())
+    let Some((first, second, domain)) = opened else {
+        return Ok(None);
+    };
+    Ok(Some((now(connection, [first, second]).await?, domain)))
 }
 
 /// Sets a pseudonym aside whose patient is about to be erased, one of `gone`, when a question
@@ -265,10 +340,13 @@ pub(super) async fn keep(connection: &mut PgConnection, gone: &[Uuid]) -> Result
     for value in &doubtful {
         belonging::withdraw(connection, *value).await?;
     }
-    sqlx::query("UPDATE pix.pseudonym_question SET aside = true WHERE value = ANY($1)")
-        .bind(&doubtful)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query(
+        "UPDATE pix.pseudonym_question SET aside = true
+         WHERE value = ANY($1) AND state = 'open'",
+    )
+    .bind(&doubtful)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
@@ -284,6 +362,8 @@ pub(super) async fn left_by(
          JOIN pix.pseudonym s ON s.value = q.value AND s.returned
          JOIN pix.person p ON p.id = s.person_id AND p.merged_into IS NULL
          WHERE q.aside
+           AND q.id = (SELECT l.id FROM pix.pseudonym_question l WHERE l.value = q.value
+                       ORDER BY l.stated_at DESC LIMIT 1)
            AND (q.first_person = ANY($1) OR q.second_person = ANY($1))
            AND coalesce(q.first_person = ANY($1), true)
            AND coalesce(q.second_person = ANY($1), true)
@@ -295,19 +375,18 @@ pub(super) async fn left_by(
     Ok(holders.into_iter().map(PersonId::from_uuid).collect())
 }
 
-/// Reads the open question `question`, each patient followed to who they are now.
+/// Reads the question `question`, open or to be answered again, each patient followed to who
+/// they are now.
 async fn asked(connection: &mut PgConnection, question: Uuid) -> Result<Asked, DecideError> {
-    let state: Option<String> =
-        sqlx::query_scalar("SELECT state FROM pix.pseudonym_question WHERE id = $1")
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pix.pseudonym_question WHERE id = $1)")
             .bind(question)
-            .fetch_optional(&mut *connection)
+            .fetch_one(&mut *connection)
             .await?;
-    match state.as_deref() {
-        None => return Err(DecideError::NotFound),
-        Some("open") => {}
-        Some(_) => return Err(DecideError::Stale),
+    if !known {
+        return Err(DecideError::NotFound);
     }
-    let asked: Option<Asked> = sqlx::query_as(
+    let asked: Option<Asked> = sqlx::query_as(concat!(
         "WITH RECURSIVE up (named, id, merged_into) AS (
              SELECT p.id, p.id, p.merged_into
              FROM pix.pseudonym_question q
@@ -318,6 +397,7 @@ async fn asked(connection: &mut PgConnection, question: Uuid) -> Result<Asked, D
              FROM up u JOIN pix.person p ON p.id = u.merged_into
          )
          SELECT q.value, s.domain_id AS domain, d.namespace, s.person_id AS holder, q.aside,
+                q.state <> 'open' AS answered,
                 (SELECT u.id FROM up u
                  WHERE u.named = q.first_person AND u.merged_into IS NULL) AS first,
                 (SELECT u.id FROM up u
@@ -325,8 +405,10 @@ async fn asked(connection: &mut PgConnection, question: Uuid) -> Result<Asked, D
          FROM pix.pseudonym_question q
          JOIN pix.pseudonym s ON s.value = q.value
          JOIN pix.pseudonym_domain d ON d.id = s.domain_id
-         WHERE q.id = $1 AND q.state = 'open'",
-    )
+         WHERE q.id = $1 AND (q.state = 'open' OR ",
+        again!("q"),
+        ")",
+    ))
     .bind(question)
     .fetch_optional(&mut *connection)
     .await?;

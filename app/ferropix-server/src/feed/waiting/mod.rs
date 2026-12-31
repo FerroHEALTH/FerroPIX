@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use self::person::{digests, firsts, fits, leaves_out, share_a_name, subject};
 use crate::feed::attempt::{Revising, condition};
+use crate::feed::belonging::Minted;
 use crate::feed::change::Stated;
 use crate::feed::unclear::Unclear;
 use crate::feed::write::{self, Locked};
@@ -428,12 +429,13 @@ impl Feeder {
     /// What waits is applied when each message says what it states and the record knows the
     /// same of its own; one that states the whole patient is older than the one just taken. A
     /// death among those is not lost with the question, which stays until it is sent again or a
-    /// steward answers.
+    /// steward answers. It returns the pseudonyms made then.
     pub(super) async fn settle(
         &self,
         transaction: &mut PgConnection,
         record: RecordId,
-    ) -> Result<(), FeedError> {
+    ) -> Result<Vec<Minted>, FeedError> {
+        let mut minted = Vec::new();
         let keys = self.store.sealer();
         let domains = self.store.domains().read(&mut *transaction).await?;
         let now = answer::whole(&mut *transaction, keys, record).await?;
@@ -468,7 +470,7 @@ impl Feeder {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {
-                self.take(&mut *transaction, &waiting, true).await?;
+                minted.extend(self.take(&mut *transaction, &waiting, true).await?);
             } else if dies {
                 continue;
             }
@@ -479,17 +481,18 @@ impl Feeder {
                 .map_err(store)?;
         }
         stand(transaction, record).await?;
-        Ok(())
+        Ok(minted)
     }
 
     /// Applies `waiting` in its order, each as its Source sent it. It asks nothing when it is
-    /// `said` that they are of the patient the record holds.
+    /// `said` that they are of the patient the record holds. It returns the pseudonyms made then.
     async fn take(
         &self,
         transaction: &mut PgConnection,
         waiting: &[Waiting],
         said: bool,
-    ) -> Result<(), FeedError> {
+    ) -> Result<Vec<Minted>, FeedError> {
+        let mut minted = Vec::new();
         for one in waiting {
             let revising = Revising {
                 system: &one.system,
@@ -498,7 +501,7 @@ impl Feeder {
                 stated: one.stated,
                 said,
             };
-            Box::pin(self.revise_in(
+            let applied = Box::pin(self.revise_in(
                 &mut *transaction,
                 &revising,
                 &one.patient,
@@ -506,7 +509,8 @@ impl Feeder {
                 None,
             ))
             .await?;
+            minted.extend(applied.minted);
         }
-        Ok(())
+        Ok(minted)
     }
 }

@@ -466,7 +466,8 @@ pub async fn send(operator: &Operator, request: Request) -> Response {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
     let again = sqlx::query(
-        "UPDATE pix.pseudonym_load SET after_person = NULL, asked_at = now(), done_at = NULL
+        "UPDATE pix.pseudonym_load SET after_person = NULL, questions = false,
+             asked_at = now(), done_at = NULL
          WHERE domain_id = $1",
     )
     .bind(id);
@@ -565,7 +566,7 @@ pub async fn mint(operator: &Operator, request: Request) -> Response {
         let resolved = pseudonym::resolve(&mut transaction, survivor, domain, true).await?;
         let minted = resolved.is_some_and(|resolved| resolved.minted);
         if minted {
-            announce::minted(&mut transaction, &operator.store, survivor, domain)
+            announce::pseudonyms(&mut transaction, &operator.store, &[survivor], domain)
                 .await
                 .map_err(|error| {
                     tracing::error!(error = %ferrohealth_server::run::chain(&error), "a pseudonym is not made: its subscribers could not be told");

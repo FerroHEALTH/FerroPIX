@@ -92,6 +92,8 @@ export const nl: ConsoleMessages = {
                 : `${shown} berichten gaan misschien over een andere patiënt`,
         questionsDeaths: (count: number) => (count === 1 ? '1 overlijden gemeld' : `${count} overlijdens gemeld`),
         questionsState: (waited: string) => `Wacht ${waited}`,
+        questionsMixed: (count: number) =>
+            count === 1 ? '1 dossier mogelijk gemengd' : `${count} dossiers mogelijk gemengd`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',
@@ -215,8 +217,15 @@ export const nl: ConsoleMessages = {
         description:
             'Ze zijn opgeslagen toen twee patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
         made: (moment: string) => `Gemaakt op ${moment}.`,
+        madeFor: (moment: string, name: string) => `Gemaakt op ${moment}, voor ${name}.`,
         aside: 'Staat bij geen van beiden.',
-        current: (name: string) => `Staat bij ${name} tot u antwoordt.`,
+        current: (name: string) =>
+            `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van de andere patiënt zijn.`,
+        deaths: 'Beantwoord deze eerst: ze melden een overlijden',
+        again: 'Opnieuw antwoorden',
+        answeredTitle: 'Uitslagen die bleven waar ze waren',
+        answeredText:
+            'Iemand antwoordde dat ze zijn van de patiënt die ze had. Was dat fout? Antwoord opnieuw, dan horen de abonnees het.',
         answer: 'Antwoord',
         of: 'Ze zijn van',
         look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,

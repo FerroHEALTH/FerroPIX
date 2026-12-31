@@ -7,8 +7,11 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 use uuid::Uuid;
 
+use super::super::corrected_pseudonym::{hospital_as, laboratory};
 use super::super::operator::post;
 use super::super::pixm::{Harness, synthetic_seeds};
+use super::super::pseudonyms::started;
+use super::super::taken_out::only;
 use super::{HOSPITAL, LABORATORY, asked, both, count, erased, holding, person_of, record};
 
 /// The laboratory's record taken out of the person of both, who had one pseudonym, `whose` it
@@ -110,4 +113,80 @@ async fn a_pseudonym_the_erased_patient_still_had_is_kept_for_the_other_one() {
     .await
     .expect("a question");
     both_erased(&harness, value).await;
+}
+
+#[tokio::test]
+async fn a_pseudonym_that_can_be_of_a_third_patient_now_outlives_the_two_of_the_question_before() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, value) = taken_out("unknown").await;
+    // As a question follows the record to the next patient it goes to (#1470).
+    for statement in [
+        "UPDATE pix.pseudonym_question SET state = 'first', answered_at = now() WHERE value = $1",
+        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id)
+         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
+         SELECT q.value, q.first_person, t.id, true
+         FROM pix.pseudonym_question q, third t WHERE q.value = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(value)
+            .execute(harness.store.pool())
+            .await
+            .expect("the question is about a third patient");
+    }
+    for record in [HOSPITAL, LABORATORY] {
+        let mut one = asked(&harness.store, record).await;
+        one.pseudonyms_settled = true;
+        erased(&harness.store, &one).await.expect("one goes");
+    }
+    let left = holding(&harness, &[&value.to_string()]).await;
+    assert!(!left.is_empty(), "it can be the third patient's");
+    assert_eq!(1, named(&harness).await.len(), "who is still asked about");
+}
+
+/// What was last said of each question about `value` that is closed.
+async fn closed(harness: &Harness, value: Uuid) -> Vec<(bool, String)> {
+    sqlx::query_as(
+        "SELECT aside, stated_at::text FROM pix.pseudonym_question
+         WHERE value = $1 AND state <> 'open' ORDER BY id",
+    )
+    .bind(value)
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the closed questions")
+}
+
+#[tokio::test]
+async fn a_current_pseudonym_that_moved_on_to_a_third_patient_outlives_the_first_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    for number in ["H-1", "H-2", "H-3"] {
+        hospital_as(&harness, number).await;
+    }
+    laboratory(&harness, "H-1").await;
+    let made = only(&harness, (HOSPITAL.0, "H-1")).await;
+    let value: Uuid = made.parse().expect("a pseudonym");
+    laboratory(&harness, "H-2").await;
+    laboratory(&harness, "H-3").await;
+    let third = person_of(&harness, (LABORATORY.0, "L-1", "")).await;
+    let before = closed(&harness, value).await;
+    assert_eq!(1, before.len(), "the second patient is out of the question");
+
+    let mut one = asked(&harness.store, (HOSPITAL.0, "H-1", "")).await;
+    one.pseudonyms_settled = true;
+    erased(&harness.store, &one).await.expect("the first goes");
+    let after = closed(&harness, value).await;
+    assert_eq!(before, after, "a closed question is not stated anew");
+
+    let mut one = asked(&harness.store, (HOSPITAL.0, "H-2", "")).await;
+    one.pseudonyms_settled = true;
+    erased(&harness.store, &one).await.expect("the second goes");
+    let left = holding(&harness, &[&made]).await;
+    assert!(!left.is_empty(), "it can be the third patient's");
+    let named = named(&harness).await;
+    assert!(!named.is_empty(), "a steward is asked");
+    assert!(named.iter().all(|one| *one == [third.clone()]));
 }

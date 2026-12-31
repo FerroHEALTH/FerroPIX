@@ -86,6 +86,7 @@ export const en = {
             count === 1 ? '1 message may be about another patient' : `${shown} messages may be about another patient`,
         questionsDeaths: (count: number) => (count === 1 ? '1 death reported' : `${count} deaths reported`),
         questionsState: (waited: string) => `Waiting ${waited}`,
+        questionsMixed: (count: number) => (count === 1 ? '1 record may be mixed' : `${count} records may be mixed`),
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',
@@ -209,8 +210,15 @@ export const en = {
         description:
             'They were filed while two patients were one. Until you answer, results, allergies and medicines can be missing from a record.',
         made: (moment: string) => `Made on ${moment}.`,
+        madeFor: (moment: string, name: string) => `Made on ${moment}, for ${name}.`,
         aside: 'Shown at neither patient.',
-        current: (name: string) => `Shown at ${name} until you answer.`,
+        current: (name: string) =>
+            `Shown at ${name} until you answer. Some of these results can be of the other patient.`,
+        deaths: 'Answer these first: they report a death',
+        again: 'Answer again',
+        answeredTitle: 'Results left where they were',
+        answeredText:
+            'Somebody answered that they are of the patient who had them. Was that wrong? Answer again, and the subscribers are told.',
         answer: 'Answer',
         of: 'They belong to',
         look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,

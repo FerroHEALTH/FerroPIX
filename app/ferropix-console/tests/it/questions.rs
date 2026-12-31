@@ -74,15 +74,38 @@ async fn the_answered_questions_are_a_page_of_their_own() {
         .expect(1)
         .mount(&console.pix)
         .await;
+    let left = |id: &str| {
+        json!({
+            "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record", "last": "3e1",
+            "made_at": "2026-12-12T08:30:00Z", "asked_at": "2026-12-18T07:40:00Z", "aside": false
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path("/operator/pseudonyms/questions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1, "rows": [left(QUESTION)], "answered": [left(MESSAGE)]
+        })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
     let page = console
         .app
         .get("/questions?answered=true")
         .cookie(SESSION_COOKIE, &session)
         .await;
     page.assert_ok();
-    page.assert_inertia()
-        .component("Questions/Index")
-        .has("questions");
+    let page = page.assert_inertia();
+    page.component("Questions/Index").has("questions");
+    let shown = &page.page().props["pseudonyms"];
+    assert_eq!(
+        json!([]),
+        shown["rows"],
+        "the open ones are on the other page"
+    );
+    assert_eq!(
+        MESSAGE, shown["answered"][0]["id"],
+        "a wrong one is answered again"
+    );
 }
 
 #[tokio::test]

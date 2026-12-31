@@ -449,21 +449,23 @@ them](steward-guide.md#same-patient) first, and then answer.
 
 ## Records taken out of a person, from v0.0.80
 
-This concerns you when a steward used **Take out** before and a consumer reads pseudonyms. The
+This concerns you when a consumer reads pseudonyms, and a steward used **Take out** before or a
+source corrected the number of another source that had put its record into a person. The
 pseudonyms then stayed with the person the record left, so results of one patient could be
 shown at the other. The upgrade asks a steward about each pseudonym that can be of the patient
-whose record was taken out: one that was made for them, or while both were one person.
+whose record left: one that was made for them, or while both were one person. After a corrected
+number it asks about the current one of the first patient too, whoever it was made for.
 
 **Before the upgrade, count the questions it will ask.** The query names nobody and writes
 nothing:
 
 ```sql
 WITH RECURSIVE same (action, id) AS (
-    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
+    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind IN ('separate', 'correct-number')
     UNION
     SELECT a.action, r.id FROM same a JOIN pix.source_record r ON r.replaced_by = a.id
 ), now (action, id) AS (
-    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
+    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind IN ('separate', 'correct-number')
     UNION
     SELECT n.action, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.id
     WHERE r.replaced_by IS NOT NULL
@@ -475,8 +477,9 @@ WITH RECURSIVE same (action, id) AS (
     JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
     JOIN same a ON a.action = s.id
     JOIN pix.link w ON w.record_id = a.id
-    JOIN pix.pseudonym p ON p.person_id = w.person_id AND w.valid @> p.minted_at
-                        AND NOT p.returned AND p.minted_at < s.at
+    JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
+                        AND p.minted_at < s.at AND (w.valid @> p.minted_at
+                            OR s.kind = 'correct-number' AND w.person_id = s.person_id)
 ), up (named, id, merged_into) AS (
     SELECT p.id, p.id, p.merged_into FROM pix.person p
     WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)
@@ -505,7 +508,8 @@ When `questions` is above 0, have a steward ready on the day of the upgrade. The
   is shown at neither patient, so earlier results, allergies and medicines can be missing from
   a record until the answer.
 - The others are the current pseudonym of the patient the record left, and stay there until
-  the answer.
+  the answer, so results of the other patient can be shown there. They stand first in the list, and
+  `ferropix_questions_pseudonyms_current` counts them.
 
 **With FerroEHR 6.0.0-rc21 the steward's answer alone does not close the record.** Its identity feed
 refuses a message that takes a pseudonym from a patient in any way but the undo of a merge, as
@@ -513,18 +517,21 @@ refuses a message that takes a pseudonym from a patient in any way but the undo 
 somebody corrects the `PERSON`:
 
 - It refuses the message after "nobody can tell now", after a **Take out** or an answer that gives a
-  pseudonym to the other patient, and after "Neither of the two" about a current one. Run
-  `ferroehr pmir list` after each of them.
+  pseudonym to the other patient, after "Neither of the two" about a current one, and after a
+  corrected number that gives a former pseudonym to the other patient, which happens with nobody
+  present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
 - Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
-  although FerroPIX names it at nobody. After "Neither of the two" about a former one FerroPIX sends no
-  message, and FerroEHR goes on showing it there.
+  although FerroPIX names it at nobody, and after "Neither of the two" about a former one too: it
+  does not read `pseudonym-in-question`.
 - The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
 
 This holds until [FerroHEALTH/FerroEHR#8840](https://github.com/FerroHEALTH/FerroEHR/issues/8840) is
 in the release you run. It is read in the code of rc21: no run of both together shows it yet.
 
-The upgrade itself tells no subscriber. A system that keeps pseudonyms learns of a change with the answer,
-or with the next message about the patient.
+**The upgrade tells the subscribers.** Each one that gets the pseudonyms of a domain with a question is
+sent the patients in question, 50 to a message and only while nothing else waits for it. The messages say
+which pseudonyms are open ([PMIR Registry](../integrate/pmir-registry.md)). Any other
+system that keeps pseudonyms learns of a change when it asks again.
 
 The upgrade does not ask about a merge that was undone without a record taken out before.
 

@@ -51,6 +51,7 @@ use super::pixm::{Harness, SOURCE, synthetic_seeds};
 mod delivery;
 mod end;
 mod identifiers;
+mod in_question;
 mod pseudonyms;
 mod steward;
 mod taken_out;

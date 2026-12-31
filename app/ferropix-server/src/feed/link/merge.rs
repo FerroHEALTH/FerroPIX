@@ -8,7 +8,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::apart::held_records;
+use crate::feed::apart::{held_records, within};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError};
 use crate::matching::scorer::Scored;
@@ -132,19 +132,7 @@ pub(super) async fn merge_moving(
         recording.reason,
     )
     .await?;
-    let moved = sqlx::query(
-        "UPDATE pix.person SET status = 'merged', merged_into = $2
-         WHERE id = $1 AND status = 'active'",
-    )
-    .bind(merged.uuid())
-    .bind(survivor.uuid())
-    .execute(&mut *connection)
-    .await
-    .map_err(store)?
-    .rows_affected();
-    if moved != 1 {
-        return Err(FeedError::Contention);
-    }
+    point(connection, merged, survivor).await?;
     let closed: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "WITH closed AS (
              UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp()), ended_by_action = $2
@@ -192,6 +180,37 @@ pub(super) async fn merge_moving(
     }
     close_candidates(connection, survivor, &context.actor).await?;
     Ok(Merged { merge, action })
+}
+
+/// Points the active person `merged` at `survivor`, and closes a question about a pseudonym
+/// that its patient has and that could be of either of the two: nothing is in doubt.
+async fn point(
+    connection: &mut PgConnection,
+    merged: PersonId,
+    survivor: PersonId,
+) -> Result<(), FeedError> {
+    let moved = sqlx::query(concat!(
+        within!(),
+        ", joined AS (
+             UPDATE pix.pseudonym_question SET state = 'first', answered_at = now()
+             WHERE state = 'open' AND NOT aside
+               AND first_person IN (SELECT id FROM within)
+               AND second_person IN (SELECT id FROM within)
+         )
+         UPDATE pix.person SET status = 'merged', merged_into = $3
+         WHERE id = $2 AND status = 'active'",
+    ))
+    .bind([merged.uuid(), survivor.uuid()])
+    .bind(merged.uuid())
+    .bind(survivor.uuid())
+    .execute(&mut *connection)
+    .await
+    .map_err(store)?
+    .rows_affected();
+    if moved != 1 {
+        return Err(FeedError::Contention);
+    }
+    Ok(())
 }
 
 /// Closes as linked every open or deferred candidate whose two records are

@@ -17,6 +17,7 @@ mod book_tutorial;
 mod budget;
 mod cli;
 mod corrected_number;
+mod corrected_pseudonym;
 mod decisions;
 mod ended;
 mod erase;

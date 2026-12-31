@@ -42,7 +42,7 @@ use crate::feed::change::Stated;
 use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
 use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
-use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
+use crate::feed::{Action, Applied, Context, FeedError, Recording, minted_records, undone};
 use crate::fhir::pixm::feed_case;
 use crate::hl7v2::{
     Answer, Face, acknowledge, acknowledged, application_code, receipt, sender_key,
@@ -683,9 +683,10 @@ impl From<Error> for Box<Settled> {
 /// Returns the records of a message read as `read` that ended in `applied`
 /// (ITI TF-2 §3.8.5.1.2: `C` for a new identifier, `U` for a known one;
 /// §3.8.5.2.2: a merge's `U` for the survivor and `D` for the subsumed
-/// identifier).
+/// identifier), and of each pseudonym it made.
 fn records(call: &Call, read: &Read, applied: Result<&Applied, &FeedError>) -> Vec<Exchange> {
-    match (applied, &read.subsumed) {
+    let made = applied.map_or(&[][..], |applied| &applied.minted);
+    let mut exchanges = match (applied, &read.subsumed) {
         (Ok(applied), None) => {
             let action = match applied.action {
                 Action::Create => FeedAction::Create,
@@ -705,7 +706,9 @@ fn records(call: &Call, read: &Read, applied: Result<&Applied, &FeedError>) -> V
             subsumed.as_ref().unwrap_or(&read.own),
             Outcome::MinorFailure,
         )],
-    }
+    };
+    exchanges.extend(minted_records(call, made));
+    exchanges
 }
 
 /// The acknowledgment of a message the feed transaction did not apply.

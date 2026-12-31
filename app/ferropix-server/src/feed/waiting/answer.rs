@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::person::{self, digests, firsts, subject};
 use super::{Waiting, messages, open, opened, sealed, stand};
 use crate::feed::attempt::current;
+use crate::feed::belonging::Minted;
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports;
 use crate::feed::write::{self, Subjects};
@@ -59,7 +60,7 @@ pub struct Undo {
 }
 
 /// What an answer changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
     /// The steward action that records it.
     pub action: Uuid,
@@ -68,6 +69,8 @@ pub struct Answered {
     /// Whether it changed what the record holds: what waited can be older than what its
     /// Source sent since.
     pub written: bool,
+    /// The pseudonyms made for a patient who had none left.
+    pub minted: Vec<Minted>,
 }
 
 /// The record a question is about, locked with its question in the order a feed takes them.
@@ -130,6 +133,7 @@ async fn recorded(
         action,
         person: asked.person,
         written: true,
+        minted: Vec::new(),
     })
 }
 
@@ -334,7 +338,7 @@ pub async fn one(
     let before = sealed(keys, answer.question, number, &held)?;
     reports::keep_death(&mut waiting, &held);
     // The feed takes its locks first, and what was shown is asked again under them.
-    feeder.take(&mut transaction, &waiting, true).await?;
+    let minted = feeder.take(&mut transaction, &waiting, true).await?;
     let asked = asked(&mut transaction, answer.question, "open").await?;
     let last: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM pix.waiting_message WHERE question_id = $1 ORDER BY id DESC LIMIT 1",
@@ -371,6 +375,7 @@ pub async fn one(
     let written = differ(&mut transaction, record, (answer.version, asked.version)).await?;
     let answered = Answered {
         written,
+        minted,
         ..answered
     };
     Ok((transaction, answered))
@@ -433,15 +438,16 @@ async fn apart(
 /// Applies what waits on `record` about the patient `back`, who has it again: a message of
 /// theirs was asked about while the record held the other person. A question is one of these
 /// when its messages state the first given name of `back`, and it stays when one of them would
-/// wait again, as a death with another birth date does.
+/// wait again, as a death with another birth date does. It returns the pseudonyms made then.
 ///
 /// No specification governs this: our own design.
 async fn returned(
     feeder: &Feeder,
     transaction: &mut Transaction<'static, Postgres>,
     (record, back): (RecordId, &Patient),
-) -> Result<(), DecideError> {
+) -> Result<Vec<Minted>, DecideError> {
     let back = subject(back);
+    let mut minted = Vec::new();
     let mut waiting = open(&mut *transaction, feeder.store.sealer(), record).await?;
     waiting.sort_by_key(|(_question, messages)| messages.first().map(|first| first.id));
     for (question, messages) in waiting {
@@ -456,12 +462,15 @@ async fn returned(
             .await?;
         stand(&mut step, record).await?;
         match feeder.take(&mut step, &messages, false).await {
-            Ok(()) => step.commit().await?,
+            Ok(made) => {
+                step.commit().await?;
+                minted.extend(made);
+            }
             Err(error) if error.refuses_change() => step.rollback().await?,
             Err(error) => return Err(error.into()),
         }
     }
-    Ok(())
+    Ok(minted)
 }
 
 /// A question that is undone: its record, the version of that, its state, the patient before and the
@@ -533,7 +542,7 @@ pub async fn undo(
         value,
         context: context.clone(),
     };
-    feeder
+    let mut minted = feeder
         .take(&mut transaction, std::slice::from_ref(&back), true)
         .await?;
     let asked = asked(&mut transaction, question, "one").await?;
@@ -548,7 +557,7 @@ pub async fn undo(
     }
     apart(&mut transaction, question, given).await?;
     stand(&mut transaction, record).await?;
-    returned(feeder, &mut transaction, (record, &back.patient)).await?;
+    minted.extend(returned(feeder, &mut transaction, (record, &back.patient)).await?);
     let answered = recorded(
         &mut transaction,
         (ONE_UNDONE, &asked),
@@ -556,5 +565,5 @@ pub async fn undo(
         context,
     )
     .await?;
-    Ok((transaction, answered))
+    Ok((transaction, Answered { minted, ..answered }))
 }

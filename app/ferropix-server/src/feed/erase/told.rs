@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::feed::announce::{self, Change};
 use crate::feed::erase::{EraseError, Recipients};
+use crate::feed::load;
 use crate::feed::notify;
 use crate::store::Store;
 use crate::store::ending::{self, Ended, Ender};
@@ -113,6 +114,9 @@ pub(super) async fn hold(connection: &mut PgConnection) -> Result<(), EraseError
 /// in any domain are told of again. An XCPD answer names its patient by numbers and
 /// demographics, so there a number that another record carries too counts as well; the
 /// community that asked asks again.
+///
+/// Whose a pseudonym is was said once, so a subscriber whose withdrawn message said it is
+/// sent the last word on each.
 pub(super) async fn withdraw(
     connection: &mut PgConnection,
     store: &Store,
@@ -156,13 +160,21 @@ pub(super) async fn withdraw(
         }
     }
     if !withdrawn.is_empty() {
-        sqlx::query(
-            "UPDATE pix.outbox SET abandoned_at = now(), last_failure = $2 WHERE id = ANY($1)",
+        let undecided: Vec<Uuid> = sqlx::query_scalar(
+            "WITH gone AS (
+                 UPDATE pix.outbox SET abandoned_at = now(), last_failure = $2
+                 WHERE id = ANY($1) RETURNING subscription_id, decides
+             )
+             SELECT DISTINCT subscription_id FROM gone
+             WHERE decides AND subscription_id IS NOT NULL ORDER BY subscription_id",
         )
         .bind(&withdrawn)
         .bind(WITHDRAWN)
-        .execute(&mut *connection)
+        .fetch_all(&mut *connection)
         .await?;
+        for subscription in undecided {
+            load::questions(connection, subscription).await?;
+        }
     }
     told.extend(holders(connection, store, values).await?);
     Ok((withdrawn, told))

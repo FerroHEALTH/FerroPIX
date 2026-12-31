@@ -26,6 +26,9 @@ pub struct Open {
     pub questions: u64,
     /// Of those, how many report a death.
     pub deaths: u64,
+    /// Of those, how many ask whose a pseudonym is that a patient has meanwhile: the record of
+    /// that patient can show results of another.
+    pub current_pseudonyms: u64,
     /// How long the oldest has waited, in whole seconds; zero when there is none.
     pub oldest_seconds: u64,
     /// How long the oldest that reports a death has waited, as [`Self::oldest_seconds`].
@@ -38,16 +41,16 @@ pub struct Open {
 /// # Errors
 /// Returns [`StoreError`] when the statement fails.
 pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
-    let (questions, deaths, seconds, death_seconds): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(*) FILTER (WHERE q.death),
+    let (questions, deaths, current, seconds, death_seconds): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE q.death), count(*) FILTER (WHERE q.current),
                 coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint,
                 coalesce(extract(epoch FROM now() - min(q.asked_at) FILTER (WHERE q.death)), 0)::bigint
          FROM (
-             SELECT q.death, q.asked_at
+             SELECT q.death, false AS current, q.asked_at
              FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
              WHERE q.state = 'open' AND r.removed_at IS NULL
              UNION ALL
-             SELECT false, p.asked_at FROM pix.pseudonym_question p WHERE p.state = 'open'
+             SELECT false, NOT p.aside, p.asked_at FROM pix.pseudonym_question p WHERE p.state = 'open'
          ) q",
     )
     .fetch_one(connection)
@@ -55,12 +58,13 @@ pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
     Ok(Open {
         questions: u64::try_from(questions).unwrap_or_default(),
         deaths: u64::try_from(deaths).unwrap_or_default(),
+        current_pseudonyms: u64::try_from(current).unwrap_or_default(),
         oldest_seconds: u64::try_from(seconds).unwrap_or_default(),
         oldest_death_seconds: u64::try_from(death_seconds).unwrap_or_default(),
     })
 }
 
-/// Counts the questions of `store` every minute into four gauges of `telemetry`, until the
+/// Counts the questions of `store` every minute into five gauges of `telemetry`, until the
 /// task is aborted.
 #[must_use]
 pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
@@ -83,6 +87,10 @@ pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
         .with_unit("s")
         .with_description("How long the oldest open question that reports a death has waited.")
         .build();
+    let current = meter
+        .u64_gauge("ferropix.questions.pseudonyms.current")
+        .with_description("Open questions about a pseudonym that a patient has meanwhile, whose record can show results of another.")
+        .build();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -97,6 +105,7 @@ pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
                     questions.record(open.questions, &[]);
                     oldest.record(open.oldest_seconds, &[]);
                     deaths.record(open.deaths, &[]);
+                    current.record(open.current_pseudonyms, &[]);
                     oldest_death.record(open.oldest_death_seconds, &[]);
                 }
                 Err(error) => tracing::warn!(

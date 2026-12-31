@@ -8,34 +8,13 @@
 
 use ferropix_operator_api::pseudonym::PseudonymQuestions;
 use ferropix_testkit::containers::e2e_enabled;
-use http::{Method, StatusCode, header};
+use http::StatusCode;
 
 use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of};
 use super::super::operator::{document, get, post};
-use super::super::pixm::{Harness, pix_uri};
+use super::super::pixm::Harness;
 use super::super::taken_out::taken_out_as;
-use super::pseudonyms::{BRIDGE, EHR, NAMESPACE, bodies, carried, of, settled, started, subscribe};
-use crate::auth::bearer;
-
-/// The current pseudonym of the hospital's patient, which the first ask makes.
-async fn minted(harness: &Harness) -> String {
-    let answer = harness
-        .send(
-            Method::GET,
-            &pix_uri(HOSPITAL.0, HOSPITAL.1, &[NAMESPACE]),
-            Some(&bearer(&harness.issuer.token(BRIDGE, "system/Patient.rs"))),
-            &[(header::ACCEPT, "application/fhir+json")],
-            None,
-        )
-        .await;
-    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
-    answer
-        .identifiers()
-        .iter()
-        .find_map(|identifier| identifier.strip_prefix(&format!("{NAMESPACE}|")))
-        .expect("a pseudonym")
-        .to_owned()
-}
+use super::pseudonyms::{EHR, bodies, carried, loaded, minted_of, of, settled, started, subscribe};
 
 /// The current pseudonym the store has for `person`.
 async fn own(harness: &Harness, person: &str) -> String {
@@ -56,9 +35,9 @@ async fn a_doubtful_pseudonym_is_told_of_nobody_until_a_steward_says_whose_it_is
     let (harness, stub) = started().await;
     feed(&harness, HOSPITAL, "Ada", Some(0)).await;
     feed(&harness, LABORATORY, "Ada", Some(0)).await;
-    let made = minted(&harness).await;
+    let made = minted_of(&harness, HOSPITAL).await;
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
-    settled(&harness, 1).await;
+    loaded(&harness, 1).await;
     let taken = taken_out_as(&harness, "unknown").await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     settled(&harness, 2).await;
@@ -79,7 +58,11 @@ async fn a_doubtful_pseudonym_is_told_of_nobody_until_a_steward_says_whose_it_is
     ];
     each.sort();
     assert_eq!(each, both, "each has their own at once");
-    assert!(!ehr[1].contains(&made), "it is named at nobody");
+    let named = carried(&ehr[1]);
+    assert!(
+        named.iter().all(|(_patient, value, _use)| *value != made),
+        "it is named at nobody"
+    );
 
     let list = get(&harness, "/operator/pseudonyms/questions").await;
     let list: PseudonymQuestions = document(&list, "the list");
@@ -92,12 +75,16 @@ async fn a_doubtful_pseudonym_is_told_of_nobody_until_a_steward_says_whose_it_is
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     settled(&harness, 3).await;
     let ehr = bodies(&stub, "/ehr").await;
+    let mut told = carried(&ehr[2]);
+    told.sort();
+    let mut each = vec![
+        of(&hospital, &first, false),
+        of(&laboratory, &second, false),
+        of(&laboratory, &made, true),
+    ];
+    each.sort();
     assert_eq!(
-        vec![
-            of(&laboratory, &second, false),
-            of(&laboratory, &made, true),
-        ],
-        carried(&ehr[2]),
-        "the answer names it at that patient, beside their own"
+        each, told,
+        "the answer names it at that patient alone, beside their own"
     );
 }

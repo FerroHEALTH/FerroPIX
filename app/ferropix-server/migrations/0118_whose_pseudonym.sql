@@ -32,9 +32,12 @@ $$;
 REVOKE ALL ON FUNCTION pix.hand_over(uuid, uuid, boolean) FROM PUBLIC;
 
 -- One pseudonym and the two patients it can be of, one of whom can be erased since. `aside`
--- says that it is named at nobody meanwhile; one that was a patient's current one at the
--- upgrade is not: it stays with the first until the answer. `merge_id` is the merge that gave it
--- to the patient of the answer, whose undo asks again.
+-- says that it is named at nobody meanwhile. One that is a patient's current one is not, when
+-- no steward was there to say whose it is: it stays with the first until the answer, since the
+-- record of the patient is read by it (#1470). `merge_id` is the merge that gave it to the
+-- patient of the answer, whose undo asks again. `by_steward` tells the answer of a steward from a
+-- question that closed itself, since a wrong one can be answered again. `stated_at` orders what a subscriber was told of
+-- the pseudonym, and `stated_in` is the transaction whose messages carry an answer.
 CREATE TABLE pix.pseudonym_question (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     value uuid NOT NULL REFERENCES pix.pseudonym (value) ON DELETE CASCADE,
@@ -45,6 +48,9 @@ CREATE TABLE pix.pseudonym_question (
     asked_at timestamptz NOT NULL DEFAULT now(),
     answered_at timestamptz,
     merge_id uuid REFERENCES pix.merge (id) ON DELETE SET NULL,
+    by_steward boolean NOT NULL DEFAULT false,
+    stated_at timestamptz NOT NULL,
+    stated_in xid8 NOT NULL,
     CONSTRAINT pseudonym_question_state_check
         CHECK (state IN ('open', 'first', 'second', 'neither')),
     CONSTRAINT pseudonym_question_answered_check
@@ -54,11 +60,46 @@ CREATE INDEX pseudonym_question_merge_idx ON pix.pseudonym_question (merge_id)
     WHERE merge_id IS NOT NULL;
 CREATE UNIQUE INDEX pseudonym_question_open_key ON pix.pseudonym_question (value)
     WHERE state = 'open';
+CREATE INDEX pseudonym_question_value_idx ON pix.pseudonym_question (value, stated_at);
+CREATE INDEX pseudonym_question_first_idx ON pix.pseudonym_question (first_person);
+CREATE INDEX pseudonym_question_second_idx ON pix.pseudonym_question (second_person);
 
--- The records taken out before this file, each followed to the one that replaced it. A
+-- What is said of a pseudonym is always later than what was said of it before, also when the
+-- clock was set back. A statement that is made again without another answer clears `stated_in`.
+CREATE FUNCTION pix.question_stated() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    NEW.stated_at := greatest(
+        clock_timestamp(),
+        (SELECT max(q.stated_at) + interval '1 microsecond'
+         FROM pix.pseudonym_question q WHERE q.value = NEW.value));
+    NEW.stated_in := pg_current_xact_id();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER pseudonym_question_asked BEFORE INSERT ON pix.pseudonym_question
+    FOR EACH ROW EXECUTE FUNCTION pix.question_stated();
+CREATE TRIGGER pseudonym_question_stated BEFORE UPDATE ON pix.pseudonym_question
+    FOR EACH ROW WHEN (NEW.stated_in IS NULL
+        OR (OLD.state, OLD.aside) IS DISTINCT FROM (NEW.state, NEW.aside))
+    EXECUTE FUNCTION pix.question_stated();
+
+-- Whether a message says that a pseudonym is no longer in question, or whose it is. Such a
+-- statement is sent once, so an operator who passes over the message is warned.
+ALTER TABLE pix.outbox ADD COLUMN decides boolean NOT NULL DEFAULT false;
+
+-- A load of the patients in question alone, which the upgrade begins for every subscription
+-- that carries the domain of one. A load that was not over begins anew with every patient.
+ALTER TABLE pix.pseudonym_load ADD COLUMN questions boolean NOT NULL DEFAULT false;
+
+-- The records a steward took out before this file, and those that left by a number their Source
+-- corrected, each followed to the one that replaced it. A
 -- pseudonym that was made while the record was in its person can be of either patient, as
--- they are now. A current one stays until the steward answers, since the patient's record is
--- read by it. A former one is set aside, and so is one whose person the undo of a merge left
+-- they are now, and so can the current one of the person a corrected number left, whoever it was
+-- made for: results of both were filed under it. A current one stays until the steward answers,
+-- since the patient's record is read by it. A former one is set aside, and so is one whose person the undo of a merge left
 -- without a record: nobody is shown it, and the first patient is whose record was there too.
 DO $$
 DECLARE
@@ -67,11 +108,11 @@ DECLARE
 BEGIN
     FOR asked IN
         WITH RECURSIVE same (action, id) AS (
-            SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
+            SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind IN ('separate', 'correct-number')
             UNION
             SELECT a.action, r.id FROM same a JOIN pix.source_record r ON r.replaced_by = a.id
         ), now (action, id) AS (
-            SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
+            SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind IN ('separate', 'correct-number')
             UNION
             SELECT n.action, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.id
             WHERE r.replaced_by IS NOT NULL
@@ -83,8 +124,9 @@ BEGIN
             JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
             JOIN same a ON a.action = s.id
             JOIN pix.link w ON w.record_id = a.id
-            JOIN pix.pseudonym p ON p.person_id = w.person_id AND w.valid @> p.minted_at
-                                AND NOT p.returned AND p.minted_at < s.at
+            JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
+                                AND p.minted_at < s.at AND (w.valid @> p.minted_at
+                                    OR s.kind = 'correct-number' AND w.person_id = s.person_id)
         ), up (named, id, merged_into) AS (
             SELECT p.id, p.id, p.merged_into FROM pix.person p
             WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)
@@ -118,5 +160,10 @@ BEGIN
         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
         VALUES (asked.value, asked.first_person, asked.second_person, asked.aside);
     END LOOP;
+    UPDATE pix.pseudonym_load l
+    SET questions = l.done_at IS NOT NULL, after_person = NULL, asked_at = now(), done_at = NULL
+    WHERE EXISTS (SELECT 1 FROM pix.pseudonym_question q
+                  JOIN pix.pseudonym p ON p.value = q.value
+                  WHERE p.domain_id = l.domain_id);
 END
 $$;

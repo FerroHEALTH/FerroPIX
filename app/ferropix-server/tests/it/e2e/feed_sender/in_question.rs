@@ -307,7 +307,7 @@ pub(super) async fn first_erased(harness: &Harness) {
 
 /// Sends what waits and what each load has left, whatever number of messages that is. The
 /// sender takes the steps of the loads itself, and one statement reads whether any is left.
-async fn drained(harness: &Harness) {
+pub(super) async fn drained(harness: &Harness) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
     let _stop = sender(&harness.store, wake, &harness.audit);
     for _ in 0..400 {
@@ -332,7 +332,12 @@ async fn drained(harness: &Harness) {
 }
 
 /// The last state `patient` was said to have of `pseudonym` on `route`.
-async fn last_word(stub: &MockServer, route: &str, pseudonym: &str, patient: &str) -> String {
+pub(super) async fn last_word(
+    stub: &MockServer,
+    route: &str,
+    pseudonym: &str,
+    patient: &str,
+) -> String {
     let mut words: Vec<String> = bodies(stub, route)
         .await
         .iter()

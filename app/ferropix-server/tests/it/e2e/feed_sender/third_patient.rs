@@ -23,7 +23,7 @@ use super::super::pixm::{Answer, Harness};
 use super::super::placed::{left_before, upgraded};
 use super::super::silent::carrying;
 use super::super::unread::fed;
-use super::in_question::{each, first_erased, states};
+use super::in_question::{drained, each, first_erased, last_word, states};
 use super::pseudonyms::{EHR, bodies, loaded, minted_of, settled, started, subscribe};
 
 /// The practice's record.
@@ -259,4 +259,40 @@ async fn the_upgrade_asks_about_all_three_patients_in_one_question() {
     let [hospital, laboratory, third] = patients(&harness).await;
     let asked = named(&question(&harness).await);
     assert_eq!((Some(hospital), both(&laboratory, &third)), asked);
+}
+
+/// Asserts that the answer "first" reaches `route` for the laboratory's patient, although the
+/// first patient and the pseudonym with them were erased before it was sent.
+async fn hears_it_is_not_theirs(harness: &Harness, stub: &MockServer, route: &str, made: &str) {
+    let [_hospital, laboratory, third] = patients(harness).await;
+    first_erased(harness).await;
+    drained(harness).await;
+    for patient in [&laboratory, &third] {
+        let last = last_word(stub, route, made, patient).await;
+        assert_eq!("other-patient", last, "no doubt is left at {route}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_first_that_waits_still_reaches_the_others_when_the_first_is_erased() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = two_left(true).await;
+    let answer = answered(&harness, "first").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    hears_it_is_not_theirs(&harness, &stub, "/ehr", &made).await;
+}
+
+#[tokio::test]
+async fn an_answer_first_in_a_load_that_waits_still_reaches_the_others_when_the_first_is_erased() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = two_left(true).await;
+    let answer = answered(&harness, "first").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    settled(&harness, 4).await;
+    subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
+    hears_it_is_not_theirs(&harness, &stub, "/later", &made).await;
 }

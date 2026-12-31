@@ -171,9 +171,11 @@ A subscriber that you name on a pseudonymisation domain gets the patients'
 pseudonyms in these messages, and nobody else learns of them
 ([Pseudonyms](pseudonyms.md#in-the-feed)).
 
-**A pseudonym that is no longer among a patient's identifiers is not theirs now.** Stop showing what
-is filed under it at that patient, also when you do not read the extension below. One message can
-tell of two patients, each in a `Patient` of its own.
+**A pseudonym that is no longer among a patient's identifiers is not theirs now, when the `Patient`
+carries another of that namespace.** Stop showing what is filed under it at that patient, also when
+you do not read the extension below. A `Patient` that carries none says nothing about them: you get
+none once the domain is retired or you are taken off its list. One message can tell of two patients,
+each in a `Patient` of its own.
 
 **A pseudonym that can be of two patients.** Results of both can be filed under one that was in
 use while two patients were one person, so it can be of either once they are taken apart. The

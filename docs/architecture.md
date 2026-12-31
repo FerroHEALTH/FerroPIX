@@ -1564,7 +1564,7 @@ answer gives it to a patient as a value given back is, below, and the undo of th
 (`merge_id`) opens the question again. So a pseudonym is named at nobody only while its question
 is open, or after a steward answered "neither". When a Source corrects the number that put its
 record into a person (section 5.1), no steward is there (#1470): **no automatic step empties the
-record of a patient, and none leaves results of another there unasked.** Results of both can be
+record of a patient, and none leaves results of another under their current pseudonym unasked.** Results of both can be
 filed under the current pseudonym by then, whoever it was made for, so it stays with the person the
 record left and a steward is asked; whom it was made for is told as a hint (`made_for`). A former
 one that can be of either is named at nobody, and asked about. The question follows the record when

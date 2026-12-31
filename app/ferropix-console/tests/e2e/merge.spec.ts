@@ -155,4 +155,18 @@ test('the undo leads to the question whose the results are', async ({ page }) =>
     await page.waitForURL(`**/questions?asked=${asked}`);
     await expect(page.getByText(/The two are separate patients now/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Answer', exact: true }).first()).toBeInViewport();
+
+    // Two clicks beside the choice and the reason: Answer, and Answer in the dialog.
+    let sent: unknown;
+    await page.route('**/questions/pseudonyms/*/answer', (route) => {
+        sent = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''));
+        return route.fulfill({ status: 200, json: { action: asked } });
+    });
+    await page.getByRole('button', { name: 'Answer', exact: true }).first().click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await dialog.getByRole('radio', { name: /Wilhelmina/ }).click();
+    await dialog.getByLabel('Reason').fill('read in the record');
+    await dialog.getByRole('button', { name: 'Answer', exact: true }).click();
+    await expect(page.getByText('The answer is saved, and the subscribers are told.')).toBeVisible();
+    expect(sent).toEqual({ whose: 'second', reason: 'read in the record' });
 });

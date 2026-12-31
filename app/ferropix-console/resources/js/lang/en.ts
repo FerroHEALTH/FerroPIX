@@ -996,6 +996,7 @@ export const en = {
         'pseudonym-domain-update': 'Changed a pseudonym domain',
         'pseudonym-domain-send': 'Sent the pseudonyms of a domain again',
         'pseudonym-mint': 'Minted a pseudonym',
+        'pseudonym-place': 'Said whose a pseudonym is',
         'pseudonym-resolve': 'Resolved a pseudonym',
         'one-patient': 'Said to be one patient',
         'one-patient-undo': 'Took back that it is one patient',

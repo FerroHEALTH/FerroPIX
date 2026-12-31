@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `GET {base}/operator/pseudonyms/questions`: the pseudonyms nobody could tell the patient of
+//! when two persons were taken apart, and `POST .../{id}/answer`, by which a steward says
+//! whose one is ([`crate::feed::placed`]).
+//!
+//! The list masks the pseudonym and is recorded as shown for each patient it names. No
+//! specification governs the routes: our own design.
+
+use std::collections::BTreeMap;
+
+use axum::extract::Request;
+use axum::response::Response;
+use ferropix_operator_api::patient::{Masked, Summary};
+use ferropix_operator_api::pseudonym::{
+    Place, PlaceAnswer, PlaceAnswered, PseudonymQuestion, PseudonymQuestions, QUESTIONS,
+    QuestionedPatient,
+};
+use http::StatusCode;
+use ihe_atna::balp::Outcome;
+use uuid::Uuid;
+
+use crate::audit::records::{self, operator::StewardAction};
+use crate::feed::placed;
+use crate::feed::steward::DecideError;
+use crate::operator::merges::{context, made_for, reasoned};
+use crate::operator::person::UTC;
+use crate::operator::{Operator, OperatorError, count, demographics, snapshot, wire};
+use crate::outcome;
+use crate::pdqm::patient::{ServedRow, served, shown};
+use crate::problem::{self, Kind};
+use crate::store::xref::asked;
+
+/// The detail of an id that names no question.
+const NO_SUCH_QUESTION: &str = "no question about a pseudonym has this id";
+
+/// The detail of a question that was answered, or whose patients moved, meanwhile.
+const STALE: &str =
+    "the question was answered or its patients changed meanwhile; read the list again";
+
+/// Answers the open questions, the oldest first.
+pub async fn list(operator: &Operator, request: Request) -> Response {
+    let (parts, _body) = request.into_parts();
+    wire::shown(operator, &parts, read(operator).await).await
+}
+
+/// Answers the question the matched route's `{id}` names as the request says.
+pub async fn answer(operator: &Operator, request: Request) -> Response {
+    let stated = |posted: &PlaceAnswer| posted.reason.clone();
+    let (parts, question, posted, reason) = match reasoned(request, NO_SUCH_QUESTION, stated).await
+    {
+        Ok(asked) => asked,
+        Err(refused) => return *refused,
+    };
+    let place = match posted.whose {
+        Place::First => placed::Place::First,
+        Place::Second => placed::Place::Second,
+        Place::Neither => placed::Place::Neither,
+    };
+    let context = context(&parts);
+    let made = placed::answer(&operator.store, question, place, &reason, &context).await;
+    let (transaction, placed) = match made {
+        Ok(made) => made,
+        Err(DecideError::NotFound) => return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION),
+        Err(DecideError::Stale) => return problem::refuse(Kind::Stale, STALE),
+        Err(DecideError::Feed(error)) if error.retryable() => {
+            return problem::refuse(Kind::Stale, STALE);
+        }
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "a question about a pseudonym could not be answered");
+            return wire::failed(&OperatorError::Unadmitted("pseudonym question"));
+        }
+    };
+    let call = records::Call::of_request(&parts, &operator.endpoint);
+    let mut exchanges: Vec<_> = placed
+        .persons
+        .iter()
+        .map(|person| {
+            let patient = format!("Patient/{}", person.uuid());
+            records::operator::steward(&call, StewardAction::Decide, &patient, Outcome::Success)
+        })
+        .collect();
+    exchanges.extend(made_for(&call, &placed.minted));
+    if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
+        return *refused;
+    }
+    operator.store.announced();
+    tracing::info!("a steward said whose a pseudonym is");
+    let answer = PlaceAnswered {
+        action: placed.action.to_string(),
+        merge: placed.merge.map(|merge| merge.to_string()),
+    };
+    outcome::body(StatusCode::OK, &answer, wire::JSON)
+}
+
+/// One open question as the list reads it, each patient followed to who they are now.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    namespace: String,
+    name: String,
+    value: Uuid,
+    made_at: String,
+    asked_at: String,
+    aside: bool,
+    first: Option<Uuid>,
+    second: Option<Uuid>,
+}
+
+/// Reads the oldest open questions, and the persons they show.
+async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), OperatorError> {
+    let mut snapshot = snapshot(&operator.store).await?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym_question WHERE state = 'open'")
+            .fetch_one(&mut *snapshot)
+            .await?;
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "WITH RECURSIVE listed AS (
+             SELECT * FROM pix.pseudonym_question WHERE state = 'open'
+             ORDER BY asked_at, id LIMIT $1
+         ), up (named, id, merged_into) AS (
+             SELECT p.id, p.id, p.merged_into
+             FROM listed q JOIN pix.person p ON p.id IN (q.first_person, q.second_person)
+             UNION
+             SELECT u.named, p.id, p.merged_into
+             FROM up u JOIN pix.person p ON p.id = u.merged_into
+         )
+         SELECT q.id, d.namespace, d.name, q.value, q.aside, f.id AS first, s.id AS second,
+                to_char(n.minted_at AT TIME ZONE 'UTC', '{UTC}') AS made_at,
+                to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at
+         FROM listed q
+         JOIN pix.pseudonym n ON n.value = q.value
+         JOIN pix.pseudonym_domain d ON d.id = n.domain_id
+         LEFT JOIN up f ON f.named = q.first_person AND f.merged_into IS NULL
+         LEFT JOIN up s ON s.named = q.second_person AND s.merged_into IS NULL
+         ORDER BY q.asked_at, q.id"
+    )))
+    .bind(i64::from(QUESTIONS))
+    .fetch_all(&mut *snapshot)
+    .await?;
+    let mut persons: Vec<Uuid> = rows
+        .iter()
+        .flat_map(|row| [row.first, row.second])
+        .flatten()
+        .collect();
+    persons.sort_unstable();
+    persons.dedup();
+    let served: Vec<ServedRow> = sqlx::query_as(served!(many, whole))
+        .bind(&persons)
+        .fetch_all(&mut *snapshot)
+        .await?;
+    let mut summaries = BTreeMap::new();
+    for (person, stored, ..) in served {
+        summaries.insert(person, demographics::summary(Some(&stored))?);
+    }
+    let rows = rows.into_iter().map(|row| listed(row, &summaries));
+    let questions = PseudonymQuestions {
+        total: count(total),
+        rows: rows.collect(),
+    };
+    Ok((questions, persons))
+}
+
+/// Returns the row of the list that `row` is.
+fn listed(row: Row, summaries: &BTreeMap<Uuid, Summary>) -> PseudonymQuestion {
+    let patient = |person: Uuid| QuestionedPatient {
+        person: person.to_string(),
+        summary: summaries.get(&person).cloned().unwrap_or_default(),
+    };
+    PseudonymQuestion {
+        id: row.id.to_string(),
+        namespace: row.namespace,
+        name: row.name,
+        last: Masked::of(&row.value.to_string()),
+        made_at: row.made_at,
+        asked_at: row.asked_at,
+        aside: row.aside,
+        first: row.first.map(patient),
+        second: row
+            .second
+            .filter(|second| row.first != Some(*second))
+            .map(patient),
+    }
+}

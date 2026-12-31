@@ -42,6 +42,7 @@ pub mod merging;
 pub mod notify;
 mod order;
 pub mod pair;
+pub mod placed;
 mod resolve;
 pub mod returned;
 mod revise;

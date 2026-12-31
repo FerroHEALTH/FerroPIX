@@ -10,6 +10,8 @@
 
 ALTER TABLE pix.pseudonym
     ADD COLUMN minted_for uuid REFERENCES pix.person (id) ON DELETE SET NULL;
+CREATE INDEX pseudonym_minted_for_idx ON pix.pseudonym (minted_for)
+    WHERE minted_for IS NOT NULL;
 
 CREATE FUNCTION pix.hand_over(given uuid, receiver uuid, back boolean) RETURNS void
     LANGUAGE plpgsql
@@ -29,13 +31,14 @@ END
 $$;
 REVOKE ALL ON FUNCTION pix.hand_over(uuid, uuid, boolean) FROM PUBLIC;
 
--- One pseudonym and the two patients it can be of. `aside` says that it is named at nobody
--- meanwhile; one that was a patient's current one at the upgrade is not.
+-- One pseudonym and the two patients it can be of, one of whom can be erased since. `aside`
+-- says that it is named at nobody meanwhile; one that was a patient's current one at the
+-- upgrade is not: it stays with the first until the answer.
 CREATE TABLE pix.pseudonym_question (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     value uuid NOT NULL REFERENCES pix.pseudonym (value) ON DELETE CASCADE,
-    first_person uuid NOT NULL REFERENCES pix.person (id) ON DELETE CASCADE,
-    second_person uuid NOT NULL REFERENCES pix.person (id) ON DELETE CASCADE,
+    first_person uuid REFERENCES pix.person (id) ON DELETE SET NULL,
+    second_person uuid REFERENCES pix.person (id) ON DELETE SET NULL,
     aside boolean NOT NULL,
     state text NOT NULL DEFAULT 'open',
     asked_at timestamptz NOT NULL DEFAULT now(),

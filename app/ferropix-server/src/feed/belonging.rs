@@ -211,7 +211,17 @@ async fn give(
     } else {
         person.uuid()
     };
-    hand_over(connection, one.value, receiver, has && one.returned).await
+    hand_over(connection, one.value, receiver, has && one.returned).await?;
+    // A question about one its patient still has goes with it.
+    sqlx::query(
+        "UPDATE pix.pseudonym_question SET first_person = $2
+         WHERE value = $1 AND state = 'open' AND NOT aside",
+    )
+    .bind(one.value)
+    .bind(person.uuid())
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 /// Takes the pseudonym `one` from both of `sides` and asks a steward whose it is.
@@ -220,8 +230,7 @@ async fn set_aside(
     one: &Held,
     sides: Sides,
 ) -> Result<(), StoreError> {
-    let nobody = empty(connection, None).await?;
-    hand_over(connection, one.value, nobody, true).await?;
+    withdraw(connection, one.value).await?;
     sqlx::query(
         "INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
          VALUES ($1, $2, $3, true)
@@ -235,9 +244,20 @@ async fn set_aside(
     Ok(())
 }
 
+/// Takes the pseudonym `value` from its patient: it is named at nobody, on the person without
+/// a record this returns.
+pub(super) async fn withdraw(
+    connection: &mut PgConnection,
+    value: Uuid,
+) -> Result<PersonId, StoreError> {
+    let nobody = empty(connection, None).await?;
+    hand_over(connection, value, nobody, true).await?;
+    Ok(PersonId::from_uuid(nobody))
+}
+
 /// Sees to it that `person` has a current pseudonym in `domain`: the last made of those of
 /// the persons merged into it, or a new one, which it returns.
-async fn own(
+pub(super) async fn own(
     connection: &mut PgConnection,
     person: PersonId,
     domain: Uuid,

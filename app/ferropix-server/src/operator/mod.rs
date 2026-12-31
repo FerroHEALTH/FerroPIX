@@ -57,6 +57,7 @@ pub mod overview;
 pub mod pair;
 pub mod person;
 pub mod persons;
+pub mod placed;
 pub mod pseudonyms;
 pub mod questions;
 pub mod reveal;

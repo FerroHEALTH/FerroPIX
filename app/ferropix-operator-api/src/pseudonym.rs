@@ -13,11 +13,16 @@
 //! person's pseudonym in a domain when it has none, and answers whether it
 //! minted, never the value, which the reveal shows. `POST
 //! {base}/operator/pseudonyms/resolve` answers the person a pseudonym
-//! resolves to, with the steward's reason, as a disclosure.
+//! resolves to, with the steward's reason, as a disclosure. `GET
+//! {base}/operator/pseudonyms/questions` lists the pseudonyms nobody could tell the patient
+//! of when two persons were taken apart, and `POST
+//! {base}/operator/pseudonyms/questions/{id}/answer` says whose one is.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+
+use crate::patient::{Masked, Summary};
 
 /// The most characters a reason holds.
 pub const MAX_REASON: usize = 500;
@@ -248,6 +253,89 @@ pub struct Resolution {
     pub person: String,
     /// The steward action that records the disclosure.
     pub action: String,
+}
+
+/// The most questions `GET {base}/operator/pseudonyms/questions` lists.
+pub const QUESTIONS: u32 = 50;
+
+/// What `GET {base}/operator/pseudonyms/questions` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PseudonymQuestions {
+    /// How many are open.
+    pub total: u64,
+    /// The oldest of them, [`QUESTIONS`] at most.
+    pub rows: Vec<PseudonymQuestion>,
+}
+
+/// A pseudonym that was made while two patients were one person, and whose it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PseudonymQuestion {
+    /// The question's id.
+    pub id: String,
+    /// The namespace of the pseudonymisation domain.
+    pub namespace: String,
+    /// The name of that domain.
+    pub name: String,
+    /// The pseudonym, masked to its last characters.
+    pub last: Masked,
+    /// When the pseudonym was made, RFC 3339 UTC.
+    pub made_at: String,
+    /// When the question was asked, RFC 3339 UTC.
+    pub asked_at: String,
+    /// Whether the pseudonym is named at nobody meanwhile; else it is the first patient's
+    /// until the answer.
+    pub aside: bool,
+    /// The first patient, absent once they are erased.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<QuestionedPatient>,
+    /// The second patient, absent once they are erased or both are one person again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<QuestionedPatient>,
+}
+
+/// A patient a pseudonym can be of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionedPatient {
+    /// The person.
+    pub person: String,
+    /// What a list shows of them.
+    pub summary: Summary,
+}
+
+/// Whose the pseudonym of a question is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Place {
+    /// The first patient's, who gets it beside the one they have.
+    First,
+    /// The second patient's, who gets it beside the one they have.
+    Second,
+    /// Neither's, or nobody can tell: it stays at nobody.
+    Neither,
+}
+
+/// What `POST {base}/operator/pseudonyms/questions/{id}/answer` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaceAnswer {
+    /// Whose it is.
+    pub whose: Place,
+    /// Why, at most [`MAX_REASON`] characters.
+    pub reason: String,
+}
+
+/// What `POST {base}/operator/pseudonyms/questions/{id}/answer` answers with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaceAnswered {
+    /// The steward action that records it.
+    pub action: String,
+    /// The merge an undo takes back; absent when nobody was given the pseudonym.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<String>,
 }
 
 #[cfg(test)]

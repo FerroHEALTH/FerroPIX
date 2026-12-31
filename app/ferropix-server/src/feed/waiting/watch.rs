@@ -32,7 +32,8 @@ pub struct Open {
     pub oldest_death_seconds: u64,
 }
 
-/// Counts the open questions, those of a removed record left out.
+/// Counts the open questions, those of a removed record left out and those about whose a
+/// pseudonym is among them.
 ///
 /// # Errors
 /// Returns [`StoreError`] when the statement fails.
@@ -41,8 +42,13 @@ pub async fn open(connection: &mut PgConnection) -> Result<Open, StoreError> {
         "SELECT count(*), count(*) FILTER (WHERE q.death),
                 coalesce(extract(epoch FROM now() - min(q.asked_at)), 0)::bigint,
                 coalesce(extract(epoch FROM now() - min(q.asked_at) FILTER (WHERE q.death)), 0)::bigint
-         FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
-         WHERE q.state = 'open' AND r.removed_at IS NULL",
+         FROM (
+             SELECT q.death, q.asked_at
+             FROM pix.holder_question q JOIN pix.source_record r ON r.id = q.record_id
+             WHERE q.state = 'open' AND r.removed_at IS NULL
+             UNION ALL
+             SELECT false, p.asked_at FROM pix.pseudonym_question p WHERE p.state = 'open'
+         ) q",
     )
     .fetch_one(connection)
     .await?;
@@ -61,7 +67,7 @@ pub fn start(telemetry: &Telemetry, store: Store) -> JoinHandle<()> {
     let meter = telemetry.meter(METER);
     let questions = meter
         .u64_gauge("ferropix.questions.open")
-        .with_description("Messages about another person that wait for a steward, by question.")
+        .with_description("Questions that wait for a steward: messages about another person, and whose a pseudonym is.")
         .build();
     let oldest = meter
         .u64_gauge("ferropix.questions.oldest.age")

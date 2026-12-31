@@ -1013,6 +1013,7 @@ export const nl: ConsoleMessages = {
         'pseudonym-domain-update': 'Pseudoniemdomein gewijzigd',
         'pseudonym-domain-send': 'Pseudoniemen van een domein opnieuw verstuurd',
         'pseudonym-mint': 'Pseudoniem uitgegeven',
+        'pseudonym-place': 'Gezegd van wie een pseudoniem is',
         'pseudonym-resolve': 'Pseudoniem herleid',
         'one-patient': 'Aangemerkt als één patiënt',
         'one-patient-undo': 'Eén patiënt teruggedraaid',

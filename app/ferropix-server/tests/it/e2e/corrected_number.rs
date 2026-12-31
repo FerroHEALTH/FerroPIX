@@ -265,3 +265,39 @@ async fn a_changed_practice_number_takes_the_hospitals_record_out_unless_its_own
         assert!(one().await, "the practice's number again");
     }
 }
+
+#[tokio::test]
+async fn a_record_whose_every_number_is_corrected_to_nobodys_leaves_the_first_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let adult = String::from("1973-09-08");
+    let numbers = |hospital: &str, person: usize| {
+        json!({"identifier": [
+            {"system": LABORATORY_DOMAIN, "value": "L-1"},
+            {"system": BSN_SYSTEM, "value": bsn(person).expose()},
+            {"system": HOSPITAL_DOMAIN, "value": hospital}
+        ]})
+    };
+    // One name as the hospital's patient, another name, and a child under five.
+    for (born, given) in [(adult.clone(), "Ada"), (adult, "Eva"), (ago(400), "Ada")] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let hospital = of(&born, &["Ada"], json!({}));
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
+        let wrong = of(&born, &["Ada"], numbers("H-1", 0));
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &wrong).await;
+        assert_eq!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+            "{given}, {born}: the wrong numbers name the hospital's patient"
+        );
+        // Nobody has H-7 or the second person's number.
+        let corrected = of(&born, &[given], numbers("H-7", 1));
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &corrected).await;
+        assert_ne!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+            "{given}, {born}: no number is left that names the hospital's patient"
+        );
+    }
+}

@@ -1318,7 +1318,8 @@ concerns two persons and what follows for both, so none may overtake another. A
 row's id gives that order, made while its transaction holds the person's lock.
 PMIR leaves open whether a Registry resumes there, so each `Subscription` it
 answers with states it in an extension whose definition the site serves
-(`subscription-resumes`). A subscription belongs to the client that made
+(`subscription-resumes`). Another (`subscription-pseudonyms`) states whether its
+messages carry pseudonyms and names no domain. A subscription belongs to the client that made
 it (`client_id`), and any other client's read, update or delete finds none: PMIR
 §2:3.94.5 asks that a subscriber is authorized and does not say for which
 subscription, so this is our own design. One with no client on record is claimed

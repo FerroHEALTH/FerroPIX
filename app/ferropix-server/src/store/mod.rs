@@ -42,6 +42,7 @@ pub mod seal;
 pub mod seed;
 pub mod server_version;
 pub mod shared_number;
+pub mod subscriber;
 pub mod subscription;
 pub mod unconfirmed;
 pub mod xref;

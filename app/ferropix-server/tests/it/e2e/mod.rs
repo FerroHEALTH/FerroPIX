@@ -73,6 +73,7 @@ mod settled;
 mod several_records;
 mod shared_number;
 mod silent;
+mod subscriber_told;
 mod subscription_owner;
 mod subscriptions;
 pub(crate) mod supplier;

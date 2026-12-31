@@ -32,17 +32,20 @@ pub const STEP: i64 = 50;
 /// Begins the load of each subscription that carries another domain than its
 /// load has, and ends the one of a subscription that carries none.
 ///
+/// Returns the clients of the subscriptions whose domain no longer names them.
+///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
-pub async fn align(connection: &mut PgConnection) -> Result<(), StoreError> {
-    sqlx::query(concat!(
+pub async fn align(connection: &mut PgConnection) -> Result<Vec<String>, StoreError> {
+    let ended: Vec<Option<String>> = sqlx::query_scalar(concat!(
         "UPDATE pix.pseudonym_load l SET domain_id = NULL
          WHERE l.domain_id IS NOT NULL AND NOT EXISTS (
              SELECT 1 FROM pix.subscription s CROSS JOIN LATERAL ",
         carried!(),
-        " WHERE s.id = l.subscription_id AND s.deleted_at IS NULL AND d.id = l.domain_id)"
+        " WHERE s.id = l.subscription_id AND s.deleted_at IS NULL AND d.id = l.domain_id)
+         RETURNING (SELECT o.client_id FROM pix.subscription o WHERE o.id = l.subscription_id)"
     ))
-    .execute(&mut *connection)
+    .fetch_all(&mut *connection)
     .await?;
     sqlx::query(concat!(
         "INSERT INTO pix.pseudonym_load AS l (subscription_id, domain_id)
@@ -56,7 +59,7 @@ pub async fn align(connection: &mut PgConnection) -> Result<(), StoreError> {
     ))
     .execute(&mut *connection)
     .await?;
-    Ok(())
+    Ok(ended.into_iter().flatten().collect())
 }
 
 /// Begins the load of the subscription `id` anew, when it carries a domain.

@@ -97,6 +97,22 @@ impl Clients {
     }
 }
 
+/// Returns each client that may read the pseudonyms of a domain of `seeds` and that no
+/// domain names as a subscriber, with the namespace it reads: its feed carries none.
+#[must_use]
+pub fn unfed(seeds: &[PseudonymSeed]) -> Vec<(&str, &str)> {
+    let fed: BTreeSet<&String> = seeds.iter().flat_map(|seed| &seed.subscribers).collect();
+    seeds
+        .iter()
+        .flat_map(|seed| {
+            let reads = seed.clients.consumers.iter().chain(&seed.clients.readers);
+            reads.map(|client| (client, seed.namespace.as_str()))
+        })
+        .filter(|(client, _)| !fed.contains(client))
+        .map(|(client, namespace)| (client.as_str(), namespace))
+        .collect()
+}
+
 /// Resolves the seed against the identifier domains `domains` it may not
 /// share a system with.
 ///
@@ -167,7 +183,7 @@ pub fn resolve(
 
 #[cfg(test)]
 mod tests {
-    use super::{PseudonymDomain, resolve};
+    use super::{PseudonymDomain, resolve, unfed};
     use crate::config::error::Error;
     use crate::config::section::domain::{DomainKind, DomainSeed};
 
@@ -249,6 +265,20 @@ mod tests {
         ] {
             assert!(matches!(resolve(&refused, &[]), Err(Error::Value { .. })));
         }
+    }
+
+    #[test]
+    fn a_reader_no_domain_names_as_a_subscriber_is_unfed() {
+        let mut fed = entry("urn:oid:2.999.9.1");
+        fed.subscriber_client_ids = vec![String::from("ferroehr")];
+        let seeds = resolve(&[fed, entry("urn:oid:2.999.9.2")], &[]).expect("two domains");
+        assert_eq!(
+            vec![
+                ("ferrobridge", "urn:oid:2.999.9.1"),
+                ("ferrobridge", "urn:oid:2.999.9.2"),
+            ],
+            unfed(&seeds)
+        );
     }
 
     #[test]

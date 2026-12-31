@@ -1,0 +1,104 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "subscription-pseudonyms",
+  "url": "https://ferropix.eu/fhir/StructureDefinition/subscription-pseudonyms",
+  "version": "1.0.0",
+  "name": "SubscriptionPseudonyms",
+  "title": "Subscription pseudonyms",
+  "status": "active",
+  "date": "2026-12-31",
+  "publisher": "FerroHEALTH",
+  "description": "States whether the notifications of the subscription carry the pseudonyms of patients. Carried true: they carry those of one pseudonymisation domain, which names the client of the subscription as a subscriber. Carried false: they carry none. The text says in words, for a log, what the notifications do not carry and what the client may do about it. It names no domain. A client that may read the pseudonyms of no domain gets the same words whether or not a domain exists. No extension: the server does not state it.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [
+    {
+      "type": "element",
+      "expression": "Subscription"
+    }
+  ],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Whether the notifications carry pseudonyms",
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "slicing": {
+          "discriminator": [
+            {
+              "type": "value",
+              "path": "url"
+            }
+          ],
+          "rules": "closed"
+        },
+        "min": 1
+      },
+      {
+        "id": "Extension.extension:carried",
+        "path": "Extension.extension",
+        "sliceName": "carried",
+        "short": "Whether they carry pseudonyms",
+        "min": 1,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension:carried.url",
+        "path": "Extension.extension.url",
+        "fixedUri": "carried"
+      },
+      {
+        "id": "Extension.extension:carried.value[x]",
+        "path": "Extension.extension.value[x]",
+        "min": 1,
+        "type": [
+          {
+            "code": "boolean"
+          }
+        ]
+      },
+      {
+        "id": "Extension.extension:text",
+        "path": "Extension.extension",
+        "sliceName": "text",
+        "short": "What they do not carry, in words",
+        "min": 0,
+        "max": "1"
+      },
+      {
+        "id": "Extension.extension:text.url",
+        "path": "Extension.extension.url",
+        "fixedUri": "text"
+      },
+      {
+        "id": "Extension.extension:text.value[x]",
+        "path": "Extension.extension.value[x]",
+        "min": 1,
+        "type": [
+          {
+            "code": "string"
+          }
+        ]
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferropix.eu/fhir/StructureDefinition/subscription-pseudonyms"
+      },
+      {
+        "id": "Extension.value[x]",
+        "path": "Extension.value[x]",
+        "max": "0"
+      }
+    ]
+  }
+}

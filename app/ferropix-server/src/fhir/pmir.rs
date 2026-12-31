@@ -51,6 +51,7 @@ use crate::fhir::wire;
 use crate::store::Store;
 use crate::store::channel_header::NoValue;
 use crate::store::ending::{self, Ender};
+use crate::store::subscriber;
 use crate::store::subscription::{self, Updated};
 
 /// What a subscriber is told whose delete leaves the message of an erasure unsent. It names
@@ -176,6 +177,7 @@ async fn create(face: Arc<Face>, request: Request) -> Response {
                 Ok(()) => {
                     // The pseudonyms that exist may be due now.
                     face.store.announced();
+                    subscriber::warn_written(&face.store, &[client]).await;
                     written(
                         &answer(StatusCode::CREATED, created),
                         format,
@@ -310,6 +312,9 @@ async fn update(face: Arc<Face>, request: Request) -> Response {
                     // The first message it did not take is due now.
                     if let Some(feed) = face.store.feed() {
                         feed.wake.now();
+                    }
+                    if requested.status() == "requested" {
+                        subscriber::warn_written(&face.store, &[client]).await;
                     }
                     written(&answer(StatusCode::OK, *updated), format, None)
                 }

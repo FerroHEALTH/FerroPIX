@@ -214,6 +214,7 @@ fn cohort() -> PseudonymDomainPage {
         domain: pseudonym_domains().domains.swap_remove(0),
         added_this_month: 312,
         repointed_this_month: 14,
+        subscribers_without: vec![String::from("cohort-query")],
         latest: vec![
             entry(
                 "2026-12-12T11:40:00Z",

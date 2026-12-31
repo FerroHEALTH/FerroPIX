@@ -125,6 +125,15 @@ export default function PseudonymShow({ page }: Readonly<{ page: PseudonymDomain
                                     label: t.pseudonyms.subscribers,
                                     value: domain.subscriber_client_ids.join(', ') || t.pseudonyms.noRecipient,
                                 },
+                                ...(page.subscribers_without.length > 0
+                                    ? [
+                                          {
+                                              id: 'without',
+                                              label: p.without,
+                                              value: p.withoutValue(page.subscribers_without.join(', ')),
+                                          },
+                                      ]
+                                    : []),
                                 { id: 'form', label: p.form, value: p.formValue },
                                 {
                                     id: 'created',

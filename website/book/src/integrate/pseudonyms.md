@@ -98,9 +98,13 @@ subscriber_client_ids = ["ferroehr"]
 ```
 
 An administrator changes the list of a domain the store holds through the
-operator API or the console. Name a client only when its software takes a
-pseudonym in the feed: one that refuses the message holds back every later
-message to it.
+operator API or the console. The file only adds a domain the store does not have. When
+its entry differs from the store later, the store's settings are used, and each start
+logs a warning with the namespace and the settings that differ. The warning ends when you
+write the same settings in the file or take the entry out, which leaves the domain as it is.
+
+Name a client only when its software takes a pseudonym in the feed: one that refuses the
+message holds back every later message to it.
 
 The subscriptions that client makes then carry the pseudonyms of the domain:
 
@@ -114,6 +118,22 @@ The subscriptions that client makes then carry the pseudonyms of the domain:
 
 A patient without a pseudonym is not sent for this, and the feed never makes
 one. The pseudonym of a person merged into the patient carries `use` `old`.
+
+**To see who gets none:** a client that may read a domain and subscribes without
+being in `subscriber_client_ids` gets a feed without pseudonyms. FerroPIX says so in
+five places:
+
+- each answer to the client's `Subscription`, in words
+  ([Subscriptions](pmir-registry.md#subscriptions-iti-94));
+- a warning in the log, with the client and the domain, when it subscribes or
+  enables its subscription, when an administrator gives it one or takes it off the
+  list, and at each start;
+- `GET {base}/operator/subscriptions`: `pseudonyms_of` is the domain a subscription
+  carries, and `pseudonyms_left_out` are those its client may read and is not sent;
+- the page of the domain in the console;
+- `ferropix config check`, which reads the file alone. It cannot know who subscribes,
+  so it names every client that may read a domain and is in no list of subscribers.
+  For a client that never subscribes, such as an interface engine, you can ignore it.
 
 Every other subscriber gets the messages it always got and cannot tell that a
 patient has a pseudonym. FerroPIX asks who may read the domain again when a

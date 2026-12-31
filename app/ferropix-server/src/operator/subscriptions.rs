@@ -29,6 +29,7 @@ use crate::outcome;
 use crate::problem::{self, Kind};
 use crate::store::StoreError;
 use crate::store::ending::{self, Ender};
+use crate::store::subscriber;
 use crate::store::subscription::{self, Listed, address};
 
 /// The refusal of an id that names no live subscription.
@@ -62,6 +63,13 @@ fn shown(listed: Listed) -> wired::Subscription {
         status: listed.status,
         headers: listed.headers,
         made_at: listed.made_at,
+        pseudonyms_of: listed.told.carries.map(|domain| domain.namespace),
+        pseudonyms_left_out: listed
+            .told
+            .left_out
+            .into_iter()
+            .map(|domain| domain.namespace)
+            .collect(),
     }
 }
 
@@ -136,6 +144,9 @@ async fn decided(
     }
     tracing::info!(subscription = %id, kind, "an administrator decided whose a subscription is");
     operator.store.announced();
+    if let Decision::Assign(client) = decision {
+        subscriber::warn_written(&operator.store, &[client]).await;
+    }
     answer.map_or_else(
         || StatusCode::NO_CONTENT.into_response(),
         |answer| outcome::body(StatusCode::OK, &answer, wire::JSON),

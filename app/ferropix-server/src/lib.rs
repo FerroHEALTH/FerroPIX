@@ -50,6 +50,7 @@ use ferrohealth_telemetry::telemetry::Service;
 
 use crate::cli::{Cli, Command, DbCommand, ErasureCommand, MatchingCommand, PseudonymCommand};
 use crate::config::Config;
+use crate::config::section::pseudonym::unfed;
 use crate::config::settings::Settings;
 use crate::feed::erase::journal::{Journal, JournalError};
 use crate::feed::erase::{replay, standing};
@@ -358,6 +359,18 @@ fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode
         },
         settings.domains.len()
     );
+    if !settings.pseudonym_domains.is_empty() {
+        println!(
+            "ferropix: a [[pseudonym_domain]] of the file is stored once, when the store lacks it; a later change of it in the file does nothing: change the domain on its page in the console or with PATCH /operator/pseudonym-domains/{{id}}"
+        );
+    }
+    if settings.pmir.enabled {
+        for (client, namespace) in unfed(&settings.pseudonym_domains) {
+            println!(
+                "ferropix: warning: {client} may read the pseudonyms of {namespace} and is in no subscriber_client_ids: if it subscribes to the feed, it gets no pseudonyms there"
+            );
+        }
+    }
     Ok(code)
 }
 

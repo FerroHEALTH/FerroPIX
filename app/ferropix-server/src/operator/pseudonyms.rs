@@ -59,6 +59,7 @@ use crate::operator::{
 use crate::problem::{self, Kind};
 use crate::store::pseudonym;
 use crate::store::record::PersonId;
+use crate::store::subscriber;
 
 /// The detail of an id that names no pseudonymisation domain.
 pub const NO_SUCH_DOMAIN: &str = "no pseudonymisation domain has this id";
@@ -269,8 +270,10 @@ async fn read_page(
     .bind(limit)
     .fetch_all(&mut *snapshot)
     .await?;
+    let without = subscriber::left_out_of(&mut *snapshot, id).await?;
     snapshot.commit().await?;
     Ok(Some(PseudonymDomainPage {
+        subscribers_without: without,
         domain: PseudonymDomain::from(row),
         added_this_month: count(added),
         repointed_this_month: count(repointed),
@@ -345,11 +348,7 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         (&new.namespace, new.reason.as_deref()),
     )
     .await;
-    let written = subscribing(written).await;
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
-        Ok(domain) => outcome::body(StatusCode::CREATED, &domain, wire::JSON),
-        Err(refused) => *refused,
-    }
+    answered(operator, &parts, written, StatusCode::CREATED).await
 }
 
 /// Answers `PATCH {base}/operator/pseudonym-domains/{id}`.
@@ -394,11 +393,7 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    let written = subscribing(written).await;
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
-        Ok(domain) => outcome::body(StatusCode::OK, &domain, wire::JSON),
-        Err(refused) => *refused,
-    }
+    answered(operator, &parts, written, StatusCode::OK).await
 }
 
 /// The clients a change names: those that read, in place of both lists, and
@@ -427,9 +422,40 @@ fn lists(change: &PseudonymDomainChange) -> Result<Lists, &'static str> {
     Ok((Some(clients), subscribers))
 }
 
+/// Aligns the loads with the domain just written, finishes the write and answers the domain
+/// with `status`. The log names each client whose feed lost its pseudonyms by it.
+async fn answered(
+    operator: &Operator,
+    parts: &Parts,
+    written: change::Written<'_>,
+    status: StatusCode,
+) -> Response {
+    let (written, ended) = match subscribing(written).await {
+        Ok(aligned) => aligned,
+        Err(refused) => return *refused,
+    };
+    match finish(operator, parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
+        Ok(domain) => {
+            let ended: Vec<&str> = ended.iter().map(String::as_str).collect();
+            subscriber::warn_written(&operator.store, &ended).await;
+            outcome::body(status, &domain, wire::JSON)
+        }
+        Err(refused) => *refused,
+    }
+}
+
+/// A domain write in its open transaction, and the clients whose subscriptions carry its
+/// pseudonyms no more.
+type Aligned<'a> = (
+    (Transaction<'static, Postgres>, change::Write<'a>),
+    Vec<String>,
+);
+
 /// Holds the domain just written to one feed, and begins and ends the loads of
 /// the subscriptions it concerns in the same transaction.
-async fn subscribing(written: change::Written<'_>) -> change::Written<'_> {
+///
+/// Returns the write with the clients whose subscriptions carry its pseudonyms no more.
+async fn subscribing(written: change::Written<'_>) -> Result<Aligned<'_>, Box<Response>> {
     let (mut transaction, write) = written?;
     let failed = |error: OperatorError| Box::new(wire::failed(&error));
     let elsewhere: bool = sqlx::query_scalar(
@@ -448,10 +474,10 @@ async fn subscribing(written: change::Written<'_>) -> change::Written<'_> {
             SUBSCRIBES_ELSEWHERE,
         )));
     }
-    load::align(&mut transaction)
+    let ended = load::align(&mut transaction)
         .await
         .map_err(|error| failed(error.into()))?;
-    Ok((transaction, write))
+    Ok(((transaction, write), ended))
 }
 
 /// Answers `POST {base}/operator/pseudonym-domains/{id}/send`: the pseudonyms

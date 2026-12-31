@@ -556,6 +556,18 @@ system that keeps pseudonyms learns of a change when it asks again.
 
 The upgrade does not ask about a merge that was undone without a record taken out before.
 
+## Subscribers that get no pseudonyms, from v0.0.80
+
+This concerns you when a system subscribes to the PMIR feed and opens records by
+pseudonym. Since v0.0.72 its feed carries pseudonyms only when the domain names its client
+in `subscriber_client_ids`, and until v0.0.80 nothing told you that it did not.
+
+After the upgrade, look for the warning `a subscriber may read the pseudonyms of a domain
+and its feed carries none` in the log of the start. It names the client and the domain. If
+that system takes pseudonyms, add the client to the list on the page of the domain in the
+console. FerroPIX then sends the ones that exist
+([Pseudonyms](../integrate/pseudonyms.md)). The list itself does not change with the upgrade.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

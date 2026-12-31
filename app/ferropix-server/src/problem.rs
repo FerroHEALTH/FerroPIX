@@ -57,6 +57,8 @@ pub enum Kind {
     StillOnePerson,
     /// `409`: a pseudonym can be of either of two patients.
     WhosePseudonym,
+    /// `409`: a message says whose a pseudonym is, and no later one repeats it.
+    AnswerInMessage,
     /// `409`: the domain is retired.
     Retired,
     /// `409`: another domain holds the system or the namespace.
@@ -85,7 +87,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order the book lists them.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::InvalidRequest,
         Self::ReasonRequired,
         Self::TooFewFields,
@@ -98,6 +100,7 @@ impl Kind {
         Self::MessageRefused,
         Self::StillOnePerson,
         Self::WhosePseudonym,
+        Self::AnswerInMessage,
         Self::Retired,
         Self::AlreadyHeld,
         Self::SeveralPersons,
@@ -176,6 +179,11 @@ impl Kind {
             Self::WhosePseudonym => (
                 "whose-pseudonym",
                 "A pseudonym can be of either patient",
+                StatusCode::CONFLICT,
+            ),
+            Self::AnswerInMessage => (
+                "answer-in-message",
+                "The message says whose a pseudonym is",
                 StatusCode::CONFLICT,
             ),
             Self::Retired => ("retired", "The domain is retired", StatusCode::CONFLICT),

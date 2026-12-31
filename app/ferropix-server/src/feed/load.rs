@@ -76,6 +76,24 @@ pub async fn begin(connection: &mut PgConnection, id: Uuid) -> Result<(), StoreE
     Ok(())
 }
 
+/// Sends the subscription `id` the last word on each pseudonym that was in question, by a load
+/// of their patients alone, or with every patient when one is under way.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn questions(connection: &mut PgConnection, id: Uuid) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.pseudonym_load
+         SET questions = questions OR done_at IS NOT NULL, after_person = NULL,
+             asked_at = now(), done_at = NULL
+         WHERE subscription_id = $1 AND domain_id IS NOT NULL",
+    )
+    .bind(id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 /// Writes the next message of the load that waits longest, among the
 /// subscriptions nothing else waits for, and returns whether one was open.
 ///

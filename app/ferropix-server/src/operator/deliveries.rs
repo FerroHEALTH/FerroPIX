@@ -21,17 +21,21 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::audit::records::{self, Call};
+use crate::feed::load;
 use crate::operator::overview::notification_channel;
 use crate::operator::{Operator, OperatorError, Recorded, count, record_action, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
-use crate::store::outbox::{self, Decision};
+use crate::store::outbox::{self, Decided, Decision};
 
 /// The refusal of an id that holds no recipient back.
 const NOT_WAITING: &str = "no message that a recipient did not take has this id";
 
 /// The refusal of a skip that gives no reason.
 const NO_REASON: &str = "passing over a message states its reason";
+
+/// The refusal of a skip that does not say whether the answers are sent again.
+const ANSWER_IN_MESSAGE: &str = "the message says whose a pseudonym is, and no later one repeats it: once it is passed over, this subscriber can keep a record open or closed wrongly; say `load` `true` to have the last word on each pseudonym that was in question sent to it afterwards, or `false` when it needs none";
 
 /// Answers the recipients that are behind.
 pub async fn list(operator: &Operator) -> Response {
@@ -50,6 +54,7 @@ pub async fn list(operator: &Operator) -> Response {
                     attempts: count(behind.attempts.into()),
                     failure: behind.failure,
                     next_attempt_at: behind.next_attempt_at,
+                    decides: behind.decides,
                 })
             })
             .collect::<Result<Vec<_>, OperatorError>>()
@@ -63,7 +68,7 @@ pub async fn list(operator: &Operator) -> Response {
 /// Has the message the path names tried at once.
 pub async fn retry(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
-    decided(operator, &parts, Decision::TryNow, None).await
+    decided(operator, &parts, Decision::TryNow, (None, None)).await
 }
 
 /// Passes over the message the path names, for the reason posted.
@@ -77,16 +82,23 @@ pub async fn skip(operator: &Operator, request: Request) -> Response {
     if reason.is_empty() {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
-    decided(operator, &parts, Decision::PassOver, Some(reason)).await
+    decided(
+        operator,
+        &parts,
+        Decision::PassOver,
+        (Some(reason), asked.load),
+    )
+    .await
 }
 
 /// Writes `decision` on the message the path names, with its action, the
-/// `reason` given and its BALP record in one transaction, and wakes the sender.
+/// `reason` given and its BALP record in one transaction, begins the `load` it asks
+/// for, and wakes the sender.
 async fn decided(
     operator: &Operator,
     parts: &http::request::Parts,
     decision: Decision,
-    reason: Option<&str>,
+    (reason, load): (Option<&str>, Option<bool>),
 ) -> Response {
     let Some(id) = wire::path_id(parts) else {
         return problem::refuse(Kind::NotFound, NOT_WAITING);
@@ -101,11 +113,19 @@ async fn decided(
         request_id: wire::request_id(parts),
         ..Recorded::default()
     };
-    let transaction = match write(operator, id, decision, &recorded).await {
-        Ok(Some(transaction)) => transaction,
+    let (mut transaction, message) = match write(operator, id, decision, &recorded).await {
+        Ok(Some(written)) => written,
         Ok(None) => return problem::refuse(Kind::NotFound, NOT_WAITING),
         Err(error) => return wire::failed(&error),
     };
+    if decision == Decision::PassOver && message.decides && load.is_none() {
+        return problem::refuse(Kind::AnswerInMessage, ANSWER_IN_MESSAGE);
+    }
+    if let Some(subscription) = message.subscription.filter(|_| load == Some(true))
+        && let Err(error) = load::questions(&mut transaction, subscription).await
+    {
+        return wire::failed(&error.into());
+    }
     let exchange = records::operator::delivery_decision(
         &Call::of_request(parts, &operator.endpoint),
         id,
@@ -122,18 +142,17 @@ async fn decided(
 }
 
 /// Writes `decision` on the message `id` with the action `recorded`, and
-/// returns the open transaction, `None` when the message holds nobody back.
+/// returns the open transaction with what the message was, `None` when the message holds nobody back.
 async fn write(
     operator: &Operator,
     id: Uuid,
     decision: Decision,
     recorded: &Recorded,
-) -> Result<Option<Transaction<'static, Postgres>>, OperatorError> {
+) -> Result<Option<(Transaction<'static, Postgres>, Decided)>, OperatorError> {
     let mut transaction = operator.store.pool().begin().await?;
-    let held = outbox::decide(&mut transaction, id, decision).await?;
-    if !held {
+    let Some(message) = outbox::decide(&mut transaction, id, decision).await? else {
         return Ok(None);
-    }
+    };
     record_action(&mut *transaction, recorded).await?;
-    Ok(Some(transaction))
+    Ok(Some((transaction, message)))
 }

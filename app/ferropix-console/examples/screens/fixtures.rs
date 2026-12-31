@@ -373,8 +373,10 @@ fn pseudonym_questions() -> serde_json::Value {
         })
     };
     json!({ "total": 2, "rows": [
-        row("0193f2b8-0000-7000-8000-000000000001", "3e1", true, "Robin Example"),
         row("0193f2b8-0000-7000-8000-000000000002", "a07", false, long),
+        row("0193f2b8-0000-7000-8000-000000000001", "3e1", true, "Robin Example"),
+    ], "answered": [
+        row("0193f2b8-0000-7000-8000-000000000003", "5c2", false, long),
     ] })
 }
 

@@ -32,28 +32,64 @@ import type { Place, PseudonymQuestion, PseudonymQuestions, QuestionedPatient } 
 export function WhoseQuestions({ questions }: Readonly<{ questions: PseudonymQuestions }>) {
     const w = useConsoleMessages().whose;
     const format = useFormat();
+    return (
+        <QuestionCard
+            title={w.title(format.number(questions.total))}
+            description={w.description}
+            action={w.answer}
+            rows={questions.rows}
+        />
+    );
+}
+
+/** The pseudonyms a steward left at the patient who had them, each to be answered again; none draws nothing. */
+export function AnsweredWhose({ rows }: Readonly<{ rows: PseudonymQuestion[] }>) {
+    const w = useConsoleMessages().whose;
+    return <QuestionCard title={w.answeredTitle} description={w.answeredText} action={w.again} rows={rows} answered />;
+}
+
+type CardProps = Readonly<{
+    title: string;
+    description: string;
+    action: string;
+    rows: PseudonymQuestion[];
+    answered?: boolean;
+}>;
+
+function QuestionCard({ title, description, action, rows, answered = false }: CardProps) {
     const [asked, setAsked] = useState<PseudonymQuestion | null>(null);
-    if (questions.rows.length === 0) return null;
+    if (rows.length === 0) return null;
     return (
         <Card>
             <CardHeader>
-                <CardTitle>{w.title(format.number(questions.total))}</CardTitle>
-                <CardDescription>{w.description}</CardDescription>
+                <CardTitle>{title}</CardTitle>
+                <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
                 <ul className="divide-y">
-                    {questions.rows.map((row) => (
-                        <QuestionItem key={row.id} question={row} onAnswer={() => setAsked(row)} />
+                    {rows.map((row) => (
+                        <QuestionItem
+                            key={row.id}
+                            question={row}
+                            action={action}
+                            answered={answered}
+                            onAnswer={() => setAsked(row)}
+                        />
                     ))}
                 </ul>
             </CardContent>
-            {asked ? <AnswerDialog question={asked} onClose={() => setAsked(null)} /> : null}
+            {asked ? <AnswerDialog question={asked} answered={answered} onClose={() => setAsked(null)} /> : null}
         </Card>
     );
 }
 
 /** One question: both patients, the pseudonym with its reveal, which is logged, and where it is shown meanwhile. */
-function QuestionItem({ question, onAnswer }: Readonly<{ question: PseudonymQuestion; onAnswer: () => void }>) {
+function QuestionItem({
+    question,
+    action,
+    answered,
+    onAnswer,
+}: Readonly<{ question: PseudonymQuestion; action: string; answered: boolean; onAnswer: () => void }>) {
     const t = useConsoleMessages();
     const w = t.whose;
     const format = useFormat();
@@ -85,11 +121,15 @@ function QuestionItem({ question, onAnswer }: Readonly<{ question: PseudonymQues
                 </p>
                 <p>
                     {w.made(format.moment(question.made_at))}{' '}
-                    {question.aside ? w.aside : w.current(question.first?.summary.name ?? t.queue.unnamed)}
+                    {answered
+                        ? null
+                        : question.aside
+                          ? w.aside
+                          : w.current(question.first?.summary.name ?? t.queue.unnamed)}
                 </p>
             </div>
             <Button variant="outline" onClick={onAnswer}>
-                {w.answer}
+                {action}
             </Button>
             {dialog}
         </li>
@@ -97,7 +137,11 @@ function QuestionItem({ question, onAnswer }: Readonly<{ question: PseudonymQues
 }
 
 /** The answer to `question`: whose the pseudonym is, what that does to the results, and why. */
-function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuestion; onClose: () => void }>) {
+function AnswerDialog({
+    question,
+    answered,
+    onClose,
+}: Readonly<{ question: PseudonymQuestion; answered: boolean; onClose: () => void }>) {
     const t = useConsoleMessages();
     const w = t.whose;
     const format = useFormat();
@@ -153,12 +197,12 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
                     value={place}
                     onChange={(next) => setPlace(next as Place)}
                     choices={[
-                        ...choice('first', question.first),
+                        ...(answered ? [] : choice('first', question.first)),
                         ...choice('second', question.second),
                         { value: 'neither', title: w.neither, description: w.neitherLine(question.name) },
                     ]}
                 />
-                <p className="text-sm text-muted-foreground">{w.notYet}</p>
+                {answered ? null : <p className="text-sm text-muted-foreground">{w.notYet}</p>}
                 {missing ? <Missing /> : null}
                 <div className="grid gap-2">
                     <Label htmlFor="whose-reason">{w.reason}</Label>

@@ -118,6 +118,16 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
             href: '/help',
         });
     }
+    if (overview.questions.current_pseudonyms > 0) {
+        const mixed = overview.questions.current_pseudonyms;
+        attention.push({
+            id: 'whose',
+            title: o.whoseItem(mixed, n(mixed)),
+            tone: 'bad',
+            state: o.whoseState,
+            href: '/questions',
+        });
+    }
     if (overview.questions.open > 0) {
         attention.push({
             id: 'questions',

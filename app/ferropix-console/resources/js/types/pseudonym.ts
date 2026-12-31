@@ -36,6 +36,8 @@ export interface PseudonymQuestion {
 export interface PseudonymQuestions {
     total: number;
     rows: PseudonymQuestion[];
+    /** The ones left at the first patient, which can be answered again. */
+    answered: PseudonymQuestion[];
 }
 
 /** `ferropix_operator_api::pseudonym::PseudonymDomain`. */

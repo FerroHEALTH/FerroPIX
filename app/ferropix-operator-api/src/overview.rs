@@ -125,6 +125,9 @@ pub struct Asked {
     pub open: u64,
     /// Of those, the questions whose messages report a death.
     pub deaths: u64,
+    /// Of those, the questions about a pseudonym that a patient has meanwhile, whose record
+    /// can show results of another.
+    pub current_pseudonyms: u64,
     /// How long the oldest has waited, in seconds; zero when there is none.
     pub oldest_seconds: u64,
 }

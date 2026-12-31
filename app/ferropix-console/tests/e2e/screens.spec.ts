@@ -320,15 +320,30 @@ test('the messages that may be about another patient', async ({ page }) => {
 test('whose results are asked about is answered with what each answer does', async ({ page }) => {
     await signIn(page);
     await page.goto('/questions');
-    await expect(page.getByRole('heading', { level: 2, name: /^Whose results are these/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Answer' }).first().click();
+    const heading = page.getByRole('heading', { level: 2, name: /^Whose results are these/ });
+    await expect(heading).toBeVisible();
+    const deaths = page.getByRole('heading', { level: 2, name: 'Answer these first: they report a death' });
+    const top = async (one: typeof heading) => (await one.boundingBox())?.y ?? 0;
+    expect(await top(deaths)).toBeLessThan(await top(heading));
+    await expect(page.getByText('Some of these results can be of the other patient.')).toBeVisible();
+    const answer = page.getByRole('button', { name: 'Answer', exact: true });
+    await answer.last().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     await expect(dialog.getByRole('radio')).toHaveCount(3);
     await expect(dialog).toContainText('Nobody can tell yet? Choose Cancel.');
     await capture(page, 'questions-whose');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Answer' }).last().click();
+    await answer.first().click();
     await expect(dialog).toContainText('They stay at this patient, as now.');
+});
+
+test('results left at the patient who had them are answered again', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/questions?answered=true');
+    await page.getByRole('button', { name: 'Answer again' }).click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog.getByRole('radio')).toHaveCount(2);
+    await capture(page, 'questions-whose-again');
 });
 
 test('a question shows both persons, and its answer asks a reason and names its effect', async ({ page }) => {

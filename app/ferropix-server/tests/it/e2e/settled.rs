@@ -98,7 +98,8 @@ async fn a_message_that_failed_and_waits_keeps_its_payload_until_it_is_passed_ov
     assert!(
         outbox::decide(&mut connection, id, Decision::PassOver)
             .await
-            .expect("decided"),
+            .expect("decided")
+            .is_some(),
         "the message held its consumer back"
     );
     assert_eq!((false, false), held(store.pool(), id).await, "passed over");

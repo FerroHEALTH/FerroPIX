@@ -22,6 +22,7 @@ fn overview() -> Overview {
         questions: Asked {
             open: 2,
             deaths: 1,
+            current_pseudonyms: 1,
             oldest_seconds: 90_000,
         },
         records_created_24h: 12,

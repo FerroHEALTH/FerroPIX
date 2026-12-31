@@ -3,6 +3,10 @@
 
 import {
     AppLink,
+    Card,
+    CardContent,
+    CardHeader,
+    CardTitle,
     DataTable,
     DataTableFacet,
     EmptyState,
@@ -17,7 +21,7 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, UserSearchIcon } from 'lucide-react';
 
 import { shortId } from '@/components/pair/decide';
-import { WhoseQuestions } from '@/components/pseudonym/questions';
+import { AnsweredWhose, WhoseQuestions } from '@/components/pseudonym/questions';
 import { DeathBadge } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
@@ -38,7 +42,7 @@ function queryOf(filters: Filters): Record<string, string> {
 
 /**
  * The messages that may be about another patient: the open ones, oldest first, or the answered ones. The open
- * questions about whose results are filed under a pseudonym stand above them.
+ * questions about whose results are filed under a pseudonym stand above them, below the deaths alone.
  */
 export default function Index({
     questions,
@@ -127,7 +131,9 @@ export default function Index({
         <>
             <Head title={q.title} />
             <PageHeader title={q.title} description={filters.answered ? q.answeredDescription : q.description} />
+            {pseudonyms.rows.length > 0 ? <Deaths rows={questions.rows.filter((row) => row.death)} /> : null}
             <WhoseQuestions questions={pseudonyms} />
+            <AnsweredWhose rows={filters.answered ? pseudonyms.answered : []} />
             <DataTable
                 caption={q.caption(format.number(questions.total))}
                 columns={columns}
@@ -165,5 +171,30 @@ export default function Index({
                 }
             />
         </>
+    );
+}
+
+/** The messages that report a death, above the questions about pseudonyms; none draws nothing. */
+function Deaths({ rows }: Readonly<{ rows: QuestionRow[] }>) {
+    const t = useConsoleMessages();
+    if (rows.length === 0) return null;
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{t.whose.deaths}</CardTitle>
+            </CardHeader>
+            <CardContent>
+                <ul className="divide-y">
+                    {rows.map((row) => (
+                        <li key={row.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                            <AppLink href={`/questions/${row.id}`} className="underline">
+                                {row.said?.name ?? t.queue.unnamed}
+                            </AppLink>
+                            <DeathBadge death={row.death} />
+                        </li>
+                    ))}
+                </ul>
+            </CardContent>
+        </Card>
     );
 }

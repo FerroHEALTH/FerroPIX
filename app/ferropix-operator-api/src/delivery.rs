@@ -41,6 +41,10 @@ pub struct Delivery {
     /// over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_attempt_at: Option<String>,
+    /// Whether the first message says whose a pseudonym in question is, which no later
+    /// message repeats: a recipient who never receives it can keep a record open or closed
+    /// wrongly.
+    pub decides: bool,
 }
 
 /// What `GET {base}/operator/deliveries` answers with.
@@ -58,4 +62,8 @@ pub struct Deliveries {
 pub struct Skip {
     /// Why the recipient never receives the message.
     pub reason: String,
+    /// Whether the last word on every pseudonym that was in question is sent to the
+    /// subscriber afterwards. It has to be said for a message that [`Delivery::decides`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<bool>,
 }

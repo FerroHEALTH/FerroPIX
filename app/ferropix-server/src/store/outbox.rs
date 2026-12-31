@@ -629,6 +629,8 @@ pub struct Behind {
     /// When the next attempt falls due, RFC 3339 UTC; `None` for a message the
     /// recipient refused for good ([`refused`]).
     pub next_attempt_at: Option<String>,
+    /// Whether that message says whose a pseudonym in question is ([`Carrying::decides`]).
+    pub decides: bool,
 }
 
 /// Returns the recipients of ITI-93 messages and ITI-10 notifications that are
@@ -649,7 +651,7 @@ where
                 o.attempts, o.last_failure AS failure,
                 CASE WHEN isfinite(o.next_at)
                      THEN to_char(o.next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
-                END AS next_attempt_at
+                END AS next_attempt_at, o.decides
          FROM {PENDING} p JOIN pix.outbox o ON o.id = p.id
          WHERE o.channel <> 'xcpd' AND o.last_failure IS NOT NULL
          ORDER BY o.created_at, o.id"
@@ -668,8 +670,17 @@ pub enum Decision {
     PassOver,
 }
 
-/// Writes `decision` on the message `id`, and returns whether it holds its
-/// recipient back ([`behind`]).
+/// A message an operator decided on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::FromRow)]
+pub struct Decided {
+    /// The subscription it is for, `None` on the HL7 v2 channel.
+    pub subscription: Option<Uuid>,
+    /// Whether it says whose a pseudonym in question is ([`Carrying::decides`]).
+    pub decides: bool,
+}
+
+/// Writes `decision` on the message `id`, and returns what it was, `None` when it does not
+/// hold its recipient back ([`behind`]).
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when the statement fails.
@@ -677,22 +688,21 @@ pub async fn decide(
     connection: &mut PgConnection,
     id: Uuid,
     decision: Decision,
-) -> Result<bool, StoreError> {
+) -> Result<Option<Decided>, StoreError> {
     let change = match decision {
         Decision::TryNow => "next_at = now()",
         Decision::PassOver => "abandoned_at = now()",
     };
-    let changed = sqlx::query(sqlx::AssertSqlSafe(format!(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE pix.outbox SET {change}
          WHERE id = $1 AND id IN (SELECT p.id FROM {PENDING} p)
            AND channel <> 'xcpd' AND last_failure IS NOT NULL
-           AND delivered_at IS NULL AND abandoned_at IS NULL"
+           AND delivered_at IS NULL AND abandoned_at IS NULL
+         RETURNING subscription_id AS subscription, decides"
     )))
     .bind(id)
-    .execute(&mut *connection)
-    .await?
-    .rows_affected();
-    Ok(changed > 0)
+    .fetch_optional(&mut *connection)
+    .await?)
 }
 
 /// The latest attempted ITI-10 notification to one consumer, as the

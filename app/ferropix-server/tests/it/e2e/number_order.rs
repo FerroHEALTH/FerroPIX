@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, bsn_cx, code};
+use super::new_year::{Clock, asked, at, searched};
 use super::one_number::{FIRST, SECOND, message, patient, removed, sent, taken};
 use super::own_number::ended;
 use super::pixm::{Harness, synthetic_seeds};
@@ -316,4 +317,79 @@ async fn the_upgrade_marks_a_number_that_was_removed_and_sent_again() {
     .await
     .expect("the trigger");
     assert_eq!("O", served, "a change of a record serves its person again");
+}
+
+/// Whether ITI-83 and ITI-78 find the first patient by the number, and how many numbers the
+/// record carries.
+async fn finds(harness: &Harness) -> (bool, usize, i64) {
+    let carried = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.carried_identifier c
+         JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("a count");
+    let answer = asked(harness, 0).await;
+    let found = searched(harness, 0).await.len();
+    (answer.status.is_success(), found, carried)
+}
+
+/// The first day of a period that has begun, and one of a period that has not.
+const BEGUN: &str = "2021-01-01/";
+const AHEAD: &str = "3000-01-01/";
+
+#[tokio::test]
+async fn in_iti_8_the_period_before_the_one_held_leaves_it_after_the_new_year() {
+    if !e2e_enabled() {
+        return;
+    }
+    for before in ["/2020-12-31", "2020-01-01/2020-12-31"] {
+        let v2 = started().await;
+        event(&v2, "080000", before).await;
+        event(&v2, "100000", BEGUN).await;
+        assert_eq!(1, event(&v2, "120000", before).await, "{before} is told");
+        assert_eq!(vec![Some(BEGUN.to_owned())], held(&v2.pix).await);
+        assert_eq!((true, 1, 1), finds(&v2.pix).await, "{before}");
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_the_period_before_the_one_held_leaves_it_before_the_new_year() {
+    if !e2e_enabled() {
+        return;
+    }
+    for before in ["/2999-12-31", "2020-01-01/2999-12-31"] {
+        let v2 = started().await;
+        event(&v2, "080000", before).await;
+        event(&v2, "100000", AHEAD).await;
+        assert_eq!(1, event(&v2, "120000", before).await, "{before} is told");
+        Clock::of(&v2.pix).to(at("3000-01-02T08:00:00Z")).await;
+        assert_eq!(vec![Some(AHEAD.to_owned())], held(&v2.pix).await);
+        assert_eq!((true, 1, 1), finds(&v2.pix).await, "{before}");
+    }
+}
+
+#[tokio::test]
+async fn in_iti_104_the_period_before_the_one_held_leaves_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    put(&v2.pix, BEGUN).await;
+    assert_eq!(1, put(&v2.pix, "2020-01-01/2020-12-31").await, "it is told");
+    assert_eq!(vec![Some(BEGUN.to_owned())], held(&v2.pix).await);
+    assert_eq!((true, 1, 1), finds(&v2.pix).await);
+}
+
+#[tokio::test]
+async fn in_iti_8_a_number_with_a_wrong_first_day_ends_once_the_right_one_is_sent() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    event(&v2, "100000", BEGUN).await;
+    assert_eq!(0, event(&v2, "120000", OPEN).await);
+    assert_eq!(1, event(&v2, "130000", OVER).await, "the number is over");
+    assert_eq!(vec![Some(OVER.to_owned())], held(&v2.pix).await);
+    assert_eq!((false, 0, 0), finds(&v2.pix).await);
 }

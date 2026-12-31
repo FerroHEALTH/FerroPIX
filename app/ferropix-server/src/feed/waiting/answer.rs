@@ -267,6 +267,26 @@ async fn joined(
     Ok(joined)
 }
 
+/// Returns whether a merge stands that the answer "one patient" to `question` made: its two
+/// persons stay one until it is reverted, whichever of their records was taken out since. An
+/// answer and its merges are of one transaction, and so of one moment.
+///
+/// No specification governs this: our own design.
+async fn merged(connection: &mut PgConnection, question: Uuid) -> Result<bool, StoreError> {
+    let merged = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM pix.holder_question q
+             JOIN pix.link l ON l.record_id = q.record_id
+             JOIN pix.merge m ON m.survivor_id = l.person_id AND m.made_at = q.answered_at
+             WHERE q.id = $1 AND m.reverted_at IS NULL
+         )",
+    )
+    .bind(question)
+    .fetch_one(connection)
+    .await?;
+    Ok(merged)
+}
+
 /// Says that both are one patient: applies what waits, all of it or nothing, and keeps the
 /// patient the record held, so that it can be undone. The caller commits.
 ///
@@ -452,7 +472,7 @@ type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
 ///
 /// After [`one`] the record holds the patient again whom it
 /// held before, with what they were sent since, and the other person is another
-/// patient from now on. It is refused as stale
+/// patient from now on. It is refused while a merge of the answer stands, and as stale
 /// once its Source changed the record since, whose change it would take away. After [`another`] the
 /// question is as if it was never asked, and the next message of that person asks it. The
 /// caller commits.
@@ -495,6 +515,9 @@ pub async fn undo(
     let written = written.ok_or(DecideError::Stale)?;
     if differ(&mut transaction, record, (written, version)).await? {
         return Err(DecideError::Stale);
+    }
+    if merged(&mut transaction, question).await? {
+        return Err(DecideError::StillJoined);
     }
     let before = before.ok_or(DecideError::Stale)?;
     let domains = feeder.store.domains().read(&mut transaction).await?;

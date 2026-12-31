@@ -16,6 +16,7 @@ use http::{Method, StatusCode, header};
 use super::BSN_SYSTEM;
 use super::decisions::patient;
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::merges::{revert, revert_preview};
 use super::operator::{document, get, post};
 use super::pixm::pix_uri;
 use super::pseudonyms::{
@@ -85,6 +86,16 @@ async fn taken_out(sent: &Sent) {
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
 }
 
+/// "Undo latest merge" on the page of `whose`, through its routes.
+async fn merge_undone(sent: &Sent, whose: uuid::Uuid) {
+    let page = get(sent.pix(), &format!("/operator/persons/{whose}")).await;
+    let page: Person = document(&page, "the person");
+    let merge = page.undo.expect("a merge that stands");
+    let seen = revert_preview(sent.pix(), &merge).await;
+    let undone = revert(sent.pix(), &merge, &seen).await;
+    assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+}
+
 #[tokio::test]
 async fn one_patient_gives_the_number_back_with_the_pseudonym_it_had() {
     if !e2e_enabled() {
@@ -102,14 +113,14 @@ async fn one_patient_gives_the_number_back_with_the_pseudonym_it_had() {
             assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
             assert!(kept.body.contains("still-one-person"), "{}", kept.body);
             sent.has(SECOND, 1).await;
-            taken_out(&sent).await;
+            merge_undone(&sent, person_of(sent.pix(), "H-1").await).await;
         }
         let answered = one(&sent, &asked(&sent, 1).await).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         sent.has(FIRST, 1 + usize::from(known)).await;
         assert_eq!(held, identifiers(&sent).await, "{face:?}, known: {known}");
         let names = named(&sent, "H-1").await;
-        assert!(names.contains(&pseudonym[0]), "{face:?}, known: {known}");
+        assert_eq!(pseudonym, names, "{face:?}, known: {known}");
         // The other one has a number of her own, and another pseudonym.
         let own = patient(HOSPITAL_DOMAIN, "H-2", "Verschuur", "Ilse", "1950-11-30");
         let answer = sent.pix().feed(HOSPITAL_DOMAIN, "H-2", &own).await;
@@ -143,19 +154,20 @@ async fn another_patient_refuses_the_rightful_one_until_it_is_undone() {
 }
 
 #[tokio::test]
-async fn an_undo_that_would_leave_two_patients_as_one_person_waits_for_the_steward() {
+async fn a_record_that_joined_after_the_answer_is_taken_out_before_the_undo() {
     if !e2e_enabled() {
         return;
     }
     for face in FACES {
         let mut sent = Sent::start(face).await;
-        sent.taken(ILSE, &[]).await;
+        clinical(sent.store()).await;
         sent.taken(FIRST, &[]).await;
-        let held = identifiers(&sent).await;
+        let (pseudonym, held) = (named(&sent, "H-1").await, identifiers(&sent).await);
         sent.refused(SECOND).await;
         let answer = asked(&sent, 1).await;
         let answered = one(&sent, &answer).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        sent.taken(ILSE, &[]).await;
         let kept = undo(&sent, answer.question).await;
         assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
         assert!(kept.body.contains("still-one-person"), "{}", kept.body);
@@ -165,6 +177,7 @@ async fn an_undo_that_would_leave_two_patients_as_one_person_waits_for_the_stewa
         assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
         sent.has(FIRST, 2).await;
         assert_eq!(held, identifiers(&sent).await, "{face:?}");
+        assert_eq!(pseudonym, named(&sent, "H-1").await, "{face:?}");
     }
 }
 
@@ -233,11 +246,12 @@ async fn the_page_says_whom_one_patient_can_join_before_the_answer() {
 }
 
 #[tokio::test]
-async fn after_the_undo_both_pseudonyms_stay_and_the_longest_known_one_is_current() {
+async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_as_before() {
     if !e2e_enabled() {
         return;
     }
-    for known_first in [true, false] {
+    for (known_first, takes_out) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("she came first: {known_first}, taken out: {takes_out}");
         let mut sent = Sent::start(Face::Fhir).await;
         clinical(sent.store()).await;
         let order = if known_first {
@@ -250,23 +264,37 @@ async fn after_the_undo_both_pseudonyms_stay_and_the_longest_known_one_is_curren
         }
         let (mira, ilse) = (named(&sent, "H-1").await, of_ilse(&sent).await);
         assert_ne!(mira, ilse, "two patients");
+        let held = identifiers(&sent).await;
         sent.refused(SECOND).await;
         let answer = asked(&sent, 1).await;
         let answered = one(&sent, &answer).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
-        taken_out(&sent).await;
+        let joined = person_of(sent.pix(), "H-1").await;
+        let mut kept = vec![undo(&sent, answer.question).await];
+        if takes_out {
+            taken_out(&sent).await;
+            kept.push(undo(&sent, answer.question).await);
+        }
+        for kept in kept {
+            assert_eq!(StatusCode::CONFLICT, kept.status, "{case}: {}", kept.body);
+            assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+        }
+        merge_undone(&sent, joined).await;
         let undone = undo(&sent, answer.question).await;
-        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
-        let of_mira = ask(sent.pix(), EHR, "H-1", &[NAMESPACE]).await;
-        let (current, old) = if known_first {
-            (ilse.clone(), mira.clone())
-        } else {
-            (mira.clone(), ilse.clone())
-        };
-        // TODO(#1460): each patient has their own pseudonym again.
-        assert_eq!((current, old), current_and_old(&of_mira), "{known_first}");
-        let new = of_ilse(&sent).await;
-        assert_eq!(1, new.len());
-        assert!(new != mira && new != ilse, "she has a new one");
+        assert_eq!(StatusCode::OK, undone.status, "{case}: {}", undone.body);
+        for again in [None, Some(ILSE), Some(FIRST)] {
+            if let Some(message) = again {
+                sent.taken(message, &[]).await;
+            }
+            sent.has(FIRST, 2).await;
+            assert_eq!(held, identifiers(&sent).await, "{case}");
+            let of_mira = ask(sent.pix(), EHR, "H-1", &[NAMESPACE]).await;
+            assert_eq!((mira.clone(), vec![]), current_and_old(&of_mira), "{case}");
+            let own = of_ilse(&sent).await;
+            assert_eq!(1, own.len(), "{case}: {own:?}");
+            assert_ne!(mira, own, "{case}");
+            // A record that was taken out is of a new person, with a new pseudonym.
+            assert_eq!(!takes_out, ilse == own, "{case}");
+        }
     }
 }

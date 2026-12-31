@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
 use crate::feed::belonging::Minted;
-use crate::feed::write::{self, Subjects};
+use crate::feed::write::{self, Subjects, Written};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};
@@ -139,6 +139,16 @@ pub(super) struct Me<'a> {
 }
 
 impl Me<'_> {
+    /// Returns it with what the write of its version read of the head before it. A record whose
+    /// patient a steward or its Source `said` is not weighed by the numbers it had.
+    pub(super) fn after(self, written: &Written, said: bool) -> Self {
+        Self {
+            unchanged: written.unchanged,
+            renumbered: written.renumbered && !said,
+            ..self
+        }
+    }
+
     /// Returns the identifiers it holds in the domains that give a person
     /// one.
     pub(super) fn single(&self) -> impl Iterator<Item = &IdentifierKey> {

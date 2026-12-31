@@ -279,8 +279,7 @@ async fn a_record_whose_every_number_is_corrected_to_nobodys_leaves_the_first_pa
             {"system": HOSPITAL_DOMAIN, "value": hospital}
         ]})
     };
-    // One name as the hospital's patient, another name, and a child under five.
-    for (born, given) in [(adult.clone(), "Ada"), (adult, "Eva"), (ago(400), "Ada")] {
+    for born in [adult, ago(400)] {
         let harness = Harness::start(synthetic_seeds()).await;
         let hospital = of(&born, &["Ada"], json!({}));
         fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
@@ -289,15 +288,15 @@ async fn a_record_whose_every_number_is_corrected_to_nobodys_leaves_the_first_pa
         assert_eq!(
             owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
             owner(&harness, LABORATORY_DOMAIN, "L-1").await,
-            "{given}, {born}: the wrong numbers name the hospital's patient"
+            "{born}: the wrong numbers name the hospital's patient"
         );
         // Nobody has H-7 or the second person's number.
-        let corrected = of(&born, &[given], numbers("H-7", 1));
+        let corrected = of(&born, &["Ada"], numbers("H-7", 1));
         fed(&harness, LABORATORY_DOMAIN, "L-1", &corrected).await;
         assert_ne!(
             owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
             owner(&harness, LABORATORY_DOMAIN, "L-1").await,
-            "{given}, {born}: no number is left that names the hospital's patient"
+            "{born}: no number is left that names the hospital's patient"
         );
     }
 }

@@ -66,6 +66,10 @@ pub(super) async fn passed(
 /// that name the person it left for no other record, and returns the pseudonyms set aside of
 /// which the doubt is over, each of the patient it is of now.
 ///
+/// A record counts when it was in the person as the pseudonym was made. About one that its first
+/// patient has, one that was there at any time until the question counts too: its results can
+/// stand under it as well.
+///
 /// One that its first patient has meanwhile is left to them ([`passed`]).
 pub(super) async fn follow(
     connection: &mut PgConnection,
@@ -85,6 +89,13 @@ pub(super) async fn follow(
              FROM asked a JOIN pix.pseudonym s ON s.value = a.value
              JOIN pix.link l ON l.person_id = coalesce(s.minted_for, s.person_id)
                             AND l.valid @> s.minted_at
+             UNION
+             SELECT a.id, l.record_id
+             FROM asked a JOIN pix.pseudonym s ON s.value = a.value
+             JOIN pix.link l ON l.person_id = s.person_id
+                            AND lower(l.valid) < a.asked_at
+                            AND (upper_inf(l.valid) OR upper(l.valid) > s.minted_at)
+             WHERE NOT a.aside
              UNION
              SELECT m.question, r.replaced_by
              FROM made m JOIN pix.source_record r ON r.id = m.record

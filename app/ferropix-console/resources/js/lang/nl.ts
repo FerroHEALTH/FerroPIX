@@ -92,11 +92,8 @@ export const nl: ConsoleMessages = {
                 : `${shown} berichten gaan misschien over een andere patiënt`,
         questionsDeaths: (count: number) => (count === 1 ? '1 overlijden gemeld' : `${count} overlijdens gemeld`),
         questionsState: (waited: string) => `Wacht ${waited}`,
-        whoseItem: (count: number, shown: string) =>
-            count === 1
-                ? '1 dossier kan uitslagen van een andere patiënt tonen'
-                : `${shown} dossiers kunnen uitslagen van een andere patiënt tonen`,
-        whoseState: 'Tot iemand antwoordt',
+        questionsMixed: (count: number) =>
+            count === 1 ? '1 dossier mogelijk gemengd' : `${count} dossiers mogelijk gemengd`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 paar wacht langer dan 7 dagen' : `${shown} paren wachten langer dan 7 dagen`,
         waitingState: 'Wacht',

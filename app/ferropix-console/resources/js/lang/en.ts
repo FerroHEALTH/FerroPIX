@@ -86,11 +86,8 @@ export const en = {
             count === 1 ? '1 message may be about another patient' : `${shown} messages may be about another patient`,
         questionsDeaths: (count: number) => (count === 1 ? '1 death reported' : `${count} deaths reported`),
         questionsState: (waited: string) => `Waiting ${waited}`,
-        whoseItem: (count: number, shown: string) =>
-            count === 1
-                ? '1 record can show results of another patient'
-                : `${shown} records can show results of another patient`,
-        whoseState: 'Until somebody answers',
+        questionsMixed: (count: number) =>
+            count === 1 ? '1 record may be mixed' : `${count} records may be mixed`,
         waitingItem: (count: number, shown: string) =>
             count === 1 ? '1 pair has waited more than 7 days' : `${shown} pairs have waited more than 7 days`,
         waitingState: 'Waiting',

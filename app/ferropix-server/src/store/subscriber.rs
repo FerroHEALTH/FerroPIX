@@ -130,7 +130,7 @@ where
 }
 
 /// Warns of each client whose live subscription is sent to and carries none of the
-/// pseudonyms the client may read ([`Told::warn`]).
+/// pseudonyms the client may read.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.

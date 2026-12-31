@@ -183,7 +183,7 @@ pub fn resolve(
 
 #[cfg(test)]
 mod tests {
-    use super::{PseudonymDomain, resolve};
+    use super::{PseudonymDomain, resolve, unfed};
     use crate::config::error::Error;
     use crate::config::section::domain::{DomainKind, DomainSeed};
 

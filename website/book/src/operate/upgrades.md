@@ -257,6 +257,13 @@ that patient, with a warning. So was one with another national number and one of
 it waits for a data steward, and nothing of it is in the index
 until they answer ([who decides, and how](steward-guide.md#same-patient)).
 
+**Stop every replica of v0.0.78 before the first one of v0.0.79 starts,** when you run more than
+one. A replica of v0.0.78 still writes such a message over the patient. From v0.0.79 the
+`CapabilityStatement` states that a number keeps its patient, and a source can send messages on
+the strength of it ([what it can rely on](../integrate/pixm-manager.md#what-a-source-can-rely-on)).
+A new replica cannot see that an old one runs beside it, so it states this all the same. After a
+rollback to v0.0.78 the statement is gone.
+
 **Before the upgrade, agree who answers.** It is a data steward, somebody who can look in the
 source system or ask the ward. Agree also who does it at night and at the weekend: until the
 answer, the results and letters filed under the number are found under the patient who had it
@@ -266,10 +273,10 @@ first. Set an alarm on the two gauges `ferropix_questions_open` and
 **What an interface engine sees:**
 
 - **over HL7 v2, `AA` with a warning, and it does not mean done.** The ERR segment has the place
-  `PID^1^3^1^1`, the code `207`, the severity `W` and a text that begins with "not yet in the
+  `PID^1^3^1^1`, the code `207`, the severity `W`, `kept-for-data-steward` in ERR-5 and a text that begins with "not yet in the
   index, kept for a data steward". The message is kept, so the engine goes on and does not send
   it again. An engine that reads only MSA-1 sees no difference: have it report this ERR;
-- **over ITI-104, `422`** with the same words. FHIR R4 has no answer to an update that says
+- **over ITI-104, `422`** with the same words. Its code is `kept-for-data-steward`. FHIR R4 has no answer to an update that says
   "kept". The request is kept all the same, so do not send it again;
 - **`AE` or `422` with "a data steward said that this is another patient"** once a steward said
   so. The source has to send that patient under a number of their own. An `AE` can stop the queue

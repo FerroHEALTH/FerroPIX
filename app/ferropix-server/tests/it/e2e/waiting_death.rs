@@ -62,6 +62,7 @@ async fn each_waits(deaths_of: &[(Message, Message)]) {
             let mut sent = Sent::start(face).await;
             sent.taken(held, &[]).await;
             not_written(&mut sent, died).await;
+            sent.refused_for(died.died(), "kept-for-data-steward").await;
             assert_eq!(vec![true], deaths(&sent).await, "{face:?}: {died:?}");
             // The patient held is as before, and their next message ends no question.
             sent.taken(held.family("Verschuur"), &[]).await;
@@ -255,11 +256,11 @@ async fn a_refused_death_comes_in_after_the_correction_with_a_new_control_id() {
     let right = held.born("1950-01-20");
     let mut sent = Sent::start(Face::V2).await;
     sent.taken(held, &[]).await;
-    let answer = sent.answer(&right.died().adt("R-1")).await;
+    let answer = sent.v2.send(&right.died().adt("R-1")).await;
     assert_eq!("AE", code(&answer), "{answer}");
     assert!(answer.contains("new MSH-10"), "{answer}");
     sent.takes(&right.adt("R-2")).await;
-    sent.answer(&right.died().adt("R-1")).await;
+    sent.v2.send(&right.died().adt("R-1")).await;
     assert!(!dead(&sent).await, "R-1 was answered before");
     sent.takes(&right.died().adt("R-3")).await;
     assert!(dead(&sent).await);
@@ -296,6 +297,7 @@ async fn under_a_national_number_a_death_with_one_difference_is_refused() {
             let mut sent = Sent::start(face).await;
             sent.taken(held, &[]).await;
             not_written(&mut sent, right).await;
+            sent.refused_for(right.died(), "death-refused").await;
             assert!(questions(&sent).await.is_empty(), "{face:?}");
             assert!(sent.send(right).await.is_some(), "{face:?}: {right:?}");
             written(&mut sent, right).await;

@@ -142,6 +142,56 @@ A feed that is refused changes nothing:
 | two of another given name, another birth date and another national number than the patient who has the identifier, or one of them in a message that the patient died, in a `local` domain | `422`, `business-rule`, "not yet in the index, kept for a data steward": the request is kept, and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. FHIR R4 names no status for an update that is kept, so it is not `202` |
 | the same, after a data steward said that it is another patient | `422`, `business-rule`; send them under an identifier of their own |
 
+### The code of a refusal
+
+Each `422` says in `OperationOutcome.issue.details.coding` why, from the code system
+[`https://ferropix.eu/fhir/CodeSystem/feed-refusal`](https://ferropix.eu/fhir/CodeSystem/feed-refusal).
+Let your software read the code, and show the `diagnostics` to a person: their text can change
+between releases. No profile names these codes, they are FerroPIX's own.
+
+| Code | The message |
+|---|---|
+| `kept-for-data-steward` | is stored and waits for a data steward. Do not send it again |
+| `said-another-patient` | is of another patient, as a data steward said. Send them under an identifier of their own |
+| `another-patient` | states another person than the patient who has the number |
+| `death-refused` | says that the patient died, and states another given name, birth date or national number than the living patient who has the number. Send the correction first, then the death |
+| `holder-unclear` | does not say whose number it is: another patient had it before, or it was removed once |
+| `returned` | is of a former patient of the number and states it for now |
+| `not-begun` | comes before the first day of the number for this patient |
+| `other-first-day` | states another first day of the number and another name, birth date or sex |
+| `removal-unclear` | removes a number that two patients had |
+| `merge-unclear` | merges two patients who differ, and a number of one may be over |
+| `identifier-refused` | has an identifier whose value breaks the rule of its domain |
+| `gender-invalid` | has a `gender` that is no code |
+| `identifier-merged` | revises an identifier that was merged into another |
+| `identifier-erased` | names an identifier whose record was erased |
+| `survivor-not-found` | merges into an identifier that names no active record |
+
+A later release can add a code. Handle one that you do not know as you handle any `422`.
+
+### What a source can rely on
+
+**The `CapabilityStatement` states that a message about another person is never written over the
+patient who has the number.** It has the extension
+[`https://ferropix.eu/fhir/StructureDefinition/number-holder-kept`](https://ferropix.eu/fhir/StructureDefinition/number-holder-kept)
+with `valueBoolean` `true`. So a source can send such a message and let FerroPIX ask the data
+steward, and does not have to ask somebody itself.
+
+- It holds for a message that adds or revises a patient, over ITI-104 and over
+  [HL7 v2](hl7v2-face.md), in each kind of domain.
+- Another person is one with another given name **and** another birth date. Both messages have to
+  state both, and a name with the `use` `temp` or `anonymous` does not count. An initial is no other
+  name than the one it begins, and of initials written together the first one counts: "J.M." can be
+  "Johannes".
+  [Who is still written over](../operate/matching.md#the-number-a-record-is-fed-under) says what
+  is not caught.
+- It says nothing of a merge, whose sender says that two are one patient, nor of an update of a
+  master identity over [ITI-93](pmir-registry.md).
+- **Read it again before you rely on it,** and take a missing extension as "not stated". The
+  replica that answers speaks for itself alone: after a rollback, or beside a replica of v0.0.78,
+  the message can go to one that writes over the patient
+  ([the order of an upgrade](../operate/upgrades.md#a-message-about-another-person-under-a-hospitals-own-number-from-v0079)).
+
 A `422` does not pass by itself: the same request gets it again. Put the request aside, go
 on with the next patient, and let a person correct it. FerroPIX takes requests in the order in
 which they arrive, so send the corrected one with the patient as they are by then. Repeat a request as it is only after a

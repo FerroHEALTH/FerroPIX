@@ -1052,7 +1052,11 @@ with `conditionalUpdate` and, when `[pixm] remove_patient` is on,
 declares the ITI-93 message as `sender` and `receiver` and, beside `[pixm]`
 and `[pdqm]`, instantiates the PMIR Patient Identity Registry statement
 (PMIR 1.6.0 §2:3.93). Every refusal is
-an `OperationOutcome` with the issue the profile prescribes.
+an `OperationOutcome` with the issue the profile prescribes. Each `422` of ITI-104 has a
+code of its own in `issue.details`, which ERR-5 of an ITI-8 acknowledgment repeats, and the
+`CapabilityStatement` states in an extension that a message about another person is never
+written over the patient who has the number (section 4.3). No specification governs either:
+our own design (#1453). The site serves both definitions (`feed-refusal`, `number-holder-kept`).
 
 **The Patient resource FerroPIX serves is the person.** `Patient/{id}` is
 the person's `uuid`; its `identifier[]` is the person's id in the Master

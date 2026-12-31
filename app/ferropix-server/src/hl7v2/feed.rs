@@ -30,6 +30,7 @@ use ferrobridge_hl7v2::parse::{Field, Message, Parsed, Segment};
 use fhir_search::escape::escape;
 use ihe_atna::balp::{Exchange, Outcome};
 use ihe_iti::pixm::audit::FeedAction;
+use ihe_iti::pixm::refusal::FeedRefusal;
 use ihe_iti::pixm::server::feed::Feed;
 use jiff::tz::Offset;
 use secrecy::{ExposeSecret as _, SecretString};
@@ -42,7 +43,10 @@ use crate::feed::erase::trace::ERASED;
 use crate::feed::gained::Survivor;
 use crate::feed::untaken::{Fed, Listed, Why, untaken, zone};
 use crate::feed::{Action, Applied, Context, FeedError, Recording, undone};
-use crate::hl7v2::{Answer, Face, acknowledge, receipt, sender_key};
+use crate::fhir::pixm::feed_case;
+use crate::hl7v2::{
+    Answer, Face, acknowledge, acknowledged, application_code, receipt, sender_key,
+};
 use crate::hl7v2::{fault, fault_at, location, warning_at};
 use crate::matching::features::{Born, Changed};
 use crate::store::identifier::{begins_later, ended};
@@ -61,6 +65,8 @@ struct Settled {
     faults: Vec<Error>,
     /// Whether a resend is answered with this code without being applied.
     final_outcome: bool,
+    /// Why the feed refused it, `None` for any other answer.
+    refusal: Option<FeedRefusal>,
     /// The person the message's record is in afterwards.
     person: Option<PersonId>,
 }
@@ -72,6 +78,7 @@ impl Settled {
             code: Code::Error,
             faults: vec![fault],
             final_outcome: true,
+            refusal: None,
             person: None,
         }
     }
@@ -83,6 +90,7 @@ impl Settled {
             code: Code::Reject,
             faults: vec![fault(ErrorCode::Application, text)],
             final_outcome: false,
+            refusal: None,
             person: None,
         }
     }
@@ -162,7 +170,9 @@ pub(super) async fn receive(
     {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the receipt of a message could not be written");
     }
-    acknowledge(header, settled.code, &settled.faults, stamped)
+    let faults = settled.faults.iter();
+    let errors = faults.map(|fault| application_code::segment(fault, settled.refusal));
+    acknowledged(header, settled.code, errors, stamped)
 }
 
 /// The code a receipt keeps of `faults`: an unknown identifier or domain, which
@@ -218,10 +228,14 @@ async fn apply(face: &Face, parsed: &Parsed, sender: &Sender, call: &Call, merge
                 code: Code::Accept,
                 faults: warnings,
                 final_outcome: true,
+                refusal: None,
                 person: applied.person,
             }
         }
-        Err(error) => refusal(&error),
+        Err(error) => Settled {
+            refusal: feed_case(&error, false).refusal(),
+            ..refusal(&error)
+        },
     }
 }
 
@@ -724,6 +738,7 @@ fn refusal(error: &FeedError) -> Settled {
                 why.in_v2(),
             )],
             final_outcome: true,
+            refusal: None,
             person: None,
         },
         FeedError::HolderUnclear(why) => {

@@ -8,6 +8,8 @@ use std::fmt;
 
 use fhir_types::codec::{EncodeError, Json, Object};
 use fhir_types::r4::bundle::Bundle;
+use fhir_types::r4::codeable_concept::CodeableConcept;
+use fhir_types::r4::coding::Coding;
 use fhir_types::r4::operation_outcome::{OperationOutcome, OperationOutcomeIssue};
 use fhir_types::r4::parameters::Parameters;
 use http::StatusCode;
@@ -150,6 +152,25 @@ impl Answer<OperationOutcome> {
                 ..OperationOutcome::default()
             },
         )
+    }
+
+    /// Returns the answer with `code` of the code system `system` as the
+    /// `details` of its issues, beside their `diagnostics`.
+    ///
+    /// Both are static text, so a coding never quotes a request.
+    #[must_use]
+    pub fn coded(mut self, system: &'static str, code: &'static str) -> Self {
+        for issue in &mut self.resource.issue {
+            issue.details = Some(CodeableConcept {
+                coding: vec![Coding {
+                    system: Some(system.into()),
+                    code: Some(code.into()),
+                    ..Coding::default()
+                }],
+                ..CodeableConcept::default()
+            });
+        }
+        self
     }
 
     /// Returns the `400` that refuses a request for the `error` of type

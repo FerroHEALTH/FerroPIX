@@ -185,6 +185,23 @@ fn assert_subscription(subscription: &Value) {
 }
 
 #[tokio::test]
+async fn the_statement_says_once_that_a_number_keeps_its_patient() {
+    let issuer = Issuer::start().await;
+    let secrets = Secrets::new();
+    let (app, _, _spool) = application(settings(&issuer, &secrets)).await;
+    let (_, _, text) = get(&app, "/fhir/metadata", None).await;
+    let statement: Value = serde_json::from_str(&text).expect("JSON");
+    // No specification governs it: our own design (#1453).
+    assert_eq!(
+        serde_json::json!([{
+            "url": "https://ferropix.eu/fhir/StructureDefinition/number-holder-kept",
+            "valueBoolean": true
+        }]),
+        statement["extension"]
+    );
+}
+
+#[tokio::test]
 async fn the_statement_meets_the_pixm_and_pdqm_actor_statements_and_names_only_mounted_routes() {
     let issuer = Issuer::start().await;
     let secrets = Secrets::new();

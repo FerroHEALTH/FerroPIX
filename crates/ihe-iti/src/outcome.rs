@@ -171,6 +171,57 @@ impl fmt::Display for IssueType {
     }
 }
 
+/// One coding of an issue's `details`: a code and the system it is of, as a
+/// server's own code system gives its refusals.
+///
+/// It is kept as the server wrote it, whatever the code. A code has no white
+/// space and at most 64 characters here, so free text never reaches one, and
+/// `Debug` shows neither part, since a server may still write a value into it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct IssueCoding {
+    /// The code system.
+    system: String,
+    /// The code.
+    code: String,
+}
+
+impl IssueCoding {
+    /// The longest code or system that is kept, a code's and a system's.
+    const LONGEST: (usize, usize) = (64, 256);
+
+    /// Returns the coding of `code` in `system`, `None` when either is empty,
+    /// holds white space or is longer than a code or a system is here.
+    #[must_use]
+    pub fn new(system: &str, code: &str) -> Option<Self> {
+        let holds = |text: &str, longest| {
+            !text.is_empty() && text.len() <= longest && !text.contains(char::is_whitespace)
+        };
+        let (of_code, of_system) = Self::LONGEST;
+        (holds(system, of_system) && holds(code, of_code)).then(|| Self {
+            system: system.to_owned(),
+            code: code.to_owned(),
+        })
+    }
+
+    /// Returns the code system.
+    #[must_use]
+    pub fn system(&self) -> &str {
+        &self.system
+    }
+
+    /// Returns the code.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+}
+
+impl fmt::Debug for IssueCoding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssueCoding").finish_non_exhaustive()
+    }
+}
+
 /// How a client's answer fails to be a FHIR JSON resource, before its
 /// profile reads it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -254,6 +305,22 @@ pub(crate) fn of(outcome: &OperationOutcome) -> Vec<IssueType> {
                 .value
                 .as_deref()
                 .map_or(IssueType::Unrecognized, IssueType::from_code)
+        })
+        .collect()
+}
+
+/// The codings of the `details` of every issue of `outcome`, in order, those
+/// that [`IssueCoding::new`] does not keep left out.
+#[cfg(feature = "pixm-source")]
+pub(crate) fn codings(outcome: &OperationOutcome) -> Vec<IssueCoding> {
+    outcome
+        .issue
+        .iter()
+        .filter_map(|issue| issue.details.as_ref())
+        .flat_map(|details| &details.coding)
+        .filter_map(|coding| {
+            let system = coding.system.as_ref()?.value.as_deref()?;
+            IssueCoding::new(system, coding.code.as_ref()?.value.as_deref()?)
         })
         .collect()
 }

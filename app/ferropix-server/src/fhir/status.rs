@@ -15,6 +15,7 @@
 use fhir_types::r4::operation_outcome::OperationOutcome;
 use http::StatusCode;
 use ihe_iti::outcome::IssueType;
+use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
 use ihe_iti::pixm::server::Refusal;
 use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::FormatError;
@@ -141,10 +142,34 @@ impl Case {
         Self::Internal,
     ];
 
+    /// Returns why a feed is refused with a `422`, `None` for every other case.
+    #[must_use]
+    pub const fn refusal(self) -> Option<FeedRefusal> {
+        Some(match self {
+            Self::FeedIdentifierRefused => FeedRefusal::IdentifierRefused,
+            Self::FeedGenderRefused => FeedRefusal::GenderInvalid,
+            Self::FeedSubsumed => FeedRefusal::IdentifierMerged,
+            Self::FeedErased => FeedRefusal::IdentifierErased,
+            Self::FeedSurvivorNotFound => FeedRefusal::SurvivorNotFound,
+            Self::FeedHolderUnclear(why) => why.refusal(),
+            _ => return None,
+        })
+    }
+
     /// Returns the answer of this case: its status and its
-    /// `OperationOutcome`.
+    /// `OperationOutcome`, with the code of a refused feed.
+    // NOTE: FHIR R4 OperationOutcome.issue.details: "Additional details about the error", as
+    // coded text; no specification governs the codes, our own design (#1453).
     #[must_use]
     pub fn answer(self) -> Answer<OperationOutcome> {
+        match self.refusal() {
+            Some(refusal) => self.said().coded(FEED_REFUSAL, refusal.code()),
+            None => self.said(),
+        }
+    }
+
+    /// Returns the answer of this case in its text alone.
+    fn said(self) -> Answer<OperationOutcome> {
         let error =
             |status, code, diagnostics| Answer::outcome(status, Severity::Error, code, diagnostics);
         // A feed that breaks a rule of this server (FHIR R4 http.html §3.1.0.4.2).
@@ -247,8 +272,12 @@ impl Case {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use fhir_types::r4::primitives::Uri;
     use http::StatusCode;
     use ihe_iti::outcome::IssueType;
+    use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
 
     use super::Case;
     use crate::feed::unclear::Unclear;
@@ -517,5 +546,37 @@ mod tests {
             );
             assert_eq!(1, answer.resource().issue.len(), "{case:?}");
         }
+    }
+
+    #[test]
+    fn each_422_of_a_feed_has_a_code_and_no_other_answer_has_one() {
+        let mut codes = Vec::new();
+        for case in Case::ALL {
+            let answer = case.answer();
+            let issue = answer.resource().issue.first().expect("one issue");
+            let Some(details) = &issue.details else {
+                assert_ne!(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    answer.status(),
+                    "{case:?}"
+                );
+                continue;
+            };
+            assert_eq!(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                answer.status(),
+                "{case:?}"
+            );
+            assert!(details.text.is_none(), "{case:?}");
+            let [coding] = details.coding.as_slice() else {
+                panic!("one coding: {case:?}");
+            };
+            let value = |uri: &Option<Uri>| uri.as_ref().and_then(|uri| uri.value.clone());
+            assert_eq!(Some(FEED_REFUSAL), value(&coding.system).as_deref());
+            codes.extend(coding.code.as_ref().and_then(|code| code.value.clone()));
+        }
+        let written: BTreeSet<&str> = codes.iter().map(String::as_str).collect();
+        let all = FeedRefusal::ALL.iter().map(|refusal| refusal.code());
+        assert_eq!(all.collect::<BTreeSet<_>>(), written, "each is written");
     }
 }

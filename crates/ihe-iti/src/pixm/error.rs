@@ -52,7 +52,7 @@ pub enum PixmError {
     /// The PIX Manager answered a status the profile gives no meaning to for
     /// this request, with the issue types its `OperationOutcome` carried, if it
     /// sent one (§2:3.83.4.2.2).
-    Rejected;
+    Rejected {}
     /// The PIX Manager does not recognise the source identifier's assigning
     /// authority: a `400` with a `code-invalid` issue (§2:3.83.4.2.2.3).
     #[error("the PIX Manager does not recognise the source identifier's assigning authority")]

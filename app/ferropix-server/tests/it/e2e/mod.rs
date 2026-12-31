@@ -53,6 +53,7 @@ mod pdqm_search;
 mod periods;
 mod person_page;
 mod pixm;
+mod placed;
 mod pseudo_bsn;
 mod pseudonym_source;
 mod pseudonyms;

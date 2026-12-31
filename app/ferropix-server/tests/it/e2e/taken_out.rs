@@ -17,13 +17,13 @@ use super::pixm::{Answer, Harness, pix_uri};
 use super::pseudonyms::{EHR, NAMESPACE, current_and_old, started, token};
 
 /// The hospital's record, then the laboratory's: the hospital's patient is the older.
-const HOSPITAL_FIRST: [(&str, &str); 2] = [HOSPITAL, LABORATORY];
+pub(super) const HOSPITAL_FIRST: [(&str, &str); 2] = [HOSPITAL, LABORATORY];
 
 /// The laboratory's patient is the older.
-const LABORATORY_FIRST: [(&str, &str); 2] = [LABORATORY, HOSPITAL];
+pub(super) const LABORATORY_FIRST: [(&str, &str); 2] = [LABORATORY, HOSPITAL];
 
 /// ITI-83 from `record` for its clinical pseudonym, as the clinical record asks it.
-async fn asked(harness: &Harness, (system, value): (&str, &str)) -> Answer {
+pub(super) async fn asked(harness: &Harness, (system, value): (&str, &str)) -> Answer {
     harness
         .send(
             Method::GET,
@@ -36,7 +36,7 @@ async fn asked(harness: &Harness, (system, value): (&str, &str)) -> Answer {
 }
 
 /// The one pseudonym of `record`, which has no other.
-async fn only(harness: &Harness, record: (&str, &str)) -> String {
+pub(super) async fn only(harness: &Harness, record: (&str, &str)) -> String {
     let (current, old) = current_and_old(&asked(harness, record).await);
     assert_eq!((1, 0), (current.len(), old.len()), "{record:?} has one");
     current[0].clone()
@@ -44,7 +44,7 @@ async fn only(harness: &Harness, record: (&str, &str)) -> String {
 
 /// Two persons with a pseudonym each, made in `order`, that one number then joins, and the
 /// pseudonyms of the hospital's and of the laboratory's.
-async fn merged(order: [(&str, &str); 2]) -> (Harness, String, String) {
+pub(super) async fn merged(order: [(&str, &str); 2]) -> (Harness, String, String) {
     let harness = started().await;
     for (record, given) in order.into_iter().zip(["Ada", "Bea"]) {
         feed(&harness, record, given, None).await;
@@ -147,7 +147,7 @@ async fn a_pseudonym_made_while_both_were_one_is_asked_about() {
 }
 
 /// Takes the laboratory's record out of the hospital's person and says `whose` a pseudonym is.
-async fn taken_out_as(harness: &Harness, whose: &str) -> Answer {
+pub(super) async fn taken_out_as(harness: &Harness, whose: &str) -> Answer {
     let before = page(harness, "H-1").await;
     let record = before
         .records
@@ -166,7 +166,7 @@ async fn taken_out_as(harness: &Harness, whose: &str) -> Answer {
 }
 
 /// One person of both records, with a pseudonym made since, and the pseudonym.
-async fn made_while_one(order: [(&str, &str); 2]) -> (Harness, String) {
+pub(super) async fn made_while_one(order: [(&str, &str); 2]) -> (Harness, String) {
     let harness = started().await;
     for record in order {
         feed(&harness, record, "Ada", Some(0)).await;
@@ -176,7 +176,7 @@ async fn made_while_one(order: [(&str, &str); 2]) -> (Harness, String) {
 }
 
 /// How many questions about a pseudonym are open.
-async fn open_questions(harness: &Harness) -> i64 {
+pub(super) async fn open_questions(harness: &Harness) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym_question WHERE state = 'open'")
         .fetch_one(harness.store.pool())
         .await

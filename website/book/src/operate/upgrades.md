@@ -447,6 +447,45 @@ person then needs a number of their own. When that person also has a record of a
 patient" is refused while both are one person. [Undo the merge that joined
 them](steward-guide.md#same-patient) first, and then answer.
 
+## Records taken out of a person, from v0.0.80
+
+This concerns you when a steward used **Take out** before and a consumer reads pseudonyms. The
+pseudonyms then stayed with the person the record left, so results of one patient could be
+shown at the other. The upgrade asks a steward about each pseudonym that was made while both
+were one person.
+
+**Before the upgrade, count the questions it will ask.** The query names nobody and writes
+nothing:
+
+```sql
+WITH RECURSIVE tree (action, id) AS (
+    SELECT s.id, s.person_id FROM pix.steward_action s WHERE s.kind = 'separate'
+    UNION
+    SELECT t.action, p.id FROM tree t JOIN pix.person p ON p.merged_into = t.id
+)
+SELECT count(DISTINCT n.value) AS questions,
+       count(DISTINCT n.value) FILTER (WHERE n.person_id <> s.person_id) AS shown_at_nobody
+FROM tree t
+JOIN pix.steward_action s ON s.id = t.action
+JOIN pix.pseudonym n ON n.person_id = t.id AND NOT n.returned AND n.minted_at < s.at
+JOIN pix.link w ON w.person_id = n.person_id AND w.record_id = s.record_id
+               AND w.valid @> n.minted_at
+JOIN pix.link l ON l.record_id = s.record_id AND upper_inf(l.valid)
+JOIN pix.person first ON first.id = s.person_id AND first.merged_into IS NULL
+WHERE l.person_id <> s.person_id;
+```
+
+When `questions` is above 0, have a steward ready on the day of the upgrade. They answer under
+**Same patient?** ([Whose results](steward-guide.md#whose-results)):
+
+- `shown_at_nobody` counts the former pseudonyms. From the upgrade on, what is filed under them
+  is shown at neither patient, so earlier results, allergies and medicines can be missing from
+  a record until the answer.
+- The others are the current pseudonym of the patient the record left, and stay there until
+  the answer.
+
+The upgrade does not ask about a merge that was undone before it.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

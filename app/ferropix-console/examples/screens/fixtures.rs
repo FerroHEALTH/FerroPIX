@@ -353,6 +353,31 @@ fn questions() -> serde_json::Value {
     ] })
 }
 
+/// The pseudonyms nobody could tell the patient of: one named at nobody, and one that is the
+/// first patient's until the answer.
+fn pseudonym_questions() -> serde_json::Value {
+    let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
+    let patient = |person: &str, name: &str, born: &str| {
+        json!({
+            "person": person,
+            "summary": { "name": name, "birth_date": born, "gender": "female" }
+        })
+    };
+    let row = |id: &str, last: &str, aside: bool, second: &str| {
+        json!({
+            "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record",
+            "last": last, "made_at": "2026-12-12T08:30:00Z",
+            "asked_at": "2026-12-18T07:40:00Z", "aside": aside,
+            "first": patient(PERSON, "Jordan A. Sample", "1980-01-01"),
+            "second": patient(CHANGED, second, "1980-01-01"),
+        })
+    };
+    json!({ "total": 2, "rows": [
+        row("0193f2b8-0000-7000-8000-000000000001", "3e1", true, "Robin Example"),
+        row("0193f2b8-0000-7000-8000-000000000002", "a07", false, long),
+    ] })
+}
+
 /// The pair the queue opens and the compare page shows.
 pub(super) fn candidate() -> serde_json::Value {
     let ehr = domain(
@@ -725,7 +750,17 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         .respond_with(refusal("still-one-person")?)
         .mount(pix)
         .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/persons/{PERSON}/separate")))
+        .respond_with(refusal("whose-pseudonym")?)
+        .mount(pix)
+        .await;
     for (verb, at, body) in [
+        (
+            "GET",
+            String::from("/operator/pseudonyms/questions"),
+            pseudonym_questions(),
+        ),
         ("GET", String::from("/operator/persons"), persons()),
         ("POST", String::from("/operator/persons/filter"), persons()),
         ("GET", format!("/operator/persons/{PERSON}"), person()),

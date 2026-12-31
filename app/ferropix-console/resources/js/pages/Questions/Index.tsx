@@ -17,10 +17,12 @@ import { Head, router, setLayoutProps } from '@inertiajs/react';
 import { CheckCheckIcon, UserSearchIcon } from 'lucide-react';
 
 import { shortId } from '@/components/pair/decide';
+import { WhoseQuestions } from '@/components/pseudonym/questions';
 import { DeathBadge } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Summary } from '@/types/person';
+import type { PseudonymQuestions } from '@/types/pseudonym';
 import type { QuestionRow, Questions } from '@/types/question';
 
 type Filters = { answered: boolean; page: number; size: PageSize };
@@ -34,8 +36,15 @@ function queryOf(filters: Filters): Record<string, string> {
     return query;
 }
 
-/** The messages that may be about another patient: the open ones, oldest first, or the answered ones. */
-export default function Index({ questions, filters }: Readonly<{ questions: Questions; filters: Filters }>) {
+/**
+ * The messages that may be about another patient: the open ones, oldest first, or the answered ones. The open
+ * questions about whose results are filed under a pseudonym stand above them.
+ */
+export default function Index({
+    questions,
+    pseudonyms,
+    filters,
+}: Readonly<{ questions: Questions; pseudonyms: PseudonymQuestions; filters: Filters }>) {
     const t = useConsoleMessages();
     const q = t.questions;
     const format = useFormat();
@@ -118,6 +127,7 @@ export default function Index({ questions, filters }: Readonly<{ questions: Ques
         <>
             <Head title={q.title} />
             <PageHeader title={q.title} description={filters.answered ? q.answeredDescription : q.description} />
+            <WhoseQuestions questions={pseudonyms} />
             <DataTable
                 caption={q.caption(format.number(questions.total))}
                 columns={columns}

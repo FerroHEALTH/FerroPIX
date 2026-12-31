@@ -99,7 +99,8 @@ method and scheme, both of which `GET {base}/metrics` serves and
 ### The questions for a data steward
 
 `GET {base}/metrics` serves four gauges of the
-[messages that wait for a data steward](steward-guide.md#same-patient), counted each minute. All are
+[messages that wait for a data steward](steward-guide.md#same-patient) and the questions about
+[whose results](steward-guide.md#whose-results) are filed under a pseudonym, counted each minute. All are
 `0` when nothing waits:
 
 | Gauge | What it counts |

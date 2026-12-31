@@ -181,12 +181,7 @@ is refused as long as both are one person, and nothing is changed. The page lead
    out](#take-one-record-out): it joined by a number, after the answer.
 3. Undo the answer at once. Until then the hospital's number still shows the other patient.
 
-Do not take a record out in place of step 1. It becomes a new person with a new pseudonym, and the first
-patient can be left with the other one's. When somebody did so, **Undo latest merge** on the person it
-left still gives the first patient their own pseudonym back. The other patient keeps the new one, and what was
-filed under their old one has to be moved. Until then a system that asks for the other patient finds an
-empty record: their earlier results, allergies and medicines are still under the old pseudonym. When the
-hospital's own record was the one taken out, find the merge under **Merges**, by its time.
+**Take out** does the same as step 1 when the latest merge brought that record alone.
 
 "One patient" that gives the number back to a patient who was written over is refused in the same way while
 the other person is still with them. The steps are the same, and then you answer again.
@@ -271,18 +266,35 @@ trail lists both with their reasons ([Security](security-and-audit.md)).
 
 A record can belong to another patient than the person it is in, with no merge to
 undo: it joined as it arrived, because it stated the same number, name and birth
-date. Open the person, choose **Records**, and **Take out** under the record that
+date. When the latest merge brought that record alone, **Take out** undoes the merge. Open the person, choose **Records**, and **Take out** under the record that
 does not belong. The dialog needs your reason.
 
 The record gets a person of its own, and the subscribers are told of both.
 Matching does not join the two again; a steward can, and so can a merge the
-source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). The
-pseudonyms stay with the person the record left. Tell the systems that filed
-results under the record's number, since FerroPIX does not move those.
+source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). A pseudonym goes with the patient it was made for, and each of the two has one of their
+own. Tell the systems that filed results under the record's number, since FerroPIX does not
+move those.
 
 The person's only record cannot be taken out, and neither can the record of a
 master identity, which its own source moves. Both persons' histories and the audit
 trail name the decision.
+
+### Whose results
+
+A pseudonym can have been made while both patients were one person. Results, allergies and
+medicines filed under it can be of either. **Take out** and **Undo latest merge** then ask
+whose they are, before anything changes:
+
+| Your answer | What is filed under that pseudonym |
+|---|---|
+| one of the two patients | is shown at that patient, and no longer at the other |
+| nobody can tell now | stays under the old number, and is shown at neither patient until somebody answers |
+
+An open question stands under **Same patient?**, above the messages that wait. Look in the
+record under the pseudonym, and answer the same day: until then earlier results, allergies and
+medicines can be missing from a record. The patient you name gets the pseudonym beside their
+own. "Neither" closes the question and shows them at no patient. An answer that named the
+wrong patient is a merge under **Merges**, which you undo there.
 
 ## Persons with two numbers
 

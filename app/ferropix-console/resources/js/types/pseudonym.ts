@@ -1,7 +1,42 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
+import type { Summary } from '@/types/person';
+
 // The operator API's pseudonymisation domain documents (`ferropix-operator-api`).
+
+/** `ferropix_operator_api::person::Whose`. */
+export type Whose = 'this-patient' | 'other-patient' | 'unknown';
+
+/** `ferropix_operator_api::pseudonym::Place`. */
+export type Place = 'first' | 'second' | 'neither';
+
+/** `ferropix_operator_api::pseudonym::QuestionedPatient`. */
+export interface QuestionedPatient {
+    person: string;
+    summary: Summary;
+}
+
+/** `ferropix_operator_api::pseudonym::PseudonymQuestion`. */
+export interface PseudonymQuestion {
+    id: string;
+    namespace: string;
+    name: string;
+    /** The last characters of the pseudonym. */
+    last: string;
+    made_at: string;
+    asked_at: string;
+    /** Whether it is shown at neither patient meanwhile; else it is the first one's. */
+    aside: boolean;
+    first?: QuestionedPatient;
+    second?: QuestionedPatient;
+}
+
+/** `ferropix_operator_api::pseudonym::PseudonymQuestions`. */
+export interface PseudonymQuestions {
+    total: number;
+    rows: PseudonymQuestion[];
+}
 
 /** `ferropix_operator_api::pseudonym::PseudonymDomain`. */
 export interface PseudonymDomain {

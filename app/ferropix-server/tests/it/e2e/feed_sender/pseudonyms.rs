@@ -40,20 +40,20 @@ use super::{
 use crate::auth::bearer;
 
 /// The clinical domain's namespace.
-const NAMESPACE: &str = "urn:oid:2.999.7.1";
+pub(super) const NAMESPACE: &str = "urn:oid:2.999.7.1";
 
 /// The client that mints in the clinical domain.
-const BRIDGE: &str = "synthetic-bridge";
+pub(super) const BRIDGE: &str = "synthetic-bridge";
 
 /// The client whose subscriptions carry its pseudonyms.
-const EHR: &str = "synthetic-ehr";
+pub(super) const EHR: &str = "synthetic-ehr";
 
 /// A client the domain does not name.
 const OTHER: &str = "synthetic-other";
 
 /// Starts a server that feeds, with the clinical domain, and a stub that takes
 /// every message.
-async fn started() -> (Harness, MockServer) {
+pub(super) async fn started() -> (Harness, MockServer) {
     let harness = Harness::start_feeding(with_master()).await;
     pseudonym::seed(
         &harness.store,
@@ -78,7 +78,7 @@ async fn started() -> (Harness, MockServer) {
 }
 
 /// Stores a subscription to every patient of `client` at `route` of `stub`.
-async fn subscribe(store: &Store, stub: &MockServer, route: &str, client: Option<&str>) {
+pub(super) async fn subscribe(store: &Store, stub: &MockServer, route: &str, client: Option<&str>) {
     let resource = request("Patient", &format!("{}{route}", stub.uri()), "requested");
     let requested = RequestedSubscription::read(Format::Json, resource.to_string().as_bytes())
         .expect("a PMIR Subscription");
@@ -140,7 +140,7 @@ async fn minted(harness: &Harness, id: &str) -> String {
 }
 
 /// Sends what waits until `count` rows are settled.
-async fn settled(harness: &Harness, count: usize) {
+pub(super) async fn settled(harness: &Harness, count: usize) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
     let _stop = sender(&harness.store, wake, &harness.audit);
     until(&harness.store, |rows| {
@@ -150,7 +150,7 @@ async fn settled(harness: &Harness, count: usize) {
 }
 
 /// The bodies `stub` received on `route`, in order.
-async fn bodies(stub: &MockServer, route: &str) -> Vec<String> {
+pub(super) async fn bodies(stub: &MockServer, route: &str) -> Vec<String> {
     stub.received_requests()
         .await
         .unwrap_or_default()
@@ -161,7 +161,7 @@ async fn bodies(stub: &MockServer, route: &str) -> Vec<String> {
 }
 
 /// The pseudonyms each Patient of `body` carries, as `(patient, value, use)`.
-fn carried(body: &str) -> Vec<(String, String, Option<String>)> {
+pub(super) fn carried(body: &str) -> Vec<(String, String, Option<String>)> {
     let message: Value = serde_json::from_str(body).expect("a JSON message");
     let text = |value: &Value| value.as_str().map(str::to_owned);
     message["entry"][1]["resource"]["entry"]
@@ -186,7 +186,7 @@ fn carried(body: &str) -> Vec<(String, String, Option<String>)> {
 }
 
 /// `value` as the pseudonym of `id`, old or not.
-fn of(id: &str, value: &str, old: bool) -> (String, String, Option<String>) {
+pub(super) fn of(id: &str, value: &str, old: bool) -> (String, String, Option<String>) {
     (
         id.to_owned(),
         value.to_owned(),

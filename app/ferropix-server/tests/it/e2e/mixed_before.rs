@@ -79,6 +79,7 @@ async fn taken_out(sent: &Sent) {
     let body = Separate {
         record: record.id.clone(),
         version: record.version,
+        pseudonyms: None,
         reason: String::from("another patient"),
     };
     let body = serde_json::to_string(&body).expect("it serializes");

@@ -577,7 +577,6 @@ pub static ROUTES: [Route; 68] = [
         Method::POST,
         "/operator/pseudonyms/return",
         "operator-pseudonym-return",
-        "operator-pseudonym-place",
         Mount::Operator,
         Need::Steward,
     ),
@@ -687,6 +686,7 @@ const WRITING_OPERATOR: [&str; 22] = [
     "operator-pseudonym-domain-send",
     "operator-pseudonym-mint",
     "operator-pseudonym-return",
+    "operator-pseudonym-place",
     "operator-pseudonym-resolve",
 ];
 

@@ -148,6 +148,32 @@ async fn an_answer_says_why_a_waiting_message_was_refused() {
 }
 
 #[tokio::test]
+async fn whose_a_pseudonym_is_is_posted_with_its_reason() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the steward signs in");
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/operator/pseudonyms/questions/{QUESTION}/answer"
+        )))
+        .and(body_json(
+            json!({ "whose": "second", "reason": "read in the record" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "action": MESSAGE })))
+        .expect(1)
+        .mount(&console.pix)
+        .await;
+    for (whose, status) in [("second", 200), ("both", 422)] {
+        console
+            .app
+            .post(format!("/questions/pseudonyms/{QUESTION}/answer"))
+            .form(json!({ "whose": whose, "reason": " read in the record " }))
+            .cookie(SESSION_COOKIE, &session)
+            .await
+            .assert_status(status);
+    }
+}
+
+#[tokio::test]
 async fn an_answer_and_its_undo_post_what_the_page_read() {
     let console = Console::start().await.expect("the console starts");
     let (session, _) = console.sign_in().await.expect("the steward signs in");

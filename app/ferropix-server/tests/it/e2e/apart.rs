@@ -50,7 +50,7 @@ pub(super) const HOSPITAL: (&str, &str) = (HOSPITAL_DOMAIN, "H-1");
 pub(super) const LABORATORY: (&str, &str) = (LABORATORY_DOMAIN, "L-1");
 
 /// The person the open link of the record of `value` names.
-async fn person_of(harness: &Harness, value: &str) -> Uuid {
+pub(super) async fn person_of(harness: &Harness, value: &str) -> Uuid {
     sqlx::query_scalar(
         "SELECT l.person_id FROM pix.link l
          JOIN pix.source_record r ON r.id = l.record_id
@@ -68,7 +68,7 @@ async fn joined(harness: &Harness) -> bool {
 }
 
 /// The latest merge that stands.
-async fn latest_merge(harness: &Harness) -> String {
+pub(super) async fn latest_merge(harness: &Harness) -> String {
     sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE reverted_at IS NULL ORDER BY made_at DESC, id DESC LIMIT 1")
         .fetch_one(harness.store.pool())
         .await

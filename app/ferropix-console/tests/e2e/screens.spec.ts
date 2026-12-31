@@ -112,6 +112,25 @@ test('one record is taken out of a person', async ({ page }) => {
     await capture(page, 'person-separate');
 });
 
+for (const language of ['en', 'nl'] as const) {
+    test(`whose the results are is asked before a record is taken out, in ${language}`, async ({ page }) => {
+        await signIn(page);
+        if (language === 'nl') await inDutch(page);
+        await page.goto(`/persons/${PERSON}?tab=records`);
+        const act = language === 'nl' ? 'Uitnemen' : 'Take out';
+        await page
+            .getByRole('button', { name: new RegExp(`^${act}`) })
+            .last()
+            .click();
+        const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+        await dialog.getByRole('textbox').fill('two patients');
+        await dialog.getByRole('button', { name: act }).click();
+        await expect(dialog.getByRole('radio')).toHaveCount(3);
+        await dialog.getByRole('radio').last().click();
+        await capture(page, `person-separate-whose-${language}`);
+    });
+}
+
 test('a person, its history', async ({ page }) => {
     await signIn(page);
     await page.goto(`/persons/${PERSON}?tab=history`);
@@ -296,6 +315,17 @@ test('the messages that may be about another patient', async ({ page }) => {
     await expect(page.getByRole('row', { name: /Robin Example/ })).toBeVisible();
     await expect(page.getByRole('row').nth(1)).toContainText('Death reported');
     await capture(page, 'questions');
+});
+
+test('whose results are asked about is answered with what each answer does', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/questions');
+    await expect(page.getByRole('heading', { level: 2, name: /^Whose results are these/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Answer' }).first().click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog.getByRole('radio')).toHaveCount(3);
+    await expect(dialog).toContainText('Neither, or nobody can tell');
+    await capture(page, 'questions-whose');
 });
 
 test('a question shows both persons, and its answer asks a reason and names its effect', async ({ page }) => {

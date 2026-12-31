@@ -6,7 +6,10 @@
 //! `GET /questions` lists the questions, `GET /questions/{question}` shows both persons, and
 //! `POST /questions/{question}/answer` and `/undo` post what a steward says with the reason
 //! and the version the page read. Both answer JSON, so a refusal such as `409` shows in place.
+//! The list also holds the open questions about whose a pseudonym is, which
+//! `POST /questions/pseudonyms/{question}/answer` answers.
 
+use ferropix_operator_api::pseudonym::{Place, PlaceAnswer, PlaceAnswered, PseudonymQuestions};
 use ferropix_operator_api::question::{Answer, Answered, PAGE, Question, Questions, Undo, Verdict};
 use http::Method;
 use laravel::inertia::{self, props};
@@ -40,6 +43,16 @@ pub struct AnswerForm {
     pub version: i32,
     /// The last message the page read.
     pub message: String,
+    /// Why.
+    pub reason: String,
+}
+
+/// Whose a pseudonym is, as the page posts it.
+#[laravel::input]
+#[derive(Debug)]
+pub struct PlaceForm {
+    /// `first`, `second` or `neither`.
+    pub whose: String,
     /// Why.
     pub reason: String,
 }
@@ -99,7 +112,21 @@ pub async fn index(
         page: page.number,
         size: page.size,
     };
-    let props = props! { questions => questions, filters => filters };
+    let pseudonyms = if query.answered {
+        PseudonymQuestions {
+            total: 0,
+            rows: Vec::new(),
+        }
+    } else {
+        pix.read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &[])
+            .await
+            .map_err(|error| refused(&error))?
+    };
+    let props = props! {
+        questions => questions,
+        pseudonyms => pseudonyms,
+        filters => filters,
+    };
     Ok(inertia::render("Questions/Index", props).into_response())
 }
 
@@ -140,6 +167,28 @@ pub async fn answer(
     };
     let path = ["operator", "questions", &id, "answer"];
     let made = pix.send::<_, Answered>(Method::POST, &token, &path, &body);
+    answered(made.await)
+}
+
+/// `POST /questions/pseudonyms/{question}/answer`: says whose a pseudonym is, and answers what
+/// it did as JSON.
+///
+/// # Errors
+/// Fails with `404` for a path that is no question id, `422` for an unknown answer, and with
+/// the status of a refused answer.
+pub async fn place(
+    pix: Inject<Pix>,
+    Steward(token): Steward,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = route_id(&request, "question")?;
+    let form: PlaceForm = request.parse()?;
+    let body = PlaceAnswer {
+        whose: filter_word::<Place>(Some(&form.whose))?.or_abort(422)?,
+        reason: form.reason.trim().to_owned(),
+    };
+    let path = ["operator", "pseudonyms", "questions", &id, "answer"];
+    let made = pix.send::<_, PlaceAnswered>(Method::POST, &token, &path, &body);
     answered(made.await)
 }
 

@@ -334,16 +334,16 @@ test('an answered question shows who was there before and can be undone', async 
     await capture(page, 'question-answered');
 });
 
-test('an undo that would leave two patients as one person leads to the records', async ({ page }) => {
+test('an undo that would leave two patients as one person leads to the history', async ({ page }) => {
     await signIn(page);
     await page.goto(`/questions/${ANSWERED}`);
     await page.getByLabel('Reason').fill('Two patients after all');
     await page.getByRole('button', { name: 'Undo the answer' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Undo the answer' }).click();
-    await expect(page.getByText('choose "Undo latest merge"')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Open the records of the person' })).toHaveAttribute(
+    await expect(page.getByText('Choose "Undo latest merge"')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open the history of the person' })).toHaveAttribute(
         'href',
-        /\?tab=records$/,
+        /\?tab=history$/,
     );
     await capture(page, 'question-still-one-person');
 });

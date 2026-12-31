@@ -173,16 +173,20 @@ alone, and the page does not say that.
 **When "one patient" joined two patients, undo the merge first and then the answer.** The undo of the answer
 is refused as long as both are one person, and nothing is changed. The page leads to the person:
 
-1. When the latest merge joined the two patients, choose **Undo latest merge**. The dialog shows what
-   moves back. Each patient has their own records and their own pseudonym again.
-2. When it did not, or a record of the other patient is still there, [take that record
+1. Go by the time. Was the latest merge in **History** made at the time of the answer, or when the number got
+   the other patient? Then choose **Undo latest merge**, also when the dialog shows one name twice. Each
+   patient has their own records and their own pseudonym again. When a later merge stands on top, undo
+   that one first, and make it again afterwards.
+2. When there is no such merge, or a record of the other patient is still there, [take that record
    out](#take-one-record-out): it joined by a number, after the answer.
 3. Undo the answer at once. Until then the hospital's number still shows the other patient.
 
 Do not take a record out in place of step 1. It becomes a new person with a new pseudonym, and the first
 patient can be left with the other one's. When somebody did so, **Undo latest merge** on the person it
-left still gives the first patient their own pseudonym back. The other patient keeps the new one, so what
-was filed under their old one has to be moved.
+left still gives the first patient their own pseudonym back. The other patient keeps the new one, and what was
+filed under their old one has to be moved. Until then a system that asks for the other patient finds an
+empty record: their earlier results, allergies and medicines are still under the old pseudonym. When the
+hospital's own record was the one taken out, find the merge under **Merges**, by its time.
 
 "One patient" that gives the number back to a patient who was written over is refused in the same way while
 the other person is still with them. The steps are the same, and then you answer again.

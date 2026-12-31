@@ -517,8 +517,8 @@ export const nl: ConsoleMessages = {
         refused: 'Het antwoord is geweigerd.',
         stillOnePerson: 'Twee patiënten zouden één persoon blijven',
         stillOnePersonText:
-            'Er is niets veranderd. Open de persoon. Heeft de laatste samenvoeging de twee patiënten samengebracht, kies dan "Laatste samenvoeging ongedaan maken". Neem anders het record van de andere patiënt uit. Antwoord daarna opnieuw of draai het antwoord terug.',
-        personRecords: 'Open de records van de persoon',
+            'Er is niets veranderd. Open de persoon. Is de laatste samenvoeging van het moment van het antwoord, of van toen het nummer de andere patiënt kreeg? Kies dan "Laatste samenvoeging ongedaan maken", ook als er twee keer dezelfde naam staat. Is zo’n samenvoeging er niet, neem dan het record van de andere patiënt uit. Antwoord daarna opnieuw of draai het antwoord terug.',
+        personHistory: 'Open de geschiedenis van de persoon',
         messageRefused:
             'Een bericht dat wacht, kan niet meer worden opgeslagen. Er is niets veranderd. Laat de bron de nieuwe naam sturen met de geboortedatum zoals die was, en daarna de geboortedatum in een tweede bericht. Daarmee is ook de vraag beantwoord.',
         retired:

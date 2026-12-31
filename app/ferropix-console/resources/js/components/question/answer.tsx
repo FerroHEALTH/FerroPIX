@@ -90,10 +90,10 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             )}
             {why === 'stillOnePerson' ? (
                 <AppLink
-                    href={`/persons/${question.record.person}?tab=records`}
+                    href={`/persons/${question.record.person}?tab=history`}
                     className={buttonVariants({ variant: 'outline', className: 'self-center' })}
                 >
-                    {q.personRecords}
+                    {q.personHistory}
                 </AppLink>
             ) : null}
             <div className="grid gap-2">

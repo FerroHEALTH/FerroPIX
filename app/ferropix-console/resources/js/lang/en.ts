@@ -509,8 +509,8 @@ export const en = {
         refused: 'The answer was refused.',
         stillOnePerson: 'Two patients would stay one person',
         stillOnePersonText:
-            'Nothing was changed. Open the person. When the latest merge joined the two patients, choose "Undo latest merge". Otherwise take the record of the other patient out. Then answer or undo again.',
-        personRecords: 'Open the records of the person',
+            'Nothing was changed. Open the person. Was the latest merge made at the time of the answer, or when the number got the other patient? Choose "Undo latest merge", also when it shows one name twice. If there is no such merge, take the record of the other patient out. Then answer or undo again.',
+        personHistory: 'Open the history of the person',
         messageRefused:
             'A message that waits cannot be stored any more, so nothing was changed. Have the source send the new name with the birth date as it was, and then the birth date in a second message. That answers the question as well.',
         retired:

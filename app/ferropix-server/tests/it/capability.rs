@@ -196,6 +196,14 @@ async fn the_statement_meets_the_pixm_and_pdqm_actor_statements_and_names_only_m
     assert_eq!("CapabilityStatement", statement["resourceType"]);
     assert_eq!("4.0.1", statement["fhirVersion"]);
     assert_eq!(
+        serde_json::json!([{
+            "url": "https://ferropix.eu/fhir/StructureDefinition/number-holder-kept",
+            "valueBoolean": true
+        }]),
+        statement["extension"],
+        "a number keeps its patient (#1453), our own design"
+    );
+    assert_eq!(
         serde_json::json!([
             PIXM_MANAGER,
             PDQM_SUPPLIER,

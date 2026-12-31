@@ -56,6 +56,7 @@ mod pseudonym_source;
 mod pseudonyms;
 mod questions;
 mod quickstart;
+mod refusal_codes;
 mod registry;
 mod related;
 mod reseal;

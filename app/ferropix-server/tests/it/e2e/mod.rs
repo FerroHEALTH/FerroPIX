@@ -27,6 +27,7 @@ mod feed;
 mod feed_auth;
 mod feed_sender;
 pub(crate) mod feeds;
+mod former_pseudonym;
 mod gate;
 mod gender;
 mod given_back;

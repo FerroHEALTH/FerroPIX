@@ -176,12 +176,8 @@ async fn a_pseudonym_given_by_an_answer_is_asked_about_when_the_record_leaves() 
     assert_eq!(vec![made.clone()], old, "the one of the answer");
 
     let taken = take_out(&harness, LABORATORY).await;
-    assert_eq!(
-        current,
-        vec![only(&harness, PRACTICE).await],
-        "theirs stays"
-    );
-    let (_current, old) = current_and_old(&asked(&harness, PRACTICE).await);
+    let (theirs, old) = current_and_old(&asked(&harness, PRACTICE).await);
+    assert_eq!(current, theirs, "theirs stays");
     assert_eq!(vec![made], old, "it stays at the first patient meanwhile");
     let rows = asked_about(&harness, &taken).await;
     let two = patients(&harness, &["P-1", "L-1"]).await;

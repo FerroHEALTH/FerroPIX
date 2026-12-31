@@ -533,8 +533,8 @@ When `questions` is above 0, have a steward ready on the day of the upgrade. The
   `ferropix_questions_pseudonyms_current` counts them.
 
 **With FerroEHR 6.0.0-rc22 the steward's answer alone does not bring a record to its patient.** Seen in a run of
-v0.0.80 beside the code of rc22 ([run
-53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)), with FerroEHR in
+v0.0.80 beside the code of rc22
+([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)), with FerroEHR in
 `subscriber_client_ids` and without:
 
 - After "the other patient" or "A mix of both, or nobody can tell" about a current pseudonym, the record opens

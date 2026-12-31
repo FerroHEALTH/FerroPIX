@@ -88,15 +88,15 @@ The start now logs a warning when the two differ.
 
 ## Known, and not in this release
 
-- **A laboratory corrects the hospital's number it sent to one that nobody has yet, and its number still opens the
-  first patient's record in FerroEHR**, and the first patient's number still opens the laboratory's earlier
-  results. Both stood so in v0.0.79 and v0.0.80, beside the code of 6.0.0-rc22 ([run
-  53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). Seen for a patient of the same
-  name and birth date as the first; the cause is not known yet. It concerns each site where a laboratory
-  sends the hospital's number with its own. After such a correction, look up the laboratory's number in the console of
-  FerroPIX and see which patient it stands with, and open the record by that number in FerroEHR. Until both show
-  the right patient, use neither record alone. A correction to a number that another patient has did move
-  the laboratory's number to that patient in the same run.
+- **A laboratory that corrects each number of its patient to one that nobody has yet stays with the first
+  patient** (#1485). In the run the laboratory first sent the national number and the hospital's number of another
+  patient of the same name and birth date, and then corrected both. FerroPIX kept the record where it was
+  (run 53044954473), and in FerroEHR the laboratory's number still opened the first patient's record, and the
+  first patient's number the laboratory's earlier results. v0.0.79 has this too
+  ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). It concerns each site where a
+  laboratory sends the hospital's number with its own. After such a correction, look up the laboratory's number in
+  the console. When it stands with the first patient, take the record out yourself. A correction to a
+  number that another patient has did move the record to that patient in the same run.
 - When a source corrects a number, its record stays in the wrong patient if a steward or a source merged
   that patient, also when the merge had nothing to do with the record. The pair waits in the queue: take
   the record out yourself (#1478). v0.0.78 and v0.0.79 have this too.

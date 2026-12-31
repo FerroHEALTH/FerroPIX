@@ -384,11 +384,24 @@ async fn a_full_send_tells_of_a_person_a_record_joined_after_the_undo() {
     transaction.commit().await.expect("committed");
     undo(&harness).await;
     let holder = holder_with_a_record(&harness).await;
+    // The patient whose merge was undone has one of their own at once (#1466).
+    let (ada, own): (String, String) = sqlx::query_as(
+        "SELECT s.person_id::text, s.value::text FROM pix.pseudonym s
+         JOIN pix.link l ON l.person_id = s.person_id AND upper_inf(l.valid)
+         JOIN pix.source_record r ON r.id = l.record_id
+         WHERE r.identifier_value = 'H-1'",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("one pseudonym");
     subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
     settled(&harness, 1).await;
     let ehr = bodies(&stub, "/ehr").await;
     assert_eq!(
-        vec![of(&holder, &value.to_string(), false)],
+        vec![
+            of(&holder, &value.to_string(), false),
+            of(&ada, &own, false)
+        ],
         carried(&ehr[0])
     );
 }

@@ -286,11 +286,14 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     }
     let harness = Harness::start(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, "Ada", None).await;
-    feed(&harness, LABORATORY, "Quirine", None).await;
+    feed(&harness, LABORATORY, "Quirine", Some(0)).await;
+    // The merge brings a record beside it, so that to take it out is not to undo the merge.
+    feed(&harness, (PRACTICE_DOMAIN, "P-1"), "Quirine", Some(0)).await;
     let (hospital, laboratory) = (
         person_of(&harness, "H-1").await.to_string(),
         person_of(&harness, "L-1").await.to_string(),
     );
+    assert_eq!(laboratory, person_of(&harness, "P-1").await.to_string());
     let seen = preview(&harness, &hospital, &laboratory).await;
     let merged = merge(&harness, &seen).await;
     assert_eq!(StatusCode::OK, merged.status, "{}", merged.body);
@@ -299,13 +302,19 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     let own: Separated = document(&taken, "the separation");
     let merge = latest_merge(&harness).await;
     let seen = revert_preview(&harness, &merge).await;
+    assert!(seen.stays.is_empty(), "{seen:?}");
+    let back = seen
+        .identifiers
+        .iter()
+        .map(|one| one.domain.system.as_str());
     assert!(
-        seen.identifiers.is_empty() && seen.stays.is_empty(),
+        !back.collect::<Vec<_>>().contains(&LABORATORY_DOMAIN),
         "the record is with neither person: {seen:?}"
     );
     let undone = revert(&harness, &merge, &seen).await;
     assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
     assert_eq!(own.person, person_of(&harness, "L-1").await.to_string());
+    assert_eq!(laboratory, person_of(&harness, "P-1").await.to_string());
 }
 
 /// Feeds Ada's record `survivor` of `system`, and merges `subsumed` into it as its Source does

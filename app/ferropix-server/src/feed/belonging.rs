@@ -100,6 +100,9 @@ impl Held {
 
 /// Reads whose the pseudonyms of the active `person` are, when the records `leaving` leave
 /// it, the one made last first.
+///
+/// A record its Source replaced counts as the one that replaced it, but for one that leaves:
+/// the undo of that merge gives it back.
 pub(super) async fn read(
     connection: &mut PgConnection,
     person: PersonId,
@@ -126,7 +129,7 @@ pub(super) async fn read(
              SELECT value, record FROM made
              UNION
              SELECT n.value, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.record
-             WHERE r.replaced_by IS NOT NULL
+             WHERE r.replaced_by IS NOT NULL AND n.record <> ALL($2)
          )
          SELECT s.value, s.domain_id AS domain, s.person_id AS holder, s.returned,
                 EXISTS (SELECT 1 FROM now n WHERE n.value = s.value AND n.record = ANY($2)) AS leaves,

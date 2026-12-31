@@ -271,16 +271,15 @@ async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_
         let answered = one(&sent, &answer).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         let joined = person_of(sent.pix(), "H-1").await;
-        let mut kept = vec![undo(&sent, answer.question).await];
+        let kept = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::CONFLICT, kept.status, "{case}: {}", kept.body);
+        assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+        // To take her record out is to undo the merge that brought it (#1466).
         if takes_out {
             taken_out(&sent).await;
-            kept.push(undo(&sent, answer.question).await);
+        } else {
+            merge_undone(&sent, joined).await;
         }
-        for kept in kept {
-            assert_eq!(StatusCode::CONFLICT, kept.status, "{case}: {}", kept.body);
-            assert!(kept.body.contains("still-one-person"), "{}", kept.body);
-        }
-        merge_undone(&sent, joined).await;
         let undone = undo(&sent, answer.question).await;
         assert_eq!(StatusCode::OK, undone.status, "{case}: {}", undone.body);
         for again in [None, Some(ILSE), Some(FIRST)] {
@@ -294,8 +293,7 @@ async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_
             let own = of_ilse(&sent).await;
             assert_eq!(1, own.len(), "{case}: {own:?}");
             assert_ne!(mira, own, "{case}");
-            // A record that was taken out is of a new person, with a new pseudonym.
-            assert_eq!(!takes_out, ilse == own, "{case}");
+            assert_eq!(ilse, own, "{case}: she has hers back");
         }
     }
 }

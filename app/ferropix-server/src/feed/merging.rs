@@ -303,7 +303,7 @@ pub(super) async fn undo(
     let effects = undone::returning(&mut *connection, merge).await?;
     let back: Vec<RecordId> = effects.iter().map(undone::Effect::record).collect();
     let held = if merged.is_some() && !back.is_empty() {
-        belonging::read(&mut *connection, survivor, &back).await?
+        belonging::read(&mut *connection, survivor, &back, merged).await?
     } else {
         Vec::new()
     };

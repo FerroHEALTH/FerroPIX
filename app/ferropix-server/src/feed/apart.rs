@@ -215,7 +215,7 @@ pub async fn separate(
         };
         return Ok((transaction, separated));
     }
-    let held = belonging::read(&mut transaction, asked.person, &[asked.record]).await?;
+    let held = belonging::read(&mut transaction, asked.person, &[asked.record], None).await?;
     let person: Uuid = sqlx::query_scalar("INSERT INTO pix.person DEFAULT VALUES RETURNING id")
         .fetch_one(&mut *transaction)
         .await?;

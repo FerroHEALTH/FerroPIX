@@ -49,18 +49,21 @@ pub(super) async fn ask(
     Ok(())
 }
 
-/// Asks the open question about `value`, which left its first patient for `now`, of those it
-/// can be of from here on.
+/// Asks the open question about `value`, which `now` has and another patient was the first of,
+/// of those it can be of from here on.
 pub(super) async fn passed(
     connection: &mut PgConnection,
     value: Uuid,
     now: PersonId,
 ) -> Result<(), StoreError> {
-    let open: Option<Open> = sqlx::query_as(
-        "SELECT q.id, q.value, true AS first, q.aside
+    let open: Option<Open> = sqlx::query_as(concat!(
+        within!(),
+        " SELECT q.id, q.value, true AS first, q.aside, false AS rest
          FROM pix.pseudonym_question q
-         WHERE q.value = $1 AND q.state = 'open' AND NOT q.aside",
-    )
+         WHERE q.value = $2 AND q.state = 'open' AND NOT q.aside
+           AND coalesce(q.first_person NOT IN (SELECT id FROM within), true)",
+    ))
+    .bind([now.uuid()])
     .bind(value)
     .fetch_optional(&mut *connection)
     .await?;
@@ -71,11 +74,12 @@ pub(super) async fn passed(
 }
 
 /// Follows the records `moved`, which left one of `sides` for the other, in the open questions
-/// that name the person they left for no other record, and returns the pseudonyms set aside of
-/// which the doubt is over, each of the patient it is of now.
+/// that name the person they left, and returns the pseudonyms set aside of which the doubt is
+/// over, each of the patient it is of now.
 ///
-/// A record counts when it was in the person as the pseudonym was made. About one that its first
-/// patient has, one that was there at any time until the question counts too: its results can
+/// The patient they went to takes the place of the one they left, and stands beside them when a
+/// record that counts is there still. A record counts when it was in the person as the pseudonym
+/// was made, or in the one of its first patient at any time until the question: its results can
 /// stand under it as well.
 ///
 /// One that its first patient has meanwhile is left to them ([`passed`]).
@@ -108,17 +112,23 @@ pub(super) async fn follow(
                             AND (upper_inf(l.valid) OR upper(l.valid) > s.minted_at)
              WHERE NOT a.aside
              UNION
+             SELECT a.id, l.record_id
+             FROM asked a JOIN pix.pseudonym s ON s.value = a.value
+             JOIN pix.link l ON l.person_id IN (s.minted_for, a.first_person)
+                            AND lower(l.valid) < a.stated_at
+                            AND (upper_inf(l.valid) OR upper(l.valid) > s.minted_at)
+             WHERE a.aside
+             UNION
              SELECT m.question, r.replaced_by
              FROM made m JOIN pix.source_record r ON r.id = m.record
              WHERE r.replaced_by IS NOT NULL
          )
-         SELECT a.id, a.value, a.first, a.aside
+         SELECT a.id, a.value, a.first, a.aside, EXISTS (
+                    SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
+                    WHERE m.question = a.id AND m.record <> ALL($2)
+                      AND l.person_id = ANY($1) AND upper_inf(l.valid)) AS rest
          FROM asked a
          WHERE EXISTS (SELECT 1 FROM made m WHERE m.question = a.id AND m.record = ANY($2))
-           AND NOT EXISTS (
-               SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
-               WHERE m.question = a.id AND m.record <> ALL($2)
-                 AND l.person_id = ANY($1) AND upper_inf(l.valid))
          ORDER BY a.id",
     ))
     .bind([sides.staying.uuid()])
@@ -127,11 +137,41 @@ pub(super) async fn follow(
     .await?;
     let mut known = Vec::new();
     for one in &open {
-        if !replace(connection, one, (sides.staying, sides.leaving)).await? && one.aside {
+        if one.rest {
+            beside(connection, one.id, sides.leaving).await?;
+        } else if !replace(connection, one, (sides.staying, sides.leaving)).await? && one.aside {
             known.push((one.value, sides.leaving));
         }
     }
     Ok(known)
+}
+
+/// Names `person` in the open question `question` too, unless they are in it, and states it
+/// anew.
+async fn beside(
+    connection: &mut PgConnection,
+    question: Uuid,
+    person: PersonId,
+) -> Result<(), StoreError> {
+    sqlx::query(concat!(
+        within!(),
+        ", named AS (
+             INSERT INTO pix.pseudonym_question_other (question, person)
+             SELECT q.id, $1[1] FROM pix.pseudonym_question q
+             WHERE q.id = $2
+               AND coalesce(q.first_person NOT IN (SELECT id FROM within), true)
+               AND NOT EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                               WHERE o.question = q.id AND o.person IN (SELECT id FROM within))
+             RETURNING question
+         )
+         UPDATE pix.pseudonym_question SET stated_in = NULL
+         WHERE id IN (SELECT question FROM named)",
+    ))
+    .bind([person.uuid()])
+    .bind(question)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 /// One open question of which a patient changes.
@@ -145,6 +185,8 @@ struct Open {
     first: bool,
     /// Whether the pseudonym is named at nobody.
     aside: bool,
+    /// Whether a record that counts stays with the patient who changes.
+    rest: bool,
 }
 
 /// One patient who stays in a question.

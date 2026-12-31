@@ -3,12 +3,12 @@
 
 //! Whose a pseudonym is once two persons are taken apart (#1466, #1470).
 //!
-//! A pseudonym belongs to the records its person held when it was made. So it is read
-//! whose each one is before the persons change, and each then stands on its patient. But
-//! while the records of both were one patient, results of both can be filed under each. So the
-//! current one stays with the patient whose record is read by it, whoever it was made for, one
-//! that goes back to its patient is theirs again, and a steward is asked whose the results are.
-//! A former one that can be of either is named at nobody until the answer. It is the same
+//! While the records of both were one patient, results of both can be filed under each
+//! pseudonym. So the current one stays with the patient whose record is read by it, whoever it
+//! was made for, the undo of a merge gives the patient who comes back what they had, and a
+//! steward is asked whose the results are. A former one goes by every record that was in its
+//! person since it was made: to the patient who has them all, and to nobody until the answer
+//! when either has one. It is the same
 //! whether a steward or a Source takes them apart (#1472). Each of the two
 //! has a current one of their own afterwards, so that what comes next has a place that is
 //! theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
@@ -24,15 +24,18 @@ use crate::store::StoreError;
 use crate::store::pseudonym;
 use crate::store::record::{PersonId, RecordId};
 
-/// Whose a pseudonym is by the records its person held when it was made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whose a former pseudonym is by the records its person held since it was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 enum Whose {
     /// The patient whose records stay.
     Staying,
+    /// The patient whose records stay as far as anybody knows, so a steward is asked.
+    Doubted,
     /// The patient whose records leave.
     Leaving,
     /// Either's.
-    Unknown,
+    Either,
 }
 
 /// The two persons after they were taken apart.
@@ -75,36 +78,26 @@ pub(super) struct Held {
     /// The one the record of the patient is read by in that domain: their own one, or the last
     /// one given back while they have none.
     current: Option<Uuid>,
-    /// Whether a record that leaves was in its person when it was made.
-    leaves: bool,
-    /// Whether a record that stays was.
-    stays: bool,
+    /// Whose it is when it is a former one.
+    whose: Whose,
 }
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Held")
             .field("domain", &self.domain)
-            .field("leaves", &self.leaves)
-            .field("stays", &self.stays)
+            .field("whose", &self.whose)
             .finish_non_exhaustive()
     }
 }
 
-impl Held {
-    /// Whose it is, `None` when no record that is left says so.
-    const fn whose(&self) -> Option<Whose> {
-        match (self.stays, self.leaves) {
-            (true, true) => Some(Whose::Unknown),
-            (true, false) => Some(Whose::Staying),
-            (false, true) => Some(Whose::Leaving),
-            (false, false) => None,
-        }
-    }
-}
-
 /// Reads whose the pseudonyms of the active `person` are, when the records `leaving` leave
-/// it, the one made last first.
+/// it, the one made last first. `back` is the person an undo brings back, who has what stands on
+/// them.
+///
+/// Every record counts that was in the person of the pseudonym since it was made, and for one
+/// that a steward gave to a patient, every record of that patient since. The record it was given
+/// by says whose it is before the others do.
 ///
 /// A record its Source replaced counts as the one that replaced it, but for one that leaves:
 /// the undo of that merge gives it back.
@@ -112,29 +105,46 @@ pub(super) async fn read(
     connection: &mut PgConnection,
     person: PersonId,
     leaving: &[RecordId],
+    back: Option<PersonId>,
 ) -> Result<Vec<Held>, StoreError> {
     let leaving: Vec<Uuid> = leaving.iter().map(|record| record.uuid()).collect();
     Ok(sqlx::query_as(concat!(
-        "WITH RECURSIVE tree (id) AS (
-             SELECT $1::uuid
+        "WITH RECURSIVE tree (id, back) AS (
+             SELECT $1::uuid, false
              UNION
-             SELECT p.id FROM pix.person p JOIN tree t ON p.merged_into = t.id
-         ), made (value, record) AS (
-             SELECT s.value, l.record_id
+             SELECT p.id, t.back OR p.id IS NOT DISTINCT FROM $4
+             FROM pix.person p JOIN tree t ON p.merged_into = t.id
+         ), made (value, record, named) AS (
+             SELECT s.value, l.record_id, false
              FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id AND NOT s.returned
-             JOIN pix.link l ON l.person_id = coalesce(s.minted_for, s.person_id)
-                            AND l.valid @> s.minted_at
+             JOIN pix.link l ON l.person_id IN (s.minted_for, s.person_id)
+                            AND (upper_inf(l.valid) OR upper(l.valid) > s.minted_at)
              UNION
-             SELECT s.value, a.record_id
+             SELECT s.value, l.record_id, false
+             FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id
+             JOIN pix.person h ON h.id = s.person_id
+              AND NOT EXISTS (SELECT 1 FROM pix.link o WHERE o.person_id = h.id)
+             JOIN pix.link l ON l.person_id = h.merged_into
+                            AND (upper_inf(l.valid) OR upper(l.valid) > h.created_at)
+             UNION
+             SELECT s.value, a.record_id, true
              FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id AND s.returned
              JOIN pix.merge m ON m.merged_id = s.person_id AND m.reverted_at IS NULL
              JOIN pix.steward_action a ON a.merge_id = m.id AND a.kind = $3
                                       AND a.record_id IS NOT NULL
-         ), now (value, record) AS (
-             SELECT value, record FROM made
+         ), now (value, record, named) AS (
+             SELECT value, record, named FROM made
              UNION
-             SELECT n.value, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.record
+             SELECT n.value, r.replaced_by, n.named FROM now n JOIN pix.source_record r ON r.id = n.record
              WHERE r.replaced_by IS NOT NULL AND n.record <> ALL($2)
+         ), there (value, leaves, stays, named_leaves, named_stays) AS (
+             SELECT n.value, bool_or(n.record = ANY($2)), bool_or(l.id IS NOT NULL),
+                    bool_or(n.named AND n.record = ANY($2)),
+                    bool_or(n.named AND l.id IS NOT NULL)
+             FROM now n
+             LEFT JOIN pix.link l ON l.record_id = n.record AND l.person_id = $1
+                                 AND upper_inf(l.valid) AND n.record <> ALL($2)
+             GROUP BY n.value
          )
          SELECT s.value, s.domain_id AS domain, s.returned,
                 coalesce(
@@ -142,16 +152,20 @@ pub(super) async fn read(
                      WHERE o.person_id = $1 AND o.domain_id = s.domain_id), ",
         pseudonym::returned!("$1", "s.domain_id"),
         ") AS current,
-                EXISTS (SELECT 1 FROM now n WHERE n.value = s.value AND n.record = ANY($2)) AS leaves,
-                EXISTS (SELECT 1 FROM now n JOIN pix.link l ON l.record_id = n.record
-                        WHERE n.value = s.value AND n.record <> ALL($2)
-                          AND l.person_id = $1 AND upper_inf(l.valid)) AS stays
+                CASE WHEN t.back OR (e.named_leaves AND NOT e.named_stays) THEN 'leaving'
+                     WHEN e.named_stays AND NOT e.named_leaves AND e.leaves THEN 'doubted'
+                     WHEN e.leaves AND e.stays THEN 'either'
+                     WHEN e.leaves THEN 'leaving'
+                     WHEN e.stays THEN 'staying'
+                     ELSE 'doubted' END AS whose
          FROM tree t JOIN pix.pseudonym s ON s.person_id = t.id
+         LEFT JOIN there e ON e.value = s.value
          ORDER BY s.minted_at DESC, s.value",
     ))
     .bind(person.uuid())
     .bind(&leaving)
     .bind(RETURN)
+    .bind(back.map(PersonId::uuid))
     .fetch_all(&mut *connection)
     .await?)
 }
@@ -198,18 +212,21 @@ pub(super) async fn asked(
     .await?)
 }
 
-/// Puts `one`, a former pseudonym, on its patient of `sides`, and asks about one that goes back
-/// to the patient who leaves or can be of either.
+/// Puts `one`, a former pseudonym, on its patient of `sides`, and asks about each but one that
+/// only the patient who stays had.
 async fn place(connection: &mut PgConnection, one: &Held, sides: Sides) -> Result<(), StoreError> {
     let given = (one.value, one.returned);
-    match one.whose() {
-        None => Ok(()),
-        Some(Whose::Staying) => give(connection, given, sides.staying).await,
-        Some(Whose::Leaving) => {
+    match one.whose {
+        Whose::Staying => give(connection, given, sides.staying).await,
+        Whose::Doubted => {
+            give(connection, given, sides.staying).await?;
+            doubt::ask(connection, one.value, sides, false).await
+        }
+        Whose::Leaving => {
             give(connection, given, sides.leaving).await?;
             doubt::ask(connection, one.value, sides.turned(), false).await
         }
-        Some(Whose::Unknown) => {
+        Whose::Either => {
             withdraw(connection, one.value).await?;
             doubt::ask(connection, one.value, sides, true).await
         }
@@ -235,8 +252,8 @@ async fn owned(
     Ok(minted)
 }
 
-/// Gives the pseudonym `value` to `person`, unless it leads there already; `returned` when a
-/// steward gave it back before.
+/// Gives the pseudonym `value` to `person`, unless it leads there already, and an open question
+/// about it with it; `returned` when a steward gave it back before.
 async fn give(
     connection: &mut PgConnection,
     (value, returned): (Uuid, bool),
@@ -254,16 +271,14 @@ async fn give(
     .bind(value)
     .fetch_one(&mut *connection)
     .await?;
-    if there {
-        return Ok(());
+    if !there {
+        let receiver = if has {
+            empty(connection, Some(person)).await?
+        } else {
+            person.uuid()
+        };
+        hand_over(connection, value, receiver, has && returned).await?;
     }
-    let receiver = if has {
-        empty(connection, Some(person)).await?
-    } else {
-        person.uuid()
-    };
-    hand_over(connection, value, receiver, has && returned).await?;
-    // A question about one its patient still has goes with it.
     doubt::passed(connection, value, person).await
 }
 

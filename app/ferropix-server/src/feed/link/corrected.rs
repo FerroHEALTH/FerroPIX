@@ -95,7 +95,7 @@ pub(super) async fn left(
         record: Some(me.record),
         ..Subjects::default()
     };
-    let held = belonging::read(connection, person, &[me.record]).await?;
+    let held = belonging::read(connection, person, &[me.record], None).await?;
     let action = write::recorded(connection, CORRECTED, context, subjects, None).await?;
     close_link(connection, me.record, action).await?;
     Ok(Some(held))

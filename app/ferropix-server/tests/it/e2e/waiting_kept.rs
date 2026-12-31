@@ -19,7 +19,7 @@ use super::operator::{document, get};
 use super::waiting_person::{another, asked, asking, one, questions, undo};
 
 /// Whether the record says that its patient died.
-async fn dead(sent: &Sent) -> bool {
+pub(super) async fn dead(sent: &Sent) -> bool {
     sqlx::query_scalar(
         "SELECT coalesce(v.demographics ->> 'deceasedBoolean', 'true') <> 'false'
                 AND (v.demographics ? 'deceasedBoolean' OR v.demographics ? 'deceasedDateTime')

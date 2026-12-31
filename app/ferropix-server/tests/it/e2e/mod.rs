@@ -76,6 +76,7 @@ mod twins;
 mod two_numbers;
 mod undone;
 mod unread;
+mod waiting_death;
 mod waiting_kept;
 mod waiting_number;
 mod waiting_pairs;

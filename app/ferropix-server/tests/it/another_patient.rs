@@ -126,3 +126,26 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named() {
     let first = changed(&nothing, &subject(&patient(&ada, born)), None).unwrap();
     assert!(!first.any(), "what was not known before is no change");
 }
+
+#[test]
+fn initials_written_together_count_by_the_first_one() {
+    let patient = |given: &str, born: &str| {
+        format!(
+            r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma","given":[{given}]}}],"birthDate":"{born}"}}"#
+        )
+    };
+    for (one, other, apart) in [
+        (r#""J.M.""#, r#""Johannes""#, false),
+        (r#""J.M.""#, r#""Johannes","Maria""#, false),
+        (r#""J. M.""#, r#""J.""#, false),
+        (r#""J.M.""#, r#""Pieter""#, true),
+        (r#""J.M.""#, r#""Maria""#, true),
+        (r#""J.M.""#, r#""P.M.""#, true),
+        (r#""Jan Willem""#, r#""Johannes""#, true),
+    ] {
+        for (held, fed) in [(one, other), (other, one)] {
+            let (held, fed) = (patient(held, "1958-03-14"), patient(fed, "1985-03-14"));
+            assert_eq!(apart, another(&held, &fed), "{one} {other}");
+        }
+    }
+}

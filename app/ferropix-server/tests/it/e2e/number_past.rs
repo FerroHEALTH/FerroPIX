@@ -56,6 +56,8 @@ pub(super) struct Message {
     sex: &'static str,
     /// The national number stated beside the hospital's own.
     national: Option<usize>,
+    /// Whether it says that the patient died.
+    dead: bool,
     /// The first and the last day of the number, each empty when it is not stated.
     days: (&'static str, &'static str),
 }
@@ -69,6 +71,7 @@ pub(super) const MIRA: Message = Message {
     born: "1950-01-02",
     sex: "female",
     national: None,
+    dead: false,
     days: ("", ""),
 };
 
@@ -81,6 +84,7 @@ pub(super) const ILSE: Message = Message {
     born: "1950-11-30",
     sex: "female",
     national: None,
+    dead: false,
     days: ("", ""),
 };
 
@@ -140,6 +144,11 @@ impl Message {
         }
     }
 
+    /// The message that says that the patient died as well.
+    pub(super) const fn died(self) -> Self {
+        Self { dead: true, ..self }
+    }
+
     /// The `Patient` that states it.
     pub(super) fn patient(self) -> Value {
         let (system, value) = self.number();
@@ -160,13 +169,17 @@ impl Message {
         if !self.named.is_empty() {
             name["use"] = json!(self.named);
         }
-        json!({
+        let mut patient = json!({
             "resourceType": "Patient",
             "identifier": numbers,
             "name": [name],
             "gender": self.sex,
             "birthDate": self.born
-        })
+        });
+        if self.dead {
+            patient["deceasedBoolean"] = json!(true);
+        }
+        patient
     }
 
     /// The ADT^A08 `control` that states it.
@@ -191,10 +204,12 @@ impl Message {
             "anonymous" => "MSK",
             _ => "L",
         };
-        let sex = if self.sex == "male" {
-            "|M\rPV1"
+        let sex = if self.sex == "male" { "|M" } else { "|F" };
+        // PID-30, the death indicator, behind the sex of PID-8.
+        let died = if self.dead {
+            format!("{}Y", "|".repeat(22))
         } else {
-            "|F\rPV1"
+            String::new()
         };
         let sender = if self.local {
             "|ADT|EAST|"
@@ -204,7 +219,7 @@ impl Message {
         // XPN-7 says what the name is, behind the given names of XPN-2 and XPN-3.
         let second = 5 - self.given.matches('^').count();
         adt("A08", control, &number, 0, &digits(self.born))
-            .replacen("|F\rPV1", sex, 1)
+            .replacen("|F\rPV1", &format!("{sex}{died}\rPV1"), 1)
             .replacen("|ADT|EAST|", sender, 1)
             .replacen(
                 "Proefsma^Ada^^^^^L",
@@ -334,10 +349,11 @@ impl Sent {
         .expect("the day is over");
     }
 
-    /// Removes the number, which ITI-104 alone can.
-    async fn remove(&self) {
+    /// Removes the number of `message`, which ITI-104 alone can.
+    pub(super) async fn remove(&self, message: Message) {
         let pix = &self.v2.pix;
-        let uri = format!("/fhir/Patient?{}", condition(BSN_SYSTEM, bsn(0).expose()));
+        let (system, value) = message.number();
+        let uri = format!("/fhir/Patient?{}", condition(system, &value));
         let source = pix.source();
         let answer = pix
             .send(Method::DELETE, &uri, Some(&source), &[], None)
@@ -467,7 +483,7 @@ async fn a_message_from_before_a_correction_is_not_written_over_who_began_on_one
         // Her birth date was corrected, and then she was found to be the wrong person.
         sent.taken(MIRA.on(first), &[]).await;
         sent.taken(MIRA.born("1950-01-20").on(first), &[]).await;
-        sent.remove().await;
+        sent.remove(MIRA).await;
         sent.taken(ILSE.given("Mira").on(first), &[]).await;
         sent.refused(MIRA.on(first)).await;
         sent.has(ILSE.given("Mira"), 2).await;
@@ -523,7 +539,7 @@ async fn a_late_message_after_a_removal_does_not_open_the_number_to_the_next_pat
     for face in FACES {
         let mut sent = Sent::start(face).await;
         sent.taken(MIRA, &[]).await;
-        sent.remove().await;
+        sent.remove(MIRA).await;
         sent.taken(MIRA, &[]).await;
         let next = ILSE.given("Mira");
         sent.refused(next).await;
@@ -534,7 +550,7 @@ async fn a_late_message_after_a_removal_does_not_open_the_number_to_the_next_pat
         sent.taken(MIRA.on(first), &[]).await;
         sent.taken(MIRA.family("Verschuur").on(first), &[]).await;
         // Or she is removed again, and the next patient has a record of their own.
-        sent.remove().await;
+        sent.remove(MIRA).await;
         sent.taken(next, &[]).await;
         sent.has(next, 2).await;
     }
@@ -683,7 +699,7 @@ async fn a_last_day_alone_is_no_proof_of_the_patient() {
         // The number was removed once.
         let mut sent = Sent::start(face).await;
         sent.taken(MIRA.on(last), &[]).await;
-        sent.remove().await;
+        sent.remove(MIRA).await;
         sent.taken(MIRA.on(last), &[]).await;
         sent.refused(ILSE.given("Mira").on(last)).await;
         sent.refused(MIRA.family("Verschuur").on(last)).await;
@@ -727,7 +743,7 @@ async fn the_refusal_that_asks_whose_it_is_leads_the_next_patient_to_a_record_of
             // The number was removed once.
             let mut sent = Sent::start(face).await;
             sent.taken(MIRA, &[]).await;
-            sent.remove().await;
+            sent.remove(MIRA).await;
             sent.taken(MIRA, &[]).await;
             sent.refused(next.on(days)).await;
             sent.taken(MIRA.on(("", "2021-01-31")), &["number"]).await;
@@ -864,7 +880,7 @@ async fn a_last_day_that_is_over_is_no_proof_under_a_number_with_a_past() {
             let mut sent = Sent::start(face).await;
             if removed {
                 sent.taken(MIRA, &[]).await;
-                sent.remove().await;
+                sent.remove(MIRA).await;
                 sent.taken(MIRA.on(AHEAD), &[]).await;
             } else {
                 let first = ILSE.on(("2019-01-01", "2020-01-31"));

@@ -209,3 +209,84 @@ async fn a_first_national_number_or_none_is_no_question() {
     ])
     .await;
 }
+
+#[tokio::test]
+async fn an_initial_of_the_first_patient_is_not_refused_as_the_other_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let son = SON.given("P.");
+        let mut sent = asking(face, FATHER, son).await;
+        another(&sent, &asked(&sent, 1).await).await;
+        sent.taken(FATHER.given("P."), &["name"]).await;
+        sent.taken(FATHER, &["name"]).await;
+        sent.refused(son).await;
+        sent.taken(FATHER.given("P.").died(), &["name"]).await;
+    }
+}
+
+#[tokio::test]
+async fn a_twin_without_his_national_number_does_not_end_the_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    let nameless = MIRA.given("Gijs").sex("male").local();
+    for face in FACES {
+        let mut sent = asking(face, FATHER, TWIN).await;
+        sent.refused(nameless).await;
+        sent.refused(nameless).await;
+        // The one message with the number stays beside the last one without it.
+        asked(&sent, 2).await;
+        sent.taken(TWIN.national(1), &["name"]).await;
+        sent.has(TWIN.national(1), 1).await;
+        assert!(
+            questions(&sent).await.is_empty(),
+            "{face:?}: the source answered with the number held"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_number_left_out_since_still_tells_a_twin_apart() {
+    if !e2e_enabled() {
+        return;
+    }
+    let unnumbered = MIRA.given("Pieter").sex("male").local();
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(FATHER, &[]).await;
+        sent.taken(unnumbered, &[]).await;
+        sent.refused(TWIN).await;
+        sent.taken(FATHER.born("1950-01-20"), &[]).await;
+        sent.taken(unnumbered, &[]).await;
+        sent.refused(unnumbered.national(2).died()).await;
+        sent.has(unnumbered, 1).await;
+    }
+}
+
+#[tokio::test]
+async fn the_number_of_a_patient_before_a_removal_or_an_undo_is_not_the_next_one_s() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (first, second) = (MIRA.local(), ILSE.local());
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(first.national(1), &[]).await;
+        sent.remove(first).await;
+        sent.taken(second, &[]).await;
+        sent.taken(second.given("Else").national(2), &["name"])
+            .await;
+        assert!(questions(&sent).await.is_empty(), "{face:?}: a removal");
+
+        let mut sent = asking(face, first, second.national(2)).await;
+        let answer = asked(&sent, 1).await;
+        let answered = one(&sent, &answer).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        let undone = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+        sent.taken(first.born("1950-01-03").national(1), &[]).await;
+        sent.has(first.born("1950-01-03"), 1).await;
+    }
+}

@@ -36,6 +36,8 @@ GET /operator/pseudonym-domains
 POST /operator/pseudonym-domains
 GET /operator/pseudonym-domains/{id}
 PATCH /operator/pseudonym-domains/{id}
+GET /operator/pseudonyms/questions
+POST /operator/pseudonyms/questions/{id}/answer
 POST /operator/pseudonyms/resolve
 POST /operator/search/demographics
 POST /operator/search/identifier

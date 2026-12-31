@@ -27,7 +27,7 @@ use crate::auth::{
 use crate::support::Secrets;
 
 /// The operator routes this build serves, by interaction.
-pub(crate) const SERVED: [&str; 46] = [
+pub(crate) const SERVED: [&str; 48] = [
     "operator-questions",
     "operator-question",
     "operator-question-answer",

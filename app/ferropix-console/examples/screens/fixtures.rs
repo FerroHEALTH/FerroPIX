@@ -92,9 +92,9 @@ pub(super) fn person() -> serde_json::Value {
               "last_fed": "2026-12-18T08:02:00Z" },
             { "handle": { "record": "r-gp" }, "domain": gp, "last": "218", "state": "active",
               "last_fed": "2026-12-17T10:00:00Z", "link": { "kind": "merge", "made_by": "Ava Steward", "made_at": "2026-12-16T10:12:00Z" } },
-            { "handle": { "record": "r-lab" }, "domain": lab, "last": "804", "state": "active",
+            { "handle": { "record": "0193f2b0-1a2b-7000-8000-0000000010ab" }, "domain": lab, "last": "804", "state": "active",
               "last_fed": "2026-12-02T08:40:00Z", "link": { "kind": "probabilistic", "made_by": "ferropix", "made_at": "2026-12-02T08:40:00Z" } },
-            { "handle": { "record": "r-old" }, "domain": old, "last": "055", "state": "removed", "retired": true,
+            { "handle": { "record": "0193f2b0-1a2b-7000-8000-0000000010ac" }, "domain": old, "last": "055", "state": "removed", "retired": true,
               "last_fed": "2025-06-02T08:40:00Z" }
         ],
         "records": [
@@ -102,9 +102,9 @@ pub(super) fn person() -> serde_json::Value {
               "demographics": demographics("Jordan A.", "+31 6 0000 0001") },
             { "id": "r-gp", "domain": gp, "version": 2, "received_at": "2026-12-17T10:00:00Z", "channel": "v2", "state": "active",
               "demographics": demographics("Jordan", "+31 6 0000 0009") },
-            { "id": "r-lab", "domain": lab, "version": 1, "received_at": "2026-12-02T08:40:00Z", "channel": "v2", "state": "active",
+            { "id": "0193f2b0-1a2b-7000-8000-0000000010ab", "domain": lab, "version": 1, "received_at": "2026-12-02T08:40:00Z", "channel": "v2", "state": "active",
               "demographics": { "names": [{ "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-01-01", "gender": "female" } },
-            { "id": "r-old", "domain": old, "version": 3, "received_at": "2025-06-02T08:40:00Z", "channel": "v2", "state": "removed", "retired": true,
+            { "id": "0193f2b0-1a2b-7000-8000-0000000010ac", "domain": old, "version": 3, "received_at": "2025-06-02T08:40:00Z", "channel": "v2", "state": "removed", "retired": true,
               "demographics": { "names": [{ "family": "Voorbeeldenberg-Proefstra", "given": ["Jordan"] }, { "family": "Sample", "given": ["Jordan A."] }], "birth_date": "1980-10-01",
                 "telecom": [{ "system": "phone", "value": "+31 6 0000 0042" }, { "system": "phone", "value": "+31 6 0000 0001" }] } }
         ],
@@ -113,7 +113,7 @@ pub(super) fn person() -> serde_json::Value {
             { "at": "2026-12-16T10:12:00Z", "actor": "Ava Steward", "reason": "Same patient, confirmed by the ward",
               "event": { "merged": { "merge": "0193f2a5-0000-7000-8000-00000000000b", "survivor": PERSON, "merged": "0193f2a3-d740-7000-8000-000000000009" } } },
             { "at": "2026-12-12T09:30:00Z", "actor": "hospital-ehr", "event": { "version": { "record": "r-ehr", "version": 4, "channel": "fhir" } } },
-            { "at": "2026-12-02T08:40:00Z", "event": { "linked": { "record": "r-lab", "kind": "probabilistic" } } }
+            { "at": "2026-12-02T08:40:00Z", "event": { "linked": { "record": "0193f2b0-1a2b-7000-8000-0000000010ab", "kind": "probabilistic" } } }
         ],
         "history_truncated": false, "undo": MERGE,
         "pseudonyms": [
@@ -433,7 +433,7 @@ pub(super) fn candidate() -> serde_json::Value {
             "identifiers": [
                 identifier(json!({ "record": "r-ehr" }), &ehr, "471", "2026-12-18T08:02:00Z"),
                 identifier(json!({ "carried": "c-bsn" }), &bsn, "123", "2026-12-18T08:02:00Z"),
-                identifier(json!({ "record": "r-lab" }), &lab, "804", "2026-12-02T08:40:00Z"),
+                identifier(json!({ "record": "0193f2b0-1a2b-7000-8000-0000000010ab" }), &lab, "804", "2026-12-02T08:40:00Z"),
             ]
         },
         "b": {

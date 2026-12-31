@@ -67,7 +67,9 @@ type Payloads = (Uuid, Option<Vec<u8>>, Option<Vec<u8>>);
 type CarriedKey = (Uuid, i32, Uuid, Vec<u8>);
 
 /// The statements that find a row left under another key than the store's.
-const LEFT: [&str; 8] = [
+const LEFT: [&str; 10] = [
+    "SELECT key_id FROM pix.waiting_message WHERE key_id <> $1 LIMIT 1",
+    "SELECT key_id FROM pix.holder_question WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.source_record WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.carried_identifier WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.shared_number WHERE key_id <> $1 LIMIT 1",
@@ -76,6 +78,18 @@ const LEFT: [&str; 8] = [
     "SELECT key_id FROM pix.subscription WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_outbox WHERE key_id <> $1 LIMIT 1",
     "SELECT key_id FROM pix.audit_quarantine WHERE key_id <> $1 LIMIT 1",
+];
+
+/// The statements that read and rewrite what waits for a steward (#1428).
+const QUESTIONS: [(&str, &str); 2] = [
+    (
+        "SELECT id, message_sealed FROM pix.waiting_message WHERE key_id = $1 FOR UPDATE",
+        "UPDATE pix.waiting_message SET message_sealed = $2, key_id = $3 WHERE id = $1",
+    ),
+    (
+        "SELECT id, before_sealed FROM pix.holder_question WHERE key_id = $1 FOR UPDATE",
+        "UPDATE pix.holder_question SET before_sealed = $2, key_id = $3 WHERE id = $1",
+    ),
 ];
 
 /// The tables of BALP records sealed under the store's key (#742).
@@ -166,6 +180,10 @@ pub async fn run(store: &Store, old: &Sealer, batch: i64) -> Result<ResealReport
             break;
         }
         tracing::info!(rewritten, "outbox payloads resealed in a batch");
+    }
+    for table in QUESTIONS {
+        let rewritten = reseal_questions(store, (old, new), table).await?;
+        tracing::info!(rewritten, "what waits for a steward is resealed");
     }
     for table in &AUDIT_TABLES {
         loop {
@@ -487,6 +505,31 @@ async fn reseal_outbox_batch(
     }
     transaction.commit().await?;
     Ok(rewritten)
+}
+
+/// Reseals what one of [`QUESTIONS`] holds under `old`, and returns how many rows it was. The
+/// digests of the names of a person who is another patient have no value to be made of again,
+/// so that person is asked about once more.
+async fn reseal_questions(
+    store: &Store,
+    (old, new): (&Sealer, &Sealer),
+    (select, update): (&'static str, &'static str),
+) -> Result<usize, StoreError> {
+    let mut transaction = store.pool().begin().await?;
+    let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(select)
+        .bind(old.key_id().as_bytes().as_slice())
+        .fetch_all(&mut *transaction)
+        .await?;
+    for (id, sealed) in &rows {
+        sqlx::query(update)
+            .bind(id)
+            .bind(new.seal(*id, &old.open(*id, sealed)?)?)
+            .bind(new.key_id().as_bytes().as_slice())
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(rows.len())
 }
 
 /// Reseals one batch of BALP records of `table` written under `old`, and

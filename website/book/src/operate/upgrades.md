@@ -144,7 +144,7 @@ gets no record back by this: have them sent under a number that is theirs now.
 ## Numbers that were removed or passed on, from v0.0.78
 
 **Under the numbers a hospital gives itself, those of a `local` domain, a message about another
-person is still written over the patient who has the number**
+person is still written over the patient who has the number, until v0.0.79**
 ([#1428](https://github.com/FerroHEALTH/FerroPIX/issues/1428)). Nothing is refused there. The source
 gets a warning at `Patient.name` or `Patient.birthDate`, or at PID-5 or PID-7, which says that the
 given name, the birth date, or the family name and the birth date were changed and asks whether it
@@ -242,6 +242,55 @@ one that is sent again: a request says no time. The next patient without a first
 written over the one before. The answer now has a warning, which is expected when the source takes
 the last day away on purpose. When the request was an old one, send the patient again with the last
 day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
+
+## A message about another person under a hospital's own number, from v0.0.79
+
+This concerns the numbers a system gives itself, those of a `local` domain. A message with
+another given name and another birth date than the patient who has the number was written over
+that patient, with a warning. Now it waits for a data steward, and nothing of it is in the index
+until they answer ([who decides, and how](steward-guide.md#same-patient)).
+
+**Before the upgrade, agree who answers.** It is a data steward, somebody who can look in the
+source system or ask the ward. Agree also who does it at night and at the weekend: until the
+answer, the results and letters filed under the number are found under the patient who had it
+first. Set an alarm on the two gauges `ferropix_questions_open` and
+`ferropix_questions_oldest_age_seconds` of [`GET {base}/metrics`](operations.md).
+
+**What an interface engine sees:**
+
+- **over HL7 v2, `AA` with a warning, and it does not mean done.** The ERR segment has the place
+  `PID^1^3^1^1`, the code `207`, the severity `W` and a text that begins with "not yet in the
+  index, kept for a data steward". The message is kept, so the engine goes on and does not send
+  it again. An engine that reads only MSA-1 sees no difference: have it report this ERR;
+- **over ITI-104, `422`** with the same words. FHIR R4 has no answer to an update that says
+  "kept". The request is kept all the same, so do not send it again;
+- **`AE` or `422` with "a data steward said that this is another patient"** once a steward said
+  so. The source has to send that patient under a number of their own. An `AE` can stop the queue
+  of an engine.
+
+**While a question is open,** a message under that number that states neither the given name nor
+the birth date of the patient in the index waits as well, such as a death without a birth date. The
+steward sees that a death waits, and it stands first in the list.
+A message that states one of them is taken as before.
+
+**Tell the wards what they see at night.** Until the answer the number shows the first patient, and
+the second is not found by name, birth date or number. When the patient in the bed is the second
+one, do not use what the number shows: register them under a new number and send that. It works
+without a steward.
+
+**An urgent correction does not have to wait.** The source sends the new name with the birth date
+as it was, and then the birth date in a second message. Both are taken, and the question ends.
+
+**Have the systems that register an unknown patient or a newborn send the name with the use
+`temp`,** or `TEMP` in XPN-7. Then the real name is taken in one message in the ordinary cases
+([which ones](matching.md#the-number-a-record-is-fed-under)). Without that use FerroPIX reads
+"Unknown" as a name, and the message that names the patient waits.
+
+**Not every second patient is caught.** Twins, a father and son with one given name, a missing name
+or birth date, an initial in common and a person sent in two messages are still written over the
+patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
+
+A patient who was written over before the upgrade stays as they are. Nothing asks about them.
 
 ## Rolling back
 

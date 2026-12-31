@@ -481,8 +481,47 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   ([HL7 v2](../integrate/hl7v2-face.md#when-a-message-is-refused), [ITI-104](../integrate/pixm-manager.md#feed-the-cross-reference-iti-104)).
 
 The first patient ever fed under a number is found by it at once, also when its period
-begins later. In a `local` domain none of this applies: the number is the key of the
-system's own record, and its end changes nothing.
+begins later. In a `local` domain the number is the key of the system's own record, and its end
+changes nothing.
+
+**A number of a `local` domain does not pass on to another patient.** A message that changes the
+given name and the birth date at once waits for a data steward, who says whether both are one
+patient ([Same patient?](steward-guide.md#same-patient)). Nothing of it is in the index until
+then. The answer is `AA` with a warning in HL7 v2 and `422` in ITI-104, and it says that the
+message is kept. The source has two ways that do not wait:
+
+- **the same patient:** send the new name with the birth date as it was, then the birth date in a
+  second message;
+- **another patient:** send them under a number of their own.
+
+A patient without a name of their own, sent with the use `temp` or `anonymous` or as `TEMP` in
+XPN-7, gets a name and another birth date in one message, with a warning at each, when one of
+these holds and the sex does not change:
+
+- the two birth dates are at most 7 days apart, as with a newborn;
+- none was held;
+- the one held can be an estimate, a year alone or 1 January, and both are adults, as with an
+  unknown patient of the emergency department. **Somebody who was really born on 1 January is
+  treated the same.**
+
+Every other such message waits. Without the use FerroPIX reads "Unknown" as a name.
+
+**What still goes over the patient who has the number.** The rule asks for another given name and
+another birth date in one message. These are written on that patient, with at most a warning:
+
+- twins, who have the same birth date;
+- a person with the same given name, such as a father and son;
+- a given name or a birth date that is missing on either side;
+- a second name or an initial in common: "Mira" and "Ilse M." count as sharing one. HL7 v2 messages
+  often have initials in PID-5.3;
+- another person whose name and birth date come in two messages;
+- a master identity of ITI-93.
+
+After "another patient" that person is refused by their first given name, also with the birth date of
+the patient who has the number.
+
+A master identity of ITI-93 is not asked: its manager can come to state another of its records. No
+specification governs this: these limits are FerroPIX's own.
 
 A Source's own `replaced-by`, A40 or ITI-93 merge otherwise joins two patients whatever
 they hold.

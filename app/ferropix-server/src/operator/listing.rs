@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use crate::auth::table::Route;
 use crate::operator::{
-    Operator, deliveries, erased_numbers, erasures, merged, persons, separate, shared_numbers,
-    subscriptions, two_numbers,
+    Operator, deliveries, erased_numbers, erasures, merged, persons, questions, separate,
+    shared_numbers, subscriptions, two_numbers,
 };
 
 /// The most name words a text filter reads; the rest are left out.
@@ -87,6 +87,22 @@ pub fn handler(
         (Method::POST, "/operator/erased-numbers/accept") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { erased_numbers::accept(&operator, request).await }
+        }),
+        (Method::GET, "/operator/questions") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { questions::list(&operator, request).await }
+        }),
+        (Method::GET, "/operator/questions/{id}") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { questions::one(&operator, request).await }
+        }),
+        (Method::POST, "/operator/questions/{id}/answer") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { questions::answer(&operator, request).await }
+        }),
+        (Method::POST, "/operator/questions/{id}/undo") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { questions::undo(&operator, request).await }
         }),
         (Method::GET, "/operator/deliveries") => on(filter, move || {
             let operator = Arc::clone(&operator);

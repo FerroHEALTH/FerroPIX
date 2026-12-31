@@ -105,7 +105,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -121,6 +121,8 @@ impl Case {
         Self::FeedErased,
         Self::FeedSurvivorNotFound,
         Self::FeedHolderUnclear(Unclear::Another),
+        Self::FeedHolderUnclear(Unclear::Person),
+        Self::FeedHolderUnclear(Unclear::Said),
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Returned),
         Self::FeedHolderUnclear(Unclear::Early),
@@ -251,7 +253,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 29] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 31] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -362,6 +364,20 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Person),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Said),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

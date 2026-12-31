@@ -12,7 +12,7 @@ use laravel::routing::Router;
 
 use crate::http::handlers::{
     audit, auth, commands, console, domains, errors, language, merges, overview, pairs, persons,
-    preferences, pseudonyms, queue, search, sources,
+    preferences, pseudonyms, questions, queue, search, sources,
 };
 use crate::http::middleware::signed_in::signed_in;
 use crate::sign_in::{ConsolePages, EXPIRED, SIGN_IN, SIGNED_OUT};
@@ -34,6 +34,10 @@ pub fn web(route: &mut Router) {
         route.get("/queue", queue::index);
         route.get("/pairs/{pair}", pairs::show);
         route.post("/pairs/{pair}/decide", pairs::decide);
+        route.get("/questions", questions::index);
+        route.get("/questions/{question}", questions::show);
+        route.post("/questions/{question}/answer", questions::answer);
+        route.post("/questions/{question}/undo", questions::undo);
         route.get("/merges", merges::index);
         route.post("/merges", merges::filter);
         route.get("/merges/{merge}", merges::show);

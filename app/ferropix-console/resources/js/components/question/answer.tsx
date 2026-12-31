@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+import { Button, ConfirmDialog, ErrorState, Label, Textarea, toast } from '@ferrohealth/ui';
+import { router } from '@inertiajs/react';
+import { useRef, useState } from 'react';
+
+import { useConsoleMessages } from '@/lang';
+import { postJson, Refused } from '@/lib/fetch';
+import type { Question, QuestionVerdict } from '@/types/question';
+
+type Act = QuestionVerdict | 'undo';
+
+/**
+ * The reason and what a steward says: one patient or another patient while the question is open, and the undo once
+ * it is answered. Each names its effect before it is confirmed, and a refusal shows in place.
+ */
+export function AnswerBar({ question }: Readonly<{ question: Question }>) {
+    const q = useConsoleMessages().questions;
+    const [reason, setReason] = useState('');
+    const [asking, setAsking] = useState<Act | null>(null);
+    const [refusal, setRefusal] = useState<Refused | null>(null);
+    const [processing, setProcessing] = useState(false);
+    const field = useRef<HTMLTextAreaElement>(null);
+    const last = question.messages.at(-1);
+    // A FHIR message states the whole patient, so what it leaves out goes.
+    const whole = question.messages.some((message) => message.channel === 'fhir');
+
+    const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
+        'one-patient': {
+            title: q.oneTitle,
+            text: whole ? `${q.oneText} ${q.oneWholeText}` : q.oneText,
+            confirm: q.one,
+            saved: q.savedOne,
+        },
+        'another-patient': {
+            title: q.anotherTitle,
+            text: question.death ? q.anotherDeathText : q.anotherText,
+            confirm: q.another,
+            saved: q.savedAnother,
+        },
+        undo: {
+            title: q.undoTitle,
+            text: question.state === 'one-patient' ? q.undoOneText : q.undoAnotherText,
+            confirm: q.undo,
+            saved: q.undone,
+        },
+    };
+    const start = (act: Act) => (reason.trim() === '' ? field.current?.focus() : setAsking(act));
+    const confirm = async (act: Act) => {
+        setProcessing(true);
+        setRefusal(null);
+        const read = { version: String(question.record.head_version), reason: reason.trim() };
+        try {
+            const made: { written: boolean } = await (act === 'undo'
+                ? postJson(`/questions/${question.id}/undo`, read)
+                : postJson(`/questions/${question.id}/answer`, { ...read, verdict: act, message: last?.id ?? '' }));
+            toast.success(made.written ? words[act].saved : q.savedNothing);
+            router.visit('/questions');
+        } catch (error) {
+            setRefusal(error instanceof Refused ? error : new Refused(503));
+        } finally {
+            setAsking(null);
+            setProcessing(false);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-3">
+            {refusal === null ? null : (
+                <ErrorState
+                    status={refusal.status}
+                    title={refusal.status === 409 ? q.changed : q.refused}
+                    onRetry={refusal.status === 409 ? () => router.reload() : undefined}
+                />
+            )}
+            <div className="grid gap-2">
+                <Label htmlFor="question-reason">{q.reason}</Label>
+                <Textarea
+                    id="question-reason"
+                    ref={field}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    aria-describedby="question-reason-hint"
+                />
+                <p id="question-reason-hint" className="text-sm text-muted-foreground">
+                    {q.reasonHint}
+                </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+                {question.state === 'open' ? (
+                    <>
+                        <Button variant="outline" disabled={processing} onClick={() => start('another-patient')}>
+                            {q.another}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            disabled={processing || question.joined}
+                            onClick={() => start('one-patient')}
+                        >
+                            {q.one}
+                        </Button>
+                    </>
+                ) : (
+                    <Button variant="outline" disabled={processing || question.changed} onClick={() => start('undo')}>
+                        {q.undo}
+                    </Button>
+                )}
+            </div>
+            <ConfirmDialog
+                open={asking !== null}
+                onOpenChange={(open) => (open ? undefined : setAsking(null))}
+                title={asking ? words[asking].title : ''}
+                description={asking ? words[asking].text : ''}
+                confirmLabel={asking ? words[asking].confirm : ''}
+                onConfirm={() => (asking ? void confirm(asking) : undefined)}
+                processing={processing}
+            />
+        </div>
+    );
+}

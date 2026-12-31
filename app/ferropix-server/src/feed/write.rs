@@ -7,6 +7,7 @@
 //! (`docs/architecture.md` §4.3). No specification governs the writes: our
 //! own design.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use fhir_types::r4::patient::Patient;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 use crate::config::section::domain::DomainKind;
 use crate::feed::change::Stated;
 use crate::feed::link::candidates::Binds;
+use crate::feed::unclear::{Holder, Question};
 use crate::feed::whose::compared;
 use crate::feed::{Context, Fed, FeedError};
 use crate::matching::blocking::Phonetic;
@@ -260,17 +262,10 @@ pub(super) struct Locked {
     pub ending: Option<i64>,
     /// When it began, as [`record::began`] reads it.
     pub began: jiff::Timestamp,
+    /// Whether a question stands on whose it is ([`crate::feed::waiting`]).
+    pub question: Question,
     /// Whether it is the patient's the message is about.
     pub holder: Holder,
-}
-
-/// Whether a locked record is known to be of the patient a message is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Holder {
-    /// It is, or its domain gives numbers to records alone.
-    Settled,
-    /// Its head is still to be asked ([`Changed::another`]).
-    Asked,
 }
 
 /// The [`Locked::ending`] of a record whose identifier had another holder, and of one that
@@ -279,13 +274,13 @@ const REISSUED: i64 = i64::MIN;
 const RETURNED: i64 = i64::MIN + 1;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
-/// removed, its person, when it began and its [`Locked::ending`].
-type LockedRow = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>);
+/// removed, its person, when it began, its [`Locked::ending`] and its [`Locked::question`].
+type LockedRow = (Uuid, i32, bool, bool, Option<Uuid>, i64, Option<i64>, bool);
 
 impl Locked {
     /// Returns the held record of `row`, locked with nothing asked of its holder.
     fn held(row: LockedRow) -> Result<Self, StoreError> {
-        let (id, head, active, removed, person, began, ending) = row;
+        let (id, head, active, removed, person, began, ending, standing) = row;
         Ok(Self {
             id: RecordId::from_uuid(id),
             created: false,
@@ -295,6 +290,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending,
             began: record::began(began)?,
+            question: Question::of(standing),
             holder: Holder::Settled,
         })
     }
@@ -316,18 +312,19 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
+            question: Question::None,
             holder: Holder::Asked,
         }
     }
 
-    /// Returns the record, asked whether it is of another patient than the message, which one
-    /// that was removed never is.
-    pub(super) fn asked(self) -> Self {
+    /// Returns the record, asked as `holder` whether it is of another patient than the message,
+    /// which one that was removed never is.
+    pub(super) fn asked(self, holder: Holder) -> Self {
         Self {
             holder: if self.removed {
                 Holder::Settled
             } else {
-                Holder::Asked
+                holder
             },
             ..self
         }
@@ -382,7 +379,7 @@ pub(super) async fn lock(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)),
                 extract(epoch FROM r.created_at)::bigint, ",
         ending!("r"),
-        " FROM pix.source_record r
+        ", r.standing FROM pix.source_record r
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former = 0
          FOR UPDATE OF r",
     ))
@@ -412,17 +409,18 @@ impl Head {
     }
 }
 
-/// [`lock_seeing_domains`]'s statement, written once.
+/// [`lock_seeing_domains`]'s statement, written once and borrowed: sqlx copies any other text.
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
-                    v.demographics::text, v.stated, r.began
+                    v.demographics::text, v.stated, r.began, r.standing
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
                         (SELECT l.person_id FROM pix.link l
                          WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
                         extract(epoch FROM s.created_at)::bigint AS began,
+                        s.standing,
                         {} AS ending
                  FROM pix.source_record s
                  WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.former = 0
@@ -459,22 +457,26 @@ async fn lock_seeing_domains(
         Option<String>,
         Option<Vec<u8>>,
         Option<i64>,
+        Option<bool>,
     );
-    let (fingerprint, id, head, active, removed, person, ending, demographics, stated, began): Row =
-        sqlx::query_as(sqlx::AssertSqlSafe(LOCK_SEEING_DOMAINS.as_str()))
-            .bind(domain.uuid())
-            .bind(hmac.as_slice())
-            .bind(completing)
-            .fetch_one(&mut *connection)
-            .await?;
+    let sql = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
+    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(domain.uuid())
+        .bind(hmac.as_slice())
+        .bind(completing)
+        .fetch_one(&mut *connection)
+        .await?;
+    let (fingerprint, id, head, active, removed, person, ending, text, stated, began, standing) =
+        row;
     let locked = match (id, head, active, removed, began) {
         (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
-            let row = (id, head, active, removed, person, began, ending);
+            let asked = standing == Some(true);
+            let row = (id, head, active, removed, person, began, ending, asked);
             Some(Locked::held(row)?)
         }
         _ => None,
     };
-    let head = demographics.map(|text| Head::read(text, stated.as_deref()));
+    let head = text.map(|text| Head::read(text, stated.as_deref()));
     Ok((locked, head, fingerprint))
 }
 
@@ -599,6 +601,7 @@ pub(super) async fn insert(
         person: None,
         ending: None,
         began: jiff::Timestamp::now(),
+        question: Question::None,
         holder: Holder::Settled,
     })
 }

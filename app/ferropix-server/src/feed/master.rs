@@ -165,6 +165,7 @@ impl Feeder {
                                 known: matches!(change, MasterChange::Update),
                             }),
                             stated: None,
+                            said: false,
                         },
                         patient,
                     )

@@ -24,6 +24,7 @@ use ferropix_operator_api::patient::{DomainRef, Masked, Summary};
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
+use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -33,6 +34,7 @@ use crate::feed::merging::{self, Change, MergeRequest, RevertError};
 use crate::feed::steward::DecideError;
 use crate::feed::{Context, undone};
 use crate::operator::candidates::TWO_IDENTIFIERS;
+use crate::operator::change::requested;
 use crate::operator::person::{UTC, carried, leading, records as person_records};
 use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, merged, opened, pair, snapshot, wire,
@@ -228,6 +230,22 @@ pub(super) fn reason(posted: &str) -> Result<String, Box<Response>> {
         return Err(Box::new(problem::refuse(Kind::ReasonRequired, NO_REASON)));
     }
     Ok(reason.to_owned())
+}
+
+/// Returns the parts, the id of the path, the body `T` a `POST` posts and the reason that
+/// `stated` finds in it.
+///
+/// # Errors
+///
+/// As [`requested`], and the refusal of a blank or a long reason.
+pub(super) async fn reasoned<T: DeserializeOwned>(
+    request: Request,
+    missing: &'static str,
+    stated: impl Fn(&T) -> String,
+) -> Result<(Parts, Uuid, T, String), Box<Response>> {
+    let (parts, id, posted) = requested::<T>(request, missing).await?;
+    let reason = reason(&stated(&posted))?;
+    Ok((parts, id, posted, reason))
 }
 
 /// The answer of a change the store did not make.

@@ -16,14 +16,15 @@ use sqlx::PgConnection;
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
-use crate::feed::{ahead, ended};
+use crate::feed::{ahead, ended, waiting};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::order::Standing;
+use crate::feed::unclear::Holder;
 use crate::feed::whose::{Periods, Target};
-use crate::feed::write::{self, Carried, Holder, Locked, Valid};
+use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
 };
@@ -192,6 +193,12 @@ impl Feeder {
         let now = jiff::Timestamp::now();
         let elsewhen = periods.is_some_and(Periods::elsewhen);
         let numbered = identity.domain.kind == DomainKind::Authoritative;
+        let holder = match identity.domain.kind {
+            DomainKind::Authoritative => Holder::Asked,
+            // A master identity of another manager can come to state another of its records.
+            _ if revising.master.is_some() || revising.said => Holder::Settled,
+            _ => Holder::Local,
+        };
         let unsure = |locked: &Locked| {
             let past = locked.removed || locked.returned();
             locked.unsure(now) || if past { numbered } else { elsewhen }
@@ -206,7 +213,7 @@ impl Feeder {
         };
         let Some(present) = locked.filter(|locked| restarted || unsure(locked)) else {
             return Ok(Target {
-                locked: locked.map(|locked| if numbered { locked.asked() } else { locked }),
+                locked: locked.map(|locked| locked.asked(holder)),
                 head,
                 from: None,
             });
@@ -217,7 +224,8 @@ impl Feeder {
     }
 
     /// Returns the record a message of `revising` with `patient` is written on, as [`Self::held`]
-    /// does, and how its periods stand to the one held of that record.
+    /// does, and how its periods stand to the one held of that record. A message that waits
+    /// with a question that stands on the record is refused here ([`waiting::ask`]).
     async fn standing(
         &self,
         transaction: &mut PgConnection,
@@ -228,6 +236,12 @@ impl Feeder {
         let periods = own_periods(identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
         let target = self.held(&mut *transaction, fed, identity, under).await?;
+        let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
+        if let Some(asked) = target.locked.filter(asked) {
+            // Boxed, so the other messages do not carry its size.
+            let keys = self.store.sealer();
+            Box::pin(waiting::ask(&mut *transaction, keys, &asked, patient)).await?;
+        }
         let held = (dated(target.locked), periods);
         let stated = Standing::read(transaction, held, (revising, identity)).await?;
         Ok((target, stated))
@@ -425,7 +439,7 @@ fn asking<'a>(
 ) -> Fed<'a> {
     let has = |stated: Option<Stated>, part| stated.is_some_and(|all| all.parts.has(part));
     let older = |part| has(revising.stated, part) && !has(fed.stated, part);
-    let asked = locked.is_some_and(|locked| locked.holder == Holder::Asked);
+    let asked = locked.is_some_and(|locked| locked.holder != Holder::Settled);
     if !asked || ![Part::Names, Part::BirthDate].into_iter().any(older) {
         return fed;
     }
@@ -513,5 +527,6 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         passed_on: false,
         period: None,
         changed: Changed::default(),
+        standing: locked.question.stands() && !locked.removed,
     }
 }

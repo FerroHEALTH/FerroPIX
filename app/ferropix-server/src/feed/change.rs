@@ -172,6 +172,12 @@ impl Parts {
         self.0 |= part.bit();
     }
 
+    /// Returns the set without `part`.
+    #[must_use]
+    pub const fn without(self, part: Part) -> Self {
+        Self(self.0 & !part.bit())
+    }
+
     /// Whether `part` is in the set.
     #[must_use]
     pub const fn has(self, part: Part) -> bool {
@@ -282,6 +288,17 @@ impl Stated {
     #[must_use]
     pub fn needs_history(&self, head: &Self) -> bool {
         head.late || self.at.zip(head.at).is_some_and(|(at, newest)| at < newest)
+    }
+
+    /// Whether this message leaves nothing to `before`: it states every part that one states and
+    /// is no older.
+    #[must_use]
+    pub fn replaces(&self, before: &Self) -> bool {
+        let every = before.parts.0 & !self.parts.0 == 0;
+        every
+            && before
+                .at
+                .is_none_or(|then| self.at.is_some_and(|now| then <= now))
     }
 
     /// Returns what this message still gives a record after `applied`, the

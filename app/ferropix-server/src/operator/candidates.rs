@@ -84,14 +84,7 @@ pub async fn list(operator: &Operator, request: Request) -> Response {
         Ok(query) => query,
         Err(refused) => return *refused,
     };
-    let (page, persons) = match read_queue(operator, &query).await {
-        Ok(read) => read,
-        Err(error) => return wire::failed(&error),
-    };
-    if let Err(refused) = wire::record_shown(operator, &parts, None, &persons).await {
-        return *refused;
-    }
-    outcome::body(StatusCode::OK, &page, wire::JSON)
+    wire::shown(operator, &parts, read_queue(operator, &query).await).await
 }
 
 /// Answers the candidate the matched route's `{id}` names.
@@ -109,23 +102,8 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
     persons.extend(candidate.others.iter().map(|other| other.person.clone()));
     persons.sort_unstable();
     persons.dedup();
-    if let Err(error) = wire::record_views(operator, &parts, &persons).await {
-        return wire::failed(&error);
-    }
-    let call = records::Call::of_request(&parts, &operator.endpoint);
-    let exchanges = persons
-        .iter()
-        .map(|person| {
-            records::operator::steward(
-                &call,
-                StewardAction::View,
-                &format!("Patient/{person}"),
-                Outcome::Success,
-            )
-        })
-        .collect();
-    if let Err(error) = wire::record(operator, &parts, exchanges).await {
-        return wire::unaudited(&error);
+    if let Err(refused) = wire::record_read(operator, &parts, &persons).await {
+        return *refused;
     }
     outcome::body(StatusCode::OK, &candidate, wire::JSON)
 }
@@ -618,7 +596,7 @@ fn birth(patient: &Patient) -> Birth {
 
 /// Reads the record `id` at `version`, its person and that person's
 /// identifiers, masked.
-async fn record(
+pub(super) async fn record(
     connection: &mut PgConnection,
     sealer: &crate::store::seal::Sealer,
     id: Uuid,

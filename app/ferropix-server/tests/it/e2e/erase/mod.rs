@@ -21,7 +21,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use fhir_types::codec::Value as Document;
 use uuid::Uuid;
 
-use super::decisions::fed;
+use super::decisions::{fed, patient};
 use super::feed_sender::context;
 use super::merges::{merge, preview};
 use super::pixm::{Harness, synthetic_seeds};
@@ -468,4 +468,26 @@ async fn the_history_is_write_once_for_every_other_statement() {
         .execute(&owner)
         .await;
     assert!(deleted.is_err(), "nor does the owner outside an erasure");
+}
+
+#[tokio::test]
+async fn a_message_that_waits_under_the_number_goes_with_the_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let store = &harness.store;
+    feed(&harness, HOSPITAL, Some(81), None).await;
+    let other = patient(HOSPITAL.0, HOSPITAL.1, "Verschuur", "Ilse", "1990-11-30");
+    let answer = harness.feed(HOSPITAL.0, HOSPITAL.1, &other).await;
+    assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+    let tables = ["holder_question", "waiting_message"];
+    for table in tables {
+        assert_eq!(1, count(store, table).await, "{table}");
+    }
+    let asked = asked(store, HOSPITAL).await;
+    erased(store, &asked).await.expect("erased");
+    for table in tables {
+        assert_eq!(0, count(store, table).await, "{table}");
+    }
 }

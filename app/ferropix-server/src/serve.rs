@@ -111,9 +111,8 @@ pub async fn serve_settings(
     let mounts = fhir::Mounts::of(profile, (&pixm, &pdqm), &pmir, &operator);
     let audit = audit_trail(&audit, &public_base_url, &store)?;
     let draining = audit.drain();
-    let listening = hl7v2::Listening::default();
+    let (listening, lifecycle) = (hl7v2::Listening::default(), Lifecycle::default());
     let health = registry(&store, &audit, &smart, hl7v2.as_ref().map(|_| &listening));
-    let lifecycle = Lifecycle::default();
     let at = fhir::Address {
         base: server.base_path.as_str(),
         public_base_url: &public_base_url,
@@ -166,6 +165,7 @@ pub async fn serve_settings(
     };
     let log = request_log(&telemetry_section, &telemetry, window, &backend);
     let health = Health::new(health, lifecycle.clone());
+    let watching = Some(feed::waiting::watch::start(&telemetry, store.clone()));
     let app = http::router(&server, health, Some(guarded), log, Some(telemetry));
     let served = serve_http(listener, app, &server, lifecycle, stopped).await;
     let restored = why_stopped(signal).await;
@@ -173,7 +173,7 @@ pub async fn serve_settings(
         mllp,
         sender,
         server.shutdown_timeout.get(),
-        [draining, reporting, reading],
+        [draining, reporting, reading, watching],
     )
     .await;
     store.close().await;
@@ -240,7 +240,7 @@ async fn wound_down(
     mllp: Option<tokio::task::JoinHandle<()>>,
     sender: tokio::task::JoinHandle<()>,
     drain: std::time::Duration,
-    tasks: [Option<tokio::task::JoinHandle<()>>; 3],
+    tasks: [Option<tokio::task::JoinHandle<()>>; 4],
 ) {
     if let Some(mllp) = mllp {
         drained(mllp).await;

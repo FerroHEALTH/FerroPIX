@@ -135,6 +135,7 @@ impl Feeder {
             passed_on: false,
             period: None,
             changed: Changed::default(),
+            standing: false,
         })
     }
 }

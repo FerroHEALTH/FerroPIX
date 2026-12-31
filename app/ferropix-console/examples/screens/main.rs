@@ -19,7 +19,7 @@ use app::sign_in::sign_in;
 use ferrohealth_session::clock::Clock;
 use ferropix_operator_api::candidate::{CandidateRow, Side, Status};
 use ferropix_operator_api::overview::{
-    Backlog, Behind, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
+    Asked, Backlog, Behind, DayCount, HourFeeds, HttpListener, Listeners, Merges, MllpListener,
     NotificationChannel, Overview, Queue, Quiet,
 };
 use ferropix_operator_api::patient::{DomainKind, DomainRef, Grade, Summary};
@@ -39,6 +39,11 @@ fn overview() -> Overview {
             open: 37,
             waiting_over_week: 12,
             deferred: 3,
+        },
+        questions: Asked {
+            open: 2,
+            deaths: 1,
+            oldest_seconds: 183_600,
         },
         records_created_24h: 184,
         records_linked_24h: 161,

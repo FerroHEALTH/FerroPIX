@@ -20,9 +20,11 @@ use ihe_atna::balp::{Exchange, Outcome};
 use secrecy::SecretString;
 use serde::de::DeserializeOwned;
 
+use crate::audit::records::operator::StewardAction;
 use crate::audit::reserve::{Pending, UNAUDITED};
 use crate::audit::{Unrecorded, records};
 use crate::operator::{Operator, OperatorError};
+use crate::outcome;
 use crate::problem::{self, Kind};
 use ferrohealth_telemetry::request_log::RequestId;
 
@@ -206,6 +208,22 @@ pub fn path_id(parts: &Parts) -> Option<uuid::Uuid> {
     path.split('/').nth(position).and_then(uuid)
 }
 
+/// Answers the document `read` returned with the persons it shows, once each is recorded as shown.
+pub async fn shown<T: serde::Serialize, P: std::fmt::Display>(
+    operator: &Operator,
+    parts: &Parts,
+    read: Result<(T, Vec<P>), OperatorError>,
+) -> Response {
+    let (document, persons) = match read {
+        Ok(read) => read,
+        Err(error) => return failed(&error),
+    };
+    if let Err(refused) = record_shown(operator, parts, None, &persons).await {
+        return *refused;
+    }
+    outcome::body(StatusCode::OK, &document, JSON)
+}
+
 /// Records a list read that showed `persons`.
 ///
 /// It writes a `view` steward action per person, then one BALP Patient Query
@@ -238,6 +256,30 @@ pub async fn record_shown<T: std::fmt::Display>(
         Outcome::Success,
     );
     record(operator, parts, exchanges)
+        .await
+        .map_err(|error| Box::new(unaudited(&error)))
+}
+
+/// Records a read of one document that shows each of `persons`: a `view` steward action and
+/// one BALP Patient Read a person.
+///
+/// # Errors
+///
+/// Returns the answer of a read whose actions or records could not be stored.
+pub async fn record_read<T: std::fmt::Display>(
+    operator: &Operator,
+    parts: &Parts,
+    persons: &[T],
+) -> Result<(), Box<Response>> {
+    record_views(operator, parts, persons)
+        .await
+        .map_err(|error| Box::new(failed(&error)))?;
+    let call = records::Call::of_request(parts, &operator.endpoint);
+    let read = |person: &T| {
+        let patient = format!("Patient/{person}");
+        records::operator::steward(&call, StewardAction::View, &patient, Outcome::Success)
+    };
+    record(operator, parts, persons.iter().map(read).collect())
         .await
         .map_err(|error| Box::new(unaudited(&error)))
 }

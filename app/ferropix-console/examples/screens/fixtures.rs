@@ -279,6 +279,76 @@ pub(super) fn candidates() -> serde_json::Value {
     json!({ "total": 37, "offset": 0, "rows": rows, "last_decision_at": "2026-12-18T12:46:00Z" })
 }
 
+/// The question that waits, and the one that was answered.
+const QUESTION: &str = "0193f2b7-0000-7000-8000-000000000001";
+const ANSWERED: &str = "0193f2b7-0000-7000-8000-000000000003";
+
+/// The person of the message: names as long as real records have shown.
+fn sent() -> serde_json::Value {
+    json!({
+        "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen", "given": ["Wilhelmina Theodora", "Alexandrina"] }],
+        "birth_date": "1950-11-30", "gender": "female",
+        "addresses": [{ "lines": ["Example Street 1"], "postal_code": "1000 AA", "city": "Sampletown" }]
+    })
+}
+
+/// The hospital's record of the pair.
+fn hospital() -> serde_json::Value {
+    candidate().get("a").cloned().unwrap_or_default()
+}
+
+/// The question `id` in `state`, on the hospital's record of the pair's first side.
+fn question(id: &str, state: &str) -> serde_json::Value {
+    let question = json!({
+        "id": id, "state": state, "asked_at": "2026-12-16T09:12:00Z",
+        "last_at": "2026-12-18T07:40:00Z", "times": 3, "record": hospital(), "messages": []
+    });
+    let changes = if state == "open" {
+        vec![
+            (String::from("/said"), sent()),
+            (
+                String::from("/numbers"),
+                json!([{ "domain": domain("0193f2c0-0000-7000-8000-000000000014", "http://fhir.nl/fhir/NamingSystem/bsn", "National number", "authoritative"),
+                    "first": ["024"], "second": ["135"], "same": false }]),
+            ),
+            (String::from("/death"), json!({ "date": "2026-12-17" })),
+            (
+                String::from("/messages"),
+                json!([
+                    { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
+                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "demographics": sent() }
+                ]),
+            ),
+        ]
+    } else {
+        vec![
+            (String::from("/before"), sent()),
+            (String::from("/answered_at"), json!("2026-12-18T08:00:00Z")),
+        ]
+    };
+    with(question, changes)
+}
+
+/// The open questions.
+fn questions() -> serde_json::Value {
+    let hospital = hospital();
+    let domain = hospital.get("domain");
+    let row = |id: &str, held: &str, said: &str, times: u8, death: serde_json::Value| {
+        json!({
+            "death": death,
+            "id": id, "state": "open", "domain": domain, "times": times,
+            "held": { "name": held, "birth_date": "1980-01-01", "gender": "female" },
+            "said": { "name": said, "birth_date": "1950-11-30", "gender": "female" },
+            "asked_at": "2026-12-16T09:12:00Z", "last_at": "2026-12-18T07:40:00Z"
+        })
+    };
+    let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
+    json!({ "total": 2, "offset": 0, "rows": [
+        row(QUESTION, "Jordan A. Sample", long, 3, json!({ "date": "2026-12-17" })),
+        row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1, json!(null)),
+    ] })
+}
+
 /// The pair the queue opens and the compare page shows.
 pub(super) fn candidate() -> serde_json::Value {
     let ehr = domain(
@@ -684,6 +754,17 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             newborns(),
         ),
         ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
+        ("GET", String::from("/operator/questions"), questions()),
+        (
+            "GET",
+            format!("/operator/questions/{QUESTION}"),
+            question(QUESTION, "open"),
+        ),
+        (
+            "GET",
+            format!("/operator/questions/{ANSWERED}"),
+            question(ANSWERED, "one-patient"),
+        ),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (

@@ -7,6 +7,8 @@ import { expect, test, type Page } from '@playwright/test';
 const PAGES = [
     '/',
     '/queue',
+    '/questions',
+    '/questions/0193f2b7-0000-7000-8000-000000000001',
     '/persons',
     '/persons/0193f2a4-7c1e-7000-8000-000000000001',
     '/persons/0193f2a4-7c1e-7000-8000-000000000001?tab=records',

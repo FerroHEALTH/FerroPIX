@@ -24,6 +24,8 @@ mod post_quantum;
 #[cfg(test)]
 mod privacy;
 #[cfg(test)]
+mod questions;
+#[cfg(test)]
 mod registry;
 #[cfg(test)]
 mod sign_in;

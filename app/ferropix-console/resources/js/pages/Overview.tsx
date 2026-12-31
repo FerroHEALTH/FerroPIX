@@ -118,6 +118,19 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
             href: '/help',
         });
     }
+    if (overview.questions.open > 0) {
+        attention.push({
+            id: 'questions',
+            title: o.questionsItem(overview.questions.open, n(overview.questions.open)),
+            // A death that waits is told in place of how long the oldest has waited.
+            tone: overview.questions.deaths > 0 ? 'bad' : 'warn',
+            state:
+                overview.questions.deaths > 0
+                    ? o.questionsDeaths(overview.questions.deaths)
+                    : o.questionsState(format.duration(overview.questions.oldest_seconds)),
+            href: '/questions',
+        });
+    }
     if (overview.queue.waiting_over_week > 0) {
         attention.push({
             id: 'waiting',

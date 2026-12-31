@@ -13,7 +13,9 @@
 use std::collections::BTreeSet;
 
 use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::store::Store;
 use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::Method;
 use serde_json::{Value, json};
 
@@ -22,26 +24,29 @@ use super::feeds::condition;
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::new_year::{Clock, at};
+use super::pixm::Harness;
 use super::told::warned;
 use super::{BSN_SYSTEM, bsn};
 
 /// How a message is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Face {
+pub(super) enum Face {
     /// As an ITI-104 revision.
     Fhir,
     /// As an ITI-8 message.
     V2,
 }
 
-const FACES: [Face; 2] = [Face::Fhir, Face::V2];
+pub(super) const FACES: [Face; 2] = [Face::Fhir, Face::V2];
 
-/// A message about one patient under the number at `0`.
+/// A message about one patient under the number at `0`, or under one the hospital gave.
 #[derive(Debug, Clone, Copy)]
-struct Message {
+pub(super) struct Message {
+    /// Whether the number is the hospital's own, of a `local` domain.
+    local: bool,
     /// The family name.
     family: &'static str,
-    /// The first given name.
+    /// The given names, `^` between two.
     given: &'static str,
     /// The use of the name as FHIR R4 has it, empty when it is not stated.
     named: &'static str,
@@ -54,7 +59,8 @@ struct Message {
 }
 
 /// Mira, whose number has no period.
-const MIRA: Message = Message {
+pub(super) const MIRA: Message = Message {
+    local: false,
     family: "Zandvliet",
     given: "Mira",
     named: "",
@@ -64,7 +70,8 @@ const MIRA: Message = Message {
 };
 
 /// Ilse, whose number has no period.
-const ILSE: Message = Message {
+pub(super) const ILSE: Message = Message {
+    local: false,
     family: "Verschuur",
     given: "Ilse",
     named: "",
@@ -79,40 +86,61 @@ impl Message {
         Self { days, ..self }
     }
 
+    /// The message under the hospital's own number.
+    pub(super) const fn local(self) -> Self {
+        Self {
+            local: true,
+            ..self
+        }
+    }
+
+    /// The system and the value of the number.
+    fn number(self) -> (&'static str, String) {
+        if self.local {
+            (HOSPITAL_DOMAIN, "H-1".to_owned())
+        } else {
+            (BSN_SYSTEM, bsn(0).expose().to_owned())
+        }
+    }
+
     /// The message with the given name `given`.
-    const fn given(self, given: &'static str) -> Self {
+    pub(super) const fn given(self, given: &'static str) -> Self {
         Self { given, ..self }
     }
 
     /// The message with its name marked as one of the use `named`.
-    const fn named(self, named: &'static str) -> Self {
+    pub(super) const fn named(self, named: &'static str) -> Self {
         Self { named, ..self }
     }
 
     /// The message with the family name `family`.
-    const fn family(self, family: &'static str) -> Self {
+    pub(super) const fn family(self, family: &'static str) -> Self {
         Self { family, ..self }
     }
 
     /// The message with the birth date `born`.
-    const fn born(self, born: &'static str) -> Self {
+    pub(super) const fn born(self, born: &'static str) -> Self {
         Self { born, ..self }
     }
 
     /// The message with the sex `sex`.
-    const fn sex(self, sex: &'static str) -> Self {
+    pub(super) const fn sex(self, sex: &'static str) -> Self {
         Self { sex, ..self }
     }
 
     /// The `Patient` that states it.
-    fn patient(self) -> Value {
-        let mut number = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+    pub(super) fn patient(self) -> Value {
+        let (system, value) = self.number();
+        let mut number = json!({"system": system, "value": value});
         for (name, day) in [("start", self.days.0), ("end", self.days.1)] {
             if !day.is_empty() {
                 number["period"][name] = json!(day);
             }
         }
-        let mut name = json!({"family": self.family, "given": [self.given]});
+        let mut name = json!({"family": self.family});
+        if !self.given.is_empty() {
+            name["given"] = self.given.split('^').collect();
+        }
         if !self.named.is_empty() {
             name["use"] = json!(self.named);
         }
@@ -126,10 +154,15 @@ impl Message {
     }
 
     /// The ADT^A08 `control` that states it.
-    fn adt(self, control: &str) -> String {
+    pub(super) fn adt(self, control: &str) -> String {
         let digits = |day: &str| day.replace('-', "");
         let (first, last) = (digits(self.days.0), digits(self.days.1));
-        let number = format!("{}^^^{first}^{last}", bsn_cx(0));
+        let own = if self.local {
+            "H-1^^^&2.999.1.1&ISO".to_owned()
+        } else {
+            bsn_cx(0)
+        };
+        let number = format!("{own}^^^{first}^{last}");
         let number = number.trim_end_matches('^');
         // HL7 table 0200, as the v2-to-FHIR guide maps it to the use of a name.
         let named = match self.named {
@@ -142,12 +175,24 @@ impl Message {
         } else {
             "|F\rPV1"
         };
+        let sender = if self.local {
+            "|ADT|EAST|"
+        } else {
+            "|REGISTRY|CITY|"
+        };
+        // XPN-7 says what the name is, behind the given names of XPN-2 and XPN-3.
+        let second = 5 - self.given.matches('^').count();
         adt("A08", control, number, 0, &digits(self.born))
             .replacen("|F\rPV1", sex, 1)
-            .replacen("|ADT|EAST|", "|REGISTRY|CITY|", 1)
+            .replacen("|ADT|EAST|", sender, 1)
             .replacen(
                 "Proefsma^Ada^^^^^L",
-                &format!("{}^{}^^^^^{named}", self.family, self.given),
+                &format!(
+                    "{}^{}{}{named}",
+                    self.family,
+                    self.given,
+                    "^".repeat(second)
+                ),
                 1,
             )
     }
@@ -160,7 +205,7 @@ const AHEAD: (&str, &str) = ("", "2999-12-31");
 const OVER: (&str, &str) = ("", "2020-12-31");
 
 /// A server that takes both, and how many messages it was sent.
-struct Sent {
+pub(super) struct Sent {
     v2: V2,
     face: Face,
     count: usize,
@@ -168,19 +213,20 @@ struct Sent {
 
 impl Sent {
     /// Starts one that is sent its messages over `face`.
-    async fn start(face: Face) -> Self {
+    pub(super) async fn start(face: Face) -> Self {
         let v2 = Box::pin(V2::start(Cursors::default())).await;
         Self { v2, face, count: 0 }
     }
 
     /// Sends `message`, and returns the fields its Source is warned at, or `None` when it
     /// is refused.
-    async fn send(&mut self, message: Message) -> Option<BTreeSet<&'static str>> {
+    pub(super) async fn send(&mut self, message: Message) -> Option<BTreeSet<&'static str>> {
         self.count += 1;
         let places: Vec<String> = match self.face {
             Face::Fhir => {
                 let body = serde_json::from_value(message.patient()).expect("a patient");
-                let answer = self.v2.pix.feed(BSN_SYSTEM, bsn(0).expose(), &body).await;
+                let (system, value) = message.number();
+                let answer = self.v2.pix.feed(system, &value, &body).await;
                 if !answer.status.is_success() {
                     assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
                     return None;
@@ -191,6 +237,12 @@ impl Sent {
             Face::V2 => {
                 let control = format!("P-{}", self.count);
                 let answer = self.v2.send(&message.adt(&control)).await;
+                // Kept for a data steward: nothing of it is in the index yet (#1428).
+                if answer.contains("kept for a data steward") {
+                    assert_eq!("AA", code(&answer), "{answer}");
+                    assert!(answer.contains("|W|"), "{answer}");
+                    return None;
+                }
                 if code(&answer) != "AA" {
                     assert_eq!("AE", code(&answer), "{answer}");
                     return None;
@@ -207,18 +259,42 @@ impl Sent {
     }
 
     /// Sends `message`, which is taken with a warning at each of `fields`.
-    async fn taken(&mut self, message: Message, fields: &[&'static str]) {
+    pub(super) async fn taken(&mut self, message: Message, fields: &[&'static str]) {
         let told = self.send(message).await;
         let fields = fields.iter().copied().collect();
-        assert_eq!(Some(fields), told, "{:?}: {message:?}", self.face);
+        assert_eq!(Some(fields), told, "{:?}: P-{}", self.face, self.count);
     }
 
-    /// Sends `message`, which is refused and changes nothing.
-    async fn refused(&mut self, message: Message) {
+    /// Sends `message`, which is not applied and changes nothing.
+    pub(super) async fn refused(&mut self, message: Message) {
         let before = self.held().await;
         let told = self.send(message).await;
-        assert_eq!(None, told, "{:?}: {message:?}", self.face);
+        assert_eq!(None, told, "{:?}: P-{}", self.face, self.count);
         assert_eq!(before, self.held().await, "{:?}", self.face);
+    }
+
+    /// The store of the server under test.
+    pub(super) fn store(&self) -> &Store {
+        &self.v2.pix.store
+    }
+
+    /// The server that takes ITI-104.
+    pub(super) const fn pix(&self) -> &Harness {
+        &self.v2.pix
+    }
+
+    /// Sends the HL7 v2 message `text`, which is kept for a steward.
+    pub(super) async fn waits(&self, text: &str) {
+        let answer = self.v2.send(text).await;
+        assert_eq!("AA", code(&answer), "{answer}");
+        assert!(answer.contains("kept for a data steward"), "{answer}");
+    }
+
+    /// Sends the HL7 v2 message `text`, which is taken.
+    pub(super) async fn takes(&self, text: &str) {
+        let answer = self.v2.send(text).await;
+        assert_eq!("AA", code(&answer), "{answer}");
+        assert!(!answer.contains("kept for a data steward"), "{answer}");
     }
 
     /// Moves the clock of the store to `moment`.
@@ -264,7 +340,7 @@ impl Sent {
     }
 
     /// Holds that the patient of `message` has the number now, among `records` records.
-    async fn has(&self, message: Message, records: usize) {
+    pub(super) async fn has(&self, message: Message, records: usize) {
         let held = self.held().await;
         let text = |text: &str| text.to_owned();
         let (given, family) = (text(message.given), text(message.family));

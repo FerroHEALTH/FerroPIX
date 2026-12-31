@@ -1,0 +1,450 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a steward answers to a question on a record ([`super`], #1428): one patient, another
+//! patient, or the undo of either.
+//!
+//! Each is one transaction, and is refused when what the steward was shown changed. No
+//! specification governs this: our own design.
+
+use fhir_types::r4::identifier::Identifier;
+use fhir_types::r4::patient::Patient;
+use fhir_types::r4::period::Period;
+use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{Waiting, digests, firsts, messages, opened, said, sealed, stand, subject};
+use crate::feed::attempt::current;
+use crate::feed::steward::DecideError;
+use crate::feed::waiting::reports;
+use crate::feed::write::{self, Subjects};
+use crate::feed::{Context, FeedError, Feeder, store};
+use crate::store::record::{self, PersonId, RecordId};
+use crate::store::seal::Sealer;
+use crate::store::{Store, StoreError, demographics};
+
+/// The kind of the steward action that both are one patient.
+pub const ONE: &str = "one-patient";
+/// The kind of the answer that both are different patients.
+pub const ANOTHER: &str = "another-patient";
+/// The kind of the undo of [`ONE`].
+pub const ONE_UNDONE: &str = "one-patient-undo";
+/// The kind of the undo of [`ANOTHER`].
+pub const ANOTHER_UNDONE: &str = "another-patient-undo";
+
+/// A steward's answer to a question, on what they were shown.
+#[derive(Debug, Clone)]
+pub struct Answer {
+    /// The question.
+    pub question: Uuid,
+    /// The version of the record they were shown.
+    pub version: i32,
+    /// The last message that waited.
+    pub message: Uuid,
+    /// Why.
+    pub reason: String,
+}
+
+/// The undo of an answer, by a steward who was shown what the record holds now.
+#[derive(Debug, Clone)]
+pub struct Undo {
+    /// The question.
+    pub question: Uuid,
+    /// The version of the record they were shown.
+    pub version: i32,
+    /// Why.
+    pub reason: String,
+}
+
+/// What an answer changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answered {
+    /// The steward action that records it.
+    pub action: Uuid,
+    /// The person the record is in.
+    pub person: Option<PersonId>,
+    /// Whether it changed what the record holds: what waited can be older than what its
+    /// Source sent since.
+    pub written: bool,
+}
+
+/// The record a question is about, locked with its question in the order a feed takes them.
+struct Asked {
+    record: RecordId,
+    version: i32,
+    person: Option<PersonId>,
+    before: Option<Vec<u8>>,
+}
+
+/// Locks the record of `question` and the question, which has to be in `state`. A merge of the
+/// number closed the link of the record, whose person is the one of the latest link then.
+async fn asked(
+    connection: &mut PgConnection,
+    question: Uuid,
+    state: &str,
+) -> Result<Asked, DecideError> {
+    type Held = (Uuid, i32, bool, Option<Uuid>);
+    let held: Option<Held> = sqlx::query_as(
+        "SELECT r.id, r.head_version, r.active AND r.removed_at IS NULL,
+                (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+                 ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1)
+         FROM pix.source_record r
+         WHERE r.id = (SELECT q.record_id FROM pix.holder_question q WHERE q.id = $1)
+         FOR UPDATE OF r",
+    )
+    .bind(question)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let (record, version, _present, person) = held.ok_or(DecideError::NotFound)?;
+    let before: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT before_sealed FROM pix.holder_question WHERE id = $1 AND state = $2 FOR UPDATE",
+    )
+    .bind(question)
+    .bind(state)
+    .fetch_optional(connection)
+    .await?;
+    Ok(Asked {
+        record: RecordId::from_uuid(record),
+        version,
+        person: person.map(PersonId::from_uuid),
+        before: before.ok_or(DecideError::Stale)?,
+    })
+}
+
+/// Records the answer of kind `kind` to a question on `asked`.
+async fn recorded(
+    connection: &mut PgConnection,
+    (kind, asked): (&str, &Asked),
+    reason: &str,
+    context: &Context,
+) -> Result<Answered, DecideError> {
+    let subjects = Subjects {
+        person: asked.person,
+        record: Some(asked.record),
+        ..Subjects::default()
+    };
+    let action = write::recorded(connection, kind, context, subjects, Some(reason)).await?;
+    Ok(Answered {
+        action,
+        person: asked.person,
+        written: true,
+    })
+}
+
+/// Returns the patient the record of `question` held before both were said to be one, as [`one`]
+/// kept them `sealed`.
+///
+/// # Errors
+/// Returns [`StoreError`] when it does not open.
+pub fn before(keys: &Sealer, question: Uuid, sealed: &[u8]) -> Result<Patient, StoreError> {
+    let (_system, _value, patient) = opened(keys, question, sealed)?;
+    Ok(patient)
+}
+
+/// Returns the patient the head of `record` holds as a message that states all of them, with
+/// each identifier their Source stated and its period.
+async fn whole(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    record: RecordId,
+) -> Result<Patient, FeedError> {
+    let domains = record::domains(&mut *connection).await?;
+    let (_, carried, version) = current(&mut *connection, keys, record, &domains).await?;
+    let text: String = sqlx::query_scalar(
+        "SELECT demographics::text FROM pix.source_record_version
+         WHERE record_id = $1 AND version = $2",
+    )
+    .bind(record.uuid())
+    .bind(version)
+    .fetch_one(connection)
+    .await
+    .map_err(store)?;
+    let mut patient = demographics::patient(&text)?;
+    let stated = carried.iter().filter(|one| one.given.is_none());
+    patient.identifier = stated
+        .filter_map(|one| {
+            let domain = domains.iter().find(|domain| domain.id == one.domain)?;
+            let period = one.validity.as_ref().map(|validity| {
+                let (start, end) = validity.period.split_once('/').unwrap_or_default();
+                let date = |text: &str| {
+                    (!text.is_empty()).then(|| DateTime {
+                        value: Some(text.to_owned()),
+                        ..DateTime::default()
+                    })
+                };
+                Period {
+                    start: date(start),
+                    end: date(end),
+                    ..Period::default()
+                }
+            });
+            Some(Identifier {
+                system: Some(Uri {
+                    value: Some(domain.system.clone()),
+                    ..Uri::default()
+                }),
+                value: Some(Text {
+                    value: Some(one.value.expose().to_owned()),
+                    ..Text::default()
+                }),
+                period,
+                ..Identifier::default()
+            })
+        })
+        .collect();
+    Ok(patient)
+}
+
+/// Whether the versions `a` and `b` of `record` hold another patient or other identifiers.
+///
+/// # Errors
+/// Returns [`StoreError`] when the statement fails.
+pub async fn differ(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (a, b): (i32, i32),
+) -> Result<bool, StoreError> {
+    let differ = sqlx::query_scalar(
+        "WITH numbers AS (
+             SELECT version, array_agg((domain_id, identifier_hmac)::text
+                                       ORDER BY domain_id, identifier_hmac) AS held
+             FROM pix.carried_identifier WHERE record_id = $1 AND version IN ($2, $3)
+             GROUP BY version)
+         SELECT a.demographics <> b.demographics OR x.held IS DISTINCT FROM y.held
+         FROM pix.source_record_version a
+         JOIN pix.source_record_version b ON b.record_id = a.record_id AND b.version = $3
+         LEFT JOIN numbers x ON x.version = a.version
+         LEFT JOIN numbers y ON y.version = b.version
+         WHERE a.record_id = $1 AND a.version = $2",
+    )
+    .bind(record.uuid())
+    .bind(a)
+    .bind(b)
+    .fetch_one(connection)
+    .await?;
+    Ok(differ)
+}
+
+/// Says that both are one patient: applies what waits, all of it or nothing, and keeps the
+/// patient the record held, so that it can be undone. The caller commits.
+///
+/// # Errors
+/// Returns [`DecideError::NotFound`] for a question the store does not hold,
+/// [`DecideError::Stale`] when it was answered or either patient changed since they were
+/// shown, and [`DecideError::Feed`] when a message is refused or a statement fails.
+pub async fn one(
+    feeder: &Feeder,
+    answer: &Answer,
+    context: &Context,
+) -> Result<(Transaction<'static, Postgres>, Answered), DecideError> {
+    let store: &Store = &feeder.store;
+    let keys = store.sealer();
+    let mut transaction = store.pool().begin().await?;
+    let waiting = messages(&mut transaction, keys, &[answer.question]).await?;
+    let mut waiting = waiting.into_values().next().unwrap_or_default();
+    let (Some(first), Some(last)) = (waiting.first(), waiting.last()) else {
+        return Err(DecideError::Stale);
+    };
+    let last = last.id;
+    if last != answer.message {
+        return Err(DecideError::Stale);
+    }
+    let record: Uuid =
+        sqlx::query_scalar("SELECT record_id FROM pix.holder_question WHERE id = $1")
+            .bind(answer.question)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or(DecideError::NotFound)?;
+    let current: Option<i32> = sqlx::query_scalar(
+        "SELECT head_version FROM pix.source_record
+         WHERE id = $1 AND active AND removed_at IS NULL",
+    )
+    .bind(record)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if current != Some(answer.version) {
+        return Err(DecideError::Stale);
+    }
+    let record = RecordId::from_uuid(record);
+    let held = whole(&mut transaction, keys, record).await?;
+    let number = (first.system.as_str(), first.value.expose());
+    let before = sealed(keys, answer.question, number, &held)?;
+    reports::keep_death(&mut waiting, &held);
+    // The feed takes its locks first, and what was shown is asked again under them.
+    feeder.take(&mut transaction, &waiting).await?;
+    let asked = asked(&mut transaction, answer.question, "open").await?;
+    let last: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM pix.waiting_message WHERE question_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(answer.question)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let written = i32::try_from(waiting.len()).ok();
+    let written = written.and_then(|written| answer.version.checked_add(written));
+    if last != Some(answer.message) || written != Some(asked.version) {
+        return Err(DecideError::Stale);
+    }
+    sqlx::query("DELETE FROM pix.waiting_message WHERE question_id = $1")
+        .bind(answer.question)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query(
+        "UPDATE pix.holder_question
+         SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3,
+             answered_version = $4
+         WHERE id = $1",
+    )
+    .bind(answer.question)
+    .bind(before)
+    .bind(keys.key_id().as_bytes().as_slice())
+    .bind(asked.version)
+    .execute(&mut *transaction)
+    .await?;
+    stand(&mut transaction, asked.record).await?;
+    let answered = recorded(&mut transaction, (ONE, &asked), &answer.reason, context).await?;
+    let written = differ(&mut transaction, record, (answer.version, asked.version)).await?;
+    let answered = Answered {
+        written,
+        ..answered
+    };
+    Ok((transaction, answered))
+}
+
+/// Says that the two are different patients: deletes what waits. The caller commits.
+///
+/// # Errors
+/// As [`one`].
+pub async fn another(
+    feeder: &Feeder,
+    answer: &Answer,
+    context: &Context,
+) -> Result<(Transaction<'static, Postgres>, Answered), DecideError> {
+    let keys = feeder.store.sealer();
+    let mut transaction = feeder.store.pool().begin().await?;
+    let asked = asked(&mut transaction, answer.question, "open").await?;
+    let waiting = messages(&mut transaction, keys, &[answer.question]).await?;
+    let waiting = waiting.into_values().next().unwrap_or_default();
+    if asked.version != answer.version || waiting.last().map(|last| last.id) != Some(answer.message)
+    {
+        return Err(DecideError::Stale);
+    }
+    let person = subject(&said(&waiting));
+    let given = digests(keys, asked.record, firsts(&person));
+    apart(&mut transaction, answer.question, given).await?;
+    let answered = recorded(&mut transaction, (ANOTHER, &asked), &answer.reason, context).await?;
+    Ok((transaction, answered))
+}
+
+/// Closes `question` with the answer that the person of the names `given` is another patient.
+async fn apart(
+    connection: &mut PgConnection,
+    question: Uuid,
+    given: Vec<Vec<u8>>,
+) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM pix.waiting_message WHERE question_id = $1")
+        .bind(question)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(
+        "UPDATE pix.holder_question
+         SET state = 'another', answered_at = now(), death = false, given = $2,
+             before_sealed = NULL, key_id = NULL, answered_version = NULL
+         WHERE id = $1",
+    )
+    .bind(question)
+    .bind(given)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// A question that is undone: its record, the version of that, its state, the patient before and the
+/// version the answer wrote.
+type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
+
+/// Undoes the answer to a question.
+///
+/// After [`one`] the record holds the patient again whom it
+/// held before, and the other person is another patient from now on. It is refused as stale
+/// once its Source changed the record since, whose change it would take away. After [`another`] the
+/// question is as if it was never asked, and the next message of that person asks it. The
+/// caller commits.
+///
+/// # Errors
+/// As [`one`].
+pub async fn undo(
+    feeder: &Feeder,
+    undo: &Undo,
+    context: &Context,
+) -> Result<(Transaction<'static, Postgres>, Answered), DecideError> {
+    let keys = feeder.store.sealer();
+    let question = undo.question;
+    let mut transaction = feeder.store.pool().begin().await?;
+    let kept: Option<Kept> = sqlx::query_as(
+        "SELECT q.record_id, r.head_version, q.state, q.before_sealed, q.answered_version
+         FROM pix.holder_question q
+         JOIN pix.source_record r ON r.id = q.record_id AND r.active AND r.removed_at IS NULL
+         WHERE q.id = $1",
+    )
+    .bind(question)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (record, version, state, before, written) = kept.ok_or(DecideError::NotFound)?;
+    if version != undo.version {
+        return Err(DecideError::Stale);
+    }
+    let record = RecordId::from_uuid(record);
+    if state == "another" {
+        let asked = asked(&mut transaction, question, "another").await?;
+        sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
+            .bind(question)
+            .execute(&mut *transaction)
+            .await?;
+        stand(&mut transaction, record).await?;
+        let kind = (ANOTHER_UNDONE, &asked);
+        let answered = recorded(&mut transaction, kind, &undo.reason, context).await?;
+        return Ok((transaction, answered));
+    }
+    let written = written.ok_or(DecideError::Stale)?;
+    if differ(&mut transaction, record, (written, version)).await? {
+        return Err(DecideError::Stale);
+    }
+    let before = before.ok_or(DecideError::Stale)?;
+    let person = subject(&whole(&mut transaction, keys, record).await?);
+    let (system, value, patient) = opened(keys, question, &before)?;
+    let back = Waiting {
+        id: question,
+        received_at: jiff::Timestamp::now(),
+        patient,
+        stated: None,
+        system,
+        value,
+        context: context.clone(),
+    };
+    feeder
+        .take(&mut transaction, std::slice::from_ref(&back))
+        .await?;
+    let asked = asked(&mut transaction, question, "one").await?;
+    // The patient before is one version more than what was shown.
+    if asked.before.as_deref() != Some(before.as_slice())
+        || undo.version.checked_add(1) != Some(asked.version)
+    {
+        return Err(DecideError::Stale);
+    }
+    apart(
+        &mut transaction,
+        question,
+        digests(keys, record, firsts(&person)),
+    )
+    .await?;
+    stand(&mut transaction, record).await?;
+    let answered = recorded(
+        &mut transaction,
+        (ONE_UNDONE, &asked),
+        &undo.reason,
+        context,
+    )
+    .await?;
+    Ok((transaction, answered))
+}

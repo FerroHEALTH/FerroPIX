@@ -27,7 +27,11 @@ use crate::auth::{
 use crate::support::Secrets;
 
 /// The operator routes this build serves, by interaction.
-pub(crate) const SERVED: [&str; 42] = [
+pub(crate) const SERVED: [&str; 46] = [
+    "operator-questions",
+    "operator-question",
+    "operator-question-answer",
+    "operator-question-undo",
     "operator-erasure-preview",
     "operator-erasure",
     "operator-erased-number-accept",
@@ -148,7 +152,7 @@ async fn every_served_operator_route_refuses_a_token_without_its_product_scope()
         }
         checked += 1;
     }
-    assert_eq!(47, checked, "every served route was driven");
+    assert_eq!(51, checked, "every served route was driven");
 }
 
 /// The addresses that work on an erasure, which no release has.

@@ -5,12 +5,20 @@
 //! identifier is, and what it sends instead (#1374). No specification governs this: our
 //! own design.
 
+use crate::matching::features::Another;
+
 /// Why it cannot be told whose record a message means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
     /// The patient who has the identifier has another given name and another birth date, or had
     /// no name yet and has another sex, and nothing says that it ended.
     Another,
+    /// The patient under a number a system gives itself has another given name and another birth
+    /// date, and the message waits for a data steward (#1428).
+    Person,
+    /// A data steward said that the person of the message is another patient than the one who
+    /// has the number (#1428).
+    Said,
     /// Another patient had the identifier, or it was removed once, and the message fits nobody.
     Whose,
     /// A former patient states the identifier for now, and another patient has it.
@@ -33,6 +41,12 @@ impl Unclear {
         match self {
             Self::Another => {
                 "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
+            }
+            Self::Person => {
+                "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message"
+            }
+            Self::Said => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward"
             }
             Self::Whose => {
                 "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
@@ -63,6 +77,12 @@ impl Unclear {
             Self::Another => {
                 "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
+            Self::Person => {
+                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: use a number of their own; the same, and urgent: only the name changed, then the birth date"
+            }
+            Self::Said => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"
+            }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"
             }
@@ -82,6 +102,52 @@ impl Unclear {
     }
 }
 
+/// Whether a question stands on whose a locked record is ([`crate::feed::waiting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Question {
+    /// None does.
+    None,
+    /// A message waits for a steward, or a steward said that its person is another patient.
+    Stands,
+}
+
+impl Question {
+    /// Reads the column of the record.
+    pub(super) const fn of(standing: bool) -> Self {
+        if standing { Self::Stands } else { Self::None }
+    }
+
+    /// Whether one stands.
+    pub(super) const fn stands(self) -> bool {
+        matches!(self, Self::Stands)
+    }
+}
+
+/// Whether a locked record is known to be of the patient a message is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holder {
+    /// It is, or it is a master identity of another manager.
+    Settled,
+    /// Its head is still to be asked ([`Another`]).
+    Asked,
+    /// Its head is still to be asked, and the number is one a system gives itself.
+    Local,
+}
+
+impl Holder {
+    /// Returns why a message that is of `another` patient is refused, `None` when it is taken.
+    ///
+    /// A system registers an adult under its own number before it knows who it is, so there a
+    /// name for one without a name is taken when the birth date was an estimate.
+    pub(super) fn refuses(self, another: Another) -> Option<Unclear> {
+        match self {
+            Self::Settled => None,
+            Self::Asked => (another != Another::No).then_some(Unclear::Another),
+            Self::Local => (another > Another::Estimated).then_some(Unclear::Person),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Unclear;
@@ -90,6 +156,8 @@ mod tests {
     fn an_answer_in_hl7_v2_fits_its_field() {
         for why in [
             Unclear::Another,
+            Unclear::Person,
+            Unclear::Said,
             Unclear::Whose,
             Unclear::Returned,
             Unclear::Early,
@@ -103,7 +171,8 @@ mod tests {
 
     #[test]
     fn nobody_is_told_to_remove_a_patient_and_send_them_again() {
-        for text in [Unclear::Another.in_fhir(), Unclear::Another.in_v2()] {
+        let texts = [Unclear::Another, Unclear::Person].map(|why| [why.in_fhir(), why.in_v2()]);
+        for text in texts.into_iter().flatten() {
             assert!(!text.contains("remove"), "{text}");
             assert!(text.contains("the same"), "the same patient too: {text}");
         }

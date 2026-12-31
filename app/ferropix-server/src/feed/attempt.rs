@@ -66,6 +66,8 @@ pub(super) struct Revising<'a> {
     /// The parts of the record the message states, `None` when it states the
     /// whole record.
     pub(super) stated: Option<Stated>,
+    /// Whether a steward or its Source said that its patient is the one of the record.
+    pub(super) said: bool,
 }
 
 impl<'a> Revising<'a> {
@@ -77,6 +79,7 @@ impl<'a> Revising<'a> {
             value: revision.identifier().value().expose_secret(),
             master: None,
             stated,
+            said: false,
         }
     }
 }

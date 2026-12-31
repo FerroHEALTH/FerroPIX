@@ -12,6 +12,7 @@ import {
     NetworkIcon,
     SearchIcon,
     TargetIcon,
+    UserSearchIcon,
     UsersIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -44,6 +45,7 @@ function useNav(url: string): NavGroup[] {
             items: [
                 item(t.overview, '/', <LayoutGridIcon aria-hidden="true" />),
                 item(t.reviewQueue, '/queue', <GitCompareIcon aria-hidden="true" />),
+                item(t.questions, '/questions', <UserSearchIcon aria-hidden="true" />),
                 item(t.merges, '/merges', <MergeIcon aria-hidden="true" />),
             ],
         },

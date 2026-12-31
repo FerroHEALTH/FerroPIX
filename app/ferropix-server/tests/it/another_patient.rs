@@ -7,7 +7,7 @@
 //! two short lists, so these counts say how the rule treats each kind of change, not how
 //! often a hospital meets it. No specification governs the rule: our own design.
 
-use ferropix_server::matching::features::{Born, changed, encode};
+use ferropix_server::matching::features::{Another, Born, changed, encode};
 use ferropix_testkit::duplicates::{Variation, true_pairs};
 
 use crate::blocking_recall::subject;
@@ -18,7 +18,7 @@ const PERSONS: u16 = 200;
 /// Whether the record `held` is taken for another patient's than `fed`.
 fn another(held: &str, fed: &str) -> bool {
     let held = encode(&subject(held)).unwrap();
-    changed(&held, &subject(fed), None).unwrap().another
+    changed(&held, &subject(fed), None).unwrap().another != Another::No
 }
 
 #[test]

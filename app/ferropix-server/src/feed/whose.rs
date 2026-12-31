@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::unclear::Unclear;
+use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store};
 use crate::matching::features::{self, Changed};
@@ -411,7 +411,7 @@ impl Feeder {
                 Err(FeedError::HolderUnclear(late(when)))
             }
             Whose::Present => Ok(Target {
-                locked: Some(present.asked()),
+                locked: Some(present.asked(unclear::Holder::Asked)),
                 head,
                 from: None,
             }),
@@ -548,14 +548,17 @@ pub(super) async fn compared(
         if let Some(held) = &held {
             own = placeholder::apart(own, held, message)?;
         }
-        changed.another |= own.another;
+        changed.another = changed.another.max(own.another);
     }
     Ok(changed)
 }
 
 /// Returns the patient the head of `record` states, of whom its features do not hold the month
 /// of a birth date without its day, nor which name was given for want of one.
-async fn held(connection: &mut PgConnection, record: &Locked) -> Result<Subject, StoreError> {
+pub(super) async fn held(
+    connection: &mut PgConnection,
+    record: &Locked,
+) -> Result<Subject, StoreError> {
     let text: String = sqlx::query_scalar(
         "SELECT demographics::text FROM pix.source_record_version
          WHERE record_id = $1 AND version = $2",

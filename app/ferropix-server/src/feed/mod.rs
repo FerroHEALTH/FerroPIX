@@ -48,6 +48,7 @@ pub mod steward;
 pub mod unclear;
 pub mod undone;
 pub mod untaken;
+pub mod waiting;
 mod whose;
 mod write;
 
@@ -169,6 +170,8 @@ pub struct Applied {
     pub period: Option<Why>,
     /// What this message changed of who the patient of its record is.
     pub changed: Changed,
+    /// Whether a question stands on the record ([`waiting`]).
+    pub standing: bool,
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -352,6 +355,14 @@ impl Feeder {
                 if let FeedError::Erased(trace) = &error {
                     trace.sent_again(self.store.pool()).await?;
                 }
+                if let (
+                    FeedError::HolderUnclear(Unclear::Person),
+                    Step::Revise(revising, patient),
+                ) = (&error, step)
+                {
+                    // Boxed, so the other messages do not carry its size.
+                    Box::pin(self.keep(&revising, patient, context)).await?;
+                }
                 recording.refused(&error).await?;
                 Err(error)
             }
@@ -402,6 +413,10 @@ impl Feeder {
                 (transaction, applied)
             }
         };
+        if applied.standing {
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(self.settle(&mut transaction, applied.record)).await?;
+        }
         recording.enlist(&mut transaction, Ok(&applied)).await?;
         transaction.commit().await.map_err(store)?;
         Ok(applied)
@@ -472,9 +487,11 @@ impl Feeder {
         )
         .await?;
         sqlx::query(
-            "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1)
+            "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1),
+                  asked AS (DELETE FROM pix.holder_question WHERE record_id = $1)
              UPDATE pix.source_record
-             SET removed_at = now(), reissued = CASE WHEN $2 THEN false ELSE reissued END
+             SET removed_at = now(), standing = false,
+                 reissued = CASE WHEN $2 THEN false ELSE reissued END
              WHERE id = $1",
         )
         .bind(locked.id.uuid())
@@ -506,6 +523,7 @@ impl Feeder {
             passed_on: false,
             period: None,
             changed: Changed::default(),
+            standing: false,
         })
     }
 
@@ -540,8 +558,8 @@ impl Feeder {
         };
         let written =
             write::add_version(connection, self.store.sealer(), written, context, reading).await?;
-        if locked.holder == write::Holder::Asked && written.changed.another {
-            return Err(FeedError::HolderUnclear(Unclear::Another));
+        if let Some(why) = locked.holder.refuses(written.changed.another) {
+            return Err(FeedError::HolderUnclear(why));
         }
         Ok(written)
     }

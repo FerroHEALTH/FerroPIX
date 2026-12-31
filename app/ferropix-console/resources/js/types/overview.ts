@@ -19,6 +19,7 @@ export type Backlog = {
 /** `ferropix_operator_api::overview::Overview`, the dashboard's snapshot. */
 export type Overview = {
     queue: { open: number; waiting_over_week: number; deferred: number };
+    questions: { open: number; deaths: number; oldest_seconds: number };
     records_created_24h: number;
     records_linked_24h: number;
     versions_fed_today: number;

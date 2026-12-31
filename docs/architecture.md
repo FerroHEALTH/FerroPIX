@@ -459,6 +459,26 @@ locks, and every steward decision carries the versions it was made against
 with `409` and the console re-reads. No specification governs the
 boundaries: our own design.
 
+- **A message about another person under a number of a `local` domain waits for a steward**
+  (`src/feed/waiting/`, #1428). It is refused in its own transaction when the given name and the
+  birth date both differ, then kept whole and sealed in a second one, beside a question on the
+  record; `source_record.standing` says that one stands, so an ordinary message learns it from
+  the row it locks and runs no statement more. While it stands, a message that states neither the
+  given name nor the birth date held waits too. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
+  §2.3.2: a message in a queue as safe as the database may be acknowledged), ITI-104 `422`, since
+  FHIR R4 names no accepted status for an update. **One patient** applies what waits in its order
+  in one transaction and keeps the patient before, sealed; **another patient** deletes it and
+  keeps a digest of the first given name, by which that person is refused whatever the birth date;
+  the undo takes either back, "one patient" only while the record is as the answer left it. Each
+  carries the version and the last message the steward read. "One patient" keeps a death the record
+  has, and tells when what waited was too old to write anything. A question says whether what waits
+  reports a death, to the day, whether the national numbers of both are the same, and which kinds of
+  change each message brings; one with a death is listed first (`holder_question.death`, cleared by
+  the answer). An open one stays listed when its number is merged away. The Source ends a question by
+  its own correction in two messages, which gives the record the first name of that person, or by a
+  removal. A name for a patient without one is taken
+  when the dates are at most 7 days apart, none was held, or the one held can be an estimate (a
+  year, 1 January) of an adult. No specification governs this: our own design.
 - **The lock order.** A transaction first takes an advisory lock on every
   identifier it will lock or match on (its record's own, the survivor of a
   duplicate, every `authoritative` identifier the version carries), keyed
@@ -738,7 +758,8 @@ The identifier a record is fed under ends the same way in an `authoritative` dom
 (`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
-record, and its end changes nothing. The next patient fed under it gets a record of their
+record, and its end changes nothing; a message with another given name and another birth date
+waits for a steward there (section 4.3, #1428). The next patient fed under an authoritative one gets a record of their
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had
 another holder (`reissued` is true) or was removed once (it is false), and when the message
@@ -1989,6 +2010,14 @@ dashboard. Loading: skeleton rows. Error: the refusal. Phone: cards, one
 per candidate, with the score bar and the grade, and the row actions in a
 menu.
 
+**Same patient?** (`/questions`, `/questions/{question}`). Lists the messages about another
+person that wait, those that report a death first and then the oldest, or the answered ones. One
+question names a death that waits above all else, and shows the patient who has
+the number and the person of the messages field by field, each row marked same or different, what
+is linked to the number and when the messages came; below them the reason with **One patient**
+and **Another patient**, or **Undo the answer**. Each names its effect before it is confirmed. A
+`409` offers the page again.
+
 **Compare and decide** (`/queue/{candidate}`). Reads `GET
 /operator/candidates/{id}`. The screen is the **record compare**
 of the two records with every field in a row, each row marked agree,
@@ -2096,6 +2125,8 @@ an RFC 9457 problem of a type the book documents (D40).
 | `POST /operator/persons/{id}/reveal` | one identifier or pseudonym unmasked, with the reason; audited as a disclosure |
 | `GET /operator/candidates`, `GET /operator/candidates/{id}` | the queue and one candidate with its evidence |
 | `POST /operator/candidates/{id}/decide` | link, not-a-match or defer, with the versions and the reason |
+| `GET /operator/questions`, `GET /operator/questions/{id}` | the messages about another person that wait or were answered, and one with both persons (section 4.3) |
+| `POST /operator/questions/{id}/answer`, `POST /operator/questions/{id}/undo` | one patient or another patient, and its undo, with the version, the last message and the reason |
 | `GET /operator/merges`, `POST /operator/merges/filter`, `GET /operator/merges/{id}` | the merges, the newest first, filtered by kind, actor and state in the query and by posted text, and one merge with its decision and what it changed |
 | `GET /operator/merges/preview`, `POST /operator/merges`, `POST /operator/merges/{id}/revert` | the merge preview, the merge, the unmerge |
 | `GET`, `POST`, `PATCH /operator/domains…` | the identifier domains with their creator and whether they match exactly, per domain its feeds per day over 30 days and the person of each feed (writes behind the admin scope) |

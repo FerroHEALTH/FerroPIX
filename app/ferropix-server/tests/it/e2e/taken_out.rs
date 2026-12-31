@@ -127,7 +127,7 @@ pub(super) async fn asked_about(harness: &Harness, taken: &Answer) -> Vec<Pseudo
 
 /// Asserts that `taken` left the current pseudonym `made` with the hospital's patient, gave the
 /// laboratory's one of their own, and asks whose it is, with the hint `made_for`.
-async fn stays_and_is_asked(
+pub(super) async fn stays_and_is_asked(
     harness: &Harness,
     taken: &Answer,
     (made, made_for): (&str, Option<Place>),

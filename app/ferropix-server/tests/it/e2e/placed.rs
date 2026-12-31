@@ -32,13 +32,13 @@ use super::taken_out::{
 };
 
 /// The open questions as the steward's list reads them.
-async fn listed(harness: &Harness) -> PseudonymQuestions {
+pub(super) async fn listed(harness: &Harness) -> PseudonymQuestions {
     let list = get(harness, "/operator/pseudonyms/questions").await;
     document(&list, "the list")
 }
 
 /// Answers the question `id` with `whose`.
-async fn answered(harness: &Harness, id: &str, whose: &str) -> Answer {
+pub(super) async fn answered(harness: &Harness, id: &str, whose: &str) -> Answer {
     let uri = format!("/operator/pseudonyms/questions/{id}/answer");
     let body = format!(r#"{{"whose":"{whose}","reason":"read in the record"}}"#);
     post(harness, &uri, &body).await
@@ -61,7 +61,7 @@ async fn names(harness: &Harness, record: (&str, &str), pseudonym: &str) -> bool
 }
 
 /// At whom ITI-83 names `pseudonym`: the hospital's patient, the laboratory's.
-async fn named_at(harness: &Harness, pseudonym: &str) -> (bool, bool) {
+pub(super) async fn named_at(harness: &Harness, pseudonym: &str) -> (bool, bool) {
     (
         names(harness, HOSPITAL, pseudonym).await,
         names(harness, LABORATORY, pseudonym).await,

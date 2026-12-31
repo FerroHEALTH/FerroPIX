@@ -164,11 +164,19 @@ it was, and then the birth date. That answers the question. When the domain of t
 retired, no message under it is taken any more.
 
 **Look at the person after "one patient" and after its undo.** When the other person has a record of their
-own from another source, under their own national number, "one patient" joins it to this one. The undo
-puts the number right and leaves that record where it is: both are still one person, and nobody asks
-you ([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). [Take that record
-out](#take-one-record-out). They are two from then on, and the pseudonyms of both stay with the first
-patient: tell the systems that filed under them.
+own from another source, under their own national number, "one patient" joins it to this one. That
+cannot be undone in full. An undo that would leave both as one person is refused, and so is a "one
+patient" that gives the number back to a patient who was written over: the page says so, and nothing
+is changed. First [take the other person's own record out](#take-one-record-out), and then answer or
+undo again. The question keeps its place until you do.
+
+**The pseudonyms of both then stay with the first patient,** and the other person gets a new one
+([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). A system that asks for the first
+patient gets both, so it can show what was filed for the other person as if it were theirs. For the
+other person it gets one under which nothing is filed. Before you take the record out, write down both
+pseudonyms from the person's page. Then have each system that files under pseudonyms, such as the
+openEHR record, move what it holds of the other person to the new one, and have nobody use either
+record alone until that is done.
 
 **Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
 back, as long as the source has changed nothing since. After that the undo is refused, and the source

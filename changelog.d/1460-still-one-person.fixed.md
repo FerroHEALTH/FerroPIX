@@ -1,0 +1,1 @@
+- "One patient" and its undo are refused with the problem `still-one-person` when another record of the other patient would stay in the person. The steward takes that record out first. It was answered as done while two patients stayed one person.

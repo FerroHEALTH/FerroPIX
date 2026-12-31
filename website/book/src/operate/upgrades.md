@@ -420,8 +420,9 @@ second query above finds the ones who had another first given name and birth dat
 The next message of the patient who had the number first waits, since the number now shows the other
 one. When the papers say that the number is theirs, "one patient" gives it back to them. "Another
 patient" is wrong here: the rightful patient is refused from then on, until you undo it. The other
-person then needs a number of their own. When that person also has a record of another source, both
-are still one person: [take that record out](steward-guide.md#take-one-record-out).
+person then needs a number of their own. When that person also has a record of another source, "one
+patient" is refused until you [take that record out](steward-guide.md#take-one-record-out). Read [what
+happens to the pseudonyms](steward-guide.md#same-patient) first.
 
 ## Rolling back
 

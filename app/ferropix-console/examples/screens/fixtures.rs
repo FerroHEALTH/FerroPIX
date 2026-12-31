@@ -364,17 +364,13 @@ fn pseudonym_questions() -> serde_json::Value {
         })
     };
     let row = |id: &str, last: &str, aside: bool, second: &str, made_for: Option<&str>| {
-        let mut row = json!({
+        json!({
             "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record",
             "last": last, "made_at": "2026-12-12T08:30:00Z",
-            "asked_at": "2026-12-18T07:40:00Z", "aside": aside,
+            "asked_at": "2026-12-18T07:40:00Z", "aside": aside, "made_for": made_for,
             "first": patient(PERSON, "Jordan A. Sample", "1980-01-01"),
             "second": patient(CHANGED, second, "1980-01-01"),
-        });
-        if let Some(made_for) = made_for {
-            row["made_for"] = json!(made_for);
-        }
-        row
+        })
     };
     json!({ "total": 2, "rows": [
         row("0193f2b8-0000-7000-8000-000000000002", "a07", false, long, Some("second")),

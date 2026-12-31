@@ -9,7 +9,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
 use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
-use super::waiting_person::{another, asked, one, questions, undo};
+use super::waiting_person::{another, asked, nothing_asked, one, questions, undo};
 
 /// A father with a national number of his own.
 const FATHER: Message = MIRA.given("Pieter").sex("male").local().national(1);
@@ -167,4 +167,45 @@ async fn a_national_number_and_a_birth_date_put_right_one_by_one_answer_the_ques
         sent.has(SON, 1).await;
         assert!(questions(&sent).await.is_empty(), "{face:?}");
     }
+}
+
+#[tokio::test]
+async fn a_change_of_a_patient_with_a_national_number_is_no_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mira = MIRA.local();
+    let known = mira.national(1);
+    let now = mira.national(2);
+    nothing_asked(&[
+        ("a marriage", known, known.family("Verschuur")),
+        ("a number put right", known, now),
+        ("both at once", known, now.family("Verschuur")),
+        (
+            "a second name and the number",
+            known,
+            now.given("Mira^Johanna"),
+        ),
+        ("a name spelled right", known, known.given("Myra")),
+        ("a date put right", known, known.born("1950-01-03")),
+    ])
+    .await;
+}
+
+#[tokio::test]
+async fn a_first_national_number_or_none_is_no_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mira = MIRA.local();
+    let known = mira.national(1);
+    let newborn = mira.given("Baby girl").born("2026-10-20").named("temp");
+    let noor = newborn.given("Noor").named("official").national(1);
+    nothing_asked(&[
+        ("a first number and another name", mira, known.given("Myra")),
+        ("no number and another name", known, mira.given("Myra")),
+        ("no number and another date", known, mira.born("1950-01-03")),
+        ("a newborn named with a first number", newborn, noor),
+    ])
+    .await;
 }

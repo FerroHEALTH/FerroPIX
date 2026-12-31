@@ -22,12 +22,14 @@ import {
 import { router } from '@inertiajs/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { WhoseField } from '@/components/pseudonym/whose';
 import { ConflictAlert } from '@/components/identifier-conflict';
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
-import { masked, sexWord } from '@/lib/words';
+import { masked, patientWords, sexWord } from '@/lib/words';
 import type { Outcome, Party, Preview } from '@/types/person';
+import type { Whose } from '@/types/pseudonym';
 
 /** One person of a preview: what tells it from the other, down to its identifiers. */
 function PartyFacts({ party }: Readonly<{ party: Party }>) {
@@ -271,11 +273,16 @@ export function UndoDialog({
     open,
     onOpenChange,
 }: Readonly<{ person: string; merge: string; open: boolean; onOpenChange: (open: boolean) => void }>) {
-    const m = useConsoleMessages().merge;
+    const t = useConsoleMessages();
+    const m = t.merge;
+    const format = useFormat();
     const [preview, setPreview] = useState<Preview | null>(null);
     const [failure, setFailure] = useState<Failure | null>(null);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
+    // Whose the results are: `null` until the server asks, empty until the steward says.
+    const [whose, setWhose] = useState<Whose | '' | null>(null);
+    const [missing, setMissing] = useState(false);
     // Raised to read the preview again after a failure.
     const [round, setRound] = useState(0);
 
@@ -291,10 +298,16 @@ export function UndoDialog({
             shown = false;
             setPreview(null);
             setFailure(null);
+            setWhose(null);
+            setMissing(false);
         };
     }, [open, person, merge, round]);
     const undo = async () => {
         if (!preview?.revert || preview.first_revert || reason.trim() === '') {
+            return;
+        }
+        if (whose === '') {
+            setMissing(true);
             return;
         }
         setProcessing(true);
@@ -304,11 +317,16 @@ export function UndoDialog({
                 merge: preview.revert,
                 survivor_version: preview.survivor.version,
                 reason: reason.trim(),
+                ...(whose ? { pseudonyms: whose } : {}),
             });
             router.visit(`/persons/${person}`);
         } catch (error) {
-            setPreview(null);
-            setFailure(changeFailure(error));
+            if (isRefusal(error) && error.refusal === 'whose-pseudonym') {
+                setWhose('');
+            } else {
+                setPreview(null);
+                setFailure(changeFailure(error));
+            }
         } finally {
             setProcessing(false);
         }
@@ -337,7 +355,21 @@ export function UndoDialog({
                     {preview.first_revert ? (
                         <p>{m.undoFirst(shortId(preview.first_revert))}</p>
                     ) : (
-                        <Reason value={reason} onChange={setReason} />
+                        <>
+                            {whose === null ? null : (
+                                <WhoseField
+                                    staying={m.staying(patientWords(t, format.date, preview.survivor.summary))}
+                                    leaving={m.leaving(patientWords(t, format.date, preview.merged?.summary ?? {}))}
+                                    value={whose}
+                                    missing={missing}
+                                    onChange={(chosen) => {
+                                        setWhose(chosen);
+                                        setMissing(false);
+                                    }}
+                                />
+                            )}
+                            <Reason value={reason} onChange={setReason} />
+                        </>
                     )}
                 </div>
             ) : null}

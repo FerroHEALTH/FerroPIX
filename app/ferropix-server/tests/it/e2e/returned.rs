@@ -442,7 +442,7 @@ async fn what_cannot_be_given_back_is_refused_and_leaves_nothing() {
 }
 
 /// Asks the route for `value` back for the hospital's patient `number`.
-async fn posted(harness: &Harness, number: &str, value: &str) -> Answer {
+pub(super) async fn posted(harness: &Harness, number: &str, value: &str) -> Answer {
     post(
         harness,
         "/operator/pseudonyms/return",

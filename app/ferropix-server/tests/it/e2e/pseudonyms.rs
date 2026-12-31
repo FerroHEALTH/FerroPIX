@@ -625,9 +625,12 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
 
     let (transaction, _reverted) = merging::revert(
         &harness.store,
-        change.merge,
-        &version(survivor).await,
-        "two patients",
+        &merging::Undo {
+            merge: change.merge,
+            read: version(survivor).await,
+            reason: String::from("two patients"),
+            whose: None,
+        },
         &steward,
     )
     .await

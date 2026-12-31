@@ -10,10 +10,9 @@ use std::collections::BTreeSet;
 use ferropix_operator_api::person::{Person, Separate};
 use ferropix_operator_api::question::{Joins, Question};
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN};
+use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
 
-use super::BSN_SYSTEM;
 use super::decisions::patient;
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::merges::{revert, revert_preview};
@@ -23,6 +22,7 @@ use super::pseudonyms::{
     EHR, NAMESPACE, ask, clinical, current_and_old, person_of, pseudonyms, token,
 };
 use super::waiting_person::{another, asked, one, questions, undo};
+use super::{BSN_SYSTEM, bsn};
 
 /// The patient who had the number first, with a national number of her own.
 const FIRST: Message = MIRA.local().national(1);
@@ -79,6 +79,7 @@ async fn taken_out(sent: &Sent) {
     let body = Separate {
         record: record.id.clone(),
         version: record.version,
+        pseudonyms: None,
         reason: String::from("another patient"),
     };
     let body = serde_json::to_string(&body).expect("it serializes");
@@ -270,16 +271,15 @@ async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_
         let answered = one(&sent, &answer).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         let joined = person_of(sent.pix(), "H-1").await;
-        let mut kept = vec![undo(&sent, answer.question).await];
+        let kept = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::CONFLICT, kept.status, "{case}: {}", kept.body);
+        assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+        // To take her record out is to undo the merge that brought it (#1466).
         if takes_out {
             taken_out(&sent).await;
-            kept.push(undo(&sent, answer.question).await);
+        } else {
+            merge_undone(&sent, joined).await;
         }
-        for kept in kept {
-            assert_eq!(StatusCode::CONFLICT, kept.status, "{case}: {}", kept.body);
-            assert!(kept.body.contains("still-one-person"), "{}", kept.body);
-        }
-        merge_undone(&sent, joined).await;
         let undone = undo(&sent, answer.question).await;
         assert_eq!(StatusCode::OK, undone.status, "{case}: {}", undone.body);
         for again in [None, Some(ILSE), Some(FIRST)] {
@@ -293,8 +293,39 @@ async fn the_merge_of_an_answer_is_undone_before_the_answer_and_each_patient_is_
             let own = of_ilse(&sent).await;
             assert_eq!(1, own.len(), "{case}: {own:?}");
             assert_ne!(mira, own, "{case}");
-            // A record that was taken out is of a new person, with a new pseudonym.
-            assert_eq!(!takes_out, ilse == own, "{case}");
+            assert_eq!(ilse, own, "{case}: she has hers back");
         }
     }
+}
+
+#[tokio::test]
+async fn one_of_two_records_taken_out_leaves_the_undo_of_the_answer_refused() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::Fhir).await;
+    sent.taken(FIRST, &[]).await;
+    let held = identifiers(&sent).await;
+    sent.taken(ILSE, &[]).await;
+    let second = serde_json::from_str(&format!(
+        r#"{{"resourceType":"Patient","identifier":[{{"system":"{LABORATORY_DOMAIN}","value":"L-1"}},{{"system":"{BSN_SYSTEM}","value":"{}"}}],"name":[{{"family":"Verschuur","given":["Ilse"]}}],"gender":"female","birthDate":"1950-11-30"}}"#,
+        bsn(0).expose()
+    ))
+    .expect("a patient");
+    let fed = sent.pix().feed(LABORATORY_DOMAIN, "L-1", &second).await;
+    assert!(fed.status.is_success(), "{}", fed.body);
+    sent.refused(SECOND).await;
+    let answer = asked(&sent, 1).await;
+    let answered = one(&sent, &answer).await;
+    assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+    let joined = person_of(sent.pix(), "H-1").await;
+    assert_eq!(joined, person_of(sent.pix(), "L-1").await, "one person");
+    taken_out(&sent).await;
+    let kept = undo(&sent, answer.question).await;
+    assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
+    assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+    merge_undone(&sent, joined).await;
+    let undone = undo(&sent, answer.question).await;
+    assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+    assert_eq!(held, identifiers(&sent).await, "as before");
 }

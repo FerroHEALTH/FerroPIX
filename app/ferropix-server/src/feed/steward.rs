@@ -88,6 +88,10 @@ pub enum DecideError {
     /// patients would stay one person.
     #[error("another record of the person has a number the answer takes away")]
     StillJoined,
+    /// A pseudonym was made while the two patients were one person, so a steward has to say
+    /// whose it is.
+    #[error("a pseudonym can be of either patient")]
+    WhosePseudonym,
     /// The store refused the decision.
     #[error("the store refused the decision")]
     Feed(#[from] FeedError),

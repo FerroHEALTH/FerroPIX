@@ -38,6 +38,7 @@ pub fn web(route: &mut Router) {
         route.get("/questions/{question}", questions::show);
         route.post("/questions/{question}/answer", questions::answer);
         route.post("/questions/{question}/undo", questions::undo);
+        route.post("/questions/pseudonyms/{question}/answer", questions::place);
         route.get("/merges", merges::index);
         route.post("/merges", merges::filter);
         route.get("/merges/{merge}", merges::show);

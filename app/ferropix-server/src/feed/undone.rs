@@ -63,6 +63,21 @@ pub(super) struct Effect {
     back: Back,
 }
 
+impl Effect {
+    /// The record.
+    pub(super) const fn record(&self) -> RecordId {
+        self.record
+    }
+
+    /// The person its link goes back to, when that is all an undo does with it.
+    pub(super) const fn moved_to(&self) -> Option<PersonId> {
+        match self.back {
+            Back::Moved(from) => Some(from),
+            Back::Reinstated(..) | Back::Removed => None,
+        }
+    }
+}
+
 /// How an undo gives one record back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Back {

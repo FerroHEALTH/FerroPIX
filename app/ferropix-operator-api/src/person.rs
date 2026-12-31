@@ -63,8 +63,24 @@ pub struct Separate {
     pub record: String,
     /// The record's version as the steward read it.
     pub version: u32,
+    /// Whose a pseudonym is that was made while both patients were one person; needed when
+    /// there is one, refused with `whose-pseudonym` without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pseudonyms: Option<Whose>,
     /// Why, required and at most 500 characters.
     pub reason: String,
+}
+
+/// Whose a pseudonym is that was made while two patients were one person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Whose {
+    /// The patient whose records stay.
+    ThisPatient,
+    /// The patient whose records leave.
+    OtherPatient,
+    /// Nobody can tell: it is named at nobody, and a question stays open.
+    Unknown,
 }
 
 /// What a separation answers with.

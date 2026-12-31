@@ -20,7 +20,7 @@ use uuid::{Uuid, Variant};
 use crate::feed::link::MergeKind;
 use crate::feed::link::merge::{Recording, merge_recorded};
 use crate::feed::write::Subjects;
-use crate::feed::{Context, FeedError, announce, merging};
+use crate::feed::{Context, FeedError, announce, merging, placed};
 use crate::store::identifier::Rule;
 use crate::store::pseudonym::{self, withdrawn};
 use crate::store::record::{self, PersonId, RecordId};
@@ -204,6 +204,9 @@ pub async fn give(
         FeedError::Contention => ReturnError::Changed,
         other => ReturnError::Feed(other),
     })?;
+    if spare.is_some() {
+        placed::given(&mut transaction, asked.value, (person, merged.merge)).await?;
+    }
     announce::minted(&mut transaction, store, person, domain).await?;
     let returned = Returned {
         person,

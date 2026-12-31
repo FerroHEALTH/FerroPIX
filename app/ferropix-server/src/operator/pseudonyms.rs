@@ -53,7 +53,8 @@ use crate::config::section::domain::is_system;
 use crate::config::section::pseudonym::Clients;
 use crate::feed::{announce, load};
 use crate::operator::{
-    Operator, OperatorError, Recorded, change, count, given_back, record_action, snapshot, wire,
+    Operator, OperatorError, Recorded, change, count, given_back, placed, record_action, snapshot,
+    wire,
 };
 use crate::problem::{self, Kind};
 use crate::store::pseudonym;
@@ -177,6 +178,16 @@ pub fn handler(
             let operator = Arc::clone(&operator);
             async move { given_back::give_back(&operator, request).await }
         }),
+        (Method::GET, "/operator/pseudonyms/questions") => on(filter, move |request: Request| {
+            let operator = Arc::clone(&operator);
+            async move { placed::list(&operator, request).await }
+        }),
+        (Method::POST, "/operator/pseudonyms/questions/{id}/answer") => {
+            on(filter, move |request: Request| {
+                let operator = Arc::clone(&operator);
+                async move { placed::answer(&operator, request).await }
+            })
+        }
         (Method::POST, "/operator/pseudonyms/resolve") => on(filter, move |request: Request| {
             let operator = Arc::clone(&operator);
             async move { resolve(&operator, request).await }

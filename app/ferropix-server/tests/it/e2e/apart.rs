@@ -50,7 +50,7 @@ pub(super) const HOSPITAL: (&str, &str) = (HOSPITAL_DOMAIN, "H-1");
 pub(super) const LABORATORY: (&str, &str) = (LABORATORY_DOMAIN, "L-1");
 
 /// The person the open link of the record of `value` names.
-async fn person_of(harness: &Harness, value: &str) -> Uuid {
+pub(super) async fn person_of(harness: &Harness, value: &str) -> Uuid {
     sqlx::query_scalar(
         "SELECT l.person_id FROM pix.link l
          JOIN pix.source_record r ON r.id = l.record_id
@@ -68,7 +68,7 @@ async fn joined(harness: &Harness) -> bool {
 }
 
 /// The latest merge that stands.
-async fn latest_merge(harness: &Harness) -> String {
+pub(super) async fn latest_merge(harness: &Harness) -> String {
     sqlx::query_scalar("SELECT id::text FROM pix.merge WHERE reverted_at IS NULL ORDER BY made_at DESC, id DESC LIMIT 1")
         .fetch_one(harness.store.pool())
         .await
@@ -76,7 +76,7 @@ async fn latest_merge(harness: &Harness) -> String {
 }
 
 /// Undoes the latest merge.
-async fn undo_latest(harness: &Harness) {
+pub(super) async fn undo_latest(harness: &Harness) {
     let merge = latest_merge(harness).await;
     let seen = revert_preview(harness, &merge).await;
     let undone = revert(harness, &merge, &seen).await;
@@ -286,11 +286,14 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     }
     let harness = Harness::start(synthetic_seeds()).await;
     feed(&harness, HOSPITAL, "Ada", None).await;
-    feed(&harness, LABORATORY, "Quirine", None).await;
+    feed(&harness, LABORATORY, "Quirine", Some(0)).await;
+    // The merge brings a record beside it, so that to take it out is not to undo the merge.
+    feed(&harness, (PRACTICE_DOMAIN, "P-1"), "Quirine", Some(0)).await;
     let (hospital, laboratory) = (
         person_of(&harness, "H-1").await.to_string(),
         person_of(&harness, "L-1").await.to_string(),
     );
+    assert_eq!(laboratory, person_of(&harness, "P-1").await.to_string());
     let seen = preview(&harness, &hospital, &laboratory).await;
     let merged = merge(&harness, &seen).await;
     assert_eq!(StatusCode::OK, merged.status, "{}", merged.body);
@@ -299,18 +302,24 @@ async fn an_undo_leaves_a_record_taken_out_since_where_it_is() {
     let own: Separated = document(&taken, "the separation");
     let merge = latest_merge(&harness).await;
     let seen = revert_preview(&harness, &merge).await;
+    assert!(seen.stays.is_empty(), "{seen:?}");
+    let back = seen
+        .identifiers
+        .iter()
+        .map(|one| one.domain.system.as_str());
     assert!(
-        seen.identifiers.is_empty() && seen.stays.is_empty(),
+        !back.collect::<Vec<_>>().contains(&LABORATORY_DOMAIN),
         "the record is with neither person: {seen:?}"
     );
     let undone = revert(&harness, &merge, &seen).await;
     assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
     assert_eq!(own.person, person_of(&harness, "L-1").await.to_string());
+    assert_eq!(laboratory, person_of(&harness, "P-1").await.to_string());
 }
 
 /// Feeds Ada's record `survivor` of `system`, and merges `subsumed` into it as its Source does
 /// (PIXm 3.1.0 §2:3.104.4.2).
-async fn merged_by(harness: &Harness, system: &str, subsumed: &str, survivor: &str) {
+pub(super) async fn merged_by(harness: &Harness, system: &str, subsumed: &str, survivor: &str) {
     feed(harness, (system, survivor), "Ada", None).await;
     let message: Document = serde_json::from_str(&format!(
         r#"{{"resourceType":"Patient","active":false,"identifier":[{{"system":"{system}","value":"{subsumed}"}}],"name":[{{"family":"Wolderink","given":["Ada"]}}],"gender":"female","birthDate":"1966-08-17","link":[{{"type":"replaced-by","other":{{"identifier":{{"system":"{system}","value":"{survivor}"}}}}}}]}}"#

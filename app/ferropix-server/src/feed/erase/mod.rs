@@ -36,7 +36,7 @@ use crate::feed::erase::journal::{Act, Content, Journal, JournalError, Says};
 use crate::feed::erase::reach::{Goes, Reach};
 use crate::feed::erase::trace::Left;
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, FeedError, link};
+use crate::feed::{Context, FeedError, link, placed};
 use crate::store::ending::Ended;
 use crate::store::outbox::News;
 use crate::store::record::{self, PersonId, RecordId};
@@ -372,6 +372,8 @@ pub async fn erase(
     tells_of(&mut transaction, id).await?;
     let records: Vec<Uuid> = reach.goes.records.keys().map(|one| one.uuid()).collect();
     let versions = versions(&mut transaction, &records).await?;
+    let gone: Vec<Uuid> = reach.goes.persons.iter().map(|one| one.uuid()).collect();
+    placed::keep(&mut transaction, &gone).await?;
     let pseudonyms = pseudonyms(&mut transaction, &reach.goes.persons).await?;
     let mut numbers = Vec::new();
     for record in reach.goes.records.keys() {

@@ -53,6 +53,7 @@ mod end;
 mod identifiers;
 mod pseudonyms;
 mod steward;
+mod taken_out;
 mod under_way;
 
 /// The master domain: the harness's public base URL.

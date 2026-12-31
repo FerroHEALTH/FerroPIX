@@ -21,16 +21,18 @@ use ferropix_operator_api::merge::{
     NewMerge, Outcome as MergeOutcome, Party, Preview, PreviewQuery, PseudonymMove, Revert,
 };
 use ferropix_operator_api::patient::{DomainRef, Masked, Summary};
+use ferropix_operator_api::person::Whose;
 use http::StatusCode;
 use http::request::Parts;
-use ihe_atna::balp::Outcome;
+use ihe_atna::balp::{Exchange, Outcome};
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::apart::held_records;
-use crate::feed::merging::{self, Change, MergeRequest, RevertError};
+use crate::feed::belonging::{self, Minted};
+use crate::feed::merging::{self, Change, MergeRequest, RevertError, Undo};
 use crate::feed::steward::DecideError;
 use crate::feed::{Context, undone};
 use crate::operator::candidates::TWO_IDENTIFIERS;
@@ -50,6 +52,9 @@ pub const NOT_FOUND: &str = "no person or merge has this id";
 /// The detail of a change made on what moved since it was read.
 pub const STALE: &str =
     "a person changed or the merge was reverted since it was read; reload the preview";
+
+/// The detail of a change that leaves a pseudonym of either patient.
+pub(super) const WHOSE_PSEUDONYM: &str = "a pseudonym was made while the two patients were one person, so what is filed under it can be of either; nothing was changed: say in `pseudonyms` whose it is, or `unknown`";
 
 /// The detail of a preview or a merge that does not name two
 /// different persons, or names a merge too.
@@ -158,14 +163,13 @@ pub async fn revert(operator: &Operator, request: Request) -> Response {
         Ok(reason) => reason,
         Err(refused) => return *refused,
     };
-    let made = merging::revert(
-        &operator.store,
+    let asked = Undo {
         merge,
-        &posted.survivor_version,
-        &reason,
-        &context(&parts),
-    )
-    .await;
+        read: posted.survivor_version,
+        reason,
+        whose: posted.pseudonyms.map(whose),
+    };
+    let made = merging::revert(&operator.store, &asked, &context(&parts)).await;
     let (transaction, change) = match made {
         Ok(made) => made,
         Err(RevertError::NotLatest { .. }) => {
@@ -192,7 +196,9 @@ async fn finish(
         &format!("Patient/{}", person.uuid()),
         Outcome::Success,
     );
-    if let Err(refused) = wire::commit(operator, transaction, &[exchange]).await {
+    let mut exchanges = vec![exchange];
+    exchanges.extend(made_for(&call, &change.minted));
+    if let Err(refused) = wire::commit(operator, transaction, &exchanges).await {
         return *refused;
     }
     operator.store.announced();
@@ -212,6 +218,24 @@ async fn finish(
         },
         wire::JSON,
     )
+}
+
+/// Whose a pseudonym is, as the operator document says it.
+pub(super) const fn whose(stated: Whose) -> belonging::Whose {
+    match stated {
+        Whose::ThisPatient => belonging::Whose::Staying,
+        Whose::OtherPatient => belonging::Whose::Leaving,
+        Whose::Unknown => belonging::Whose::Unknown,
+    }
+}
+
+/// The BALP record of each pseudonym `minted` for a person taken apart from another.
+pub(super) fn made_for(call: &records::Call, minted: &[Minted]) -> Vec<Exchange> {
+    let made = |one: &Minted| {
+        let person = format!("Patient/{}", one.person.uuid());
+        records::pseudonym_minted(call, &person, &one.namespace, Outcome::Success)
+    };
+    minted.iter().map(made).collect()
 }
 
 /// The actor, channel and request of `parts`.
@@ -258,6 +282,7 @@ pub(super) fn refused(error: &DecideError) -> Response {
             problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS)
         }
         DecideError::StillJoined => problem::refuse(Kind::StillOnePerson, STILL_JOINED),
+        DecideError::WhosePseudonym => problem::refuse(Kind::WhosePseudonym, WHOSE_PSEUDONYM),
         // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
         // persons moved with the transaction that won it.
         DecideError::Feed(error) if error.retryable() => problem::refuse(Kind::Stale, STALE),

@@ -12,7 +12,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::erase::{self, EraseError};
-use crate::feed::write;
+use crate::feed::{placed, write};
 use crate::store::Store;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::SealError;
@@ -139,6 +139,9 @@ pub(super) async fn read(
             reach.ended.push(person);
         }
     }
+    let gone: Vec<Uuid> = reach.goes.persons.iter().map(|one| one.uuid()).collect();
+    let holders = placed::left_by(connection, &gone).await?;
+    reach.goes.persons.extend(holders);
     Ok(reach)
 }
 

@@ -276,9 +276,10 @@ row reads in order without a sequence.
 | `merge` | `id`, `survivor_id`, `merged_id` (empty for a Source's merge that joined no two persons), `kind` (`steward`, `source`, `deterministic`, `probabilistic`), `made_by`, `made_at`, `reason`, `reverted_at`, `reverted_by`, `revert_reason`, `xact` | one row per merge; `xact` is its transaction, which the outbox rows it wrote share |
 | `merge_effect` | `merge_id`, `record_id`, `from_person`, `link_closed`, `link_opened`, `replaced_by`, `version_before` | what the merge took, which the revert gives back; the record a Source's merge subsumed has no `link_opened` and names the record that replaced it and its version from before the merge message; `from_person`, `link_closed` and `version_before` are empty for a number the store knows from the merge message alone |
 | `pseudonym_domain` | `id`, `namespace` (unique), `name`, `consumer_client_ids`, `reader_client_ids`, `subscriber_client_ids`, `created_at`, `retired_at` | the consumers are the clients whose ITI-83 queries read and mint in it (D38), the readers those that read and never mint; seeded from `[[pseudonym_domain]]` |
-| `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at`, `returned` | immutable; resolved through the merge chain; `returned` when it was given back after a restore (section 8) |
+| `pseudonym` | `person_id`, `domain_id`, `value` (uuid, unique), `minted_at`, `returned`, `minted_for` | immutable but for `person_id`, which `pix.hand_over` alone changes when two persons are taken apart, `minted_for` keeping whom it was made for; resolved through the merge chain; `returned` when it was given back after a restore (section 8) |
 | `steward_action` | `id`, `kind`, `actor`, `at`, `person_id`, `second_person_id` (the other person of a pair kept apart), `record_id`, `candidate_id`, `merge_id`, `reason`, `request_id` | the console's audit trail; every row also goes out as a BALP record (section 9) |
 | `subscription` | `id`, `resource` (jsonb), `status`, `criteria`, `endpoint`, `error`, `client_id`, `headers_sealed`, `key_id`, `created_at`, `deleted_at`, `ending_until` | ITI-94; `client_id` is the client it belongs to, and the headers are sealed under the key `key_id` names; `ending_until` is how long the message of an erasure is still sent after its end (section 6.3) |
+| `pseudonym_question` | `id`, `value`, `first_person`, `second_person`, `aside`, `state`, `asked_at`, `answered_at`, `merge_id` | whose a pseudonym is that two persons taken apart can both have (section 8); `aside` while it is named at nobody |
 | `pseudonym_load` | `subscription_id`, `domain_id`, `after_person`, `asked_at`, `done_at` | how far the pseudonyms that exist were sent to a subscription (section 8) |
 | `outbox` | `id`, `channel`, `destination`, `media_type`, `payload_sealed`, `key_id`, `attempts`, `max_attempts`, `next_at`, `delivered_at`, `abandoned_at`, `last_failure`, `subscription_id`, `erasure`, `news`, `xact` | outbound messages written before their request is acknowledged: XCPD asynchronous answers, the ITI-93 messages to PMIR subscribers (each naming its subscription, delivered in order per subscription while it is active), and ITI-10's notifications next; the payload sealed under the store's key for its row id, claimed under a lease, retried, abandoned when spent, resealed by `db reseal` (D34); a settled row holds no payload, which a trigger empties with the statement that settles it (#1351) |
 | `audit_outbox` | `id` (identity), `record_sealed`, `key_id` | the BALP record of every write, inserted in the write's transaction and deleted once the repository took it (D41); the record DEFLATE-compressed and sealed under the store's key, resealed by `db reseal` |
@@ -1546,14 +1547,26 @@ one more identifier and a mint an update; the rest is our own design:
 
 `POST {base}/operator/pseudonyms` (and the console) resolves a person,
 through the merge chain to the active survivor, to its pseudonym in a domain,
-minting one when the survivor has none. A pseudonym row is immutable and attached to the person it was minted
-for: after a merge, both persons' pseudonyms resolve to the survivor,
+minting one when the survivor has none. A pseudonym belongs to the records its person held when it was minted: after a merge, both persons' pseudonyms resolve to the survivor,
 through `merged_into`, and ITI-83 answers both, the merged person's with
 `Identifier.use` `old` (#1261). PIXm 3.1.0 §2:3.83.4.2.2.1 asks for each
 business identifier of the patient; the `use` is our own design. A survivor
-without one gets its own, since a pseudonym never passes to another person.
-After an unmerge, each resolves to its own person
-again.
+without one gets its own.
+
+**Taken apart** (#1466). When a merge is undone or a record is taken out, each
+pseudonym goes to the person of the records it was minted for, and each of the two
+has a current one of their own afterwards. One minted while the records of both were
+one person can be of either. The change is refused with `whose-pseudonym` until the
+steward says whose, or that nobody can tell. It is then named at nobody, on a person
+without a record, and a question stays open (`pseudonym_question`), which
+`GET {base}/operator/pseudonyms/questions` lists and `POST .../{id}/answer` closes: the
+answer gives it to a patient as a value given back is, below, and the undo of that merge
+(`merge_id`) opens the question again. So a pseudonym is named at nobody only while its question
+is open, or after a steward answered "neither". The feed waits for no
+question. The erasure of one of the two leaves the question with the other, and the
+erasure of the last takes the pseudonym with it. A record that the latest merge alone
+brought is taken out by the undo of that merge. PMIR 1.6.0 §2:3.93.4.1.3 leaves an
+unmerge to local policy: our own design.
 
 **Given back** (#1280). A store restored from an older dump lacks the
 pseudonyms made since. `POST {base}/operator/pseudonyms/return` and `ferropix

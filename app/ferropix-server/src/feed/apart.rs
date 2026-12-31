@@ -16,7 +16,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::feed::announce::{self, Change};
-use crate::feed::belonging::{self, Held, Minted, Sides, Whose};
+use crate::feed::belonging::{self, Minted, Sides};
 use crate::feed::merging::{self, Undo};
 use crate::feed::steward::DecideError;
 use crate::feed::write::{self, Subjects};
@@ -130,9 +130,6 @@ pub struct Separation {
     pub version: i32,
     /// Why.
     pub reason: String,
-    /// Whose a pseudonym is that can be of either, the record's patient being the one who
-    /// leaves.
-    pub whose: Option<Whose>,
 }
 
 /// What a separation changed.
@@ -146,6 +143,8 @@ pub struct Separated {
     pub persons: [PersonId; 2],
     /// The pseudonyms made for a person who had none left.
     pub minted: Vec<Minted>,
+    /// The open questions about whose their pseudonyms are.
+    pub questions: Vec<Uuid>,
 }
 
 /// Why a record was not taken out of a person.
@@ -183,8 +182,8 @@ impl From<StoreError> for SeparateError {
 /// transaction open so the caller writes the audit record before it commits.
 ///
 /// A record that is all one side of the latest merge brought is taken out by the undo of
-/// that merge. Else the pseudonym says who keeps the person: when every one was made for
-/// the record taken out, the other records get the new person.
+/// that merge. Else the record gets a new person.
+/// Either way a current pseudonym stays, and a steward is asked whose it is ([`belonging`]).
 ///
 /// # Errors
 ///
@@ -193,8 +192,7 @@ impl From<StoreError> for SeparateError {
 /// or the record has another version, [`SeparateError::Alone`] and
 /// [`SeparateError::Master`] for a record that cannot be taken out,
 /// [`SeparateError::NotLatest`] when the merge that brought it is not the latest,
-/// [`DecideError::WhosePseudonym`] when a pseudonym can be of either patient and `asked`
-/// does not say whose, and [`DecideError::Feed`] when the store refuses a statement.
+/// and [`DecideError::Feed`] when the store refuses a statement.
 pub async fn separate(
     store: &Store,
     asked: &Separation,
@@ -213,75 +211,47 @@ pub async fn separate(
             person,
             persons: [asked.person, merged],
             minted: change.minted,
+            questions: change.questions,
         };
         return Ok((transaction, separated));
     }
-    let held = belonging::read(&mut transaction, asked.person, &[asked.record]).await?;
-    if asked.whose.is_none() && belonging::in_doubt(&held) {
-        return Err(DecideError::WhosePseudonym.into());
-    }
+    let held = belonging::read(&mut transaction, asked.person, &[asked.record], None).await?;
     let person: Uuid = sqlx::query_scalar("INSERT INTO pix.person DEFAULT VALUES RETURNING id")
         .fetch_one(&mut *transaction)
         .await?;
     let person = PersonId::from_uuid(person);
-    let stays = keeps(&mut transaction, asked, &held, &others).await?;
-    let moved: Vec<RecordId> = if stays {
-        others.iter().map(|other| other.record).collect()
-    } else {
-        vec![asked.record]
+    let subjects = Subjects {
+        person: Some(asked.person),
+        second_person: Some(person),
+        record: Some(asked.record),
+        ..Subjects::default()
     };
-    let mut action = Uuid::nil();
-    for record in moved {
-        let subjects = Subjects {
-            person: Some(asked.person),
-            second_person: Some(person),
-            record: Some(record),
-            ..Subjects::default()
-        };
-        let reason = Some(asked.reason.as_str());
-        action = write::recorded(&mut transaction, SEPARATE, context, subjects, reason).await?;
-        undone::close(&mut transaction, record, asked.person, action)
-            .await
-            .map_err(DecideError::Feed)?;
-        undone::reopen(&mut transaction, record, person, context)
-            .await
-            .map_err(DecideError::Feed)?;
-    }
-    let (sides, got) = if stays {
-        let sides = Sides {
-            staying: person,
-            leaving: asked.person,
-        };
-        (sides, asked.person)
-    } else {
-        let sides = Sides {
-            staying: asked.person,
-            leaving: person,
-        };
-        (sides, person)
+    let reason = Some(asked.reason.as_str());
+    let action = write::recorded(&mut transaction, SEPARATE, context, subjects, reason).await?;
+    undone::close(&mut transaction, asked.record, asked.person, action)
+        .await
+        .map_err(DecideError::Feed)?;
+    undone::reopen(&mut transaction, asked.record, person, context)
+        .await
+        .map_err(DecideError::Feed)?;
+    let sides = Sides {
+        staying: asked.person,
+        leaving: person,
     };
-    let said = asked.whose.unwrap_or(Whose::Unknown);
-    let minted = belonging::settle(&mut transaction, &held, sides, said).await?;
+    let minted = belonging::settle(&mut transaction, &held, sides, &[asked.record]).await?;
+    let questions = belonging::asked(&mut transaction, &held).await?;
     let changes = [Change::Updated(asked.person), Change::Updated(person)];
     announce::announce(&mut transaction, store, &changes)
         .await
         .map_err(DecideError::Feed)?;
     let separated = Separated {
         action,
-        person: got,
+        person,
         persons: [asked.person, person],
         minted,
+        questions,
     };
     Ok((transaction, separated))
-}
-
-/// Another record of the person a record is taken out of.
-#[derive(Debug, Clone, Copy)]
-struct Other {
-    /// The record.
-    record: RecordId,
-    /// Whether it is a master identity's own.
-    master: bool,
 }
 
 /// Returns the other records of the person `asked` names, or why the record cannot be taken
@@ -289,7 +259,7 @@ struct Other {
 async fn others(
     connection: &mut PgConnection,
     asked: &Separation,
-) -> Result<Vec<Other>, SeparateError> {
+) -> Result<Vec<RecordId>, SeparateError> {
     let status: Option<String> = sqlx::query_scalar("SELECT status FROM pix.person WHERE id = $1")
         .bind(asked.person.uuid())
         .fetch_optional(&mut *connection)
@@ -320,10 +290,7 @@ async fn others(
         Some(_) if others.is_empty() => Err(SeparateError::Alone),
         Some(_) => Ok(others
             .into_iter()
-            .map(|(record, _, master)| Other {
-                record: RecordId::from_uuid(record),
-                master,
-            })
+            .map(|(record, _, _)| RecordId::from_uuid(record))
             .collect()),
     }
 }
@@ -333,7 +300,7 @@ async fn others(
 async fn brought(
     connection: &mut PgConnection,
     asked: &Separation,
-    others: &[Other],
+    others: &[RecordId],
 ) -> Result<Option<(Undo, PersonId)>, SeparateError> {
     let merges: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, merged_id FROM pix.merge
@@ -353,48 +320,21 @@ async fn brought(
         let alone = effects.len() == 1 && back(asked.record);
         let rest = !back(asked.record)
             && effects.len() == others.len()
-            && others.iter().all(|other| back(other.record));
+            && others.iter().all(|other| back(*other));
         if !moved_back || !(alone || rest) {
             continue;
         }
         if latest != Some(merge) {
             return Err(SeparateError::NotLatest);
         }
-        let whose = asked
-            .whose
-            .map(|whose| if alone { whose } else { whose.turned() });
         let undo = Undo {
             merge,
             read: String::new(),
             reason: asked.reason.clone(),
-            whose,
         };
         return Ok(Some((undo, PersonId::from_uuid(merged))));
     }
     Ok(None)
-}
-
-/// Returns whether the record taken out keeps the person, and the `others` get the new one:
-/// every pseudonym of `held` was made for that record, and nothing else ties the person.
-async fn keeps(
-    connection: &mut PgConnection,
-    asked: &Separation,
-    held: &[Held],
-    others: &[Other],
-) -> Result<bool, SeparateError> {
-    let whole = !held.is_empty()
-        && held
-            .iter()
-            .all(|one| one.holder == asked.person.uuid() && one.whose() == Some(Whose::Leaving));
-    if !whole || others.iter().any(|other| other.master) {
-        return Ok(false);
-    }
-    let merged: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pix.person WHERE merged_into = $1)")
-            .bind(asked.person.uuid())
-            .fetch_one(&mut *connection)
-            .await?;
-    Ok(!merged)
 }
 
 /// Returns the person the open link of `record` names.

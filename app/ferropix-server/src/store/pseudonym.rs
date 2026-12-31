@@ -272,7 +272,7 @@ pub struct Stated {
     pub question: Option<Question>,
 }
 
-/// Whose a pseudonym in question is, as the message about one of its two patients says it.
+/// Whose a pseudonym in question is, as the message about one of its patients says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
     /// `open`, `this-patient`, `other-patient` or `neither`.
@@ -320,15 +320,20 @@ pub async fn stated(
              SELECT l.person, s.value, h.value IS NOT NULL, s.minted_at
              FROM line l JOIN pix.pseudonym s ON s.person_id = l.id AND s.domain_id = $2
              LEFT JOIN head h ON h.person = l.person AND h.value = s.value
+         ), named (person, question) AS (
+             SELECT l.person, q.id
+             FROM line l JOIN pix.pseudonym_question q ON q.first_person = l.id WHERE l.active
+             UNION
+             SELECT l.person, o.question
+             FROM line l JOIN pix.pseudonym_question_other o ON o.person = l.id WHERE l.active
          ), asked (person, value, state, stated_at) AS (
-             SELECT DISTINCT ON (l.person, q.value) l.person, q.value, q.state, q.stated_at
-             FROM line l
-             JOIN pix.pseudonym_question q ON l.id = q.first_person OR l.id = q.second_person
+             SELECT DISTINCT ON (n.person, q.value) n.person, q.value, q.state, q.stated_at
+             FROM named n
+             JOIN pix.pseudonym_question q ON q.id = n.question
              JOIN pix.pseudonym s ON s.value = q.value AND s.domain_id = $2
-             WHERE l.active
-               AND ($4 OR q.state = 'open'
+             WHERE ($4 OR q.state = 'open'
                     OR (q.stated_in = pg_current_xact_id() AND q.stated_at >= now()))
-             ORDER BY l.person, q.value, q.stated_at DESC
+             ORDER BY n.person, q.value, q.stated_at DESC
          )
          SELECT person, value, h.current,
                 CASE WHEN a.state = 'open' THEN 'open'

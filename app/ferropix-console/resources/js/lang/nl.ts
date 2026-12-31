@@ -207,20 +207,16 @@ export const nl: ConsoleMessages = {
     },
     whose: {
         question: 'Van wie zijn deze uitslagen?',
-        filed: 'Uitslagen, allergieën en medicijnen kunnen zijn opgeslagen toen beiden één patiënt waren. Er is nog niets gewijzigd.',
-        theirs: 'Ze staan voortaan bij deze patiënt, en niet meer bij de andere.',
-        unknown: 'Dat weet nu niemand',
-        unknownLine:
-            'Niet zeker? Kies dit: er gaat niets verloren. Ze blijven onder het oude pseudoniem en staan bij geen van beiden tot iemand antwoordt onder "Dezelfde patiënt?".',
+        left: 'Het zijn nu aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van elk van hen bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
         choose: 'Kies van wie ze zijn en geef een reden.',
         title: (count: string) => `Van wie zijn deze uitslagen? (${count})`,
         description:
-            'Ze zijn opgeslagen toen twee patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
+            'Ze zijn opgeslagen toen de patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
         made: (moment: string) => `Gemaakt op ${moment}.`,
         madeFor: (moment: string, name: string) => `Gemaakt op ${moment}, voor ${name}.`,
-        aside: 'Staat bij geen van beiden.',
+        aside: 'Staat bij geen patiënt.',
         current: (name: string) =>
-            `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van de andere patiënt zijn.`,
+            `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van een andere patiënt zijn.`,
         deaths: 'Beantwoord deze eerst: ze melden een overlijden',
         again: 'Opnieuw antwoorden',
         answeredTitle: 'Uitslagen die bleven waar ze waren',
@@ -228,12 +224,22 @@ export const nl: ConsoleMessages = {
             'Iemand antwoordde dat ze zijn van de patiënt die ze had. Was dat fout? Antwoord opnieuw, dan horen de abonnees het.',
         answer: 'Antwoord',
         of: 'Ze zijn van',
-        look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
+        look: (system: string) =>
+            `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}. Bekijk elk document: kies een patiënt alleen als ze allemaal van die patiënt zijn.`,
+        mix: (system: string, others: number): string =>
+            others > 1
+                ? `Van meer dan één? Annuleer, laat de paar documenten van de andere patiënten verplaatsen in ${system} en kies daarna de eerste patiënt.`
+                : `Van allebei? Annuleer, laat de paar documenten van de andere patiënt verplaatsen in ${system} en kies daarna de eerste patiënt.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
+        givenFrom: (first: string) =>
+            `Ze staan bij deze patiënt, naast wat er al is, en niet meer bij ${first}, die een nieuw, leeg dossier krijgt.`,
         stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
-        neither: 'Geen van beiden',
+        neither: (others: number): string =>
+            others > 1 ? 'Van meer dan één, of niemand kan het zeggen' : 'Van allebei, of niemand kan het zeggen',
         neitherLine: (system: string) =>
-            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
+            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, dus in elk dossier kunnen documenten ontbreken. Laat iemand elk document naar de juiste patiënt verplaatsen in ${system}: FerroPIX doet dat niet.`,
+        neitherEmpties: (system: string, first: string) =>
+            `Het dossier van ${first} is dan leeg tot iemand elk document naar de juiste patiënt heeft verplaatst in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',
         reason: 'Reden',
         saved: 'Het antwoord is bewaard en de abonnees horen het.',
@@ -241,8 +247,6 @@ export const nl: ConsoleMessages = {
         refused: 'Het antwoord is niet bewaard. Probeer het opnieuw.',
     },
     separate: {
-        staying: (patient: string) => `${patient} (deze pagina)`,
-        leaving: (patient: string, source: string) => `${patient} (het record van ${source})`,
         row: 'Andere patiënt?',
         action: 'Uitnemen',
         title: (source: string) => `Neem het record van ${source} uit deze persoon`,
@@ -695,8 +699,6 @@ export const nl: ConsoleMessages = {
         unnamed: 'Geen naam',
         reason: 'Reden',
         confirm: 'Samenvoegen',
-        staying: (patient: string) => `${patient} (deze pagina)`,
-        leaving: (patient: string) => `${patient} (komt terug)`,
         undoTitle: 'De laatste samenvoeging ongedaan maken',
         undoDescription: 'Wat de samenvoeging meenam gaat terug naar waar het was, en de abonnees horen het.',
         undo: 'Ongedaan maken',

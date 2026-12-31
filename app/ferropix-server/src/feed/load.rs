@@ -128,7 +128,9 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
              UNION
              (SELECT DISTINCT p.id FROM pix.pseudonym_question q
              JOIN pix.pseudonym s ON s.value = q.value AND s.domain_id = $1
-             CROSS JOIN LATERAL (VALUES (q.first_person), (q.second_person)) AS p (id)
+             CROSS JOIN LATERAL (SELECT q.first_person UNION ALL
+                                 SELECT o.person FROM pix.pseudonym_question_other o
+                                 WHERE o.question = q.id) AS p (id)
              WHERE p.id IS NOT NULL AND ($2::uuid IS NULL OR p.id > $2)
               ORDER BY p.id LIMIT $3)
          ) n ORDER BY n.id LIMIT $3",
@@ -167,7 +169,7 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
 }
 
 /// The active persons `holders` are, each merged one as its survivor, once.
-async fn active(
+pub(super) async fn active(
     connection: &mut PgConnection,
     holders: &[Uuid],
 ) -> Result<Vec<PersonId>, FeedError> {

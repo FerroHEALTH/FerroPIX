@@ -19,7 +19,7 @@
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::feed::belonging::{self, Minted, Sides, Whose};
+use crate::feed::belonging::{self, Minted, Sides};
 use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::{DecideError, refuse_contradicting};
@@ -53,8 +53,6 @@ pub struct Undo {
     pub read: String,
     /// Why.
     pub reason: String,
-    /// Whose a pseudonym is that was made while the merge stood, as the steward says.
-    pub whose: Option<Whose>,
 }
 
 /// What a merge or a revert changed.
@@ -75,6 +73,8 @@ pub struct Change {
     pub removed: u64,
     /// The pseudonyms a revert made for a person who had none left.
     pub minted: Vec<Minted>,
+    /// The open questions about whose the pseudonyms of the two persons are.
+    pub questions: Vec<Uuid>,
 }
 
 /// Why a revert was not made, beyond a decision's reasons.
@@ -224,6 +224,7 @@ pub async fn merge(
             moved,
             removed: 0,
             minted: Vec::new(),
+            questions: Vec::new(),
         },
     ))
 }
@@ -237,9 +238,8 @@ pub async fn merge(
 /// into it or into another person, is unreverted,
 /// [`DecideError::NotFound`] for an unknown merge,
 /// [`DecideError::Stale`] when the merge was reverted, a person moved or a
-/// moved record's link changed since, [`DecideError::WhosePseudonym`] when a pseudonym
-/// can be of either and `asked` does not say whose, and [`DecideError::Feed`] when the
-/// store refuses a statement.
+/// moved record's link changed since, and
+/// [`DecideError::Feed`] when the store refuses a statement.
 pub async fn revert(
     store: &Store,
     asked: &Undo,
@@ -303,13 +303,10 @@ pub(super) async fn undo(
     let effects = undone::returning(&mut *connection, merge).await?;
     let back: Vec<RecordId> = effects.iter().map(undone::Effect::record).collect();
     let held = if merged.is_some() && !back.is_empty() {
-        belonging::read(&mut *connection, survivor, &back).await?
+        belonging::read(&mut *connection, survivor, &back, merged).await?
     } else {
         Vec::new()
     };
-    if asked.whose.is_none() && belonging::in_doubt(&held) {
-        return Err(DecideError::WhosePseudonym);
-    }
     let action = write::recorded(
         &mut *connection,
         "unmerge",
@@ -335,14 +332,15 @@ pub(super) async fn undo(
         .await?;
     let mut minted = Vec::new();
     let mut asked_again = None;
+    let mut questions = Vec::new();
     if let Some(leaving) = merged {
         let sides = Sides {
             staying: survivor,
             leaving,
         };
-        let said = asked.whose.unwrap_or(Whose::Unknown);
-        minted = belonging::settle(&mut *connection, &held, sides, said).await?;
+        minted = belonging::settle(&mut *connection, &held, sides, &back).await?;
         asked_again = placed::reopened(&mut *connection, merge, leaving).await?;
+        questions = belonging::asked(&mut *connection, &held).await?;
     }
     let mut changes = Vec::new();
     for person in std::iter::once(survivor).chain(merged) {
@@ -376,6 +374,7 @@ pub(super) async fn undo(
         moved: given.moved,
         removed: given.removed,
         minted,
+        questions,
     })
 }
 

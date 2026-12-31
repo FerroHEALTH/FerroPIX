@@ -271,8 +271,8 @@ does not belong. The dialog needs your reason.
 
 The record gets a person of its own, and the subscribers are told of both.
 Matching does not join the two again; a steward can, and so can a merge the
-source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). A pseudonym goes with the patient it was made for, and each of the two has one of their
-own. Tell the systems that filed results under the record's number, since FerroPIX does not
+source sends ([What a steward keeps apart](matching.md#what-a-steward-keeps-apart)). Each of the two has a pseudonym of
+their own, and you are asked [whose the results are](#whose-results). Tell the systems that filed results under the record's number, since FerroPIX does not
 move those.
 
 The person's only record cannot be taken out, and neither can the record of a
@@ -281,28 +281,47 @@ trail name the decision.
 
 ### Whose results
 
-A pseudonym can have been made while both patients were one person. Results, allergies and
-medicines filed under it can be of either. **Take out** and **Undo latest merge** then ask
-whose they are, before anything changes:
+While both patients were one person, results, allergies and medicines of either can have been filed
+under their pseudonyms. **Take out** and **Undo latest merge** leave the current pseudonym with the
+person the record leaves, so no record is emptied. An undo also gives each pseudonym that a patient had before the merge back
+to them. When you take out the record that all the others joined by the latest merge, the current
+pseudonym stays with that record. Each can hold data of the other patient until somebody answers. So the console
+opens the question at once, with every patient it can be of. Do you know whose the results are? Choose
+**Answer** there:
 
 | Your answer | What is filed under that pseudonym |
 |---|---|
-| one of the two patients | is shown at that patient, and no longer at the other |
-| nobody can tell now | stays under the old pseudonym, and is shown at neither patient until somebody answers |
+| the patient who has it now | stays there |
+| another patient | is shown at that patient, beside what they have. The one who had it gets a new, empty record |
+| a mix, or nobody can tell | is shown at no patient, and the question closes. The record of the one who had it is empty until somebody has moved each document |
+| cancel, when you cannot tell yet | stays where it is, and the question stays on the list |
+
+Look at every document, and choose a patient only when all of them are theirs. Are only a few of
+the other patient? Cancel, have those moved in the system that filed them, and then choose the first
+patient. Keep "a mix" for what nobody can sort. The choice shows the
+numbers of each patient, masked, which tell twins of one name and one birth date apart.
+
+There can be more than one question: one for each pseudonym that was in use while the patients were
+one. A former pseudonym can be of either when a record of each was in its person since it was made.
+It stays with the patient the record left until you answer. Only one that was made while the records
+of both were there is shown at no patient until then. You are not asked about a former pseudonym that
+only the patient who stays had, though results of the other can stand under it. When a second record leaves the
+same person before you answered, its patient joins the open question, and one answer is enough.
 
 An open question stands under **Same patient?**, above the messages that wait. Show the
 whole pseudonym in the list, which is logged with your reason, look in the record under it, and
-answer the same day: until then earlier results, allergies and
-medicines can be missing from a record. The patient you name gets the pseudonym beside their
-own. "Neither of the two" closes the question: what is filed stays under that
-pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
-can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
+answer the same day: until then results, allergies and medicines of one patient can stand in the
+record of the other, or be missing where the list says that they are shown at no patient. The patient you name gets the pseudonym beside their
+own. "A mix of both, or nobody can tell" closes the question: what is filed stays under that
+pseudonym, at no patient, so documents can be missing from the record of each until somebody moves
+each one to its patient in the system that filed it. When nobody can tell yet, cancel: the question
+stays on the list and on the gauge. An answer that named the
 wrong patient is a merge under **Merges**. Undo it there, and the question opens again for the right
 answer. One answer makes no merge: that a pseudonym stays with the patient who has it. If that was
 wrong, choose **Answered** under **Same patient?** and **Answer again** there.
 
 **The questions at the top come first.** A source can correct the number that put its record into
-a person. No steward is there to be asked, so the record leaves and the first patient keeps the
+a person. No steward is there to answer at once, so the record leaves and the first patient keeps the
 pseudonym their record is read by: a doctor who opened an empty record would see no allergies and no
 warning. Until you answer, results of the other patient can stand in that record. The list says for
 whom the pseudonym was made when that was one of the two alone. That is a hint: look in the record,

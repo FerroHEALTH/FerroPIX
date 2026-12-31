@@ -443,11 +443,20 @@ async fn what_cannot_be_given_back_is_refused_and_leaves_nothing() {
 
 /// Asks the route for `value` back for the hospital's patient `number`.
 pub(super) async fn posted(harness: &Harness, number: &str, value: &str) -> Answer {
+    given_to(harness, (HOSPITAL_DOMAIN, number), value).await
+}
+
+/// Asks the route for `value` back for the patient of the record `(system, number)`.
+pub(super) async fn given_to(
+    harness: &Harness,
+    (system, number): (&str, &str),
+    value: &str,
+) -> Answer {
     post(
         harness,
         "/operator/pseudonyms/return",
         &format!(
-            r#"{{"namespace":"{NAMESPACE}","pseudonym":"{value}","system":"{HOSPITAL_DOMAIN}","value":"{number}","reason":"the index was restored"}}"#
+            r#"{{"namespace":"{NAMESPACE}","pseudonym":"{value}","system":"{system}","value":"{number}","reason":"the index was restored"}}"#
         ),
     )
     .await

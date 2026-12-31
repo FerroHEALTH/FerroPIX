@@ -177,8 +177,13 @@ you do not read the extension below. A `Patient` that carries none says nothing 
 none once the domain is retired or you are taken off its list. One message can tell of two patients,
 each in a `Patient` of its own.
 
-**A pseudonym that can be of two patients.** Results of both can be filed under one that was in
-use while two patients were one person, so it can be of either once they are taken apart. The
+**One number at two patients.** After a record is taken out, or while two sources state one number for
+two patients, a number of an authoritative domain can stand at two `Patient` resources without a mark,
+and ITI-83 answers `409`, `multiple-matches` for it. So key on `Patient.id` or the pseudonym, never
+on such a number, and do not refuse the message for it.
+
+**A pseudonym that can be of more than one patient.** Results of each can be filed under one that was
+in use while patients were one person, so it can be of any of them once they are taken apart. The
 `Patient` of each then carries the
 extension
 [`https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question`](https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question),
@@ -186,19 +191,22 @@ one for each such pseudonym, with the pseudonym as `identifier`, its `state` and
 
 | `state` | What it says of the patient who carries it | What your record does |
 |---|---|---|
-| `open`, and the pseudonym is not among the identifiers | nobody has said whose it is | show what is filed under it at neither patient |
-| `open`, and the pseudonym is among the identifiers | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
+| `open`, and the pseudonym is not among the identifiers | nobody has said whose it is | do not show here what is filed under it, and warn that data can be missing |
+| `open`, and the pseudonym is among the identifiers, as the current one or with `use` `old` | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
 | `this-patient` | it is theirs | show it here |
-| `other-patient` | it is the other patient's | show it here no longer |
-| `neither` | nobody can tell, for good | take it from both, and have somebody move what is filed |
+| `other-patient` | it is another patient's | show it here no longer |
+| `neither` | what is filed is a mix of more than one patient, or nobody can tell, for good | do not show it here, warn that documents can be missing, and have somebody move each one: some can be this patient's |
 
-- Every message about either patient carries an `open` one. **An answer comes once, in the
+- **Each word is about the `Patient` that carries it, and about no other.** The patients of one
+  question can come in different messages, in any order. When you read `open` or `other-patient` at
+  one, leave the pseudonym with the patient who has it until a message about that patient comes.
+- Every message about such a patient carries an `open` one. **An answer comes once, in the
   message that tells of it.** Of two statements about one pseudonym, the one with the later
   `since` holds. An answer that is undone is `open` again.
 - When you lost a message, or an operator passed over one, ask the administrator to send the
   pseudonyms again: `POST /operator/pseudonym-domains/{id}/send`. That states the last word on
   each. A new subscription, and one you enable, starts with it.
-- The extension says nothing else of the other patient.
+- The extension says nothing else of another patient. There can be more than two.
 
 No message is dropped because a subscriber is away. After
 `pmir.feed.max_attempts` attempts the subscription's `status` becomes `error`

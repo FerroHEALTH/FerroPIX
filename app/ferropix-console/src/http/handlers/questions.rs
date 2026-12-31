@@ -15,6 +15,7 @@ use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::http::handlers::{Page, answered, filter_word, refused, route_id};
 use crate::pix::{AccessToken, Pix};
@@ -27,6 +28,8 @@ pub struct QuestionsQuery {
     /// The answered questions, in place of the open ones.
     #[default = false]
     pub answered: bool,
+    /// The questions about a pseudonym an act has just left, separated by commas, in place of all.
+    pub asked: Option<String>,
     /// The page, from 1.
     pub page: Option<u32>,
     /// The questions a page holds: 25, 50 or 100.
@@ -71,6 +74,8 @@ pub struct UndoForm {
 #[derive(Debug, Serialize)]
 struct Filters {
     answered: bool,
+    /// Whether the questions about a pseudonym are those an act has just left alone.
+    asked: bool,
     page: u32,
     size: u32,
 }
@@ -109,11 +114,13 @@ pub async fn index(
     }
     let filters = Filters {
         answered: query.answered,
+        asked: query.asked.is_some(),
         page: page.number,
         size: page.size,
     };
+    let asked: Vec<(&str, String)> = query.asked.map(|ids| ("ids", ids)).into_iter().collect();
     let mut pseudonyms = pix
-        .read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &[])
+        .read::<PseudonymQuestions>(&token, &["operator", "pseudonyms", "questions"], &asked)
         .await
         .map_err(|error| refused(&error))?;
     if query.answered {
@@ -182,8 +189,12 @@ pub async fn place(
 ) -> laravel::Result<Response> {
     let id = route_id(&request, "question")?;
     let form: PlaceForm = request.parse()?;
+    let whose = filter_word::<Place>(Some(&form.whose))?.or_abort(422)?;
+    if let Place::Other(person) = &whose {
+        Uuid::try_parse(person).ok().or_abort(422)?;
+    }
     let body = PlaceAnswer {
-        whose: filter_word::<Place>(Some(&form.whose))?.or_abort(422)?,
+        whose,
         reason: form.reason.trim().to_owned(),
     };
     let path = ["operator", "pseudonyms", "questions", &id, "answer"];

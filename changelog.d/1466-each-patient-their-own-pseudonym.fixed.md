@@ -1,3 +1,3 @@
-- Taking a record out of a person, or undoing a merge, gives each of the two patients their own
-  pseudonym back, and each has a current one at once. The first patient no longer keeps the
-  other one's, under which a consumer found the results of both.
+- After a record is taken out of a person, or a merge is undone, each of the two patients has a
+  current pseudonym of their own at once. After **Take out**, every pseudonym stayed with the first
+  patient before and nobody was asked, so a consumer found the results of both there.

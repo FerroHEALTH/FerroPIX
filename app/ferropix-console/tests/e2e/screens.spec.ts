@@ -113,7 +113,7 @@ test('one record is taken out of a person', async ({ page }) => {
 });
 
 for (const language of ['en', 'nl'] as const) {
-    test(`whose the results are is asked before a record is taken out, in ${language}`, async ({ page }) => {
+    test(`whose the results are is asked once a record is taken out, in ${language}`, async ({ page }) => {
         await signIn(page);
         if (language === 'nl') await inDutch(page);
         await page.goto(`/persons/${PERSON}?tab=records`);
@@ -125,8 +125,9 @@ for (const language of ['en', 'nl'] as const) {
         const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
         await dialog.getByRole('textbox').fill('two patients');
         await dialog.getByRole('button', { name: act }).click();
-        await expect(dialog.getByRole('radio')).toHaveCount(3);
-        await dialog.getByRole('radio').last().click();
+        await page.waitForURL('**/questions?asked=*');
+        const answer = language === 'nl' ? 'Antwoord' : 'Answer';
+        await expect(page.getByRole('button', { name: answer, exact: true }).first()).toBeInViewport();
         await capture(page, `person-separate-whose-${language}`);
     });
 }
@@ -325,7 +326,7 @@ test('whose results are asked about is answered with what each answer does', asy
     const deaths = page.getByRole('heading', { level: 2, name: 'Answer these first: they report a death' });
     const top = async (one: typeof heading) => (await one.boundingBox())?.y ?? 0;
     expect(await top(deaths)).toBeLessThan(await top(heading));
-    await expect(page.getByText('Some of these results can be of the other patient.')).toBeVisible();
+    await expect(page.getByText('Some of these results can be of another patient.')).toBeVisible();
     const answer = page.getByRole('button', { name: 'Answer', exact: true });
     await answer.last().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
@@ -335,6 +336,11 @@ test('whose results are asked about is answered with what each answer does', asy
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await answer.first().click();
     await expect(dialog).toContainText('They stay at this patient, as now.');
+    await expect(dialog.getByRole('radio')).toHaveCount(4);
+    await expect(dialog).toContainText('A mix, or nobody can tell');
+    await expect(dialog).toContainText('A mix? Cancel, have the few documents of the other patients moved');
+    await expect(dialog).toContainText('is then empty until somebody has moved each document');
+    await capture(page, 'questions-whose-three');
 });
 
 test('results left at the patient who had them are answered again', async ({ page }) => {
@@ -547,6 +553,8 @@ test('help with about', async ({ page }) => {
 test('the shortcuts dialog', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'a phone has no keyboard shortcuts');
     await signIn(page);
+    // The page listens to the keys once it is drawn.
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await page.keyboard.press('?');
     await expect(page.getByRole('dialog')).toBeVisible();
     await capture(page, 'shortcuts');
@@ -555,6 +563,8 @@ test('the shortcuts dialog', async ({ page }, info) => {
 test('the command menu finds persons', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'a phone opens the menu from its sheet');
     await signIn(page);
+    // The page listens to the keys once it is drawn.
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
     await page.getByRole('dialog').getByRole('combobox').fill('jor');
     await expect(page.getByRole('dialog').getByText('Opening a person is logged.')).toBeVisible();

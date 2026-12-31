@@ -10,13 +10,14 @@ use uuid::Uuid;
 use super::super::corrected_pseudonym::{hospital_as, laboratory};
 use super::super::operator::post;
 use super::super::pixm::{Harness, synthetic_seeds};
+use super::super::placed::set_aside;
 use super::super::pseudonyms::started;
 use super::super::taken_out::only;
 use super::{HOSPITAL, LABORATORY, asked, both, count, erased, holding, person_of, record};
 
-/// The laboratory's record taken out of the person of both, who had one pseudonym, `whose` it
-/// is as the steward says, and the pseudonym.
-async fn taken_out(whose: &str) -> (Harness, Uuid) {
+/// The laboratory's record taken out of the person of both, who had one pseudonym, and
+/// the pseudonym.
+async fn taken_out() -> (Harness, Uuid) {
     let harness = Harness::start(synthetic_seeds()).await;
     both(&harness).await;
     let person = person_of(&harness, HOSPITAL).await;
@@ -33,9 +34,7 @@ async fn taken_out(whose: &str) -> (Harness, Uuid) {
     .await
     .expect("a pseudonym");
     let (id, version) = record(&harness.store, LABORATORY.1).await;
-    let body = format!(
-        r#"{{"record":"{id}","version":{version},"pseudonyms":"{whose}","reason":"two patients"}}"#
-    );
+    let body = format!(r#"{{"record":"{id}","version":{version},"reason":"two patients"}}"#);
     let taken = post(
         &harness,
         &format!("/operator/persons/{person}/separate"),
@@ -49,7 +48,9 @@ async fn taken_out(whose: &str) -> (Harness, Uuid) {
 /// The patients the open questions name, those erased left out.
 async fn named(harness: &Harness) -> Vec<Vec<String>> {
     sqlx::query_scalar(
-        "SELECT array_remove(ARRAY[first_person::text, second_person::text], NULL)
+        "SELECT array_remove(first_person || ARRAY(
+                    SELECT o.person FROM pix.pseudonym_question_other o
+                    WHERE o.question = pseudonym_question.id), NULL)::text[]
          FROM pix.pseudonym_question WHERE state = 'open'",
     )
     .fetch_all(harness.store.pool())
@@ -91,7 +92,8 @@ async fn a_question_stays_for_the_other_patient_and_goes_with_the_last() {
     if !e2e_enabled() {
         return;
     }
-    let (harness, value) = taken_out("unknown").await;
+    let (harness, value) = taken_out().await;
+    set_aside(&harness).await;
     both_erased(&harness, value).await;
 }
 
@@ -100,18 +102,7 @@ async fn a_pseudonym_the_erased_patient_still_had_is_kept_for_the_other_one() {
     if !e2e_enabled() {
         return;
     }
-    let (harness, value) = taken_out("this-patient").await;
-    // As the upgrade asks about a current one (0118).
-    sqlx::query(
-        "INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-         VALUES ($1, $2::uuid, $3::uuid, false)",
-    )
-    .bind(value)
-    .bind(person_of(&harness, HOSPITAL).await)
-    .bind(person_of(&harness, LABORATORY).await)
-    .execute(harness.store.pool())
-    .await
-    .expect("a question");
+    let (harness, value) = taken_out().await;
     both_erased(&harness, value).await;
 }
 
@@ -120,14 +111,18 @@ async fn a_pseudonym_that_can_be_of_a_third_patient_now_outlives_the_two_of_the_
     if !e2e_enabled() {
         return;
     }
-    let (harness, value) = taken_out("unknown").await;
+    let (harness, value) = taken_out().await;
+    set_aside(&harness).await;
     // As a question follows the record to the next patient it goes to (#1470).
     for statement in [
         "UPDATE pix.pseudonym_question SET state = 'first', answered_at = now() WHERE value = $1",
-        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id)
-         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-         SELECT q.value, q.first_person, t.id, true
-         FROM pix.pseudonym_question q, third t WHERE q.value = $1",
+        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id), asked AS (
+             INSERT INTO pix.pseudonym_question (value, first_person, aside)
+             SELECT q.value, q.first_person, true
+             FROM pix.pseudonym_question q WHERE q.value = $1 RETURNING id
+         )
+         INSERT INTO pix.pseudonym_question_other (question, person)
+         SELECT a.id, t.id FROM asked a, third t",
     ] {
         sqlx::query(statement)
             .bind(value)

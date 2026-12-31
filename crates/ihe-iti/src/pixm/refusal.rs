@@ -35,10 +35,6 @@ pub enum FeedRefusal {
     /// The message states another person than the patient who has the
     /// identifier, and nothing says that it passed on.
     AnotherPatient,
-    /// The message says that the patient died, and states another given name,
-    /// birth date or national number than the living patient who has the
-    /// identifier.
-    DeathRefused,
     /// The identifier had another patient or was removed, and the message does
     /// not say whose it is.
     HolderUnclear,
@@ -66,6 +62,10 @@ pub enum FeedRefusal {
     IdentifierErased,
     /// The surviving identifier of a merge names no active record.
     SurvivorNotFound,
+    /// The message says that the patient died, and states another given name,
+    /// birth date or national number than the living patient who has the
+    /// identifier.
+    DeathRefused,
 }
 
 impl FeedRefusal {

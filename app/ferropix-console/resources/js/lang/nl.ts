@@ -221,6 +221,7 @@ export const nl: ConsoleMessages = {
         of: 'Ze zijn van',
         look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
+        stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
         neither: 'Geen van beiden',
         neitherLine: (system: string) =>
             `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,

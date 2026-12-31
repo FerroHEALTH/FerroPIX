@@ -131,7 +131,7 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
                   {
                       value,
                       title: patientWords(t, format.date, one.summary),
-                      description: w.given,
+                      description: value === 'first' && !question.aside ? w.stays : w.given,
                   },
               ]
             : [];

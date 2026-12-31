@@ -215,6 +215,7 @@ export const en = {
         of: 'They belong to',
         look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,
         given: 'They are shown at this patient, beside what they have.',
+        stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
         neither: 'Neither of the two',
         neitherLine: (system: string) =>
             `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,

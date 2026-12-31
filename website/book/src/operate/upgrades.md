@@ -507,13 +507,21 @@ When `questions` is above 0, have a steward ready on the day of the upgrade. The
 - The others are the current pseudonym of the patient the record left, and stay there until
   the answer.
 
-**With FerroEHR 6.0.0-rc21 the clinical record needs a hand after each answer.** Its identity feed
+**With FerroEHR 6.0.0-rc21 the steward's answer alone does not close the record.** Its identity feed
 refuses a message that takes a pseudonym from a patient in any way but the undo of a merge, as
-`pseudonym-held`. It does so after "nobody can tell now", and after a **Take out** or an answer that gives a pseudonym to
-the other patient. The refused message changes nothing there, so the doubtful record still opens by
-the first patient's number until somebody corrects the `PERSON`. Run `ferroehr pmir list` after each of them, and
-follow [FerroHEALTH/FerroEHR#8840](https://github.com/FerroHEALTH/FerroEHR/issues/8840). This is read in the
-code of rc21: no run of both together shows it yet.
+`pseudonym-held`, and changes nothing. So the record still opens by the first patient's number until
+somebody corrects the `PERSON`:
+
+- It refuses the message after "nobody can tell now", after a **Take out** or an answer that gives a
+  pseudonym to the other patient, and after "Neither of the two" about a current one. Run
+  `ferroehr pmir list` after each of them.
+- Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
+  although FerroPIX names it at nobody. After "Neither of the two" about a former one FerroPIX sends no
+  message, and FerroEHR goes on showing it there.
+- The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
+
+This holds until [FerroHEALTH/FerroEHR#8840](https://github.com/FerroHEALTH/FerroEHR/issues/8840) is
+in the release you run. It is read in the code of rc21: no run of both together shows it yet.
 
 The upgrade itself tells no subscriber. A system that keeps pseudonyms learns of a change with the answer,
 or with the next message about the patient.

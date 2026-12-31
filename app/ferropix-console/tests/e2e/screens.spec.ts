@@ -326,6 +326,9 @@ test('whose results are asked about is answered with what each answer does', asy
     await expect(dialog.getByRole('radio')).toHaveCount(3);
     await expect(dialog).toContainText('Nobody can tell yet? Choose Cancel.');
     await capture(page, 'questions-whose');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Answer' }).last().click();
+    await expect(dialog).toContainText('They stay at this patient, as now.');
 });
 
 test('a question shows both persons, and its answer asks a reason and names its effect', async ({ page }) => {

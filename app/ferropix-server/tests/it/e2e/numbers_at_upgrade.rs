@@ -15,7 +15,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::Method;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, Column as _, Row as _};
+use sqlx::{AssertSqlSafe, Column, Row as _};
 
 use super::fed_message::{FACES, MIRA};
 use super::feeds::condition;
@@ -175,7 +175,7 @@ async fn the_page_counts_and_lists_who_was_written_over_under_a_number_of_the_ho
         let [row] = rows.as_slice() else {
             panic!("one record: {}", rows.len());
         };
-        let columns: Vec<&str> = row.columns().iter().map(|one| one.name()).collect();
+        let columns: Vec<&str> = row.columns().iter().map(Column::name).collect();
         assert_eq!(vec!["person_id", "version", "received_at"], columns);
         let person: uuid::Uuid =
             sqlx::query_scalar("SELECT person_id FROM pix.link WHERE upper_inf(valid)")

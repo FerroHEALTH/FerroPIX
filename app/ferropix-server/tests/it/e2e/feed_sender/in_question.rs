@@ -83,7 +83,7 @@ fn said(body: &str, pseudonym: &str) -> BTreeMap<String, (String, String)> {
 }
 
 /// The states of [`said`] alone.
-fn states(body: &str, pseudonym: &str) -> BTreeMap<String, String> {
+pub(super) fn states(body: &str, pseudonym: &str) -> BTreeMap<String, String> {
     said(body, pseudonym)
         .into_iter()
         .map(|(patient, (state, _since))| (patient, state))
@@ -91,7 +91,7 @@ fn states(body: &str, pseudonym: &str) -> BTreeMap<String, String> {
 }
 
 /// `each` patient with the state of its extension.
-fn each<const N: usize>(each: [(&String, &str); N]) -> BTreeMap<String, String> {
+pub(super) fn each<const N: usize>(each: [(&String, &str); N]) -> BTreeMap<String, String> {
     each.map(|(patient, state)| (patient.clone(), state.to_owned()))
         .into()
 }
@@ -298,7 +298,7 @@ async fn a_corrected_number_opens_the_question_whoever_the_pseudonym_was_made_fo
 }
 
 /// Erases the hospital's record, and its patient with it.
-async fn first_erased(harness: &Harness) {
+pub(super) async fn first_erased(harness: &Harness) {
     let mut one = asked(&harness.store, (HOSPITAL.0, HOSPITAL.1, "")).await;
     one.pseudonyms_settled = true;
     erased(&harness.store, &one).await.expect("the first goes");

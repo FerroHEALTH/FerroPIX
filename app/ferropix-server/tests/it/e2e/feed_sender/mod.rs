@@ -55,6 +55,7 @@ mod in_question;
 mod pseudonyms;
 mod steward;
 mod taken_out;
+mod third_patient;
 mod under_way;
 
 /// The master domain: the harness's public base URL.

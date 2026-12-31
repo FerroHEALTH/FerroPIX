@@ -251,11 +251,16 @@ async fn before_the_upgrade(harness: &Harness) {
 /// Takes the laboratory's record out as the versions before 0118 did by an action of `kind`,
 /// which left every pseudonym where it stood.
 pub(super) async fn taken_out_before(harness: &Harness, kind: &str) {
+    left_before(harness, kind, "L-1").await;
+}
+
+/// Takes the record `value` out by an action of `kind`, as [`taken_out_before`] does.
+pub(super) async fn left_before(harness: &Harness, kind: &str, value: &str) {
     for statement in [
         "WITH moved AS (
              UPDATE pix.link SET valid = tstzrange(lower(valid), clock_timestamp())
              WHERE upper_inf(valid)
-               AND record_id = (SELECT id FROM pix.source_record WHERE identifier_value = 'L-1')
+               AND record_id = (SELECT id FROM pix.source_record WHERE identifier_value = $2)
              RETURNING record_id, person_id
          ), made AS (
              INSERT INTO pix.person DEFAULT VALUES RETURNING id
@@ -264,11 +269,13 @@ pub(super) async fn taken_out_before(harness: &Harness, kind: &str) {
          SELECT $1, 'synthetic-steward', m.person_id, p.id, m.record_id, 'two patients'
          FROM moved m, made p",
         "INSERT INTO pix.link (record_id, person_id, kind, valid, made_by)
-         SELECT record_id, second_person_id, 'steward', tstzrange(clock_timestamp(), NULL), actor
-         FROM pix.steward_action WHERE kind = $1",
+         SELECT a.record_id, a.second_person_id, 'steward', tstzrange(clock_timestamp(), NULL), a.actor
+         FROM pix.steward_action a JOIN pix.source_record r ON r.id = a.record_id
+         WHERE a.kind = $1 AND r.identifier_value = $2",
     ] {
         sqlx::query(statement)
             .bind(kind)
+            .bind(value)
             .execute(harness.store.pool())
             .await
             .expect("the record is taken out");

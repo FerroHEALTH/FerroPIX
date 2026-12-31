@@ -8,6 +8,7 @@ import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
 import { PersonsTable } from '@/components/question/compare';
 import { DeathAlert } from '@/components/question/death';
+import { JoinsAlert } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
 import { masked } from '@/lib/words';
@@ -34,6 +35,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             />
             <LoggedNote>{q.logged}</LoggedNote>
             <DeathAlert death={question.death} />
+            <JoinsAlert joins={question.joins} />
             {question.joined ? <p className="text-sm">{q.joinedText}</p> : null}
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (

@@ -313,6 +313,10 @@ fn question(id: &str, state: &str) -> serde_json::Value {
             ),
             (String::from("/death"), json!({ "date": "2026-12-17" })),
             (
+                String::from("/joins"),
+                json!({ "sources": ["City registry", "GP practice"], "records": 2, "pseudonyms": true }),
+            ),
+            (
                 String::from("/messages"),
                 json!([
                     { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
@@ -714,6 +718,11 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         .and(path("/operator/search/demographics"))
         .and(body_partial_json(json!({ "offset": 25 })))
         .respond_with(ResponseTemplate::new(200).set_body_json(results(25)))
+        .mount(pix)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/questions/{ANSWERED}/undo")))
+        .respond_with(refusal("still-one-person")?)
         .mount(pix)
         .await;
     for (verb, at, body) in [

@@ -491,6 +491,11 @@ export const en = {
         oneText:
             'Everything these messages state replaces what the number has now: also the address, the contact, a death and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',
         oneWholeText: 'A FHIR message is the whole patient, so what it leaves out goes.',
+        joinsTitle: '"One patient" can join another person',
+        joinsText: (records: number, sources: string) =>
+            `Another person has a national number of this message, with ${records === 1 ? 'one record' : `${records} records`} (${sources}). "One patient" can make both one person, and that cannot be undone in full.`,
+        joinsPseudonyms:
+            'Both have a pseudonym. After an undo both pseudonyms stay with the patient who has the number now, so another system can show or store results with the wrong patient.',
         anotherTitle: 'Are they two patients?',
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
@@ -503,6 +508,9 @@ export const en = {
         reason: 'Reason',
         reasonHint: 'Why you say so. It is kept with the answer.',
         refused: 'The answer was refused.',
+        stillOnePerson:
+            'Another record of this person has a number of the other patient, so two patients would stay one person. Nothing was changed. Take that record out on the page of the person, and then answer again.',
+        personRecords: 'Open the records of the person',
         messageRefused:
             'A message that waits cannot be stored any more, so nothing was changed. Have the source send the new name with the birth date as it was, and then the birth date in a second message. That answers the question as well.',
         retired:

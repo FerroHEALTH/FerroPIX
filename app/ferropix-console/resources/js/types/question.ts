@@ -64,6 +64,15 @@ export interface WaitingMessage {
     demographics: Demographics;
 }
 
+/** The other persons who have a national number of the message, whom "one patient" can join. */
+export interface Joins {
+    /** The domains their records are in. */
+    sources: string[];
+    records: number;
+    /** Whether both persons have a pseudonym in one domain. */
+    pseudonyms: boolean;
+}
+
 /** `ferropix_operator_api::question::Question`, with both persons. */
 export interface Question {
     id: string;
@@ -86,4 +95,6 @@ export interface Question {
     before_death?: Death;
     /** Whether the record changed since the answer, so that it cannot be undone. */
     changed: boolean;
+    /** Whom "one patient" can join, when there is somebody. */
+    joins?: Joins;
 }

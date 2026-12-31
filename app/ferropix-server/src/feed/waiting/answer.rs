@@ -11,7 +11,7 @@ use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;
 use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{Connection as _, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::person::{self, digests, firsts, subject};

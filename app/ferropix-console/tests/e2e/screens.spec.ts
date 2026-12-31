@@ -312,7 +312,7 @@ test('a question shows both persons, and its answer asks a reason and names its 
     await page.getByLabel('Reason').fill('Checked with the ward');
     await one.click();
     await expect(page.getByRole('alertdialog')).toContainText('A death it has now stays');
-    await expect(page.getByRole('alertdialog')).toContainText('that cannot be undone in full. Both have a pseudonym.');
+    await expect(page.getByRole('alertdialog')).toContainText('undo the merge first and then the answer.');
 });
 
 test('a question in Dutch', async ({ page }) => {
@@ -340,7 +340,7 @@ test('an undo that would leave two patients as one person leads to the records',
     await page.getByLabel('Reason').fill('Two patients after all');
     await page.getByRole('button', { name: 'Undo the answer' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Undo the answer' }).click();
-    await expect(page.getByText('Take that record out on the page of the person')).toBeVisible();
+    await expect(page.getByText('choose "Undo latest merge"')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Open the records of the person' })).toHaveAttribute(
         'href',
         /\?tab=records$/,

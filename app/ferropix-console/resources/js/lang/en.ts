@@ -493,9 +493,8 @@ export const en = {
         oneWholeText: 'A FHIR message is the whole patient, so what it leaves out goes.',
         joinsTitle: '"One patient" can join another person',
         joinsText: (records: number, sources: string) =>
-            `Another person has a national number of this message, with ${records === 1 ? 'one record' : `${records} records`} (${sources}). "One patient" can make both one person, and that cannot be undone in full.`,
-        joinsPseudonyms:
-            'Both have a pseudonym. After an undo both pseudonyms stay with the patient who has the number now, so another system can show or store results with the wrong patient.',
+            `Another person has a national number of this message, with ${records === 1 ? 'one record' : `${records} records`} (${sources}). "One patient" can make both one person. If that turns out wrong, undo the merge first and then the answer. What other systems stored in between stays where it is.`,
+        joinsPseudonyms: 'Both have a pseudonym, so other systems can show the files of both as one from then on.',
         anotherTitle: 'Are they two patients?',
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
@@ -510,7 +509,7 @@ export const en = {
         refused: 'The answer was refused.',
         stillOnePerson: 'Two patients would stay one person',
         stillOnePersonText:
-            'Another record of this person has a number of the other patient. Nothing was changed. Take that record out on the page of the person, and then answer or undo again.',
+            'Nothing was changed. Open the person. When the latest merge joined the two patients, choose "Undo latest merge". Otherwise take the record of the other patient out. Then answer or undo again.',
         personRecords: 'Open the records of the person',
         messageRefused:
             'A message that waits cannot be stored any more, so nothing was changed. Have the source send the new name with the birth date as it was, and then the birth date in a second message. That answers the question as well.',

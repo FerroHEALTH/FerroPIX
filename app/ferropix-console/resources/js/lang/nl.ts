@@ -499,9 +499,9 @@ export const nl: ConsoleMessages = {
         oneWholeText: 'Een FHIR-bericht is de hele patiënt, dus wat er niet in staat, verdwijnt.',
         joinsTitle: '"Eén patiënt" kan een andere persoon erbij voegen',
         joinsText: (records: number, sources: string) =>
-            `Een andere persoon heeft een landelijk nummer uit dit bericht, met ${records === 1 ? 'één record' : `${records} records`} (${sources}). "Eén patiënt" kan van beiden één persoon maken, en dat is niet volledig terug te draaien.`,
+            `Een andere persoon heeft een landelijk nummer uit dit bericht, met ${records === 1 ? 'één record' : `${records} records`} (${sources}). "Eén patiënt" kan van beiden één persoon maken. Blijkt dat fout, maak dan eerst de samenvoeging ongedaan en draai daarna het antwoord terug. Wat andere systemen intussen opsloegen, blijft waar het is.`,
         joinsPseudonyms:
-            'Beiden hebben een pseudoniem. Na het terugdraaien blijven beide pseudoniemen bij de patiënt die het nummer nu heeft. Een ander systeem kan dan uitslagen bij de verkeerde patiënt tonen of opslaan.',
+            'Beiden hebben een pseudoniem, dus andere systemen kunnen de dossiers van beiden vanaf dan als één tonen.',
         anotherTitle: 'Zijn het twee patiënten?',
         anotherText:
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
@@ -517,7 +517,7 @@ export const nl: ConsoleMessages = {
         refused: 'Het antwoord is geweigerd.',
         stillOnePerson: 'Twee patiënten zouden één persoon blijven',
         stillOnePersonText:
-            'Een ander record van deze persoon heeft een nummer van de andere patiënt. Er is niets veranderd. Neem dat record uit op de pagina van de persoon en antwoord daarna opnieuw, of draai het antwoord daarna terug.',
+            'Er is niets veranderd. Open de persoon. Heeft de laatste samenvoeging de twee patiënten samengebracht, kies dan "Laatste samenvoeging ongedaan maken". Neem anders het record van de andere patiënt uit. Antwoord daarna opnieuw of draai het antwoord terug.',
         personRecords: 'Open de records van de persoon',
         messageRefused:
             'Een bericht dat wacht, kan niet meer worden opgeslagen. Er is niets veranderd. Laat de bron de nieuwe naam sturen met de geboortedatum zoals die was, en daarna de geboortedatum in een tweede bericht. Daarmee is ook de vraag beantwoord.',

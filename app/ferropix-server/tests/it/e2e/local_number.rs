@@ -7,7 +7,7 @@
 
 use ferropix_testkit::containers::e2e_enabled;
 
-use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 
 /// Holds that `next` is refused over `face` under the number of Mira, who stays.
 async fn refused_beside_mira(face: Face, next: Message) {

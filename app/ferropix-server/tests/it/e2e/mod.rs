@@ -21,6 +21,7 @@ mod decisions;
 mod ended;
 mod erase;
 mod evidence;
+mod fed_message;
 mod feed;
 mod feed_auth;
 mod feed_sender;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The last day of a number, and a message with the first day alone that is older or newer
-//! than the one that stated it, behind `FERROPIX_E2E` (#1415). ITI-8 orders the messages by
+//! than the one that stated it, behind `FERROPIX_E2E` (#1415, #1438). ITI-8 orders the messages by
 //! EVN-2, and ITI-104 has no time of a message. No specification governs this: our own design.
 //! Every name, date and identifier is synthetic.
 #![expect(
@@ -52,26 +52,38 @@ async fn held(harness: &Harness) -> Vec<Option<String>> {
 }
 
 /// Sends the first patient over ITI-8 with an EVN-2 of `recorded` on one day, for `period`, and
-/// returns how many warnings the answer has.
+/// returns how many warnings the answer has. The number is listed once for each period between
+/// two `+`.
 async fn event(v2: &V2, recorded: &str, period: &str) -> usize {
     let digits = period.replace('-', "");
-    let (first, last) = digits.split_once('/').unwrap_or_default();
-    let number = format!("{}^^^{first}^{last}", bsn_cx(0));
+    let listed = digits.split('+').map(|period| {
+        let (first, last) = period.split_once('/').unwrap_or_default();
+        let number = format!("{}^^^{first}^{last}", bsn_cx(0));
+        number.trim_end_matches('^').to_owned()
+    });
+    let number = listed.collect::<Vec<_>>().join("~");
     let recorded = if recorded.is_empty() {
         String::new()
     } else {
         format!("20261001{recorded}")
     };
     let control = format!("N-{}", SENT.fetch_add(1, Ordering::Relaxed));
-    let text = message(
-        ("A08", &control, &recorded),
-        number.trim_end_matches('^'),
-        FIRST,
-        "",
-    );
+    let text = message(("A08", &control, &recorded), &number, FIRST, "");
     let answer = v2.send(&text).await;
     assert_eq!("AA", code(&answer), "{answer}");
     told(&answer).len()
+}
+
+/// How many of the numbers the records carry now have an end.
+async fn ends(harness: &Harness) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pix.identifier_period p
+         JOIN pix.source_record r ON r.id = p.record_id AND r.head_version = p.version
+         WHERE p.over_at IS NOT NULL",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("a count")
 }
 
 /// Sends the first patient over ITI-104 for `period`, and returns how many warnings the answer
@@ -139,18 +151,81 @@ async fn in_iti_8_a_message_is_older_or_newer_than_the_one_that_stated_the_last_
     assert_eq!(vec![Some(LATER.to_owned())], held(&v2.pix).await);
     assert_eq!(0, event(&v2, "120000", OPEN).await);
     assert_eq!(vec![Some(OPEN.to_owned())], held(&v2.pix).await);
-    let ends: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pix.identifier_period p
-         JOIN pix.source_record r ON r.id = p.record_id AND r.head_version = p.version
-         WHERE p.over_at IS NOT NULL",
-    )
-    .fetch_one(v2.pix.store.pool())
-    .await
-    .expect("a count");
-    assert_eq!(0, ends, "the number the record carries has no end either");
+    assert_eq!(
+        0,
+        ends(&v2.pix).await,
+        "the number the record carries has no end either"
+    );
     // The message it lifted comes again.
     assert_eq!(1, event(&v2, "100000", LATER).await);
     assert_eq!(vec![Some(OPEN.to_owned())], held(&v2.pix).await);
+}
+
+#[tokio::test]
+async fn in_iti_8_a_last_day_after_a_newer_message_without_days_is_held() {
+    if !e2e_enabled() {
+        return;
+    }
+    // Nothing is held of the number, or a period of the same moment.
+    for before in ["", OPEN] {
+        let v2 = started().await;
+        if !before.is_empty() {
+            event(&v2, "120000", before).await;
+        }
+        assert_eq!(0, event(&v2, "140000", "/").await, "{before}");
+        assert_eq!(0, event(&v2, "120000", LATER).await, "{before}");
+        assert_eq!(vec![Some(LATER.to_owned())], held(&v2.pix).await);
+        assert_eq!(1, ends(&v2.pix).await, "the number the record carries ends");
+        // An older one that comes after it changes nothing.
+        assert_eq!(1, event(&v2, "110000", OPEN).await, "{before}");
+        assert_eq!(vec![Some(LATER.to_owned())], held(&v2.pix).await);
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_the_next_patient_is_not_written_over_one_whose_last_day_came_late() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    event(&v2, "140000", "/").await;
+    // The source is told that the day is over.
+    assert_eq!(1, event(&v2, "120000", OVER).await);
+    taken(&v2.pix, 0, &patient(SECOND, 0, &Value::Null)).await;
+    assert_eq!(vec![None, Some(OVER.to_owned())], held(&v2.pix).await);
+}
+
+#[tokio::test]
+async fn in_iti_8_a_late_last_day_beside_a_period_of_no_known_time_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (before, late) in [(OPEN, LATER), (LATER, OPEN), (OPEN, OVER), (OVER, OPEN)] {
+        let v2 = started().await;
+        // ITI-104 says no time.
+        put(&v2.pix, before).await;
+        event(&v2, "140000", "/").await;
+        let ended = ends(&v2.pix).await;
+        assert_eq!(1, event(&v2, "120000", late).await, "{late} after {before}");
+        assert_eq!(vec![Some(before.to_owned())], held(&v2.pix).await, "{late}");
+        assert_eq!(ended, ends(&v2.pix).await, "{late} after {before}");
+        // Sent again as the newest it counts.
+        event(&v2, "150000", late).await;
+        assert_eq!(vec![Some(late.to_owned())], held(&v2.pix).await, "{before}");
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_a_last_day_older_than_a_number_listed_without_one_is_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    // The number is the patient's without an end, and was so in a period of before.
+    event(&v2, "140000", &format!("{OVER}+/")).await;
+    assert_eq!(vec![None], held(&v2.pix).await);
+    assert_eq!(1, event(&v2, "120000", LATER).await);
+    assert_eq!(vec![None], held(&v2.pix).await);
 }
 
 #[tokio::test]

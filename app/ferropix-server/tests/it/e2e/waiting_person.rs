@@ -16,8 +16,8 @@ use http::{Method, StatusCode};
 use uuid::Uuid;
 
 use super::decisions::patient;
+use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::feeds::condition;
-use super::number_past::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::operator::{document, get, post};
 use super::pixm;
 use super::pseudonyms::{EHR, NAMESPACE, ask, pseudonyms, started};

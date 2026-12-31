@@ -9,7 +9,7 @@
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
-use super::number_past::{FACES, ILSE, MIRA, Sent};
+use super::fed_message::{FACES, ILSE, MIRA, Sent};
 use super::operator::get;
 use super::waiting_person::{another, asked, one};
 

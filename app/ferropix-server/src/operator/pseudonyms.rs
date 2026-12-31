@@ -348,8 +348,11 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         (&new.namespace, new.reason.as_deref()),
     )
     .await;
-    let written = subscribing(written).await;
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
+    let (written, _) = match subscribing(written).await {
+        Ok(written) => written,
+        Err(refused) => return *refused,
+    };
+    match finish(operator, &parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
         Ok(domain) => outcome::body(StatusCode::CREATED, &domain, wire::JSON),
         Err(refused) => *refused,
     }
@@ -397,9 +400,16 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    let written = subscribing(written).await;
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, written).await {
-        Ok(domain) => outcome::body(StatusCode::OK, &domain, wire::JSON),
+    let (written, ended) = match subscribing(written).await {
+        Ok(written) => written,
+        Err(refused) => return *refused,
+    };
+    match finish(operator, &parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
+        Ok(domain) => {
+            let ended: Vec<&str> = ended.iter().map(String::as_str).collect();
+            subscriber::warn_written(&operator.store, &ended).await;
+            outcome::body(StatusCode::OK, &domain, wire::JSON)
+        }
         Err(refused) => *refused,
     }
 }
@@ -430,9 +440,17 @@ fn lists(change: &PseudonymDomainChange) -> Result<Lists, &'static str> {
     Ok((Some(clients), subscribers))
 }
 
+/// A domain write in its open transaction, and the clients whose subscriptions carry its
+/// pseudonyms no more.
+type Aligned<'a> = (
+    (Transaction<'static, Postgres>, change::Write<'a>),
+    Vec<String>,
+);
+
 /// Holds the domain just written to one feed, and begins and ends the loads of
-/// the subscriptions it concerns in the same transaction.
-async fn subscribing(written: change::Written<'_>) -> change::Written<'_> {
+/// the subscriptions it concerns in the same transaction. Returns the write with the
+/// clients whose subscriptions carry its pseudonyms no more.
+async fn subscribing(written: change::Written<'_>) -> Result<Aligned<'_>, Box<Response>> {
     let (mut transaction, write) = written?;
     let failed = |error: OperatorError| Box::new(wire::failed(&error));
     let elsewhere: bool = sqlx::query_scalar(
@@ -451,10 +469,10 @@ async fn subscribing(written: change::Written<'_>) -> change::Written<'_> {
             SUBSCRIBES_ELSEWHERE,
         )));
     }
-    load::align(&mut transaction)
+    let ended = load::align(&mut transaction)
         .await
         .map_err(|error| failed(error.into()))?;
-    Ok((transaction, write))
+    Ok(((transaction, write), ended))
 }
 
 /// Answers `POST {base}/operator/pseudonym-domains/{id}/send`: the pseudonyms

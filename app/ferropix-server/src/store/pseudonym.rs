@@ -456,7 +456,7 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
                 namespace = seed.namespace.as_str(),
                 %domain,
                 settings = settings.join(", "),
-                "the configuration file states other settings for a pseudonymisation domain than the store holds, and the store's count; change them on the page of the domain in the console or with PATCH /operator/pseudonym-domains/{{id}}"
+                "the configuration file states other settings for a pseudonymisation domain than the store holds, and the store's settings are used; to change those, use the page of the domain in the console or PATCH /operator/pseudonym-domains/{{id}}; to end this warning, write the same settings in the file or take the entry out"
             );
         }
     }

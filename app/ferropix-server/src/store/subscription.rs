@@ -131,7 +131,6 @@ pub async fn create(
     load::begin(&mut *connection, id).await?;
     let told = subscriber::told(&mut *connection, &[client]).await?;
     let told = told.get(client).cloned().unwrap_or_default();
-    told.warn(client);
     Ok(Ok(answered(resource, &headers, &told)))
 }
 
@@ -260,7 +259,6 @@ pub async fn update(
     let told = told.get(client).cloned().unwrap_or_default();
     if status == "active" {
         load::begin(&mut *connection, id).await?;
-        told.warn(client);
     }
     Ok(Updated::Done {
         subscription: Box::new(answered(resource, &headers, &told)),

@@ -974,7 +974,7 @@ export const nl: ConsoleMessages = {
         noRecipientLine: 'Een pseudoniem onthult de persoon nooit; herleiden wordt vastgelegd en vraagt een reden.',
         without: 'Geabonneerd zonder pseudoniemen',
         withoutValue: (clients: string) =>
-            `${clients}. Zet de client bij "Hoort ze in de feed" van één domein om ze te sturen.`,
+            `${clients}. Een beheerder zet de client bij "Hoort ze in de feed" van één domein om ze te sturen.`,
         pseudonyms: 'Pseudoniemen',
         added: (count: string) => `${count} deze maand toegevoegd`,
         resolutions: 'Herleidingen, 30 dagen',

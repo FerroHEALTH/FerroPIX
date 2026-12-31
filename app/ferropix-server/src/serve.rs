@@ -324,7 +324,7 @@ async fn start_store(
         .await
         .map_err(ServeError::Store)?;
     if settings.pmir.enabled {
-        store::subscriber::warn_left_out(&store)
+        store::subscriber::warn_left_out(&store, None)
             .await
             .map_err(ServeError::Store)?;
     }

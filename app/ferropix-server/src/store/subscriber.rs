@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use fhir_types::r4::extension::{Extension, ExtensionValue};
 use uuid::Uuid;
 
-use crate::store::subscription::{Carries, carried};
+use crate::store::subscription::{Carries, carried, past_end};
 use crate::store::{Store, StoreError};
 
 /// The extension by which a `Subscription` states whether its messages carry
@@ -69,7 +69,7 @@ impl Told {
 
     /// Warns of each domain `client` may read whose pseudonyms a feed without any
     /// does not carry.
-    pub(crate) fn warn(&self, client: &str) {
+    fn warn(&self, client: &str) {
         if self.carries.is_some() {
             return;
         }
@@ -130,15 +130,20 @@ where
 }
 
 /// Warns of each client whose live subscription is sent to and carries none of the
-/// pseudonyms the client may read.
+/// pseudonyms the client may read: of those in `among`, or of all when it is `None`.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
-pub async fn warn_left_out(store: &Store) -> Result<(), StoreError> {
-    let clients: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT client_id FROM pix.subscription
-         WHERE client_id IS NOT NULL AND deleted_at IS NULL AND status IN ('active', 'error')",
-    )
+pub async fn warn_left_out(store: &Store, among: Option<&[&str]>) -> Result<(), StoreError> {
+    let clients: Vec<String> = sqlx::query_scalar(concat!(
+        "SELECT DISTINCT s.client_id FROM pix.subscription s
+         WHERE s.client_id IS NOT NULL AND s.deleted_at IS NULL
+           AND s.status IN ('active', 'error')
+           AND ($1::text[] IS NULL OR s.client_id = ANY($1))
+           AND NOT ",
+        past_end!()
+    ))
+    .bind(among)
     .fetch_all(store.pool())
     .await?;
     let clients: Vec<&str> = clients.iter().map(String::as_str).collect();
@@ -146,6 +151,17 @@ pub async fn warn_left_out(store: &Store) -> Result<(), StoreError> {
         told.warn(&client);
     }
     Ok(())
+}
+
+/// Warns as [`warn_left_out`] does of `clients`, whose subscriptions or lists a
+/// committed change wrote. The change stands, so a failed read is logged alone.
+pub(crate) async fn warn_written(store: &Store, clients: &[&str]) {
+    if clients.is_empty() {
+        return;
+    }
+    if let Err(error) = warn_left_out(store, Some(clients)).await {
+        tracing::error!(error = %ferrohealth_server::run::chain(&error), "the pseudonyms a feed leaves out could not be read");
+    }
 }
 
 /// Returns the clients that may read the pseudonyms of `domain`, have a live
@@ -166,8 +182,9 @@ where
         carried!(),
         " ON true
          WHERE s.deleted_at IS NULL AND s.status IN ('active', 'error')
-           AND d.id IS NULL
-         ORDER BY s.client_id"
+           AND d.id IS NULL AND NOT ",
+        past_end!(),
+        " ORDER BY s.client_id"
     ))
     .bind(domain)
     .fetch_all(executor)

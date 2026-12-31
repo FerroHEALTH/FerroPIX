@@ -132,6 +132,32 @@ async fn administered(harness: &Harness, uri: &str) -> Value {
     answer.json()
 }
 
+/// The address of the first domain in the operator API.
+async fn first_domain(harness: &Harness) -> String {
+    let id: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM pix.pseudonym_domain WHERE namespace = $1")
+            .bind(FIRST)
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the domain");
+    format!("/operator/pseudonym-domains/{id}")
+}
+
+/// Writes `body` to `uri` as the administrator.
+async fn decided(harness: &Harness, (method, uri): (Method, &str), body: &Value) {
+    let headers = [(header::CONTENT_TYPE, "application/json")];
+    let answer = harness
+        .send(
+            method,
+            uri,
+            Some(&harness.admin()),
+            &headers,
+            Some(body.to_string()),
+        )
+        .await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+}
+
 #[tokio::test]
 async fn a_reader_that_no_domain_names_as_a_subscriber_is_told_by_every_answer() {
     if !e2e_enabled() {
@@ -251,13 +277,7 @@ async fn the_page_of_a_domain_names_its_readers_that_subscribe_and_get_none() {
         return;
     }
     let harness = started().await;
-    let id: uuid::Uuid =
-        sqlx::query_scalar("SELECT id FROM pix.pseudonym_domain WHERE namespace = $1")
-            .bind(FIRST)
-            .fetch_one(harness.store.pool())
-            .await
-            .expect("the domain");
-    let uri = format!("/operator/pseudonym-domains/{id}");
+    let uri = first_domain(&harness).await;
     for client in [NAMED, OTHER] {
         made(&harness, client).await;
     }
@@ -266,6 +286,21 @@ async fn the_page_of_a_domain_names_its_readers_that_subscribe_and_get_none() {
     made(&harness, READER).await;
     let page = administered(&harness, &uri).await;
     assert_eq!(json!([READER]), page["subscribers_without"]);
+}
+
+#[tokio::test]
+async fn a_steward_reads_who_subscribes_and_gets_none() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    let uri = first_domain(&harness).await;
+    made(&harness, READER).await;
+    let page = harness
+        .send(Method::GET, &uri, Some(&harness.steward()), &[], None)
+        .await;
+    assert_eq!(StatusCode::OK, page.status, "{}", page.body);
+    assert_eq!(json!([READER]), page.json()["subscribers_without"]);
 }
 
 /// The first domain as a file states it, with `name`, `readers` and `subscribers`.
@@ -310,6 +345,10 @@ async fn a_file_that_differs_from_a_stored_domain_is_named_at_the_start_with_its
     assert_eq!(1, warned.len(), "{warned:?}");
     assert!(warned[0].contains(FIRST), "it names the domain");
     assert!(warned[0].contains("reader_client_ids, subscriber_client_ids"));
+    assert!(
+        warned[0].contains("write the same settings in the file or take the entry out"),
+        "it says how it ends: {warned:?}"
+    );
     for unsaid in ["consumer_client_ids", "name,", READER, NAMED] {
         assert!(!warned[0].contains(unsaid), "{unsaid}: {warned:?}");
     }
@@ -353,10 +392,130 @@ async fn the_log_names_each_client_and_domain_when_it_subscribes_and_at_the_star
     assert_eq!(1, warned(&log, READER), "one line for the one domain");
     assert_eq!(0, warned(&log, NAMED), "it gets them");
     assert_eq!(0, warned(&log, OTHER), "it may read none");
-    subscriber::warn_left_out(&harness.store)
+    subscriber::warn_left_out(&harness.store, None)
         .await
         .expect("the start reads them");
     let log = capture.text();
     assert_eq!(2, warned(&log, READER), "once more at the start");
     assert_eq!(0, warned(&log, NAMED) + warned(&log, OTHER));
+}
+
+#[tokio::test]
+async fn the_log_names_a_client_that_enables_its_subscription_and_not_one_that_disables_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    let mut held = made(&harness, READER).await;
+    let uri = format!("/fhir/Subscription/{}", held["id"].as_str().expect("id"));
+    held["status"] = json!("off");
+    sent(&harness, READER, (Method::PUT, &uri), Some(&held)).await;
+    assert_eq!(1, warned(&capture.text(), READER), "the create alone");
+    held["status"] = json!("requested");
+    sent(&harness, READER, (Method::PUT, &uri), Some(&held)).await;
+    assert_eq!(2, warned(&capture.text(), READER), "and the enable");
+}
+
+#[tokio::test]
+async fn the_log_names_a_client_an_administrator_gives_a_subscription_to() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    let held = made(&harness, OTHER).await;
+    let id = held["id"].as_str().expect("id");
+    let uri = format!("/operator/subscriptions/{id}/client");
+    let given = json!({"client_id": READER, "reason": "the client has another name"});
+    assert_eq!(0, warned(&capture.text(), READER), "it has none yet");
+    decided(&harness, (Method::POST, &uri), &given).await;
+    assert_eq!(1, warned(&capture.text(), READER));
+}
+
+#[tokio::test]
+async fn the_log_names_a_client_taken_off_the_list_of_subscribers() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    for client in [NAMED, READER] {
+        made(&harness, client).await;
+    }
+    let uri = first_domain(&harness).await;
+    let change = json!({
+        "consumer_client_ids": [],
+        "reader_client_ids": [NAMED, READER],
+        "subscriber_client_ids": [],
+        "reason": "it does not take them",
+    });
+    decided(&harness, (Method::PATCH, &uri), &change).await;
+    let log = capture.text();
+    assert_eq!(1, warned(&log, NAMED), "it got them until now");
+    assert_eq!(1, warned(&log, READER), "the change took nothing from it");
+    let change = json!({"name": "Another name", "reason": "a clearer name"});
+    decided(&harness, (Method::PATCH, &uri), &change).await;
+    assert_eq!(1, warned(&capture.text(), NAMED), "it got none before");
+}
+
+#[tokio::test]
+async fn a_subscription_past_its_end_is_named_neither_at_the_start_nor_on_the_page() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    made(&harness, READER).await;
+    sqlx::query(
+        "UPDATE pix.subscription
+         SET resource = jsonb_set(resource, '{end}', to_jsonb('2020-01-01T00:00:00Z'::text))",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("its end is past");
+    let page = administered(&harness, &first_domain(&harness).await).await;
+    assert_eq!(json!([]), page["subscribers_without"]);
+    subscriber::warn_left_out(&harness.store, None)
+        .await
+        .expect("the start reads them");
+    assert_eq!(1, warned(&capture.text(), READER), "the create alone");
+}
+
+#[tokio::test]
+async fn a_subscription_that_is_not_committed_is_not_in_the_log() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    for statement in [
+        "CREATE FUNCTION pix.refused() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION 'refused by the case'; END $$",
+        "CREATE CONSTRAINT TRIGGER refused AFTER INSERT ON pix.subscription
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pix.refused()",
+    ] {
+        sqlx::query(statement)
+            .execute(harness.store.pool())
+            .await
+            .expect("the commit is refused from here on");
+    }
+    let token = bearer(&harness.issuer.token(READER, "system/Subscription.cruds"));
+    let body = request("Patient", "https://consumer.example.org/pmir", "requested");
+    let answer = harness
+        .send(
+            Method::POST,
+            "/fhir/Subscription",
+            Some(&token),
+            &[(header::CONTENT_TYPE, "application/fhir+json")],
+            Some(body.to_string()),
+        )
+        .await;
+    assert!(answer.status.is_server_error(), "{}", answer.body);
+    assert_eq!(0, warned(&capture.text(), READER));
 }

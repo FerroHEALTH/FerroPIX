@@ -956,7 +956,7 @@ export const en = {
         noRecipientLine: 'A pseudonym never reveals the person; resolving one is logged and needs a reason.',
         without: 'Subscribed without pseudonyms',
         withoutValue: (clients: string) =>
-            `${clients}. To send them, add the client to "Told in the feed" of one domain.`,
+            `${clients}. An administrator adds the client to "Told in the feed" of one domain to send them.`,
         pseudonyms: 'Pseudonyms',
         added: (count: string) => `${count} added this month`,
         resolutions: 'Resolutions, 30 days',

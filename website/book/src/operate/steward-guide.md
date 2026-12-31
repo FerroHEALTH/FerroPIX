@@ -291,7 +291,7 @@ opens the question at once, with every patient it can be of. Do you know whose t
 | Your answer | What is filed under that pseudonym |
 |---|---|
 | one of the patients | is shown at that patient, and no longer at another |
-| neither of the two, or none of them | is shown at no patient, and the question closes |
+| neither of the two, or none of them: nobody can tell, for good | is shown at no patient, and the question closes |
 | cancel, when you cannot tell yet | stays where it is, and the question stays on the list |
 
 There can be two questions: one for the pseudonym of each patient. When a second record leaves the
@@ -301,7 +301,7 @@ An open question stands under **Same patient?**, above the messages that wait. S
 whole pseudonym in the list, which is logged with your reason, look in the record under it, and
 answer the same day: until then results, allergies and medicines of one patient can stand in the
 record of the other, or be missing where the list says that they are shown at no patient. The patient you name gets the pseudonym beside their
-own. "Neither of the two" closes the question: what is filed stays under that
+own. "Neither of the two" says that nobody can tell, for good, and closes the question: what is filed stays under that
 pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
 can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
 wrong patient is a merge under **Merges**. Undo it there, and the question opens again for the right

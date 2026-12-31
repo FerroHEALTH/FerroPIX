@@ -328,7 +328,7 @@ pub struct QuestionedPatient {
 pub enum Place {
     /// The first patient's, who gets it beside the one they have.
     First,
-    /// Nobody's of them: it stays at nobody, and the question closes.
+    /// Nobody can tell, for good: it is named at nobody, and the question closes.
     Neither,
     /// The other patient's with this person id, who gets it beside the one they have.
     #[serde(untagged)]

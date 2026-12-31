@@ -72,7 +72,7 @@ pub enum Place {
     First,
     /// The one of the others who is this person.
     Other(PersonId),
-    /// Nobody's of them.
+    /// Nobody can tell, for good.
     Neither,
 }
 

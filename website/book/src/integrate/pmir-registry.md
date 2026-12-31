@@ -186,12 +186,15 @@ one for each such pseudonym, with the pseudonym as `identifier`, its `state` and
 
 | `state` | What it says of the patient who carries it | What your record does |
 |---|---|---|
-| `open`, and the pseudonym is not among the identifiers | nobody has said whose it is | show what is filed under it at no patient |
+| `open`, and the pseudonym is not among the identifiers | nobody has said whose it is | do not show here what is filed under it, and warn that data can be missing |
 | `open`, and the pseudonym is among the identifiers | it stays with this patient until somebody answers | warn that data of another patient can be in the record |
 | `this-patient` | it is theirs | show it here |
 | `other-patient` | it is another patient's | show it here no longer |
-| `neither` | nobody can tell, for good | take it from each, and have somebody move what is filed |
+| `neither` | nobody can tell whose it is, for good | do not show it here, keep the warning, and have somebody move what is filed: some of it can be this patient's |
 
+- **Each word is about the `Patient` that carries it, and about no other.** The patients of one
+  question can come in different messages, in any order. When you read `open` or `other-patient` at
+  one, leave the pseudonym with the patient who has it until a message about that patient comes.
 - Every message about such a patient carries an `open` one. **An answer comes once, in the
   message that tells of it.** Of two statements about one pseudonym, the one with the later
   `since` holds. An answer that is undone is `open` again.

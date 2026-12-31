@@ -192,6 +192,25 @@ async fn the_answer_first_tells_the_two_others_it_is_not_theirs() {
 }
 
 #[tokio::test]
+async fn the_answer_neither_is_told_of_all_three() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = two_left(true).await;
+    let [hospital, laboratory, third] = patients(&harness).await;
+    let answer = answered(&harness, "neither").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    settled(&harness, 4).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let last = each([
+        (&hospital, "neither"),
+        (&laboratory, "neither"),
+        (&third, "neither"),
+    ]);
+    assert_eq!(last, states(&sent[3], &made));
+}
+
+#[tokio::test]
 async fn the_record_that_moves_on_takes_its_own_place_in_the_question_alone() {
     if !e2e_enabled() {
         return;

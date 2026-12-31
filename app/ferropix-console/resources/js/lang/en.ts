@@ -223,7 +223,7 @@ export const en = {
         stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
         neither: (others: number) => (others > 1 ? 'None of them' : 'Neither of the two'),
         neitherLine: (system: string) =>
-            `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
+            `Nobody can tell, for good. They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',
         reason: 'Reason',
         saved: 'The answer is saved, and the subscribers are told.',

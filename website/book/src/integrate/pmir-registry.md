@@ -177,6 +177,11 @@ you do not read the extension below. A `Patient` that carries none says nothing 
 none once the domain is retired or you are taken off its list. One message can tell of two patients,
 each in a `Patient` of its own.
 
+**One number at two patients.** After a record is taken out, or while two sources state one number for
+two patients, a number of an authoritative domain can stand at two `Patient` resources without a mark,
+and ITI-83 answers `409`, `multiple-matches` for it. So key on `Patient.id` or the pseudonym, never
+on such a number, and do not refuse the message for it.
+
 **A pseudonym that can be of more than one patient.** Results of each can be filed under one that was
 in use while patients were one person, so it can be of any of them once they are taken apart. The
 `Patient` of each then carries the

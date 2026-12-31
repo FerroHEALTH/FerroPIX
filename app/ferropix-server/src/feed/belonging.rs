@@ -298,8 +298,10 @@ pub(super) async fn withdraw(
     Ok(PersonId::from_uuid(nobody))
 }
 
-/// Sees to it that `person` has a current pseudonym in `domain`: the last made of those of
-/// the persons merged into it, or a new one, which it returns.
+/// Sees to it that `person` has a current pseudonym in `domain`: the last one a steward
+/// or an act before gave it, or a new one, which it returns.
+///
+/// One that stands on a person who had records stays there: the undo of their merge gives it back.
 pub(super) async fn own(
     connection: &mut PgConnection,
     person: PersonId,
@@ -320,9 +322,19 @@ pub(super) async fn own(
     {
         return Ok(None);
     }
-    let told = pseudonym::told(connection, &[person.uuid()], domain).await?;
-    if let Some(last) = told.last() {
-        hand_over(connection, last.value, person.uuid(), false).await?;
+    let given: Option<Uuid> = sqlx::query_scalar(concat!(
+        within!(),
+        " SELECT s.value FROM pix.pseudonym s JOIN within w ON w.id = s.person_id
+         WHERE s.domain_id = $2
+           AND NOT EXISTS (SELECT 1 FROM pix.link l WHERE l.person_id = s.person_id)
+         ORDER BY s.minted_at DESC, s.value DESC LIMIT 1",
+    ))
+    .bind([person.uuid()])
+    .bind(domain)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(given) = given {
+        hand_over(connection, given, person.uuid(), false).await?;
         return Ok(None);
     }
     let made = pseudonym::resolve(connection, person, domain, true).await?;

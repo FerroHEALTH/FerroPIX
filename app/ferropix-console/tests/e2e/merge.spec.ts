@@ -166,6 +166,7 @@ test('the undo leads to the question whose the results are', async ({ page }) =>
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     await dialog.getByRole('radio', { name: /Wilhelmina/ }).click();
     await dialog.getByLabel('Reason').fill('read in the record');
+    await capture(page, 'merge-undo-answer');
     await dialog.getByRole('button', { name: 'Answer', exact: true }).click();
     await expect(page.getByText('The answer is saved, and the subscribers are told.')).toBeVisible();
     expect(sent).toEqual({ whose: 'second', reason: 'read in the record' });

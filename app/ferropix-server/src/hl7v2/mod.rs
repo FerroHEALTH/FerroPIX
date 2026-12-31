@@ -27,6 +27,7 @@
 //! message reaches a log line: the span names MSH-10 and the type, and the
 //! events the acknowledgment code.
 
+mod application_code;
 pub mod cursor;
 pub mod feed;
 pub mod pdq;
@@ -402,6 +403,16 @@ pub fn names(sender: &Sender, message: &Message) -> bool {
 /// `ferrobridge_hl7v2::ack::render` answers those in enhanced mode.
 #[must_use]
 pub fn acknowledge(header: &Header, code: Code, faults: &[Error], stamped: &Stamped) -> Answer {
+    acknowledged(header, code, faults.iter().map(Segment::from), stamped)
+}
+
+/// Returns the acknowledgment [`acknowledge`] describes, with the `ERR` segments `errors`.
+fn acknowledged(
+    header: &Header,
+    code: Code,
+    errors: impl IntoIterator<Item = Segment>,
+    stamped: &Stamped,
+) -> Answer {
     // NOTE: ITI TF-2 §C.2.3: a transaction that does not require the enhanced mode "shall use
     // only original mode", and ITI-8, ITI-9 and ITI-21 do not.
     let type_code = header.type_code();
@@ -418,7 +429,7 @@ pub fn acknowledge(header: &Header, code: Code, faults: &[Error], stamped: &Stam
         header.reply(Field::from(message_type), stamped.stamp()),
         header.msa(code),
     ];
-    segments.extend(faults.iter().map(Segment::from));
+    segments.extend(errors);
     Answer {
         code,
         text: header.writer().message(&segments),

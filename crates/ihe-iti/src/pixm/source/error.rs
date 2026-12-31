@@ -7,7 +7,7 @@
 //! demographic, or text the Manager wrote: the URL holds the identifier, the
 //! body the Patient, and the Manager's `OperationOutcome` may quote either.
 
-use crate::outcome::IssueType;
+use crate::outcome::{IssueCoding, IssueType};
 
 /// A message the Source refuses to send, because ITI-104 does not admit it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -42,7 +42,13 @@ manager_error! {
 pub enum SourceError {
     /// The Manager answered a status that does not apply the message, with
     /// the issue types its `OperationOutcome` carried, if it sent one.
-    Rejected;
+    Rejected {
+        /// The codings of the issues' `details`, in order: why the Manager
+        /// refused it in a code system of its own, which
+        /// [`FeedRefusal::of`](crate::pixm::refusal::FeedRefusal::of) reads for
+        /// a FerroPIX.
+        codings: Vec<IssueCoding>,
+    }
     /// The message was refused before anything was sent.
     #[error("the ITI-104 message is not admitted")]
     Invalid(#[from] InvalidFeed),

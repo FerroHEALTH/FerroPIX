@@ -88,7 +88,7 @@ macro_rules! manager_error {
         $(#[$attr:meta])*
         pub enum $name:ident {
             $(#[$rejected:meta])*
-            Rejected;
+            Rejected { $($(#[$field_attr:meta])* $field:ident: $type:ty,)* }
             $($variants:tt)*
         }
     ) => {
@@ -101,6 +101,7 @@ macro_rules! manager_error {
                 status: ::http::StatusCode,
                 /// The issue types of the `OperationOutcome`, in order.
                 issues: Vec<crate::outcome::IssueType>,
+                $($(#[$field_attr])* $field: $type,)*
             },
             /// No answer arrived within the timeout.
             #[error("the PIX Manager did not answer within the timeout")]
@@ -140,6 +141,7 @@ pub mod error;
 pub mod identifier;
 #[cfg(any(feature = "pixm-source", feature = "pixm-server"))]
 mod patient;
+pub mod refusal;
 mod request;
 mod response;
 #[cfg(feature = "pixm-server")]

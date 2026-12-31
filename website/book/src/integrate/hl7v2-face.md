@@ -243,6 +243,13 @@ example for each patient with an insurer's number FerroPIX has no domain for, or
 a number in PID-2, PID-4, PID-19, PID-20 or PID-21. Let it
 read MSA-1, or ERR-4: `W` is a warning and `E` an error. Or add the domain.
 
+**ERR-5 has the code of a refusal of ITI-8,** such as `another-patient^^99PIX`: the same one that
+ITI-104 gives, with `99PIX` as the coding system
+([the codes](pixm-manager.md#the-code-of-a-refusal)). A message that is kept for a data steward has
+`kept-for-data-steward^^99PIX` there, beside its `AA`. ERR-5 is empty in an ERR for another
+reason, such as a missing field, and in the answer to a message that is sent again with the same
+MSH-10. Let the engine read the code: the text of ERR-8 can change between releases.
+
 ### When a message is refused
 
 An `AE` does not pass by itself. The same message gets an `AE` each time, so an

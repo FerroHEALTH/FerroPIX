@@ -198,6 +198,34 @@ impl Message {
     }
 }
 
+/// The code of the refusal `outcome`: the one coding of its one issue, in the system the
+/// site serves.
+fn coded(outcome: &Value) -> String {
+    let coding = &outcome["issue"][0]["details"]["coding"];
+    assert_eq!(
+        json!([{
+            "system": "https://ferropix.eu/fhir/CodeSystem/feed-refusal",
+            "code": coding[0]["code"]
+        }]),
+        *coding,
+        "{outcome}"
+    );
+    coding[0]["code"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The code of ERR-5 of `answer`, empty when it has none.
+fn applied_code(answer: &str) -> String {
+    let err = answer
+        .split('\r')
+        .find(|segment| segment.starts_with("ERR|"));
+    let field = err
+        .and_then(|err| err.split('|').nth(5))
+        .unwrap_or_default();
+    let code = field.strip_suffix("^^99PIX");
+    assert!(code.is_some() || field.is_empty(), "{answer}");
+    code.unwrap_or_default().to_owned()
+}
+
 /// A last day alone that no clock has reached.
 const AHEAD: (&str, &str) = ("", "2999-12-31");
 
@@ -209,13 +237,20 @@ pub(super) struct Sent {
     v2: V2,
     face: Face,
     count: usize,
+    /// The code of the message refused last, empty when it had none.
+    refusal: String,
 }
 
 impl Sent {
     /// Starts one that is sent its messages over `face`.
     pub(super) async fn start(face: Face) -> Self {
         let v2 = Box::pin(V2::start(Cursors::default())).await;
-        Self { v2, face, count: 0 }
+        Self {
+            v2,
+            face,
+            count: 0,
+            refusal: String::new(),
+        }
     }
 
     /// Sends `message`, and returns the fields its Source is warned at, or `None` when it
@@ -229,6 +264,7 @@ impl Sent {
                 let answer = self.v2.pix.feed(system, &value, &body).await;
                 if !answer.status.is_success() {
                     assert_eq!(422, answer.status.as_u16(), "{}", answer.body);
+                    self.refusal = coded(&answer.json());
                     return None;
                 }
                 let warnings = warned(&answer.json()["issue"]);
@@ -237,6 +273,7 @@ impl Sent {
             Face::V2 => {
                 let control = format!("P-{}", self.count);
                 let answer = self.v2.send(&message.adt(&control)).await;
+                self.refusal = applied_code(&answer);
                 // Kept for a data steward: nothing of it is in the index yet (#1428).
                 if answer.contains("kept for a data steward") {
                     assert_eq!("AA", code(&answer), "{answer}");
@@ -271,6 +308,12 @@ impl Sent {
         let told = self.send(message).await;
         assert_eq!(None, told, "{:?}: P-{}", self.face, self.count);
         assert_eq!(before, self.held().await, "{:?}", self.face);
+    }
+
+    /// Sends `message`, which is not applied, for the reason `code` names.
+    pub(super) async fn refused_for(&mut self, message: Message, code: &str) {
+        self.refused(message).await;
+        assert_eq!(code, self.refusal, "{:?}: P-{}", self.face, self.count);
     }
 
     /// The store of the server under test.

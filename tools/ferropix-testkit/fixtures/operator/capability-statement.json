@@ -1,5 +1,11 @@
 {
   "date": "2026-11-24",
+  "extension": [
+    {
+      "url": "https://ferropix.eu/fhir/StructureDefinition/number-holder-kept",
+      "valueBoolean": true
+    }
+  ],
   "fhirVersion": "4.0.1",
   "format": [
     "application/fhir+json",

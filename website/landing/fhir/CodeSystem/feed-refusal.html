@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: Cadasto B.V. -->
+<!-- SPDX-License-Identifier: BUSL-1.1 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- GitHub Pages serves this page at the canonical address of the definition,
+       which has no extension, so every URL on it is absolute from the site root. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Feed refusal, a FHIR code system: FerroPIX</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/">
+        <picture>
+          <source srcset="/assets/brand/ferropix-icon-dark.svg" media="(prefers-color-scheme: dark)">
+          <img src="/assets/brand/ferropix-icon.svg" alt="" aria-hidden="true" width="28" height="28">
+        </picture>
+        <span>FerroPIX</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/FerroHEALTH/FerroPIX" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="wrap">
+      <span class="eyebrow">FHIR R4 code system</span>
+      <h1>Feed refusal</h1>
+      <p>
+        Each <code>422</code> of a patient identity feed (ITI-104) has one of
+        these codes in <code>OperationOutcome.issue.details</code>, and so has
+        ERR-5 of an HL7 v2 feed (ITI-8). It says why FerroPIX refused the
+        message, such as <code>kept-for-data-steward</code>.
+      </p>
+      <p>
+        <a href="/fhir/CodeSystem/feed-refusal.json">The definition</a>
+        (FHIR JSON) lists each code.
+        <a href="/docs/integrate/pixm-manager.html">The PIXm Manager</a>
+        says what to do at each.
+      </p>
+    </div>
+  </main>
+
+</body>
+</html>

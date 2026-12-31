@@ -17,6 +17,8 @@ mod blocking_recall;
 #[cfg(test)]
 mod book;
 #[cfg(test)]
+mod canonicals;
+#[cfg(test)]
 mod capability;
 #[cfg(test)]
 mod cli;

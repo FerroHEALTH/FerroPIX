@@ -20,6 +20,7 @@ use fhir_types::r4::capability_statement::{
 use fhir_types::r4::codeable_concept::CodeableConcept;
 use fhir_types::r4::coding::Coding;
 use fhir_types::r4::extension::{Extension, ExtensionValue};
+use ihe_iti::pixm::refusal::NUMBER_HOLDER_KEPT;
 
 use std::sync::{Arc, OnceLock};
 
@@ -172,6 +173,13 @@ pub fn statement(public_base_url: &url::Url, smart: &Smart, mounts: Mounts) -> C
         .chain(mounts.pmir.then(subscription))
         .collect();
     CapabilityStatement {
+        // NOTE: no specification governs this: our own design. Each way in that takes an add or
+        // a revise of a number holds it, whatever `mounts` switches on (#1453).
+        extension: vec![Extension {
+            url: NUMBER_HOLDER_KEPT.into(),
+            value: Some(ExtensionValue::Boolean(true.into())),
+            ..Extension::default()
+        }],
         instantiates,
         status: "active".into(),
         date: jiff::Timestamp::now()

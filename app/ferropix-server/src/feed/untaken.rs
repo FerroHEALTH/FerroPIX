@@ -161,7 +161,10 @@ pub fn untaken<'a>(
         // A renewed identifier is listed with the period it had too.
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
-    if matches!(applied.period, Some(Why::Older | Why::Before | Why::Unordered)) {
+    if matches!(
+        applied.period,
+        Some(Why::Older | Why::Before | Why::Unordered)
+    ) {
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
     if let Some(why) = applied.period {

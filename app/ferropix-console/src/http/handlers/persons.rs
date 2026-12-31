@@ -336,6 +336,7 @@ pub async fn reveal(
         "record" => Target::Record(form.id),
         "carried" => Target::Carried(form.id),
         "pseudonym" => Target::Pseudonym(form.id),
+        "question" => Target::Question(form.id),
         _ => return Err(laravel::abort(422)),
     };
     let body = Reveal {

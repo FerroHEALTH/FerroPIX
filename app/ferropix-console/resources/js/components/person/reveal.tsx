@@ -9,7 +9,7 @@ import { postJson } from '@/lib/fetch';
 import type { Revealed } from '@/types/person';
 
 /** What a reveal names: the kind of handle and its id. */
-export type Handle = { kind: 'record' | 'carried' | 'pseudonym'; id: string };
+export type Handle = { kind: 'record' | 'carried' | 'pseudonym' | 'question'; id: string };
 
 type Asking = { handle: Handle; resolve: (value: string | null) => void };
 

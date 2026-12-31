@@ -17,7 +17,6 @@ import {
     SheetHeader,
     SheetTitle,
     Textarea,
-    toast,
     useFormat,
 } from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
@@ -28,7 +27,7 @@ import { ConflictAlert } from '@/components/identifier-conflict';
 import { shortId } from '@/components/pair/decide';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
-import { masked, sexWord } from '@/lib/words';
+import { masked, patientWords, sexWord } from '@/lib/words';
 import type { Outcome, Party, Preview } from '@/types/person';
 import type { Whose } from '@/types/pseudonym';
 
@@ -276,12 +275,14 @@ export function UndoDialog({
 }: Readonly<{ person: string; merge: string; open: boolean; onOpenChange: (open: boolean) => void }>) {
     const t = useConsoleMessages();
     const m = t.merge;
+    const format = useFormat();
     const [preview, setPreview] = useState<Preview | null>(null);
     const [failure, setFailure] = useState<Failure | null>(null);
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
     // Whose the results are: `null` until the server asks, empty until the steward says.
     const [whose, setWhose] = useState<Whose | '' | null>(null);
+    const [missing, setMissing] = useState(false);
     // Raised to read the preview again after a failure.
     const [round, setRound] = useState(0);
 
@@ -298,6 +299,7 @@ export function UndoDialog({
             setPreview(null);
             setFailure(null);
             setWhose(null);
+            setMissing(false);
         };
     }, [open, person, merge, round]);
     const undo = async () => {
@@ -305,7 +307,7 @@ export function UndoDialog({
             return;
         }
         if (whose === '') {
-            toast.error(t.whose.choose);
+            setMissing(true);
             return;
         }
         setProcessing(true);
@@ -355,7 +357,16 @@ export function UndoDialog({
                     ) : (
                         <>
                             {whose === null ? null : (
-                                <WhoseField staying={m.staying} leaving={m.leaving} value={whose} onChange={setWhose} />
+                                <WhoseField
+                                    staying={m.staying(patientWords(t, format.date, preview.survivor.summary))}
+                                    leaving={m.leaving(patientWords(t, format.date, preview.merged?.summary ?? {}))}
+                                    value={whose}
+                                    missing={missing}
+                                    onChange={(chosen) => {
+                                        setWhose(chosen);
+                                        setMissing(false);
+                                    }}
+                                />
                             )}
                             <Reason value={reason} onChange={setReason} />
                         </>

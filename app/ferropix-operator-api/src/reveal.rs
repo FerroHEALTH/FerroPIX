@@ -31,6 +31,9 @@ pub enum Target {
     Carried(String),
     /// The person's pseudonym in the pseudonymisation domain with this id.
     Pseudonym(String),
+    /// The pseudonym of the open question with this id, which can be of the person
+    /// (`GET {base}/operator/pseudonyms/questions`).
+    Question(String),
 }
 
 /// The body of `POST {base}/operator/persons/{id}/reveal`.

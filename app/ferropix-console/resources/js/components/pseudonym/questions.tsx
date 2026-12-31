@@ -12,27 +12,53 @@ import {
     ChoiceField,
     ConfirmDialog,
     Label,
+    MaskedIdentifier,
     PersonSummary,
     Textarea,
     toast,
     useFormat,
 } from '@ferrohealth/ui';
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { useReveal } from '@/components/person/reveal';
+import { Missing } from '@/components/pseudonym/whose';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
-import { masked, sexWord } from '@/lib/words';
+import { patientWords, sexWord } from '@/lib/words';
 import type { Place, PseudonymQuestion, PseudonymQuestions, QuestionedPatient } from '@/types/pseudonym';
 
 /** The pseudonyms nobody could tell the patient of, each with both patients and the answer; none draws nothing. */
 export function WhoseQuestions({ questions }: Readonly<{ questions: PseudonymQuestions }>) {
-    const t = useConsoleMessages();
-    const w = t.whose;
+    const w = useConsoleMessages().whose;
     const format = useFormat();
     const [asked, setAsked] = useState<PseudonymQuestion | null>(null);
     if (questions.rows.length === 0) return null;
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>{w.title(format.number(questions.total))}</CardTitle>
+                <CardDescription>{w.description}</CardDescription>
+            </CardHeader>
+            <CardContent>
+                <ul className="divide-y">
+                    {questions.rows.map((row) => (
+                        <QuestionItem key={row.id} question={row} onAnswer={() => setAsked(row)} />
+                    ))}
+                </ul>
+            </CardContent>
+            {asked ? <AnswerDialog question={asked} onClose={() => setAsked(null)} /> : null}
+        </Card>
+    );
+}
 
+/** One question: both patients, the pseudonym with its reveal, which is logged, and where it is shown meanwhile. */
+function QuestionItem({ question, onAnswer }: Readonly<{ question: PseudonymQuestion; onAnswer: () => void }>) {
+    const t = useConsoleMessages();
+    const w = t.whose;
+    const format = useFormat();
+    const seconds = usePage().props.preferences.revealSeconds;
+    const { reveal, dialog } = useReveal((question.first ?? question.second)?.person ?? '', seconds);
     const patient = (one: QuestionedPatient | undefined) =>
         one ? (
             <AppLink href={`/persons/${one.person}`} className="min-w-0">
@@ -44,33 +70,29 @@ export function WhoseQuestions({ questions }: Readonly<{ questions: PseudonymQue
             </AppLink>
         ) : null;
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>{w.title(format.number(questions.total))}</CardTitle>
-                <CardDescription>{w.description}</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <ul className="divide-y">
-                    {questions.rows.map((row) => (
-                        <li
-                            key={row.id}
-                            className="grid gap-3 py-3 first:pt-0 last:pb-0 md:grid-cols-[1fr_1fr_1fr_auto] md:items-center"
-                        >
-                            {patient(row.first)}
-                            {patient(row.second)}
-                            <p className="text-sm text-muted-foreground">
-                                {w.made(`${row.name} ${masked(row.last)}`, format.moment(row.made_at))}{' '}
-                                {row.aside ? w.aside : w.current(row.first?.summary.name ?? t.queue.unnamed)}
-                            </p>
-                            <Button variant="outline" onClick={() => setAsked(row)}>
-                                {w.answer}
-                            </Button>
-                        </li>
-                    ))}
-                </ul>
-            </CardContent>
-            {asked ? <AnswerDialog question={asked} onClose={() => setAsked(null)} /> : null}
-        </Card>
+        <li className="grid gap-3 py-3 first:pt-0 last:pb-0 md:grid-cols-[1fr_1fr_1fr_auto] md:items-center">
+            {patient(question.first)}
+            {patient(question.second)}
+            <div className="min-w-0 text-sm text-muted-foreground">
+                <p>
+                    {question.name}{' '}
+                    <MaskedIdentifier
+                        last={question.last}
+                        label={t.person.pseudonymOf(question.name)}
+                        reveal={reveal({ kind: 'question', id: question.id })}
+                        seconds={seconds}
+                    />
+                </p>
+                <p>
+                    {w.made(format.moment(question.made_at))}{' '}
+                    {question.aside ? w.aside : w.current(question.first?.summary.name ?? t.queue.unnamed)}
+                </p>
+            </div>
+            <Button variant="outline" onClick={onAnswer}>
+                {w.answer}
+            </Button>
+            {dialog}
+        </li>
     );
 }
 
@@ -81,13 +103,15 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
     const format = useFormat();
     const [place, setPlace] = useState<Place | ''>('');
     const [reason, setReason] = useState('');
+    const [missing, setMissing] = useState(false);
     const [processing, setProcessing] = useState(false);
 
     const confirm = async () => {
         if (place === '' || reason.trim() === '') {
-            toast.error(w.choose);
+            setMissing(true);
             return;
         }
+        setMissing(false);
         setProcessing(true);
         try {
             const fields = { whose: place, reason: reason.trim() };
@@ -106,10 +130,7 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
             ? [
                   {
                       value,
-                      title: [
-                          one.summary.name ?? t.queue.unnamed,
-                          one.summary.birth_date ? format.date(one.summary.birth_date) : t.queue.noBirthDate,
-                      ].join(', '),
+                      title: patientWords(t, format.date, one.summary),
                       description: w.given,
                   },
               ]
@@ -120,7 +141,7 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
             open
             onOpenChange={(open) => (open ? undefined : onClose())}
             title={w.question}
-            description={w.look(`${question.name} ${masked(question.last)}`)}
+            description={w.look(question.name)}
             confirmLabel={w.answer}
             onConfirm={() => void confirm()}
             processing={processing}
@@ -134,9 +155,11 @@ function AnswerDialog({ question, onClose }: Readonly<{ question: PseudonymQuest
                     choices={[
                         ...choice('first', question.first),
                         ...choice('second', question.second),
-                        { value: 'neither', title: w.neither, description: w.neitherLine },
+                        { value: 'neither', title: w.neither, description: w.neitherLine(question.name) },
                     ]}
                 />
+                <p className="text-sm text-muted-foreground">{w.notYet}</p>
+                {missing ? <Missing /> : null}
                 <div className="grid gap-2">
                     <Label htmlFor="whose-reason">{w.reason}</Label>
                     <Textarea

@@ -163,6 +163,18 @@ fn identifier(
     })
 }
 
+/// The pseudonym `value` of the domain `domain`, whose namespace is `system`.
+fn pseudonym(value: Uuid, system: String, domain: Uuid) -> Found {
+    Found {
+        value: value.to_string(),
+        system,
+        kind: "pseudonym",
+        record: None,
+        domain: None,
+        pseudonym_domain: Some(domain),
+    }
+}
+
 /// Finds `target` among what `person` holds, opened.
 async fn find(
     operator: &Operator,
@@ -230,16 +242,31 @@ async fn find(
             .bind(domain)
             .fetch_optional(pool)
             .await?;
-            Ok(row.and_then(|(namespace, value)| {
-                Some(Found {
-                    value: value?.to_string(),
-                    system: namespace,
-                    kind: "pseudonym",
-                    record: None,
-                    domain: None,
-                    pseudonym_domain: Some(domain),
-                })
-            }))
+            Ok(row.and_then(|(namespace, value)| Some(pseudonym(value?, namespace, domain))))
+        }
+        Target::Question(id) => {
+            let Some(id) = wire::uuid(id) else {
+                return Ok(None);
+            };
+            let row: Option<(Uuid, String, Uuid)> = sqlx::query_as(
+                "WITH RECURSIVE within (id) AS (
+                     SELECT $1::uuid
+                     UNION
+                     SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
+                 )
+                 SELECT q.value, d.namespace, d.id
+                 FROM pix.pseudonym_question q
+                 JOIN pix.pseudonym s ON s.value = q.value
+                 JOIN pix.pseudonym_domain d ON d.id = s.domain_id
+                 WHERE q.id = $2 AND q.state = 'open'
+                   AND EXISTS (SELECT 1 FROM within w
+                               WHERE w.id IN (q.first_person, q.second_person))",
+            )
+            .bind(person)
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+            Ok(row.map(|(value, namespace, domain)| pseudonym(value, namespace, domain)))
         }
     }
 }

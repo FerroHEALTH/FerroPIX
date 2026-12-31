@@ -33,7 +33,7 @@ pub enum Place {
     First,
     /// The second patient's.
     Second,
-    /// Neither's, or nobody can tell.
+    /// Neither's.
     Neither,
 }
 

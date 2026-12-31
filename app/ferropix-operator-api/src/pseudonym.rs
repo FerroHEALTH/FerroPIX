@@ -313,7 +313,7 @@ pub enum Place {
     First,
     /// The second patient's, who gets it beside the one they have.
     Second,
-    /// Neither's, or nobody can tell: it stays at nobody.
+    /// Neither's: it stays at nobody, and the question closes.
     Neither,
 }
 

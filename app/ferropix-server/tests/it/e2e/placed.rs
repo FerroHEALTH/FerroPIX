@@ -10,6 +10,7 @@
 
 use ferropix_operator_api::overview::Overview;
 use ferropix_operator_api::pseudonym::{PlaceAnswered, PseudonymQuestions, QuestionedPatient};
+use ferropix_operator_api::reveal::Revealed;
 use ferropix_server::store::schema;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::PRACTICE_DOMAIN;
@@ -38,6 +39,15 @@ async fn answered(harness: &Harness, id: &str, whose: &str) -> Answer {
     let uri = format!("/operator/pseudonyms/questions/{id}/answer");
     let body = format!(r#"{{"whose":"{whose}","reason":"read in the record"}}"#);
     post(harness, &uri, &body).await
+}
+
+/// The pseudonym of the question `id`, revealed at the patient of the record `value`.
+async fn revealed(harness: &Harness, value: &str, id: &str) -> String {
+    let person = person_of(harness, value).await;
+    let uri = format!("/operator/persons/{person}/reveal");
+    let body = format!(r#"{{"target":{{"question":"{id}"}},"reason":"to look it up"}}"#);
+    let answer: Revealed = document(&post(harness, &uri, &body).await, "the reveal");
+    answer.value.0
 }
 
 /// Whether ITI-83 names `pseudonym` at the patient of `record`, current or old.
@@ -74,6 +84,8 @@ async fn the_answer_gives_the_pseudonym_to_the_patient_it_names() {
         let row = &list.rows[0];
         assert!(row.aside, "named at nobody");
         assert!(made.ends_with(&row.last.0) && made != row.last.0, "masked");
+        assert_eq!(made, revealed(&harness, "H-1", &row.id).await);
+        assert_eq!(made, revealed(&harness, "L-1", &row.id).await);
         let person =
             |one: &Option<QuestionedPatient>| one.as_ref().expect("a patient").person.clone();
         assert_eq!(

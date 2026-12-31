@@ -290,10 +290,13 @@ whose they are, before anything changes:
 | one of the two patients | is shown at that patient, and no longer at the other |
 | nobody can tell now | stays under the old number, and is shown at neither patient until somebody answers |
 
-An open question stands under **Same patient?**, above the messages that wait. Look in the
-record under the pseudonym, and answer the same day: until then earlier results, allergies and
+An open question stands under **Same patient?**, above the messages that wait. Show the
+whole pseudonym in the list, which is logged with your reason, look in the record under it, and
+answer the same day: until then earlier results, allergies and
 medicines can be missing from a record. The patient you name gets the pseudonym beside their
-own. "Neither" closes the question and shows them at no patient. An answer that named the
+own. "Neither of the two" closes the question: what is filed stays under that
+pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
+can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
 wrong patient is a merge under **Merges**, which you undo there.
 
 ## Persons with two numbers

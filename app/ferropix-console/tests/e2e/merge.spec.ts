@@ -158,11 +158,13 @@ test('the undo asks whose the results are before anything changes, and posts the
     await confirm.click();
     await expect(undo.getByRole('radio')).toHaveCount(3);
     await expect(undo.getByText('Whose results are these?')).toBeInViewport();
-    await expect(undo.getByRole('radio', { name: 'The patient of this page' })).toBeInViewport();
+    await expect(undo.getByRole('radio', { name: /\(this page\)/ })).toBeInViewport();
     await confirm.click();
-    await expect(page.getByText('Choose whose they are, and give a reason.')).toBeVisible();
+    const missing = undo.getByRole('alert');
+    await expect(missing).toHaveText('Choose whose they are, and give a reason.');
     expect(posted, 'nothing is sent without a choice').toHaveLength(1);
-    await undo.getByRole('radio', { name: 'The patient who comes back' }).click();
+    await undo.getByRole('radio', { name: /\(comes back\)/ }).click();
+    await expect(missing).toHaveCount(0);
     await capture(page, 'merge-undo-whose');
     await confirm.click();
     await expect.poll(() => posted.length).toBe(2);

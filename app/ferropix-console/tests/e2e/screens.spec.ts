@@ -324,7 +324,7 @@ test('whose results are asked about is answered with what each answer does', asy
     await page.getByRole('button', { name: 'Answer' }).first().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     await expect(dialog.getByRole('radio')).toHaveCount(3);
-    await expect(dialog).toContainText('Neither, or nobody can tell');
+    await expect(dialog).toContainText('Nobody can tell yet? Choose Cancel.');
     await capture(page, 'questions-whose');
 });
 

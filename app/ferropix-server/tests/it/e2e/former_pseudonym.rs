@@ -28,7 +28,7 @@ use super::placed::{answered, listed, named_at};
 use super::pseudonyms::{current_and_old, started};
 use super::returned::given_to;
 use super::taken_out::{
-    HOSPITAL_FIRST, LABORATORY_FIRST, asked, asked_about, made_while_one, only,
+    HOSPITAL_FIRST, LABORATORY_FIRST, asked, asked_about, made_while_one, only, open_questions,
 };
 use super::unread::fed;
 
@@ -93,7 +93,6 @@ async fn patients(harness: &Harness, values: &[&str]) -> Vec<String> {
 /// their own pseudonym and a steward is asked about both.
 async fn the_other_survives((harness, made): (Harness, String), answer_first: bool) {
     take_out(&harness, LABORATORY).await;
-    let before = listed(&harness).await.rows[0].id.clone();
     if answer_first {
         all_answered(&harness, "first").await;
     }
@@ -101,6 +100,7 @@ async fn the_other_survives((harness, made): (Harness, String), answer_first: bo
     merged_into(&harness, "H-1", "L-1").await;
     let (current, old) = current_and_old(&asked(&harness, HOSPITAL).await);
     assert_eq!((vec![own.clone()], vec![made.clone()]), (current, old));
+    assert_eq!(0, open_questions(&harness).await, "nothing is in doubt");
 
     let last = latest_merge(&harness).await;
     let seen = revert_preview(&harness, &last).await;
@@ -118,8 +118,6 @@ async fn the_other_survives((harness, made): (Harness, String), answer_first: bo
     ];
     both.sort_unstable();
     assert_eq!(both, asked_of, "one question about each");
-    let stands = rows.iter().any(|row| row.id == before);
-    assert_eq!(!answer_first, stands, "an open question stands");
 }
 
 /// The laboratory's patient with a pseudonym, whom the hospital's record joined since.
@@ -148,7 +146,7 @@ async fn an_undo_gives_back_a_pseudonym_that_was_made_while_both_were_one() {
 }
 
 #[tokio::test]
-async fn a_question_that_is_open_stands_through_a_merge_and_its_undo() {
+async fn a_question_that_a_merge_closed_is_asked_again_after_its_undo() {
     if e2e_enabled() {
         the_other_survives(made_for_the_laboratory().await, false).await;
     }

@@ -24,7 +24,7 @@ use super::super::placed::{left_before, upgraded};
 use super::super::silent::carrying;
 use super::super::unread::fed;
 use super::super::{BSN_SYSTEM, bsn};
-use super::in_question::{drained, each, first_erased, last_word, states};
+use super::in_question::{all_said, drained, each, first_erased, last_word, states};
 use super::pseudonyms::{EHR, bodies, loaded, minted_of, settled, started, subscribe};
 
 /// The practice's record.
@@ -227,14 +227,35 @@ async fn the_record_that_moves_on_takes_its_own_place_in_the_question_alone() {
     let third = person_of(&harness, "P-1").await.to_string();
     assert_ne!(before, third, "it moved on");
     let sent = bodies(&stub, "/ehr").await;
-    let moved = each([(&before, "other-patient"), (&third, "open")]);
-    assert_eq!(
-        moved,
-        states(&sent[4], &made),
-        "the last word, and the next"
-    );
-    let asked = named(&question(&harness).await);
-    assert_eq!((Some(hospital), both(&laboratory, &third)), asked);
+    // The one those two had while they were one patient can be of either too: a second question.
+    let own = minted_of(&harness, (HOSPITAL_DOMAIN, "H-3")).await;
+    let said: Vec<_> = all_said(&sent[4])
+        .into_iter()
+        .map(|(whose, (state, _since))| (whose, state))
+        .collect();
+    let mut moved = [
+        ((&before, &made), "other-patient"),
+        ((&third, &made), "open"),
+        ((&before, &own), "open"),
+        ((&third, &own), "open"),
+    ]
+    .map(|((patient, value), state)| ((patient.clone(), value.clone()), state.to_owned()));
+    moved.sort_unstable();
+    assert_eq!(moved.to_vec(), said, "the last word, and the next");
+    let list = get(&harness, "/operator/pseudonyms/questions").await.json();
+    assert_eq!(2, list["total"], "one question for each pseudonym");
+    let about = |value: &str| {
+        let mut rows = list["rows"].as_array().into_iter().flatten();
+        let row = rows.find(|row| {
+            row["last"]
+                .as_str()
+                .is_some_and(|last| value.ends_with(last))
+        });
+        named(row.expect("a question"))
+    };
+    let asked = (Some(hospital), both(&laboratory, &third));
+    assert_eq!(asked, about(&made), "it takes its own place alone");
+    assert_eq!((Some(before), vec![third]), about(&own));
 }
 
 #[tokio::test]

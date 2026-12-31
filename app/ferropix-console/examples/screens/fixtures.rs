@@ -357,30 +357,37 @@ fn questions() -> serde_json::Value {
 /// first patient's until the answer.
 fn pseudonym_questions() -> serde_json::Value {
     let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
-    let patient = |person: &str, name: &str, born: &str| {
+    let ehr = domain(
+        "0193f2c0-0000-7000-8000-000000000011",
+        "urn:oid:2.999.10.1",
+        "Hospital EHR",
+        "local",
+    );
+    let patient = |person: &str, name: &str, last: &str| {
         json!({
             "person": person,
-            "summary": { "name": name, "birth_date": born, "gender": "female" }
+            "summary": { "name": name, "birth_date": "1980-01-01", "gender": "female" },
+            "numbers": [{ "domain": ehr, "last": last }]
         })
     };
     let row = |id: &str,
                last: &str,
                aside: bool,
-               others: &[(&str, &str)],
+               others: &[(&str, &str, &str)],
                made_for: Option<&str>| {
         json!({
             "id": id, "namespace": "urn:oid:2.999.7.1", "name": "Clinical record",
             "last": last, "made_at": "2026-12-12T08:30:00Z",
             "asked_at": "2026-12-18T07:40:00Z", "aside": aside, "made_for": made_for,
-            "first": patient(PERSON, "Jordan A. Sample", "1980-01-01"),
-            "others": others.iter().map(|(person, name)| patient(person, name, "1980-01-01")).collect::<Vec<_>>(),
+            "first": patient(PERSON, "Jordan A. Sample", "417"),
+            "others": others.iter().map(|(person, name, last)| patient(person, name, last)).collect::<Vec<_>>(),
         })
     };
     json!({ "total": 2, "rows": [
-        row("0193f2b8-0000-7000-8000-000000000002", "a07", false, &[(CHANGED, long), (TWINS, "Robin Example")], Some(CHANGED)),
-        row("0193f2b8-0000-7000-8000-000000000001", "3e1", true, &[(CHANGED, "Robin Example")], None),
+        row("0193f2b8-0000-7000-8000-000000000002", "a07", false, &[(CHANGED, long, "938"), (TWINS, "Robin Example", "205")], Some(CHANGED)),
+        row("0193f2b8-0000-7000-8000-000000000001", "3e1", true, &[(CHANGED, "Robin Example", "938")], None),
     ], "answered": [
-        row("0193f2b8-0000-7000-8000-000000000003", "5c2", false, &[(CHANGED, long)], Some("first")),
+        row("0193f2b8-0000-7000-8000-000000000003", "5c2", false, &[(CHANGED, long, "938")], Some("first")),
     ] })
 }
 

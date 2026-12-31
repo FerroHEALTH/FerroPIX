@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import type { Summary } from '@/types/person';
+import type { DomainRef, Summary } from '@/types/person';
 
 // The operator API's pseudonymisation domain documents (`ferropix-operator-api`).
 
@@ -12,6 +12,8 @@ export type Place = string;
 export interface QuestionedPatient {
     person: string;
     summary: Summary;
+    /** Their numbers, masked; absent when they have none. */
+    numbers?: { domain: DomainRef; last: string }[];
 }
 
 /** `ferropix_operator_api::pseudonym::PseudonymQuestion`. */

@@ -218,12 +218,14 @@ export const en = {
             'Somebody answered that they are of the patient who had them. Was that wrong? Answer again, and the subscribers are told.',
         answer: 'Answer',
         of: 'They belong to',
-        look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,
+        look: (system: string) =>
+            `Show the whole pseudonym in the list first, and look under it in ${system}. Look at every document: choose a patient only when all of them are theirs.`,
         given: 'They are shown at this patient, beside what they have.',
         stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
-        neither: (others: number): string => (others > 1 ? 'A mix, or nobody can tell' : 'Neither of the two'),
+        neither: (others: number): string =>
+            others > 1 ? 'A mix, or nobody can tell' : 'A mix of both, or nobody can tell',
         neitherLine: (system: string) =>
-            `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
+            `They stay under the old pseudonym, at no patient, so documents can be missing from the record of each. Have somebody move each one to its patient in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',
         reason: 'Reason',
         saved: 'The answer is saved, and the subscribers are told.',

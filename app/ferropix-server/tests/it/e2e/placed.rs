@@ -13,7 +13,7 @@ use ferropix_operator_api::pseudonym::{PlaceAnswered, PseudonymQuestions, Questi
 use ferropix_operator_api::reveal::Revealed;
 use ferropix_server::store::schema;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{LABORATORY_DOMAIN, PRACTICE_DOMAIN};
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
 
 use super::admin;
@@ -81,6 +81,14 @@ pub(super) async fn named_at(harness: &Harness, pseudonym: &str) -> (bool, bool)
     )
 }
 
+/// Whether the question shows a number of `domain` at the patient, masked to one character.
+fn numbered(patient: Option<&QuestionedPatient>, domain: &str) -> bool {
+    let numbers = &patient.expect("a patient").numbers;
+    numbers
+        .iter()
+        .any(|one| one.domain.system == domain && one.last.0 == "1")
+}
+
 #[tokio::test]
 async fn the_answer_gives_the_pseudonym_to_the_patient_it_names() {
     if !e2e_enabled() {
@@ -110,6 +118,14 @@ async fn the_answer_gives_the_pseudonym_to_the_patient_it_names() {
         assert_eq!(
             person(row.others.first()),
             person_of(&harness, "L-1").await.to_string()
+        );
+        assert!(
+            numbered(row.first.as_ref(), HOSPITAL_DOMAIN)
+                && numbered(row.others.first(), LABORATORY_DOMAIN)
+        );
+        assert!(
+            !numbered(row.first.as_ref(), LABORATORY_DOMAIN)
+                && !numbered(row.others.first(), HOSPITAL_DOMAIN)
         );
         let sent = whose_it_is(&harness, &row.id, whose).await;
         let answer = answered(&harness, &row.id, &sent).await;

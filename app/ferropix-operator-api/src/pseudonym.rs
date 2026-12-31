@@ -23,6 +23,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::patient::{Masked, Summary};
+use crate::search::MaskedIdentifier;
 
 /// The most characters a reason holds.
 pub const MAX_REASON: usize = 500;
@@ -320,6 +321,10 @@ pub struct QuestionedPatient {
     pub person: String,
     /// What a list shows of them.
     pub summary: Summary,
+    /// Their numbers, masked, by domain: what tells two patients of one name and one birth
+    /// date apart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<MaskedIdentifier>,
 }
 
 /// Whose the pseudonym of a question is: `first`, `neither`, or the person of one of the others.
@@ -328,8 +333,8 @@ pub struct QuestionedPatient {
 pub enum Place {
     /// The first patient's, who gets it beside the one they have.
     First,
-    /// Documents of more than one patient stand under it, or nobody can tell, for good. It is
-    /// named at nobody, the question closes, and a person has to move the documents.
+    /// What is filed under it is a mix of more than one, or nobody can tell, for good: it stays
+    /// at nobody, the question closes, and a person has to move the documents.
     Neither,
     /// The other patient's with this person id, who gets it beside the one they have.
     #[serde(untagged)]

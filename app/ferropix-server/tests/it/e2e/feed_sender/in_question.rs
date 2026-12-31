@@ -40,7 +40,7 @@ const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudony
 
 /// What the Patients of `body` say of each pseudonym, by patient and pseudonym: its state, and
 /// since when.
-fn all_said(body: &str) -> BTreeMap<(String, String), (String, String)> {
+pub(super) fn all_said(body: &str) -> BTreeMap<(String, String), (String, String)> {
     let message: Value = serde_json::from_str(body).expect("a JSON message");
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let mut found = BTreeMap::new();

@@ -30,12 +30,12 @@ use crate::feed::placed::{self, again};
 use crate::feed::steward::DecideError;
 use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
-use crate::operator::{Operator, OperatorError, count, demographics, snapshot, wire};
+use crate::operator::{Operator, OperatorError, count, demographics, search, snapshot, wire};
 use crate::outcome;
 use crate::pdqm::patient::{ServedRow, served, shown};
 use crate::problem::{self, Kind};
 use crate::store::record::PersonId;
-use crate::store::xref::asked;
+use crate::store::xref::{asked, identifiers_of};
 
 /// The detail of an id that names no question.
 const NO_SUCH_QUESTION: &str = "no question about a pseudonym has this id";
@@ -170,15 +170,19 @@ async fn read(
         .bind(&persons)
         .fetch_all(&mut *snapshot)
         .await?;
-    let mut summaries = BTreeMap::new();
+    let domains = search::domains(&mut snapshot).await?;
+    let held = identifiers_of(&mut snapshot, operator.store.sealer(), &persons).await?;
+    let mut patients = BTreeMap::new();
     for (person, stored, ..) in served {
-        summaries.insert(person, demographics::summary(Some(&stored))?);
+        let held = held.get(&person).into_iter().flatten();
+        let patient = QuestionedPatient {
+            person: person.to_string(),
+            summary: demographics::summary(Some(&stored))?,
+            numbers: search::masked(&domains, held.filter(|one| !one.over))?,
+        };
+        patients.insert(person, patient);
     }
-    let list = |rows: Vec<Row>| {
-        rows.into_iter()
-            .map(|row| listed(row, &summaries))
-            .collect()
-    };
+    let list = |rows: Vec<Row>| rows.into_iter().map(|row| listed(row, &patients)).collect();
     let questions = PseudonymQuestions {
         total: count(total),
         rows: list(open),
@@ -243,10 +247,14 @@ async fn rows(
 }
 
 /// Returns the row of the list that `row` is.
-fn listed(row: Row, summaries: &BTreeMap<Uuid, Summary>) -> PseudonymQuestion {
-    let patient = |person: Uuid| QuestionedPatient {
-        person: person.to_string(),
-        summary: summaries.get(&person).cloned().unwrap_or_default(),
+fn listed(row: Row, patients: &BTreeMap<Uuid, QuestionedPatient>) -> PseudonymQuestion {
+    let patient = |person: Uuid| {
+        let shown = patients.get(&person).cloned();
+        shown.unwrap_or_else(|| QuestionedPatient {
+            person: person.to_string(),
+            summary: Summary::default(),
+            numbers: Vec::new(),
+        })
     };
     PseudonymQuestion {
         id: row.id.to_string(),

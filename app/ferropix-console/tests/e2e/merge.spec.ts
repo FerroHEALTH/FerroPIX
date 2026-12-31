@@ -165,8 +165,11 @@ test('the undo leads to the question whose the results are', async ({ page }) =>
     });
     await page.getByRole('button', { name: 'Answer', exact: true }).first().click();
     const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect(dialog.getByText(/^Hospital EHR ••••\s938\. /)).toBeVisible();
+    await expect(dialog.getByText(/^Hospital EHR ••••\s205\. /)).toBeVisible();
     await dialog.getByRole('radio', { name: /Robin/ }).click();
     await dialog.getByLabel('Reason').fill('read in the record');
+    await capture(page, 'merge-undo-answer');
     await dialog.getByRole('button', { name: 'Answer', exact: true }).click();
     await expect(page.getByText('The answer is saved, and the subscribers are told.')).toBeVisible();
     expect(sent).toEqual({ whose: THIRD, reason: 'read in the record' });

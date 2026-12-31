@@ -538,11 +538,11 @@ refuses a message that takes a pseudonym from a patient in any way but the undo 
 somebody corrects the `PERSON`:
 
 - It refuses the message after a **Take out** that gives a former pseudonym back to the other patient,
-  after an answer that gives them one, after "Neither of the two" about a current one, and after a
+  after an answer that gives them one, after "A mix of both, or nobody can tell" about a current one, and after a
   corrected number that gives a former pseudonym to the other patient, which happens with nobody
   present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
 - Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
-  although FerroPIX names it at nobody, and after "Neither of the two" about a former one too: it
+  although FerroPIX names it at nobody, and after "A mix of both, or nobody can tell" about a former one too: it
   does not read `pseudonym-in-question`.
 - The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
 

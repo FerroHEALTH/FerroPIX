@@ -338,16 +338,8 @@ async fn read_hits(operator: &Operator, page: &[Found]) -> Result<Vec<Hit>, Oper
             Some("merged") => PersonStatus::Merged,
             _ => return Err(OperatorError::Unadmitted("person status")),
         };
-        let identifiers = xref::identifiers(&mut snapshot, operator.store.sealer(), *person)
-            .await?
-            .into_iter()
-            .map(|held| {
-                Ok(MaskedIdentifier {
-                    domain: named(&domains, &held.system)?,
-                    last: Masked::of(held.value.expose()),
-                })
-            })
-            .collect::<Result<Vec<_>, OperatorError>>()?;
+        let held = xref::identifiers(&mut snapshot, operator.store.sealer(), *person).await?;
+        let identifiers = masked(&domains, &held)?;
         hits.push(Hit {
             id: person.to_string(),
             status,
@@ -365,6 +357,25 @@ async fn read_hits(operator: &Operator, page: &[Found]) -> Result<Vec<Hit>, Oper
     Ok(hits)
 }
 
+/// Returns the identifiers `held` as a row shows them, each with its domain.
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when one is of a domain that `domains` does not hold.
+pub(super) fn masked<'h>(
+    domains: &BTreeMap<String, DomainRef>,
+    held: impl IntoIterator<Item = &'h xref::Held>,
+) -> Result<Vec<MaskedIdentifier>, OperatorError> {
+    held.into_iter()
+        .map(|one| {
+            Ok(MaskedIdentifier {
+                domain: named(domains, &one.system)?,
+                last: Masked::of(one.value.expose()),
+            })
+        })
+        .collect()
+}
+
 /// The domain of `system` as a row names it.
 fn named(domains: &BTreeMap<String, DomainRef>, system: &str) -> Result<DomainRef, OperatorError> {
     domains
@@ -374,7 +385,11 @@ fn named(domains: &BTreeMap<String, DomainRef>, system: &str) -> Result<DomainRe
 }
 
 /// Reads every domain as a list row names it, by system.
-async fn domains(
+///
+/// # Errors
+///
+/// Returns [`OperatorError`] when the store cannot be read or holds an unknown kind.
+pub(super) async fn domains(
     connection: &mut PgConnection,
 ) -> Result<BTreeMap<String, DomainRef>, OperatorError> {
     let rows: Vec<(Uuid, String, String, String)> =

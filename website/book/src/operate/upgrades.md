@@ -310,6 +310,11 @@ the strength of it ([what it can rely on](../integrate/pixm-manager.md#what-a-so
 A new replica cannot see that an old one runs beside it, so it states this all the same. After a
 rollback to v0.0.78 the statement is gone.
 
+**Is there no data steward yet who answers, also at night? Then stay on v0.0.78 over the change of the
+year,** and do what [its page](https://github.com/FerroHEALTH/FerroPIX/releases/tag/v0.0.78) asks for
+31 December and 1 January. Until you upgrade, v0.0.78 still writes another person over the patient who
+has the number. Upgrade when the steward is named.
+
 **Before the upgrade, agree who answers.** It is a data steward, somebody who can look in the
 source system or ask the ward. Agree also who does it at night and at the weekend: until the
 answer, the results and letters filed under the number are found under the patient who had it

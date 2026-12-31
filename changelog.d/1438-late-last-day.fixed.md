@@ -1,1 +1,0 @@
-- A last day of a number that arrives over HL7 v2 after a newer message without days is stored. It was dropped and the source was not told, so the next patient could be written over the one before. When the period held has no time, the late one is not stored, and the answer now has a warning.

@@ -1,1 +1,0 @@
-- "One patient" on a message that waits says why it is refused, with what helps, in the console and as the problem `message-refused` or `retired`. It was answered with `500` and no reason. Nothing is changed by a refused answer.

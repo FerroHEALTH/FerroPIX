@@ -130,7 +130,7 @@ pub(super) async fn asked_about(harness: &Harness, taken: &Answer) -> Vec<Pseudo
 pub(super) async fn stays_and_is_asked(
     harness: &Harness,
     taken: &Answer,
-    (made, made_for): (&str, Option<Place>),
+    (made, made_for): (&str, Option<&str>),
 ) {
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     assert_eq!(made, only(harness, HOSPITAL).await, "no record is emptied");
@@ -138,8 +138,14 @@ pub(super) async fn stays_and_is_asked(
     let rows = asked_about(harness, taken).await;
     assert_eq!(1, rows.len(), "results of either can stand under it");
     assert!(!rows[0].aside, "the first patient has it meanwhile");
-    assert_eq!(made_for, rows[0].made_for, "a hint, and no answer");
-    let named = [&rows[0].first, &rows[0].second].map(|one| one.as_ref().map(|one| &one.person));
+    let hint = match made_for {
+        None => None,
+        Some("H-1") => Some(Place::First),
+        Some(other) => Some(Place::Other(person_of(harness, other).await.to_string())),
+    };
+    assert_eq!(hint, rows[0].made_for, "a hint, and no answer");
+    let named =
+        [rows[0].first.as_ref(), rows[0].others.first()].map(|one| one.map(|one| &one.person));
     let patients = [
         person_of(harness, "H-1").await.to_string(),
         person_of(harness, "L-1").await.to_string(),
@@ -149,7 +155,7 @@ pub(super) async fn stays_and_is_asked(
 
 /// Feeds the records of `order`, the first with a pseudonym before the second joined it, takes
 /// the laboratory's out, and asserts that the pseudonym stays and is asked about.
-async fn made_for_one(order: [(&str, &str); 2], made_for: Place) {
+async fn made_for_one(order: [(&str, &str); 2], made_for: &str) {
     let harness = started().await;
     let [first, second] = order;
     feed(&harness, first, "Ada", Some(0)).await;
@@ -163,14 +169,14 @@ async fn made_for_one(order: [(&str, &str); 2], made_for: Place) {
 #[tokio::test]
 async fn a_pseudonym_made_before_the_record_joined_stays_and_is_asked_about() {
     if e2e_enabled() {
-        made_for_one(HOSPITAL_FIRST, Place::First).await;
+        made_for_one(HOSPITAL_FIRST, "H-1").await;
     }
 }
 
 #[tokio::test]
 async fn a_pseudonym_made_for_the_record_taken_out_stays_and_is_asked_about() {
     if e2e_enabled() {
-        made_for_one(LABORATORY_FIRST, Place::Second).await;
+        made_for_one(LABORATORY_FIRST, "L-1").await;
     }
 }
 

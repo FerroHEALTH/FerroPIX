@@ -11,8 +11,9 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
 use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of};
-use super::super::operator::{document, get, post};
+use super::super::operator::{document, get};
 use super::super::pixm::Harness;
+use super::super::placed::answered;
 use super::super::taken_out::taken_out;
 use super::pseudonyms::{EHR, bodies, carried, loaded, minted_of, of, settled, started, subscribe};
 
@@ -55,12 +56,7 @@ async fn a_pseudonym_in_question_is_told_of_its_patient_until_a_steward_says_who
 
     let list = get(&harness, "/operator/pseudonyms/questions").await;
     let list: PseudonymQuestions = document(&list, "the list");
-    let answer = post(
-        &harness,
-        &format!("/operator/pseudonyms/questions/{}/answer", list.rows[0].id),
-        r#"{"whose":"second","reason":"read in the record"}"#,
-    )
-    .await;
+    let answer = answered(&harness, &list.rows[0].id, "other").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     settled(&harness, 3).await;
     let first = own(&harness, &hospital).await;

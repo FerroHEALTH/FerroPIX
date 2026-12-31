@@ -38,6 +38,7 @@ const RELATIONS: [&str; 32] = [
     "pseudonym_domain",
     "pseudonym_load",
     "pseudonym_question",
+    "pseudonym_question_other",
     "record_block",
     "record_confidentiality",
     "record_hold",

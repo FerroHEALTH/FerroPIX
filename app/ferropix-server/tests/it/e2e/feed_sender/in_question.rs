@@ -26,7 +26,7 @@ use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of, undo_latest};
 use super::super::erase::{asked, erased};
 use super::super::operator::{document, get, post};
 use super::super::pixm::{Answer, Harness};
-use super::super::placed::{taken_out_before, upgraded};
+use super::super::placed::{taken_out_before, upgraded, whose_it_is};
 use super::super::silent::carrying;
 use super::super::taken_out::taken_out;
 use super::super::unread::fed;
@@ -106,6 +106,7 @@ async fn answered(harness: &Harness, again: bool, whose: &str) {
         &list.rows[0]
     };
     let uri = format!("/operator/pseudonyms/questions/{}/answer", row.id);
+    let whose = whose_it_is(harness, &row.id, whose).await;
     let body = json!({"whose": whose, "reason": "read in the record"}).to_string();
     let answer = post(harness, &uri, &body).await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
@@ -171,7 +172,7 @@ async fn an_open_question_is_in_every_message_of_either_patient_and_its_answer_i
         );
     }
 
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     settled(&harness, 4).await;
     let sent = bodies(&stub, "/ehr").await;
     let decided = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
@@ -198,7 +199,7 @@ async fn neither_is_told_of_both_and_an_undone_answer_is_open_again() {
     }
     let (harness, stub, made) = in_doubt().await;
     let (hospital, laboratory) = patients(&harness).await;
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     settled(&harness, 3).await;
     let sent = bodies(&stub, "/ehr").await;
     let decided = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
@@ -246,7 +247,7 @@ async fn a_corrected_number_tells_both_patients_and_a_wrong_first_is_answered_ag
     let first = each([(&hospital, "this-patient"), (&laboratory, "other-patient")]);
     assert_eq!(first, states(&sent[2], &made));
 
-    answered(&harness, true, "second").await;
+    answered(&harness, true, "other").await;
     settled(&harness, 4).await;
     let sent = bodies(&stub, "/ehr").await;
     let second = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
@@ -347,7 +348,7 @@ async fn an_answer_that_waits_still_arrives_when_the_other_patient_is_erased() {
     }
     let (harness, stub, made) = in_doubt().await;
     let (_hospital, laboratory) = patients(&harness).await;
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     first_erased(&harness).await;
     drained(&harness).await;
     assert_eq!(
@@ -363,7 +364,7 @@ async fn a_last_word_in_a_load_that_waits_still_arrives_when_the_other_patient_i
     }
     let (harness, stub, made) = in_doubt().await;
     let (_hospital, laboratory) = patients(&harness).await;
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     settled(&harness, 3).await;
     subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
     let written = load::step(&harness.store).await.expect("the load goes on");
@@ -397,7 +398,7 @@ async fn an_erasure_waits_for_a_load_under_way_and_the_other_patient_has_the_las
     }
     let (harness, stub, made) = in_doubt().await;
     let (_hospital, laboratory) = patients(&harness).await;
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     settled(&harness, 3).await;
     subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
     // The record of the one who stays, which the load locks before it writes its message.
@@ -469,9 +470,13 @@ async fn a_load_reaches_a_patient_in_question_after_two_with_many_questions() {
         "the load goes by the patient's id, and the one without a pseudonym is between"
     );
     sqlx::query(
-        "INSERT INTO pix.pseudonym_question
-             (value, first_person, second_person, aside, state, answered_at)
-         SELECT $1::uuid, $2, $3, true, 'neither', now() FROM generate_series(1, $4)",
+        "WITH asked AS (
+             INSERT INTO pix.pseudonym_question
+             (value, first_person, aside, state, answered_at)
+             SELECT $1::uuid, $2, true, 'neither', now() FROM generate_series(1, $4)
+             RETURNING id
+         )
+         INSERT INTO pix.pseudonym_question_other (question, person) SELECT id, $3 FROM asked",
     )
     .bind(&made)
     .bind(first)
@@ -481,8 +486,11 @@ async fn a_load_reaches_a_patient_in_question_after_two_with_many_questions() {
     .await
     .expect("closed questions about the same two");
     sqlx::query(
-        "INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-         VALUES ($1::uuid, $2, $3, false)",
+        "WITH asked AS (
+             INSERT INTO pix.pseudonym_question (value, first_person, aside)
+             VALUES ($1::uuid, $2, false) RETURNING id
+         )
+         INSERT INTO pix.pseudonym_question_other (question, person) SELECT id, $3 FROM asked",
     )
     .bind(&theirs)
     .bind(holder)
@@ -537,7 +545,7 @@ async fn a_subscriber_without_the_pseudonyms_learns_of_no_question() {
     assert_eq!(1, plain.len(), "it is told of the two patients");
     assert!(!plain[0].contains(IN_QUESTION), "and of no question");
     assert!(!plain[0].contains(&made), "nor of the pseudonym");
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     settled(&harness, 4).await;
     let plain = bodies(&stub, "/plain").await;
     assert_eq!(1, plain.len(), "an answer changes nothing for it");
@@ -560,7 +568,7 @@ async fn skipped(harness: &Harness, id: &str, body: &Value) -> Answer {
 /// id of that message.
 async fn refused_answer() -> (Harness, MockServer, String, String) {
     let (harness, stub, made) = in_doubt().await;
-    answered(&harness, false, "second").await;
+    answered(&harness, false, "other").await;
     sqlx::query(
         "UPDATE pix.outbox SET last_failure = 'refused', attempts = 1, next_at = 'infinity'
          WHERE delivered_at IS NULL",

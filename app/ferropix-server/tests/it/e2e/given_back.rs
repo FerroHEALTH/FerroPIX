@@ -101,7 +101,7 @@ async fn a_wrong_answer_about_a_pseudonym_given_back_is_answered_again() {
     let id = listed(&harness).await.rows[0].id.clone();
     let first = answered(&harness, &id, "first").await;
     assert_eq!(StatusCode::OK, first.status, "{}", first.body);
-    let again = answered(&harness, &id, "second").await;
+    let again = answered(&harness, &id, "other").await;
     assert_eq!(StatusCode::OK, again.status, "{}", again.body);
     assert_eq!((false, true), named_at(&harness, HAD).await);
 }

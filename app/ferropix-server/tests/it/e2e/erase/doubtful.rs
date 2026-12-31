@@ -48,7 +48,9 @@ async fn taken_out() -> (Harness, Uuid) {
 /// The patients the open questions name, those erased left out.
 async fn named(harness: &Harness) -> Vec<Vec<String>> {
     sqlx::query_scalar(
-        "SELECT array_remove(ARRAY[first_person::text, second_person::text], NULL)
+        "SELECT array_remove(first_person || ARRAY(
+                    SELECT o.person FROM pix.pseudonym_question_other o
+                    WHERE o.question = pseudonym_question.id), NULL)::text[]
          FROM pix.pseudonym_question WHERE state = 'open'",
     )
     .fetch_all(harness.store.pool())
@@ -114,10 +116,13 @@ async fn a_pseudonym_that_can_be_of_a_third_patient_now_outlives_the_two_of_the_
     // As a question follows the record to the next patient it goes to (#1470).
     for statement in [
         "UPDATE pix.pseudonym_question SET state = 'first', answered_at = now() WHERE value = $1",
-        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id)
-         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-         SELECT q.value, q.first_person, t.id, true
-         FROM pix.pseudonym_question q, third t WHERE q.value = $1",
+        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id), asked AS (
+             INSERT INTO pix.pseudonym_question (value, first_person, aside)
+             SELECT q.value, q.first_person, true
+             FROM pix.pseudonym_question q WHERE q.value = $1 RETURNING id
+         )
+         INSERT INTO pix.pseudonym_question_other (question, person)
+         SELECT a.id, t.id FROM asked a, third t",
     ] {
         sqlx::query(statement)
             .bind(value)

@@ -37,8 +37,21 @@ pub(super) async fn listed(harness: &Harness) -> PseudonymQuestions {
     document(&list, "the list")
 }
 
-/// Answers the question `id` with `whose`.
+/// What the answer `whose` to the question `id` sends: `other` is the one other patient.
+pub(super) async fn whose_it_is(harness: &Harness, id: &str, whose: &str) -> String {
+    if whose != "other" {
+        return whose.to_owned();
+    }
+    let list = listed(harness).await;
+    let mut rows = list.rows.iter().chain(&list.answered);
+    let row = rows.find(|row| row.id == id).expect("the question");
+    assert_eq!(1, row.others.len(), "one other patient");
+    row.others[0].person.clone()
+}
+
+/// Answers the question `id` with `whose`, as [`whose_it_is`] reads it.
 pub(super) async fn answered(harness: &Harness, id: &str, whose: &str) -> Answer {
+    let whose = whose_it_is(harness, id, whose).await;
     let uri = format!("/operator/pseudonyms/questions/{id}/answer");
     let body = format!(r#"{{"whose":"{whose}","reason":"read in the record"}}"#);
     post(harness, &uri, &body).await
@@ -75,7 +88,7 @@ async fn the_answer_gives_the_pseudonym_to_the_patient_it_names() {
     }
     for (whose, at) in [
         ("first", (true, false)),
-        ("second", (false, true)),
+        ("other", (false, true)),
         ("neither", (false, false)),
     ] {
         let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
@@ -89,22 +102,22 @@ async fn the_answer_gives_the_pseudonym_to_the_patient_it_names() {
         assert!(made.ends_with(&row.last.0) && made != row.last.0, "masked");
         assert_eq!(made, revealed(&harness, "H-1", &row.id).await);
         assert_eq!(made, revealed(&harness, "L-1", &row.id).await);
-        let person =
-            |one: &Option<QuestionedPatient>| one.as_ref().expect("a patient").person.clone();
+        let person = |one: Option<&QuestionedPatient>| one.expect("a patient").person.clone();
         assert_eq!(
-            person(&row.first),
+            person(row.first.as_ref()),
             person_of(&harness, "H-1").await.to_string()
         );
         assert_eq!(
-            person(&row.second),
+            person(row.others.first()),
             person_of(&harness, "L-1").await.to_string()
         );
-        let answer = answered(&harness, &row.id, whose).await;
+        let sent = whose_it_is(&harness, &row.id, whose).await;
+        let answer = answered(&harness, &row.id, &sent).await;
         let placed: PlaceAnswered = document(&answer, "the answer");
-        assert_eq!(whose == "second", placed.merge.is_some(), "{whose}");
+        assert_eq!(whose == "other", placed.merge.is_some(), "{whose}");
         assert_eq!(at, named_at(&harness, &made).await, "{whose}");
         assert_eq!(0, listed(&harness).await.total, "{whose}: it is answered");
-        let again = answered(&harness, &row.id, whose).await;
+        let again = answered(&harness, &row.id, &sent).await;
         assert_eq!(StatusCode::CONFLICT, again.status, "{}", again.body);
     }
 }
@@ -152,7 +165,7 @@ async fn the_undo_of_a_merge_asks_whose_a_pseudonym_made_in_it_is() {
     }
     for (whose, at) in [
         ("first", (true, false)),
-        ("second", (false, true)),
+        ("other", (false, true)),
         ("neither", (false, false)),
     ] {
         let (harness, made) = made_while_merged().await;
@@ -174,7 +187,7 @@ async fn the_undo_of_a_merge_asks_whose_a_pseudonym_made_in_it_is() {
 /// the undo of an answer that gave it to the second.
 pub(super) async fn set_aside(harness: &Harness) {
     let asked = listed(harness).await.rows[0].id.clone();
-    let answer = answered(harness, &asked, "second").await;
+    let answer = answered(harness, &asked, "other").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     undo_latest(harness).await;
     let list = listed(harness).await;
@@ -233,7 +246,7 @@ async fn a_record_an_earlier_merge_brought_waits_for_the_undo_of_the_later_one()
 async fn before_the_upgrade(harness: &Harness) {
     let owner = admin(harness.postgres()).await;
     for statement in [
-        "DROP TABLE pix.pseudonym_question",
+        "DROP TABLE pix.pseudonym_question_other, pix.pseudonym_question",
         "DROP FUNCTION pix.question_stated()",
         "ALTER TABLE pix.outbox DROP COLUMN decides",
         "ALTER TABLE pix.pseudonym_load DROP COLUMN questions",
@@ -334,8 +347,8 @@ async fn the_upgrade_asks_whose_a_current_pseudonym_is_and_leaves_it_until_the_a
     }
     for (order, whose, at) in [
         (HOSPITAL_FIRST, "first", (true, false)),
-        (HOSPITAL_FIRST, "second", (false, true)),
-        (LABORATORY_FIRST, "second", (false, true)),
+        (HOSPITAL_FIRST, "other", (false, true)),
+        (LABORATORY_FIRST, "other", (false, true)),
         (LABORATORY_FIRST, "neither", (false, false)),
     ] {
         let (harness, made) = made_while_one(order).await;
@@ -367,7 +380,7 @@ async fn the_upgrade_takes_a_former_pseudonym_from_the_other_patient_and_asks() 
     assert_eq!(2, list.total, "the hospital's own was in use too");
     assert!(!list.rows[0].aside, "and stays");
     assert!(list.rows[1].aside, "it is named at nobody");
-    let answer = answered(&harness, &list.rows[1].id, "second").await;
+    let answer = answered(&harness, &list.rows[1].id, "other").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     assert_eq!((false, true), named_at(&harness, &laboratory).await);
 }
@@ -387,10 +400,10 @@ async fn asked_at_the_upgrade(
     let row = rows.find(|row| value.ends_with(&row.last.0));
     let row = row.expect("the question about it");
     assert!(row.aside, "it is named at nobody");
-    let second = row.second.as_ref().expect("whose record was taken out");
+    let second = row.others.first().expect("whose record was taken out");
     assert_eq!(second.person, person_of(harness, at).await.to_string());
     assert!(!names(harness, HOSPITAL, value).await, "not at the first");
-    let answer = answered(harness, &row.id, "second").await;
+    let answer = answered(harness, &row.id, "other").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     row.first.as_ref().map(|first| first.person.clone())
 }
@@ -490,7 +503,7 @@ async fn the_undo_of_an_answer_opens_its_question_again() {
     let taken = taken_out(&harness).await;
     assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
     let asked = listed(&harness).await.rows[0].id.clone();
-    for (whose, at) in [("second", (false, true)), ("first", (true, false))] {
+    for (whose, at) in [("other", (false, true)), ("first", (true, false))] {
         let answer = answered(&harness, &asked, whose).await;
         assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
         assert_eq!(at, named_at(&harness, &made).await, "{whose}");
@@ -514,7 +527,7 @@ async fn the_undo_of_an_answer_to_the_upgrade_opens_its_question_again() {
     taken_out_before(&harness, "separate").await;
     assert_eq!((1, 0), upgraded(&harness).await, "the page counts it");
     let asked = listed(&harness).await.rows[0].id.clone();
-    let answer = answered(&harness, &asked, "second").await;
+    let answer = answered(&harness, &asked, "other").await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
     undo_latest(&harness).await;
     assert_eq!((false, false), named_at(&harness, &made).await);

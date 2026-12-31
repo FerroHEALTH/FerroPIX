@@ -92,13 +92,17 @@ async fn one_patient_gives_the_number_back_with_the_pseudonym_it_had() {
     {
         let (mut sent, pseudonym, held) = mixed(face, known).await;
         sent.refused(FIRST).await;
+        if known {
+            // Her own record would stay with the first patient.
+            let kept = one(&sent, &asked(&sent, 1).await).await;
+            assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
+            assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+            sent.has(SECOND, 1).await;
+            taken_out(&sent).await;
+        }
         let answered = one(&sent, &asked(&sent, 1).await).await;
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         sent.has(FIRST, 1 + usize::from(known)).await;
-        if known {
-            // TODO(#1460): her own record stays with the first patient until a steward takes it out.
-            taken_out(&sent).await;
-        }
         assert_eq!(held, identifiers(&sent).await, "{face:?}, known: {known}");
         let names = named(&sent, "H-1").await;
         assert!(names.contains(&pseudonym[0]), "{face:?}, known: {known}");
@@ -131,5 +135,31 @@ async fn another_patient_refuses_the_rightful_one_until_it_is_undone() {
         assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
         sent.has(FIRST, 1).await;
         assert_eq!(pseudonym, named(&sent, "H-1").await, "{face:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_undo_that_would_leave_two_patients_as_one_person_waits_for_the_steward() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(ILSE, &[]).await;
+        sent.taken(FIRST, &[]).await;
+        let held = identifiers(&sent).await;
+        sent.refused(SECOND).await;
+        let answer = asked(&sent, 1).await;
+        let answered = one(&sent, &answer).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        let kept = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::CONFLICT, kept.status, "{}", kept.body);
+        assert!(kept.body.contains("still-one-person"), "{}", kept.body);
+        sent.has(SECOND, 1).await;
+        taken_out(&sent).await;
+        let undone = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+        sent.has(FIRST, 2).await;
+        assert_eq!(held, identifiers(&sent).await, "{face:?}");
     }
 }

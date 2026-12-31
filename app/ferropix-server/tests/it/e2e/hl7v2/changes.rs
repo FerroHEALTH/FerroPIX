@@ -226,7 +226,8 @@ async fn a_late_message_takes_nothing_newer_away_and_still_gives_the_death() {
     let (second, third) = (named(1), named(2));
     let newest: Fields<'_> = &[(5, second.as_str()), (7, "19610413")];
     accepted(&v2, &told("A08", "L-2", "20261220120000", 1, newest)).await;
-    let late: Fields<'_> = &[(5, third.as_str()), (7, "19600101"), (29, DIED), (30, "Y")];
+    // With another birth date than the one held the death waits (`waiting_death`).
+    let late: Fields<'_> = &[(5, third.as_str()), (7, "1961"), (29, DIED), (30, "Y")];
     accepted(&v2, &told("A08", "L-3", "20261220110000", 2, late)).await;
     let after = hospital(&v2).await;
     assert_eq!(FAMILY_NAMES[1], family(&after), "the newer name");

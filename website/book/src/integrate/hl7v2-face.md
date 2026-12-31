@@ -146,7 +146,9 @@ is kept, never what another source said.
   A single birth sent before does not stay, since the new value may correct it.
 - **The order:** EVN-2 orders the messages of a source. An older message that
   arrives after a newer one gives only the fields no newer message stated, so a
-  late death still arrives and an old name takes no new one away. A message
+  late death still arrives and an old name takes no new one away. A late death that states another
+  first given name, birth date or national number than the patient now has is
+  [not written](../operate/matching.md#the-number-a-record-is-fed-under). A message
   without an EVN-2 to the minute, or with one more than a day ahead, counts as the
   newest. Write the times of one source alike, all with a time zone or all without.
 - **The first and the last day of the number you feed** have an order of their own. An older

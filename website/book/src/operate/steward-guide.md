@@ -288,7 +288,7 @@ whose they are, before anything changes:
 | Your answer | What is filed under that pseudonym |
 |---|---|
 | one of the two patients | is shown at that patient, and no longer at the other |
-| nobody can tell now | stays under the old number, and is shown at neither patient until somebody answers |
+| nobody can tell now | stays under the old pseudonym, and is shown at neither patient until somebody answers |
 
 An open question stands under **Same patient?**, above the messages that wait. Show the
 whole pseudonym in the list, which is logged with your reason, look in the record under it, and
@@ -297,7 +297,9 @@ medicines can be missing from a record. The patient you name gets the pseudonym 
 own. "Neither of the two" closes the question: what is filed stays under that
 pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
 can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
-wrong patient is a merge under **Merges**, which you undo there.
+wrong patient is a merge under **Merges**. Undo it there, and the question opens again for the right
+answer. Answer an open question about a patient before you erase that patient: results of theirs can
+stand under the pseudonym it asks about.
 
 ## Persons with two numbers
 

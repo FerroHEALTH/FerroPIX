@@ -209,7 +209,7 @@ export const nl: ConsoleMessages = {
         theirs: 'Ze staan voortaan bij deze patiënt, en niet meer bij de andere.',
         unknown: 'Dat weet nu niemand',
         unknownLine:
-            'Ze blijven onder het oude nummer en staan bij geen van beiden tot iemand antwoordt onder "Dezelfde patiënt?".',
+            'Niet zeker? Kies dit: er gaat niets verloren. Ze blijven onder het oude pseudoniem en staan bij geen van beiden tot iemand antwoordt onder "Dezelfde patiënt?".',
         choose: 'Kies van wie ze zijn en geef een reden.',
         title: (count: string) => `Van wie zijn deze uitslagen? (${count})`,
         description:
@@ -219,11 +219,11 @@ export const nl: ConsoleMessages = {
         current: (name: string) => `Staat bij ${name} tot u antwoordt.`,
         answer: 'Antwoord',
         of: 'Ze zijn van',
-        look: (system: string) => `Toon eerst het hele nummer in de lijst en kijk eronder in ${system}.`,
+        look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
         neither: 'Geen van beiden',
         neitherLine: (system: string) =>
-            `Ze blijven onder dit nummer, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
+            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',
         reason: 'Reden',
         saved: 'Het antwoord is bewaard en de abonnees horen het.',

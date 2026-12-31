@@ -451,40 +451,74 @@ them](steward-guide.md#same-patient) first, and then answer.
 
 This concerns you when a steward used **Take out** before and a consumer reads pseudonyms. The
 pseudonyms then stayed with the person the record left, so results of one patient could be
-shown at the other. The upgrade asks a steward about each pseudonym that was made while both
-were one person.
+shown at the other. The upgrade asks a steward about each pseudonym that can be of the patient
+whose record was taken out: one that was made for them, or while both were one person.
 
 **Before the upgrade, count the questions it will ask.** The query names nobody and writes
 nothing:
 
 ```sql
-WITH RECURSIVE tree (action, id) AS (
-    SELECT s.id, s.person_id FROM pix.steward_action s WHERE s.kind = 'separate'
+WITH RECURSIVE same (action, id) AS (
+    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
     UNION
-    SELECT t.action, p.id FROM tree t JOIN pix.person p ON p.merged_into = t.id
+    SELECT a.action, r.id FROM same a JOIN pix.source_record r ON r.replaced_by = a.id
+), now (action, id) AS (
+    SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
+    UNION
+    SELECT n.action, r.replaced_by FROM now n JOIN pix.source_record r ON r.id = n.id
+    WHERE r.replaced_by IS NOT NULL
+), doubt AS (
+    SELECT p.value, p.minted_at, p.person_id AS holder, s.id AS action, s.at,
+           s.person_id AS taken_from, l.person_id AS second_person
+    FROM pix.steward_action s
+    JOIN now n ON n.action = s.id
+    JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
+    JOIN same a ON a.action = s.id
+    JOIN pix.link w ON w.record_id = a.id
+    JOIN pix.pseudonym p ON p.person_id = w.person_id AND w.valid @> p.minted_at
+                        AND NOT p.returned AND p.minted_at < s.at
+), up (named, id, merged_into) AS (
+    SELECT p.id, p.id, p.merged_into FROM pix.person p
+    WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)
+    UNION
+    SELECT u.named, p.id, p.merged_into FROM up u JOIN pix.person p ON p.id = u.merged_into
+), shown AS (
+    SELECT d.*, h.id AS person,
+           NOT EXISTS (SELECT 1 FROM pix.link o
+                       WHERE o.person_id = h.id AND upper_inf(o.valid)) AS empty,
+           f.id = h.id AS theirs
+    FROM doubt d
+    JOIN up h ON h.named = d.holder AND h.merged_into IS NULL
+    LEFT JOIN up f ON f.named = d.taken_from AND f.merged_into IS NULL
 )
-SELECT count(DISTINCT n.value) AS questions,
-       count(DISTINCT n.value) FILTER (WHERE n.person_id <> s.person_id) AS shown_at_nobody
-FROM tree t
-JOIN pix.steward_action s ON s.id = t.action
-JOIN pix.pseudonym n ON n.person_id = t.id AND NOT n.returned AND n.minted_at < s.at
-JOIN pix.link w ON w.person_id = n.person_id AND w.record_id = s.record_id
-               AND w.valid @> n.minted_at
-JOIN pix.link l ON l.record_id = s.record_id AND upper_inf(l.valid)
-JOIN pix.person first ON first.id = s.person_id AND first.merged_into IS NULL
-WHERE l.person_id <> s.person_id;
+SELECT count(DISTINCT d.value) AS questions,
+       count(DISTINCT d.value) FILTER (WHERE d.empty OR d.person <> d.holder) AS shown_at_nobody
+FROM shown d
+WHERE d.person <> d.second_person AND (d.theirs OR d.empty);
 ```
 
 When `questions` is above 0, have a steward ready on the day of the upgrade. They answer under
 **Same patient?** ([Whose results](steward-guide.md#whose-results)):
 
-- `shown_at_nobody` counts the former pseudonyms. From the upgrade on, what is filed under them
+- `shown_at_nobody` counts the former pseudonyms, and those that **Undo latest merge** after
+  **Take out** left at no patient. From the upgrade on, what is filed under them
   is shown at neither patient, so earlier results, allergies and medicines can be missing from
   a record until the answer.
 - The others are the current pseudonym of the patient the record left, and stay there until
   the answer.
 
-The upgrade does not ask about a merge that was undone before it.
+**With FerroEHR 6.0.0-rc21 the clinical record needs a hand after each answer.** Its identity feed
+refuses a message that takes a pseudonym from a patient in any way but the undo of a merge, as
+`pseudonym-held`. It does so after "nobody can tell now", and after a **Take out** or an answer that gives a pseudonym to
+the other patient. The refused message changes nothing there, so the doubtful record still opens by
+the first patient's number until somebody corrects the `PERSON`. Run `ferroehr pmir list` after each of them, and
+follow [FerroHEALTH/FerroEHR#8840](https://github.com/FerroHEALTH/FerroEHR/issues/8840). This is read in the
+code of rc21: no run of both together shows it yet.
+
+The upgrade itself tells no subscriber. A system that keeps pseudonyms learns of a change with the answer,
+or with the next message about the patient.
+
+The upgrade does not ask about a merge that was undone without a record taken out before.
 
 ## Rolling back
 

@@ -203,7 +203,7 @@ export const en = {
         theirs: 'They are shown at this patient from now on, and no longer at the other.',
         unknown: 'Nobody can tell now',
         unknownLine:
-            'They stay under the old number and are shown at neither patient until somebody answers under "Same patient?".',
+            'Not sure? Choose this: nothing is lost. They stay under the old pseudonym and are shown at neither patient until somebody answers under "Same patient?".',
         choose: 'Choose whose they are, and give a reason.',
         title: (count: string) => `Whose results are these? (${count})`,
         description:
@@ -213,11 +213,11 @@ export const en = {
         current: (name: string) => `Shown at ${name} until you answer.`,
         answer: 'Answer',
         of: 'They belong to',
-        look: (system: string) => `Show the whole number in the list first, and look under it in ${system}.`,
+        look: (system: string) => `Show the whole pseudonym in the list first, and look under it in ${system}.`,
         given: 'They are shown at this patient, beside what they have.',
         neither: 'Neither of the two',
         neitherLine: (system: string) =>
-            `They stay under this number, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
+            `They stay under the old pseudonym, at no patient, and the question closes. Have somebody move them in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',
         reason: 'Reason',
         saved: 'The answer is saved, and the subscribers are told.',

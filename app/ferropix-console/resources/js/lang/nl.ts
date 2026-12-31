@@ -228,9 +228,9 @@ export const nl: ConsoleMessages = {
         look: (system: string) => `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
         stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
-        neither: (others: number) => (others > 1 ? 'Geen van hen' : 'Geen van beiden'),
+        neither: (others: number) => (others > 1 ? 'Van meer dan één, of niemand kan het zeggen' : 'Geen van beiden'),
         neitherLine: (system: string) =>
-            `Niemand kan het ooit nog zeggen. Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
+            `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, en de vraag sluit. Laat iemand ze verplaatsen in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',
         reason: 'Reden',
         saved: 'Het antwoord is bewaard en de abonnees horen het.',

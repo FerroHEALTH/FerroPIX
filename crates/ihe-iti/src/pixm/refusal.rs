@@ -116,10 +116,8 @@ impl FeedRefusal {
     /// use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
     ///
     /// let kept = IssueCoding::new(FEED_REFUSAL, "kept-for-data-steward");
-    /// assert_eq!(
-    ///     Some(FeedRefusal::KeptForDataSteward),
-    ///     FeedRefusal::of(&kept.into_iter().collect::<Vec<_>>())
-    /// );
+    /// let codings: Vec<IssueCoding> = kept.into_iter().collect();
+    /// assert_eq!(Some(FeedRefusal::KeptForDataSteward), FeedRefusal::of(&codings));
     /// ```
     #[must_use]
     pub fn of(codings: &[IssueCoding]) -> Option<Self> {

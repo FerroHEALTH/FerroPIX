@@ -196,7 +196,7 @@ async fn in_iti_8_the_next_patient_is_not_written_over_one_whose_last_day_came_l
 }
 
 #[tokio::test]
-async fn in_iti_8_a_next_patient_with_one_birth_date_is_two_patients_after_a_late_last_day() {
+async fn in_iti_8_the_next_patient_of_one_birth_date_is_another_one_after_a_late_last_day() {
     if !e2e_enabled() {
         return;
     }

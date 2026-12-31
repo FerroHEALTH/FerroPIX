@@ -16,8 +16,8 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::patient::{Masked, Summary};
 use ferropix_operator_api::pseudonym::{
-    Place, PlaceAnswer, PlaceAnswered, PseudonymQuestion, PseudonymQuestions, QUESTIONS,
-    QuestionedPatient,
+    Place, PlaceAnswer, PlaceAnswered, PseudonymQuestion, PseudonymQuestionQuery,
+    PseudonymQuestions, QUESTIONS, QuestionedPatient,
 };
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
@@ -30,24 +30,44 @@ use crate::feed::placed::{self, again};
 use crate::feed::steward::DecideError;
 use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
-use crate::operator::{Operator, OperatorError, count, demographics, snapshot, wire};
+use crate::operator::{Operator, OperatorError, count, demographics, search, snapshot, wire};
 use crate::outcome;
 use crate::pdqm::patient::{ServedRow, served, shown};
 use crate::problem::{self, Kind};
-use crate::store::xref::asked;
+use crate::store::record::PersonId;
+use crate::store::xref::{asked, identifiers_of};
 
 /// The detail of an id that names no question.
 const NO_SUCH_QUESTION: &str = "no question about a pseudonym has this id";
+
+/// The detail of a list asked by what is no id.
+const NOT_IDS: &str = "`ids` names questions about a pseudonym, separated by commas";
+
+/// The detail of an answer that names no patient.
+const NOT_WHOSE: &str = "`whose` is `first`, `neither` or the id of one of the other patients";
 
 /// The detail of a question that was answered, or whose patients moved, meanwhile.
 const STALE: &str =
     "the question was answered or its patients changed meanwhile; read the list again";
 
 /// Answers the open questions, those about a pseudonym its patient has first and then the
-/// oldest, and the ones that can be answered again.
+/// oldest, and the ones that can be answered again; with `ids` those questions alone.
 pub async fn list(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
-    wire::shown(operator, &parts, read(operator).await).await
+    let query: PseudonymQuestionQuery = match wire::query(&parts) {
+        Ok(query) => query,
+        Err(refused) => return *refused,
+    };
+    let ids = match query.ids.map(|ids| {
+        ids.split(',')
+            .map(wire::uuid)
+            .collect::<Option<Vec<Uuid>>>()
+    }) {
+        Some(None) => return problem::refuse(Kind::InvalidRequest, NOT_IDS),
+        Some(ids) => ids,
+        None => None,
+    };
+    wire::shown(operator, &parts, read(operator, ids.as_deref()).await).await
 }
 
 /// Answers the question the matched route's `{id}` names as the request says.
@@ -60,8 +80,11 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
     };
     let place = match posted.whose {
         Place::First => placed::Place::First,
-        Place::Second => placed::Place::Second,
         Place::Neither => placed::Place::Neither,
+        Place::Other(person) => match wire::uuid(&person) {
+            Some(person) => placed::Place::Other(PersonId::from_uuid(person)),
+            None => return problem::refuse(Kind::InvalidRequest, NOT_WHOSE),
+        },
     };
     let context = context(&parts);
     let made = placed::answer(&operator.store, question, place, &reason, &context).await;
@@ -109,31 +132,37 @@ struct Row {
     made_at: String,
     asked_at: String,
     aside: bool,
-    for_first: bool,
-    for_second: bool,
+    made_for: Vec<Uuid>,
     first: Option<Uuid>,
-    second: Option<Uuid>,
+    others: Vec<Uuid>,
 }
 
-/// Reads the open questions and those that can be answered again, and the persons they show.
-async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), OperatorError> {
+/// Reads the open questions and those that can be answered again, of `ids` alone when given, and
+/// the persons they show.
+async fn read(
+    operator: &Operator,
+    ids: Option<&[Uuid]>,
+) -> Result<(PseudonymQuestions, Vec<Uuid>), OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
-    let total: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM pix.pseudonym_question WHERE state = 'open'")
-            .fetch_one(&mut *snapshot)
-            .await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.pseudonym_question
+         WHERE state = 'open' AND ($1::uuid[] IS NULL OR id = ANY($1))",
+    )
+    .bind(ids)
+    .fetch_one(&mut *snapshot)
+    .await?;
     let open = rows(
         &mut snapshot,
         "q.state = 'open'",
         "q.aside, q.asked_at, q.id",
+        ids,
     )
     .await?;
-    let answered = rows(&mut snapshot, again!("q"), "q.answered_at DESC, q.id").await?;
+    let answered = rows(&mut snapshot, again!("q"), "q.answered_at DESC, q.id", ids).await?;
     let mut persons: Vec<Uuid> = open
         .iter()
         .chain(&answered)
-        .flat_map(|row| [row.first, row.second])
-        .flatten()
+        .flat_map(|row| row.first.into_iter().chain(row.others.iter().copied()))
         .collect();
     persons.sort_unstable();
     persons.dedup();
@@ -141,15 +170,19 @@ async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), Op
         .bind(&persons)
         .fetch_all(&mut *snapshot)
         .await?;
-    let mut summaries = BTreeMap::new();
+    let domains = search::domains(&mut snapshot).await?;
+    let held = identifiers_of(&mut snapshot, operator.store.sealer(), &persons).await?;
+    let mut patients = BTreeMap::new();
     for (person, stored, ..) in served {
-        summaries.insert(person, demographics::summary(Some(&stored))?);
+        let held = held.get(&person).into_iter().flatten();
+        let patient = QuestionedPatient {
+            person: person.to_string(),
+            summary: demographics::summary(Some(&stored))?,
+            numbers: search::masked(&domains, held.filter(|one| !one.over))?,
+        };
+        patients.insert(person, patient);
     }
-    let list = |rows: Vec<Row>| {
-        rows.into_iter()
-            .map(|row| listed(row, &summaries))
-            .collect()
-    };
+    let list = |rows: Vec<Row>| rows.into_iter().map(|row| listed(row, &patients)).collect();
     let questions = PseudonymQuestions {
         total: count(total),
         rows: list(open),
@@ -158,22 +191,30 @@ async fn read(operator: &Operator) -> Result<(PseudonymQuestions, Vec<Uuid>), Op
     Ok((questions, persons))
 }
 
-/// Reads the first questions `q` in `order` for which `which` holds, both SQL of this module.
+/// Reads the first questions `q` in `order` for which `which` holds, of `ids` alone when given, both SQL of this module.
 async fn rows(
     connection: &mut PgConnection,
     which: &'static str,
     order: &'static str,
+    ids: Option<&[Uuid]>,
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH RECURSIVE listed AS (
-             SELECT q.* FROM pix.pseudonym_question q WHERE {which}
+             SELECT q.* FROM pix.pseudonym_question q WHERE {which} AND ($2::uuid[] IS NULL OR q.id = ANY($2))
              ORDER BY {order} LIMIT $1
-         ), up (named, id, merged_into) AS (
-             SELECT p.id, p.id, p.merged_into
-             FROM listed q JOIN pix.person p ON p.id IN (q.first_person, q.second_person)
+         ), up (question, first, id, merged_into) AS (
+             SELECT s.question, s.first, p.id, p.merged_into
+             FROM (SELECT q.id, true, q.first_person FROM listed q
+                   UNION ALL
+                   SELECT o.question, false, o.person
+                   FROM listed q JOIN pix.pseudonym_question_other o ON o.question = q.id
+             ) AS s (question, first, person) JOIN pix.person p ON p.id = s.person
              UNION
-             SELECT u.named, p.id, p.merged_into
+             SELECT u.question, u.first, p.id, p.merged_into
              FROM up u JOIN pix.person p ON p.id = u.merged_into
+         ), patient (question, id, first) AS (
+             SELECT question, id, bool_or(first) FROM up WHERE merged_into IS NULL
+             GROUP BY question, id
          ), made (question, record) AS (
              SELECT q.id, l.record_id
              FROM listed q JOIN pix.pseudonym n ON n.value = q.value
@@ -184,32 +225,36 @@ async fn rows(
              FROM made m JOIN pix.source_record r ON r.id = m.record
              WHERE r.replaced_by IS NOT NULL
          )
-         SELECT q.id, d.namespace, d.name, q.value, q.aside, f.id AS first, s.id AS second,
-                EXISTS (SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
-                        WHERE m.question = q.id AND l.person_id = f.id
-                          AND upper_inf(l.valid)) AS for_first,
-                EXISTS (SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
-                        WHERE m.question = q.id AND l.person_id = s.id
-                          AND upper_inf(l.valid)) AS for_second,
+         SELECT q.id, d.namespace, d.name, q.value, q.aside,
+                (SELECT p.id FROM patient p WHERE p.question = q.id AND p.first) AS first,
+                ARRAY(SELECT p.id FROM patient p WHERE p.question = q.id AND NOT p.first
+                      ORDER BY p.id) AS others,
+                ARRAY(SELECT p.id FROM patient p WHERE p.question = q.id AND EXISTS (
+                          SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
+                          WHERE m.question = q.id AND l.person_id = p.id
+                            AND upper_inf(l.valid))) AS made_for,
                 to_char(n.minted_at AT TIME ZONE 'UTC', '{UTC}') AS made_at,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at
          FROM listed q
          JOIN pix.pseudonym n ON n.value = q.value
          JOIN pix.pseudonym_domain d ON d.id = n.domain_id
-         LEFT JOIN up f ON f.named = q.first_person AND f.merged_into IS NULL
-         LEFT JOIN up s ON s.named = q.second_person AND s.merged_into IS NULL
          ORDER BY {order}"
     )))
     .bind(i64::from(QUESTIONS))
+    .bind(ids)
     .fetch_all(connection)
     .await
 }
 
 /// Returns the row of the list that `row` is.
-fn listed(row: Row, summaries: &BTreeMap<Uuid, Summary>) -> PseudonymQuestion {
-    let patient = |person: Uuid| QuestionedPatient {
-        person: person.to_string(),
-        summary: summaries.get(&person).cloned().unwrap_or_default(),
+fn listed(row: Row, patients: &BTreeMap<Uuid, QuestionedPatient>) -> PseudonymQuestion {
+    let patient = |person: Uuid| {
+        let shown = patients.get(&person).cloned();
+        shown.unwrap_or_else(|| QuestionedPatient {
+            person: person.to_string(),
+            summary: Summary::default(),
+            numbers: Vec::new(),
+        })
     };
     PseudonymQuestion {
         id: row.id.to_string(),
@@ -219,15 +264,12 @@ fn listed(row: Row, summaries: &BTreeMap<Uuid, Summary>) -> PseudonymQuestion {
         made_at: row.made_at,
         asked_at: row.asked_at,
         aside: row.aside,
-        made_for: match (row.for_first, row.for_second) {
-            (true, false) => Some(Place::First),
-            (false, true) => Some(Place::Second),
+        made_for: match row.made_for.as_slice() {
+            [one] if row.first == Some(*one) => Some(Place::First),
+            [one] => Some(Place::Other(one.to_string())),
             _ => None,
         },
         first: row.first.map(patient),
-        second: row
-            .second
-            .filter(|second| row.first != Some(*second))
-            .map(patient),
+        others: row.others.into_iter().map(patient).collect(),
     }
 }

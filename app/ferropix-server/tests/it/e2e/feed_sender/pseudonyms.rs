@@ -271,7 +271,6 @@ async fn undo(harness: &Harness) {
             merge,
             read: version.clone(),
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )

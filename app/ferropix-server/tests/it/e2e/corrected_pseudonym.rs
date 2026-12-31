@@ -42,7 +42,7 @@ pub(super) async fn laboratory(harness: &Harness, value: &str) {
 }
 
 /// Asserts that the two records are of two patients now.
-async fn are_two(harness: &Harness) {
+pub(super) async fn are_two(harness: &Harness) {
     let (first, second) = (
         person_of(harness, "H-1").await,
         person_of(harness, "L-1").await,
@@ -51,8 +51,9 @@ async fn are_two(harness: &Harness) {
 }
 
 /// Asserts that the corrected number left the current pseudonym `made` at the hospital's
-/// patient, gave the other one of their own, and asks a steward whose it is, with a hint that it was made for `made_for`.
-async fn stays_and_is_asked_about(harness: &Harness, made: &str, made_for: Place) {
+/// patient, gave the other one of their own, and asks a steward whose it is, with a hint that it was made for the
+/// patient of the record `made_for`.
+async fn stays_and_is_asked_about(harness: &Harness, made: &str, made_for: &str) {
     are_two(harness).await;
     assert_eq!(made, only(harness, HOSPITAL).await, "no record is emptied");
     assert_ne!(made, only(harness, LABORATORY).await, "their own");
@@ -60,8 +61,13 @@ async fn stays_and_is_asked_about(harness: &Harness, made: &str, made_for: Place
     assert_eq!(1, list.total, "results of either can stand under it");
     let row = &list.rows[0];
     assert!(!row.aside, "the first patient has it meanwhile");
-    assert_eq!(Some(made_for), row.made_for, "a hint, and no answer");
-    let named = [&row.first, &row.second].map(|one| one.as_ref().map(|one| one.person.clone()));
+    let hint = match made_for {
+        "H-1" => Place::First,
+        other => Place::Other(person_of(harness, other).await.to_string()),
+    };
+    assert_eq!(Some(hint), row.made_for, "a hint, and no answer");
+    let named =
+        [row.first.as_ref(), row.others.first()].map(|one| one.map(|one| one.person.clone()));
     let patients = [
         person_of(harness, "H-1").await.to_string(),
         person_of(harness, "L-1").await.to_string(),
@@ -80,7 +86,7 @@ async fn a_pseudonym_made_for_the_first_patient_alone_stays_and_is_asked_about()
     laboratory(&harness, "H-1").await;
     assert_eq!(made, only(&harness, LABORATORY).await, "one person");
     laboratory(&harness, "H-2").await;
-    stays_and_is_asked_about(&harness, &made, Place::First).await;
+    stays_and_is_asked_about(&harness, &made, "H-1").await;
 }
 
 #[tokio::test]
@@ -94,7 +100,7 @@ async fn a_pseudonym_made_for_the_record_that_leaves_stays_and_is_asked_about() 
     hospital(&harness).await;
     assert_eq!(made, only(&harness, HOSPITAL).await, "one person");
     laboratory(&harness, "H-2").await;
-    stays_and_is_asked_about(&harness, &made, Place::Second).await;
+    stays_and_is_asked_about(&harness, &made, "L-1").await;
 }
 
 #[tokio::test]
@@ -123,7 +129,7 @@ async fn a_current_pseudonym_of_either_stays_with_the_first_patient_and_a_stewar
     let row = &list.rows[0];
     assert!(!row.aside, "the first patient has it meanwhile");
     assert_eq!(None, row.made_for, "it was made for both");
-    let named = row.second.as_ref().expect("whose record left");
+    let named = row.others.first().expect("whose record left");
     assert_eq!(second.to_string(), named.person);
 }
 
@@ -219,7 +225,7 @@ async fn a_question_follows_the_record_to_the_patient_it_goes_to_next() {
                 && !row.aside
         })
         .expect("the question is open");
-    let second = row.second.as_ref().expect("whom the record is of now");
+    let second = row.others.first().expect("whom the record is of now");
     assert_eq!(third.to_string(), second.person);
     assert_eq!(made, only(&harness, HOSPITAL).await, "it stays meanwhile");
 }
@@ -229,7 +235,7 @@ async fn asked_beside_the_first(harness: &Harness) -> Vec<Option<String>> {
     let first = person_of(harness, "H-1").await.to_string();
     let rows = listed(harness).await.rows.into_iter();
     rows.filter(|row| !row.aside && row.first.as_ref().is_some_and(|one| one.person == first))
-        .map(|row| row.second.map(|one| one.person))
+        .map(|row| row.others.into_iter().next().map(|one| one.person))
         .collect()
 }
 

@@ -8,8 +8,8 @@
 //! the version of the record the steward read and a reason, and writes one
 //! steward action and a BALP Patient Update of each of the two persons before
 //! the transaction commits. A record that is all one side of the latest merge brought
-//! is taken out by the undo of that merge, so both get their pseudonym back, and a
-//! pseudonym that can be of either is asked about ([`crate::feed::belonging`]). No
+//! is taken out by the undo of that merge, so both get their pseudonym back. The answer names
+//! the questions it leaves about whose a pseudonym is ([`crate::feed::belonging`]). No
 //! specification governs it: our own design (PMIR 1.6.0 §2:3.93.4.1.3 leaves the undo to local
 //! policy).
 
@@ -18,11 +18,12 @@ use axum::response::Response;
 use ferropix_operator_api::person::{Separate, Separated};
 use http::StatusCode;
 use ihe_atna::balp::Outcome;
+use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::apart::{self, SeparateError, Separation};
 use crate::feed::minted_records;
-use crate::operator::merges::{NOT_LATEST, context, reasoned, refused, whose};
+use crate::operator::merges::{NOT_LATEST, context, reasoned, refused};
 use crate::operator::{Operator, wire};
 use crate::outcome;
 use crate::problem::{self, Kind};
@@ -56,7 +57,6 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
         record: RecordId::from_uuid(record),
         version,
         reason,
-        whose: posted.pseudonyms.map(whose),
     };
     let made = apart::separate(&operator.store, &asked, &context(&parts)).await;
     let (transaction, separated) = match made {
@@ -87,6 +87,7 @@ pub async fn answer(operator: &Operator, request: Request) -> Response {
     let answer = Separated {
         action: separated.action.to_string(),
         person: separated.person.uuid().to_string(),
+        questions: separated.questions.iter().map(Uuid::to_string).collect(),
     };
     outcome::body(StatusCode::OK, &answer, wire::JSON)
 }

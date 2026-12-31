@@ -48,7 +48,7 @@ export default function Index({
     questions,
     pseudonyms,
     filters,
-}: Readonly<{ questions: Questions; pseudonyms: PseudonymQuestions; filters: Filters }>) {
+}: Readonly<{ questions: Questions; pseudonyms: PseudonymQuestions; filters: Filters & { asked: boolean } }>) {
     const t = useConsoleMessages();
     const q = t.questions;
     const format = useFormat();
@@ -127,12 +127,16 @@ export default function Index({
         },
     ];
 
+    const description = filters.answered ? q.answeredDescription : q.description;
+    const deaths = pseudonyms.rows.length > 0 ? <Deaths rows={questions.rows.filter((row) => row.death)} /> : null;
+    // The question an act has just left comes first, with its answer in sight on a phone too.
     return (
         <>
             <Head title={q.title} />
-            <PageHeader title={q.title} description={filters.answered ? q.answeredDescription : q.description} />
-            {pseudonyms.rows.length > 0 ? <Deaths rows={questions.rows.filter((row) => row.death)} /> : null}
-            <WhoseQuestions questions={pseudonyms} />
+            <PageHeader title={q.title} description={filters.asked ? undefined : description} />
+            {filters.asked ? null : deaths}
+            <WhoseQuestions questions={pseudonyms} asked={filters.asked} />
+            {filters.asked ? deaths : null}
             <AnsweredWhose rows={filters.answered ? pseudonyms.answered : []} />
             <DataTable
                 caption={q.caption(format.number(questions.total))}

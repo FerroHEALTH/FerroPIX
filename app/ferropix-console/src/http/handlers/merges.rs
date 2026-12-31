@@ -13,7 +13,6 @@
 use ferropix_operator_api::merge::{
     MergeFilter, MergeKind, MergeRecord, MergeState, Merges, NewMerge, Outcome, Preview, Revert,
 };
-use ferropix_operator_api::person::Whose;
 use http::Method;
 use laravel::inertia::{self, props};
 use laravel::prelude::*;
@@ -65,8 +64,6 @@ pub struct UndoForm {
     pub merge: String,
     /// The survivor's version the preview read.
     pub survivor_version: String,
-    /// Whose a pseudonym of either patient is: `this-patient`, `other-patient` or `unknown`.
-    pub pseudonyms: Option<String>,
     /// Why.
     pub reason: String,
 }
@@ -183,7 +180,6 @@ pub async fn undo(
     let merge = minted(&form.merge)?;
     let body = Revert {
         survivor_version: form.survivor_version,
-        pseudonyms: filter_word::<Whose>(form.pseudonyms.as_deref())?,
         reason: form.reason,
     };
     let answer = pix

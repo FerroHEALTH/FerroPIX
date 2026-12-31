@@ -294,7 +294,6 @@ pub(crate) async fn revert(started: &Started, merge: Uuid, survivor: PersonId) {
             merge,
             read: read.clone(),
             reason: String::from("two"),
-            whose: None,
         },
         &context(),
     )

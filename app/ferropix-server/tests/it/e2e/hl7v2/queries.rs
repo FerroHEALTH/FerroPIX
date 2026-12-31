@@ -11,6 +11,9 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode};
 
+use super::super::apart::{HOSPITAL, LABORATORY, feed};
+use super::super::pseudonyms::clinical;
+use super::super::taken_out::{only, taken_out};
 use super::{
     BSN_SYSTEM, V2, adt, bsn_cx, code, errors, linked, pdq_query, pid_identifiers, pix_query,
     pointer, segments, status,
@@ -403,4 +406,41 @@ async fn a_name_and_the_oid_of_another_domain_are_refused_in_mrg_1_and_in_a_quer
         );
     }
     assert_eq!(2, v2.count("source_record WHERE active").await);
+}
+
+#[tokio::test]
+async fn a_pix_query_after_a_record_is_taken_out_names_nothing_of_the_other_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    clinical(&v2.pix.store).await;
+    for record in [HOSPITAL, LABORATORY] {
+        feed(&v2.pix, record, "Ada", Some(0)).await;
+    }
+    let made = only(&v2.pix, HOSPITAL).await;
+    let joined = v2.send(&pix_query("P-1", "H-1^^^HOSP", "")).await;
+    assert!(joined.contains("L-1^^^"), "one patient: {joined}");
+    let taken = taken_out(&v2.pix).await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    let own = only(&v2.pix, LABORATORY).await;
+    for (message, asked, other) in [
+        ("P-2", "H-1^^^HOSP", "L-1^^^"),
+        ("P-3", "L-1^^^LAB", "H-1^^^"),
+    ] {
+        let answer = v2.send(&pix_query(message, asked, "")).await;
+        let named: Vec<String> = pid_identifiers(&answer).into_iter().flatten().collect();
+        assert!(named.iter().all(|one| !one.contains(other)), "{answer}");
+        assert!(
+            named
+                .iter()
+                .all(|one| !one.contains("H-1") && !one.contains("L-1"))
+        );
+        for pseudonym in [&made, &own] {
+            assert!(
+                !answer.contains(pseudonym.as_str()),
+                "no pseudonym: {answer}"
+            );
+        }
+    }
 }

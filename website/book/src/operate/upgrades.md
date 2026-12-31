@@ -453,8 +453,9 @@ This concerns you when a consumer reads pseudonyms, and a steward used **Take ou
 source corrected the number of another source that had put its record into a person. The
 pseudonyms then stayed with the person the record left, so results of one patient could be
 shown at the other. The upgrade asks a steward about each pseudonym that can be of the patient
-whose record left: one that was made for them, or while both were one person. After a corrected
-number it asks about the current one of the first patient too, whoever it was made for.
+whose record left: one that was made for them, or while both were one person, and the current one
+of the first patient, whoever it was made for. One that was given back is asked about when it is
+the current one, or when the record it was given back by is the one that left.
 
 **Before the upgrade, count the questions it will ask.** The query names nobody and writes
 nothing:
@@ -479,7 +480,27 @@ WITH RECURSIVE same (action, id) AS (
     JOIN pix.link w ON w.record_id = a.id
     JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
                         AND p.minted_at < s.at AND (w.valid @> p.minted_at
-                            OR s.kind = 'correct-number' AND w.person_id = s.person_id)
+                            OR w.person_id = s.person_id)
+    UNION
+    SELECT p.value, p.minted_at, CASE WHEN c.current THEN s.person_id ELSE h.id END,
+           s.id, s.at, s.person_id, l.person_id
+    FROM pix.steward_action s
+    JOIN now n ON n.action = s.id
+    JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
+    JOIN pix.person h ON h.merged_into = s.person_id AND h.changed_at < s.at
+    JOIN pix.pseudonym p ON p.person_id = h.id AND p.returned
+    CROSS JOIN LATERAL (
+        SELECT NOT EXISTS (SELECT 1 FROM pix.pseudonym o
+                           WHERE o.person_id = s.person_id AND o.domain_id = p.domain_id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM pix.person k JOIN pix.pseudonym g ON g.person_id = k.id
+                   WHERE k.merged_into = s.person_id AND g.returned
+                     AND g.domain_id = p.domain_id
+                     AND (k.changed_at, k.id) > (h.changed_at, h.id)) AS current) c
+    WHERE c.current OR EXISTS (
+        SELECT 1 FROM same a JOIN pix.steward_action r ON r.record_id = a.id
+        JOIN pix.merge m ON m.id = r.merge_id AND m.merged_id = h.id
+        WHERE a.action = s.id AND r.kind = 'pseudonym-return')
 ), up (named, id, merged_into) AS (
     SELECT p.id, p.id, p.merged_into FROM pix.person p
     WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)
@@ -516,12 +537,12 @@ refuses a message that takes a pseudonym from a patient in any way but the undo 
 `pseudonym-held`, and changes nothing. So the record still opens by the first patient's number until
 somebody corrects the `PERSON`:
 
-- It refuses the message after "nobody can tell now", after a **Take out** or an answer that gives a
-  pseudonym to the other patient, after "Neither of the two" about a current one, and after a
+- It refuses the message after a **Take out** that gives a former pseudonym back to the other patient,
+  after an answer that gives them one, after "A mix of both, or nobody can tell" about a current one, and after a
   corrected number that gives a former pseudonym to the other patient, which happens with nobody
   present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
 - Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
-  although FerroPIX names it at nobody, and after "Neither of the two" about a former one too: it
+  although FerroPIX names it at nobody, and after "A mix of both, or nobody can tell" about a former one too: it
   does not read `pseudonym-in-question`.
 - The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
 

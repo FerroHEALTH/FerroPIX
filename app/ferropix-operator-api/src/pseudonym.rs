@@ -23,6 +23,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::patient::{Masked, Summary};
+use crate::search::MaskedIdentifier;
 
 /// The most characters a reason holds.
 pub const MAX_REASON: usize = 500;
@@ -258,6 +259,15 @@ pub struct Resolution {
 /// The most questions `GET {base}/operator/pseudonyms/questions` lists.
 pub const QUESTIONS: u32 = 50;
 
+/// The query string of `GET {base}/operator/pseudonyms/questions`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PseudonymQuestionQuery {
+    /// Only the questions with these ids, separated by commas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<String>,
+}
+
 /// What `GET {base}/operator/pseudonyms/questions` answers with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -272,7 +282,7 @@ pub struct PseudonymQuestions {
     pub answered: Vec<PseudonymQuestion>,
 }
 
-/// A pseudonym that can be of either of two patients who were one person, and whose it is.
+/// A pseudonym that can be of each of the patients who were one person, and whose it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PseudonymQuestion {
@@ -288,19 +298,19 @@ pub struct PseudonymQuestion {
     pub made_at: String,
     /// When the question was asked, RFC 3339 UTC.
     pub asked_at: String,
-    /// Whether the pseudonym is named at nobody meanwhile; else it is the first patient's
-    /// until the answer.
+    /// Whether the pseudonym is named at nobody meanwhile, as a former one is that was made while
+    /// the records of both were one patient; else it is the first patient's until the answer.
     pub aside: bool,
-    /// Whom alone it was made for, a hint and no answer: what was filed under it while both
-    /// were one person can be of either. Absent when it was made for both, or nobody can tell.
+    /// Whom alone it was made for, a hint and no answer: what was filed under it while all
+    /// were one person can be of each. Absent when it was made for more, or nobody can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_for: Option<Place>,
     /// The first patient, absent once they are erased.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<QuestionedPatient>,
-    /// The second patient, absent once they are erased or both are one person again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub second: Option<QuestionedPatient>,
+    /// Every other patient it can be of; one who is erased or one person with the first is not
+    /// among them.
+    pub others: Vec<QuestionedPatient>,
 }
 
 /// A patient a pseudonym can be of.
@@ -311,18 +321,25 @@ pub struct QuestionedPatient {
     pub person: String,
     /// What a list shows of them.
     pub summary: Summary,
+    /// Their numbers, masked, by domain: what tells two patients of one name and one birth
+    /// date apart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<MaskedIdentifier>,
 }
 
-/// Whose the pseudonym of a question is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Whose the pseudonym of a question is: `first`, `neither`, or the person of one of the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Place {
     /// The first patient's, who gets it beside the one they have.
     First,
-    /// The second patient's, who gets it beside the one they have.
-    Second,
-    /// Neither's: it stays at nobody, and the question closes.
+    /// What is filed under it is a mix of more than one, or nobody can tell, for good: it stays
+    /// at nobody, the question closes, and a person has to move the documents. When the first
+    /// patient has it (`aside` is false), their record is empty until that is done.
     Neither,
+    /// The other patient's with this person id, who gets it beside the one they have.
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// What `POST {base}/operator/pseudonyms/questions/{id}/answer` takes.

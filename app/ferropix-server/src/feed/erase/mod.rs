@@ -438,6 +438,7 @@ async fn remove(
     told::hold(connection).await?;
     let numbers = told::numbers(connection, store, &records).await?;
     let (messages, named) = told::withdraw(connection, store, &touched, &numbers).await?;
+    told::last_words(connection, store, &gone).await?;
 
     let subjects = Subjects::default();
     let action = write::recorded(connection, ERASE, context, subjects, None).await?;

@@ -348,14 +348,7 @@ pub async fn create(operator: &Operator, request: Request) -> Response {
         (&new.namespace, new.reason.as_deref()),
     )
     .await;
-    let (written, _) = match subscribing(written).await {
-        Ok(written) => written,
-        Err(refused) => return *refused,
-    };
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
-        Ok(domain) => outcome::body(StatusCode::CREATED, &domain, wire::JSON),
-        Err(refused) => *refused,
-    }
+    answered(operator, &parts, written, StatusCode::CREATED).await
 }
 
 /// Answers `PATCH {base}/operator/pseudonym-domains/{id}`.
@@ -400,18 +393,7 @@ pub async fn update(operator: &Operator, request: Request) -> Response {
         update,
     )
     .await;
-    let (written, ended) = match subscribing(written).await {
-        Ok(written) => written,
-        Err(refused) => return *refused,
-    };
-    match finish(operator, &parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
-        Ok(domain) => {
-            let ended: Vec<&str> = ended.iter().map(String::as_str).collect();
-            subscriber::warn_written(&operator.store, &ended).await;
-            outcome::body(StatusCode::OK, &domain, wire::JSON)
-        }
-        Err(refused) => *refused,
-    }
+    answered(operator, &parts, written, StatusCode::OK).await
 }
 
 /// The clients a change names: those that read, in place of both lists, and
@@ -438,6 +420,28 @@ fn lists(change: &PseudonymDomainChange) -> Result<Lists, &'static str> {
         None => None,
     };
     Ok((Some(clients), subscribers))
+}
+
+/// Aligns the loads with the domain just written, finishes the write and answers the domain
+/// with `status`. The log names each client whose feed lost its pseudonyms by it.
+async fn answered(
+    operator: &Operator,
+    parts: &Parts,
+    written: change::Written<'_>,
+    status: StatusCode,
+) -> Response {
+    let (written, ended) = match subscribing(written).await {
+        Ok(aligned) => aligned,
+        Err(refused) => return *refused,
+    };
+    match finish(operator, parts, &PSEUDONYM_DOMAINS, Ok(written)).await {
+        Ok(domain) => {
+            let ended: Vec<&str> = ended.iter().map(String::as_str).collect();
+            subscriber::warn_written(&operator.store, &ended).await;
+            outcome::body(status, &domain, wire::JSON)
+        }
+        Err(refused) => *refused,
+    }
 }
 
 /// A domain write in its open transaction, and the clients whose subscriptions carry its

@@ -319,6 +319,11 @@ impl Sent {
         &self.v2.pix
     }
 
+    /// Sends the HL7 v2 message `text`, and returns its answer.
+    pub(super) async fn answer(&self, text: &str) -> String {
+        self.v2.send(text).await
+    }
+
     /// Sends the HL7 v2 message `text`, which is kept for a steward.
     pub(super) async fn waits(&self, text: &str) {
         let answer = self.v2.send(text).await;

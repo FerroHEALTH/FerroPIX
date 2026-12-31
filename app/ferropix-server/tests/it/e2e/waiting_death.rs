@@ -9,6 +9,7 @@
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
+use super::hl7v2::code;
 use super::number_past::{FACES, Face, MIRA, Message, Sent};
 use super::waiting_kept::dead;
 use super::waiting_person::{another, asked, one, questions, undo};
@@ -33,6 +34,17 @@ async fn written(sent: &mut Sent, died: Message) {
     let told = sent.send(died.died()).await;
     assert!(told.is_some(), "{died:?}");
     assert!(dead(sent).await, "{died:?}");
+}
+
+/// The questions left once the source put everything right that differed. HL7 v2 applies the
+/// death that waited, and an ITI-104 message states a whole patient of before, so there the
+/// question stays until the death is sent again.
+fn left(face: Face) -> Vec<bool> {
+    if face == Face::Fhir {
+        vec![true]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Whether each open question reports a death.
@@ -204,8 +216,10 @@ async fn a_correction_and_then_the_death_is_written_and_a_dead_patient_is_correc
             sent.taken(known, &[]).await;
             not_written(&mut sent, right).await;
             assert!(sent.send(right).await.is_some(), "{face:?}: {right:?}");
-            assert!(questions(&sent).await.is_empty(), "{face:?}: {right:?}");
+            assert_eq!(left(face), deaths(&sent).await, "{face:?}: {right:?}");
+            assert_eq!(face == Face::V2, dead(&sent).await, "{face:?}: {right:?}");
             written(&mut sent, right).await;
+            assert!(questions(&sent).await.is_empty(), "{face:?}: {right:?}");
             // A correction of one who is dead turns nobody into a dead patient.
             written(&mut sent, known).await;
         }
@@ -226,9 +240,29 @@ async fn a_name_put_right_alone_does_not_bring_the_death_in() {
         assert!(!dead(&sent).await, "{face:?}: the birth date still differs");
         assert_eq!(vec![true], deaths(&sent).await, "{face:?}");
         sent.taken(both, &["birth date"]).await;
-        assert!(questions(&sent).await.is_empty(), "{face:?}");
+        assert_eq!(left(face), deaths(&sent).await, "{face:?}");
         written(&mut sent, both).await;
+        assert!(questions(&sent).await.is_empty(), "{face:?}");
     }
+}
+
+#[tokio::test]
+async fn a_refused_death_comes_in_after_the_correction_with_a_new_control_id() {
+    if !e2e_enabled() {
+        return;
+    }
+    let held = MIRA.given("Johannes").sex("male");
+    let right = held.born("1950-01-20");
+    let mut sent = Sent::start(Face::V2).await;
+    sent.taken(held, &[]).await;
+    let answer = sent.answer(&right.died().adt("R-1")).await;
+    assert_eq!("AE", code(&answer), "{answer}");
+    assert!(answer.contains("new MSH-10"), "{answer}");
+    sent.takes(&right.adt("R-2")).await;
+    sent.answer(&right.died().adt("R-1")).await;
+    assert!(!dead(&sent).await, "R-1 was answered before");
+    sent.takes(&right.died().adt("R-3")).await;
+    assert!(dead(&sent).await);
 }
 
 #[tokio::test]

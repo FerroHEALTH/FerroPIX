@@ -300,7 +300,7 @@ first. Set an alarm on the two gauges `ferropix_questions_open` and
 **Set a sharper one on a death: `ferropix_questions_deaths` above 0.** Until the answer nobody who
 asks the index learns that the patient died. `ferropix_questions_oldest_death_age_seconds` tells how long the oldest waits.
 
-**Count before the upgrade how much work it will be.** This query counts by month how often a
+**Count before the upgrade how much work to expect.** This query counts by month how often a
 number of a hospital got another person: two versions of one record that follow each other, with
 another first given name and another birth date. It names no patient. It reads every version of
 every record, so run it at a quiet hour:
@@ -417,6 +417,11 @@ such a message is refused with `AE` or `422`, which says what to send.
 
 A patient who was written over before the upgrade stays as they are. Nothing asks about them: the
 second query above finds the ones who had another first given name and birth date.
+The next message of the patient who had the number first waits, since the number now shows the other
+one. When the papers say that the number is theirs, "one patient" gives it back to them. "Another
+patient" is wrong here: the rightful patient is refused from then on, until you undo it. The other
+person then needs a number of their own. When that person also has a record of another source, both
+are still one person: [take that record out](steward-guide.md#take-one-record-out).
 
 ## Rolling back
 

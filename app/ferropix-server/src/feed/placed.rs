@@ -359,6 +359,8 @@ pub(super) async fn left_by(
          JOIN pix.pseudonym s ON s.value = q.value AND s.returned
          JOIN pix.person p ON p.id = s.person_id AND p.merged_into IS NULL
          WHERE q.aside
+           AND q.id = (SELECT l.id FROM pix.pseudonym_question l WHERE l.value = q.value
+                       ORDER BY l.stated_at DESC LIMIT 1)
            AND (q.first_person = ANY($1) OR q.second_person = ANY($1))
            AND coalesce(q.first_person = ANY($1), true)
            AND coalesce(q.second_person = ANY($1), true)

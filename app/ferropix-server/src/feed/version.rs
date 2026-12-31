@@ -99,9 +99,11 @@ const ADD_VERSION_READING: &str = concat!(
 /// given, all in one statement, which reads the other records `reading`
 /// binds too.
 ///
-/// A record [`lock_or_insert`] created already holds `blocks` and names
+/// A record [`write::lock_or_insert`] created already holds `blocks` and names
 /// version 1 as its head. Each identifier is sealed in a sensitive domain
 /// and plain in another.
+///
+/// [`write::lock_or_insert`]: crate::feed::write::lock_or_insert
 pub(super) async fn add_version(
     connection: &mut PgConnection,
     keys: &Sealer,

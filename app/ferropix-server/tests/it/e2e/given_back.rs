@@ -7,10 +7,15 @@
 //! Behind `FERROPIX_E2E`, by real ITI-83 answers. The return names one record, but results of
 //! every record of the patient can be filed under the pseudonym. The one the patient's record
 //! is read by stays, and a steward is asked. Every number and pseudonym is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies are JSON values"
+)]
 
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::PRACTICE_DOMAIN;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
+use serde_json::json;
 
 use super::apart::{HOSPITAL, LABORATORY, feed, person_of};
 use super::corrected_pseudonym::{are_two, hospital_as, laboratory};
@@ -22,6 +27,7 @@ use super::returned::given_to;
 use super::taken_out::{
     HOSPITAL_FIRST, asked, asked_about, made_while_one, only, stays_and_is_asked, taken_out,
 };
+use super::unread::fed;
 
 /// The pseudonym a restored store no longer holds.
 const HAD: &str = "5f0c2a9e-0000-4000-8000-000000001474";
@@ -167,6 +173,38 @@ async fn a_patient_a_steward_merged_keeps_a_record_whose_number_is_corrected() {
         "a steward said who the patient is"
     );
     assert_eq!(0, listed(&harness).await.total, "nothing was taken apart");
+}
+
+#[tokio::test]
+async fn a_patient_a_source_merged_keeps_a_record_whose_number_is_corrected() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital_as(&harness, "H-1").await;
+    laboratory(&harness, "H-1").await;
+    hospital_as(&harness, "H-9").await;
+    assert_ne!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "H-9").await,
+        "two persons"
+    );
+    let other = json!({"identifier": {"system": HOSPITAL_DOMAIN, "value": "H-1"}});
+    let replaced = json!({"active": false, "link": [{"type": "replaced-by", "other": other}]});
+    fed(&harness, HOSPITAL_DOMAIN, "H-9", &replaced).await;
+    let merges: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pix.merge WHERE kind = 'source' AND reverted_at IS NULL",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("the merges");
+    assert_eq!(1, merges, "the hospital merged its two numbers");
+    laboratory(&harness, "H-2").await;
+    assert_eq!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await,
+        "a source said who the patient is"
+    );
 }
 
 #[tokio::test]

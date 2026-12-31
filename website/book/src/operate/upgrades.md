@@ -453,7 +453,8 @@ This concerns you when a consumer reads pseudonyms, and a steward used **Take ou
 source corrected the number of another source that had put its record into a person. The
 pseudonyms then stayed with the person the record left, so results of one patient could be
 shown at the other. The upgrade asks a steward about each pseudonym that can be of the patient
-whose record left: one that was made for them, or while both were one person.
+whose record left: one that was made for them, or while both were one person. After a corrected
+number it asks about the current one of the first patient too, whoever it was made for.
 
 **Before the upgrade, count the questions it will ask.** The query names nobody and writes
 nothing:
@@ -476,8 +477,9 @@ WITH RECURSIVE same (action, id) AS (
     JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
     JOIN same a ON a.action = s.id
     JOIN pix.link w ON w.record_id = a.id
-    JOIN pix.pseudonym p ON p.person_id = w.person_id AND w.valid @> p.minted_at
-                        AND NOT p.returned AND p.minted_at < s.at
+    JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
+                        AND p.minted_at < s.at AND (w.valid @> p.minted_at
+                            OR s.kind = 'correct-number' AND w.person_id = s.person_id)
 ), up (named, id, merged_into) AS (
     SELECT p.id, p.id, p.merged_into FROM pix.person p
     WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)
@@ -515,8 +517,9 @@ refuses a message that takes a pseudonym from a patient in any way but the undo 
 somebody corrects the `PERSON`:
 
 - It refuses the message after "nobody can tell now", after a **Take out** or an answer that gives a
-  pseudonym to the other patient, and after "Neither of the two" about a current one. Run
-  `ferroehr pmir list` after each of them.
+  pseudonym to the other patient, after "Neither of the two" about a current one, and after a
+  corrected number that takes a former pseudonym from the first patient, which happens with nobody
+  present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
 - Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
   although FerroPIX names it at nobody, and after "Neither of the two" about a former one too: it
   does not read `pseudonym-in-question`.

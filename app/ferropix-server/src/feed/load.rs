@@ -124,7 +124,7 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
         withdrawn!("s"),
         " ORDER BY s.person_id LIMIT $3)
              UNION
-             (SELECT p.id FROM pix.pseudonym_question q
+             (SELECT DISTINCT p.id FROM pix.pseudonym_question q
              JOIN pix.pseudonym s ON s.value = q.value AND s.domain_id = $1
              CROSS JOIN LATERAL (VALUES (q.first_person), (q.second_person)) AS p (id)
              WHERE p.id IS NOT NULL AND ($2::uuid IS NULL OR p.id > $2)

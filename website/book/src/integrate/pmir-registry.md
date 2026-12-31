@@ -171,8 +171,13 @@ A subscriber that you name on a pseudonymisation domain gets the patients'
 pseudonyms in these messages, and nobody else learns of them
 ([Pseudonyms](pseudonyms.md#in-the-feed)).
 
-**A pseudonym that can be of two patients.** One that was made while two patients were one
-person can be of either once they are taken apart. The `Patient` of each then carries the
+**A pseudonym that is no longer among a patient's identifiers is not theirs now.** Stop showing what
+is filed under it at that patient, also when you do not read the extension below. One message can
+tell of two patients, each in a `Patient` of its own.
+
+**A pseudonym that can be of two patients.** Results of both can be filed under one that was in
+use while two patients were one person, so it can be of either once they are taken apart. The
+`Patient` of each then carries the
 extension
 [`https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question`](https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question),
 one for each such pseudonym, with the pseudonym as `identifier`, its `state` and `since`:

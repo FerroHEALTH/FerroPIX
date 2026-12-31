@@ -13,7 +13,7 @@
 )]
 
 use ferropix_operator_api::overview::Overview;
-use ferropix_operator_api::pseudonym::PseudonymQuestions;
+use ferropix_operator_api::pseudonym::{Place, PseudonymQuestions};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use serde_json::json;
@@ -51,8 +51,8 @@ async fn are_two(harness: &Harness) {
 }
 
 /// Asserts that the corrected number left the current pseudonym `made` at the hospital's
-/// patient, gave the other one of their own, and asks a steward whose it is.
-async fn stays_and_is_asked_about(harness: &Harness, made: &str) {
+/// patient, gave the other one of their own, and asks a steward whose it is, with a hint that it was made for `made_for`.
+async fn stays_and_is_asked_about(harness: &Harness, made: &str, made_for: Place) {
     are_two(harness).await;
     assert_eq!(made, only(harness, HOSPITAL).await, "no record is emptied");
     assert_ne!(made, only(harness, LABORATORY).await, "their own");
@@ -60,6 +60,7 @@ async fn stays_and_is_asked_about(harness: &Harness, made: &str) {
     assert_eq!(1, list.total, "results of either can stand under it");
     let row = &list.rows[0];
     assert!(!row.aside, "the first patient has it meanwhile");
+    assert_eq!(Some(made_for), row.made_for, "a hint, and no answer");
     let named = [&row.first, &row.second].map(|one| one.as_ref().map(|one| one.person.clone()));
     let patients = [
         person_of(harness, "H-1").await.to_string(),
@@ -79,7 +80,7 @@ async fn a_pseudonym_made_for_the_first_patient_alone_stays_and_is_asked_about()
     laboratory(&harness, "H-1").await;
     assert_eq!(made, only(&harness, LABORATORY).await, "one person");
     laboratory(&harness, "H-2").await;
-    stays_and_is_asked_about(&harness, &made).await;
+    stays_and_is_asked_about(&harness, &made, Place::First).await;
 }
 
 #[tokio::test]
@@ -93,7 +94,7 @@ async fn a_pseudonym_made_for_the_record_that_leaves_stays_and_is_asked_about() 
     hospital(&harness).await;
     assert_eq!(made, only(&harness, HOSPITAL).await, "one person");
     laboratory(&harness, "H-2").await;
-    stays_and_is_asked_about(&harness, &made).await;
+    stays_and_is_asked_about(&harness, &made, Place::Second).await;
 }
 
 #[tokio::test]
@@ -121,6 +122,7 @@ async fn a_current_pseudonym_of_either_stays_with_the_first_patient_and_a_stewar
     assert_eq!(1, list.total, "a steward is asked");
     let row = &list.rows[0];
     assert!(!row.aside, "the first patient has it meanwhile");
+    assert_eq!(None, row.made_for, "it was made for both");
     let named = row.second.as_ref().expect("whose record left");
     assert_eq!(second.to_string(), named.person);
 }

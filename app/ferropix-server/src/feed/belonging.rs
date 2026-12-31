@@ -7,8 +7,9 @@
 //! whose each one is before the persons change, and each then stands on its patient. One
 //! made while the records of both were one can be of either: the steward says whose, or
 //! that nobody knows. Then it is named at nobody and a question stays open. When a Source takes
-//! them apart by the number it corrects, no steward is there: a current one then stays with the
-//! patient whose record is read by it, until a steward answers. Each of the two
+//! them apart by the number it corrects, no steward is there. Results of both can be filed under
+//! the current one by then, whoever it was made for, so it stays with the patient whose record
+//! is read by it, until a steward answers. Each of the two
 //! has a current one of their own afterwards, so that what comes next has a place that is
 //! theirs. PIXm 3.1.0 §2:3.83.4.2.2.1 asks for the identifiers "for the patient" and PMIR
 //! 1.6.0 §2:3.93.4.1.3 leaves an unmerge to local policy: the rules are our own design.
@@ -178,8 +179,9 @@ pub(super) async fn settle(
 /// Puts each of `held` on its patient of `sides` after the record `moved` left the one for the
 /// other by the word of its Source, and returns what was made for a person who had none left.
 ///
-/// No steward has looked yet, so a current one that can be of either stays where the results
-/// are read by it, and the question is open. The caller holds both persons, and announces them.
+/// No steward has looked yet, so the current one stays where the results are read by it,
+/// whoever it was made for, and the question is open. The caller holds both persons, and
+/// announces them.
 pub(super) async fn settle_unseen(
     connection: &mut PgConnection,
     held: &[Held],
@@ -190,7 +192,7 @@ pub(super) async fn settle_unseen(
         give(connection, (value, false), person).await?;
     }
     for one in held {
-        if one.whose() == Some(Whose::Unknown) && one.current_of(sides.staying) {
+        if one.current_of(sides.staying) {
             doubt::ask(connection, one.value, sides, false).await?;
         } else {
             place(connection, one, sides, Whose::Unknown).await?;

@@ -340,10 +340,13 @@ pub(super) async fn keep(connection: &mut PgConnection, gone: &[Uuid]) -> Result
     for value in &doubtful {
         belonging::withdraw(connection, *value).await?;
     }
-    sqlx::query("UPDATE pix.pseudonym_question SET aside = true WHERE value = ANY($1)")
-        .bind(&doubtful)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query(
+        "UPDATE pix.pseudonym_question SET aside = true
+         WHERE value = ANY($1) AND state = 'open'",
+    )
+    .bind(&doubtful)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 

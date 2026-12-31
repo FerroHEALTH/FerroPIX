@@ -211,6 +211,7 @@ export const en = {
         description:
             'They were filed while two patients were one. Until you answer, results, allergies and medicines can be missing from a record.',
         made: (moment: string) => `Made on ${moment}.`,
+        madeFor: (moment: string, name: string) => `Made on ${moment}, for ${name}.`,
         aside: 'Shown at neither patient.',
         current: (name: string) =>
             `Shown at ${name} until you answer. Some of these results can be of the other patient.`,

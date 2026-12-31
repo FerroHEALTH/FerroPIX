@@ -95,6 +95,7 @@ function QuestionItem({
     const format = useFormat();
     const seconds = usePage().props.preferences.revealSeconds;
     const { reveal, dialog } = useReveal((question.first ?? question.second)?.person ?? '', seconds);
+    const madeFor = question.made_for === 'second' ? question.second : question.made_for && question.first;
     const patient = (one: QuestionedPatient | undefined) =>
         one ? (
             <AppLink href={`/persons/${one.person}`} className="min-w-0">
@@ -120,7 +121,9 @@ function QuestionItem({
                     />
                 </p>
                 <p>
-                    {w.made(format.moment(question.made_at))}{' '}
+                    {madeFor
+                        ? w.madeFor(format.moment(question.made_at), madeFor.summary.name ?? t.queue.unnamed)
+                        : w.made(format.moment(question.made_at))}{' '}
                     {answered
                         ? null
                         : question.aside

@@ -28,6 +28,8 @@ export interface PseudonymQuestion {
     asked_at: string;
     /** Whether it is shown at neither patient meanwhile; else it is the first one's. */
     aside: boolean;
+    /** Whom alone it was made for, a hint; absent when for both. */
+    made_for?: Place;
     first?: QuestionedPatient;
     second?: QuestionedPatient;
 }

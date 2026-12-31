@@ -97,8 +97,9 @@ ALTER TABLE pix.pseudonym_load ADD COLUMN questions boolean NOT NULL DEFAULT fal
 -- The records a steward took out before this file, and those that left by a number their Source
 -- corrected, each followed to the one that replaced it. A
 -- pseudonym that was made while the record was in its person can be of either patient, as
--- they are now. A current one stays until the steward answers, since the patient's record is
--- read by it. A former one is set aside, and so is one whose person the undo of a merge left
+-- they are now, and so can the current one of the person a corrected number left, whoever it was
+-- made for: results of both were filed under it. A current one stays until the steward answers,
+-- since the patient's record is read by it. A former one is set aside, and so is one whose person the undo of a merge left
 -- without a record: nobody is shown it, and the first patient is whose record was there too.
 DO $$
 DECLARE
@@ -123,8 +124,9 @@ BEGIN
             JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
             JOIN same a ON a.action = s.id
             JOIN pix.link w ON w.record_id = a.id
-            JOIN pix.pseudonym p ON p.person_id = w.person_id AND w.valid @> p.minted_at
-                                AND NOT p.returned AND p.minted_at < s.at
+            JOIN pix.pseudonym p ON p.person_id = w.person_id AND NOT p.returned
+                                AND p.minted_at < s.at AND (w.valid @> p.minted_at
+                                    OR s.kind = 'correct-number' AND w.person_id = s.person_id)
         ), up (named, id, merged_into) AS (
             SELECT p.id, p.id, p.merged_into FROM pix.person p
             WHERE p.id IN (SELECT holder FROM doubt UNION SELECT taken_from FROM doubt)

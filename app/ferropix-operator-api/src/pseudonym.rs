@@ -272,7 +272,7 @@ pub struct PseudonymQuestions {
     pub answered: Vec<PseudonymQuestion>,
 }
 
-/// A pseudonym that was made while two patients were one person, and whose it is.
+/// A pseudonym that can be of either of two patients who were one person, and whose it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PseudonymQuestion {
@@ -291,6 +291,10 @@ pub struct PseudonymQuestion {
     /// Whether the pseudonym is named at nobody meanwhile; else it is the first patient's
     /// until the answer.
     pub aside: bool,
+    /// Whom alone it was made for, a hint and no answer: what was filed under it while both
+    /// were one person can be of either. Absent when it was made for both, or nobody can tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_for: Option<Place>,
     /// The first patient, absent once they are erased.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<QuestionedPatient>,

@@ -304,7 +304,9 @@ wrong, choose **Answered** under **Same patient?** and **Answer again** there.
 **The questions at the top come first.** A source can correct the number that put its record into
 a person. No steward is there to be asked, so the record leaves and the first patient keeps the
 pseudonym their record is read by: a doctor who opened an empty record would see no allergies and no
-warning. Until you answer, results of the other patient can stand in that record. Only a message
+warning. Until you answer, results of the other patient can stand in that record. The list says for
+whom the pseudonym was made when that was one of the two alone. That is a hint: look in the record,
+since results of both were filed under it while they were one person. Only a message
 that reports a death stands above such a question.
 
 Answer an open question about a patient before you erase that patient: results of theirs can

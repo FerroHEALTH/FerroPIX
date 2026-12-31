@@ -217,6 +217,7 @@ export const nl: ConsoleMessages = {
         description:
             'Ze zijn opgeslagen toen twee patiënten één waren. Tot u antwoordt, kunnen uitslagen, allergieën en medicijnen in een dossier ontbreken.',
         made: (moment: string) => `Gemaakt op ${moment}.`,
+        madeFor: (moment: string, name: string) => `Gemaakt op ${moment}, voor ${name}.`,
         aside: 'Staat bij geen van beiden.',
         current: (name: string) =>
             `Staat bij ${name} tot u antwoordt. Sommige van deze uitslagen kunnen van de andere patiënt zijn.`,

@@ -109,6 +109,8 @@ struct Row {
     made_at: String,
     asked_at: String,
     aside: bool,
+    for_first: bool,
+    for_second: bool,
     first: Option<Uuid>,
     second: Option<Uuid>,
 }
@@ -172,8 +174,23 @@ async fn rows(
              UNION
              SELECT u.named, p.id, p.merged_into
              FROM up u JOIN pix.person p ON p.id = u.merged_into
+         ), made (question, record) AS (
+             SELECT q.id, l.record_id
+             FROM listed q JOIN pix.pseudonym n ON n.value = q.value
+             JOIN pix.link l ON l.person_id = coalesce(n.minted_for, n.person_id)
+                            AND l.valid @> n.minted_at
+             UNION
+             SELECT m.question, r.replaced_by
+             FROM made m JOIN pix.source_record r ON r.id = m.record
+             WHERE r.replaced_by IS NOT NULL
          )
          SELECT q.id, d.namespace, d.name, q.value, q.aside, f.id AS first, s.id AS second,
+                EXISTS (SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
+                        WHERE m.question = q.id AND l.person_id = f.id
+                          AND upper_inf(l.valid)) AS for_first,
+                EXISTS (SELECT 1 FROM made m JOIN pix.link l ON l.record_id = m.record
+                        WHERE m.question = q.id AND l.person_id = s.id
+                          AND upper_inf(l.valid)) AS for_second,
                 to_char(n.minted_at AT TIME ZONE 'UTC', '{UTC}') AS made_at,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at
          FROM listed q
@@ -202,6 +219,11 @@ fn listed(row: Row, summaries: &BTreeMap<Uuid, Summary>) -> PseudonymQuestion {
         made_at: row.made_at,
         asked_at: row.asked_at,
         aside: row.aside,
+        made_for: match (row.for_first, row.for_second) {
+            (true, false) => Some(Place::First),
+            (false, true) => Some(Place::Second),
+            _ => None,
+        },
         first: row.first.map(patient),
         second: row
             .second

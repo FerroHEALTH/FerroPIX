@@ -23,6 +23,7 @@ use super::super::pixm::{Answer, Harness};
 use super::super::placed::{left_before, upgraded};
 use super::super::silent::carrying;
 use super::super::unread::fed;
+use super::super::{BSN_SYSTEM, bsn};
 use super::in_question::{drained, each, first_erased, last_word, states};
 use super::pseudonyms::{EHR, bodies, loaded, minted_of, settled, started, subscribe};
 
@@ -33,6 +34,7 @@ const PRACTICE: (&str, &str) = (PRACTICE_DOMAIN, "P-1");
 async fn practice(harness: &Harness, value: &str) {
     let said = json!({"identifier": [
         {"system": PRACTICE_DOMAIN, "value": "P-1"},
+        {"system": BSN_SYSTEM, "value": bsn(0).expose()},
         {"system": HOSPITAL_DOMAIN, "value": value}
     ]});
     fed(harness, PRACTICE_DOMAIN, "P-1", &said).await;

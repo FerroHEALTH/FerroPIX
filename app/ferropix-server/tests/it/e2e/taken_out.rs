@@ -88,7 +88,7 @@ async fn each_has_their_own(order: [(&str, &str); 2]) {
     );
     let places: Vec<_> = asked_of
         .iter()
-        .map(|row| (row.aside, row.made_for))
+        .map(|row| (row.aside, row.made_for.clone()))
         .collect();
     assert_eq!(
         vec![(false, Some(Place::First)); 2],

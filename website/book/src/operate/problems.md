@@ -154,9 +154,10 @@ birth date in a second message: that answers the question.
 ### `still-one-person`
 
 "One patient", or its undo, on [a message about another person](steward-guide.md#same-patient) sets the
-number right, and another record of the person would stay that joined by a national number of the
-other patient. Two patients would then be one person. Nothing was changed.
-[Take that record out](steward-guide.md#take-one-record-out), and then answer again.
+number right, and the other patient would stay in the same person: by the merge that joined the two, or by a
+record with a national number of theirs. Two patients would then be one person. Nothing was changed.
+Undo the latest merge on the page of the person when it joined the two. Otherwise [take the record of the
+other patient out](steward-guide.md#take-one-record-out). Then answer or undo again.
 
 ### `retired`
 

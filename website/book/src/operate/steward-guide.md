@@ -166,30 +166,33 @@ retired, no message under it is taken any more.
 **Read above both persons whether "one patient" can join another person.** Somebody else can have the
 national number that the message states: most often the other person, with a record of their own from
 another source. The page then says how many records they have, from which sources, and whether both have
-a pseudonym. "One patient" can make both one person, and that cannot be undone in full. With
+a pseudonym. "One patient" can make both one person. With
 [`matching.auto_link`](configuration.md) on, a record can also join on the name and the birth date
 alone, and the page does not say that.
 
-**An undo that would leave both as one person is refused,** and so is a "one patient" that gives the
-number back to a patient who was written over. The page says so and leads to the records of the person,
-and nothing is changed. [Take the other person's own record out](#take-one-record-out) there, and then
-answer or undo again. The question keeps its place until you do.
+**When "one patient" joined two patients, undo the merge first and then the answer.** The undo of the answer
+is refused as long as both are one person, and nothing is changed. The page leads to the person:
 
-**The pseudonyms of both then stay with the first patient,** and the other person gets a new one
-([#1460](https://github.com/FerroHEALTH/FerroPIX/issues/1460)). One of the two is the current one: that of
-the person who was in the index first, so it can be the other person's. For the systems that file under
-pseudonyms this means:
+1. When the latest merge joined the two patients, choose **Undo latest merge**. The dialog shows what
+   moves back. Each patient has their own records and their own pseudonym again.
+2. When it did not, or a record of the other patient is still there, [take that record
+   out](#take-one-record-out): it joined by a number, after the answer.
+3. Undo the answer at once. Until then the hospital's number still shows the other patient.
 
-- **FerroEHR** (read in the code of 6.0.0-rc21) finds the records under both when it is asked for the
-  first patient, so what is of the other person shows as the first one's;
-- **FerroBRIDGE** (read in the code of v0.0.50) reads both and stores a new result of the first patient
-  under the current one, which can be the record of the other person;
-- under the new pseudonym of the other person nothing is filed yet.
+Do not take a record out in place of step 1. It becomes a new person with a new pseudonym, and the first
+patient can be left with the other one's. When somebody did so, **Undo latest merge** on the person it
+left still gives the first patient their own pseudonym back. The other patient keeps the new one, so what
+was filed under their old one has to be moved.
 
-So before you answer "one patient", open the page of each person and write down the last characters of
-their pseudonym: afterwards the page shows the current one alone. After you took the record out, have the
-people who look after those systems compare both records and move what is with the wrong person. Until
-that is done, nobody uses either record alone.
+"One patient" that gives the number back to a patient who was written over is refused in the same way while
+the other person is still with them. The steps are the same, and then you answer again.
+
+**Results can be in the wrong record: those stored between the answer and the undo of the merge.** The
+histories of both persons give the two times. In that time both patients had one current pseudonym, that
+of the person who was in the index first. FerroBRIDGE stores what comes in for either of them under it, and
+FerroEHR shows the records of both as one patient's (both read in the code, of v0.0.50 and 6.0.0-rc21). Have the people who
+look after those systems compare the two records over that time and move what is with the wrong person.
+Until that is done, nobody uses either record alone.
 
 **Undo** is under **Show**, **Answered**. After "one patient" the patient of before gets the number
 back, as long as the source has changed nothing since. After that the undo is refused, and the source

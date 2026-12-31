@@ -2030,8 +2030,8 @@ the messages (their sources, how many records, and whether both have a pseudonym
 the number and the person of the messages field by field, each row marked same or different, what
 is linked to the number and when the messages came; below them the reason with **One patient**
 and **Another patient**, or **Undo the answer**. Each names its effect before it is confirmed. A
-`409` offers the page again, or, when two patients would stay one person, leads to the records of the
-person.
+`409` offers the page again, or, when two patients would stay one person, leads to the
+person, where the steward undoes the merge first.
 
 **Compare and decide** (`/queue/{candidate}`). Reads `GET
 /operator/candidates/{id}`. The screen is the **record compare**

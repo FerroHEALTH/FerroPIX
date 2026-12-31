@@ -21,6 +21,7 @@ use serde_json::json;
 
 use super::apart::{HOSPITAL, LABORATORY, feed, latest_merge, page, person_of};
 use super::corrected_pseudonym::{hospital_as, laboratory};
+use super::erase;
 use super::merges::{merge, preview, revert, revert_preview};
 use super::operator::post;
 use super::pixm::{Answer, Harness};
@@ -30,6 +31,7 @@ use super::returned::given_to;
 use super::taken_out::{
     HOSPITAL_FIRST, LABORATORY_FIRST, asked, asked_about, made_while_one, only, open_questions,
 };
+use super::unread::fed;
 
 /// The practice's record.
 const PRACTICE: (&str, &str) = (PRACTICE_DOMAIN, "P-1");
@@ -178,12 +180,13 @@ async fn a_pseudonym_given_by_an_answer_is_asked_about_when_the_record_leaves() 
         vec![only(&harness, PRACTICE).await],
         "theirs stays"
     );
-    assert_eq!((false, false), named_at(&harness, &made).await, "at nobody");
+    let (_current, old) = current_and_old(&asked(&harness, PRACTICE).await);
+    assert_eq!(vec![made], old, "it stays at the first patient meanwhile");
     let rows = asked_about(&harness, &taken).await;
     let two = patients(&harness, &["P-1", "L-1"]).await;
     let mut asked_of: Vec<_> = rows.iter().map(|row| (row.aside, named(row))).collect();
     asked_of.sort_unstable();
-    assert_eq!(vec![(false, two.clone()), (true, two)], asked_of);
+    assert_eq!(vec![(false, two.clone()), (false, two)], asked_of);
 }
 
 #[tokio::test]
@@ -237,20 +240,23 @@ async fn every_record_that_was_there_counts_and_the_next_one_that_leaves_is_name
     let taken = take_out(&harness, LABORATORY).await;
     let (_current, old) = current_and_old(&asked(&harness, LABORATORY).await);
     assert_eq!(Vec::<String>::new(), old, "a new one alone");
-    assert_eq!((false, false), named_at(&harness, &made).await, "at nobody");
+    assert_eq!((true, false), named_at(&harness, &made).await, "it stays");
     let rows = asked_about(&harness, &taken).await;
-    let about = rows.iter().find(|row| row.aside).expect("a question");
+    let about = rows.iter().find(|row| made.ends_with(&row.last.0));
+    let about = about.expect("a question");
+    assert!(!about.aside, "at the first patient meanwhile");
     assert_eq!(patients(&harness, &["P-1", "L-1"]).await, named(about));
 
-    let id = about.id.clone();
     take_out(&harness, HOSPITAL).await;
+    assert_eq!((true, false), named_at(&harness, &made).await, "it follows");
     let rows = listed(&harness).await.rows;
-    let about = rows.iter().find(|row| row.id == id).expect("it stands");
-    assert!(about.aside, "at nobody still");
+    let about = rows.iter().find(|row| made.ends_with(&row.last.0));
+    let about = about.expect("a question still");
+    assert!(!about.aside, "at the hospital's patient meanwhile");
     assert_eq!(
-        patients(&harness, &["P-1", "L-1", "H-1"]).await,
+        patients(&harness, &["H-1", "L-1", "P-1"]).await,
         named(about),
-        "it can be of the hospital's patient too"
+        "it can be of each of the three"
     );
 }
 
@@ -269,4 +275,69 @@ async fn a_pseudonym_given_back_stays_with_the_record_it_was_given_by_and_is_ask
     let rows = asked_about(&harness, &taken).await;
     let asides: Vec<bool> = rows.iter().map(|row| row.aside).collect();
     assert_eq!(vec![false; 2], asides, "results of either are under each");
+}
+
+#[tokio::test]
+async fn a_former_pseudonym_made_for_one_stays_and_is_asked_about_after_a_corrected_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &json!({})).await;
+    let older = only(&harness, PRACTICE).await;
+    hospital_as(&harness, "H-1").await;
+    let made = only(&harness, HOSPITAL).await;
+    laboratory(&harness, "H-1").await;
+    let said = json!({"identifier": [
+        {"system": PRACTICE_DOMAIN, "value": "P-1"},
+        {"system": HOSPITAL_DOMAIN, "value": "H-1"}
+    ]});
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &said).await;
+    let (current, old) = current_and_old(&asked(&harness, HOSPITAL).await);
+    assert_eq!((vec![older.clone()], vec![made.clone()]), (current, old));
+
+    laboratory(&harness, "H-2").await;
+    let (current, old) = current_and_old(&asked(&harness, HOSPITAL).await);
+    assert_eq!(
+        (vec![older], vec![made.clone()]),
+        (current, old),
+        "no earlier result is taken from the first patient"
+    );
+    let own = only(&harness, LABORATORY).await;
+    assert_ne!(made, own, "their own");
+    let rows = listed(&harness).await.rows;
+    let mut asked_of: Vec<_> = rows.iter().map(|row| (row.aside, named(row))).collect();
+    asked_of.sort_unstable();
+    let two = patients(&harness, &["H-1", "L-1"]).await;
+    assert_eq!(vec![(false, two.clone()), (false, two)], asked_of);
+}
+
+#[tokio::test]
+async fn a_former_pseudonym_with_no_record_left_that_was_there_stays_and_is_asked_about() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = made_while_one(HOSPITAL_FIRST).await;
+    take_out(&harness, LABORATORY).await;
+    all_answered(&harness, "first").await;
+    for record in [PRACTICE, (HOSPITAL_DOMAIN, "H-7")] {
+        feed(&harness, record, "Bea", Some(1)).await;
+    }
+    only(&harness, PRACTICE).await;
+    merged_into(&harness, "H-1", "P-1").await;
+    let mut gone = erase::asked(&harness.store, (HOSPITAL.0, HOSPITAL.1, "")).await;
+    gone.pseudonyms_settled = true;
+    let done = erase::erased(&harness.store, &gone).await;
+    done.expect("the hospital's record goes");
+    let (_current, old) = current_and_old(&asked(&harness, PRACTICE).await);
+    assert_eq!(vec![made.clone()], old, "the patient has other records");
+
+    let taken = take_out(&harness, (HOSPITAL_DOMAIN, "H-7")).await;
+    let (_current, old) = current_and_old(&asked(&harness, PRACTICE).await);
+    assert_eq!(vec![made.clone()], old, "it stays meanwhile");
+    let rows = asked_about(&harness, &taken).await;
+    let about = rows.iter().find(|row| made.ends_with(&row.last.0));
+    let about = about.expect("a question");
+    assert!(!about.aside, "at the first patient");
+    assert_eq!(patients(&harness, &["P-1", "H-7"]).await, named(about));
 }

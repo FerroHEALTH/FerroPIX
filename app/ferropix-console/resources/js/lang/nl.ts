@@ -227,12 +227,20 @@ export const nl: ConsoleMessages = {
         of: 'Ze zijn van',
         look: (system: string) =>
             `Toon eerst het hele pseudoniem in de lijst en kijk eronder in ${system}. Bekijk elk document: kies een patiënt alleen als ze allemaal van die patiënt zijn.`,
+        mix: (system: string, others: number): string =>
+            others > 1
+                ? `Van meer dan één? Annuleer, laat de paar documenten van de andere patiënten verplaatsen in ${system} en kies daarna de eerste patiënt.`
+                : `Van allebei? Annuleer, laat de paar documenten van de andere patiënt verplaatsen in ${system} en kies daarna de eerste patiënt.`,
         given: 'Ze staan bij deze patiënt, naast wat er al is.',
+        givenFrom: (first: string) =>
+            `Ze staan bij deze patiënt, naast wat er al is, en niet meer bij ${first}, die een nieuw, leeg dossier krijgt.`,
         stays: 'Ze blijven bij deze patiënt, zoals nu. Niet zeker? Kies Annuleren.',
         neither: (others: number): string =>
             others > 1 ? 'Van meer dan één, of niemand kan het zeggen' : 'Van allebei, of niemand kan het zeggen',
         neitherLine: (system: string) =>
             `Ze blijven onder het oude pseudoniem, bij geen enkele patiënt, dus in elk dossier kunnen documenten ontbreken. Laat iemand elk document naar de juiste patiënt verplaatsen in ${system}: FerroPIX doet dat niet.`,
+        neitherEmpties: (system: string, first: string) =>
+            `Het dossier van ${first} is dan leeg tot iemand elk document naar de juiste patiënt heeft verplaatst in ${system}: FerroPIX doet dat niet.`,
         notYet: 'Weet nog niemand het? Kies Annuleren. De vraag blijft in deze lijst tot iemand antwoordt.',
         reason: 'Reden',
         saved: 'Het antwoord is bewaard en de abonnees horen het.',

@@ -178,13 +178,19 @@ function AnswerDialog({
     // Twins can share a name and a birth date, so the numbers tell the two apart.
     const numbers = (one: QuestionedPatient) =>
         (one.numbers ?? []).map(({ domain, last }) => `${domain.name} ${masked(last)}. `).join('');
+    // The first patient's record is read by a current pseudonym, so another answer empties it.
+    const loses = question.aside ? null : (question.first?.summary.name ?? t.queue.unnamed);
+    const effect = (value: Place) => {
+        if (loses === null) return w.given;
+        return value === 'first' ? w.stays : w.givenFrom(loses);
+    };
     const choice = (value: Place, one: QuestionedPatient | undefined) =>
         one
             ? [
                   {
                       value,
                       title: patientWords(t, format.date, one.summary),
-                      description: `${numbers(one)}${value === 'first' && !question.aside ? w.stays : w.given}`,
+                      description: `${numbers(one)}${effect(value)}`,
                   },
               ]
             : [];
@@ -194,7 +200,11 @@ function AnswerDialog({
             open
             onOpenChange={(open) => (open ? undefined : onClose())}
             title={w.question}
-            description={w.look(question.name)}
+            description={
+                loses === null || answered
+                    ? w.look(question.name)
+                    : `${w.look(question.name)} ${w.mix(question.name, question.others.length)}`
+            }
             confirmLabel={w.answer}
             onConfirm={() => void confirm()}
             processing={processing}
@@ -211,7 +221,10 @@ function AnswerDialog({
                         {
                             value: 'neither',
                             title: w.neither(question.others.length),
-                            description: w.neitherLine(question.name),
+                            description:
+                                loses === null
+                                    ? w.neitherLine(question.name)
+                                    : w.neitherEmpties(question.name, loses),
                         },
                     ]}
                 />

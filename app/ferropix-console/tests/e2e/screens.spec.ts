@@ -338,6 +338,8 @@ test('whose results are asked about is answered with what each answer does', asy
     await expect(dialog).toContainText('They stay at this patient, as now.');
     await expect(dialog.getByRole('radio')).toHaveCount(4);
     await expect(dialog).toContainText('A mix, or nobody can tell');
+    await expect(dialog).toContainText('A mix? Cancel, have the few documents of the other patients moved');
+    await expect(dialog).toContainText('is then empty until somebody has moved each document');
     await capture(page, 'questions-whose-three');
 });
 

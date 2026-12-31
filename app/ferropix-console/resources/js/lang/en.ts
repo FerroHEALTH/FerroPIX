@@ -220,12 +220,20 @@ export const en = {
         of: 'They belong to',
         look: (system: string) =>
             `Show the whole pseudonym in the list first, and look under it in ${system}. Look at every document: choose a patient only when all of them are theirs.`,
+        mix: (system: string, others: number): string =>
+            others > 1
+                ? `A mix? Cancel, have the few documents of the other patients moved in ${system}, and then choose the first patient.`
+                : `A mix of both? Cancel, have the few documents of the other patient moved in ${system}, and then choose the first patient.`,
         given: 'They are shown at this patient, beside what they have.',
+        givenFrom: (first: string) =>
+            `They are shown at this patient, beside what they have, and no longer at ${first}, who gets a new, empty record.`,
         stays: 'They stay at this patient, as now. Not sure? Choose Cancel.',
         neither: (others: number): string =>
             others > 1 ? 'A mix, or nobody can tell' : 'A mix of both, or nobody can tell',
         neitherLine: (system: string) =>
             `They stay under the old pseudonym, at no patient, so documents can be missing from the record of each. Have somebody move each one to its patient in ${system}: FerroPIX does not.`,
+        neitherEmpties: (system: string, first: string) =>
+            `The record of ${first} is then empty until somebody has moved each document to its patient in ${system}: FerroPIX does not.`,
         notYet: 'Nobody can tell yet? Choose Cancel. The question stays on this list until somebody answers.',
         reason: 'Reason',
         saved: 'The answer is saved, and the subscribers are told.',

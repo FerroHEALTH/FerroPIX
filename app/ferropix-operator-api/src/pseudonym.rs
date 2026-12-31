@@ -334,7 +334,8 @@ pub enum Place {
     /// The first patient's, who gets it beside the one they have.
     First,
     /// What is filed under it is a mix of more than one, or nobody can tell, for good: it stays
-    /// at nobody, the question closes, and a person has to move the documents.
+    /// at nobody, the question closes, and a person has to move the documents. When the first
+    /// patient has it (`aside` is false), their record is empty until that is done.
     Neither,
     /// The other patient's with this person id, who gets it beside the one they have.
     #[serde(untagged)]

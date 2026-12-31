@@ -283,21 +283,28 @@ trail name the decision.
 
 While both patients were one person, results, allergies and medicines of either can have been filed
 under their pseudonyms. **Take out** and **Undo latest merge** leave the current pseudonym with the
-person the record leaves, so no record is emptied, and give a pseudonym that a patient had before the
-merge back to them. Each can hold data of the other patient until somebody answers. So the console
+person the record leaves, so no record is emptied. An undo also gives each pseudonym that a patient had before the merge back
+to them. When you take out the record that all the others joined by the latest merge, the current
+pseudonym stays with that record. Each can hold data of the other patient until somebody answers. So the console
 opens the question at once, with every patient it can be of. Do you know whose the results are? Choose
 **Answer** there:
 
 | Your answer | What is filed under that pseudonym |
 |---|---|
-| one of the patients | is shown at that patient, and no longer at another |
-| a mix, or nobody can tell | is shown at no patient, and the question closes |
+| the patient who has it now | stays there |
+| another patient | is shown at that patient, beside what they have. The one who had it gets a new, empty record |
+| a mix, or nobody can tell | is shown at no patient, and the question closes. The record of the one who had it is empty until somebody has moved each document |
 | cancel, when you cannot tell yet | stays where it is, and the question stays on the list |
 
-Look at every document, and choose a patient only when all of them are theirs. The choice shows the
+Look at every document, and choose a patient only when all of them are theirs. Are only a few of
+the other patient? Cancel, have those moved in the system that filed them, and then choose the first
+patient. Keep "a mix" for what nobody can sort. The choice shows the
 numbers of each patient, masked, which tell twins of one name and one birth date apart.
 
-There can be two questions: one for the pseudonym of each patient. When a second record leaves the
+There can be more than one question: one for each pseudonym that was in use while the patients were
+one. A former pseudonym can be of either when a record of each was in its person since it was made.
+It is then shown at no patient until you answer. You are not asked about a former pseudonym that
+only the patient who stays had, though results of the other can stand under it. When a second record leaves the
 same person before you answered, its patient joins the open question, and one answer is enough.
 
 An open question stands under **Same patient?**, above the messages that wait. Show the

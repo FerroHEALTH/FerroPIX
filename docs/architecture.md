@@ -481,7 +481,9 @@ boundaries: our own design.
   change each message brings; one with a death is listed first (`holder_question.death`, cleared by
   the answer). An open one stays listed when its number is merged away. The Source ends a question by
   its own correction in two messages, which gives the record the first name of that person, or, when
-  a death waits, puts every difference right, or by a removal. A name for a patient without one is taken
+  a death waits, puts every difference right, or by a removal. A death that is not applied then, as
+  one of a whole patient over ITI-104, keeps the question open until it is sent again. A name for a
+  patient without one is taken
   when the dates are at most 7 days apart, none was held, or the one held can be an estimate (a
   year, 1 January) of an adult. No specification governs this: our own design.
 - **The lock order.** A transaction first takes an advisory lock on every

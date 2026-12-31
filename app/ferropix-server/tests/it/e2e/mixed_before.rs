@@ -8,15 +8,19 @@
 use std::collections::BTreeSet;
 
 use ferropix_operator_api::person::{Person, Separate};
+use ferropix_operator_api::question::{Joins, Question};
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
-use http::StatusCode;
+use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN};
+use http::{Method, StatusCode, header};
 
 use super::BSN_SYSTEM;
 use super::decisions::patient;
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::operator::{document, get, post};
-use super::pseudonyms::{EHR, NAMESPACE, ask, clinical, person_of, pseudonyms};
+use super::pixm::pix_uri;
+use super::pseudonyms::{
+    EHR, NAMESPACE, ask, clinical, current_and_old, person_of, pseudonyms, token,
+};
 use super::waiting_person::{another, asked, one, questions, undo};
 
 /// The patient who had the number first, with a national number of her own.
@@ -161,5 +165,108 @@ async fn an_undo_that_would_leave_two_patients_as_one_person_waits_for_the_stewa
         assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
         sent.has(FIRST, 2).await;
         assert_eq!(held, identifiers(&sent).await, "{face:?}");
+    }
+}
+
+/// The pseudonym the clinical record gets for Ilse's own national number.
+async fn of_ilse(sent: &Sent) -> Vec<String> {
+    let number = synthetic::bsn(0).expect("a synthetic BSN").digits();
+    let harness = sent.pix();
+    let answer = harness
+        .send(
+            Method::GET,
+            &pix_uri(BSN_SYSTEM, &number, &[NAMESPACE]),
+            Some(&token(harness, EHR)),
+            &[(header::ACCEPT, "application/fhir+json")],
+            None,
+        )
+        .await;
+    pseudonyms(&answer)
+}
+
+/// Whom the page of `answer`'s question says that "one patient" can join.
+async fn joins(sent: &Sent, question: uuid::Uuid) -> Option<Joins> {
+    let uri = format!("/operator/questions/{question}");
+    let page: Question = document(&get(sent.pix(), &uri).await, "the question");
+    page.joins
+}
+
+#[tokio::test]
+async fn the_page_says_whom_one_patient_can_join_before_the_answer() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::Fhir).await;
+    clinical(sent.store()).await;
+    sent.taken(FIRST, &[]).await;
+    sent.refused(SECOND).await;
+    let question = asked(&sent, 1).await.question;
+    assert_eq!(None, joins(&sent, question).await, "nobody has her number");
+    sent.taken(ILSE, &[]).await;
+    let joined = joins(&sent, question).await.expect("her own record");
+    assert_eq!(
+        (1, 1, false),
+        (joined.sources.len(), joined.records, joined.pseudonyms)
+    );
+    let _first = named(&sent, "H-1").await;
+    let joined = joins(&sent, question).await.expect("her own record");
+    assert!(!joined.pseudonyms, "one of the two has a pseudonym");
+    let ilse = of_ilse(&sent).await;
+    let joined = joins(&sent, question).await.expect("her own record");
+    assert!(joined.pseudonyms, "both have one: {ilse:?}");
+    // The page tells of her, so its read is recorded as one of her too.
+    let person: uuid::Uuid = sqlx::query_scalar(
+        "SELECT l.person_id FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
+         JOIN pix.identifier_domain d ON d.id = r.domain_id
+         WHERE upper_inf(l.valid) AND d.system = $1",
+    )
+    .bind(BSN_SYSTEM)
+    .fetch_one(sent.store().pool())
+    .await
+    .expect("her person");
+    let read = format!("Patient/{person}");
+    let records = sent.pix().audit_texts().await;
+    assert!(records.iter().any(|record| record.contains(&read)));
+    let answered = one(&sent, &asked(&sent, 1).await).await;
+    assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+    assert_eq!(None, joins(&sent, question).await, "it is answered");
+}
+
+#[tokio::test]
+async fn after_the_undo_both_pseudonyms_stay_and_the_longest_known_one_is_current() {
+    if !e2e_enabled() {
+        return;
+    }
+    for known_first in [true, false] {
+        let mut sent = Sent::start(Face::Fhir).await;
+        clinical(sent.store()).await;
+        let order = if known_first {
+            [ILSE, FIRST]
+        } else {
+            [FIRST, ILSE]
+        };
+        for message in order {
+            sent.taken(message, &[]).await;
+        }
+        let (mira, ilse) = (named(&sent, "H-1").await, of_ilse(&sent).await);
+        assert_ne!(mira, ilse, "two patients");
+        sent.refused(SECOND).await;
+        let answer = asked(&sent, 1).await;
+        let answered = one(&sent, &answer).await;
+        assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+        taken_out(&sent).await;
+        let undone = undo(&sent, answer.question).await;
+        assert_eq!(StatusCode::OK, undone.status, "{}", undone.body);
+        let of_mira = ask(sent.pix(), EHR, "H-1", &[NAMESPACE]).await;
+        let (current, old) = if known_first {
+            (ilse.clone(), mira.clone())
+        } else {
+            (mira.clone(), ilse.clone())
+        };
+        // TODO(#1460): each patient has their own pseudonym again.
+        assert_eq!((current, old), current_and_old(&of_mira), "{known_first}");
+        let new = of_ilse(&sent).await;
+        assert_eq!(1, new.len());
+        assert!(new != mira && new != ilse, "she has a new one");
     }
 }

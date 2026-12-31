@@ -7,8 +7,9 @@
 //! `GET {base}/operator/questions` lists the open questions, those that report a
 //! death first and then the oldest, or the answered ones, and
 //! `GET {base}/operator/questions/{id}` shows both persons with what
-//! waits. Both show the patient who has the number, so they are recorded as a read of that
-//! person; the person of the messages is in no index, and no record names them. An answer and
+//! waits and whom "one patient" can join. Both show the patient who has the number, so they are
+//! recorded as a read of that person, and the page as one of whom it can join too; the person of
+//! the messages is in no index, and no record names them. An answer and
 //! its undo carry the version the steward read and a reason, are refused `409` when what
 //! they read changed, and write one steward action and a BALP Patient Update before they
 //! commit. No specification governs this: our own design.
@@ -19,8 +20,8 @@ use axum::extract::Request;
 use axum::response::Response;
 use ferropix_operator_api::patient::{Channel, Masked, Summary};
 use ferropix_operator_api::question::{
-    Answer, Answered, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow, Questions,
-    State, Undo, Verdict, WaitingMessage,
+    Answer, Answered, Joins, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow,
+    Questions, State, Undo, Verdict, WaitingMessage,
 };
 use http::StatusCode;
 use http::request::Parts;
@@ -88,12 +89,13 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
     let Some(id) = wire::path_id(&parts) else {
         return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION);
     };
-    let question = match read_one(operator, id).await {
-        Ok(Some(question)) => question,
+    let (question, others) = match read_one(operator, id).await {
+        Ok(Some(read)) => read,
         Ok(None) => return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION),
         Err(error) => return wire::failed(&error),
     };
-    let persons = [question.record.person.as_str()];
+    let mut persons = vec![question.record.person.clone()];
+    persons.extend(others.iter().map(Uuid::to_string));
     if let Err(refused) = wire::record_read(operator, &parts, &persons).await {
         return *refused;
     }
@@ -337,8 +339,12 @@ struct Fields {
     before_sealed: Option<Vec<u8>>,
 }
 
-/// Reads the question `id`, `None` when the store holds none that can be answered.
-async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, OperatorError> {
+/// Reads the question `id` with the persons its answer can join, `None` when the store holds
+/// none that can be answered.
+async fn read_one(
+    operator: &Operator,
+    id: Uuid,
+) -> Result<Option<(Question, Vec<Uuid>)>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, q.answered_version,
@@ -376,6 +382,12 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         let patients = waiting.iter().map(|one| &one.patient);
         (carried, reports::stated(keys, &domains, patients))
     };
+    let asked = !waiting.is_empty() && !fields.joined;
+    let (others, joins) = if asked {
+        joinable(&mut snapshot, record, &numbers.1).await?
+    } else {
+        (Vec::new(), None)
+    };
     let shown = !waiting.is_empty() || before.is_some();
     let numbers = if shown {
         compared(&mut snapshot, &numbers).await?
@@ -392,7 +404,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
     .await?;
     let now = crate::store::demographics::patient(&now)?;
     let said = (!waiting.is_empty()).then(|| demographics::of(&waiting::said(&waiting)));
-    Ok(Some(Question {
+    let question = Question {
         id: id.to_string(),
         state: state(&fields.state)?,
         joined: fields.joined,
@@ -409,7 +421,73 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Question>, Ope
         before: before.as_ref().map(demographics::of),
         before_death: before.as_ref().and_then(reports::reported),
         changed,
-    }))
+        joins,
+    };
+    Ok(Some((question, others)))
+}
+
+/// Returns the persons other than that of `record` who have one of the numbers `stated`, and
+/// what the page says of them, `None` when there are none.
+///
+/// It says whom an answer can join: the matching can still keep them apart.
+async fn joinable(
+    connection: &mut PgConnection,
+    record: Uuid,
+    stated: &Numbers,
+) -> Result<(Vec<Uuid>, Option<Joins>), OperatorError> {
+    let (domains, digests): (Vec<Uuid>, Vec<&[u8]>) = stated
+        .iter()
+        .flat_map(|(domain, numbers)| numbers.keys().map(|hmac| (*domain, hmac.as_slice())))
+        .unzip();
+    let (persons, records, sources, pseudonyms): (Vec<Uuid>, i64, Vec<String>, bool) =
+        sqlx::query_as(
+            "WITH RECURSIVE said (domain_id, hmac) AS (
+                 SELECT * FROM unnest($2::uuid[], $3::bytea[])
+             ), standing (id, version, domain_id, hmac, person_id) AS NOT MATERIALIZED (
+                 SELECT r.id, r.head_version, r.domain_id, r.identifier_hmac, l.person_id
+                 FROM pix.source_record r
+                 JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+                 WHERE r.active AND r.removed_at IS NULL
+             ), own (person_id) AS (
+                 SELECT person_id FROM pix.link WHERE record_id = $1 AND upper_inf(valid)
+             ), other (person_id) AS (
+                 SELECT s.person_id FROM said n
+                 JOIN standing s ON s.domain_id = n.domain_id AND s.hmac = n.hmac
+                 UNION
+                 SELECT s.person_id FROM said n
+                 JOIN pix.carried_identifier c
+                   ON c.domain_id = n.domain_id AND c.identifier_hmac = n.hmac
+                 JOIN standing s ON s.id = c.record_id AND s.version = c.version
+                 EXCEPT
+                 SELECT person_id FROM own
+             ), line (other, id) AS (
+                 (SELECT false, person_id FROM own UNION ALL SELECT true, person_id FROM other)
+                 UNION
+                 SELECT l.other, p.id FROM pix.person p JOIN line l ON p.merged_into = l.id
+             )
+             SELECT ARRAY(SELECT person_id FROM other ORDER BY person_id),
+                    (SELECT count(*) FROM standing s JOIN other o ON o.person_id = s.person_id),
+                    ARRAY(SELECT DISTINCT d.name FROM standing s
+                          JOIN other o ON o.person_id = s.person_id
+                          JOIN pix.identifier_domain d ON d.id = s.domain_id
+                          ORDER BY d.name),
+                    EXISTS (SELECT 1 FROM line a
+                            JOIN pix.pseudonym held ON held.person_id = a.id
+                            JOIN pix.pseudonym given ON given.domain_id = held.domain_id
+                            JOIN line b ON b.id = given.person_id
+                            WHERE b.other AND NOT a.other)",
+        )
+        .bind(record)
+        .bind(domains)
+        .bind(digests)
+        .fetch_one(connection)
+        .await?;
+    let joins = (!persons.is_empty()).then(|| Joins {
+        sources,
+        records: count(records),
+        pseudonyms,
+    });
+    Ok((persons, joins))
 }
 
 /// Returns the numbers `first` and `second` hold, side by side by their domain.

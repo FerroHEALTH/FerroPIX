@@ -273,7 +273,8 @@ async fn joined(
 /// # Errors
 /// Returns [`DecideError::NotFound`] for a question the store does not hold,
 /// [`DecideError::Stale`] when it was answered or either patient changed since they were
-/// shown, [`DecideError::StillJoined`] when another patient's record would stay with the person, and [`DecideError::Feed`] when a message is refused or a statement fails.
+/// shown, [`DecideError::StillJoined`] when another patient's record would stay with the
+/// person, and [`DecideError::Feed`] when a message is refused or a statement fails.
 pub async fn one(
     feeder: &Feeder,
     answer: &Answer,

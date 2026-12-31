@@ -15,7 +15,7 @@
 
 use ferropix_operator_api::pseudonym::PseudonymQuestion;
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, PRACTICE_DOMAIN};
 use http::StatusCode;
 use serde_json::json;
 
@@ -30,7 +30,6 @@ use super::returned::given_to;
 use super::taken_out::{
     HOSPITAL_FIRST, LABORATORY_FIRST, asked, asked_about, made_while_one, only, open_questions,
 };
-use super::unread::fed;
 
 /// The practice's record.
 const PRACTICE: (&str, &str) = (PRACTICE_DOMAIN, "P-1");
@@ -165,13 +164,11 @@ async fn a_pseudonym_given_by_an_answer_is_asked_about_when_the_record_leaves() 
     take_out(&harness, LABORATORY).await;
     all_answered(&harness, "other").await;
     assert_eq!((false, true), named_at(&harness, &made).await);
-    let said = json!({"identifier": [
-        {"system": PRACTICE_DOMAIN, "value": "P-1"},
-        {"system": LABORATORY_DOMAIN, "value": "L-1"}
-    ]});
-    fed(&harness, PRACTICE_DOMAIN, "P-1", &said).await;
-    let joined = person_of(&harness, "L-1").await;
-    assert_eq!(joined, person_of(&harness, "P-1").await, "one patient");
+    // Two more records of that patient: with one, taking out the other would undo its merge.
+    for (record, given) in [(PRACTICE, "Bea"), ((HOSPITAL_DOMAIN, "H-7"), "Cleo")] {
+        feed(&harness, record, given, None).await;
+        merged_into(&harness, record.1, "L-1").await;
+    }
     let (current, old) = current_and_old(&asked(&harness, PRACTICE).await);
     assert_eq!(vec![made.clone()], old, "the one of the answer");
 

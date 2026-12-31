@@ -553,6 +553,8 @@ test('help with about', async ({ page }) => {
 test('the shortcuts dialog', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'a phone has no keyboard shortcuts');
     await signIn(page);
+    // The page listens to the keys once it is drawn.
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await page.keyboard.press('?');
     await expect(page.getByRole('dialog')).toBeVisible();
     await capture(page, 'shortcuts');
@@ -561,6 +563,8 @@ test('the shortcuts dialog', async ({ page }, info) => {
 test('the command menu finds persons', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'a phone opens the menu from its sheet');
     await signIn(page);
+    // The page listens to the keys once it is drawn.
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
     await page.getByRole('dialog').getByRole('combobox').fill('jor');
     await expect(page.getByRole('dialog').getByText('Opening a person is logged.')).toBeVisible();

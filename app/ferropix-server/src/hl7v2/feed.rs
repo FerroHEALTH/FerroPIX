@@ -494,6 +494,11 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the first and the last valid day are not stored: a message with a later EVN-2 stated others; to change them, send them again with a new EVN-2",
                 ),
+                Why::Unordered => (
+                    at(None),
+                    ErrorCode::Accepted,
+                    "the first and the last valid day are not stored: others are held, a message with a later EVN-2 came before this one, and which days are the later ones is not known; if these are right, send them again with a new EVN-2",
+                ),
                 Why::Lifted => (
                     at(Some(8)),
                     ErrorCode::Accepted,

@@ -243,7 +243,7 @@ impl Feeder {
             // Boxed, so the other messages do not carry its size.
             Box::pin(waiting::ask(&mut *transaction, self, &asked, patient)).await?;
         }
-        let held = (dated(target.locked), periods);
+        let held = (target.locked.map(|record| record.id), periods);
         let stated = Standing::read(transaction, held, (revising, identity)).await?;
         Ok((target, stated))
     }
@@ -285,10 +285,10 @@ impl Feeder {
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let sent = (revising, message, context);
-        let (Target { locked, head, from }, stated) = self
+        let (Target { locked, head, from }, mut stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        let over = stands(&mut *transaction, (locked, &stated), identity).await?;
+        let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
         let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
         let completed = self
             .completed(
@@ -300,7 +300,9 @@ impl Feeder {
             )
             .await?;
         let since = completed.as_ref().is_some_and(listed_since);
-        stated.renew(since, identity);
+        if since && stated.renew(identity) {
+            over = stands(&mut *transaction, (locked, &stated), identity).await?;
+        }
         let patient = completed.as_ref().map_or(message, |made| &made.patient);
         let attempt::Identity {
             domain,
@@ -343,7 +345,7 @@ impl Feeder {
         told_apart(&mut *transaction, (&locked, &me), written.changed, dead).await?;
         label::state(&mut *transaction, locked.id, label::stated(message)).await?;
         stated
-            .file(&mut *transaction, (locked.id, revising), since)
+            .file(&mut *transaction, (locked.id, revising))
             .await?;
         if !since {
             self.wait(&mut *transaction, &me, message, (&domains.list, context))
@@ -386,13 +388,6 @@ async fn unmerged(
         return Err(FeedError::Subsumed(merge));
     }
     Ok(())
-}
-
-/// Returns the record `locked` when a period is held of the identifier it is fed under, or may be.
-fn dated(locked: Option<Locked>) -> Option<RecordId> {
-    locked
-        .filter(|record| record.ending.is_some())
-        .map(|record| record.id)
 }
 
 /// Whether a newer message than the one `made` is made of stated the identifiers.

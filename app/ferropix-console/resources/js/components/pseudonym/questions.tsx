@@ -46,9 +46,7 @@ export function WhoseQuestions({ questions }: Readonly<{ questions: PseudonymQue
     return (
         <Card>
             <CardHeader>
-                <CardTitle>
-                    <h2>{w.title(format.number(questions.total))}</h2>
-                </CardTitle>
+                <CardTitle>{w.title(format.number(questions.total))}</CardTitle>
                 <CardDescription>{w.description}</CardDescription>
             </CardHeader>
             <CardContent>

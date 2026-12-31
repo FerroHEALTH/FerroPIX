@@ -18,7 +18,7 @@ export function WhoseField({
 }: Readonly<{ staying: string; leaving: string; value: Whose | ''; onChange: (value: Whose) => void }>) {
     const w = useConsoleMessages().whose;
     return (
-        <div className="grid gap-2">
+        <div className="grid gap-2 pb-4">
             <p>{w.filed}</p>
             <ChoiceField
                 legend={w.question}

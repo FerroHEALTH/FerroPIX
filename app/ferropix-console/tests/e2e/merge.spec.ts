@@ -142,3 +142,27 @@ test('a server that does not answer is named as that, in the merge and in the un
     await expect(undo.getByText('FerroPIX did not answer, so there is no preview')).toBeVisible();
     await capture(page, 'merge-undo-unreachable');
 });
+
+test('the undo asks whose the results are before anything changes, and posts the answer', async ({ page }) => {
+    const posted: string[] = [];
+    await signIn(page);
+    await page.route('**/undo', (route) => {
+        posted.push(route.request().postData() ?? '');
+        return route.fulfill({ status: 409, json: { refusal: 'whose-pseudonym' } });
+    });
+    await page.goto(`/persons/${PERSON}`);
+    await page.getByRole('button', { name: 'Undo latest merge' }).click();
+    const undo = page.getByRole('alertdialog');
+    await undo.getByLabel('Reason').fill('two patients');
+    const confirm = undo.getByRole('button', { name: 'Undo merge' });
+    await confirm.click();
+    await expect(undo.getByRole('radio')).toHaveCount(3);
+    await confirm.click();
+    await expect(page.getByText('Choose whose they are, and give a reason.')).toBeVisible();
+    expect(posted, 'nothing is sent without a choice').toHaveLength(1);
+    await undo.getByRole('radio', { name: 'The patient who comes back' }).click();
+    await capture(page, 'merge-undo-whose');
+    await confirm.click();
+    await expect.poll(() => posted.length).toBe(2);
+    expect(posted[1]).toContain('pseudonyms=other-patient');
+});

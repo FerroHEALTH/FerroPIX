@@ -355,12 +355,7 @@ export function UndoDialog({
                     ) : (
                         <>
                             {whose === null ? null : (
-                                <WhoseField
-                                    staying={m.staying}
-                                    leaving={m.leaving}
-                                    value={whose}
-                                    onChange={setWhose}
-                                />
+                                <WhoseField staying={m.staying} leaving={m.leaving} value={whose} onChange={setWhose} />
                             )}
                             <Reason value={reason} onChange={setReason} />
                         </>

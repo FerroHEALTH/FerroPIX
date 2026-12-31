@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 use ferropix_operator_api::delivery::Deliveries;
 use ferropix_operator_api::pseudonym::PseudonymQuestions;
+use ferropix_server::feed::load;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use wiremock::MockServer;
 
 use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of, undo_latest};
+use super::super::erase::{asked, erased};
 use super::super::operator::{document, get, post};
 use super::super::pixm::{Answer, Harness};
 use super::super::placed::{taken_out_before, upgraded};
@@ -30,7 +32,7 @@ use super::super::unread::fed;
 use super::pseudonyms::{
     EHR, NAMESPACE, bodies, carried, loaded, minted_of, of, settled, started, subscribe,
 };
-use super::rows;
+use super::{rows, sender, until};
 
 /// The extension as its definition names it.
 const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question";
@@ -253,6 +255,104 @@ async fn a_corrected_number_tells_both_patients_and_a_wrong_first_is_answered_ag
 }
 
 #[tokio::test]
+async fn a_corrected_number_opens_the_question_whoever_the_pseudonym_was_made_for() {
+    if !e2e_enabled() {
+        return;
+    }
+    for hospital_first in [true, false] {
+        let (harness, stub) = started().await;
+        if hospital_first {
+            fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+        } else {
+            fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
+        }
+        let first = if hospital_first { HOSPITAL } else { LABORATORY };
+        let made = minted_of(&harness, first).await;
+        if hospital_first {
+            fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
+        } else {
+            fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+        }
+        subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+        loaded(&harness, 1).await;
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-2")).await;
+        settled(&harness, 2).await;
+        let (hospital, laboratory) = patients(&harness).await;
+        let sent = bodies(&stub, "/ehr").await;
+        let open = each([(&hospital, "open"), (&laboratory, "open")]);
+        assert_eq!(open, states(&sent[1], &made), "{first:?}");
+        let stays = of(&hospital, &made, false);
+        assert!(carried(&sent[1]).contains(&stays), "{first:?}: it stays");
+    }
+}
+
+/// Erases the hospital's record, and its patient with it.
+async fn first_erased(harness: &Harness) {
+    let mut one = asked(&harness.store, (HOSPITAL.0, HOSPITAL.1, "")).await;
+    one.pseudonyms_settled = true;
+    erased(&harness.store, &one).await.expect("the first goes");
+}
+
+/// Sends what waits and what each load has left, whatever number of messages that is.
+async fn drained(harness: &Harness) {
+    let wake = &harness.store.feed().expect("the feed is on").wake;
+    loop {
+        let stop = sender(&harness.store, wake, &harness.audit);
+        until(&harness.store, |rows| rows.iter().all(|row| row.2 || row.3)).await;
+        drop(stop);
+        if !load::step(&harness.store).await.expect("the load goes on") {
+            return;
+        }
+    }
+}
+
+/// The last state `patient` was said to have of `pseudonym` on `route`.
+async fn last_word(stub: &MockServer, route: &str, pseudonym: &str, patient: &str) -> String {
+    let mut words: Vec<String> = bodies(stub, route)
+        .await
+        .iter()
+        .filter_map(|body| states(body, pseudonym).remove(patient))
+        .collect();
+    words.pop().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn an_answer_that_waits_still_arrives_when_the_other_patient_is_erased() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (_hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "second").await;
+    first_erased(&harness).await;
+    drained(&harness).await;
+    assert_eq!(
+        "this-patient",
+        last_word(&stub, "/ehr", &made, &laboratory).await
+    );
+}
+
+#[tokio::test]
+async fn a_last_word_in_a_load_that_waits_still_arrives_when_the_other_patient_is_erased() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (_hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "second").await;
+    settled(&harness, 3).await;
+    subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
+    let written = load::step(&harness.store).await.expect("the load goes on");
+    assert!(written, "its message waits");
+    first_erased(&harness).await;
+    drained(&harness).await;
+    assert_eq!(
+        "this-patient",
+        last_word(&stub, "/later", &made, &laboratory).await
+    );
+}
+
+#[tokio::test]
 async fn a_later_subscription_is_sent_the_last_word_on_each() {
     if !e2e_enabled() {
         return;
@@ -323,13 +423,10 @@ async fn skipped(harness: &Harness, id: &str, body: &Value) -> Answer {
         .await
 }
 
-#[tokio::test]
-async fn passing_over_an_answer_asks_whether_the_last_words_are_sent_again() {
-    if !e2e_enabled() {
-        return;
-    }
+/// A question answered with the second patient, whose message the subscriber refuses, and the
+/// id of that message.
+async fn refused_answer() -> (Harness, MockServer, String, String) {
     let (harness, stub, made) = in_doubt().await;
-    let (hospital, laboratory) = patients(&harness).await;
     answered(&harness, false, "second").await;
     sqlx::query(
         "UPDATE pix.outbox SET last_failure = 'refused', attempts = 1, next_at = 'infinity'
@@ -342,13 +439,37 @@ async fn passing_over_an_answer_asks_whether_the_last_words_are_sent_again() {
     let behind: Deliveries = document(&behind, "the deliveries");
     let first = &behind.behind[0];
     assert!(first.decides, "it says whose a pseudonym is");
+    let id = first.id.clone();
+    (harness, stub, made, id)
+}
 
+#[tokio::test]
+async fn passing_over_an_answer_without_a_load_leaves_the_subscriber_without_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, _made, id) = refused_answer().await;
+    let body = json!({ "reason": "the subscriber is told by hand", "load": false });
+    let passed = skipped(&harness, &id, &body).await;
+    assert_eq!(StatusCode::NO_CONTENT, passed.status, "{}", passed.body);
+    drained(&harness).await;
+    assert_eq!(3, rows(&harness.store).await.len(), "no load was asked for");
+    assert_eq!(2, bodies(&stub, "/ehr").await.len(), "nor is one sent");
+}
+
+#[tokio::test]
+async fn passing_over_an_answer_asks_whether_the_last_words_are_sent_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made, id) = refused_answer().await;
+    let (hospital, laboratory) = patients(&harness).await;
     let reason = "the subscriber refuses this message";
-    let warned = skipped(&harness, &first.id, &json!({ "reason": reason })).await;
+    let warned = skipped(&harness, &id, &json!({ "reason": reason })).await;
     assert_eq!(StatusCode::CONFLICT, warned.status, "{}", warned.body);
     assert!(warned.body.contains("answer-in-message"), "{}", warned.body);
     let passed = json!({ "reason": reason, "load": true });
-    let passed = skipped(&harness, &first.id, &passed).await;
+    let passed = skipped(&harness, &id, &passed).await;
     assert_eq!(StatusCode::NO_CONTENT, passed.status, "{}", passed.body);
 
     settled(&harness, 4).await;

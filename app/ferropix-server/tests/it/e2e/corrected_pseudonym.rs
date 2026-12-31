@@ -26,13 +26,18 @@ use super::silent::carrying;
 use super::taken_out::{asked, only, open_questions};
 use super::unread::fed;
 
+/// Feeds the hospital's record `value`.
+pub(super) async fn hospital_as(harness: &Harness, value: &str) {
+    fed(harness, HOSPITAL_DOMAIN, value, &json!({})).await;
+}
+
 /// Feeds the hospital's H-1.
 async fn hospital(harness: &Harness) {
-    fed(harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    hospital_as(harness, "H-1").await;
 }
 
 /// Feeds the laboratory's record, which states the hospital's number `value`.
-async fn laboratory(harness: &Harness, value: &str) {
+pub(super) async fn laboratory(harness: &Harness, value: &str) {
     fed(harness, LABORATORY_DOMAIN, "L-1", &carrying(value)).await;
 }
 
@@ -45,8 +50,26 @@ async fn are_two(harness: &Harness) {
     assert_ne!(first, second, "the laboratory took its word back");
 }
 
+/// Asserts that the corrected number left the current pseudonym `made` at the hospital's
+/// patient, gave the other one of their own, and asks a steward whose it is.
+async fn stays_and_is_asked_about(harness: &Harness, made: &str) {
+    are_two(harness).await;
+    assert_eq!(made, only(harness, HOSPITAL).await, "no record is emptied");
+    assert_ne!(made, only(harness, LABORATORY).await, "their own");
+    let list = listed(harness).await;
+    assert_eq!(1, list.total, "results of either can stand under it");
+    let row = &list.rows[0];
+    assert!(!row.aside, "the first patient has it meanwhile");
+    let named = [&row.first, &row.second].map(|one| one.as_ref().map(|one| one.person.clone()));
+    let patients = [
+        person_of(harness, "H-1").await.to_string(),
+        person_of(harness, "L-1").await.to_string(),
+    ];
+    assert_eq!(patients.map(Some), named);
+}
+
 #[tokio::test]
-async fn a_pseudonym_made_for_the_first_patient_alone_stays_with_them() {
+async fn a_pseudonym_made_for_the_first_patient_alone_stays_and_is_asked_about() {
     if !e2e_enabled() {
         return;
     }
@@ -56,14 +79,11 @@ async fn a_pseudonym_made_for_the_first_patient_alone_stays_with_them() {
     laboratory(&harness, "H-1").await;
     assert_eq!(made, only(&harness, LABORATORY).await, "one person");
     laboratory(&harness, "H-2").await;
-    are_two(&harness).await;
-    assert_eq!(made, only(&harness, HOSPITAL).await);
-    assert_ne!(made, only(&harness, LABORATORY).await, "their own");
-    assert_eq!(0, open_questions(&harness).await, "nothing is in doubt");
+    stays_and_is_asked_about(&harness, &made).await;
 }
 
 #[tokio::test]
-async fn a_pseudonym_made_for_the_record_that_leaves_goes_with_it() {
+async fn a_pseudonym_made_for_the_record_that_leaves_stays_and_is_asked_about() {
     if !e2e_enabled() {
         return;
     }
@@ -73,10 +93,7 @@ async fn a_pseudonym_made_for_the_record_that_leaves_goes_with_it() {
     hospital(&harness).await;
     assert_eq!(made, only(&harness, HOSPITAL).await, "one person");
     laboratory(&harness, "H-2").await;
-    are_two(&harness).await;
-    assert_eq!(made, only(&harness, LABORATORY).await, "it was made for it");
-    assert_ne!(made, only(&harness, HOSPITAL).await, "their own");
-    assert_eq!(0, open_questions(&harness).await, "nothing is in doubt");
+    stays_and_is_asked_about(&harness, &made).await;
 }
 
 #[tokio::test]

@@ -419,6 +419,25 @@ async fn the_upgrade_asks_about_a_record_that_left_by_a_corrected_number() {
 }
 
 #[tokio::test]
+async fn the_upgrade_asks_after_a_corrected_number_whoever_the_pseudonym_was_made_for() {
+    if !e2e_enabled() {
+        return;
+    }
+    for [first, second] in [HOSPITAL_FIRST, LABORATORY_FIRST] {
+        let harness = started().await;
+        feed(&harness, first, "Ada", Some(0)).await;
+        let made = only(&harness, first).await;
+        feed(&harness, second, "Ada", Some(0)).await;
+        taken_out_before(&harness, "correct-number").await;
+        let counted = upgraded(&harness).await;
+        assert_eq!((1, 0), counted, "{first:?}: the page counts it");
+        let list = listed(&harness).await;
+        assert_eq!((1, false), (list.total, list.rows[0].aside), "{first:?}");
+        assert_eq!((true, false), named_at(&harness, &made).await, "{first:?}");
+    }
+}
+
+#[tokio::test]
 async fn the_undo_of_an_answer_opens_its_question_again() {
     if !e2e_enabled() {
         return;

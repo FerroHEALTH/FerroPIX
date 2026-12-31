@@ -200,8 +200,7 @@ export const en = {
     },
     whose: {
         question: 'Whose results are these?',
-        left:
-            'They are separate patients now. While they were one, results, allergies and medicines of each can have been filed together. Do you know whose they are? Answer now. If not, the question stays on this list.',
+        left: 'They are separate patients now. While they were one, results, allergies and medicines of each can have been filed together. Do you know whose they are? Answer now. If not, the question stays on this list.',
         choose: 'Choose whose they are, and give a reason.',
         title: (count: string) => `Whose results are these? (${count})`,
         description:

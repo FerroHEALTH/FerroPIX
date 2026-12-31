@@ -207,8 +207,7 @@ export const nl: ConsoleMessages = {
     },
     whose: {
         question: 'Van wie zijn deze uitslagen?',
-        left:
-            'Het zijn nu aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van elk van hen bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
+        left: 'Het zijn nu aparte patiënten. Toen ze één waren, kunnen uitslagen, allergieën en medicijnen van elk van hen bij elkaar zijn opgeslagen. Weet u van wie ze zijn? Antwoord dan nu. Zo niet, dan blijft de vraag op deze lijst staan.',
         choose: 'Kies van wie ze zijn en geef een reden.',
         title: (count: string) => `Van wie zijn deze uitslagen? (${count})`,
         description:

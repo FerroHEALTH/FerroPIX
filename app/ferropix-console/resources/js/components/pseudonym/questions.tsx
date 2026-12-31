@@ -222,9 +222,7 @@ function AnswerDialog({
                             value: 'neither',
                             title: w.neither(question.others.length),
                             description:
-                                loses === null
-                                    ? w.neitherLine(question.name)
-                                    : w.neitherEmpties(question.name, loses),
+                                loses === null ? w.neitherLine(question.name) : w.neitherEmpties(question.name, loses),
                         },
                     ]}
                 />

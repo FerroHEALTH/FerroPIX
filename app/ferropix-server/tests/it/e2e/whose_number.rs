@@ -25,6 +25,7 @@ use super::decisions::{candidate, queue};
 use super::feeds::condition;
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, adt, bsn_cx, code};
+use super::leak::without_ids;
 use super::own_number::{ended, named, number_of, reference};
 use super::periods::valid;
 use super::pixm::{Answer, Harness, synthetic_seeds};
@@ -666,8 +667,9 @@ async fn a_twin_or_a_parent_under_a_number_without_a_last_day_is_told_and_audite
             .collect();
         assert_eq!(1, described.len(), "{what}: {described:?}");
         assert!(described[0].starts_with(field), "{what}: {described:?}");
+        let said = without_ids(&described[0]);
         for value in ["Mira", "Ilse", "1950", "1987"] {
-            assert!(!described[0].contains(value), "no value is recorded");
+            assert!(!said.contains(value), "no value is recorded");
         }
     }
 }

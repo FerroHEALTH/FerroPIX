@@ -19,6 +19,26 @@ use ferropix_testkit::synthetic::{FAMILY_NAMES, GIVEN_NAMES};
 
 use super::{BSN_SYSTEM, app_role, bsn, create, demographics, domain, fresh_key, seeds, settings};
 
+/// Returns `text` without the ids it states, since the digits of a random id can spell a
+/// year.
+pub(super) fn without_ids(text: &str) -> String {
+    text.split_inclusive(|c: char| !(c.is_ascii_hexdigit() || c == '-'))
+        .filter(|part| {
+            part.get(..36)
+                .is_none_or(|id| uuid::Uuid::parse_str(id).is_err())
+        })
+        .collect()
+}
+
+#[test]
+fn an_id_is_left_out_and_a_year_stays() {
+    let id = "Patient/019b7532-1987-7000-8000-000000001950";
+    assert_eq!(
+        "name of Patient/1950",
+        without_ids(&format!("name of {id} 1950"))
+    );
+}
+
 /// A log sink the case reads back.
 #[derive(Clone, Default)]
 pub(super) struct Capture(Arc<Mutex<Vec<u8>>>);

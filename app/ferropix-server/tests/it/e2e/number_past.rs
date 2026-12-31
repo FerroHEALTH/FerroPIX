@@ -10,6 +10,7 @@ use ferropix_testkit::containers::e2e_enabled;
 
 use super::decisions::{body, candidate, decide, queue};
 use super::fed_message::{AHEAD, FACES, Face, ILSE, MIRA, Message, OVER, Sent};
+use super::leak::without_ids;
 
 #[tokio::test]
 async fn another_given_name_with_another_birth_date_of_one_year_is_another_patient() {
@@ -70,8 +71,9 @@ async fn another_family_name_with_another_birth_date_is_stored_and_told() {
             one.starts_with("family name and birth date of Patient/"),
             "{face:?}: {one}"
         );
+        let said = without_ids(one);
         for value in ["Verschuur", "Zandvliet", "1950"] {
-            assert!(!one.contains(value), "{face:?}: no value is recorded");
+            assert!(!said.contains(value), "{face:?}: no value is recorded");
         }
     }
 }
@@ -271,8 +273,9 @@ async fn a_name_in_place_of_a_stand_in_is_told_and_audited() {
                 panic!("{face:?}: one record says so: {described:?}");
             };
             assert!(one.starts_with("given name of Patient/"), "{face:?}: {one}");
+            let said = without_ids(one);
             for value in ["Baby", "Ilse", "2026"] {
-                assert!(!one.contains(value), "{face:?}: no value is recorded");
+                assert!(!said.contains(value), "{face:?}: no value is recorded");
             }
         }
     }

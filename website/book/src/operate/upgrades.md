@@ -245,9 +245,16 @@ day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
 
 ## A message about another person under a hospital's own number, from v0.0.79
 
+**Do you run FerroBRIDGE? Upgrade it to v0.0.51 first, then FerroPIX.** FerroBRIDGE v0.0.50 does not
+know that FerroPIX now asks a data steward. It asks its own operator as well, and an operator who
+says "same patient" there can still have a result of the second person filed in the record of the
+first, also after a data steward said "another patient" here. Stop every older FerroPIX replica
+before the first new one starts.
+
 This concerns the numbers a system gives itself, those of a `local` domain. A message with
 another given name and another birth date than the patient who has the number was written over
-that patient, with a warning. Now it waits for a data steward, and nothing of it is in the index
+that patient, with a warning. So was one with another national number and one of these two. Now
+it waits for a data steward, and nothing of it is in the index
 until they answer ([who decides, and how](steward-guide.md#same-patient)).
 
 **Stop every replica of v0.0.78 before the first one of v0.0.79 starts,** when you run more than
@@ -278,24 +285,46 @@ first. Set an alarm on the two gauges `ferropix_questions_open` and
 **While a question is open,** a message under that number that states neither the given name nor
 the birth date of the patient in the index waits as well, such as a death without a birth date. The
 steward sees that a death waits, and it stands first in the list.
-A message that states one of them is taken as before.
+A message that states one of them is taken as before, with one exception: the first name of the
+person who waits, with the birth date of the patient in the index and without the national number
+that the waiting message had. That can be a twin, so it waits too.
 
 **Tell the wards what they see at night.** Until the answer the number shows the first patient, and
 the second is not found by name, birth date or number. When the patient in the bed is the second
 one, do not use what the number shows: register them under a new number and send that. It works
 without a steward.
 
-**An urgent correction does not have to wait.** The source sends the new name with the birth date
-as it was, and then the birth date in a second message. Both are taken, and the question ends.
+**An urgent correction does not have to wait.** The source sends one change at a
+time: the national number, the name and the birth date each in a message of its own. All are taken,
+and the question ends.
 
 **Have the systems that register an unknown patient or a newborn send the name with the use
 `temp`,** or `TEMP` in XPN-7. Then the real name is taken in one message in the ordinary cases
 ([which ones](matching.md#the-number-a-record-is-fed-under)). Without that use FerroPIX reads
 "Unknown" as a name, and the message that names the patient waits.
 
-**Not every second patient is caught.** Twins, a father and son with one given name, a missing name
-or birth date, an initial in common and a person sent in two messages are still written over the
-patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
+**A death waits at one difference.** A message that says that the patient died is not written on a
+living patient with another first given name, birth date or national number. Over a `local` number it
+waits for a data steward, first in the list. Under an `authoritative` one it is refused with `AE` or
+`422`, and nobody in FerroPIX is told: have somebody read the refused deaths each day, and send the
+correction by hand for a system that repeats the death in every message. The death then needs a new
+MSH-10. A desk that corrects the birth date in the message of the death sends two: the correction
+first, then the death. A death of the same patient is written at once. Count such messages of the
+last months before the upgrade, and tell the desk that registers deaths.
+
+**A corrected national number alone is taken as before,** and so are a marriage and a second name. A
+number corrected in one message with the first given name or the birth date waits. So does a newborn
+who was registered under the mother's national number without `temp`, and gets a name and a number in
+one message, and a patient whose name and birth date change together when a desk fetches the official
+data.
+
+**Not every second patient is caught.** Twins, or a father and son with one given name, of whom one
+has never had a national number in a message, a missing name or birth date, and a person sent one change at
+a time are still written over the patient who has the number ([the whole list](matching.md#the-number-a-record-is-fed-under)).
+
+**Under the numbers of an `authoritative` domain, a second name or an initial in common no longer
+counts as the same given name.** "Mira" and "Ilse M." with another birth date are two patients, so
+such a message is refused with `AE` or `422`, which says what to send.
 
 A patient who was written over before the upgrade stays as they are. Nothing asks about them.
 

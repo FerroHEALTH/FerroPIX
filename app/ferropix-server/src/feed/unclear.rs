@@ -15,9 +15,14 @@ pub enum Unclear {
     /// The patient who has the identifier has another given name and another birth date, or had
     /// no name yet and has another sex, and nothing says that it ended.
     Another,
-    /// The patient under a number a system gives itself has another given name and another birth
-    /// date, and the message waits for a data steward (#1428).
+    /// The patient under a number a system gives itself differs in two of the given name, the
+    /// birth date and the national number, and the message waits for a data steward (#1428).
     Person,
+    /// The message says that the patient died, and the living one under a number a system gives
+    /// itself differs in one of the three, so it waits for a data steward (#1448).
+    Death,
+    /// The same under the number of an `authoritative` domain, where no message waits.
+    DeathRefused,
     /// A data steward said that the person of the message is another patient than the one who
     /// has the number (#1428).
     Said,
@@ -37,12 +42,19 @@ pub enum Unclear {
 }
 
 impl Unclear {
+    /// Whether the message is kept for a data steward ([`crate::feed::waiting`]).
+    #[must_use]
+    pub const fn waits(self) -> bool {
+        matches!(self, Self::Person | Self::Death)
+    }
+
     /// The code of it, as ITI-104 and HL7 v2 state it (#1453).
     #[must_use]
     pub const fn refusal(self) -> FeedRefusal {
         match self {
             Self::Another => FeedRefusal::AnotherPatient,
-            Self::Person => FeedRefusal::KeptForDataSteward,
+            Self::Person | Self::Death => FeedRefusal::KeptForDataSteward,
+            Self::DeathRefused => FeedRefusal::DeathRefused,
             Self::Said => FeedRefusal::SaidAnotherPatient,
             Self::Whose => FeedRefusal::HolderUnclear,
             Self::Returned => FeedRefusal::Returned,
@@ -61,7 +73,13 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and another birth date or sex has this identifier; the same patient: send the new name with the birth date and the sex as they were first, then the rest in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; registered under the name of another person: ask a data steward"
             }
             Self::Person => {
-                "not yet in the index, kept for a data steward: this identifier is of a patient with another given name and another birth date; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the new name with the birth date as it was first, then the birth date in a second message"
+                "not yet in the index, kept for a data steward: this identifier is of a patient who differs in two of given name, birth date and national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send one change at a time, each in a message of its own"
+            }
+            Self::Death => {
+                "not yet in the index, kept for a data steward: the message says that the patient died, and the living one who has this identifier has another given name, birth date or national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the correction first, then the death, each in a message of its own"
+            }
+            Self::DeathRefused => {
+                "nothing is stored: the message says that the patient died, and the living one who has this identifier has another given name, birth date or national number; the same patient: send the correction first, then the death in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward"
@@ -96,7 +114,13 @@ impl Unclear {
                 "nothing is stored: a patient with another given name and birth date or sex has this number; the same one: send only the name changed, then the rest; mistyped: the right one; passed on: first that patient with a last day in CX-8, then this; new MSH-10"
             }
             Self::Person => {
-                "not yet in the index, kept for a data steward: this number is of a patient with another given name and birth date; do not send it again; another patient: use a number of their own; the same, and urgent: only the name changed, then the birth date"
+                "not yet in the index, kept for a data steward: this number is of a patient who differs in two of given name, birth date and national number; do not send it again; another patient: a number of their own; the same, and urgent: send one change at a time"
+            }
+            Self::Death => {
+                "not yet in the index, kept for a data steward: a death, and the living patient with this number has another given name, birth date or national number; another patient: a number of their own; the same, and urgent: the correction first, then the death"
+            }
+            Self::DeathRefused => {
+                "nothing is stored: a death, and the living patient with this number has another name, birth date or national number; the same: the correction, then the death; mistyped: the right one; passed on: first that patient with a last day in CX-8; new MSH-10"
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"
@@ -175,6 +199,8 @@ mod tests {
         for why in [
             Unclear::Another,
             Unclear::Person,
+            Unclear::Death,
+            Unclear::DeathRefused,
             Unclear::Said,
             Unclear::Whose,
             Unclear::Returned,
@@ -189,7 +215,13 @@ mod tests {
 
     #[test]
     fn nobody_is_told_to_remove_a_patient_and_send_them_again() {
-        let texts = [Unclear::Another, Unclear::Person].map(|why| [why.in_fhir(), why.in_v2()]);
+        let texts = [
+            Unclear::Another,
+            Unclear::Person,
+            Unclear::Death,
+            Unclear::DeathRefused,
+        ]
+        .map(|why| [why.in_fhir(), why.in_v2()]);
         for text in texts.into_iter().flatten() {
             assert!(!text.contains("remove"), "{text}");
             assert!(text.contains("the same"), "the same patient too: {text}");

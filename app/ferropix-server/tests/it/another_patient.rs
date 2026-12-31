@@ -51,7 +51,7 @@ fn two_persons_are_told_apart_unless_they_share_a_given_name_or_a_birth_date() {
 }
 
 #[test]
-fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
+fn an_initial_and_too_little_tell_no_two_apart_and_a_second_name_in_common_does() {
     let patient = |given: &str, born: &str| {
         format!(
             r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma"{given}}}],"birthDate":"{born}"}}"#
@@ -68,13 +68,23 @@ fn an_initial_a_second_name_and_too_little_tell_no_two_apart() {
     ));
     for (given, born) in [
         (r#","given":["A."]"#, "1985-03-14"),
-        (r#","given":["Cato"]"#, "1985-03-14"),
+        (r#","given":["Ada"]"#, "1985-03-14"),
+        (r#","given":["A.","C."]"#, "1985-03-14"),
         ("", "1985-03-14"),
         (r#","given":["Elin"]"#, "1958-03-14"),
         (r#","given":["Elin"]"#, "1958-03"),
         (r#","given":["Elin"]"#, "1958"),
     ] {
         assert!(!another(&held, &patient(given, born)), "{given} {born}");
+    }
+    for given in [
+        r#","given":["Cato"]"#,
+        r#","given":["Cato","Ada"]"#,
+        r#","given":["Elin","A."]"#,
+        r#","given":["Elin","Ada"]"#,
+    ] {
+        assert!(another(&held, &patient(given, "1985-03-14")), "{given}");
+        assert!(!another(&held, &patient(given, "1958-03-14")), "{given}");
     }
     let undated = r#"{"resourceType":"Patient","name":[{"given":["Elin"]}]}"#;
     assert!(!another(&held, undated));
@@ -115,4 +125,27 @@ fn a_change_of_the_first_given_name_or_of_the_birth_year_is_named() {
     let nothing = encode(&subject(&patient(&unnamed, ""))).unwrap();
     let first = changed(&nothing, &subject(&patient(&ada, born)), None).unwrap();
     assert!(!first.any(), "what was not known before is no change");
+}
+
+#[test]
+fn initials_written_together_count_by_the_first_one() {
+    let patient = |given: &str, born: &str| {
+        format!(
+            r#"{{"resourceType":"Patient","name":[{{"family":"Proefsma","given":[{given}]}}],"birthDate":"{born}"}}"#
+        )
+    };
+    for (one, other, apart) in [
+        (r#""J.M.""#, r#""Johannes""#, false),
+        (r#""J.M.""#, r#""Johannes","Maria""#, false),
+        (r#""J. M.""#, r#""J.""#, false),
+        (r#""J.M.""#, r#""Pieter""#, true),
+        (r#""J.M.""#, r#""Maria""#, true),
+        (r#""J.M.""#, r#""P.M.""#, true),
+        (r#""Jan Willem""#, r#""Johannes""#, true),
+    ] {
+        for (held, fed) in [(one, other), (other, one)] {
+            let (held, fed) = (patient(held, "1958-03-14"), patient(fed, "1985-03-14"));
+            assert_eq!(apart, another(&held, &fed), "{one} {other}");
+        }
+    }
 }

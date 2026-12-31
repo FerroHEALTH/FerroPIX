@@ -1,0 +1,1 @@
+- A second name or an initial in common no longer lets another patient be written over the one who has a number. "Mira" and "Ilse M." with another birth date counted as one, in every domain. Such a message now waits for a data steward under a number a hospital gives itself, and is refused under an `authoritative` one, such as a national number.

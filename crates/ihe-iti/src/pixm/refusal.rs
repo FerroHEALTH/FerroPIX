@@ -62,6 +62,10 @@ pub enum FeedRefusal {
     IdentifierErased,
     /// The surviving identifier of a merge names no active record.
     SurvivorNotFound,
+    /// The message says that the patient died, and states another given name,
+    /// birth date or national number than the living patient who has the
+    /// identifier.
+    DeathRefused,
 }
 
 impl FeedRefusal {
@@ -70,6 +74,7 @@ impl FeedRefusal {
         Self::KeptForDataSteward,
         Self::SaidAnotherPatient,
         Self::AnotherPatient,
+        Self::DeathRefused,
         Self::HolderUnclear,
         Self::Returned,
         Self::NotBegun,
@@ -90,6 +95,7 @@ impl FeedRefusal {
             Self::KeptForDataSteward => "kept-for-data-steward",
             Self::SaidAnotherPatient => "said-another-patient",
             Self::AnotherPatient => "another-patient",
+            Self::DeathRefused => "death-refused",
             Self::HolderUnclear => "holder-unclear",
             Self::Returned => "returned",
             Self::NotBegun => "not-begun",

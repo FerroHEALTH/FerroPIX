@@ -98,14 +98,20 @@ pub fn apart(changed: Changed, held: &Subject, fed: &Subject) -> Result<Changed,
             given: true,
             another: other(held, fed, changed.another != Another::No),
             born,
+            differs: apart,
         },
         (true, false) if is.wanting => Changed {
             given: true,
             born,
             another: if apart { Another::Yes } else { Another::No },
+            differs: apart,
         },
         // One stand-in is given to many, so another date is told; it can be an estimate put right.
-        (false, false) if was.wanting && is.wanting => Changed { born, ..changed },
+        (false, false) if was.wanting && is.wanting => Changed {
+            born,
+            differs: apart,
+            ..changed
+        },
         (true, true) => features::changed(&features::encode(&was.own)?, &is.own, held.birth_month)?,
         _ => changed,
     })

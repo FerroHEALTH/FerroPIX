@@ -23,6 +23,8 @@ use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::order::Standing;
 use crate::feed::unclear::Holder;
+use crate::feed::waiting::person;
+use crate::feed::waiting::reports::reported;
 use crate::feed::whose::{Periods, Target};
 use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
@@ -239,8 +241,7 @@ impl Feeder {
         let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
         if let Some(asked) = target.locked.filter(asked) {
             // Boxed, so the other messages do not carry its size.
-            let keys = self.store.sealer();
-            Box::pin(waiting::ask(&mut *transaction, keys, &asked, patient)).await?;
+            Box::pin(waiting::ask(&mut *transaction, self, &asked, patient)).await?;
         }
         let held = (dated(target.locked), periods);
         let stated = Standing::read(transaction, held, (revising, identity)).await?;
@@ -287,9 +288,8 @@ impl Feeder {
         let (Target { locked, head, from }, stated) = self
             .standing(&mut *transaction, sent, identity, under)
             .await?;
-        let undated = locked.filter(|_locked| stated.periods.is_none());
-        let over = stands(&mut *transaction, undated, identity).await?;
-        let (mut lost, confidentiality) = (Vec::new(), label::stated(message));
+        let over = stands(&mut *transaction, (locked, &stated), identity).await?;
+        let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
         let completed = self
             .completed(
                 &mut *transaction,
@@ -339,7 +339,9 @@ impl Feeder {
                 context,
             )
             .await?;
-        label::state(&mut *transaction, locked.id, confidentiality).await?;
+        let dead = (patient, died);
+        told_apart(&mut *transaction, (&locked, &me), written.changed, dead).await?;
+        label::state(&mut *transaction, locked.id, label::stated(message)).await?;
         stated
             .file(&mut *transaction, (locked.id, revising), since)
             .await?;
@@ -398,18 +400,19 @@ fn listed_since(made: &Completed) -> bool {
     !made.stated.parts.has(Part::Identifiers)
 }
 
-/// Holds the end sent before of the identifier of `identity`, which `undated` is fed under,
-/// against its message, which states no period of it: one that ends later is carried with that
+/// Holds the end sent before of the identifier of `identity`, which `locked` is fed under,
+/// against its message, when that states no period of it: one that ends later is carried with that
 /// end, and one that is over is carried no more. Returns whether it is over.
 ///
 /// What a message leaves out says nothing of the end, and a repeat of an old message leaves
 /// it out as well. No specification governs this: our own design.
 async fn stands(
     transaction: &mut PgConnection,
-    undated: Option<Locked>,
+    (locked, stated): (Option<Locked>, &Standing),
     identity: &mut attempt::Identity,
 ) -> Result<bool, FeedError> {
-    let Some(record) = undated.filter(|record| record.ending.is_some()) else {
+    let undated = |record: &Locked| stated.periods.is_none() && record.ending.is_some();
+    let Some(record) = locked.filter(undated) else {
         return Ok(false);
     };
     // Boxed, so the other messages do not carry its size.
@@ -506,6 +509,37 @@ fn unread_gender(patient: &Patient) -> bool {
         .as_ref()
         .is_some_and(|code| code.value.is_some());
     sent && !Part::Gender.read_in(patient)
+}
+
+/// Refuses a message under a number a system gives itself that `changed` the name or the birth
+/// date of the patient `locked` holds, when its national number is another as well
+/// ([`person::numbered`]), and in every domain one that makes the `patient` a dead one, with the
+/// numbers it `stated` itself, when one of the three is another ([`person::died`]).
+async fn told_apart(
+    transaction: &mut PgConnection,
+    (locked, me): (&Locked, &link::Me<'_>),
+    changed: Changed,
+    (patient, stated): (&Patient, Option<BTreeSet<IdentifierKey>>),
+) -> Result<(), FeedError> {
+    if locked.created || locked.removed || locked.holder == Holder::Settled {
+        return Ok(());
+    }
+    if let Some(mine) = stated.filter(|_mine| reported(patient).is_some()) {
+        let stated = (&mine, me.numbers);
+        // Boxed, so the other messages do not carry its size.
+        Box::pin(person::died(
+            &mut *transaction,
+            locked,
+            stated,
+            changed.differs,
+        ))
+        .await?;
+    }
+    if !changed.differs || locked.holder != Holder::Local {
+        return Ok(());
+    }
+    // Boxed, so the other messages do not carry its size.
+    Box::pin(person::numbered(transaction, locked, me)).await
 }
 
 /// Returns what the revision of `locked` did, which `linked` it, its

@@ -107,9 +107,10 @@ of each patient.
 
 ## Same patient?
 
-A hospital's own number belongs to one patient. When a message gives it another given name and
-another birth date, somebody corrected a registration, or a second patient was entered under the
-number of the first. FerroPIX cannot tell which, so it keeps the message and asks you. Until you
+A hospital's own number belongs to one patient. When a message gives it two of
+another given name, another birth date and another national number, somebody corrected a registration, or a second patient was entered under the
+number of the first. FerroPIX cannot tell which, so it keeps the message and asks you. A message that
+the patient died waits when one of the three differs. Until you
 answer, the number stays with the patient who had it.
 
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
@@ -117,7 +118,10 @@ oldest. The overview says how many there are and how many of them report a death
 both persons side by side with their national numbers, masked, and whether those are the same. The
 page also shows what is linked to the number, when the messages came and what each brings: a death,
 a correction of the name, birth date or sex, or an address. **Another national number is the best
-sign of two patients.** Look in the source system, or ask the ward, before you answer. Give a reason and
+sign of two patients,** such as twins, or a father and son with one name. It can also be a mistyped
+number put right together with the spelling of the name: then the birth date is the same and the
+names are nearly so, as with twins. A newborn who was registered under the mother's national number,
+and a desk that fetches the official data with the number, change several of them at once too. Look in the source system, or ask the ward, before you answer. Give a reason and
 choose:
 
 - **One patient:** the messages are applied in the order they came in, all of them or none.
@@ -126,9 +130,9 @@ choose:
   patient, so what it leaves out goes. A death the number has stays. The number keeps its pseudonym,
   and other systems see the change at once. When the source has sent newer data since, nothing
   changes, and the console says so.
-- **Another patient:** the messages are deleted, and the person's first given name stays as a keyed
-  digest, by which FerroPIX knows them. The source is refused when it sends that person under this
-  number again, whatever the birth date, with the request to use a number of their own. Tell the source as well, and ask
+- **Another patient:** the messages are deleted, and the person's first given name, birth date and national
+  number stay as keyed digests where they differ from the first patient's. The source is refused when
+  it sends any of them under this number again, with the request to use a number of their own. Tell the source as well, and ask
   which results were filed under the wrong number: FerroPIX does not move those.
 
 **At night, when nobody answers:** the number shows the first patient. The second one is not found by
@@ -136,14 +140,18 @@ name, birth date or number. When the patient in the bed is the second one, do no
 number shows. One of two things helps without a steward:
 
 - **it is another patient:** register them under a new number and send that;
-- **it is the same patient with a correction:** send the new name with the birth date as it was, then
-  the birth date in a second message.
+- **it is the same patient with a correction:** send one change at a time: the national number, the name and the
+  birth date each in a message of its own.
 
-**A death waits like the rest.** Until you answer, nobody who asks the index learns of it. The page
+**Answer a death first.** It waits also when only the name, the birth date or the national number
+differs. Until you answer, nobody who asks the index learns of it. The source can go on without
+you: it sends the correction first, then the death. Over ITI-104 the question stays after the
+correction, with the same person on both sides, until the death arrives again: "one patient" writes
+it. The page
 says so above both persons, with the day the message states. "Another patient" deletes it with the
 messages, also when it was of the patient who has the number: then have the source send it again.
 
-A question can also end by itself: the source sends the correction in two messages, or removes the
+A question can also end by itself: the source sends the corrections one at a time, or removes the
 number. When the number is merged into another one, the question stays, and only "another patient"
 is left: have the source send that person again.
 

@@ -460,23 +460,30 @@ with `409` and the console re-reads. No specification governs the
 boundaries: our own design.
 
 - **A message about another person under a number of a `local` domain waits for a steward**
-  (`src/feed/waiting/`, #1428). It is refused in its own transaction when the given name and the
-  birth date both differ, then kept whole and sealed in a second one, beside a question on the
+  (`src/feed/waiting/`, #1428). It is refused in its own transaction when two
+  of the first given name, the birth date and the number of a domain that gives a person one
+  differ (#1447, #1448), or one of them for a message that writes the death of a patient who lives,
+  each as the message itself states it; an `authoritative` number refuses such a death. A number the
+  record no longer has is compared as its Source last stated it. The message is then kept whole and sealed in a second transaction, beside a question on the
   record; `source_record.standing` says that one stands, so an ordinary message learns it from
   the row it locks and runs no statement more. While it stands, a message that states neither the
-  given name nor the birth date held waits too. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
+  given name nor the birth date held waits too, and so does one with the first name of the person
+  who waits that leaves out their number. HL7 v2 answers `AA` with a warning (HL7 v2.5.1
   §2.3.2: a message in a queue as safe as the database may be acknowledged), ITI-104 `422`, since
   FHIR R4 names no accepted status for an update. **One patient** applies what waits in its order
   in one transaction and keeps the patient before, sealed; **another patient** deletes it and
-  keeps a digest of the first given name, by which that person is refused whatever the birth date;
+  keeps digests of the first given name, the birth date and those numbers where they differ, by
+  any of which that person is refused;
   the undo takes either back, "one patient" only while the record is as the answer left it. Each
   carries the version and the last message the steward read. "One patient" keeps a death the record
   has, and tells when what waited was too old to write anything. A question says whether what waits
   reports a death, to the day, whether the national numbers of both are the same, and which kinds of
   change each message brings; one with a death is listed first (`holder_question.death`, cleared by
   the answer). An open one stays listed when its number is merged away. The Source ends a question by
-  its own correction in two messages, which gives the record the first name of that person, or by a
-  removal. A name for a patient without one is taken
+  its own correction in two messages, which gives the record the first name of that person, or, when
+  a death waits, puts every difference right, or by a removal. A death that is not applied then, as
+  one of a whole patient over ITI-104, keeps the question open until it is sent again. A name for a
+  patient without one is taken
   when the dates are at most 7 days apart, none was held, or the one held can be an estimate (a
   year, 1 January) of an adult. No specification governs this: our own design.
 - **The lock order.** A transaction first takes an advisory lock on every
@@ -758,7 +765,7 @@ The identifier a record is fed under ends the same way in an `authoritative` dom
 (`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
-record, and its end changes nothing; a message with another given name and another birth date
+record, and its end changes nothing; a message about another patient
 waits for a steward there (section 4.3, #1428). The next patient fed under an authoritative one gets a record of their
 own: the one before passes the identifier on (`former`) and keeps its versions and its
 person. Whose record a message means is asked when the identifier may be over, when it had

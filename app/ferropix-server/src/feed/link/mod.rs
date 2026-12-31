@@ -138,7 +138,7 @@ pub(super) struct Me<'a> {
 impl Me<'_> {
     /// Returns the identifiers it holds in the domains that give a person
     /// one.
-    fn single(&self) -> impl Iterator<Item = &IdentifierKey> {
+    pub(super) fn single(&self) -> impl Iterator<Item = &IdentifierKey> {
         self.authoritative
             .iter()
             .chain(self.own.as_ref())

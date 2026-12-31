@@ -549,6 +549,7 @@ pub(super) async fn compared(
             own = placeholder::apart(own, held, message)?;
         }
         changed.another = changed.another.max(own.another);
+        changed.differs |= own.differs;
     }
     Ok(changed)
 }

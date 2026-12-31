@@ -138,8 +138,8 @@ A feed that is refused changes nothing:
 | a message that would create or merge a record whose identifier was erased | `422`, `business-rule`; a new identifier of the same patient is taken, also with the same national number. Find out whether the identifier is in use before you drop the message: a patient who is in care again, or a new patient who was given it, is sent under a new one |
 | a revision of an identifier the Source subsumed | `422`, `business-rule`; the diagnostics name the merge, which a data steward can undo |
 | a survivor that names no active record of the domain | `422`, `business-rule` |
-| an identifier that is or was another patient's, when the message does not say whose it is, states another given name and another birth date, names a nameless child with another sex, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
-| another given name and another birth date than the patient who has the identifier, in a `local` domain | `422`, `business-rule`, "not yet in the index, kept for a data steward": the request is kept, and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. FHIR R4 names no status for an update that is kept, so it is not `202` |
+| an identifier that is or was another patient's, when the message does not say whose it is, states another given name and another birth date, names a nameless child with another sex, reports the death of a living patient who differs in given name, birth date or national number, comes before its first day, removes it, or merges two patients who differ | `422`, `business-rule`; the diagnostics say what to send ([each case](../operate/matching.md#a-message-that-is-refused)) |
+| two of another given name, another birth date and another national number than the patient who has the identifier, or one of them in a message that the patient died, in a `local` domain | `422`, `business-rule`, "not yet in the index, kept for a data steward": the request is kept, and a data steward says whether both are one patient ([Same patient?](../operate/steward-guide.md#same-patient)). Do not send it again. FHIR R4 names no status for an update that is kept, so it is not `202` |
 | the same, after a data steward said that it is another patient | `422`, `business-rule`; send them under an identifier of their own |
 
 ### The code of a refusal
@@ -154,6 +154,7 @@ between releases. No profile names these codes, they are FerroPIX's own.
 | `kept-for-data-steward` | is stored and waits for a data steward. Do not send it again |
 | `said-another-patient` | is of another patient, as a data steward said. Send them under an identifier of their own |
 | `another-patient` | states another person than the patient who has the number |
+| `death-refused` | says that the patient died, and states another given name, birth date or national number than the living patient who has the number. Send the correction first, then the death |
 | `holder-unclear` | does not say whose number it is: another patient had it before, or it was removed once |
 | `returned` | is of a former patient of the number and states it for now |
 | `not-begun` | comes before the first day of the number for this patient |
@@ -179,7 +180,9 @@ steward, and does not have to ask somebody itself.
 - It holds for a message that adds or revises a patient, over ITI-104 and over
   [HL7 v2](hl7v2-face.md), in each kind of domain.
 - Another person is one with another given name **and** another birth date. Both messages have to
-  state both, and a name with the `use` `temp` or `anonymous` does not count.
+  state both, and a name with the `use` `temp` or `anonymous` does not count. An initial is no other
+  name than the one it begins, and of initials written together the first one counts: "J.M." can be
+  "Johannes".
   [Who is still written over](../operate/matching.md#the-number-a-record-is-fed-under) says what
   is not caught.
 - It says nothing of a merge, whose sender says that two are one patient, nor of an update of a

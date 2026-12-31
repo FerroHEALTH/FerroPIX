@@ -12,7 +12,7 @@
   "description": "Why FerroPIX refused a message about a patient. OperationOutcome.issue.details of each 422 of Patient Identity Feed FHIR (ITI-104) has one of these codes, and so has ERR-5 of the acknowledgment of Patient Identity Feed (ITI-8), with 99PIX as the coding system. What to do is in the text beside the code. A code can be added in a later version, so treat one you do not know as a refusal that a person looks at.",
   "caseSensitive": true,
   "content": "complete",
-  "count": 14,
+  "count": 15,
   "concept": [
     {
       "code": "kept-for-data-steward",
@@ -28,6 +28,11 @@
       "code": "another-patient",
       "display": "Another patient has the number",
       "definition": "The message states another person than the patient who has the number: another given name and another birth date, or another sex for a patient without a name of their own. Nothing is stored."
+    },
+    {
+      "code": "death-refused",
+      "display": "A death that differs from the patient who has the number",
+      "definition": "The message says that the patient died, and states another given name, birth date or national number than the living patient who has the number. Nothing is stored, and nobody is asked. The correction is sent first, then the death."
     },
     {
       "code": "holder-unclear",

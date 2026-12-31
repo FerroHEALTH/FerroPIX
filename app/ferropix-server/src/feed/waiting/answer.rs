@@ -14,7 +14,8 @@ use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Waiting, digests, firsts, messages, opened, said, sealed, stand, subject};
+use super::person::{self, digests};
+use super::{Waiting, messages, opened, sealed, stand};
 use crate::feed::attempt::current;
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports;
@@ -144,7 +145,7 @@ pub fn before(keys: &Sealer, question: Uuid, sealed: &[u8]) -> Result<Patient, S
 
 /// Returns the patient the head of `record` holds as a message that states all of them, with
 /// each identifier their Source stated and its period.
-async fn whole(
+pub(super) async fn whole(
     connection: &mut PgConnection,
     keys: &Sealer,
     record: RecordId,
@@ -329,14 +330,20 @@ pub async fn another(
     {
         return Err(DecideError::Stale);
     }
-    let person = subject(&said(&waiting));
-    let given = digests(keys, asked.record, firsts(&person));
+    let domains = feeder.store.domains().read(&mut transaction).await?;
+    let held = whole(&mut transaction, keys, asked.record).await?;
+    let given = digests(
+        (keys, &domains),
+        asked.record,
+        (&person::of(&waiting), &held),
+    );
     apart(&mut transaction, answer.question, given).await?;
     let answered = recorded(&mut transaction, (ANOTHER, &asked), &answer.reason, context).await?;
     Ok((transaction, answered))
 }
 
-/// Closes `question` with the answer that the person of the names `given` is another patient.
+/// Closes `question` with the answer that the person told apart by the digests `given` is another
+/// patient.
 async fn apart(
     connection: &mut PgConnection,
     question: Uuid,
@@ -411,8 +418,10 @@ pub async fn undo(
         return Err(DecideError::Stale);
     }
     let before = before.ok_or(DecideError::Stale)?;
-    let person = subject(&whole(&mut transaction, keys, record).await?);
+    let domains = feeder.store.domains().read(&mut transaction).await?;
+    let person = whole(&mut transaction, keys, record).await?;
     let (system, value, patient) = opened(keys, question, &before)?;
+    let given = digests((keys, &domains), record, (&person, &patient));
     let back = Waiting {
         id: question,
         received_at: jiff::Timestamp::now(),
@@ -432,12 +441,7 @@ pub async fn undo(
     {
         return Err(DecideError::Stale);
     }
-    apart(
-        &mut transaction,
-        question,
-        digests(keys, record, firsts(&person)),
-    )
-    .await?;
+    apart(&mut transaction, question, given).await?;
     stand(&mut transaction, record).await?;
     let answered = recorded(
         &mut transaction,

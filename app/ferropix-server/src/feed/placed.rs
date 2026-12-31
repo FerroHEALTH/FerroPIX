@@ -20,6 +20,7 @@ use crate::feed::returned::RETURN;
 use crate::feed::steward::DecideError;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, merging};
+use crate::store::pseudonym::withdrawn;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError};
 
@@ -132,16 +133,6 @@ pub async fn answer(
                 .map_err(DecideError::Feed)?;
         }
     }
-    sqlx::query(
-        "UPDATE pix.pseudonym_question SET state = $2, aside = $3, answered_at = now()
-         WHERE id = $1",
-    )
-    .bind(question)
-    .bind(place.state())
-    .bind(!stays)
-    .execute(&mut *transaction)
-    .await?;
-
     let (action, merge) = if let Some(person) = to.filter(|_| !stays) {
         let merged = give(
             &mut transaction,
@@ -166,6 +157,17 @@ pub async fn answer(
         let action = write::recorded(&mut transaction, PLACE, context, subjects, Some(reason));
         (action.await?, None)
     };
+    sqlx::query(
+        "UPDATE pix.pseudonym_question
+         SET state = $2, aside = $3, answered_at = now(), merge_id = $4
+         WHERE id = $1",
+    )
+    .bind(question)
+    .bind(place.state())
+    .bind(!stays)
+    .bind(merge)
+    .execute(&mut *transaction)
+    .await?;
     let placed = Placed {
         action,
         persons,
@@ -200,11 +202,11 @@ async fn give(
     Ok(merged)
 }
 
-/// Closes the open question about `value`, which `person` was given another way.
+/// Closes the open question about `value`, which `merge` gave to `person` another way.
 pub(super) async fn given(
     connection: &mut PgConnection,
     value: Uuid,
-    person: PersonId,
+    (person, merge): (PersonId, Uuid),
 ) -> Result<(), StoreError> {
     sqlx::query(
         "WITH RECURSIVE within (id) AS (
@@ -212,7 +214,7 @@ pub(super) async fn given(
              UNION
              SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
          )
-         UPDATE pix.pseudonym_question SET answered_at = now(), state =
+         UPDATE pix.pseudonym_question SET answered_at = now(), merge_id = $3, state =
              CASE WHEN first_person IN (SELECT id FROM within) THEN 'first'
                   WHEN second_person IN (SELECT id FROM within) THEN 'second'
                   ELSE 'neither' END
@@ -220,6 +222,28 @@ pub(super) async fn given(
     )
     .bind(value)
     .bind(person.uuid())
+    .bind(merge)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Opens the question again that `merge` answered, once its undo left the pseudonym on
+/// `merged`, which has no record: it is named at nobody only while somebody is asked (#1466).
+pub(super) async fn reopened(
+    connection: &mut PgConnection,
+    merge: Uuid,
+    merged: PersonId,
+) -> Result<(), StoreError> {
+    sqlx::query(concat!(
+        "UPDATE pix.pseudonym_question q
+         SET state = 'open', answered_at = NULL, aside = true, merge_id = NULL
+         FROM pix.pseudonym s
+         WHERE q.merge_id = $1 AND s.value = q.value AND s.person_id = $2 AND ",
+        withdrawn!("s"),
+    ))
+    .bind(merge)
+    .bind(merged.uuid())
     .execute(&mut *connection)
     .await?;
     Ok(())

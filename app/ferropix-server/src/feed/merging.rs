@@ -24,7 +24,7 @@ use crate::feed::link::merge::Recording;
 use crate::feed::link::{self, MergeKind};
 use crate::feed::steward::{DecideError, refuse_contradicting};
 use crate::feed::write::{self, Subjects};
-use crate::feed::{Context, FeedError, announce, gained, undone};
+use crate::feed::{Context, FeedError, announce, gained, placed, undone};
 use crate::store::pseudonym::withdrawn;
 use crate::store::record::{PersonId, RecordId};
 use crate::store::{Store, StoreError};
@@ -341,6 +341,7 @@ pub(super) async fn undo(
         };
         let said = asked.whose.unwrap_or(Whose::Unknown);
         minted = belonging::settle(&mut *connection, &held, sides, said).await?;
+        placed::reopened(&mut *connection, merge, leaving).await?;
     }
     let mut changes = Vec::new();
     for person in std::iter::once(survivor).chain(merged) {

@@ -205,7 +205,7 @@ pub async fn give(
         other => ReturnError::Feed(other),
     })?;
     if spare.is_some() {
-        placed::given(&mut transaction, asked.value, person).await?;
+        placed::given(&mut transaction, asked.value, (person, merged.merge)).await?;
     }
     announce::minted(&mut transaction, store, person, domain).await?;
     let returned = Returned {

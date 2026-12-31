@@ -13,6 +13,177 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.79] - 2026-12-31
+
+**This release concerns every hospital that sends patients under its own numbers, those of a `local`
+domain.** Up to v0.0.78 a message about another person under such a number was written over the
+patient who has it. Now it waits until a data steward says whether both are one patient. **So
+somebody has to answer, also at night, before you upgrade.** Under a number of an `authoritative`
+domain, such as an insurance number, more messages are refused than under v0.0.78.
+
+**It also repairs a fault that shows from 1 January 2027** (#1458): when last year's card is sent again after
+this year's, the number finds nobody. See the change of the year below.
+
+**You do not have to upgrade tonight.** This release needs a data steward who answers, also at night.
+Without one, stay on v0.0.78 over the change of the year, and do what [its
+page](https://github.com/FerroHEALTH/FerroPIX/releases/tag/v0.0.78) asks for 31 December and 1 January:
+
+- send no batch that repeats last year's dates once the new ones are in;
+- run the query of that page on 31 December and on 1 January;
+- have the source send each patient it lists unchanged, with the new period and a new EVN-2. The number
+  then finds them again (tried on v0.0.78, runs 52888516959 and 52889359752).
+
+Until you upgrade, v0.0.78 still writes another person over the patient who has a hospital's own number.
+Upgrade when the steward is named.
+
+**Do you run FerroBRIDGE? Let one person answer in both, in FerroPIX first and then the same in
+FerroBRIDGE.** FerroBRIDGE asks its own operator about such a message as well, and it does not know what a
+data steward answered here. When somebody says "same patient" there on a result that waits, before "one
+patient" here, that result goes into the record of the first patient, also when it is of the second person
+(read in the code of v0.0.50). Said on a registration, it does no harm: the entry there is `parked` with the
+reason `feed-refused` until the answer here, and nothing of the second person is stored (run 52902172352 of
+FerroBRIDGE, with its code after v0.0.50). What got `AE` has to be sent again. The [upgrade
+page](https://ferropix.eu/docs/operate/upgrades.html) has each case.
+
+**Before the upgrade:**
+
+1. **Say who the data steward is.** It is somebody who can look in the source system or ask the
+   ward. Say also who answers at night and at the weekend. The
+   [steward guide](https://ferropix.eu/docs/operate/steward-guide.html#same-patient) tells how.
+2. **Say who reads the list and the gauges.** **Same patient?** in the console lists what waits,
+   deaths first. Set an alarm on `ferropix_questions_deaths` above 0, and on
+   `ferropix_questions_open` and `ferropix_questions_oldest_age_seconds`.
+3. **Count the work.** The [upgrade page](https://ferropix.eu/docs/operate/upgrades.html) has two
+   queries over your own store: how often a number got another person, by month, and in which
+   records. A pair can also be a correction.
+4. **Have your interface engine report the warning.** Over HL7 v2 a message that waits is answered
+   with `AA` and an ERR segment: severity `W`, code `207`, `kept-for-data-steward` in ERR-5 and a
+   text that begins with "not yet in the index, kept for a data steward". **That `AA` does not mean
+   done.** An engine that reads MSA-1 alone sees no difference. Do not send the message again. Over
+   ITI-104 the answer is `422` with the same code, and the message is kept all the same.
+5. **Say who reads the refused messages each day.** Under an `authoritative` number a refused message
+   is not kept, and nobody in FerroPIX is told, also when it reports a death (#1443).
+6. **Tell the desk that registers deaths:** a death with another first given name, birth date or
+   national number is not written at once. Send the correction first, then the death in a new message.
+7. **Have the systems that register an unknown patient or a newborn send the name with the use
+   `temp`,** `TEMP` in XPN-7. Then the real name is taken in the ordinary cases.
+8. **Back up the store.** Two migrations run at the start: one makes the tables for what waits, one
+   gives the rights on them. A rollback to v0.0.78 needs this backup.
+
+**The change of the year, for the numbers of an `authoritative` domain:** a message that was sent before the
+upgrade and is repeated after it was not tried; in the code, the period v0.0.78 stored counts like one
+that v0.0.79 stored. Up to v0.0.78 last year's card,
+sent over HL7 v2 with a new EVN-2 after this year's, replaced the new period, and from 1 January the
+number found nobody (#1458). Now the new period stands and the source gets a warning. The upgrade
+repairs no number that ended this way: the [upgrade page](https://ferropix.eu/docs/operate/upgrades.html)
+has a query that lists them. Have the source send each patient unchanged with the new period and a new
+EVN-2.
+
+**On the day:**
+
+- **Stop every replica of v0.0.78 before the first one of v0.0.79 starts.** An older one still writes
+  another person over the patient, and the new one cannot see that it runs.
+- Upgrade the console with the server: the list and the answers are in it.
+- Open **Same patient?** a few times on the first day, and answer the deaths first.
+
+**When the data was mixed before the upgrade:**
+
+- **The upgrade repairs nothing and asks nothing by itself.** A patient who was written over stays so.
+  The second query of the upgrade page finds the ones who had another first given name and birth date.
+- **The next message of the patient who had the number first waits,** since the number now shows the
+  other one. When the papers say that the number is theirs, "one patient" gives it back to them,
+  with the pseudonym it always had. The other person then needs a number of their own. "Another
+  patient" is wrong here: the rightful patient is refused from then on, until you undo it.
+- **Does the other person have a record of their own, under their national number, from another source?**
+  Then both became one person, and "one patient" is refused as long as they are. **Undo the merge that
+  joined them first,** with **Undo latest merge** on the page of the person, and then answer: each has their
+  own records and pseudonym again. Go by the time of the merge: the dialog can
+  show one name twice. Do not take a record out instead: the first patient can then be left with the other
+  one's pseudonym. The [steward
+  guide](https://ferropix.eu/docs/operate/steward-guide.html#same-patient) has the steps.
+- **What other systems stored in between stays where it is.** Look at what is linked to both, and in
+  the systems that asked FerroPIX, such as the openEHR record.
+
+**Known faults in this release:**
+
+- **"One patient" that joined another person takes two steps to undo** (#1460): the merge first, and then the
+  answer. The undo of the answer is refused until then. The page says above both persons whom "one patient"
+  can join. What other systems stored between the answer and the undo of the merge can be in the record of
+  the wrong one of the two, and FerroPIX does not move it. When a record was taken out first, the other
+  patient keeps a new pseudonym. Until what was filed under the old one is moved, a system that asks for
+  them finds an empty record: their earlier results, allergies and medicines are still under the old one.
+- **After a wrong merge use Undo latest merge, not Take out:** Take out leaves the other person's pseudonym
+  with the first patient, and a system that reads what is filed under former pseudonyms can show the other
+  person's record (#1466, read in the code).
+- **Two children who wait for a steward are joined at the next message after their fifth birthday, and
+  nobody is asked** (#1421). A steward looks in the queue of pairs for children who turn five soon and
+  decides each pair before that day: "not a match" when they are two, such as twins. When it has
+  happened, undo the merge or take the record out on the page of the person.
+- **Under an `authoritative` number a message with another given name and another birth date is refused
+  and not kept,** and so is a death with one difference (#1443). A system that repeats the death in
+  every message cannot send the correction without it: somebody has to send the correction by hand.
+- **A death that one source states can be hidden by another source's later change** (#1420). Look at the
+  records of the patient, not only at the answer. An XCPD answer never states a death (#1422).
+- **An unchanged repeat of one hospital's record brings back what another removed,** such as an old
+  address (#1382).
+- **Not every second person under a hospital's own number is caught:** twins, or a father and son with
+  one given name, of whom one never had a national number in a message; a message without a name or a
+  birth date; and a person who is sent one change at a time.
+- **Without periods a next patient who shares the given name or the birth date is written over the one
+  before,** with a warning at the field that changed, and with none when both are the same (#1432).
+- **Over ITI-104 an old request that is sent again can take a last day away** (#1437).
+- **One last day replaces another without a warning** when FerroPIX does not know which message is the
+  later one, as after an ITI-104 request (#1459).
+- **Three rarer orders of messages:** a next period that has not begun is lost after a later message
+  without days (#1439); an old message with a former name, sent again after the last day, begins a
+  second patient (#1440); a last day alone that a former patient had too decides for the wrong one
+  (#1435).
+- **A patient without a full birth date or a given name** cannot be corrected under a number that was
+  removed or passed on (#1417, #1433), and a late message without a full birth date can put a former
+  patient's name on the present one (#1431).
+- **A merge under a number that was removed once** does not ask whose it is (#1430).
+- **Twins can still become one patient** when their records arrive more than 180 days after the birth
+  (#1384).
+- **The next holder of a number whose record was merged away is refused** (#1381).
+- **A change of a domain's time zone leaves the days the store already read** (#1380).
+- **Messages that already waited when a subscription reached its `end` still go out** (#1396).
+- **`$match` calls a patient `certain` on little.** Have a person look before a system acts on it (#1239).
+
+Most of these were found by reading the code, and no run shows them.
+
+**For who builds on the crates:** `ihe-iti` 0.46.1 and `nl-generic-functions` 0.46.0.
+`SourceError::Rejected` of `ihe-iti` has a new field, so code that names its fields does not compile
+until it is changed.
+
+### Added
+
+- **Same patient?** in the console lists the messages that may be about another patient, shows both persons side by side, and takes one patient, another patient or the undo, with a reason. The operator API has it under `/operator/questions`, a message that reports a death says so with its day and stands first, the overview counts what waits and how many of them report a death, and `/metrics` has `ferropix_questions_open` and `ferropix_questions_oldest_age_seconds` (#1428).
+- The upgrade page has two queries over your own store: how often a number of a hospital got another person, by month, and in which records (#1450).
+- Each `422` of ITI-104 says why in `OperationOutcome.issue.details`, by a code of `https://ferropix.eu/fhir/CodeSystem/feed-refusal`, among them `kept-for-data-steward` and `said-another-patient`. The acknowledgment of ITI-8 has the same code in ERR-5. The texts stay as they were (#1453).
+- The `CapabilityStatement` states with the extension `https://ferropix.eu/fhir/StructureDefinition/number-holder-kept` that a message about another person is never written over the patient who has the number. Stop every replica of an older release before the first new one starts (#1453).
+- `ihe-iti` 0.46.1: `SourceError::Rejected` has the codings of a refused feed, `pixm::refusal::FeedRefusal` reads those of a FerroPIX and `pixm::refusal::NumberHolder` reads the statement. A server answer takes a coding with `Answer::coded`. `nl-generic-functions` 0.46.0 takes this `ihe-iti` (#1453).
+- The metrics have `ferropix_questions_deaths`, the open questions with a message that reports a death, and `ferropix_questions_oldest_death_age_seconds`, how long ago the oldest was asked. Set an alarm on the first above 0 (#1456).
+- **Same patient?** says above both persons whom "one patient" can join by a national number of the message: how many records, from which sources, and whether both have a pseudonym. `GET /operator/questions/{id}` has it in `joins`, and the read is recorded for each person it counts (#1460).
+
+### Fixed
+
+- A message that differs from the patient who has the number in two of the first given name, the birth date and the national number is no longer written over that patient under the numbers a hospital gives itself, those of a `local` domain. A second person took the place and the pseudonym of the first there. The message now waits, sealed, until a data steward says whether both are one patient. HL7 v2 answers `AA` with a warning that it is not yet in the index, and ITI-104 `422`. A message that the patient died waits when one of the three differs from the living patient who has the number. Twins, or a father and son with one name, without two national numbers, and changes sent one at a time are not caught, apart from such a death. Read [the upgrade page](https://ferropix.eu/docs/operate/upgrades.html) first: somebody has to answer (#1428).
+- A last day of a number that arrives over HL7 v2 after a newer message without days is stored. It was dropped and the source was not told, so the next patient could be written over the one before. When the period held has no time, the late one is not stored, and the answer now has a warning (#1438).
+- The quickstart starts on Linux with its commands as written. They wrote the
+  secret files as `0600`, which the server (uid 65532) could not read. The
+  files are now `0644` in a `./secrets` directory only you can open (`0700`).
+  In a directory where the start failed, run `docker compose down --volumes`
+  and then the commands of the page again: the database made its role without
+  a password (#1445).
+- With rootless Podman the quickstart's console step no longer fails: it
+  leaves the running services as they are (`--no-recreate`) (#1445).
+- A second name or an initial in common no longer lets another patient be written over the one who has a number. "Mira" and "Ilse M." with another birth date counted as one, in every domain. Such a message now waits for a data steward under a number a hospital gives itself, and is refused under an `authoritative` one, such as a national number (#1447).
+- A message that a patient died is no longer written on a living patient who has the number and differs in the first given name, the birth date or the national number: one difference is enough. Under a number a hospital gives itself it waits for a data steward, and under an `authoritative` one it is refused with `AE` or `422`, which says to send the correction first and then the death (#1448).
+- "One patient" on a message that waits says why it is refused, with what helps, in the console and as the problem `message-refused` or `retired`. It was answered with `500` and no reason. Nothing is changed by a refused answer (#1449).
+- The undo of "one patient" stores what the source sent in the meantime about the patient who is back, and ends its question. That question asked whether a patient is the same as themselves, and "another patient" deleted the message, which could be a death (#1451).
+- The last day of an old card, sent again after the new period, no longer replaces it. Over HL7 v2 with a new EVN-2 the number then found nobody, and before the first day of the new period the answer had no warning. The new period stands, and the source gets a warning (#1458).
+- "One patient" and its undo are refused with the problem `still-one-person` while the other patient would stay in the person, by the merge the answer made or by a record of their own. The steward undoes that merge first, and each patient has their own records and pseudonym again. It was answered as done while two patients stayed one person (#1460).
+
 ## [0.0.78] - 2026-12-30
 
 **This release concerns a hospital that sends patients under a number of an `authoritative`

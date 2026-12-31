@@ -1,1 +1,0 @@
-- The metrics have `ferropix_questions_deaths`, the open questions with a message that reports a death, and `ferropix_questions_oldest_death_age_seconds`, how long ago the oldest was asked. Set an alarm on the first above 0.

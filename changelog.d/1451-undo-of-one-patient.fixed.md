@@ -1,1 +1,0 @@
-- The undo of "one patient" stores what the source sent in the meantime about the patient who is back, and ends its question. That question asked whether a patient is the same as themselves, and "another patient" deleted the message, which could be a death.

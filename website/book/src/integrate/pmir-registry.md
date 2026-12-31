@@ -265,6 +265,14 @@ administrator gives a subscription to another client, for one that got a new id
   `valueBoolean` `true`. It states that the feed goes on with the first message
   not taken, which PMIR leaves open, so a subscriber can rely on it without
   comparing versions. A Registry without it does not state this.
+- **Pseudonyms:** each `Subscription` FerroPIX answers with also carries the extension
+  `https://ferropix.eu/fhir/StructureDefinition/subscription-pseudonyms`. Its part
+  `carried` is `false` when the feed carries no pseudonyms, and `text` then says so in
+  words. Log that text: the messages themselves do not show that pseudonyms are left
+  out. When your client may read the pseudonyms of a domain, the text says that too and
+  what to ask of the administrator. It names no domain. No text comes with a feed that
+  leaves nothing out. Every answer states it (create, read and update), so after the
+  administrator changed the list, the next read shows it ([Pseudonyms](pseudonyms.md)).
 - **Enable and disable:** `PUT {base}/fhir/Subscription/{id}` with `status`
   `off` disables it, and with `requested` enables it again. A disabled
   subscription is sent nothing: messages that already waited go out once it is

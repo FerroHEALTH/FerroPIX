@@ -13,6 +13,161 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.80] - 2027-01-01
+
+**With FerroEHR 6.0.0-rc22: keep FerroEHR out of `subscriber_client_ids` until the candidate after it**, because
+rc22 refuses each message that gives a pseudonym to another patient, and then the later changes of that patient
+too ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). The files of rc22 do
+not name it there. **Is it on the list already?** No run shows what happens when FerroEHR is taken off, so leave
+it there, and do what the table below asks of who runs FerroEHR "on the list".
+
+**This release concerns every site where another system reads pseudonyms from FerroPIX, FerroEHR among
+them.** When two patients were held for one by mistake, results of both were filed under one pseudonym.
+Up to v0.0.79 that pseudonym stayed with the first patient when the records were taken apart, so results
+of one patient could be shown at the other, and nobody was asked. Now each patient has a pseudonym of
+their own, and a data steward is asked whose the old one is.
+
+**No system reads pseudonyms from you? Then nobody has to do anything for this change.**
+
+## Who has to act
+
+| Who | What | When |
+|---|---|---|
+| Who runs FerroPIX | Count the questions the upgrade will ask, with the query of the [upgrade page](https://ferropix.eu/docs/operate/upgrades.html). It names nobody and writes nothing. | before |
+| Who runs FerroPIX | Set an alarm on `ferropix_questions_pseudonyms_current` above 0: results of another patient can stand in a record that is open. | before |
+| Who runs FerroPIX, when a system takes pseudonyms from the feed | Look for `its feed carries none` in the log of the start. The line names a client that may read a pseudonym domain and is sent no pseudonyms. If that system takes them, an administrator adds the client to the list on the page of the domain in the console ([upgrade page](https://ferropix.eu/docs/operate/upgrades.html)). | after |
+| Who runs FerroEHR 6.0.0-rc22 | After the answer "the other patient" or "a mix of both", the record in question opens by the number of neither patient until somebody corrects the `PERSON`, on the list or not ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). Have somebody there who can. | before the first answer |
+| Who runs FerroEHR 6.0.0-rc22, with FerroEHR on the list | Run `ferroehr pmir list` every day and look for `pseudonym-held`. A corrected number can cause one with nobody present ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). | from then on |
+| Who runs FerroEHR, with FerroEHR on the list | Give FerroPIX's feed client the `write_care_relationship` grant before the first message. FerroEHR refuses each message that writes a pseudonym without it ([run 53021366754](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53021366754)). | before |
+| Who runs FerroEHR, with FerroEHR on the list | Look in `ferroehr pmir list` for `commit`. FerroEHR refuses to write the `PERSON` of a patient with a sign-in, and rc22 then refuses the whole message, in the run a load of 50 patients ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000), FerroHEALTH/FerroEHR#8867). | after |
+| The data steward | Be there on the day of the upgrade when the count is above 0, and answer the same day. Look with a clinician whose results they are. | the day itself |
+| The data steward | Answer each new question under **Same patient?**. The ones about a pseudonym a patient still has stand at the top, below the deaths alone. | from then on |
+| Who builds another system that receives the messages | Read the `Patient` extension [`pseudonym-in-question`](https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question). Without it: stop showing a pseudonym that is no longer among a patient's identifiers. One message can be about both patients. | before |
+| Who calls the operator API | `Take out` and the undo of a merge name the `questions` they leave. `GET /operator/pseudonyms/questions` lists them, and `POST .../{id}/answer` answers one. Passing over a message with an answer is refused with `answer-in-message` until `load` says whether the subscriber is sent the last words again. | before |
+
+## What a clinician sees until the answer
+
+- **The current pseudonym** stays with the first patient, so the record goes on and nothing is emptied.
+  Results of the other patient can stand in it.
+- **A former pseudonym** stays with the first patient too, unless a record of both was there when it was
+  made. That one, and each former one the upgrade asks about, is named at neither patient: earlier
+  results, allergies and medicines can be missing from a record until the answer.
+- **After an undo** each patient has what they had before the merge, and results of the other can stand
+  in it.
+
+With the FerroEHR candidate after 6.0.0-rc22, and FerroEHR on the list, FerroEHR says on the records of both
+patients that they are in doubt, and the record follows the steward's answer by itself ([run 53034985704](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53034985704)). After a
+**Take out** both patients can carry the same number of an authoritative domain. That candidate then keeps the
+notice after the answer, until the number is corrected where it was entered ([run 53034985704](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53034985704)).
+
+## When a question is asked
+
+- A source corrects the number that put its record into a person. Nobody is present then, so the
+  question waits in the list (#1470).
+- A steward uses **Take out** or undoes a merge. The console opens the question at once, with every
+  patient it can be of and their masked numbers. "Cancel" leaves it on the list (#1472, #1473).
+- A pseudonym that was given back after a restore: also when its record leaves (#1474).
+- The upgrade finds a record that left a person before, in either way.
+
+"A mix of both, or nobody can tell" empties the first patient's record when they still have the
+pseudonym. Are only a few documents of the other patient? Cancel, have those moved, and then choose the
+first patient.
+
+An answer that was wrong can be given again, under **Answered**, or by the undo of its merge.
+
+## A subscriber that gets no pseudonyms is told so
+
+Since v0.0.72 a feed carries pseudonyms only when the domain names its client in
+`subscriber_client_ids`. A client that was not on that list got a feed without them, and nobody was
+told. Now each answer to its `Subscription` says it, and so do the log, the page of the domain in the
+console, `GET /operator/subscriptions` and `ferropix config check`. Who gets pseudonyms does not change
+(#1481).
+
+A `[[pseudonym_domain]]` in the file is stored once, and a later change of it in the file does nothing.
+The start now logs a warning when the two differ.
+
+## Known, and not in this release
+
+- **A laboratory that corrects each number of its patient to one that nobody has yet stays with the first
+  patient** (#1485). In the run the laboratory first sent the national number and the hospital's number of another
+  patient of the same name and birth date, and then corrected both. FerroPIX kept the record where it was
+  (run 53044954473), and in FerroEHR the laboratory's number still opened the first patient's record, and the
+  first patient's number the laboratory's earlier results. v0.0.79 has this too
+  ([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)). It concerns each site where a
+  laboratory sends the hospital's number with its own. After such a correction, look up the laboratory's number in
+  the console. When it stands with the first patient, take the record out yourself. A correction to a
+  number that another patient has did move the record to that patient in the same run.
+- When a source corrects a number, its record stays in the wrong patient if a steward or a source merged
+  that patient, also when the merge had nothing to do with the record. The pair waits in the queue: take
+  the record out yourself (#1478). v0.0.78 and v0.0.79 have this too.
+- Neither the upgrade nor a later Take out asks about a former pseudonym that only records of the first
+  patient were there for, although results of the other can stand under it (#1477).
+- Without a time zone for its domain, a number that passes to another patient is held by both for up to 26
+  hours around the change of day, and ITI-83 answers `409` "pending review". Nobody has to resolve it: it ends
+  by itself (#1480). v0.0.79 has this too, and its page says how to name the time zone.
+
+### Added
+
+- "Take out" and "Undo latest merge" open the question whose the results are that were filed while
+  two patients were one person, with both patients and the answer. The current pseudonym stays with
+  the person the record left until then, and one that the other patient had before goes back to
+  them. The operator API names the questions in `questions`, and
+  `GET /operator/pseudonyms/questions?ids=` lists them. The undo of an answer opens its question again.
+  The third answer, `neither`, reads "A mix of both, or nobody can tell", and each patient of a
+  question has their masked `numbers`, which tell twins apart (#1466).
+- The messages to a subscriber that gets pseudonyms say which ones can be of two patients and what
+  a steward answered, by the `Patient` extension
+  `https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question` (#1470).
+- An answer that left a pseudonym at the patient who had it can be given again, under "Same
+  patient?", "Answered" (#1470).
+- Passing over a message that says whose a pseudonym is asks whether the subscriber is sent the last
+  word on each afterwards (`load` in `POST /operator/deliveries/{id}/skip`) (#1470).
+
+### Changed
+
+- The upgrade asks a steward about the pseudonyms that can be of a patient whose record was taken out
+  in an earlier version: those made for them or while both were one person, and the current one of the
+  first patient, whoever it was made for. What is filed under a former one is shown at neither patient
+  until the answer, so count the questions first and answer them the same day ("Upgrading the server") (#1466).
+- The upgrade also asks about records that left a person by a corrected number, and tells the
+  subscribers which pseudonyms are open (#1470).
+
+### Fixed
+
+- After a record is taken out of a person, or a merge is undone, each of the two patients has a
+  current pseudonym of their own at once. After **Take out**, every pseudonym stayed with the first
+  patient before and nobody was asked, so a consumer found the results of both there (#1466).
+- When a source corrects the number that put its record into a person, the current pseudonym stays
+  with the first patient until a steward says whose it is, whoever it was made for: results of both
+  can be filed under it. Each of the two has one of their own from then on. The question stands at the
+  top of "Same patient?", below the deaths alone, and `ferropix_questions_pseudonyms_current` counts it (#1470).
+- **Take out** and **Undo latest merge** ask about every pseudonym that can hold results of both
+  patients. An undo gives each patient back what they had before the merge, whichever of the two was
+  the survivor. A former pseudonym that can be of either stays with the patient the record left until
+  the answer; only one made while the records of both were there is shown at neither (#1472).
+- The question whose results these are says when an answer leaves the first patient's record empty,
+  and what to do with a mix of both (#1472).
+- The question whose a pseudonym is names every patient it can be of. When a second record left the
+  same person before a steward answered, its patient was not in the question, and nobody asked about
+  them afterwards. `others` in `GET /operator/pseudonyms/questions` has every patient but the first,
+  and `whose` in the answer takes the `person` of one of them (#1473).
+- When the first patient is erased before a subscriber got the answer that a pseudonym is theirs, the
+  other patients are still told that it is not theirs (#1473).
+- A pseudonym that was given back no longer leaves its patient without a question when the record it
+  was given back by is taken out or moves by a corrected number. As the only one of the patient it
+  stays with the person the record left, and a steward says whose the results under it are (#1474).
+- A source that corrects a number takes its record out of the wrong patient also when a pseudonym was
+  given back to that patient. The record stayed there before, so two patients went on as one (#1474).
+- The start logs a warning when a `[[pseudonym_domain]]` in the file differs from the domain the
+  store holds. It names the domain, the settings that differ and where to change them. The store's
+  settings are used, as before, and `ferropix config check` says so. The warning ends when the file
+  states the same settings or no longer has the entry (#1481).
+- A subscriber whose feed carries no pseudonyms is told so. Each answer to its `Subscription`
+  states it in the extension `subscription-pseudonyms`, in words it can log and without the name
+  of a domain. The operator sees it in the log, in `GET /operator/subscriptions`, on the domain's
+  page in the console and in `ferropix config check`. Who gets pseudonyms does not change
+  ([Pseudonyms](https://ferropix.eu/docs/integrate/pseudonyms.html)) (#1481).
+
 ## [0.0.79] - 2026-12-31
 
 **This release concerns every hospital that sends patients under its own numbers, those of a `local`

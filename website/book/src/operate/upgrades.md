@@ -532,22 +532,24 @@ When `questions` is above 0, have a steward ready on the day of the upgrade. The
   the answer, so results of the other patient can be shown there. They stand first in the list, and
   `ferropix_questions_pseudonyms_current` counts them.
 
-**With FerroEHR 6.0.0-rc21 the steward's answer alone does not close the record.** Its identity feed
-refuses a message that takes a pseudonym from a patient in any way but the undo of a merge, as
-`pseudonym-held`, and changes nothing. So the record still opens by the first patient's number until
-somebody corrects the `PERSON`:
+**With FerroEHR 6.0.0-rc22 the steward's answer alone does not bring a record to its patient.** Seen in a run of
+v0.0.80 beside the code of rc22
+([run 53039353000](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53039353000)), with FerroEHR in
+`subscriber_client_ids` and without:
 
-- It refuses the message after a **Take out** that gives a former pseudonym back to the other patient,
-  after an answer that gives them one, after "A mix of both, or nobody can tell" about a current one, and after a
-  corrected number that gives a former pseudonym to the other patient, which happens with nobody
-  present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
-- Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
-  although FerroPIX names it at nobody, and after "A mix of both, or nobody can tell" about a former one too: it
-  does not read `pseudonym-in-question`.
+- After "the other patient" or "A mix of both, or nobody can tell" about a current pseudonym, the record opens
+  by the number of neither patient until somebody corrects the `PERSON`.
+- After a corrected number that gives a former pseudonym to the other patient, which happens with nobody
+  present, what is filed under it still opens by the first patient's number.
 - The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
 
+**Keep FerroEHR out of `subscriber_client_ids` with rc22.** The files of rc22 do not name it there. On the list,
+rc22 refuses each message that gives a pseudonym to another patient as `pseudonym-held`, with every other patient
+in it, and then the later changes of that patient too. When it is on the list already, leave it there: no run shows
+what happens when it is taken off. Run `ferroehr pmir list` every day then, and look for `pseudonym-held`.
+
 This holds until [FerroHEALTH/FerroEHR#8840](https://github.com/FerroHEALTH/FerroEHR/issues/8840) is
-in the release you run. It is read in the code of rc21: no run of both together shows it yet.
+in the release you run.
 
 **The upgrade tells the subscribers.** Each one that gets the pseudonyms of a domain with a question is
 sent the patients in question, 50 to a message and only while nothing else waits for it. The messages say

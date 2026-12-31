@@ -13,7 +13,6 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{self, HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
 
-use super::BSN_SYSTEM;
 use super::decisions::patient;
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::merges::{revert, revert_preview};
@@ -23,6 +22,7 @@ use super::pseudonyms::{
     EHR, NAMESPACE, ask, clinical, current_and_old, person_of, pseudonyms, token,
 };
 use super::waiting_person::{another, asked, one, questions, undo};
+use super::{BSN_SYSTEM, bsn};
 
 /// The patient who had the number first, with a national number of her own.
 const FIRST: Message = MIRA.local().national(1);
@@ -307,12 +307,11 @@ async fn one_of_two_records_taken_out_leaves_the_undo_of_the_answer_refused() {
     sent.taken(FIRST, &[]).await;
     let held = identifiers(&sent).await;
     sent.taken(ILSE, &[]).await;
-    let mut second = ILSE.patient();
-    second["identifier"] = serde_json::json!([
-        {"system": LABORATORY_DOMAIN, "value": "L-1"},
-        second["identifier"][0]
-    ]);
-    let second = serde_json::from_value(second).expect("a patient");
+    let second = serde_json::from_str(&format!(
+        r#"{{"resourceType":"Patient","identifier":[{{"system":"{LABORATORY_DOMAIN}","value":"L-1"}},{{"system":"{BSN_SYSTEM}","value":"{}"}}],"name":[{{"family":"Verschuur","given":["Ilse"]}}],"gender":"female","birthDate":"1950-11-30"}}"#,
+        bsn(0).expose()
+    ))
+    .expect("a patient");
     let fed = sent.pix().feed(LABORATORY_DOMAIN, "L-1", &second).await;
     assert!(fed.status.is_success(), "{}", fed.body);
     sent.refused(SECOND).await;

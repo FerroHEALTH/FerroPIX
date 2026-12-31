@@ -62,10 +62,10 @@ CREATE UNIQUE INDEX pseudonym_question_open_key ON pix.pseudonym_question (value
 -- without a record: nobody is shown it, and the first patient is whose record was there too.
 DO $$
 DECLARE
-    doubt record;
-    holder uuid;
+    asked record;
+    nobody uuid;
 BEGIN
-    FOR doubt IN
+    FOR asked IN
         WITH RECURSIVE same (action, id) AS (
             SELECT s.id, s.record_id FROM pix.steward_action s WHERE s.kind = 'separate'
             UNION
@@ -111,12 +111,12 @@ BEGIN
         WHERE d.person <> d.second_person AND (d.theirs OR d.empty)
         ORDER BY d.value, d.at DESC, d.action DESC, d.second_person
     LOOP
-        IF doubt.aside THEN
-            INSERT INTO pix.person DEFAULT VALUES RETURNING id INTO holder;
-            PERFORM pix.hand_over(doubt.value, holder, true);
+        IF asked.aside THEN
+            INSERT INTO pix.person DEFAULT VALUES RETURNING id INTO nobody;
+            PERFORM pix.hand_over(asked.value, nobody, true);
         END IF;
         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-        VALUES (doubt.value, doubt.first_person, doubt.second_person, doubt.aside);
+        VALUES (asked.value, asked.first_person, asked.second_person, asked.aside);
     END LOOP;
 END
 $$;

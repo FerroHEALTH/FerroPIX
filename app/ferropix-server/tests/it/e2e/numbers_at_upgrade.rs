@@ -25,7 +25,7 @@ use super::waiting_person::{asked, asking, one};
 use super::{BSN_SYSTEM, bsn};
 
 /// The queries of the page, in its order.
-fn queries() -> Vec<String> {
+pub(super) fn queries() -> Vec<String> {
     book::blocks("sql")
         .expect("the book is read")
         .into_iter()

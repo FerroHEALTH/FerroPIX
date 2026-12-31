@@ -18,6 +18,7 @@ use http::StatusCode;
 use super::admin;
 use super::apart::{HOSPITAL, LABORATORY, feed, latest_merge, page, person_of, separate};
 use super::merges::{merge, preview, revert, revert_preview};
+use super::numbers_at_upgrade::queries;
 use super::operator::{document, get, post};
 use super::pixm::{Answer, Harness};
 use super::pseudonyms::{current_and_old, started};
@@ -205,8 +206,9 @@ async fn before_the_upgrade(harness: &Harness) {
 }
 
 /// Takes the laboratory's record out as the versions before 0118 did, which left every
-/// pseudonym where it stood, and upgrades the store.
-async fn taken_out_before(harness: &Harness) {
+/// pseudonym where it stood, and upgrades the store. Returns what the query of the upgrade page
+/// counts before it: the questions, and those about one that is then shown at nobody.
+async fn taken_out_before(harness: &Harness) -> (i64, i64) {
     before_the_upgrade(harness).await;
     for statement in [
         "WITH moved AS (
@@ -229,9 +231,15 @@ async fn taken_out_before(harness: &Harness) {
             .await
             .expect("the record is taken out");
     }
+    let query = queries().pop().expect("the last query of the page");
+    let counted = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the query of the page runs");
     schema::apply(&harness.store)
         .await
         .expect("the store upgrades");
+    counted
 }
 
 #[tokio::test]
@@ -246,7 +254,11 @@ async fn the_upgrade_asks_whose_a_current_pseudonym_is_and_leaves_it_until_the_a
         (LABORATORY_FIRST, "neither", (false, false)),
     ] {
         let (harness, made) = made_while_one(order).await;
-        taken_out_before(&harness).await;
+        assert_eq!(
+            (1, 0),
+            taken_out_before(&harness).await,
+            "the page counts it"
+        );
         assert_eq!((true, false), named_at(&harness, &made).await, "it stays");
         let list = listed(&harness).await;
         assert_eq!(1, list.total, "a steward is asked");
@@ -265,7 +277,11 @@ async fn the_upgrade_takes_a_former_pseudonym_from_the_other_patient_and_asks() 
     }
     let (harness, hospital, laboratory) = merged(HOSPITAL_FIRST).await;
     assert!(names(&harness, HOSPITAL, &laboratory).await, "as old");
-    taken_out_before(&harness).await;
+    assert_eq!(
+        (1, 1),
+        taken_out_before(&harness).await,
+        "the page counts it"
+    );
     assert_eq!((true, false), named_at(&harness, &hospital).await);
     assert_eq!((false, false), named_at(&harness, &laboratory).await);
     let list = listed(&harness).await;

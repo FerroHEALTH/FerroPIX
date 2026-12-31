@@ -307,8 +307,7 @@ pseudonym their record is read by: a doctor who opened an empty record would see
 warning. Until you answer, results of the other patient can stand in that record. Only a message
 that reports a death stands above such a question.
 
-
- Answer an open question about a patient before you erase that patient: results of theirs can
+Answer an open question about a patient before you erase that patient: results of theirs can
 stand under the pseudonym it asks about.
 
 ## Persons with two numbers

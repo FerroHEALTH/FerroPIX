@@ -224,6 +224,62 @@ async fn a_question_follows_the_record_to_the_patient_it_goes_to_next() {
     assert_eq!(made, only(&harness, HOSPITAL).await, "it stays meanwhile");
 }
 
+/// The other patient of each question about a current pseudonym of the patient of H-1.
+async fn asked_beside_the_first(harness: &Harness) -> Vec<Option<String>> {
+    let first = person_of(harness, "H-1").await.to_string();
+    let rows = listed(harness).await.rows.into_iter();
+    rows.filter(|row| !row.aside && row.first.as_ref().is_some_and(|one| one.person == first))
+        .map(|row| row.second.map(|one| one.person))
+        .collect()
+}
+
+/// The hospital's patients `values`, and the pseudonym of the one of H-1, which nobody joined
+/// yet.
+async fn older_pseudonym(values: &[&str]) -> (Harness, String) {
+    let harness = started().await;
+    for value in values {
+        hospital_as(&harness, value).await;
+    }
+    let made = only(&harness, HOSPITAL).await;
+    (harness, made)
+}
+
+#[tokio::test]
+async fn the_question_about_an_older_pseudonym_follows_the_record_to_a_third_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = older_pseudonym(&["H-1", "H-2", "H-3"]).await;
+    for number in ["H-1", "H-2", "H-3"] {
+        laboratory(&harness, number).await;
+    }
+    let third = person_of(&harness, "L-1").await.to_string();
+    assert_eq!(person_of(&harness, "H-3").await.to_string(), third);
+    assert_eq!(
+        vec![Some(third)],
+        asked_beside_the_first(&harness).await,
+        "the patient whose results can stand there"
+    );
+    assert_eq!(made, only(&harness, HOSPITAL).await, "it stays meanwhile");
+}
+
+#[tokio::test]
+async fn the_question_about_an_older_pseudonym_closes_when_the_record_comes_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, made) = older_pseudonym(&["H-1", "H-2"]).await;
+    laboratory(&harness, "H-1").await;
+    laboratory(&harness, "H-2").await;
+    let second = person_of(&harness, "H-2").await.to_string();
+    assert_eq!(vec![Some(second)], asked_beside_the_first(&harness).await);
+    laboratory(&harness, "H-1").await;
+    let left = asked_beside_the_first(&harness).await;
+    assert_eq!(Vec::<Option<String>>::new(), left, "nothing is in doubt");
+    let (current, _old) = current_and_old(&asked(&harness, HOSPITAL).await);
+    assert_eq!(vec![made], current, "it stays");
+}
+
 #[tokio::test]
 async fn a_corrected_number_records_the_pseudonym_it_made() {
     if !e2e_enabled() {

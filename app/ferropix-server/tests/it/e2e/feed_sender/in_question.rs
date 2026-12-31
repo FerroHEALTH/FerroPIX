@@ -377,6 +377,63 @@ async fn a_last_word_in_a_load_that_waits_still_arrives_when_the_other_patient_i
     );
 }
 
+/// Returns once `count` sessions of the store wait for a lock.
+async fn sessions_wait(harness: &Harness, count: i64) {
+    let waiting = "SELECT count(*) FROM pg_stat_activity
+                   WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    while sqlx::query_scalar::<_, i64>(waiting)
+        .fetch_one(harness.store.pool())
+        .await
+        .expect("the sessions read")
+        < count
+    {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn an_erasure_waits_for_a_load_under_way_and_the_other_patient_has_the_last_word() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (_hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "second").await;
+    settled(&harness, 3).await;
+    subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
+    // The record of the one who stays, which the load locks before it writes its message.
+    let mut held = harness.store.pool().begin().await.expect("a transaction");
+    sqlx::query("SELECT 1 FROM pix.source_record WHERE identifier_value = $1 FOR UPDATE")
+        .bind(LABORATORY.1)
+        .execute(&mut *held)
+        .await
+        .expect("the record is locked");
+    let mut step = std::pin::pin!(load::step(&harness.store));
+    tokio::select! {
+        _ = &mut step => panic!("the load did not wait for the record"),
+        () = sessions_wait(&harness, 1) => {}
+    }
+    let mut erasure = std::pin::pin!(first_erased(&harness));
+    tokio::select! {
+        () = &mut erasure => panic!("the erasure did not wait for the load"),
+        () = sessions_wait(&harness, 2) => {}
+    }
+    held.commit().await.expect("the record is free");
+    let (written, ()) = tokio::join!(step, erasure);
+    assert!(written.expect("the load goes on"), "its message was first");
+    let withdrawn = rows(&harness.store)
+        .await
+        .iter()
+        .filter(|row| row.3)
+        .count();
+    assert_eq!(1, withdrawn, "it named the patient who went");
+    drained(&harness).await;
+    assert_eq!(
+        "this-patient",
+        last_word(&stub, "/later", &made, &laboratory).await
+    );
+}
+
 #[tokio::test]
 async fn a_later_subscription_is_sent_the_last_word_on_each() {
     if !e2e_enabled() {

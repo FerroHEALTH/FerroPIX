@@ -5,10 +5,10 @@
 //!
 //! A pseudonym nobody could tell the patient of when two persons were taken apart
 //! ([`crate::feed::belonging`]) is named at nobody, and a question stays open. The answer
-//! gives it to one of the two beside the one they have, by the merge that gives a pseudonym
+//! gives it to one of its patients beside the one they have, by the merge that gives a pseudonym
 //! back ([`crate::feed::returned`]), or leaves it at nobody. An answer that left it at the
 //! first patient made no merge an undo could take back, so it is answered again instead
-//! (#1470). The subscribers are told each answer once, in the one message about both
+//! (#1470). The subscribers are told each answer once, in the one message about all its
 //! patients. No specification governs it: our own design.
 
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -70,9 +70,9 @@ pub const PLACE: &str = "pseudonym-place";
 pub enum Place {
     /// The first patient's.
     First,
-    /// The second patient's.
-    Second,
-    /// Neither's.
+    /// The one of the others who is this person.
+    Other(PersonId),
+    /// Nobody's of them.
     Neither,
 }
 
@@ -81,7 +81,7 @@ impl Place {
     const fn state(self) -> &'static str {
         match self {
             Self::First => "first",
-            Self::Second => "second",
+            Self::Other(_) => "other",
             Self::Neither => "neither",
         }
     }
@@ -117,8 +117,8 @@ struct Asked {
     answered: bool,
     /// The first patient, as they are now.
     first: Option<Uuid>,
-    /// The second patient, as they are now.
-    second: Option<Uuid>,
+    /// Each other patient, as they are now.
+    others: Vec<Uuid>,
 }
 
 /// Answers the question `question` with `place` for `reason`, as `context`'s actor.
@@ -142,26 +142,25 @@ pub async fn answer(
     let seen = asked(&mut transaction, question).await?;
     let ids: Vec<Uuid> = std::iter::once(seen.holder)
         .chain(seen.first)
-        .chain(seen.second)
+        .chain(seen.others.iter().copied())
         .collect();
     let held: Vec<PersonId> = ids.into_iter().map(PersonId::from_uuid).collect();
     merging::hold(&mut transaction, &held, Vec::new()).await?;
     if asked(&mut transaction, question).await? != seen {
         return Err(DecideError::Stale);
     }
-    let mut persons: Vec<PersonId> = seen
+    let persons: Vec<PersonId> = seen
         .first
         .into_iter()
-        .chain(seen.second)
+        .chain(seen.others.iter().copied())
         .map(PersonId::from_uuid)
         .collect();
-    persons.dedup();
     let to = match place {
-        Place::First => Some(seen.first.ok_or(DecideError::Stale)?),
-        Place::Second => Some(seen.second.ok_or(DecideError::Stale)?),
+        Place::First => Some(PersonId::from_uuid(seen.first.ok_or(DecideError::Stale)?)),
+        Place::Other(person) if seen.others.contains(&person.uuid()) => Some(person),
+        Place::Other(_) => return Err(DecideError::Stale),
         Place::Neither => None,
-    }
-    .map(PersonId::from_uuid);
+    };
 
     let stays = !seen.aside && place == Place::First;
     if stays && seen.answered {
@@ -247,44 +246,47 @@ pub(super) async fn given(
     value: Uuid,
     (person, merge): (PersonId, Uuid),
 ) -> Result<Vec<PersonId>, StoreError> {
-    let closed: Option<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(concat!(
+    let closed: Option<Uuid> = sqlx::query_scalar(concat!(
         within!(),
         " UPDATE pix.pseudonym_question SET by_steward = true, stated_in = NULL,
              answered_at = CASE WHEN state = 'open' THEN now() ELSE answered_at END,
              merge_id = CASE WHEN state = 'open' THEN $3 ELSE merge_id END, state =
              CASE WHEN state = 'neither' THEN 'neither'
                   WHEN first_person IN (SELECT id FROM within) THEN 'first'
-                  WHEN second_person IN (SELECT id FROM within) THEN 'second'
+                  WHEN EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                               WHERE o.question = pseudonym_question.id
+                                 AND o.person IN (SELECT id FROM within)) THEN 'other'
                   ELSE 'neither' END
          WHERE state IN ('open', 'neither') AND id = (
              SELECT q.id FROM pix.pseudonym_question q WHERE q.value = $2
              ORDER BY q.stated_at DESC LIMIT 1)
-         RETURNING first_person, second_person",
+         RETURNING id",
     ))
     .bind([person.uuid()])
     .bind(value)
     .bind(merge)
     .fetch_optional(&mut *connection)
     .await?;
-    let (first, second) = closed.unwrap_or_default();
-    now(connection, [first, second]).await
+    match closed {
+        Some(question) => named(connection, question).await,
+        None => Ok(Vec::new()),
+    }
 }
 
-/// Returns who the patients `named` of a question are now, each once.
-async fn now(
-    connection: &mut PgConnection,
-    named: [Option<Uuid>; 2],
-) -> Result<Vec<PersonId>, StoreError> {
-    let named: Vec<Uuid> = named.into_iter().flatten().collect();
+/// Returns who the patients of `question` are now, each once.
+async fn named(connection: &mut PgConnection, question: Uuid) -> Result<Vec<PersonId>, StoreError> {
     let persons: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE up (id, merged_into) AS (
-             SELECT p.id, p.merged_into FROM pix.person p WHERE p.id = ANY($1)
+             SELECT p.id, p.merged_into FROM pix.person p WHERE p.id IN (
+                 SELECT q.first_person FROM pix.pseudonym_question q WHERE q.id = $1
+                 UNION ALL
+                 SELECT o.person FROM pix.pseudonym_question_other o WHERE o.question = $1)
              UNION
              SELECT p.id, p.merged_into FROM pix.person p JOIN up u ON p.id = u.merged_into
          )
          SELECT id FROM up WHERE merged_into IS NULL ORDER BY id",
     )
-    .bind(named)
+    .bind(question)
     .fetch_all(&mut *connection)
     .await?;
     Ok(persons.into_iter().map(PersonId::from_uuid).collect())
@@ -299,7 +301,7 @@ pub(super) async fn reopened(
     merge: Uuid,
     merged: PersonId,
 ) -> Result<Option<(Vec<PersonId>, Uuid)>, StoreError> {
-    let opened: Option<(Option<Uuid>, Option<Uuid>, Uuid)> = sqlx::query_as(concat!(
+    let opened: Option<(Uuid, Uuid)> = sqlx::query_as(concat!(
         "UPDATE pix.pseudonym_question q
          SET state = CASE WHEN q.merge_id = $1 THEN 'open' ELSE q.state END,
              answered_at = CASE WHEN q.merge_id = $1 THEN NULL ELSE q.answered_at END,
@@ -312,16 +314,16 @@ pub(super) async fn reopened(
                        ORDER BY l.stated_at DESC LIMIT 1)
            AND ",
         withdrawn!("s"),
-        " RETURNING q.first_person, q.second_person, s.domain_id",
+        " RETURNING q.id, s.domain_id",
     ))
     .bind(merge)
     .bind(merged.uuid())
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((first, second, domain)) = opened else {
+    let Some((question, domain)) = opened else {
         return Ok(None);
     };
-    Ok(Some((now(connection, [first, second]).await?, domain)))
+    Ok(Some((named(connection, question).await?, domain)))
 }
 
 /// Sets a pseudonym aside whose patient is about to be erased, one of `gone`, when a question
@@ -330,8 +332,9 @@ pub(super) async fn keep(connection: &mut PgConnection, gone: &[Uuid]) -> Result
     let doubtful: Vec<Uuid> = sqlx::query_scalar(
         "SELECT q.value FROM pix.pseudonym_question q JOIN pix.pseudonym s ON s.value = q.value
          WHERE q.state = 'open' AND NOT q.aside AND s.person_id = ANY($1)
-           AND EXISTS (SELECT 1 FROM unnest(ARRAY[q.first_person, q.second_person]) AS p (id)
-                       WHERE p.id IS NOT NULL AND p.id <> ALL($1))
+           AND (q.first_person <> ALL($1)
+                OR EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                           WHERE o.question = q.id AND o.person <> ALL($1)))
          ORDER BY q.value",
     )
     .bind(gone)
@@ -364,9 +367,12 @@ pub(super) async fn left_by(
          WHERE q.aside
            AND q.id = (SELECT l.id FROM pix.pseudonym_question l WHERE l.value = q.value
                        ORDER BY l.stated_at DESC LIMIT 1)
-           AND (q.first_person = ANY($1) OR q.second_person = ANY($1))
+           AND (q.first_person = ANY($1)
+                OR EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                           WHERE o.question = q.id AND o.person = ANY($1)))
            AND coalesce(q.first_person = ANY($1), true)
-           AND coalesce(q.second_person = ANY($1), true)
+           AND NOT EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                           WHERE o.question = q.id AND o.person <> ALL($1))
          ORDER BY p.id",
     )
     .bind(gone)
@@ -387,21 +393,23 @@ async fn asked(connection: &mut PgConnection, question: Uuid) -> Result<Asked, D
         return Err(DecideError::NotFound);
     }
     let asked: Option<Asked> = sqlx::query_as(concat!(
-        "WITH RECURSIVE up (named, id, merged_into) AS (
-             SELECT p.id, p.id, p.merged_into
-             FROM pix.pseudonym_question q
-             JOIN pix.person p ON p.id IN (q.first_person, q.second_person)
-             WHERE q.id = $1
+        "WITH RECURSIVE up (first, id, merged_into) AS (
+             SELECT s.first, p.id, p.merged_into
+             FROM (SELECT true, q.first_person FROM pix.pseudonym_question q WHERE q.id = $1
+                   UNION ALL
+                   SELECT false, o.person FROM pix.pseudonym_question_other o
+                   WHERE o.question = $1) AS s (first, person)
+             JOIN pix.person p ON p.id = s.person
              UNION
-             SELECT u.named, p.id, p.merged_into
+             SELECT u.first, p.id, p.merged_into
              FROM up u JOIN pix.person p ON p.id = u.merged_into
+         ), patient (id, first) AS (
+             SELECT id, bool_or(first) FROM up WHERE merged_into IS NULL GROUP BY id
          )
          SELECT q.value, s.domain_id AS domain, d.namespace, s.person_id AS holder, q.aside,
                 q.state <> 'open' AS answered,
-                (SELECT u.id FROM up u
-                 WHERE u.named = q.first_person AND u.merged_into IS NULL) AS first,
-                (SELECT u.id FROM up u
-                 WHERE u.named = q.second_person AND u.merged_into IS NULL) AS second
+                (SELECT p.id FROM patient p WHERE p.first) AS first,
+                ARRAY(SELECT p.id FROM patient p WHERE NOT p.first ORDER BY p.id) AS others
          FROM pix.pseudonym_question q
          JOIN pix.pseudonym s ON s.value = q.value
          JOIN pix.pseudonym_domain d ON d.id = s.domain_id

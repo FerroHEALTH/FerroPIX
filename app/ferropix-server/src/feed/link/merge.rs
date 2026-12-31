@@ -183,7 +183,7 @@ pub(super) async fn merge_moving(
 }
 
 /// Points the active person `merged` at `survivor`, and closes a question about a pseudonym
-/// that its patient has and that could be of either of the two: nothing is in doubt.
+/// that its patient has and that could be of nobody but the two: nothing is in doubt.
 async fn point(
     connection: &mut PgConnection,
     merged: PersonId,
@@ -195,7 +195,11 @@ async fn point(
              UPDATE pix.pseudonym_question SET state = 'first', answered_at = now()
              WHERE state = 'open' AND NOT aside
                AND first_person IN (SELECT id FROM within)
-               AND second_person IN (SELECT id FROM within)
+               AND EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                           WHERE o.question = pseudonym_question.id)
+               AND NOT EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                               WHERE o.question = pseudonym_question.id
+                                 AND o.person NOT IN (SELECT id FROM within))
          )
          UPDATE pix.person SET status = 'merged', merged_into = $3
          WHERE id = $2 AND status = 'active'",

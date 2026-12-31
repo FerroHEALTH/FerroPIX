@@ -31,7 +31,8 @@ END
 $$;
 REVOKE ALL ON FUNCTION pix.hand_over(uuid, uuid, boolean) FROM PUBLIC;
 
--- One pseudonym and the two patients it can be of, one of whom can be erased since. `aside`
+-- One pseudonym and the patients it can be of (#1473): the first, who has it or whose record was
+-- there too, and each other one, any of whom can be erased since. `aside`
 -- says that it is named at nobody meanwhile. One that is a patient's current one is not, for it
 -- stays with the first until the answer, since the
 -- record of the patient is read by it (#1470, #1472). `merge_id` is the merge that gave it to the
@@ -42,7 +43,6 @@ CREATE TABLE pix.pseudonym_question (
     id uuid PRIMARY KEY DEFAULT uuidv7(),
     value uuid NOT NULL REFERENCES pix.pseudonym (value) ON DELETE CASCADE,
     first_person uuid REFERENCES pix.person (id) ON DELETE SET NULL,
-    second_person uuid REFERENCES pix.person (id) ON DELETE SET NULL,
     aside boolean NOT NULL,
     state text NOT NULL DEFAULT 'open',
     asked_at timestamptz NOT NULL DEFAULT now(),
@@ -52,7 +52,7 @@ CREATE TABLE pix.pseudonym_question (
     stated_at timestamptz NOT NULL,
     stated_in xid8 NOT NULL,
     CONSTRAINT pseudonym_question_state_check
-        CHECK (state IN ('open', 'first', 'second', 'neither')),
+        CHECK (state IN ('open', 'first', 'other', 'neither')),
     CONSTRAINT pseudonym_question_answered_check
         CHECK ((state = 'open') = (answered_at IS NULL))
 );
@@ -62,7 +62,12 @@ CREATE UNIQUE INDEX pseudonym_question_open_key ON pix.pseudonym_question (value
     WHERE state = 'open';
 CREATE INDEX pseudonym_question_value_idx ON pix.pseudonym_question (value, stated_at);
 CREATE INDEX pseudonym_question_first_idx ON pix.pseudonym_question (first_person);
-CREATE INDEX pseudonym_question_second_idx ON pix.pseudonym_question (second_person);
+CREATE TABLE pix.pseudonym_question_other (
+    question uuid NOT NULL REFERENCES pix.pseudonym_question (id) ON DELETE CASCADE,
+    person uuid NOT NULL REFERENCES pix.person (id) ON DELETE CASCADE,
+    PRIMARY KEY (question, person)
+);
+CREATE INDEX pseudonym_question_other_person_idx ON pix.pseudonym_question_other (person);
 
 -- What is said of a pseudonym is always later than what was said of it before, also when the
 -- clock was set back. A statement that is made again without another answer clears `stated_in`.
@@ -105,6 +110,7 @@ DO $$
 DECLARE
     asked record;
     nobody uuid;
+    opened uuid;
 BEGIN
     FOR asked IN
         WITH RECURSIVE same (action, id) AS (
@@ -160,25 +166,33 @@ BEGIN
             FROM doubt d
             JOIN up h ON h.named = d.holder AND h.merged_into IS NULL
             LEFT JOIN up f ON f.named = d.taken_from AND f.merged_into IS NULL
+        ), latest AS (
+            SELECT DISTINCT ON (d.value) d.value, d.empty OR d.person <> d.holder AS aside,
+                   CASE WHEN NOT d.empty THEN d.person ELSE (
+                       SELECT l.person_id FROM pix.link w
+                       JOIN pix.link l ON l.record_id = w.record_id AND upper_inf(l.valid)
+                       WHERE w.person_id = d.holder AND w.valid @> d.minted_at
+                         AND l.person_id <> d.second_person
+                       ORDER BY w.record_id LIMIT 1) END AS first_person
+            FROM shown d
+            WHERE d.person <> d.second_person AND (d.theirs OR d.empty)
+            ORDER BY d.value, d.at DESC, d.action DESC, d.second_person
         )
-        SELECT DISTINCT ON (d.value) d.value, d.empty OR d.person <> d.holder AS aside,
-               CASE WHEN NOT d.empty THEN d.person ELSE (
-                   SELECT l.person_id FROM pix.link w
-                   JOIN pix.link l ON l.record_id = w.record_id AND upper_inf(l.valid)
-                   WHERE w.person_id = d.holder AND w.valid @> d.minted_at
-                     AND l.person_id <> d.second_person
-                   ORDER BY w.record_id LIMIT 1) END AS first_person,
-               d.second_person
-        FROM shown d
-        WHERE d.person <> d.second_person AND (d.theirs OR d.empty)
-        ORDER BY d.value, d.at DESC, d.action DESC, d.second_person
+        SELECT q.value, q.aside, q.first_person,
+               ARRAY(SELECT DISTINCT d.second_person FROM shown d
+                     WHERE d.value = q.value AND d.person <> d.second_person
+                       AND (d.theirs OR d.empty)
+                       AND d.second_person IS DISTINCT FROM q.first_person) AS others
+        FROM latest q ORDER BY q.value
     LOOP
         IF asked.aside THEN
             INSERT INTO pix.person DEFAULT VALUES RETURNING id INTO nobody;
             PERFORM pix.hand_over(asked.value, nobody, true);
         END IF;
-        INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
-        VALUES (asked.value, asked.first_person, asked.second_person, asked.aside);
+        INSERT INTO pix.pseudonym_question (value, first_person, aside)
+        VALUES (asked.value, asked.first_person, asked.aside) RETURNING id INTO opened;
+        INSERT INTO pix.pseudonym_question_other (question, person)
+        SELECT opened, unnest(asked.others);
     END LOOP;
     UPDATE pix.pseudonym_load l
     SET questions = l.done_at IS NOT NULL, after_person = NULL, asked_at = now(), done_at = NULL

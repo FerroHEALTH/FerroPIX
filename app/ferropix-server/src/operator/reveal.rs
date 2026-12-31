@@ -263,7 +263,9 @@ async fn find(
                 again!("q"),
                 ")
                    AND EXISTS (SELECT 1 FROM within w
-                               WHERE w.id IN (q.first_person, q.second_person))"
+                               WHERE w.id = q.first_person
+                                  OR EXISTS (SELECT 1 FROM pix.pseudonym_question_other o
+                                             WHERE o.question = q.id AND o.person = w.id))"
             ))
             .bind(person)
             .bind(id)

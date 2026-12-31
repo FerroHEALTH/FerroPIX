@@ -281,7 +281,7 @@ pub struct PseudonymQuestions {
     pub answered: Vec<PseudonymQuestion>,
 }
 
-/// A pseudonym that can be of either of two patients who were one person, and whose it is.
+/// A pseudonym that can be of each of the patients who were one person, and whose it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PseudonymQuestion {
@@ -300,16 +300,16 @@ pub struct PseudonymQuestion {
     /// Whether the pseudonym is named at nobody meanwhile; else it is the first patient's
     /// until the answer.
     pub aside: bool,
-    /// Whom alone it was made for, a hint and no answer: what was filed under it while both
-    /// were one person can be of either. Absent when it was made for both, or nobody can tell.
+    /// Whom alone it was made for, a hint and no answer: what was filed under it while all
+    /// were one person can be of each. Absent when it was made for more, or nobody can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_for: Option<Place>,
     /// The first patient, absent once they are erased.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<QuestionedPatient>,
-    /// The second patient, absent once they are erased or both are one person again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub second: Option<QuestionedPatient>,
+    /// Every other patient it can be of; one who is erased or one person with the first is not
+    /// among them.
+    pub others: Vec<QuestionedPatient>,
 }
 
 /// A patient a pseudonym can be of.
@@ -322,16 +322,17 @@ pub struct QuestionedPatient {
     pub summary: Summary,
 }
 
-/// Whose the pseudonym of a question is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Whose the pseudonym of a question is: `first`, `neither`, or the person of one of the others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Place {
     /// The first patient's, who gets it beside the one they have.
     First,
-    /// The second patient's, who gets it beside the one they have.
-    Second,
-    /// Neither's: it stays at nobody, and the question closes.
+    /// Nobody's of them: it stays at nobody, and the question closes.
     Neither,
+    /// The other patient's with this person id, who gets it beside the one they have.
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// What `POST {base}/operator/pseudonyms/questions/{id}/answer` takes.

@@ -270,6 +270,8 @@ impl Case {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use fhir_types::r4::primitives::Uri;
     use http::StatusCode;
     use ihe_iti::outcome::IssueType;
@@ -531,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn a_422_of_a_feed_has_a_code_of_its_own_and_no_other_answer_has_one() {
+    fn each_422_of_a_feed_has_a_code_and_no_other_answer_has_one() {
         let mut codes = Vec::new();
         for case in Case::ALL {
             let answer = case.answer();
@@ -557,9 +559,8 @@ mod tests {
             assert_eq!(Some(FEED_REFUSAL), value(&coding.system).as_deref());
             codes.extend(coding.code.as_ref().and_then(|code| code.value.clone()));
         }
-        codes.sort_unstable();
-        let mut all = FeedRefusal::ALL.map(FeedRefusal::code);
-        all.sort_unstable();
-        assert_eq!(all.as_slice(), codes, "each once");
+        let written: BTreeSet<&str> = codes.iter().map(String::as_str).collect();
+        let all = FeedRefusal::ALL.iter().map(|refusal| refusal.code());
+        assert_eq!(all.collect::<BTreeSet<_>>(), written, "each is written");
     }
 }

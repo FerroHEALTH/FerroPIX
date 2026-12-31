@@ -344,7 +344,7 @@ async fn refused_with(codings: &str) -> Vec<IssueCoding> {
 
 #[tokio::test]
 async fn each_code_of_a_refused_feed_is_read() {
-    for refusal in FeedRefusal::ALL {
+    for &refusal in FeedRefusal::ALL {
         let codings = refused_with(&format!(
             r#"[{{"system":"{FEED_REFUSAL}","code":"{}","display":"{MANAGER_TEXT}"}}]"#,
             refusal.code()

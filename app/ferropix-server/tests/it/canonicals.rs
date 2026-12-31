@@ -38,7 +38,8 @@ fn the_code_system_and_the_book_hold_each_code_the_server_writes() {
         .iter()
         .filter_map(|concept| concept["code"].as_str())
         .collect();
-    assert_eq!(FeedRefusal::ALL.map(FeedRefusal::code).as_slice(), codes);
+    let written: Vec<&str> = FeedRefusal::ALL.iter().map(|one| one.code()).collect();
+    assert_eq!(written, codes);
     assert_eq!(
         Some(codes.len()),
         system["count"]

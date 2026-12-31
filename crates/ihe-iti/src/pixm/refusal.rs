@@ -66,7 +66,7 @@ pub enum FeedRefusal {
 
 impl FeedRefusal {
     /// Every refusal, in the order of the code system.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: &[Self] = &[
         Self::KeptForDataSteward,
         Self::SaidAnotherPatient,
         Self::AnotherPatient,
@@ -126,7 +126,8 @@ impl FeedRefusal {
             .filter(|coding| coding.system() == FEED_REFUSAL)
             .find_map(|coding| {
                 Self::ALL
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .find(|one| one.code() == coding.code())
             })
     }

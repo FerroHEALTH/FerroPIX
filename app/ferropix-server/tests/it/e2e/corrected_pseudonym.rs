@@ -12,6 +12,7 @@
     reason = "the test seam: the bodies are JSON values"
 )]
 
+use ferropix_operator_api::overview::Overview;
 use ferropix_operator_api::pseudonym::PseudonymQuestions;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
@@ -20,7 +21,7 @@ use serde_json::json;
 use super::apart::{HOSPITAL, LABORATORY, person_of};
 use super::operator::{document, get};
 use super::pixm::Harness;
-use super::pseudonyms::{current_and_old, started};
+use super::pseudonyms::{current_and_old, mint_records, started};
 use super::silent::carrying;
 use super::taken_out::{asked, only, open_questions};
 use super::unread::fed;
@@ -122,4 +123,98 @@ async fn a_number_corrected_back_closes_the_question_and_leaves_the_pseudonym() 
     let (current, _old) = current_and_old(&asked(&harness, LABORATORY).await);
     assert_eq!(vec![made], current, "one person again");
     assert_eq!(0, open_questions(&harness).await, "nobody has to answer");
+}
+
+/// The questions as the steward's list reads them.
+async fn listed(harness: &Harness) -> PseudonymQuestions {
+    let list = get(harness, "/operator/pseudonyms/questions").await;
+    document(&list, "the list")
+}
+
+#[tokio::test]
+async fn a_former_pseudonym_of_either_is_named_at_nobody_and_asked_about_below_the_current_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness).await;
+    laboratory(&harness, "H-1").await;
+    let made = only(&harness, HOSPITAL).await;
+    let person = person_of(&harness, "H-1").await;
+    // One more that both records were there for, given to the person as a merge leaves it.
+    let former: String = sqlx::query_scalar(
+        "WITH merged AS (
+             INSERT INTO pix.person (status, merged_into) VALUES ('merged', $1) RETURNING id
+         )
+         INSERT INTO pix.pseudonym (domain_id, person_id, value, minted_for)
+         SELECT s.domain_id, m.id, gen_random_uuid(), $1 FROM pix.pseudonym s, merged m WHERE s.person_id = $1
+         RETURNING value::text",
+    )
+    .bind(person)
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("a former one");
+    laboratory(&harness, "H-2").await;
+    are_two(&harness).await;
+    assert_eq!(
+        made,
+        only(&harness, HOSPITAL).await,
+        "the current one stays"
+    );
+    assert_ne!(former, only(&harness, LABORATORY).await);
+    let asides: Vec<bool> = listed(&harness)
+        .await
+        .rows
+        .iter()
+        .map(|row| row.aside)
+        .collect();
+    assert_eq!(vec![false, true], asides);
+    let overview = get(&harness, "/operator/overview").await;
+    let overview: Overview = document(&overview, "the overview");
+    let questions = overview.questions;
+    assert_eq!((2, 1), (questions.open, questions.current_pseudonyms));
+}
+
+#[tokio::test]
+async fn a_question_follows_the_record_to_the_patient_it_goes_to_next() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness).await;
+    laboratory(&harness, "H-1").await;
+    let made = only(&harness, HOSPITAL).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &json!({})).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-3", &json!({})).await;
+    laboratory(&harness, "H-2").await;
+    laboratory(&harness, "H-3").await;
+    let third = person_of(&harness, "L-1").await;
+    let list = listed(&harness).await;
+    let row = list
+        .rows
+        .iter()
+        .find(|row| {
+            row.first
+                .as_ref()
+                .is_some_and(|first| first.summary.name.is_some())
+                && !row.aside
+        })
+        .expect("the question is open");
+    let second = row.second.as_ref().expect("whom the record is of now");
+    assert_eq!(third.to_string(), second.person);
+    assert_eq!(made, only(&harness, HOSPITAL).await, "it stays meanwhile");
+}
+
+#[tokio::test]
+async fn a_corrected_number_records_the_pseudonym_it_made() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness).await;
+    laboratory(&harness, "H-1").await;
+    let _made = only(&harness, HOSPITAL).await;
+    let before = mint_records(&harness).await;
+    laboratory(&harness, "H-2").await;
+    assert_eq!(before + 1, mint_records(&harness).await);
 }

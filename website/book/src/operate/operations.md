@@ -109,9 +109,11 @@ method and scheme, both of which `GET {base}/metrics` serves and
 | `ferropix_questions_oldest_age_seconds` | how long ago the oldest of them was asked |
 | `ferropix_questions_deaths` | the open questions with a message that reports a death |
 | `ferropix_questions_oldest_death_age_seconds` | how long ago the oldest of those was asked |
+| `ferropix_questions_pseudonyms_current` | the open questions about a pseudonym that a patient still has |
 
 Set an alarm on `ferropix_questions_deaths` above `0`: until the answer nobody who asks the index
-learns of the death.
+learns of the death. Set one on `ferropix_questions_pseudonyms_current` above `0` too: until the
+answer the record of a patient can show results of another.
 
 A panic writes one `error` line that names the thread and the source
 location and leaves the panic message out, since a message can quote a

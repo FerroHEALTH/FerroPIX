@@ -65,7 +65,7 @@ CREATE INDEX pseudonym_question_first_idx ON pix.pseudonym_question (first_perso
 CREATE INDEX pseudonym_question_second_idx ON pix.pseudonym_question (second_person);
 
 -- What is said of a pseudonym is always later than what was said of it before, also when the
--- clock was set back.
+-- clock was set back. A statement that is made again without another answer clears `stated_in`.
 CREATE FUNCTION pix.question_stated() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog, pg_temp
@@ -82,7 +82,8 @@ $$;
 CREATE TRIGGER pseudonym_question_asked BEFORE INSERT ON pix.pseudonym_question
     FOR EACH ROW EXECUTE FUNCTION pix.question_stated();
 CREATE TRIGGER pseudonym_question_stated BEFORE UPDATE ON pix.pseudonym_question
-    FOR EACH ROW WHEN ((OLD.state, OLD.aside) IS DISTINCT FROM (NEW.state, NEW.aside))
+    FOR EACH ROW WHEN (NEW.stated_in IS NULL
+        OR (OLD.state, OLD.aside) IS DISTINCT FROM (NEW.state, NEW.aside))
     EXECUTE FUNCTION pix.question_stated();
 
 -- Whether a message says that a pseudonym is no longer in question, or whose it is. Such a

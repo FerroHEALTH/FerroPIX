@@ -209,6 +209,9 @@ async fn before_the_upgrade(harness: &Harness) {
     let owner = admin(harness.postgres()).await;
     for statement in [
         "DROP TABLE pix.pseudonym_question",
+        "DROP FUNCTION pix.question_stated()",
+        "ALTER TABLE pix.outbox DROP COLUMN decides",
+        "ALTER TABLE pix.pseudonym_load DROP COLUMN questions",
         "DROP FUNCTION pix.hand_over(uuid, uuid, boolean)",
         "ALTER TABLE pix.pseudonym DROP COLUMN minted_for",
         "DELETE FROM pix._sqlx_migrations WHERE version IN (118, 119)",

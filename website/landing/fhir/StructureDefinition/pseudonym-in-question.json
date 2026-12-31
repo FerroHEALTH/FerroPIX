@@ -1,0 +1,92 @@
+{
+  "resourceType": "StructureDefinition",
+  "id": "pseudonym-in-question",
+  "url": "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question",
+  "version": "1.0.0",
+  "name": "PseudonymInQuestion",
+  "title": "Pseudonym in question",
+  "status": "active",
+  "date": "2026-12-31",
+  "publisher": "FerroHEALTH",
+  "description": "Says whose a pseudonym is that can be, or could have been, of one of two patients, because it was made while the records of both were one patient. A Patient carries one for each such pseudonym. The state is said of the Patient that carries it. Open: nobody has said yet; when the pseudonym is not among the identifiers of the Patient, what is filed under it is shown at neither patient, and when it is, it stays there meanwhile and can hold data of the other patient. This-patient: it is this patient's. Other-patient: it is the other patient's. Neither: nobody can tell, and it is taken from both for good. An answer that is undone, or a new question, is open again. Every message about either patient carries an open one; an answer is carried by the one message that tells of it and is not repeated, so a system that did not take that message asks for the pseudonyms to be sent again, which states the last word on each. Of two statements about one pseudonym the one with the later since holds. The extension says nothing else of the other patient.",
+  "fhirVersion": "4.0.1",
+  "kind": "complex-type",
+  "abstract": false,
+  "context": [{ "type": "element", "expression": "Patient" }],
+  "type": "Extension",
+  "baseDefinition": "http://hl7.org/fhir/StructureDefinition/Extension",
+  "derivation": "constraint",
+  "differential": {
+    "element": [
+      {
+        "id": "Extension",
+        "path": "Extension",
+        "short": "Whose a pseudonym is that can be of one of two patients"
+      },
+      {
+        "id": "Extension.extension",
+        "path": "Extension.extension",
+        "slicing": {
+          "discriminator": [{ "type": "value", "path": "url" }],
+          "rules": "closed"
+        },
+        "min": 3,
+        "max": "3"
+      },
+      {
+        "id": "Extension.extension:identifier",
+        "path": "Extension.extension",
+        "sliceName": "identifier",
+        "short": "The pseudonym: the namespace as the system, and its value",
+        "min": 1,
+        "max": "1"
+      },
+      { "id": "Extension.extension:identifier.extension", "path": "Extension.extension.extension", "max": "0" },
+      { "id": "Extension.extension:identifier.url", "path": "Extension.extension.url", "fixedUri": "identifier" },
+      {
+        "id": "Extension.extension:identifier.value[x]",
+        "path": "Extension.extension.value[x]",
+        "min": 1,
+        "type": [{ "code": "Identifier" }]
+      },
+      {
+        "id": "Extension.extension:state",
+        "path": "Extension.extension",
+        "sliceName": "state",
+        "short": "open | this-patient | other-patient | neither",
+        "min": 1,
+        "max": "1"
+      },
+      { "id": "Extension.extension:state.extension", "path": "Extension.extension.extension", "max": "0" },
+      { "id": "Extension.extension:state.url", "path": "Extension.extension.url", "fixedUri": "state" },
+      {
+        "id": "Extension.extension:state.value[x]",
+        "path": "Extension.extension.value[x]",
+        "min": 1,
+        "type": [{ "code": "code" }]
+      },
+      {
+        "id": "Extension.extension:since",
+        "path": "Extension.extension",
+        "sliceName": "since",
+        "short": "Since when it is so, later in every new statement about the pseudonym",
+        "min": 1,
+        "max": "1"
+      },
+      { "id": "Extension.extension:since.extension", "path": "Extension.extension.extension", "max": "0" },
+      { "id": "Extension.extension:since.url", "path": "Extension.extension.url", "fixedUri": "since" },
+      {
+        "id": "Extension.extension:since.value[x]",
+        "path": "Extension.extension.value[x]",
+        "min": 1,
+        "type": [{ "code": "dateTime" }]
+      },
+      {
+        "id": "Extension.url",
+        "path": "Extension.url",
+        "fixedUri": "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question"
+      },
+      { "id": "Extension.value[x]", "path": "Extension.value[x]", "max": "0" }
+    ]
+  }
+}

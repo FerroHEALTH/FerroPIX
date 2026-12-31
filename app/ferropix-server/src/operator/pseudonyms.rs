@@ -466,7 +466,8 @@ pub async fn send(operator: &Operator, request: Request) -> Response {
         return problem::refuse(Kind::ReasonRequired, NO_REASON);
     }
     let again = sqlx::query(
-        "UPDATE pix.pseudonym_load SET after_person = NULL, asked_at = now(), done_at = NULL
+        "UPDATE pix.pseudonym_load SET after_person = NULL, questions = false,
+             asked_at = now(), done_at = NULL
          WHERE domain_id = $1",
     )
     .bind(id);

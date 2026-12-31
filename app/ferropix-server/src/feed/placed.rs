@@ -234,8 +234,11 @@ async fn give(
     merge_recorded(connection, holder, person, MergeKind::Steward, recording).await
 }
 
-/// Closes the question about `value`, which `merge` gave to `person` another way, open or
-/// answered with neither, and returns its patients as they are now.
+/// Closes the open question about `value`, which `merge` gave to `person` another way, and
+/// returns its patients as they are now.
+///
+/// One that was answered with neither stays so, since somebody looked, and is told again: the
+/// patient who got the pseudonym has it.
 pub(super) async fn given(
     connection: &mut PgConnection,
     value: Uuid,
@@ -247,9 +250,11 @@ pub(super) async fn given(
              UNION
              SELECT p.id FROM pix.person p JOIN within w ON p.merged_into = w.id
          )
-         UPDATE pix.pseudonym_question SET answered_at = now(), merge_id = $3,
-             by_steward = true, state =
-             CASE WHEN first_person IN (SELECT id FROM within) THEN 'first'
+         UPDATE pix.pseudonym_question SET by_steward = true, stated_in = NULL,
+             answered_at = CASE WHEN state = 'open' THEN now() ELSE answered_at END,
+             merge_id = CASE WHEN state = 'open' THEN $3 ELSE merge_id END, state =
+             CASE WHEN state = 'neither' THEN 'neither'
+                  WHEN first_person IN (SELECT id FROM within) THEN 'first'
                   WHEN second_person IN (SELECT id FROM within) THEN 'second'
                   ELSE 'neither' END
          WHERE state IN ('open', 'neither') AND id = (
@@ -287,8 +292,9 @@ async fn now(
 }
 
 /// Opens the question again that `merge` answered, once its undo left the pseudonym on
-/// `merged`, which has no record: it is named at nobody only while somebody is asked (#1466). It returns the patients
-/// of the question as they are now, with the domain of the pseudonym, when one opened.
+/// `merged`, which has no record: it is named at nobody only while somebody is asked (#1466). One answered
+/// with neither before the merge stays so. It returns the patients of the question as they are
+/// now, with the domain of the pseudonym.
 pub(super) async fn reopened(
     connection: &mut PgConnection,
     merge: Uuid,
@@ -296,10 +302,16 @@ pub(super) async fn reopened(
 ) -> Result<Option<(Vec<PersonId>, Uuid)>, StoreError> {
     let opened: Option<(Option<Uuid>, Option<Uuid>, Uuid)> = sqlx::query_as(concat!(
         "UPDATE pix.pseudonym_question q
-         SET state = 'open', answered_at = NULL, aside = true, merge_id = NULL,
-             by_steward = false
+         SET state = CASE WHEN q.merge_id = $1 THEN 'open' ELSE q.state END,
+             answered_at = CASE WHEN q.merge_id = $1 THEN NULL ELSE q.answered_at END,
+             by_steward = q.merge_id IS DISTINCT FROM $1,
+             aside = true, merge_id = NULL, stated_in = NULL
          FROM pix.pseudonym s
-         WHERE q.merge_id = $1 AND s.value = q.value AND s.person_id = $2 AND ",
+         WHERE (q.merge_id = $1 OR q.state = 'neither') AND s.value = q.value
+           AND s.person_id = $2
+           AND q.id = (SELECT l.id FROM pix.pseudonym_question l WHERE l.value = q.value
+                       ORDER BY l.stated_at DESC LIMIT 1)
+           AND ",
         withdrawn!("s"),
         " RETURNING q.first_person, q.second_person, s.domain_id",
     ))

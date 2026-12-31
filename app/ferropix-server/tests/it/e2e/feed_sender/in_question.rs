@@ -1,0 +1,315 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a message says of a pseudonym that can be of either of two patients (#1470).
+//!
+//! Behind `FERROPIX_E2E`: the extension `pseudonym-in-question` on the Patient of each, by the
+//! messages a subscriber receives. Every number is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies are JSON values"
+)]
+
+use std::collections::BTreeMap;
+
+use ferropix_operator_api::delivery::Deliveries;
+use ferropix_operator_api::pseudonym::PseudonymQuestions;
+use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
+use http::{Method, StatusCode, header};
+use serde_json::{Value, json};
+use wiremock::MockServer;
+
+use super::super::apart::{HOSPITAL, LABORATORY, feed, person_of, undo_latest};
+use super::super::operator::{document, get, post};
+use super::super::pixm::{Answer, Harness};
+use super::super::silent::carrying;
+use super::super::taken_out::taken_out_as;
+use super::super::unread::fed;
+use super::pseudonyms::{
+    EHR, NAMESPACE, bodies, carried, minted_of, of, settled, started, subscribe,
+};
+
+/// The extension as its definition names it.
+const IN_QUESTION: &str = "https://ferropix.eu/fhir/StructureDefinition/pseudonym-in-question";
+
+/// What the Patients of `body` say of `pseudonym`, by patient: its state, and since when.
+fn said(body: &str, pseudonym: &str) -> BTreeMap<String, (String, String)> {
+    let message: Value = serde_json::from_str(body).expect("a JSON message");
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mut found = BTreeMap::new();
+    for entry in message["entry"][1]["resource"]["entry"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let patient = &entry["resource"];
+        for extension in patient["extension"].as_array().into_iter().flatten() {
+            if extension["url"] != IN_QUESTION {
+                continue;
+            }
+            let part = |name: &str| {
+                let parts = extension["extension"].as_array().into_iter().flatten();
+                let mut named = parts.filter(|part| part["url"] == name);
+                named.next().expect("each part is there")
+            };
+            let identifier = &part("identifier")["valueIdentifier"];
+            assert_eq!(NAMESPACE, identifier["system"]);
+            assert_eq!(pseudonym, identifier["value"]);
+            let since = text(&part("since")["valueDateTime"]);
+            assert_eq!(32, since.len(), "microseconds and an offset: {since}");
+            let state = text(&part("state")["valueCode"]);
+            let before = found.insert(text(&patient["id"]), (state, since));
+            assert_eq!(None, before, "one for each pseudonym");
+        }
+    }
+    found
+}
+
+/// The states of [`said`] alone.
+fn states(body: &str, pseudonym: &str) -> BTreeMap<String, String> {
+    said(body, pseudonym)
+        .into_iter()
+        .map(|(patient, (state, _since))| (patient, state))
+        .collect()
+}
+
+/// `each` patient with the state of its extension.
+fn each<const N: usize>(each: [(&String, &str); N]) -> BTreeMap<String, String> {
+    each.map(|(patient, state)| (patient.clone(), state.to_owned()))
+        .into()
+}
+
+/// Answers the question that `list` shows with `whose`.
+async fn answered(harness: &Harness, again: bool, whose: &str) {
+    let list = get(harness, "/operator/pseudonyms/questions").await;
+    let list: PseudonymQuestions = document(&list, "the list");
+    let row = if again {
+        &list.answered[0]
+    } else {
+        &list.rows[0]
+    };
+    let uri = format!("/operator/pseudonyms/questions/{}/answer", row.id);
+    let body = json!({"whose": whose, "reason": "read in the record"}).to_string();
+    let answer = post(harness, &uri, &body).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+}
+
+/// The patients of the hospital's record and of the laboratory's.
+async fn patients(harness: &Harness) -> (String, String) {
+    (
+        person_of(harness, HOSPITAL.1).await.to_string(),
+        person_of(harness, LABORATORY.1).await.to_string(),
+    )
+}
+
+/// Two records of one patient with a pseudonym, and a subscriber that was sent it, `/ehr`.
+async fn one_patient() -> (Harness, MockServer, String) {
+    let (harness, stub) = started().await;
+    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
+    feed(&harness, LABORATORY, "Ada", Some(0)).await;
+    let made = minted_of(&harness, HOSPITAL).await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    settled(&harness, 1).await;
+    (harness, stub, made)
+}
+
+/// The same, once a steward took the laboratory's record out and could not say whose it is.
+async fn in_doubt() -> (Harness, MockServer, String) {
+    let (harness, stub, made) = one_patient().await;
+    let taken = taken_out_as(&harness, "unknown").await;
+    assert_eq!(StatusCode::OK, taken.status, "{}", taken.body);
+    settled(&harness, 2).await;
+    (harness, stub, made)
+}
+
+#[tokio::test]
+async fn an_open_question_is_in_every_message_of_either_patient_and_its_answer_in_one() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (hospital, laboratory) = patients(&harness).await;
+    let sent = bodies(&stub, "/ehr").await;
+    assert!(said(&sent[0], &made).is_empty(), "nothing was in doubt");
+    let open = each([(&hospital, "open"), (&laboratory, "open")]);
+    assert_eq!(open, states(&sent[1], &made));
+    let named = carried(&sent[1]);
+    assert!(
+        named.iter().all(|(_patient, value, _use)| *value != made),
+        "it is an identifier of neither"
+    );
+
+    feed(&harness, HOSPITAL, "Ada Maria", Some(0)).await;
+    settled(&harness, 3).await;
+    let sent = bodies(&stub, "/ehr").await;
+    assert_eq!(each([(&hospital, "open")]), states(&sent[2], &made));
+    assert_eq!(
+        said(&sent[1], &made)[&hospital],
+        said(&sent[2], &made)[&hospital],
+        "it is so since the same moment"
+    );
+    for other in [&laboratory, LABORATORY.1] {
+        assert!(
+            !sent[2].contains(other),
+            "nothing more of the other patient"
+        );
+    }
+
+    answered(&harness, false, "second").await;
+    settled(&harness, 4).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let decided = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
+    assert_eq!(decided, states(&sent[3], &made));
+    assert!(
+        carried(&sent[3]).contains(&of(&laboratory, &made, true)),
+        "and it is an identifier of theirs"
+    );
+    assert!(
+        said(&sent[1], &made)[&hospital].1 < said(&sent[3], &made)[&hospital].1,
+        "the answer is later than the question"
+    );
+
+    feed(&harness, HOSPITAL, "Ada", Some(0)).await;
+    settled(&harness, 5).await;
+    let sent = bodies(&stub, "/ehr").await;
+    assert!(said(&sent[4], &made).is_empty(), "an answer is told once");
+}
+
+#[tokio::test]
+async fn neither_is_told_of_both_and_an_undone_answer_is_open_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "first").await;
+    settled(&harness, 3).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let decided = each([(&hospital, "this-patient"), (&laboratory, "other-patient")]);
+    assert_eq!(decided, states(&sent[2], &made));
+
+    undo_latest(&harness).await;
+    settled(&harness, 5).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let mut open = states(&sent[3], &made);
+    open.append(&mut states(&sent[4], &made));
+    assert_eq!(each([(&hospital, "open"), (&laboratory, "open")]), open);
+
+    answered(&harness, false, "neither").await;
+    settled(&harness, 6).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let decided = each([(&hospital, "neither"), (&laboratory, "neither")]);
+    assert_eq!(decided, states(&sent[5], &made));
+}
+
+#[tokio::test]
+async fn a_corrected_number_tells_both_patients_and_a_wrong_first_is_answered_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub) = started().await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &json!({})).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-1")).await;
+    let made = minted_of(&harness, HOSPITAL).await;
+    subscribe(&harness.store, &stub, "/ehr", Some(EHR)).await;
+    settled(&harness, 1).await;
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &carrying("H-2")).await;
+    settled(&harness, 2).await;
+    let (hospital, laboratory) = patients(&harness).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let open = each([(&hospital, "open"), (&laboratory, "open")]);
+    assert_eq!(open, states(&sent[1], &made));
+    assert!(
+        carried(&sent[1]).contains(&of(&hospital, &made, false)),
+        "it stays the first patient's meanwhile"
+    );
+
+    answered(&harness, false, "first").await;
+    settled(&harness, 3).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let first = each([(&hospital, "this-patient"), (&laboratory, "other-patient")]);
+    assert_eq!(first, states(&sent[2], &made));
+
+    answered(&harness, true, "second").await;
+    settled(&harness, 4).await;
+    let sent = bodies(&stub, "/ehr").await;
+    let second = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
+    assert_eq!(second, states(&sent[3], &made));
+    let named = carried(&sent[3]);
+    assert!(named.contains(&of(&laboratory, &made, true)));
+    let own: Vec<_> = named.iter().filter(|one| one.0 == hospital).collect();
+    assert_eq!(1, own.len(), "the first patient has another one now");
+    assert_ne!(made, own[0].1);
+    let list = get(&harness, "/operator/pseudonyms/questions").await;
+    let list: PseudonymQuestions = document(&list, "the list");
+    assert_eq!(
+        (0, 0),
+        (list.rows.len(), list.answered.len()),
+        "undo it now"
+    );
+}
+
+#[tokio::test]
+async fn a_later_subscription_is_sent_the_last_word_on_each() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "neither").await;
+    settled(&harness, 3).await;
+    subscribe(&harness.store, &stub, "/later", Some(EHR)).await;
+    settled(&harness, 4).await;
+    let sent = bodies(&stub, "/later").await;
+    let decided = each([(&hospital, "neither"), (&laboratory, "neither")]);
+    assert_eq!(decided, states(&sent[0], &made));
+}
+
+/// Passes over the message `id` as an administrator, by `body`.
+async fn skipped(harness: &Harness, id: &str, body: &Value) -> Answer {
+    harness
+        .send(
+            Method::POST,
+            &format!("/operator/deliveries/{id}/skip"),
+            Some(&harness.admin()),
+            &[(header::CONTENT_TYPE, "application/json")],
+            Some(body.to_string()),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn passing_over_an_answer_asks_whether_the_last_words_are_sent_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, stub, made) = in_doubt().await;
+    let (hospital, laboratory) = patients(&harness).await;
+    answered(&harness, false, "second").await;
+    sqlx::query(
+        "UPDATE pix.outbox SET last_failure = 'refused', attempts = 1, next_at = 'infinity'
+         WHERE delivered_at IS NULL",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("the subscriber refuses the answer");
+    let behind = get(&harness, "/operator/deliveries").await;
+    let behind: Deliveries = document(&behind, "the deliveries");
+    let first = &behind.behind[0];
+    assert!(first.decides, "it says whose a pseudonym is");
+
+    let reason = "the subscriber refuses this message";
+    let warned = skipped(&harness, &first.id, &json!({ "reason": reason })).await;
+    assert_eq!(StatusCode::CONFLICT, warned.status, "{}", warned.body);
+    assert!(warned.body.contains("answer-in-message"), "{}", warned.body);
+    let passed = json!({ "reason": reason, "load": true });
+    let passed = skipped(&harness, &first.id, &passed).await;
+    assert_eq!(StatusCode::NO_CONTENT, passed.status, "{}", passed.body);
+
+    settled(&harness, 4).await;
+    let sent = bodies(&stub, "/ehr").await;
+    assert_eq!(3, sent.len(), "the answer itself never arrives");
+    let decided = each([(&hospital, "other-patient"), (&laboratory, "this-patient")]);
+    assert_eq!(decided, states(&sent[2], &made), "the last word does");
+}

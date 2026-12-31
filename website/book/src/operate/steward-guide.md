@@ -298,7 +298,17 @@ own. "Neither of the two" closes the question: what is filed stays under that
 pseudonym, at no patient, and somebody has to move it in the system that filed it. When nobody
 can tell yet, cancel: the question stays on the list and on the gauge. An answer that named the
 wrong patient is a merge under **Merges**. Undo it there, and the question opens again for the right
-answer. Answer an open question about a patient before you erase that patient: results of theirs can
+answer. One answer makes no merge: that a pseudonym stays with the patient who has it. If that was
+wrong, choose **Answered** under **Same patient?** and **Answer again** there.
+
+**The questions at the top come first.** A source can correct the number that put its record into
+a person. No steward is there to be asked, so the record leaves and the first patient keeps the
+pseudonym their record is read by: a doctor who opened an empty record would see no allergies and no
+warning. Until you answer, results of the other patient can stand in that record. Only a message
+that reports a death stands above such a question.
+
+
+ Answer an open question about a patient before you erase that patient: results of theirs can
 stand under the pseudonym it asks about.
 
 ## Persons with two numbers

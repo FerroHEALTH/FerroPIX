@@ -43,7 +43,7 @@ use crate::auth::bearer;
 pub(super) const NAMESPACE: &str = "urn:oid:2.999.7.1";
 
 /// The client that mints in the clinical domain.
-pub(super) const BRIDGE: &str = "synthetic-bridge";
+const BRIDGE: &str = "synthetic-bridge";
 
 /// The client whose subscriptions carry its pseudonyms.
 pub(super) const EHR: &str = "synthetic-ehr";
@@ -121,10 +121,15 @@ async fn both(harness: &Harness) {
 
 /// Asks the pseudonym of the master identity `id`, which makes it.
 async fn minted(harness: &Harness, id: &str) -> String {
+    minted_of(harness, (MASTER, id)).await
+}
+
+/// Asks the pseudonym of the patient whose number `value` of `system` is, which makes it.
+pub(super) async fn minted_of(harness: &Harness, (system, value): (&str, &str)) -> String {
     let answer = harness
         .send(
             Method::GET,
-            &pix_uri(MASTER, id, &[NAMESPACE]),
+            &pix_uri(system, value, &[NAMESPACE]),
             Some(&bearer(&harness.issuer.token(BRIDGE, "system/Patient.rs"))),
             &[(header::ACCEPT, "application/fhir+json")],
             None,

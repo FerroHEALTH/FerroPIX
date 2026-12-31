@@ -539,7 +539,7 @@ somebody corrects the `PERSON`:
 
 - It refuses the message after a **Take out** that gives a former pseudonym back to the other patient,
   after an answer that gives them one, after "Neither of the two" about a current one, and after a
-  corrected number that takes a former pseudonym from the first patient, which happens with nobody
+  corrected number that gives a former pseudonym to the other patient, which happens with nobody
   present. Run `ferroehr pmir list` after each of the first three, and every day for the last.
 - Until the answer, FerroEHR still shows what is filed under a former pseudonym at the first patient,
   although FerroPIX names it at nobody, and after "Neither of the two" about a former one too: it

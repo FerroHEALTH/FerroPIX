@@ -1554,29 +1554,31 @@ business identifier of the patient; the `use` is our own design. A survivor
 without one gets its own.
 
 **Taken apart** (#1466, #1470, #1472). When a merge is undone, a record is taken out or a Source
-corrects the number that put its record into a person (section 5.1), each of the two has a current
-pseudonym of their own afterwards. Results of both can be filed under each one that was in use
-while they were one person: ITI-83 names the former ones too, with `old`, and nothing stops a
-Consumer from filing under them. So **no automatic step empties the record of a patient, and none
-leaves results of another under the current one unasked.** The current pseudonym stays with the
-person the record left, whoever it was minted for and also when it was given back (#1474), one that
-the other patient had before goes back to them, and a question stays open about both
-(`pseudonym_question`). A former one that stays a former one of that person is not asked about. The answer to the steward names the
-questions, `GET {base}/operator/pseudonyms/questions` lists them and `POST .../{id}/answer` closes
-one: the answer gives the pseudonym to a patient as a value given back is, below, and the undo of
-that merge (`merge_id`) opens the question again. Whom it was minted for is told as a hint
+corrects the number that put its record into a person (section 5.1), each of the two has a
+current pseudonym of their own afterwards. Results of both can be filed under each one that was
+in use while they were one person: ITI-83 names the former ones too, with `old`, and nothing
+stops a Consumer from filing under them. So **no automatic step empties the record of a patient,
+and none leaves results of another under the current one unasked.** The current pseudonym stays
+with the person the record left, whoever it was minted for and also when it was given back
+(#1474), one that the other patient had before goes back to them, and a question stays open
+about both (`pseudonym_question`). A former one that stays a former one of that person is not
+asked about. The answer to the steward names the questions,
+`GET {base}/operator/pseudonyms/questions` lists them and `POST .../{id}/answer` closes one: the
+answer gives the pseudonym to a patient as a value given back is, below, and the undo of that
+merge (`merge_id`) opens the question again. Whom it was minted for is told as a hint
 (`made_for`). A pseudonym is named at nobody only while its question is open, or after a steward
 answered "neither". A former one that can be of either is named at nobody, and asked about. The
-question follows the record when it moves on, and closes when both are one person. An answer that leaves a current one where it is
-makes no merge, so it is answered again. Each `Patient` of a message to a subscriber
-that carries the domain says it by the extension `pseudonym-in-question`, whose definition the site
-serves: an open one in every message of either patient, and an answer in the one message of its
-transaction (`stated_in`; GDPR Art. 5(1)(c)). `stated_at` only moves forward per pseudonym. The
-load (section 6.3) states the last word on each, and passing over a message with an answer asks
-whether to begin one. The feed waits for no question. The erasure of one of the two leaves the question with the other, and the
-erasure of the last takes the pseudonym with it. A record that the latest merge alone
-brought is taken out by the undo of that merge. PMIR 1.6.0 §2:3.93.4.1.3 leaves an
-unmerge to local policy: our own design.
+question follows the record when it moves on, and closes when both are one person. An answer
+that leaves a current one where it is makes no merge, so it is answered again. Each `Patient` of
+a message to a subscriber that carries the domain says it by the extension
+`pseudonym-in-question`, whose definition the site serves: an open one in every message of
+either patient, and an answer in the one message of its transaction (`stated_in`; GDPR
+Art. 5(1)(c)). `stated_at` only moves forward per pseudonym. The load (section 6.3) states the last
+word on each, and passing over a message with an answer asks whether to begin one. The feed
+waits for no question. The erasure of one of the two leaves the question with the other, and the
+erasure of the last takes the pseudonym with it. A record that the latest merge alone brought is
+taken out by the undo of that merge. PMIR 1.6.0 §2:3.93.4.1.3 leaves an unmerge to local
+policy: our own design.
 
 **Given back** (#1280). A store restored from an older dump lacks the
 pseudonyms made since. `POST {base}/operator/pseudonyms/return` and `ferropix

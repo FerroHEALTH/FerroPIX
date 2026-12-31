@@ -144,14 +144,17 @@ pub(super) async fn minted_of(harness: &Harness, (system, value): (&str, &str)) 
         .to_owned()
 }
 
-/// Sends what waits until `count` rows are settled.
+/// Sends what waits until `count` rows are settled, and returns once the sender has ended, so
+/// that it takes no step of a load that begins afterwards.
 pub(super) async fn settled(harness: &Harness, count: usize) {
     let wake = &harness.store.feed().expect("the feed is on").wake;
-    let _stop = sender(&harness.store, wake, &harness.audit);
+    let stop = sender(&harness.store, wake, &harness.audit);
     until(&harness.store, |rows| {
         rows.len() == count && rows.iter().all(|row| row.2 || row.3)
     })
     .await;
+    stop.send_replace(true);
+    stop.closed().await;
 }
 
 /// Sends what waits until `count` rows are settled and each load found its end, so that none

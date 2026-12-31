@@ -92,7 +92,6 @@ async fn a_steward_merge_and_its_revert_each_queue_one_message_per_matching_subs
             merge: change.merge,
             read: version(FIRST).await,
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )
@@ -208,7 +207,6 @@ async fn a_merge_and_its_revert_state_every_patients_active_and_links() {
             merge: change.merge,
             read: version(FIRST).await,
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )
@@ -292,7 +290,6 @@ async fn the_undo_of_a_sources_merge_tells_the_subscribers_both_persons_stand() 
             merge,
             read: version.clone(),
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )
@@ -375,7 +372,6 @@ async fn a_subscriber_away_during_a_merge_and_its_revert_ends_with_two_patients(
             merge: change.merge,
             read: version(FIRST).await,
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )

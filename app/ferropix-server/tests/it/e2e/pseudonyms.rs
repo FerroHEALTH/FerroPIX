@@ -629,7 +629,6 @@ async fn a_pseudonym_resolves_to_the_survivor_while_merged_and_back_after_the_re
             merge: change.merge,
             read: version(survivor).await,
             reason: String::from("two patients"),
-            whose: None,
         },
         &steward,
     )

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import type { ConsoleMessages } from '@/lang/en';
-import type { SourceRecord, Summary } from '@/types/person';
+import type { Summary } from '@/types/person';
 
 /** The word for the administrative gender `gender` in `t`'s language; an unknown code reads as unknown. */
 export function sexWord(t: ConsoleMessages, gender?: string): string {

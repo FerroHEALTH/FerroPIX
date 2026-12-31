@@ -9,10 +9,12 @@
 //! is read by stays, and a steward is asked. Every number and pseudonym is synthetic.
 
 use ferropix_testkit::containers::e2e_enabled;
+use ferropix_testkit::synthetic::PRACTICE_DOMAIN;
 use http::StatusCode;
 
-use super::apart::{HOSPITAL, LABORATORY, feed};
+use super::apart::{HOSPITAL, LABORATORY, feed, person_of};
 use super::corrected_pseudonym::{are_two, hospital_as, laboratory};
+use super::merges::{merge, preview};
 use super::pixm::Harness;
 use super::placed::{answered, listed, named_at, taken_out_before, upgraded};
 use super::pseudonyms::{current_and_old, started};
@@ -139,4 +141,57 @@ async fn the_upgrade_asks_about_a_former_pseudonym_given_back_by_the_record_that
     assert_eq!(2, list.total, "a steward is asked about each");
     assert_eq!((true, false), named_at(&harness, &made).await);
     assert_eq!((false, false), named_at(&harness, HAD).await, "at nobody");
+}
+
+#[tokio::test]
+async fn a_patient_a_steward_merged_keeps_a_record_whose_number_is_corrected() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital_as(&harness, "H-1").await;
+    laboratory(&harness, "H-1").await;
+    feed(&harness, (PRACTICE_DOMAIN, "P-1"), "Bea", None).await;
+    let [patient, other] = [
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "P-1").await,
+    ];
+    let seen = preview(&harness, &patient.to_string(), &other.to_string()).await;
+    let done = merge(&harness, &seen).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    given_back(&harness, HOSPITAL).await;
+    laboratory(&harness, "H-2").await;
+    assert_eq!(
+        person_of(&harness, "H-1").await,
+        person_of(&harness, "L-1").await,
+        "a steward said who the patient is"
+    );
+    assert_eq!(0, listed(&harness).await.total, "nothing was taken apart");
+}
+
+#[tokio::test]
+async fn an_answer_does_not_hold_a_record_whose_number_is_corrected() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital_as(&harness, "H-1").await;
+    laboratory(&harness, "H-1").await;
+    only(&harness, HOSPITAL).await;
+    laboratory(&harness, "H-2").await;
+    let id = listed(&harness).await.rows[0].id.clone();
+    let answer = answered(&harness, &id, "second").await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    hospital_as(&harness, "H-2").await;
+    assert_eq!(
+        person_of(&harness, "H-2").await,
+        person_of(&harness, "L-1").await,
+        "the second child has both records"
+    );
+    laboratory(&harness, "H-3").await;
+    assert_ne!(
+        person_of(&harness, "H-2").await,
+        person_of(&harness, "L-1").await,
+        "whose results they are says nothing of whose record it is"
+    );
 }

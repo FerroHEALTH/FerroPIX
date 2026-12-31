@@ -273,11 +273,27 @@ day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
 
 ## A message about another person under a hospital's own number, from v0.0.79
 
-**Do you run FerroBRIDGE? Upgrade it to v0.0.51 first, then FerroPIX.** FerroBRIDGE v0.0.50 does not
-know that FerroPIX now asks a data steward. It asks its own operator as well, and an operator who
-says "same patient" there can still have a result of the second person filed in the record of the
-first, also after a data steward said "another patient" here. Stop every older FerroPIX replica
-before the first new one starts.
+**Do you run FerroBRIDGE? Let one person answer in both, in FerroPIX first and then the same in
+FerroBRIDGE.** FerroBRIDGE asks its own operator when the given name and the birth date both differ
+(`number-of-another-person` in its failures queue), and it does not know what a data steward answered
+here. This is read in the code of FerroBRIDGE v0.0.50; no run shows it:
+
+- **"One patient" here:** have the message sent again, or retry the entry there. FerroBRIDGE asks the
+  index again and takes it.
+- **"Another patient" here:** dismiss the entry there, and have the source send the second person under a
+  number of their own.
+- **"Same patient" there, and "another patient" or no answer yet here:** the message goes into the record
+  of the first patient, also a result of the second person, and so can one more message about the same
+  two people. FerroPIX does not take the new name and birth date from FerroBRIDGE, which lists that as
+  `feed-refused`. So nobody says "same patient" there
+  before the answer here, but for a registration that came through FerroBRIDGE (below).
+- **An answer here alone:** FerroBRIDGE stores nothing of the message until it is sent again.
+- **A registration that reaches FerroPIX through FerroBRIDGE** waits there first, and nothing is asked
+  here yet. Look in the source system. When both are one patient, say so there, answer "one patient" here,
+  and then retry the entry `feed-refused`.
+- **When only the given name or only the birth date differs,** FerroBRIDGE stores the message in the record
+  of the first patient with a warning, also while a question about it is open here. Look at those
+  warnings.
 
 This concerns the numbers a system gives itself, those of a `local` domain. A message with
 another given name and another birth date than the patient who has the number was written over

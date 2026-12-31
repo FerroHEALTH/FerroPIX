@@ -98,7 +98,9 @@ subscriber_client_ids = ["ferroehr"]
 ```
 
 An administrator changes the list of a domain the store holds through the
-operator API or the console. Name a client only when its software takes a
+operator API or the console. The file only adds a domain the store does not have: when
+its entry differs from the store later, the start logs a warning with the namespace and
+the settings that differ, and the store's settings count. Name a client only when its software takes a
 pseudonym in the feed: one that refuses the message holds back every later
 message to it.
 

@@ -359,6 +359,11 @@ fn config_check(loaded: &Loaded<Config>, settings: &Settings) -> Result<ExitCode
         },
         settings.domains.len()
     );
+    if !settings.pseudonym_domains.is_empty() {
+        println!(
+            "ferropix: a [[pseudonym_domain]] of the file is stored once, when the store lacks it; a later change of it in the file does nothing: change the domain on its page in the console or with PATCH /operator/pseudonym-domains/{{id}}"
+        );
+    }
     if settings.pmir.enabled {
         for (client, namespace) in unfed(&settings.pseudonym_domains) {
             println!(

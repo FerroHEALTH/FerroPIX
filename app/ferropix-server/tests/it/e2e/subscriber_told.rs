@@ -12,7 +12,8 @@
     reason = "the test seam: the Subscription bodies and answers are JSON values"
 )]
 
-use ferropix_server::store::subscriber;
+use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
+use ferropix_server::store::{pseudonym, subscriber};
 use ferropix_testkit::containers::e2e_enabled;
 use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -265,6 +266,69 @@ async fn the_page_of_a_domain_names_its_readers_that_subscribe_and_get_none() {
     made(&harness, READER).await;
     let page = administered(&harness, &uri).await;
     assert_eq!(json!([READER]), page["subscribers_without"]);
+}
+
+/// The first domain as a file states it, with `name`, `readers` and `subscribers`.
+fn stated_by_the_file(name: &str, readers: &[&str], subscribers: &[&str]) -> PseudonymSeed {
+    let owned = |clients: &[&str]| clients.iter().map(|&client| client.to_owned()).collect();
+    PseudonymSeed {
+        namespace: FIRST.to_owned(),
+        name: name.to_owned(),
+        clients: Clients {
+            consumers: Vec::new(),
+            readers: owned(readers),
+        },
+        subscribers: owned(subscribers),
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_differs_from_a_stored_domain_is_named_at_the_start_with_its_settings() {
+    if !e2e_enabled() {
+        return;
+    }
+    let capture = Capture::default();
+    let _subscriber = tracing::subscriber::set_default(capture.subscriber());
+    let harness = started().await;
+    let warnings = || -> Vec<String> {
+        let log = capture.text();
+        log.lines()
+            .filter(|line| line.contains("states other settings"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let same = stated_by_the_file("Synthetic domain", &[TWICE, READER, NAMED], &[TWICE, NAMED]);
+    pseudonym::seed(&harness.store, &[same])
+        .await
+        .expect("it is held");
+    assert_eq!(Vec::<String>::new(), warnings(), "the order says nothing");
+    let other = stated_by_the_file("Synthetic domain", &[NAMED, READER], &[READER]);
+    pseudonym::seed(&harness.store, std::slice::from_ref(&other))
+        .await
+        .expect("it is held");
+    let warned = warnings();
+    assert_eq!(1, warned.len(), "{warned:?}");
+    assert!(warned[0].contains(FIRST), "it names the domain");
+    assert!(warned[0].contains("reader_client_ids, subscriber_client_ids"));
+    for unsaid in ["consumer_client_ids", "name,", READER, NAMED] {
+        assert!(!warned[0].contains(unsaid), "{unsaid}: {warned:?}");
+    }
+    let kept: Vec<String> = sqlx::query_scalar(
+        "SELECT subscriber_client_ids FROM pix.pseudonym_domain WHERE namespace = $1",
+    )
+    .bind(FIRST)
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("the domain");
+    assert_eq!(vec![NAMED, TWICE], kept, "the store's settings stay");
+    sqlx::query("UPDATE pix.pseudonym_domain SET retired_at = now()")
+        .execute(harness.store.pool())
+        .await
+        .expect("it is retired");
+    pseudonym::seed(&harness.store, &[other])
+        .await
+        .expect("it is held");
+    assert_eq!(1, warnings().len(), "a retired domain is not changed");
 }
 
 /// The warnings of `log` that name `client`.

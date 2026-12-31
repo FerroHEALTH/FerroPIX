@@ -422,7 +422,8 @@ pub async fn domain(
 }
 
 /// Inserts every seeded pseudonymisation domain the store lacks, in one
-/// transaction, and leaves a present one as the store holds it.
+/// transaction, and leaves a present one as the store holds it, with a warning
+/// when `seeds` state another.
 ///
 /// # Errors
 /// Returns [`StoreError::Query`] when a statement fails.
@@ -450,11 +451,49 @@ pub async fn seed(store: &Store, seeds: &[PseudonymSeed]) -> Result<usize, Store
                 namespace = seed.namespace.as_str(),
                 "the pseudonymisation domain is seeded"
             );
+        } else if let Some((domain, settings)) = differing(&mut transaction, seed).await? {
+            tracing::warn!(
+                namespace = seed.namespace.as_str(),
+                %domain,
+                settings = settings.join(", "),
+                "the configuration file states other settings for a pseudonymisation domain than the store holds, and the store's count; change them on the page of the domain in the console or with PATCH /operator/pseudonym-domains/{{id}}"
+            );
         }
     }
     crate::feed::load::align(&mut transaction).await?;
     transaction.commit().await?;
     Ok(inserted)
+}
+
+/// Returns the id of the open domain `seed` names and the settings the store holds
+/// otherwise, by their keys in the file, `None` when it holds each as `seed` states it. The
+/// order of a list says nothing.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+async fn differing(
+    connection: &mut PgConnection,
+    seed: &PseudonymSeed,
+) -> Result<Option<(Uuid, Vec<String>)>, StoreError> {
+    let held: Option<(Uuid, Vec<String>)> = sqlx::query_as(
+        "SELECT id, array_remove(ARRAY[
+             CASE WHEN name <> $2 THEN 'name' END,
+             CASE WHEN NOT (consumer_client_ids @> $3 AND consumer_client_ids <@ $3)
+                  THEN 'consumer_client_ids' END,
+             CASE WHEN NOT (reader_client_ids @> $4 AND reader_client_ids <@ $4)
+                  THEN 'reader_client_ids' END,
+             CASE WHEN NOT (subscriber_client_ids @> $5 AND subscriber_client_ids <@ $5)
+                  THEN 'subscriber_client_ids' END], NULL)
+         FROM pix.pseudonym_domain WHERE namespace = $1 AND retired_at IS NULL",
+    )
+    .bind(&seed.namespace)
+    .bind(&seed.name)
+    .bind(&seed.clients.consumers)
+    .bind(&seed.clients.readers)
+    .bind(&seed.subscribers)
+    .fetch_optional(connection)
+    .await?;
+    Ok(held.filter(|(_, settings)| !settings.is_empty()))
 }
 
 #[cfg(test)]

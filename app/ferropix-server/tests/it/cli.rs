@@ -168,6 +168,27 @@ subscriber_client_ids = ['synthetic-named']
 }
 
 #[test]
+fn config_check_says_that_the_file_only_seeds_a_new_pseudonym_domain() {
+    let secrets = Secrets::new();
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("ferropix.toml");
+    let quickstart = std::fs::read_to_string(quickstart()).expect("the quickstart is read");
+    let domain =
+        "\n[[pseudonym_domain]]\nnamespace = 'urn:oid:2.999.7.1'\nname = 'Clinical domain'\n";
+    for (text, said) in [(quickstart.clone() + domain, 1), (quickstart, 0)] {
+        std::fs::write(&path, text).expect("the configuration is written");
+        let path = path.to_str().expect("a UTF-8 path");
+        let output = ferropix(&["config", "check", "--config", path], &secrets);
+        assert_eq!(Some(0), output.status.code());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let lines = stdout
+            .lines()
+            .filter(|line| line.contains("PATCH /operator/pseudonym-domains/{id}"));
+        assert_eq!(said, lines.count(), "{stdout}");
+    }
+}
+
+#[test]
 fn config_check_names_the_first_error_and_exits_with_ex_config() {
     let secrets = Secrets::new();
     let directory = tempfile::tempdir().expect("a temporary directory");

@@ -167,7 +167,7 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
 }
 
 /// The active persons `holders` are, each merged one as its survivor, once.
-async fn active(
+pub(super) async fn active(
     connection: &mut PgConnection,
     holders: &[Uuid],
 ) -> Result<Vec<PersonId>, FeedError> {

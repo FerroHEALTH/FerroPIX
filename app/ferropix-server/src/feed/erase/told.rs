@@ -19,6 +19,7 @@ use crate::feed::notify;
 use crate::store::Store;
 use crate::store::ending::{self, Ended, Ender};
 use crate::store::outbox::{Channel, News};
+use crate::store::pseudonym::Questions;
 use crate::store::record::PersonId;
 use crate::store::seal::{IdentifierValue, SealError};
 use crate::store::subscription::{self, Audience, past_end};
@@ -373,14 +374,62 @@ pub(super) async fn tell(
         News::Deletion => Audience::Deleted,
         News::Stays | News::Other => Audience::Holding,
     };
-    let marked = "SELECT set_config('pix.erasure_news', $1, true)";
-    sqlx::query(marked)
-        .bind(news.as_str())
-        .execute(&mut *connection)
-        .await?;
+    marked(connection, news.as_str()).await?;
     notify::notify(&mut *connection, store, changes).await?;
     announce::feed(connection, store, changes, audience).await?;
-    sqlx::query(marked).bind("").execute(connection).await?;
+    marked(connection, "").await
+}
+
+/// Tells every other patient whose a pseudonym could have been that goes with `gone` the last word
+/// on it, for each subscription whose load is not over: that load finds it no more (#1473).
+///
+/// Each of them has a message of their own, so the erasure of one leaves the word of the others.
+pub(super) async fn last_words(
+    connection: &mut PgConnection,
+    store: &Store,
+    gone: &[Uuid],
+) -> Result<(), EraseError> {
+    let asked: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT s.domain_id, p.id
+         FROM pix.pseudonym s JOIN pix.pseudonym_question q ON q.value = s.value
+         CROSS JOIN LATERAL (SELECT q.first_person UNION ALL
+                             SELECT o.person FROM pix.pseudonym_question_other o
+                             WHERE o.question = q.id) AS p (id)
+         WHERE s.person_id = ANY($1) AND p.id <> ALL($1)
+         ORDER BY s.domain_id, p.id",
+    )
+    .bind(gone)
+    .fetch_all(&mut *connection)
+    .await?;
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let loading: BTreeSet<(Uuid, Uuid)> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT domain_id, subscription_id FROM pix.pseudonym_load
+         WHERE domain_id IS NOT NULL AND done_at IS NULL",
+    )
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .collect();
+    let subscriptions = subscription::fed_in(&mut *connection, Audience::Holding).await?;
+    marked(connection, News::Other.as_str()).await?;
+    for (domain, patient) in asked {
+        let mut waiting = subscriptions.clone();
+        waiting.retain(|fed| loading.contains(&(domain, fed.id)));
+        let persons = load::active(connection, &[patient]).await?;
+        let told = (persons.as_slice(), domain, Questions::All);
+        announce::tell_pseudonyms(connection, store, told, &waiting).await?;
+    }
+    marked(connection, "").await
+}
+
+/// Has each message the transaction writes from here on be the `news` of the erasure.
+async fn marked(connection: &mut PgConnection, news: &str) -> Result<(), EraseError> {
+    sqlx::query("SELECT set_config('pix.erasure_news', $1, true)")
+        .bind(news)
+        .execute(connection)
+        .await?;
     Ok(())
 }
 

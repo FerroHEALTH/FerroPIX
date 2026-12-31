@@ -12,8 +12,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{Waiting, malformed, reports, said};
+use crate::feed::attempt::Identity;
 use crate::feed::unclear::{Holder, Unclear};
-use crate::feed::write::{Carried, Locked};
+use crate::feed::write::Locked;
 use crate::feed::{FeedError, link, store};
 use crate::matching::features::{self, Another};
 use crate::matching::subject::{IdentifierKey, Subject};
@@ -193,18 +194,19 @@ async fn last_stated(
     Ok(theirs)
 }
 
-/// Returns the numbers of which a person has one among `carried`, those the message `patient`
-/// states itself, when it says that the patient died.
-pub(in crate::feed) fn of_a_death(
+/// Returns the numbers of which a person has one that the message `patient` states itself, those
+/// read with its `identity`, when it says that the patient died.
+pub(in crate::feed) fn dying(
     patient: &Patient,
-    carried: &[Carried],
-    numbers: &Numbers,
+    identity: &Identity,
+    domains: &Domains,
 ) -> Option<BTreeSet<IdentifierKey>> {
     reports::reported(patient)?;
-    let keys = carried
+    let keys = identity
+        .carried
         .iter()
         .map(|one| IdentifierKey::new(one.domain.uuid(), one.hmac));
-    Some(keys.filter(|key| numbers.names_one(key)).collect())
+    Some(keys.filter(|key| domains.numbers.names_one(key)).collect())
 }
 
 /// Refuses a message that the patient `locked` held as living died when it states itself

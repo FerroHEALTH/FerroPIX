@@ -111,3 +111,33 @@ async fn a_pseudonym_the_erased_patient_still_had_is_kept_for_the_other_one() {
     .expect("a question");
     both_erased(&harness, value).await;
 }
+
+#[tokio::test]
+async fn a_pseudonym_that_can_be_of_a_third_patient_now_outlives_the_two_of_the_question_before() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (harness, value) = taken_out("unknown").await;
+    // As a question follows the record to the next patient it goes to (#1470).
+    for statement in [
+        "UPDATE pix.pseudonym_question SET state = 'first', answered_at = now() WHERE value = $1",
+        "WITH third AS (INSERT INTO pix.person DEFAULT VALUES RETURNING id)
+         INSERT INTO pix.pseudonym_question (value, first_person, second_person, aside)
+         SELECT q.value, q.first_person, t.id, true
+         FROM pix.pseudonym_question q, third t WHERE q.value = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(value)
+            .execute(harness.store.pool())
+            .await
+            .expect("the question is about a third patient");
+    }
+    for record in [HOSPITAL, LABORATORY] {
+        let mut one = asked(&harness.store, record).await;
+        one.pseudonyms_settled = true;
+        erased(&harness.store, &one).await.expect("one goes");
+    }
+    let left = holding(&harness, &[&value.to_string()]).await;
+    assert!(!left.is_empty(), "it can be the third patient's");
+    assert_eq!(1, named(&harness).await.len(), "who is still asked about");
+}

@@ -51,7 +51,8 @@ async fn mixed(face: Face, known: bool) -> (Sent, Vec<String>, BTreeSet<String>)
         .execute(sent.store().pool())
         .await
         .expect("the question goes");
-    sent.has(SECOND, 1 + usize::from(known)).await;
+    // Her record of the registry states the same.
+    sent.has(SECOND, 1).await;
     (sent, pseudonym, held)
 }
 

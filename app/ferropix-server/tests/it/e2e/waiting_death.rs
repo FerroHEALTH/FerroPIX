@@ -43,21 +43,10 @@ async fn deaths(sent: &Sent) -> Vec<bool> {
         .expect("the questions read")
 }
 
-#[tokio::test]
-async fn a_death_with_one_difference_waits() {
-    if !e2e_enabled() {
-        return;
-    }
+/// Holds that each death `died` over the patient `held` waits, and stays waiting.
+async fn each_waits(deaths_of: &[(Message, Message)]) {
     for face in FACES {
-        for (held, died) in [
-            (FATHER, SON),
-            (FATHER, SON.born("1981")),
-            (FATHER, TWIN),
-            (FATHER.national(1), SON),
-            (FATHER.national(1), TWIN),
-            (FATHER.national(1), FATHER.national(2)),
-            (FATHER.national(1), TWIN.national(2)),
-        ] {
+        for (held, died) in deaths_of.iter().copied() {
             let mut sent = Sent::start(face).await;
             sent.taken(held, &[]).await;
             not_written(&mut sent, died).await;
@@ -68,6 +57,29 @@ async fn a_death_with_one_difference_waits() {
             assert_eq!(vec![true], deaths(&sent).await, "{face:?}: {died:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_death_with_another_name_or_birth_date_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    each_waits(&[(FATHER, SON), (FATHER, SON.born("1981")), (FATHER, TWIN)]).await;
+}
+
+#[tokio::test]
+async fn a_death_of_one_whose_patient_held_has_a_national_number_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    let known = FATHER.national(1);
+    each_waits(&[
+        (known, SON),
+        (known, TWIN),
+        (known, FATHER.national(2)),
+        (known, TWIN.national(2)),
+    ])
+    .await;
 }
 
 #[tokio::test]
@@ -127,37 +139,53 @@ async fn after_another_patient_no_death_of_theirs_is_written() {
     }
 }
 
-#[tokio::test]
-async fn a_death_that_differs_in_nothing_it_states_is_written() {
-    if !e2e_enabled() {
-        return;
-    }
-    let known = FATHER.national(1);
+/// Holds that each death `died` over the patient `held` is written, and that nobody is asked.
+async fn each_is_written(deaths_of: &[(&str, Message, Message)]) {
     for face in FACES {
-        for (what, held, died) in [
-            ("the same data", known, known),
-            ("a marriage name", known, known.family("Verschuur")),
-            ("no national number", known, FATHER),
-            ("a first national number", FATHER, known),
-            ("an added name", known, known.given("Johannes^Maria")),
-            (
-                "initials",
-                FATHER.given("Johannes^Maria"),
-                FATHER.given("J.M."),
-            ),
-            (
-                "initials written out",
-                FATHER.given("J.M."),
-                FATHER.given("Johannes^Maria"),
-            ),
-            ("a short name", FATHER.given("Jo"), FATHER),
-        ] {
+        for (what, held, died) in deaths_of.iter().copied() {
             let mut sent = Sent::start(face).await;
             sent.taken(held, &[]).await;
             written(&mut sent, died).await;
             assert!(questions(&sent).await.is_empty(), "{what}, {face:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_death_of_the_patient_held_is_written() {
+    if !e2e_enabled() {
+        return;
+    }
+    let known = FATHER.national(1);
+    each_is_written(&[
+        ("the same data", known, known),
+        ("a marriage name", known, known.family("Verschuur")),
+        ("no national number", known, FATHER),
+        ("a first national number", FATHER, known),
+    ])
+    .await;
+}
+
+#[tokio::test]
+async fn a_death_with_a_name_written_out_or_shortened_is_written() {
+    if !e2e_enabled() {
+        return;
+    }
+    each_is_written(&[
+        ("an added name", FATHER, FATHER.given("Johannes^Maria")),
+        (
+            "initials",
+            FATHER.given("Johannes^Maria"),
+            FATHER.given("J.M."),
+        ),
+        (
+            "initials written out",
+            FATHER.given("J.M."),
+            FATHER.given("Johannes^Maria"),
+        ),
+        ("a short name", FATHER.given("Jo"), FATHER),
+    ])
+    .await;
 }
 
 #[tokio::test]

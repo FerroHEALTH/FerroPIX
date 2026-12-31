@@ -29,8 +29,8 @@ use ferropix_operator_api::pseudonym::PseudonymDomainPage;
 use ferropix_server::config::section::pseudonym::{Clients, PseudonymSeed};
 use ferropix_server::feed::Context;
 use ferropix_server::feed::merging::{self, MergeRequest};
-use ferropix_server::store::pseudonym;
 use ferropix_server::store::record::{Channel, PersonId};
+use ferropix_server::store::{Store, pseudonym};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::{Method, StatusCode, header};
@@ -67,8 +67,14 @@ pub(super) const OTHER: &str = "synthetic-consumer";
 /// Starts the harness with the clinical pseudonymisation domain.
 pub(super) async fn started() -> Harness {
     let harness = Harness::start(synthetic_seeds()).await;
+    clinical(&harness.store).await;
+    harness
+}
+
+/// Seeds `store` with the clinical pseudonymisation domain.
+pub(super) async fn clinical(store: &Store) {
     pseudonym::seed(
-        &harness.store,
+        store,
         &[PseudonymSeed {
             namespace: NAMESPACE.to_owned(),
             name: String::from("Clinical domain"),
@@ -81,7 +87,6 @@ pub(super) async fn started() -> Harness {
     )
     .await
     .expect("the domain is seeded");
-    harness
 }
 
 /// A Consumer token of `client`.

@@ -101,11 +101,48 @@ async fn the_queries_of_the_upgrade_page_find_what_they_say() {
 }
 
 #[tokio::test]
+async fn the_page_lists_whose_number_ended_by_the_period_before() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let pool = harness.store.pool();
+    let query = queries().into_iter().nth(4).expect("the query");
+    let listed = async || -> Vec<(Option<uuid::Uuid>, String, String, String)> {
+        sqlx::query_as(AssertSqlSafe(query.clone()))
+            .fetch_all(pool)
+            .await
+            .expect("the query runs")
+    };
+    sent(&harness, 0, "Mira", &json!({"start": "2021-01-01"})).await;
+    let ended = json!({"start": "2010-01-01", "end": "2020-01-31"});
+    sent(&harness, 1, "Ilse", &ended).await;
+    assert_eq!(0, listed().await.len(), "one goes on, and one ended");
+    // As v0.0.78 held the last day of the old card, sent after the new period.
+    sqlx::query(
+        "UPDATE pix.source_record SET own_period = '/2020-12-31',
+                own_doubt_at = '2020-12-31', own_over_at = '2021-01-01'
+         WHERE own_period = '2021-01-01/'",
+    )
+    .execute(pool)
+    .await
+    .expect("the old day is held");
+    let rows = listed().await;
+    let [(Some(_person), _source, held, replaced)] = rows.as_slice() else {
+        panic!("one number: {}", rows.len());
+    };
+    assert_eq!(
+        ("/2020-12-31", "2021-01-01/"),
+        (held.as_str(), replaced.as_str())
+    );
+}
+
+#[tokio::test]
 async fn the_page_counts_and_lists_who_was_written_over_under_a_number_of_the_hospital() {
     if !e2e_enabled() {
         return;
     }
-    let mut queries = queries().into_iter().skip(4);
+    let mut queries = queries().into_iter().skip(5);
     let (Some(months), Some(records), None) = (queries.next(), queries.next(), queries.next())
     else {
         panic!("the page has two queries about the numbers of a hospital");

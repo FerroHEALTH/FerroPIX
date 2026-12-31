@@ -243,6 +243,28 @@ newer message without one had come. On the day of the upgrade:
   repairs no number that ended this way: have the source send the patient unchanged with the new
   period and a new EVN-2.
 
+**Find the numbers that ended this way.** The query lists the last day held and the period it
+replaced. Compare each patient with the source:
+
+```sql
+SELECT l.person_id, d.name AS source, r.own_period AS held, s.period AS replaced
+FROM pix.source_record r
+JOIN pix.identifier_domain d ON d.id = r.domain_id AND d.kind = 'authoritative'
+JOIN LATERAL (
+    SELECT a.period FROM pix.identifier_ahead a
+    WHERE a.record_id = r.id AND a.domain_id = r.domain_id
+      AND a.identifier_hmac = r.identifier_hmac
+    UNION
+    SELECT p.period FROM pix.identifier_period p
+    JOIN pix.carried_identifier c ON c.id = p.carried_id
+    WHERE p.record_id = r.id AND c.domain_id = r.domain_id
+      AND c.identifier_hmac = r.identifier_hmac
+) s ON split_part(s.period, '/', 1) > split_part(r.own_period, '/', 2)
+LEFT JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+WHERE r.active AND r.removed_at IS NULL AND r.former = 0 AND r.own_over_at IS NOT NULL
+ORDER BY l.person_id
+```
+
 **Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
 one that is sent again: a request says no time. The next patient without a first day can then be
 written over the one before. The answer now has a warning, which is expected when the source takes

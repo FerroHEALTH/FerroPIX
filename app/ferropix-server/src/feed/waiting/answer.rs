@@ -227,13 +227,53 @@ pub async fn differ(
     Ok(differ)
 }
 
+/// Returns whether the person of `record` has another record with a number that `record` had in
+/// the version `from` and lost in the version `to`: it joined by that number, so it is of the
+/// patient `record` no longer states.
+///
+/// No specification governs this: our own design.
+async fn joined(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (from, to): (i32, i32),
+) -> Result<bool, StoreError> {
+    let joined = sqlx::query_scalar(
+        "WITH lost (domain_id, hmac) AS (
+             SELECT domain_id, identifier_hmac FROM pix.carried_identifier
+             WHERE record_id = $1 AND version = $2
+             EXCEPT
+             SELECT domain_id, identifier_hmac FROM pix.carried_identifier
+             WHERE record_id = $1 AND version = $3
+         ), beside (id, version, domain_id, hmac) AS (
+             SELECT r.id, r.head_version, r.domain_id, r.identifier_hmac
+             FROM pix.link own
+             JOIN pix.link l ON l.person_id = own.person_id AND upper_inf(l.valid)
+             JOIN pix.source_record r ON r.id = l.record_id
+             WHERE own.record_id = $1 AND upper_inf(own.valid) AND l.record_id <> $1
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM beside b JOIN lost n ON n.domain_id = b.domain_id AND n.hmac = b.hmac
+         ) OR EXISTS (
+             SELECT 1 FROM beside b
+             JOIN pix.carried_identifier c ON c.record_id = b.id AND c.version = b.version
+             JOIN lost n ON n.domain_id = c.domain_id AND n.hmac = c.identifier_hmac
+         )",
+    )
+    .bind(record.uuid())
+    .bind(from)
+    .bind(to)
+    .fetch_one(connection)
+    .await?;
+    Ok(joined)
+}
+
 /// Says that both are one patient: applies what waits, all of it or nothing, and keeps the
 /// patient the record held, so that it can be undone. The caller commits.
 ///
 /// # Errors
 /// Returns [`DecideError::NotFound`] for a question the store does not hold,
 /// [`DecideError::Stale`] when it was answered or either patient changed since they were
-/// shown, and [`DecideError::Feed`] when a message is refused or a statement fails.
+/// shown, [`DecideError::StillJoined`] when another patient's record would stay with the person, and [`DecideError::Feed`] when a message is refused or a statement fails.
 pub async fn one(
     feeder: &Feeder,
     answer: &Answer,
@@ -285,6 +325,9 @@ pub async fn one(
     let written = written.and_then(|written| answer.version.checked_add(written));
     if last != Some(answer.message) || written != Some(asked.version) {
         return Err(DecideError::Stale);
+    }
+    if joined(&mut transaction, record, (answer.version, asked.version)).await? {
+        return Err(DecideError::StillJoined);
     }
     sqlx::query("DELETE FROM pix.waiting_message WHERE question_id = $1")
         .bind(answer.question)
@@ -475,6 +518,9 @@ pub async fn undo(
         || undo.version.checked_add(1) != Some(asked.version)
     {
         return Err(DecideError::Stale);
+    }
+    if joined(&mut transaction, record, (undo.version, asked.version)).await? {
+        return Err(DecideError::StillJoined);
     }
     apart(&mut transaction, question, given).await?;
     stand(&mut transaction, record).await?;

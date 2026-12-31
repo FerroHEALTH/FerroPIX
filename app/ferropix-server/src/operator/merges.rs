@@ -36,6 +36,7 @@ use crate::feed::{Context, undone};
 use crate::operator::candidates::TWO_IDENTIFIERS;
 use crate::operator::change::requested;
 use crate::operator::person::{UTC, carried, leading, records as person_records};
+use crate::operator::questions::STILL_JOINED;
 use crate::operator::{
     Operator, OperatorError, demographics, domain_kind, merged, opened, pair, snapshot, wire,
 };
@@ -256,6 +257,7 @@ pub(super) fn refused(error: &DecideError) -> Response {
         DecideError::IdentifierConflict => {
             problem::refuse(Kind::IdentifierConflict, TWO_IDENTIFIERS)
         }
+        DecideError::StillJoined => problem::refuse(Kind::StillOnePerson, STILL_JOINED),
         // NOTE: docs/architecture.md §4.3, a deadlock the database broke changed nothing, and the
         // persons moved with the transaction that won it.
         DecideError::Feed(error) if error.retryable() => problem::refuse(Kind::Stale, STALE),

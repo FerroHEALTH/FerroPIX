@@ -62,6 +62,9 @@ pub const NUMBER_REFUSED: &str = "a number in a message that waits is not taken 
 /// The detail of an answer whose messages are refused for another reason.
 pub const NOT_APPLIED: &str = "a message that waits is not taken any more; nothing was changed: have the source send the new name with the birth date as it was, and then the birth date";
 
+/// The detail of an answer that would leave two patients one person.
+pub const STILL_JOINED: &str = "another record of this person has a number that goes away with the answer, so two patients would stay one person; nothing was changed: take that record out on the page of the person, and then answer again";
+
 /// The detail of an answer that names no message.
 pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
 
@@ -158,6 +161,9 @@ async fn finish(
         Ok(made) => made,
         Err(DecideError::NotFound) => return problem::refuse(Kind::NotFound, NO_SUCH_QUESTION),
         Err(DecideError::Stale) => return problem::refuse(Kind::Stale, STALE),
+        Err(DecideError::StillJoined) => {
+            return problem::refuse(Kind::StillOnePerson, STILL_JOINED);
+        }
         Err(DecideError::Feed(error)) if error.retryable() => {
             return problem::refuse(Kind::Stale, STALE);
         }

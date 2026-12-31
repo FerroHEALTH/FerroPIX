@@ -450,7 +450,7 @@ type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>);
 /// Undoes the answer to a question.
 ///
 /// After [`one`] the record holds the patient again whom it
-/// held before, with what they were sent since ([`returned`]), and the other person is another
+/// held before, with what they were sent since, and the other person is another
 /// patient from now on. It is refused as stale
 /// once its Source changed the record since, whose change it would take away. After [`another`] the
 /// question is as if it was never asked, and the next message of that person asks it. The

@@ -12,7 +12,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
 use super::apart::{HOSPITAL, LABORATORY, feed};
-use super::corrected_pseudonym::{hospital_as, laboratory};
+use super::corrected_pseudonym::{are_two, hospital_as, laboratory};
 use super::pixm::Harness;
 use super::placed::{answered, listed, named_at, taken_out_before, upgraded};
 use super::pseudonyms::{current_and_old, started};
@@ -64,6 +64,7 @@ async fn the_only_pseudonym_given_back_stays_after_a_corrected_number_and_is_ask
         laboratory(&harness, "H-1").await;
         given_back(&harness, record).await;
         laboratory(&harness, "H-2").await;
+        are_two(&harness).await;
         assert_eq!(HAD, only(&harness, HOSPITAL).await, "no record is emptied");
         assert_ne!(HAD, only(&harness, LABORATORY).await, "their own");
         let list = listed(&harness).await;

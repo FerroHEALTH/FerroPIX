@@ -12,6 +12,7 @@ use sqlx::PgConnection;
 
 use crate::feed::apart::within;
 use crate::feed::belonging::{self, Held, Minted, Sides};
+use crate::feed::returned::RETURN;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError};
 use crate::matching::conflict;
@@ -30,7 +31,9 @@ const CORRECTED: &str = "correct-number";
 /// of them, and in its place another number of that domain or the own number of a record of
 /// somebody else. The records `read` say whether that can be, so a feed without one pays no
 /// statement. A person a steward or a Source merged others into keeps the record, since a
-/// person decided that, and so does one whose name an older patient still bears.
+/// person decided that, and so does one whose name an older patient still bears. A pseudonym
+/// given back or placed is a merge too, of a person without a record, and says nothing of who
+/// belongs together.
 pub(super) async fn left(
     connection: &mut PgConnection,
     me: &Me<'_>,
@@ -69,6 +72,8 @@ pub(super) async fn left(
          ) AND NOT EXISTS (
              SELECT 1 FROM pix.merge m JOIN within w ON w.id = m.survivor_id
              WHERE m.kind IN ('steward', 'source') AND m.reverted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM pix.steward_action a
+                               WHERE a.merge_id = m.id AND a.kind = $5)
          ) AND NOT EXISTS (
              SELECT 1 FROM pix.link l
              WHERE l.record_id = $2 AND upper_inf(l.valid) AND l.kind = 'steward'
@@ -78,6 +83,7 @@ pub(super) async fn left(
     .bind(me.record.uuid())
     .bind(me.version)
     .bind(elsewhere)
+    .bind(RETURN)
     .fetch_one(&mut *connection)
     .await
     .map_err(store)?;

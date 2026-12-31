@@ -42,7 +42,7 @@ pub(super) async fn laboratory(harness: &Harness, value: &str) {
 }
 
 /// Asserts that the two records are of two patients now.
-async fn are_two(harness: &Harness) {
+pub(super) async fn are_two(harness: &Harness) {
     let (first, second) = (
         person_of(harness, "H-1").await,
         person_of(harness, "L-1").await,

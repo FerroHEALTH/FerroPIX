@@ -25,7 +25,8 @@ use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
 use crate::feed::belonging::Minted;
-use crate::feed::write::{self, Subjects, Written};
+use crate::feed::version::Written;
+use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
 use crate::matching::conflict::{self, Conflict};

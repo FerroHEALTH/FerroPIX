@@ -23,7 +23,8 @@ use crate::feed::ahead;
 use crate::feed::attempt::{current, local_keys};
 use crate::feed::change::{Part, Parts, Stated, complete};
 use crate::feed::unclear::{Holder, Question};
-use crate::feed::write::{self, Carried, Given, Locked, Version};
+use crate::feed::version::{self, Version};
+use crate::feed::write::{self, Carried, Given, Locked};
 use crate::feed::{Context, FeedError};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::held::Held;
@@ -175,7 +176,7 @@ pub(super) async fn give(
         }
     }
     if chosen.taken.is_empty() {
-        write::mark(connection, kept.id, kept.head, &numbers).await?;
+        version::mark(connection, kept.id, kept.head, &numbers).await?;
         return Ok((false, chosen.declined));
     }
     numbers.extend(chosen.taken.into_iter().map(|number| Carried {
@@ -286,7 +287,7 @@ async fn relist(
         holder: None,
         message: None,
     };
-    write::add_version(connection, keys, version, context, None).await?;
+    version::add_version(connection, keys, version, context, None).await?;
     Ok(())
 }
 

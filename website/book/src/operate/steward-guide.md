@@ -389,7 +389,8 @@ To repair it:
 
 ## A number with too many holders
 
-A number that more than five persons hold is one a source types when it does not
+A number that more than five persons hold, children under five of one birth date and one
+family name counted once, is one a source types when it does not
 know the patient's own. It links nobody and queues no pair
 ([A shared number](matching.md#a-shared-number)). The overview names each such
 number under **Needs attention**, masked, with how many persons hold it. Open it

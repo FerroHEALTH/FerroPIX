@@ -52,7 +52,7 @@ async fn wait_unnamed(first: &Value, second: &Value) {
 }
 
 /// Asserts that `pairs` pairs wait, each with `conflict` alone.
-async fn waiting(harness: &Harness, conflict: &str, pairs: u64) {
+pub(super) async fn waiting(harness: &Harness, conflict: &str, pairs: u64) {
     let queued = queue(harness, "").await;
     assert_eq!(pairs, queued.total, "the pairs wait for a person");
     for row in &queued.rows {

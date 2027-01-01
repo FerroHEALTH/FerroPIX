@@ -37,10 +37,11 @@ use crate::store::StoreError;
 use crate::store::blocking::unpacked_keys;
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
-use crate::store::shared_number::{self, Numbers};
+use crate::store::shared_number::Numbers;
 
 pub(in crate::feed) mod candidates;
 mod corrected;
+mod counted;
 mod deterministic;
 pub(in crate::feed) mod merge;
 pub(in crate::feed) mod passed;
@@ -202,6 +203,8 @@ struct Other {
     /// Whether it holds a different identifier than the version in a domain
     /// that gives a person one.
     contradicts: bool,
+    /// The authoritative identifiers of the version that it carries, in tier `0` alone.
+    shares: Vec<IdentifierKey>,
     /// What the own identifiers of the two say, read of a record that shares an
     /// authoritative one.
     own: Own,
@@ -237,12 +240,12 @@ impl Other {
 
     /// Returns whether the name, the order of birth or a number says that `me` and the
     /// record are of one child of a birth and not of two ([`conflict::unnamed`]). The name of
-    /// a young child does not where the second names differ.
+    /// a young child does not where it may be of two ([`conflict::of_two_children`]).
     fn tells(&self, me: &Me<'_>) -> bool {
         self.names_own()
             || conflict::same_order(me.subject.births(), self.subject.births())
             || !(conflict::unnamed(me.subject, &self.subject)
-                || (young(me.subject) && conflict::second_names_differ(me.subject, &self.subject)))
+                || (young(me.subject) && conflict::of_two_children(me.subject, &self.subject)))
     }
 
     /// Returns the conflicts the evidence of the pair names when it grades
@@ -323,7 +326,7 @@ pub(super) async fn cross_reference(
         linked.left = Some(person);
         return Ok(linked);
     }
-    let noted = noted(connection, me, current, &read).await?;
+    let noted = counted::noted(connection, me, current, &read).await?;
     if noted.is_empty() {
         return weigh(connection, feeder, me, (current, read), context).await;
     }
@@ -333,35 +336,6 @@ pub(super) async fn cross_reference(
     me.numbers = &numbers;
     let read = candidates::read(connection, feeder, &me, current).await?;
     weigh(connection, feeder, &me, (current, read), context).await
-}
-
-/// Writes down the numbers of `me`, in the person `current`, that the records
-/// `read` show too many persons hold ([`shared_number::MOST_HOLDERS`]), and
-/// returns them. A record that joins one of the persons adds none.
-async fn noted(
-    connection: &mut PgConnection,
-    me: &Me<'_>,
-    current: Option<PersonId>,
-    read: &Read,
-) -> Result<BTreeSet<IdentifierKey>, FeedError> {
-    let mut holders: BTreeSet<PersonId> = read
-        .deterministic
-        .iter()
-        .map(|other| other.person)
-        .collect();
-    let joining = current.is_none()
-        && !read.deterministic.iter().any(|other| {
-            conflict::may_link_alone(me.subject, &other.subject)
-                && other.tells(me)
-                && conflict::births_between(me.subject, &other.subject)
-                    .is_none_or(|found| found == Conflict::Unnamed)
-        });
-    holders.extend(current);
-    let count = holders.len().saturating_add(usize::from(joining));
-    if i64::try_from(count).is_ok_and(|count| count <= shared_number::MOST_HOLDERS) {
-        return Ok(BTreeSet::new());
-    }
-    Ok(shared_number::note(connection, &me.authoritative, joining).await?)
 }
 
 /// Runs both tiers over `me`, in the person `current`, and the other records
@@ -559,7 +533,7 @@ async fn link_alone(
     {
         return Ok(Err(Conflict::TwoNumbers));
     }
-    if waits && conflict::second_names_differ(me.subject, &other.subject) {
+    if !other.tells(me) || (waits && conflict::of_two_children(me.subject, &other.subject)) {
         return Ok(Err(Conflict::Unnamed));
     }
     let (older, younger) = (older.person, younger.person);
@@ -590,17 +564,19 @@ fn young(subject: &Subject) -> bool {
 
 /// Returns whether `me` is a young child that could link alone to `other` and to another
 /// record of `pairs` that holds another number of one domain, and carries no number of
-/// `other` that says which of the two it is.
+/// `other` alone that says which of the two it is. One both hold may be their mother's.
 fn fits_two(me: &Me<'_>, other: &Other, pairs: &[(PersonId, Option<Other>)]) -> bool {
     let numbers = &other.subject.local_identifiers;
+    let shared = &me.subject.local_identifiers & numbers;
     young(me.subject)
-        && me.subject.local_identifiers.is_disjoint(numbers)
         && pairs
             .iter()
             .filter_map(|(_, beside)| beside.as_ref())
             .any(|beside| {
-                conflict::may_link_alone(me.subject, &beside.subject)
-                    && conflict::two_numbers(numbers, &beside.subject.local_identifiers)
+                let theirs = &beside.subject.local_identifiers;
+                shared.is_subset(theirs)
+                    && conflict::may_link_alone(me.subject, &beside.subject)
+                    && conflict::two_numbers(numbers, theirs)
             })
 }
 

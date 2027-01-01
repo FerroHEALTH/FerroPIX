@@ -69,6 +69,7 @@ pub(in crate::feed) async fn on(
         person,
         subject,
         contradicts: false,
+        shares: Vec::new(),
         own: Own::Unsaid,
     };
     let mut conflicts = other.conflicts(me);

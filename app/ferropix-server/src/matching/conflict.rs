@@ -205,6 +205,22 @@ pub fn second_names_differ(a: &Subject, b: &Subject) -> bool {
     shared_name(a, b, other_second_names) && !shared_name(a, b, |x, y| !other_second_names(x, y))
 }
 
+/// Returns whether `a` and `b` share a first given name, and every one they share was taken
+/// back by a Source ([`Subject::took_back`]).
+///
+/// A child who is called Emma since and was "Baby girl" before shares that with a twin.
+#[must_use]
+pub fn only_a_former_name(a: &Subject, b: &Subject) -> bool {
+    shared_name(a, b, |_, _| true) && !shared_name(a, b, |x, y| !a.took_back(x) && !b.took_back(y))
+}
+
+/// Returns whether the name that `a` and `b` share may be of two young children of one birth,
+/// though a Source gave it as the patient's own.
+#[must_use]
+pub fn of_two_children(a: &Subject, b: &Subject) -> bool {
+    second_names_differ(a, b) || only_a_former_name(a, b)
+}
+
 /// Returns whether one name of `a` and one of `b` state the same family name and the same
 /// first given name, and neither their birth years nor their genders differ.
 ///

@@ -99,7 +99,7 @@ impl<'a> Side<'a> {
         let children = kept.wait(&self.persons, &other.persons);
         let open = self.any(other, |one, two| {
             conflict::unnamed(one, two)
-                || ((children || young(one)) && conflict::second_names_differ(one, two))
+                || ((children || young(one)) && conflict::of_two_children(one, two))
         });
         let child = children || self.any(other, |one, two| young(one) || young(two));
         let two = || {

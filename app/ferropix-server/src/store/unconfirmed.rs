@@ -14,7 +14,8 @@
 //! ([`conflict::twins`], #1297), or a record whose Source stated a birth or a sex that
 //! is not read, which up to v0.0.74 counted as none ([`conflict::gender_unread`],
 //! #1350), or two that may be of two children of whom neither says a word: two newborns
-//! without a name of their own, or a young child with two numbers of one domain (#1370).
+//! without a name of their own, or a young child with two numbers of one domain (#1370), or
+//! with a name alone that a Source took back since (#1384).
 //! Each person is named with every [`Reason`]. It
 //! writes nothing and returns ids and counts alone: a steward looks at the
 //! person and decides. No specification governs the list: our own design
@@ -228,11 +229,14 @@ fn reasons(records: &[Held], by_number: bool) -> BTreeSet<Reason> {
 /// Returns whether `a` and `b` hold two numbers of one domain and are of a child that was
 /// young when the later of the two began, which is when they could first be joined.
 fn two_numbers(a: &Held, b: &Held) -> bool {
+    was_young(a, b) && !own_in_other(a, b) && conflict::two_numbers(&a.numbers, &b.numbers)
+}
+
+/// Returns whether `a` and `b` are of a child that was young when the later of the two began.
+fn was_young(a: &Held, b: &Held) -> bool {
     a.subject
         .birth
         .is_some_and(|birth| birth.young_at(a.began.max(b.began)))
-        && !own_in_other(a, b)
-        && conflict::two_numbers(&a.numbers, &b.numbers)
 }
 
 /// Returns whether `a` or `b` holds the own number of the other, so that they are of one
@@ -242,11 +246,13 @@ fn own_in_other(a: &Held, b: &Held) -> bool {
 }
 
 /// Returns whether a name, an order of birth or the own number of one in the other says
-/// that `a` and `b` are of one child of a birth ([`conflict::unnamed`]).
+/// that `a` and `b` are of one child of a birth ([`conflict::unnamed`],
+/// [`conflict::only_a_former_name`]).
 fn tells(a: &Held, b: &Held) -> bool {
     own_in_other(a, b)
         || conflict::same_order(a.subject.births(), b.subject.births())
-        || !conflict::unnamed(&a.subject, &b.subject)
+        || !(conflict::unnamed(&a.subject, &b.subject)
+            || (was_young(a, b) && conflict::only_a_former_name(&a.subject, &b.subject)))
 }
 
 /// Returns whether each of `records` agrees with another one as `alike` says, and that one

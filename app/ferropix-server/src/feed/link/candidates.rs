@@ -83,6 +83,7 @@ impl Blocked {
             person: self.person,
             subject,
             contradicts: contradicts(keys, me)?,
+            shares: Vec::new(),
             own: Own::Unsaid,
         })
     }
@@ -232,6 +233,7 @@ pub(in crate::feed) fn others(
                 person,
                 subject,
                 contradicts: contradicts(keys, me)?,
+                shares: shares(keys, me)?,
                 own,
             });
         } else {
@@ -319,6 +321,18 @@ fn whose(own: IdentifierKey, keys: Option<&[u8]>, me: &Me<'_>) -> Result<Own, Fe
         }
     }
     Ok(said)
+}
+
+/// Returns the authoritative identifiers of `me` among the packed keys `keys`.
+fn shares(keys: Option<&[u8]>, me: &Me<'_>) -> Result<Vec<IdentifierKey>, FeedError> {
+    let mut shared = Vec::new();
+    for theirs in unpacked_keys(keys) {
+        let theirs = theirs.map_err(StoreError::Seal)?;
+        if me.authoritative.contains(&theirs) {
+            shared.push(theirs);
+        }
+    }
+    Ok(shared)
 }
 
 /// Returns whether one of the packed keys `keys` a record's head carries is

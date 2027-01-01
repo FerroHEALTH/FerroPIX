@@ -120,34 +120,45 @@ async fn a_score_does_not_take_the_number_of_the_mother_for_that_of_a_child() {
     assert_eq!(3, persons.len(), "{persons:?}");
 }
 
+/// Feeds `first` and `other` to two Sources with no number in common, and returns whether their
+/// score alone made them one patient, with `auto_link` on.
+async fn one_by_score(first: &Value, other: &Value) -> bool {
+    let harness = Harness::start_with(synthetic_seeds(), |settings| {
+        settings.matching.auto_link = true;
+    })
+    .await;
+    for (system, value, said) in [
+        (HOSPITAL_DOMAIN, "H-1", first),
+        (LABORATORY_DOMAIN, "L-1", other),
+    ] {
+        let mut said = said.clone();
+        said["identifier"] = json!([{"system": system, "value": value}]);
+        said["gender"] = json!("female");
+        said["address"] =
+            json!([{"line": ["Kade 1"], "city": "Voorbeeld", "postalCode": "1234 AB"}]);
+        fed(&harness, system, value, &said).await;
+    }
+    joined(&harness).await
+}
+
 #[tokio::test]
-async fn a_score_joins_no_two_young_children_whose_names_may_be_of_two() {
+async fn a_score_joins_no_child_with_a_record_under_the_old_name() {
     if !e2e_enabled() {
         return;
     }
     let born = ago(400);
-    let second = |given: &str| of(&born, &["Maria", given], json!({}));
-    for (first, other, one) in [
-        (emma(&born), of(&born, &["Baby girl"], json!({})), false),
-        (second("Ada"), second("Eva"), false),
-        (emma(&born), emma(&born), true),
-    ] {
-        let harness = Harness::start_with(synthetic_seeds(), |settings| {
-            settings.matching.auto_link = true;
-        })
-        .await;
-        for (system, value, mut said) in [
-            (HOSPITAL_DOMAIN, "H-1", first),
-            (LABORATORY_DOMAIN, "L-1", other),
-        ] {
-            said["identifier"] = json!([{"system": system, "value": value}]);
-            said["gender"] = json!("female");
-            said["address"] =
-                json!([{"line": ["Kade 1"], "city": "Voorbeeld", "postalCode": "1234 AB"}]);
-            fed(&harness, system, value, &said).await;
-        }
-        assert_eq!(one, joined(&harness).await);
+    let baby = of(&born, &["Baby girl"], json!({}));
+    assert!(!one_by_score(&emma(&born), &baby).await, "it may be a twin");
+    assert!(one_by_score(&emma(&born), &emma(&born)).await, "one child");
+}
+
+#[tokio::test]
+async fn a_score_joins_no_two_young_children_whose_second_names_differ() {
+    if !e2e_enabled() {
+        return;
     }
+    let maria = |second: &str| of(&ago(400), &["Maria", second], json!({}));
+    assert!(!one_by_score(&maria("Ada"), &maria("Eva")).await);
 }
 
 /// Feeds a child of 400 days called `family`, as `value` of `system`, with `numbers` beside it.

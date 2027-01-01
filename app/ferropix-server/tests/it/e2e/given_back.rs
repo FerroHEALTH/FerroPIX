@@ -24,7 +24,7 @@ use super::pixm::Harness;
 use super::placed::{answered, listed, named_at, taken_out_before, upgraded};
 use super::pseudonyms::{current_and_old, started};
 use super::returned::given_to;
-use super::silent::carrying;
+use super::silent::{carrying, of};
 use super::taken_out::{
     HOSPITAL_FIRST, asked, asked_about, made_while_one, only, stays_and_is_asked, taken_out,
 };
@@ -311,4 +311,54 @@ async fn an_answer_does_not_hold_a_record_whose_number_is_corrected() {
         person_of(&harness, "L-1").await,
         "whose results they are says nothing of whose record it is"
     );
+}
+
+/// Feeds `value` of `system` for Bea, an adult whom no number but those `more` ties to others.
+async fn bea(harness: &Harness, (system, value): (&str, &str), more: &[(&str, &str)]) {
+    let identifiers: Vec<_> = [(system, value)]
+        .iter()
+        .chain(more)
+        .map(|(system, value)| json!({"system": system, "value": value}))
+        .collect();
+    let said = of("1966-08-17", &["Bea"], json!({"identifier": identifiers}));
+    fed(harness, system, value, &said).await;
+}
+
+#[tokio::test]
+async fn a_merge_that_joined_a_record_with_a_third_holds_it_when_its_number_is_corrected() {
+    if !e2e_enabled() {
+        return;
+    }
+    let practice = (PRACTICE_DOMAIN, "P-1");
+    for by_source in [false, true] {
+        for [survivor, merged] in [[LABORATORY, practice], [practice, LABORATORY]] {
+            let case = format!("by a source: {by_source}, {survivor:?} first");
+            let harness = started().await;
+            bea(&harness, survivor, &[]).await;
+            bea(&harness, merged, &[]).await;
+            if by_source {
+                // A steward put the laboratory's other record with the practice's.
+                bea(&harness, (LABORATORY_DOMAIN, "L-9"), &[]).await;
+                steward_merges(&harness, ["P-1", "L-9"]).await;
+                let kept = json!({"identifier": {"system": LABORATORY_DOMAIN, "value": "L-1"}});
+                let replaced =
+                    json!({"active": false, "link": [{"type": "replaced-by", "other": kept}]});
+                fed(&harness, LABORATORY_DOMAIN, "L-9", &replaced).await;
+            } else {
+                steward_merges(&harness, [survivor.1, merged.1]).await;
+            }
+            bea(&harness, HOSPITAL, &[]).await;
+            for (number, when) in [("H-1", "stated"), ("H-2", "corrected")] {
+                bea(&harness, LABORATORY, &[(HOSPITAL_DOMAIN, number)]).await;
+                let laboratory = person_of(&harness, "L-1").await;
+                for other in ["P-1", "H-1"] {
+                    assert_eq!(
+                        laboratory,
+                        person_of(&harness, other).await,
+                        "{case}, {when}: {other} is beside L-1"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -69,6 +69,7 @@ mod registry;
 mod related;
 mod reseal;
 mod returned;
+mod rewritten;
 mod schema;
 mod sealing;
 mod settled;

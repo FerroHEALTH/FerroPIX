@@ -30,10 +30,12 @@ const CORRECTED: &str = "correct-number";
 /// The version before carried the own number of a record of the person. This one carries none
 /// of them, and in its place another number of that domain or the own number of a record of
 /// somebody else. The records `read` and whether the version changed its numbers say whether
-/// that can be, so any other feed pays no statement. A person a steward or a Source merged others into keeps the record, since a
-/// person decided that, and so does one whose name an older patient still bears. A pseudonym
-/// given back or placed is a merge too, of a person without a record, and says nothing of who
-/// belongs together.
+/// that can be, so any other feed pays no statement. A person a steward or a Source merged
+/// others into keeps the record, since a person decided that, and so does one whose name an
+/// older patient still bears. A record whose new numbers nobody has stays too while another of
+/// the person carries its own number, since its Source says that the two are of one (#1488).
+/// A pseudonym given back or placed is a merge too, of a person without a record, and says
+/// nothing of who belongs together.
 pub(super) async fn left(
     connection: &mut PgConnection,
     me: &Me<'_>,
@@ -80,13 +82,21 @@ pub(super) async fn left(
          ) AND NOT EXISTS (
              SELECT 1 FROM pix.link l
              WHERE l.record_id = $2 AND upper_inf(l.valid) AND l.kind = 'steward'
-         )"
+         ) AND NOT ($6 AND EXISTS (
+             SELECT 1 FROM pix.source_record me
+             JOIN pix.carried_identifier c
+               ON c.domain_id = me.domain_id AND c.identifier_hmac = me.identifier_hmac
+             JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
+             JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
+             WHERE me.id = $2 AND r.id <> $2 AND l.person_id = ANY($1)
+         ))"
     ))
     .bind([person.uuid()])
     .bind(me.record.uuid())
     .bind(me.version)
     .bind(elsewhere)
     .bind(RETURN)
+    .bind(!(elsewhere || another))
     .fetch_one(&mut *connection)
     .await
     .map_err(store)?;

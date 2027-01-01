@@ -485,7 +485,7 @@ export const en = {
     questions: {
         title: 'Same patient?',
         description:
-            'A message differs from the patient who has its number in two of name, birth date and national number, or in one when it reports a death. It waits until you say whose it is.',
+            'These messages wait until you answer. Each may be about another patient than the one who has its number, or says that a patient lives whom the index has as dead.',
         answeredDescription: 'What a steward said, the latest first.',
         caption: (count: string) => `${count} questions`,
         question: 'Question',

@@ -224,7 +224,9 @@ them at once. The pseudonym stays with the first patient, and a steward is asked
 The record **stays** in these cases, and the other patient's data stays visible with it:
 
 - **Another record of the patient names it.** The laboratory's record carries the hospital's own
-  number, so a mistyped national number does not part the hospital's record from the results.
+  number, so a mistyped national number that nobody has does not part the hospital's record from the
+  results. When the mistyped number is the own number of another patient's record, such as a
+  registry's, the record leaves.
 - **Only a national number that both records state is corrected,** and neither carries the own number of
   the other.
 - **The correction comes in two messages, the hospital's number first** and the national number
@@ -234,7 +236,8 @@ The record **stays** in these cases, and the other patient's data stays visible 
   holds it.
 
 When two records state different national numbers, the person is under
-[Persons with two numbers](steward-guide.md#persons-with-two-numbers). Otherwise nobody is told. When
+[Persons with two numbers](steward-guide.md#persons-with-two-numbers).
+Look there every day. Otherwise nobody is told. When
 the record is of somebody else, use **Take out** on the page of the person.
 
 ### How a newborn does not wait

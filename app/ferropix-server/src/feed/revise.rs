@@ -194,8 +194,10 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        // A steward said that both are one patient, so nothing is asked.
-        if let Some(said) = locked.filter(|locked| revising.said && !locked.removed) {
+        // A steward said that both are one patient, so nothing is asked, unless the number had
+        // another patient since.
+        let settled = |one: &Locked| revising.said && !one.removed && !one.reissued();
+        if let Some(said) = locked.filter(settled) {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
                 head,

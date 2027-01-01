@@ -716,18 +716,19 @@ async fn a_merge_into_a_number_that_was_removed_once_needs_two_who_agree() {
     if !e2e_enabled() {
         return;
     }
+    let survivor = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+    let first = with(&mira(&[]), &json!({"identifier": [survivor]}));
     for another in [false, true] {
         let harness = Harness::start(synthetic_seeds()).await;
-        taken(&harness, &mira(&[])).await;
+        taken(&harness, &first).await;
         let gone = removed(&harness).await;
         assert!(gone.status.is_success(), "{}", gone.body);
-        taken(&harness, &mira(&[])).await;
+        taken(&harness, &first).await;
         let national = bsn(1);
         let own = json!([{"system": BSN_SYSTEM, "value": national.expose()}]);
         let patient = if another { ilse(&[]) } else { mira(&[]) };
         let fed = sent_under(&harness, 1, &with(&patient, &json!({"identifier": own}))).await;
         assert!(fed.status.is_success(), "{}", fed.body);
-        let survivor = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
         let replaced = json!({
             "resourceType": "Patient",
             "active": false,

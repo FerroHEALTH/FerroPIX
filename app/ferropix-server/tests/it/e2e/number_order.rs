@@ -407,9 +407,10 @@ async fn in_iti_8_an_old_message_with_the_former_name_after_the_last_day_begins_
     let v2 = started().await;
     let former = ("Mirjam", FIRST.1);
     event_of(&v2, former, "100000", OPEN).await;
-    event(&v2, "120000", OVER).await;
+    event(&v2, "120000", LATER).await;
+    Clock::of(&v2.pix).to(at("3000-01-02T08:00:00Z")).await;
     event_of(&v2, former, "100000", OPEN).await;
-    assert_eq!(vec![Some(OVER.to_owned())], held(&v2.pix).await);
+    assert_eq!(vec![Some(LATER.to_owned())], held(&v2.pix).await);
     let given: String = sqlx::query_scalar(
         "SELECT v.demographics #>> '{name,0,given,0}'
          FROM pix.source_record r

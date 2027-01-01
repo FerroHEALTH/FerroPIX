@@ -295,9 +295,9 @@ impl Feeder {
         } else {
             whose(when, (holder, over), &former)
         };
-        // A last day that a former holder has too, or a day two began on, does not say who.
+        // A last day that a former holder has, or a day two began on, does not say who.
         let stated = |one: &Holder| one.period != Held::Unstated;
-        let shared = stated(&holder) && former.iter().any(stated);
+        let shared = former.iter().any(stated);
         let doubted = found == Whose::Present && (!holder.agrees || shared);
         match found {
             Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),

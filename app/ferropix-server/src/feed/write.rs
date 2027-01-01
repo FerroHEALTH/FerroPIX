@@ -251,8 +251,8 @@ pub(super) struct Locked {
     pub person: Option<PersonId>,
     /// The first moment from which it is not sure whose the identifier it is fed under is,
     /// in microseconds: when it may be over, the first there is when it had
-    /// another holder, the last there is for a period without an end, and `None` for no
-    /// period.
+    /// another holder or its last day was taken back, the last there is for a period without an
+    /// end, and `None` for no period.
     pub ending: Option<i64>,
     /// When it began, as [`record::began`] reads it.
     pub began: jiff::Timestamp,
@@ -262,10 +262,11 @@ pub(super) struct Locked {
     pub holder: Holder,
 }
 
-/// The [`Locked::ending`] of a record whose identifier had another holder, and of one that
-/// was removed once.
+/// The [`Locked::ending`] of a record whose identifier had another holder, of one that was
+/// removed once, and of one whose last day was taken back once it was over.
 const REISSUED: i64 = i64::MIN;
 const RETURNED: i64 = i64::MIN + 1;
+const LIFTED: i64 = i64::MIN + 2;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
 /// removed, its person, when it began, its [`Locked::ending`] and its [`Locked::question`].
@@ -334,6 +335,12 @@ impl Locked {
         self.ending == Some(RETURNED)
     }
 
+    /// Whether a last day of the identifier that was over was taken back by a message that does
+    /// not say that it is the later one (#1437).
+    pub(super) fn lifted(&self) -> bool {
+        self.ending == Some(LIFTED)
+    }
+
     /// Whether the identifier may be another patient's at `now`, or was one's before.
     pub(super) fn unsure(&self, now: jiff::Timestamp) -> bool {
         let over = !self.removed
@@ -352,6 +359,8 @@ macro_rules! ending {
             ".reissued THEN (-9223372036854775808)::bigint WHEN ",
             $r,
             ".reissued IS FALSE THEN (-9223372036854775807)::bigint WHEN ",
+            $r,
+            ".lifted THEN (-9223372036854775806)::bigint WHEN ",
             $r,
             ".own_period IS NOT NULL THEN coalesce((extract(epoch FROM ",
             $r,
@@ -601,11 +610,12 @@ pub(super) async fn insert(
 }
 
 /// Writes the end `ending` that a message of the time `at` states of the identifier `record` is
-/// fed under, `None` for one its Source states no period of.
+/// fed under, `None` for one its Source states no period of. It `lifts` one that was over when it
+/// takes that back and does not say that it is the later message.
 pub(super) async fn end_own(
     connection: &mut PgConnection,
     record: RecordId,
-    (ending, at): (Option<&Ending>, Option<jiff::Timestamp>),
+    (ending, at, lifts): (Option<&Ending>, Option<jiff::Timestamp>, bool),
 ) -> Result<(), StoreError> {
     let moment = |at: Option<jiff::Timestamp>| at.map(jiff::Timestamp::as_microsecond);
     sqlx::query(
@@ -613,7 +623,8 @@ pub(super) async fn end_own(
          SET dated = dated OR $2::text IS NOT NULL, own_period = $2,
              own_doubt_at = timestamptz 'epoch' + $3::bigint * interval '1 microsecond',
              own_over_at = timestamptz 'epoch' + $4::bigint * interval '1 microsecond',
-              own_stated_at = timestamptz 'epoch' + $5::bigint * interval '1 microsecond'
+              own_stated_at = timestamptz 'epoch' + $5::bigint * interval '1 microsecond',
+             lifted = lifted OR $6
          WHERE id = $1",
     )
     .bind(record.uuid())
@@ -621,6 +632,7 @@ pub(super) async fn end_own(
     .bind(moment(ending.and_then(|ending| ending.doubt_from)))
     .bind(moment(ending.and_then(|ending| ending.over_from)))
     .bind(moment(at))
+    .bind(lifts)
     .execute(&mut *connection)
     .await?;
     Ok(())

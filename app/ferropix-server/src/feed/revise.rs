@@ -25,7 +25,8 @@ use crate::feed::order::Standing;
 use crate::feed::unclear::Holder;
 use crate::feed::waiting::person;
 use crate::feed::waiting::reports::reported;
-use crate::feed::whose::{Periods, Target};
+use crate::feed::whose::Target;
+use crate::feed::whose::periods::Periods;
 use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
@@ -192,13 +193,21 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        // A steward said that both are one patient, so nothing is asked.
+        if let Some(said) = locked.filter(|locked| revising.said && !locked.removed) {
+            return Ok(Target {
+                locked: Some(said.asked(Holder::Settled)),
+                head,
+                from: None,
+            });
+        }
         let now = jiff::Timestamp::now();
         let elsewhen = periods.is_some_and(Periods::elsewhen);
         let numbered = identity.domain.kind == DomainKind::Authoritative;
         let holder = match identity.domain.kind {
             DomainKind::Authoritative => Holder::Asked,
             // A master identity of another manager can come to state another of its records.
-            _ if revising.master.is_some() || revising.said => Holder::Settled,
+            _ if revising.master.is_some() => Holder::Settled,
             _ => Holder::Local,
         };
         let unsure = |locked: &Locked| {

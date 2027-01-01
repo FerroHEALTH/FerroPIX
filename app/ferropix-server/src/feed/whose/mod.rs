@@ -20,140 +20,16 @@ use uuid::Uuid;
 
 use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
-use crate::feed::{FeedError, Feeder, attempt, ended, store};
+use crate::feed::{FeedError, Feeder, attempt, ended, store, waiting};
 use crate::matching::features::{self, Changed};
 use crate::matching::subject::Subject;
 use crate::matching::{conflict, placeholder};
-
-use crate::store::identifier::Ending;
 use crate::store::record::{self, Domain, RecordId};
 use crate::store::{StoreError, demographics};
 
-/// What a message states of the periods of the identifier it is fed under.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Periods {
-    /// The one that lasts longest, `None` when it states none.
-    pub longest: Option<Ending>,
-    /// When the identifier is the patient's.
-    when: When,
-    /// Every one that has an end, as it was stated.
-    ended: BTreeSet<String>,
-}
+use self::periods::{Periods, When, start};
 
-impl Periods {
-    /// Returns the periods `stated`, one for each time the message lists the identifier,
-    /// at `now`.
-    /// `None` when it states none, as nearly every message does.
-    pub(super) fn of(
-        stated: impl Iterator<Item = Option<Ending>>,
-        now: Timestamp,
-    ) -> Option<Box<Self>> {
-        let mut periods = Self::default();
-        let (mut without, mut valid) = (false, false);
-        for ending in stated {
-            let Some(ending) = ending else {
-                without = true;
-                continue;
-            };
-            if when(&ending, now) == When::Now {
-                valid = true;
-            }
-            if ending.over_from.is_some() && ending.period != "/" {
-                periods.ended.insert(ending.period.clone());
-            }
-            let lasts = |one: &Ending| one.over_from.unwrap_or(Timestamp::MAX);
-            if periods
-                .longest
-                .as_ref()
-                .is_none_or(|longest| lasts(longest) < lasts(&ending))
-            {
-                periods.longest = Some(ending);
-            }
-        }
-        // One without a period lasts longer than one with an end.
-        if without {
-            periods.longest = periods.longest.filter(|one| one.over_from.is_none());
-        }
-        periods.when = match &periods.longest {
-            _ if valid => When::Now,
-            Some(longest) if !without => when(longest, now),
-            _ => When::Unsaid,
-        };
-        let any = periods.longest.is_some() || !periods.ended.is_empty();
-        any.then(|| Box::new(periods))
-    }
-
-    /// Whether the message states the `period` held of a holder, which has an end, or which
-    /// has a start when it is the one that lasts longest.
-    fn state(&self, period: &str) -> bool {
-        let open = self
-            .longest
-            .as_ref()
-            .is_some_and(|one| one.period == period);
-        self.ended.contains(period) || (open && !start(period).is_empty())
-    }
-
-    /// Whether the message states the identifier for now from another start than the one of
-    /// the `period` held of its patient.
-    pub(super) fn restart(&self, period: &str) -> bool {
-        let held = start(period);
-        let stated = self.longest.as_ref().map_or("", |one| start(&one.period));
-        let both = !held.is_empty() && !stated.is_empty();
-        self.when == When::Now && both && held != stated && !self.state(period)
-    }
-
-    /// Whether the message states the identifier for now by another period than the `period`
-    /// held of its patient.
-    fn now_beside(&self, period: &str) -> bool {
-        let longest = self.longest.as_ref();
-        self.when == When::Now && longest.is_none_or(|one| one.period != period)
-    }
-
-    /// Whether the message is `at` an earlier moment than the one `stated_at` which stated the
-    /// `period` held, and states it from the same first day.
-    fn before(&self, at: Option<Timestamp>, (period, stated_at): (&str, Option<i64>)) -> bool {
-        let stated = self.longest.as_ref().map_or("", |one| start(&one.period));
-        let older = at.zip(stated_at);
-        !stated.is_empty()
-            && stated == start(period)
-            && older.is_some_and(|(at, held)| at.as_microsecond() < held)
-    }
-
-    /// Whether the message states the identifier for another time than now.
-    pub(super) const fn elsewhen(&self) -> bool {
-        matches!(self.when, When::Before | When::Later)
-    }
-}
-
-/// Returns the start of the stored `period`, empty when it has none.
-pub(super) fn start(period: &str) -> &str {
-    period.split_once('/').map_or("", |(start, _end)| start)
-}
-
-/// Returns when the period `stated` is, at `now`.
-fn when(stated: &Ending, now: Timestamp) -> When {
-    if stated.begins_from.is_some_and(|begins| begins > now) {
-        When::Later
-    } else if stated.over_from.is_some_and(|over| over <= now) {
-        When::Before
-    } else {
-        When::Now
-    }
-}
-
-/// When the identifier is the patient's, as the message states it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum When {
-    /// It states no period.
-    #[default]
-    Unsaid,
-    /// Its period is over.
-    Before,
-    /// Its period is now.
-    Now,
-    /// Its period has not begun.
-    Later,
-}
+pub(super) mod periods;
 
 /// What the period that is held of a holder says of the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,7 +259,7 @@ impl Feeder {
             };
         }
         let rows = former_holders(transaction, domain, own).await?;
-        let past = present.reissued() || present.returned();
+        let past = present.reissued() || present.returned() || present.lifted();
         let on_file = period.as_deref();
         let proof = periods
             .zip(on_file)
@@ -448,12 +324,63 @@ impl Feeder {
                 })
             }
             Whose::New => {
-                ended::pass_on(transaction, &self.store, present.id).await?;
-                Ok(Target::next(present.id))
+                // Boxed, so the other messages do not carry its size.
+                Box::pin(self.next(transaction, &present, patient)).await
             }
             Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
-            Whose::Unclear => Err(FeedError::HolderUnclear(unclear((when, renewed), past))),
+            Whose::Unclear => {
+                let why = unclear((when, renewed), past);
+                if why != Unclear::Whose || !present.lifted() {
+                    return Err(FeedError::HolderUnclear(why));
+                }
+                // Boxed, so the other messages do not carry its size.
+                Box::pin(self.lifted(transaction, (present, head), (&fed, patient))).await
+            }
         }
+    }
+
+    /// Lets the locked record `present` pass its identifier on to `patient`, the next one, and
+    /// ends the question that asked about them.
+    async fn next(
+        &self,
+        transaction: &mut PgConnection,
+        present: &Locked,
+        patient: &Patient,
+    ) -> Result<Target, FeedError> {
+        if present.question.stands() {
+            waiting::passed(&mut *transaction, self, present.id, patient).await?;
+        }
+        ended::pass_on(transaction, &self.store, present.id).await?;
+        Ok(Target::next(present.id))
+    }
+
+    /// Returns the record a message with `patient`, read as `fed`, is a version of that agrees
+    /// with nobody under the number of `present`, whose last day was taken back (#1437): that
+    /// one when it is an earlier message about them, such as one with the name before a marriage.
+    ///
+    /// Once a question stands, a version can be another patient's, by an answer that was undone.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] for every other one, which waits for a steward.
+    async fn lifted(
+        &self,
+        transaction: &mut PgConnection,
+        (present, head): (Locked, Option<Head>),
+        (fed, patient): (&Subject, &Patient),
+    ) -> Result<Target, FeedError> {
+        let own = vec![present.id.uuid()];
+        if !present.question.stands()
+            && said_by(&mut *transaction, own, (fed, undated(fed))).await?
+        {
+            return Ok(Target {
+                locked: Some(present.asked(unclear::Holder::Asked)),
+                head,
+                from: None,
+            });
+        }
+        let keys = self.store.sealer();
+        let why = waiting::lifted(transaction, keys, &present, patient).await?;
+        Err(FeedError::HolderUnclear(why))
     }
 
     /// Holds that the locked records `subsumed`, of which the message states `patient`,
@@ -535,9 +462,23 @@ async fn was_said(
         return Ok(false);
     }
     let present = Subject::from_patient(&demographics::patient(present)?, BTreeSet::new());
-    let by_name =
-        fed.birth.is_none_or(|birth| birth.day.is_none()) && !conflict::may_be_named(&present, fed);
-    let records: Vec<Uuid> = former.iter().map(|one| one.id).collect();
+    let by_name = undated(fed) && !conflict::may_be_named(&present, fed);
+    let records = former.iter().map(|one| one.id).collect();
+    said_by(connection, records, (fed, by_name)).await
+}
+
+/// Whether `fed` states no full birth date.
+fn undated(fed: &Subject) -> bool {
+    fed.birth.is_none_or(|birth| birth.day.is_none())
+}
+
+/// Whether `fed` agrees with a stored version of one of `records`, or, when it goes `by_name`,
+/// has the name of one.
+async fn said_by(
+    connection: &mut PgConnection,
+    records: Vec<Uuid>,
+    (fed, by_name): (&Subject, bool),
+) -> Result<bool, FeedError> {
     let versions: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT demographics::text FROM pix.source_record_version
          WHERE record_id = ANY($1)",

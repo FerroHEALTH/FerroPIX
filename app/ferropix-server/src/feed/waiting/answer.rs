@@ -14,7 +14,7 @@ use fhir_types::r4::primitives::{DateTime, String as Text, Uri};
 use sqlx::{Connection as _, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::person::{self, digests, firsts, subject};
+use super::person::{self, Told, digests, firsts, subject};
 use super::{Waiting, messages, open, opened, sealed, stand};
 use crate::feed::attempt::current;
 use crate::feed::belonging::Minted;
@@ -401,8 +401,9 @@ pub async fn another(
     }
     let domains = feeder.store.domains().read(&mut transaction).await?;
     let held = whole(&mut transaction, keys, asked.record).await?;
+    let told = Told::of(&mut transaction, asked.record).await?;
     let given = digests(
-        (keys, &domains),
+        (keys, &domains, told),
         asked.record,
         (&person::of(&waiting), &held),
     );
@@ -532,7 +533,8 @@ pub async fn undo(
     let domains = feeder.store.domains().read(&mut transaction).await?;
     let person = whole(&mut transaction, keys, record).await?;
     let (system, value, patient) = opened(keys, question, &before)?;
-    let given = digests((keys, &domains), record, (&person, &patient));
+    let told = Told::of(&mut transaction, record).await?;
+    let given = digests((keys, &domains, told), record, (&person, &patient));
     let back = Waiting {
         id: question,
         received_at: jiff::Timestamp::now(),

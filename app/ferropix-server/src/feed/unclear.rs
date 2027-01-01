@@ -26,6 +26,11 @@ pub enum Unclear {
     /// A data steward said that the person of the message is another patient than the one who
     /// has the number (#1428).
     Said,
+    /// The last day of the number of an `authoritative` domain was taken back once it was over, and
+    /// the message fits nobody, so it waits for a data steward (#1437).
+    Lifted,
+    /// A data steward said so under such a number, which can have passed on.
+    SaidLifted,
     /// Another patient had the identifier, or it was removed once, and the message fits nobody.
     Whose,
     /// A former patient states the identifier for now, and another patient has it.
@@ -45,7 +50,7 @@ impl Unclear {
     /// Whether the message is kept for a data steward ([`crate::feed::waiting`]).
     #[must_use]
     pub const fn waits(self) -> bool {
-        matches!(self, Self::Person | Self::Death)
+        matches!(self, Self::Person | Self::Death | Self::Lifted)
     }
 
     /// The code of it, as ITI-104 and HL7 v2 state it (#1453).
@@ -53,9 +58,9 @@ impl Unclear {
     pub const fn refusal(self) -> FeedRefusal {
         match self {
             Self::Another => FeedRefusal::AnotherPatient,
-            Self::Person | Self::Death => FeedRefusal::KeptForDataSteward,
+            Self::Person | Self::Death | Self::Lifted => FeedRefusal::KeptForDataSteward,
             Self::DeathRefused => FeedRefusal::DeathRefused,
-            Self::Said => FeedRefusal::SaidAnotherPatient,
+            Self::Said | Self::SaidLifted => FeedRefusal::SaidAnotherPatient,
             Self::Whose => FeedRefusal::HolderUnclear,
             Self::Returned => FeedRefusal::Returned,
             Self::Early => FeedRefusal::NotBegun,
@@ -83,6 +88,12 @@ impl Unclear {
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward"
+            }
+            Self::Lifted => {
+                "not yet in the index, kept for a data steward: the last day of this identifier was taken back, so it can be the next patient's, and the patient who has it differs in name, birth date or sex; do not send it again; another patient: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; the same patient, and it cannot wait: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period"
+            }
+            Self::SaidLifted => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this identifier; the identifier passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; mistyped: send the right identifier; is it the same patient after all: ask the data steward"
             }
             Self::Whose => {
                 "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
@@ -124,6 +135,12 @@ impl Unclear {
             }
             Self::Said => {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; send them under a number of their own; the same patient after all: ask the data steward; new MSH-10"
+            }
+            Self::Lifted => {
+                "not yet in the index, kept for a data steward: the last day of this number was taken back, and its patient differs; another patient: first that one with a last day in CX-8, then this; the same, and urgent: them unchanged with CX-7, then this with it"
+            }
+            Self::SaidLifted => {
+                "nothing is stored: a data steward said that this is another patient than the one who has this number; passed on: first that patient with a last day in CX-8, then this; mistyped: the right one; the same after all: ask the data steward; new MSH-10"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"
@@ -202,6 +219,8 @@ mod tests {
             Unclear::Death,
             Unclear::DeathRefused,
             Unclear::Said,
+            Unclear::Lifted,
+            Unclear::SaidLifted,
             Unclear::Whose,
             Unclear::Returned,
             Unclear::Early,
@@ -220,6 +239,8 @@ mod tests {
             Unclear::Person,
             Unclear::Death,
             Unclear::DeathRefused,
+            Unclear::Lifted,
+            Unclear::SaidLifted,
         ]
         .map(|why| [why.in_fhir(), why.in_v2()]);
         for text in texts.into_iter().flatten() {

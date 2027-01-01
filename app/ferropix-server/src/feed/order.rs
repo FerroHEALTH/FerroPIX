@@ -20,7 +20,7 @@ use sqlx::PgConnection;
 
 use crate::feed::attempt::{Identity, Revising};
 use crate::feed::untaken::Why;
-use crate::feed::whose::{Periods, start};
+use crate::feed::whose::periods::{Periods, start};
 use crate::feed::write::{self, Carried};
 use crate::store::StoreError;
 use crate::store::record::RecordId;
@@ -32,6 +32,8 @@ struct Filed {
     period: String,
     /// Whether it ends.
     ends: bool,
+    /// Whether it is over.
+    over: bool,
     /// When the message was that stated it, in microseconds, `None` when it is not known.
     stated_at: Option<i64>,
 }
@@ -57,6 +59,8 @@ struct Order {
     other: bool,
     /// What its Source is told of its period when it counts, or is older.
     told: Option<Why>,
+    /// Whether it takes back a last day that was over and does not say that it is the later one.
+    lifts: bool,
 }
 
 impl Filed {
@@ -67,6 +71,7 @@ impl Filed {
     ) -> Result<Option<Self>, StoreError> {
         let filed = sqlx::query_as(
             "SELECT coalesce(own_period, '') AS period, own_over_at IS NOT NULL AS ends,
+                    coalesce(own_over_at <= now(), false) AS over,
                     (extract(epoch FROM own_stated_at) * 1000000)::bigint AS stated_at
              FROM pix.source_record WHERE id = $1 AND (own_period IS NOT NULL OR own_stated_at IS NOT NULL)",
         )
@@ -91,6 +96,7 @@ impl Filed {
                 age: Age::Older,
                 other: true,
                 told: Some(Why::Before),
+                lifts: false,
             };
         }
         let compared = at
@@ -113,7 +119,12 @@ impl Filed {
         } else {
             (self.ends && open && !newer && !renewed).then_some(Why::Lifted)
         };
-        Order { age, other, told }
+        Order {
+            age,
+            other,
+            lifts: self.over && told == Some(Why::Lifted),
+            told,
+        }
     }
 }
 
@@ -214,7 +225,7 @@ impl Standing {
         let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
             Some(periods) => {
-                let ending = (periods.longest.as_ref(), at);
+                let ending = (periods.longest.as_ref(), at, self.order.lifts);
                 // Boxed, so the other messages do not carry its size.
                 Box::pin(write::end_own(transaction, record, ending)).await
             }

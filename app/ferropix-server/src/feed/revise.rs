@@ -325,7 +325,7 @@ impl Feeder {
         let sent = (revising, message, context);
         let standing = self.standing(&mut *transaction, sent, identity, under);
         let (Target { locked, head, from }, mut stated, said) = standing.await?;
-        let (revising, message) = (&said.revising, &*said.message);
+        let (revising, message) = (&said.revising, said.patient());
         let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
         let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
         let completed = self

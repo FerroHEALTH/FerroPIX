@@ -104,7 +104,7 @@ export default function Show({ pair, tab }: Readonly<{ pair: Pair; tab: Tab }>) 
                 <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
                     <DecisionBar pair={pair} onDecided={onDecided} />
                 </div>
-            ) : (
+            ) : pair.status === 'withdrawn' ? null : (
                 <p className="text-sm">
                     {p.decided(
                         t.queue.statuses[pair.status],

@@ -191,6 +191,7 @@ const PAIR = '0193f2b0-1a2b-7000-8000-000000010491';
 const TWINS = '0193f2b0-1a2b-7000-8000-000000010493';
 const NEWBORNS = '0193f2b0-1a2b-7000-8000-000000010495';
 const CHANGED = '0193f2b0-1a2b-7000-8000-000000010494';
+const WITHDRAWN = '0193f2b0-1a2b-7000-8000-000000010496';
 const MERGE = '0193f2a5-0000-7000-8000-00000000000b';
 
 test('the review queue', async ({ page }) => {
@@ -251,6 +252,17 @@ test('a pair of two national numbers, named first and never linked', async ({ pa
     await page.goto(`/queue?pair=${TWINS}`);
     await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Two different numbers');
     await capture(page, 'queue-pair-two-numbers');
+});
+
+test('a pair that closed by itself says why and asks nothing', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/pairs/${WITHDRAWN}`);
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(page.getByRole('alert')).toContainText('This pair closed by itself');
+    await expect(page.getByLabel('Reason')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Link records' })).toHaveCount(0);
+    await expect(page.getByText('If you link')).toHaveCount(0);
+    await capture(page, 'pair-withdrawn');
 });
 
 /** How many tables in `panel` are wider than the place they have. */

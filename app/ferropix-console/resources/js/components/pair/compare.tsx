@@ -6,7 +6,7 @@ import { StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, Table
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
 import { masked, sexWord } from '@/lib/words';
-import type { Agreement, FieldEvidence, Pair, PairRecord } from '@/types/pair';
+import { isWaiting, type Agreement, type FieldEvidence, type Pair, type PairRecord } from '@/types/pair';
 
 const tones = { agree: 'ok', partial: 'warn', disagree: 'bad', absent: 'neutral' } as const;
 
@@ -51,31 +51,40 @@ export function FieldTable({ pair, compact = false }: Readonly<{ pair: Pair; com
                     <TableHead>{t.pair.field}</TableHead>
                     <TableHead>{heading(pair.a)}</TableHead>
                     <TableHead>{heading(pair.b)}</TableHead>
-                    {compact ? null : <TableHead>{t.pair.agreement}</TableHead>}
+                    {compact ? null : <TableHead phone="under">{t.pair.agreement}</TableHead>}
                 </TableRow>
             </TableHeader>
             <TableBody>
-                {byConcern(pair.evidence.fields).map((field) => (
-                    <TableRow key={field.field}>
-                        <TableCell oneLine={compact} className="font-medium">
-                            {name(field.field)}
-                        </TableCell>
-                        <TableCell className={compact ? 'min-w-22' : undefined}>
-                            {shown(field.field, field.a)}
-                        </TableCell>
-                        <TableCell className={compact ? 'min-w-22' : undefined}>
-                            {shown(field.field, field.b)}
-                            {compact && field.agreement !== 'absent' ? (
-                                <span className="sr-only">{`, ${t.agreement[field.agreement]}`}</span>
-                            ) : null}
-                        </TableCell>
-                        {compact ? null : (
-                            <TableCell oneLine>
-                                <StatusBadge tone={tones[field.agreement]}>{t.agreement[field.agreement]}</StatusBadge>
+                {byConcern(pair.evidence.fields).map((field) => {
+                    const agreement = (
+                        <StatusBadge tone={tones[field.agreement]}>{t.agreement[field.agreement]}</StatusBadge>
+                    );
+                    return (
+                        <TableRow key={field.field}>
+                            <TableCell
+                                oneLine={compact}
+                                under={compact ? undefined : [{ label: t.pair.agreement, value: agreement }]}
+                                className="font-medium"
+                            >
+                                {name(field.field)}
                             </TableCell>
-                        )}
-                    </TableRow>
-                ))}
+                            <TableCell className={compact ? 'min-w-22' : undefined}>
+                                {shown(field.field, field.a)}
+                            </TableCell>
+                            <TableCell className={compact ? 'min-w-22' : undefined}>
+                                {shown(field.field, field.b)}
+                                {compact && field.agreement !== 'absent' ? (
+                                    <span className="sr-only">{`, ${t.agreement[field.agreement]}`}</span>
+                                ) : null}
+                            </TableCell>
+                            {compact ? null : (
+                                <TableCell oneLine phone="under">
+                                    {agreement}
+                                </TableCell>
+                            )}
+                        </TableRow>
+                    );
+                })}
             </TableBody>
         </Table>
     );
@@ -170,7 +179,7 @@ export function Compare({ pair }: Readonly<{ pair: Pair }>) {
                 </div>
             </div>
             <div className="flex flex-col gap-4">
-                {pair.gone ? null : <IfLink pair={pair} />}
+                {isWaiting(pair) && !pair.gone ? <IfLink pair={pair} /> : null}
                 <WhyScore pair={pair} />
             </div>
         </div>

@@ -9,7 +9,7 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{CHANGED, MERGE, NEWBORNS, PAIR, PERSON, TWINS, TWO_NUMBERS};
+use super::{CHANGED, MERGE, NEWBORNS, PAIR, PERSON, TWINS, TWO_NUMBERS, WITHDRAWN};
 
 fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -581,6 +581,38 @@ pub(super) fn newborns() -> serde_json::Value {
     )
 }
 
+/// A pair of two patients that a mistyped number made, closed once it was put right.
+fn withdrawn() -> serde_json::Value {
+    let changes = [
+        ("/id", json!(WITHDRAWN)),
+        ("/status", json!("withdrawn")),
+        ("/decided_by", json!("hospital-adapter")),
+        ("/decided_at", json!("2026-12-18T09:30:00Z")),
+        ("/evidence/blocking_key", json!(null)),
+        ("/evidence/conflicts", json!(["number_alone"])),
+        (
+            "/b/demographics/names",
+            json!([{ "family": "Example", "given": ["Robin"] }]),
+        ),
+        ("/evidence/fields/0/b", json!("Example")),
+        ("/evidence/fields/0/agreement", json!("disagree")),
+        ("/evidence/fields/0/weight", json!(-5.2)),
+        ("/evidence/fields/1/b", json!("Robin")),
+        ("/evidence/fields/1/agreement", json!("disagree")),
+        ("/evidence/fields/1/weight", json!(-4.4)),
+        ("/evidence/fields/2/b", json!("1950-11-30")),
+        ("/evidence/fields/2/agreement", json!("disagree")),
+        ("/evidence/fields/2/weight", json!(-6.3)),
+        ("/b/demographics/birth_date", json!("1950-11-30")),
+        ("/score", json!(0.04)),
+        ("/grade", json!("certainly-not")),
+        ("/evidence/score", json!(0.04)),
+        ("/evidence/grade", json!("certainly-not")),
+    ]
+    .map(|(at, value)| (at.to_owned(), value));
+    with(candidate(), changes)
+}
+
 /// The changes that give the records of a pair one long family name, the first the given
 /// name `a` and the second `b`.
 fn long_names(a: &str, b: &str) -> impl Iterator<Item = (String, serde_json::Value)> {
@@ -806,31 +838,9 @@ pub(super) fn merge() -> serde_json::Value {
     })
 }
 
-/// Answers the person, queue and merge pages' reads on `pix`.
-///
-/// # Errors
-///
-/// Returns [`ProblemError`] for a problem type the server does not have.
-pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
-    Mock::given(method("POST"))
-        .and(path("/operator/search/demographics"))
-        .and(body_partial_json(json!({ "family": "Namealone" })))
-        .respond_with(refusal("too-few-fields")?)
-        .with_priority(1)
-        .mount(pix)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/operator/search/demographics"))
-        .and(body_partial_json(json!({ "offset": 25 })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(results(25)))
-        .mount(pix)
-        .await;
-    Mock::given(method("POST"))
-        .and(path(format!("/operator/questions/{ANSWERED}/undo")))
-        .respond_with(refusal("still-one-person")?)
-        .mount(pix)
-        .await;
-    for (verb, at, body) in [
+/// What the operator API answers with, by method and path.
+fn answers() -> Vec<(&'static str, String, serde_json::Value)> {
+    vec![
         (
             "GET",
             String::from("/operator/pseudonyms/questions"),
@@ -877,6 +887,11 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             format!("/operator/candidates/{NEWBORNS}"),
             newborns(),
         ),
+        (
+            "GET",
+            format!("/operator/candidates/{WITHDRAWN}"),
+            withdrawn(),
+        ),
         ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
         ("GET", String::from("/operator/questions"), questions()),
         (
@@ -899,7 +914,34 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             undo_preview(),
         ),
         ("GET", format!("/operator/merges/{MERGE}"), merge()),
-    ] {
+    ]
+}
+
+/// Answers the person, queue and merge pages' reads on `pix`.
+///
+/// # Errors
+///
+/// Returns [`ProblemError`] for a problem type the server does not have.
+pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .and(body_partial_json(json!({ "family": "Namealone" })))
+        .respond_with(refusal("too-few-fields")?)
+        .with_priority(1)
+        .mount(pix)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/operator/search/demographics"))
+        .and(body_partial_json(json!({ "offset": 25 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(results(25)))
+        .mount(pix)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("/operator/questions/{ANSWERED}/undo")))
+        .respond_with(refusal("still-one-person")?)
+        .mount(pix)
+        .await;
+    for (verb, at, body) in answers() {
         Mock::given(method(verb))
             .and(path(at))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))

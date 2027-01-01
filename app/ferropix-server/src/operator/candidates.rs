@@ -424,7 +424,8 @@ async fn read_queue(
     .await?;
     let persons = shown_persons(&mut snapshot, &rows).await?;
     let last_decision_at: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT to_char(max(decided_at) AT TIME ZONE 'UTC', '{UTC}') FROM pix.candidate"
+        "SELECT to_char(max(decided_at) AT TIME ZONE 'UTC', '{UTC}') FROM pix.candidate
+         WHERE status <> 'withdrawn'"
     )))
     .fetch_one(&mut *snapshot)
     .await?;
@@ -513,7 +514,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
     let status = status(&fields.status)?;
     let pair = match status {
         Status::Open | Status::Deferred => feed::pair::read(&mut snapshot, id).await?,
-        Status::Linked | Status::NotAMatch => None,
+        Status::Linked | Status::NotAMatch | Status::Withdrawn => None,
     };
     let versions = pair
         .as_ref()
@@ -700,6 +701,7 @@ fn status(stored: &str) -> Result<Status, OperatorError> {
         "linked" => Ok(Status::Linked),
         "not-a-match" => Ok(Status::NotAMatch),
         "deferred" => Ok(Status::Deferred),
+        "withdrawn" => Ok(Status::Withdrawn),
         _ => Err(OperatorError::Unadmitted("candidate status")),
     }
 }

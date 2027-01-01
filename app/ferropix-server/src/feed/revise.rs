@@ -20,7 +20,7 @@ use crate::feed::{ahead, ended, waiting};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
-use crate::feed::link::passed;
+use crate::feed::link::{passed, withdrawn};
 use crate::feed::order::Standing;
 use crate::feed::unclear::Holder;
 use crate::feed::waiting::death::Heard;
@@ -169,6 +169,10 @@ impl Feeder {
     ) -> Result<(link::Linked, bool), FeedError> {
         let mut linked =
             link::cross_reference(&mut *transaction, self, me, Some(read), context).await?;
+        if me.renumbered {
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(withdrawn::unshared(&mut *transaction, me, context)).await?;
+        }
         let Some(from) = from else {
             return Ok((linked, false));
         };

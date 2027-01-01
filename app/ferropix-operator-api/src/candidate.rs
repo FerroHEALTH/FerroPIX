@@ -35,6 +35,8 @@ pub enum Status {
     NotAMatch,
     /// Put off until a date.
     Deferred,
+    /// Closed by itself: the two shared a number alone, and share none any more.
+    Withdrawn,
 }
 
 /// The filters of the queue, the query string of

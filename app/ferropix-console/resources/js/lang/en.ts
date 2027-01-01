@@ -370,7 +370,13 @@ export const en = {
         sources: 'Sources',
         score: 'Score',
         status: 'Status',
-        statuses: { open: 'Open', linked: 'Linked', 'not-a-match': 'Not a match', deferred: 'Deferred' },
+        statuses: {
+            open: 'Open',
+            linked: 'Linked',
+            'not-a-match': 'Not a match',
+            deferred: 'Deferred',
+            withdrawn: 'Closed by itself',
+        },
         until: (day: string) => `until ${day}`,
         changed: 'Changed',
         unnamed: 'No name',
@@ -447,6 +453,9 @@ export const en = {
         deferredUntil: (by: string, day: string) => `Deferred by ${by} until ${day}.`,
         thisPair: 'This pair',
         nothing: 'Nothing that both state',
+        withdrawnTitle: (at: string) => `This pair closed by itself, ${at}`,
+        withdrawn:
+            'The two records have no number in common any more, and nothing else made them a pair. There is nothing to do.',
         decided: (status: string, by: string, at: string) => `${status} by ${by}, ${at}.`,
     },
     decide: {
@@ -1047,6 +1056,7 @@ export const en = {
         unmerge: 'Merge undone',
         separate: 'Record taken out',
         'correct-number': 'Record moved by a corrected number',
+        'withdraw-pair': 'Pair closed: no number in common any more',
         'retry-delivery': 'Tried a waiting message again',
         'skip-delivery': 'Passed over a waiting message',
         'subscription-assign': 'Subscription given to a client',

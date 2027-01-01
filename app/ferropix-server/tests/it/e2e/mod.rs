@@ -56,6 +56,7 @@ mod operator;
 mod operator_writes;
 mod outbox;
 mod own_number;
+mod pairs_close;
 mod pdqm_match;
 mod pdqm_search;
 mod periods;

@@ -377,7 +377,13 @@ export const nl: ConsoleMessages = {
         sources: 'Bronnen',
         score: 'Score',
         status: 'Status',
-        statuses: { open: 'Open', linked: 'Gekoppeld', 'not-a-match': 'Geen match', deferred: 'Uitgesteld' },
+        statuses: {
+            open: 'Open',
+            linked: 'Gekoppeld',
+            'not-a-match': 'Geen match',
+            deferred: 'Uitgesteld',
+            withdrawn: 'Vanzelf gesloten',
+        },
         until: (day: string) => `tot ${day}`,
         changed: 'Gewijzigd',
         unnamed: 'Geen naam',
@@ -454,6 +460,9 @@ export const nl: ConsoleMessages = {
         deferredUntil: (by: string, day: string) => `Uitgesteld door ${by} tot ${day}.`,
         thisPair: 'Dit paar',
         nothing: 'Niets dat beide vermelden',
+        withdrawnTitle: (at: string) => `Dit paar is vanzelf gesloten, ${at}`,
+        withdrawn:
+            'De twee records hebben geen nummer meer gemeen, en verder maakte niets hen een paar. U hoeft niets te doen.',
         decided: (status: string, by: string, at: string) => `${status} door ${by}, ${at}.`,
     },
     decide: {
@@ -1066,6 +1075,7 @@ export const nl: ConsoleMessages = {
         unmerge: 'Samenvoeging ongedaan',
         separate: 'Record uitgenomen',
         'correct-number': 'Record verplaatst door een verbeterd nummer',
+        'withdraw-pair': 'Paar gesloten: geen nummer meer gemeen',
         'retry-delivery': 'Wachtend bericht opnieuw geprobeerd',
         'skip-delivery': 'Wachtend bericht overgeslagen',
         'subscription-assign': 'Abonnement aan een client gegeven',

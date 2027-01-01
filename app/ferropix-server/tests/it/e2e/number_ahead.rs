@@ -120,7 +120,7 @@ async fn a_changed_name_with_the_period_still_to_begin_is_the_patients() {
     let v2 = started().await;
     event(&v2, "100000", CARD).await;
     event(&v2, "120000", AHEAD).await;
-    event_of(&v2, ("Mirjam", "1988-05-06"), "130000", AHEAD).await;
+    event_of(&v2, ("Mirjam", FIRST.1), "130000", AHEAD).await;
     assert_eq!(vec![Some(CARD.to_owned())], held(&v2.pix).await);
     Clock::of(&v2.pix).to(at(NEW_YEAR)).await;
     assert_eq!((true, 1, 1), finds(&v2.pix).await);

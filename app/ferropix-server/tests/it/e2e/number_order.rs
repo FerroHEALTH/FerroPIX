@@ -40,6 +40,7 @@ fn stated(period: &str) -> Value {
     match (start, end) {
         ("", "") => Value::Null,
         (_, "") => json!({"start": start}),
+        ("", _) => json!({"end": end}),
         _ => json!({"start": start, "end": end}),
     }
 }

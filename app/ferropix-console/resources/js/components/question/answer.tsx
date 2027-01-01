@@ -49,6 +49,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const kept = question.passes_on ? q.anotherNextText : apart;
     const deleted = question.lives ? q.diedText : question.passed ? q.anotherPassedText : kept;
 
+    // The next patient keeps the number they were given.
+    const given = question.passes_on && question.state === 'another-patient';
+
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: question.lives ? q.livesTitle : q.oneTitle,
@@ -144,9 +147,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 ) : (
                     <Button
                         variant="outline"
-                        disabled={
-                            processing || question.changed || (question.passes_on && question.state === 'another-patient')
-                        }
+                        disabled={processing || question.changed || given}
                         onClick={() => start('undo')}
                     >
                         {q.undo}

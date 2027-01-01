@@ -400,9 +400,12 @@ impl Feeder {
         let known = if agrees || may_have_a_twin(message.1) {
             None
         } else {
+            // The version then written holds what the message states alone, so what it leaves out is
+            // a difference: a death left out would bring the patient back alive.
+            let whole = (message.0, message.1, None);
             let holder = (demographics, head.as_ref());
             // Boxed, so the other messages do not carry its size.
-            Box::pin(self.repeats(transaction, holder, message, former)).await?
+            Box::pin(self.repeats(transaction, holder, whole, former)).await?
         };
         if agrees || known.is_some() {
             return Ok(Target {

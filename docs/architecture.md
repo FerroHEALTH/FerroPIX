@@ -804,8 +804,8 @@ nothing whatever its time, and is told:
    the patient held, no stored version of a former holder can be of the same patient, no question
    waits and the identifier cannot be over, it is taken as known and stores nothing: what it states
    beside that is told (`src/feed/known.rs`, #1417). Of a removed record it is a version when it
-   states nothing that is not held, unless it is of a child under five: two of one birth can have
-   no name.
+   states all that is held and nothing else, unless it is of a child under five: two of one birth
+   can have no name.
 3. The identifier may be over: a new patient. The two are always a pair for a steward, with
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others, was removed once or the period is not

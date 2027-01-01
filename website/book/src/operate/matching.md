@@ -570,8 +570,10 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   record, and a data steward sees the two as a pair. Had another patient the number before? Then
   it cannot be removed, and no message stores the change.
 - **After a removal the unchanged message gets the record back,** when it says nothing that is not
-  held. A child under five gets a new record instead, since two children of one birth can have no name
-  yet. Once one of them had the number, a message without a name and a first day is refused.
+  held and leaves out nothing that is. A message without the death or the sex begins a new record, and
+  a data steward sees the two as a pair. A child under five gets a new record too, since two children
+  of one birth can have no name yet. Once one of them had the number, a message without a name and a
+  first day is refused.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

@@ -12,6 +12,7 @@ mod apart;
 mod audit_outbox;
 mod autolink;
 mod backup;
+mod birthday;
 mod blocking;
 mod book_tutorial;
 mod budget;

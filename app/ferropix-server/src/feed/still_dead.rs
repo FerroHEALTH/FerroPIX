@@ -21,25 +21,28 @@ use crate::feed::{FeedError, Feeder};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
 
+/// Whether the patient `held` died and a message of `revising` that says nothing of it would end that.
+pub(super) fn can_end(held: &Locked, revising: &Revising<'_>) -> bool {
+    let leaves_out = revising.stated.is_none() && !revising.said;
+    held.question.dead() && (held.removed || leaves_out)
+}
+
 impl Feeder {
-    /// Returns the patient `message` of `revising` with the death `locked` holds, `None` when the
-    /// message is applied as it is: it says whether they died, they did not, a steward's answer
-    /// says what becomes of it, or it is about somebody else.
+    /// Returns the patient `message` of `revising`, which [`can_end`] the death `locked` holds, with
+    /// that death. `None` when it is applied as it is: it says itself whether they died, or it is
+    /// about somebody else.
     pub(super) async fn still_dead(
         &self,
         connection: &mut PgConnection,
-        locked: Option<Locked>,
+        locked: &Locked,
         (revising, message): (&Revising<'_>, &Patient),
     ) -> Result<Option<Box<Patient>>, FeedError> {
-        let leaves_out = revising.stated.is_none() && !revising.said;
-        let held = locked.filter(|one| one.question.dead() && (one.removed || leaves_out));
         // NOTE: FHIR R4 Patient.deceased[x]: no value is "no statement" on the death, so it is kept;
         // R4 http.html §3.1.0.13 permits that against the SHOULD of §3.1.0.4 to accept an update as
         // submitted, and PIXm 3.1.0 §2:3.104.4.1.3 does not require a Patient to be maintained at all.
-        let says = || reported(message).is_some() || lives(message, revising.stated);
-        let Some(locked) = held.filter(|_| !says()) else {
+        if reported(message).is_some() || lives(message, revising.stated) {
             return Ok(None);
-        };
+        }
         let held = answer::whole(connection, self.store.sealer(), locked.id).await?;
         let of = |patient| Subject::from_patient(patient, BTreeSet::new());
         let theirs = !locked.removed || conflict::may_be_one(&of(&held), &of(message));

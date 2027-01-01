@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
-use crate::feed::{ahead, ended, waiting};
+use crate::feed::{ahead, ended, still_dead, waiting};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
@@ -368,10 +368,12 @@ impl Feeder {
             // Boxed, so the other messages do not carry its size.
             return Box::pin(said.on(transaction, self, &record)).await;
         }
-        // Boxed, so the other messages do not carry its size.
-        let dead = Box::pin(self.still_dead(transaction, locked, (revising, patient)));
-        if let Some(dead) = dead.await? {
-            said.keep_dead(dead);
+        if let Some(record) = locked.filter(|one| still_dead::can_end(one, revising)) {
+            // Boxed, so the other messages do not carry its size.
+            let dead = Box::pin(self.still_dead(transaction, &record, (revising, patient)));
+            if let Some(dead) = dead.await? {
+                said.keep_dead(dead);
+            }
         }
         Ok(said)
     }

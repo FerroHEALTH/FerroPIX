@@ -49,7 +49,7 @@ pub(super) struct Message {
     named: &'static str,
     /// The birth date, `YYYY-MM-DD` or less of it.
     born: &'static str,
-    /// The sex, as FHIR R4 has it.
+    /// The sex, as FHIR R4 has it, empty when it is left out in ITI-8.
     sex: &'static str,
     /// The national number stated beside the hospital's own.
     national: Option<usize>,
@@ -212,7 +212,11 @@ impl Message {
             "anonymous" => "MSK",
             _ => "L",
         };
-        let sex = if self.sex == "male" { "|M" } else { "|F" };
+        let sex = match self.sex {
+            "male" => "|M",
+            "" => "|",
+            _ => "|F",
+        };
         // PID-30, the death indicator, behind the sex of PID-8.
         let died = self.dead.map_or_else(String::new, |dead| {
             format!("{}{}", "|".repeat(22), if dead { "Y" } else { "N" })
@@ -332,6 +336,7 @@ impl Sent {
         let field = |place: &String| match place.as_str() {
             "Patient.name" | "PID^1^5" => "name",
             "Patient.birthDate" | "PID^1^7" => "birth date",
+            "Patient.deceased" | "PID^1^30" => "death",
             _ => "number",
         };
         Some(places.iter().map(field).collect())

@@ -20,7 +20,6 @@ use crate::feed::write::{Carried, Locked, Subjects, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, gained, link, store, undone, write,
 };
-use crate::matching::features::Changed;
 use crate::matching::subject::IdentifierKey;
 use crate::store::Store;
 use crate::store::held::{self, Held};
@@ -124,19 +123,13 @@ impl Feeder {
         let changes = announced(linked.person, (&merged, linked.left), false);
         announce::announce(&mut *transaction, &self.store, &changes).await?;
         Ok(Applied {
-            action: Action::ResolveDuplicate,
-            record: locked.id,
-            person: linked.person,
             merged,
             minted: linked.minted,
             candidates: linked.candidates,
             scored: linked.scored,
             domains: Some(Arc::new(domains)),
             declined,
-            passed_on: false,
-            period: None,
-            changed: Changed::default(),
-            standing: false,
+            ..Applied::of(Action::ResolveDuplicate, locked.id, linked.person)
         })
     }
 }

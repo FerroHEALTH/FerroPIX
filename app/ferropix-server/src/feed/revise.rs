@@ -279,7 +279,7 @@ impl Feeder {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
                 head,
-                from: None,
+                ..Target::default()
             });
         }
         let now = jiff::Timestamp::now();
@@ -307,13 +307,12 @@ impl Feeder {
             return Ok(Target {
                 locked: locked.map(|locked| locked.asked(holder)),
                 head,
-                from: None,
+                ..Target::default()
             });
         };
         // Boxed, so the other messages do not carry its size.
         let of = (&identity.domain, &identity.own);
-        let at = revising.stated.and_then(|stated| stated.at);
-        let message = (patient, periods, at);
+        let message = (patient, periods, revising.stated);
         Box::pin(self.whose(transaction, (present, head), of, message)).await
     }
 
@@ -325,12 +324,24 @@ impl Feeder {
         &self,
         transaction: &mut PgConnection,
         (revising, patient, context): (&Revising<'m>, &'m Patient, &Context),
-        identity: &attempt::Identity,
+        (domains, identity): (&Arc<Domains>, &attempt::Identity),
         under: Option<&str>,
     ) -> Result<(Target, Standing, Heard<'m>), FeedError> {
         let periods = own_periods(identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
-        let target = self.held(&mut *transaction, fed, identity, under).await?;
+        let mut target = self.held(&mut *transaction, fed, identity, under).await?;
+        if let (Some(record), Some(death)) = (target.locked, target.known) {
+            let (said, under) = ((patient, periods.as_deref()), (domains, identity));
+            // Boxed, so the other messages do not carry its size.
+            let known = self.known(&mut *transaction, (&record, death), said, under, context);
+            let told = Box::pin(known).await?;
+            if !record.removed {
+                target.told = Some(Box::new(told));
+            } else if told.says_more() {
+                ended::pass_on(&mut *transaction, &self.store, record.id).await?;
+                target = Target::next(record.id);
+            }
+        }
         let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
         if let Some(asked) = target.locked.filter(asked) {
             // Boxed, so the other messages do not carry its size.
@@ -382,9 +393,7 @@ impl Feeder {
         context: &Context,
         foreseen: Option<&mut (Arc<Domains>, attempt::Identity)>,
     ) -> Result<Applied, FeedError> {
-        if revising.stated.is_none() && unread_gender(message) {
-            return Err(FeedError::Gender);
-        }
+        gender_read(revising, message)?;
         let opened = foreseen.is_some();
         let mut read;
         let (domains, identity) = if let Some(foreseen) = foreseen {
@@ -397,8 +406,12 @@ impl Feeder {
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let sent = (revising, message, context);
-        let standing = self.standing(&mut *transaction, sent, identity, under);
-        let (Target { locked, head, from }, mut stated, said) = standing.await?;
+        let standing = self.standing(&mut *transaction, sent, (&*domains, &*identity), under);
+        let (mut target, mut stated, said) = standing.await?;
+        if let Some(told) = target.told.take() {
+            return Ok(*told);
+        }
+        let (locked, head, from) = (target.locked, target.head, target.from);
         let (revising, message) = (&said.revising, said.patient());
         let later = self.later(message, domains, identity, context)?;
         let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
@@ -610,13 +623,17 @@ fn own_periods(
     )
 }
 
-/// Whether `patient` states a gender this server does not read.
-fn unread_gender(patient: &Patient) -> bool {
+/// Refuses a message of `revising` that states the whole `patient` and a gender this server does
+/// not read.
+fn gender_read(revising: &Revising<'_>, patient: &Patient) -> Result<(), FeedError> {
     let sent = patient
         .gender
         .as_ref()
         .is_some_and(|code| code.value.is_some());
-    sent && !Part::Gender.read_in(patient)
+    if revising.stated.is_none() && sent && !Part::Gender.read_in(patient) {
+        return Err(FeedError::Gender);
+    }
+    Ok(())
 }
 
 /// Refuses a message that has to wait for a steward or is another patient's, as [`told_apart`]
@@ -667,23 +684,18 @@ async fn told_apart(
 /// Returns what the revision of `locked` did, which `linked` it, its
 /// identifiers read under `domains`.
 fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
+    let action = if locked.created {
+        Action::Create
+    } else {
+        Action::Update
+    };
     Applied {
-        action: if locked.created {
-            Action::Create
-        } else {
-            Action::Update
-        },
-        record: locked.id,
-        person: linked.person,
         merged: linked.merged,
         minted: linked.minted,
         candidates: linked.candidates,
         scored: linked.scored,
         domains: Some(domains),
-        declined: Vec::new(),
-        passed_on: false,
-        period: None,
-        changed: Changed::default(),
         standing: locked.question.stands() && !locked.removed,
+        ..Applied::of(action, locked.id, linked.person)
     }
 }

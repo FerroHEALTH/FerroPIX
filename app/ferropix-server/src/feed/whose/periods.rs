@@ -83,6 +83,16 @@ impl Periods {
         self.ended.contains(period) || (open && !start(period).is_empty())
     }
 
+    /// Whether the message states a day of the identifier that is not one of the period `held`,
+    /// `None` when none is, or takes the last day of that one away.
+    pub(in crate::feed) fn other(&self, held: Option<&str>) -> bool {
+        let longest = self.longest.as_ref().map(|one| one.period.as_str());
+        match held {
+            Some(held) => longest != Some(held) && !self.state(held),
+            None => !self.ended.is_empty() || longest.is_some_and(|one| one != "/"),
+        }
+    }
+
     /// Whether the message states the identifier for now from another start than the one of
     /// the `period` held of its patient.
     pub(in crate::feed) fn restart(&self, period: &str) -> bool {

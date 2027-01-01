@@ -18,6 +18,7 @@ use ihe_iti::outcome::IssueType;
 use url::Url;
 
 use crate::feed::Applied;
+use crate::feed::known::Known;
 use crate::feed::untaken::Why;
 use crate::fhir::registry::{Surviving, surviving_id};
 use crate::matching::features::{Born, Changed};
@@ -70,6 +71,14 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
         Why::Replaced(_) => (
             IssueType::BusinessRule,
             "the last day held of this identifier is replaced by the one of this message, and it is not known which is the later one; if the day held was right, send the patient again with it",
+        ),
+        Why::KnownDays => (
+            IssueType::BusinessRule,
+            "the period is not stored: the patient held has no given name or no full birth date, so this message is taken as one that repeats them and stores nothing; to store it, remove this identifier, then send the patient again with the first day in Patient.identifier.period; when it was another patient's before, it cannot be removed and no message stores this",
+        ),
+        Why::Known => (
+            IssueType::BusinessRule,
+            "the identifier or its period is not stored: the patient held has no given name or no full birth date, so this message is taken as one that repeats them and stores nothing; to store it, remove the identifier the message feeds, then send the patient again with the first day of that one in its period; when it was another patient's before, it cannot be removed and no message stores this",
         ),
         Why::PassedOn => (
             IssueType::BusinessRule,
@@ -143,6 +152,25 @@ pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     IssueType::BusinessRule,
     "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
+
+/// Returns the place in the `Patient` of each thing beside the identifiers that a message taken
+/// as `known` states and that is not stored, with what its Source is told of it.
+pub(super) fn known(
+    known: Option<Known>,
+) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+    let death = known.is_some_and(|known| known.death).then_some((
+        "Patient.deceased",
+        "whether the patient died is not stored as this message states it: the patient held has no given name or no full birth date, so the message is taken as one that repeats them and stores nothing; to store it, remove the identifier, then send the patient again with the first day in Patient.identifier.period; when it was another patient's before, it cannot be removed and no message stores this",
+    ));
+    let label = known.is_some_and(|known| known.confidentiality).then_some((
+        "Patient.meta.security",
+        "the confidentiality is not stored: the patient held has no given name or no full birth date, so this message is taken as one that repeats them and stores nothing; to store it, remove the identifier, then send the patient again with the first day in Patient.identifier.period; when it was another patient's before, it cannot be removed and no message stores this",
+    ));
+    death
+        .into_iter()
+        .chain(label)
+        .map(|(place, text)| (place, (IssueType::BusinessRule, text)))
+}
 
 /// Returns the place in the `Patient` of each thing that says who the patient is and that
 /// a message `changed`, with what its Source is told of it.

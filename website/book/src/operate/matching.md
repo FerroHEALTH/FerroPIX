@@ -581,9 +581,22 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   let a steward look at the patient afterwards, and take the record out when it is linked to
   records of the wrong person. Never do this for the next holder of a number: it writes over
   the one before.
-- **A patient without a full birth date or a given name needs the period each time.** When
-  their number had another holder before, nothing else says that the message is theirs, so
-  each message without a period is refused. Send the period with it.
+- **A patient without a full birth date or a given name: send the first day of the number from the
+  start.** Put it in the first message about them under the number, and in every one after that. That
+  is the first message after a removal, or the first one of the next child. From then on the period
+  says whose message it is, and their name and birth date can be corrected.
+- **Without that first day, under a number that was removed once or had another holder before, such a
+  message stores nothing.** When all it says is what FerroPIX holds, it is taken, and it changes
+  nothing. A first or a last day, another number, a death or a confidentiality in it that is not held
+  is not stored, and the answer has a warning that names it. Each other change is refused. Was the number only
+  removed once? Remove it again, then send the patient with the first day. They then have a new
+  record, and a data steward sees the two as a pair. Had another patient the number before? Then
+  it cannot be removed, and no message stores the change.
+- **After a removal the unchanged message gets the record back,** when it says nothing that is not
+  held and leaves out nothing that is. A message without the death or the sex begins a new record, and
+  a data steward sees the two as a pair. A child under five gets a new record too, since two children
+  of one birth can have no name yet. Once one of them had the number, a message without a name and a
+  first day is refused.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

@@ -36,6 +36,7 @@ mod doubt;
 pub mod ended;
 pub mod erase;
 pub mod gained;
+pub mod known;
 mod link;
 pub mod load;
 pub mod master;
@@ -76,6 +77,7 @@ use crate::feed::belonging::Minted;
 use crate::feed::change::{Completed, Stated};
 use crate::feed::erase::trace::Trace;
 use crate::feed::gained::{Declined, Survivor};
+use crate::feed::known::Known;
 use crate::feed::link::candidates::Binds;
 use crate::feed::unclear::Unclear;
 use crate::feed::untaken::Why;
@@ -179,6 +181,30 @@ pub struct Applied {
     pub changed: Changed,
     /// Whether a question stands on the record ([`waiting`]).
     pub standing: bool,
+    /// What the message states that is not held, when it was taken as known and stored nothing.
+    pub known: Option<Known>,
+}
+
+impl Applied {
+    /// Returns that of a message that did `action` to `record`, now in `person`, and nothing else.
+    fn of(action: Action, record: RecordId, person: Option<PersonId>) -> Self {
+        Self {
+            action,
+            record,
+            person,
+            merged: Vec::new(),
+            minted: Vec::new(),
+            candidates: Vec::new(),
+            scored: 0,
+            domains: None,
+            declined: Vec::new(),
+            passed_on: false,
+            period: None,
+            changed: Changed::default(),
+            standing: false,
+            known: None,
+        }
+    }
 }
 
 /// The feed transaction over one store and one `[matching]` section.
@@ -518,21 +544,7 @@ impl Feeder {
             .into_iter()
             .collect();
         announce::announce(&mut *transaction, &self.store, &changes).await?;
-        Ok(Applied {
-            action: Action::Remove,
-            record: locked.id,
-            person: None,
-            merged: Vec::new(),
-            minted: Vec::new(),
-            candidates: Vec::new(),
-            scored: 0,
-            domains: None,
-            declined: Vec::new(),
-            passed_on: false,
-            period: None,
-            changed: Changed::default(),
-            standing: false,
-        })
+        Ok(Applied::of(Action::Remove, locked.id, None))
     }
 
     /// Writes the next version of `locked` from `fed`, with its blocking

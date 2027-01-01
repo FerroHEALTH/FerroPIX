@@ -373,6 +373,7 @@ async fn warnings(
             .map(|_place| left_out::LABEL);
         let unread = left_out::not_read(patient)
             .chain(left_out::changed(applied.changed))
+            .chain(left_out::known(applied.known))
             .map(|(_place, words)| words);
         let active = left_out::still_active(store, applied, patient)
             .await

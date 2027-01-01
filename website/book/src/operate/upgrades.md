@@ -40,11 +40,14 @@ lists the state an upgrade carries across.
   field, the same step rewrites the stored scoring fields and blocking keys
   of every record, a thousand at a time, before the server takes traffic.
   A large store takes longer to start on such a release. Stop every server of the
-  older release first: it cannot read the rewritten fields. v0.0.74 and v0.0.76
-  are such releases. A server of the older release that still runs then refuses feeds
-  and matches, and a record it writes stops the new one until its next start. On
-  Kubernetes scale the Deployment to 0 before `helm upgrade`. The chart runs this step in
-  an init container, which no probe watches, so a long rewrite is never cut short.
+  older release first: it cannot read the rewritten fields. v0.0.74, v0.0.76
+  and v0.0.82 are such releases. In v0.0.82 the step took 35 to 44
+  seconds for 300,000 records on a build runner, which is about 2.5 minutes for each million. Feeds
+  are refused meanwhile, so have your sources queue their messages. Servers that start together share the
+  work. A server of the older release that still runs then refuses feeds and matches,
+  and a record it writes stops the new one until its next start. On Kubernetes scale
+  the Deployment to 0 before `helm upgrade`. The chart runs this step in an init
+  container, which no probe watches, so a long rewrite is never cut short.
 - **The images.** With the chart, `helm upgrade` to the chart version of the
   release ([The Helm chart](helm-chart.md)); with compose, download the
   release's `compose.yaml` or set `FERROPIX_VERSION`. Upgrade the console to
@@ -649,6 +652,35 @@ domain.
 - **More answers have a warning.** When one last day replaces another, and FerroPIX does not know
   which message is the later one, the answer names the day replaced. Over ITI-104 that is each time a
   source moves the last day.
+
+## Young children joined by a name their source took back, from v0.0.82
+
+This is for the data steward. A hospital calls a child Emma and keeps "Baby girl" as an old name.
+Up to v0.0.81 a late record that said "Baby girl" joined Emma, although it can be of her twin.
+Such a pair now waits under five years, with the conflict `unnamed`.
+
+The upgrade takes nobody apart. After the first start run this, which writes nothing:
+
+```sh
+ferropix matching unconfirmed
+```
+
+Look at every line with the reason `unnamed` and compare the records with the papers. Where they are
+of two children, undo the merge
+([Undo a merge](steward-guide.md#undo-a-merge)): FerroPIX then keeps the two apart.
+
+The list does not show:
+
+- two children who were joined although their second given names differ;
+- two children of whom neither source replaced "Baby girl";
+- two children whom a score alone joined, with `auto_link` on, when the source kept no old name.
+
+**More pairs can wait.** A child whose source keeps an old name waits once for each further source
+that still sends that name.
+
+**A number that too many patients hold** counts again once at most five patients hold it. This
+count takes each patient by itself, also children of one birth. So link the records
+that wait under a child's own number until five patients or fewer hold it.
 
 ## Rolling back
 

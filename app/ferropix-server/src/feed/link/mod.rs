@@ -45,6 +45,7 @@ mod deterministic;
 pub(in crate::feed) mod merge;
 pub(in crate::feed) mod passed;
 mod third;
+pub(in crate::feed) mod withdrawn;
 
 use self::candidates::{Blocked, Read};
 use self::deterministic::{Joined, join};

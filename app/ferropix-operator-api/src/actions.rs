@@ -21,7 +21,7 @@ pub const EXPORT_LIMIT: u32 = 10_000;
 pub const EXPORT_NEXT: &str = "x-ferropix-next";
 
 /// Every kind of action the server records.
-pub const KINDS: [&str; 34] = [
+pub const KINDS: [&str; 35] = [
     "another-patient",
     "another-patient-undo",
     "auto-link",
@@ -56,6 +56,7 @@ pub const KINDS: [&str; 34] = [
     "subscription-end",
     "unmerge",
     "view",
+    "withdraw-pair",
 ];
 
 /// Whose doing an action is.

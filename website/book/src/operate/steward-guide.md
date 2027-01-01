@@ -43,8 +43,9 @@ one, such as two BSNs, the page, the side panel and the link dialog say so
 first, with the last characters of both. Such a pair cannot be linked
 ([Hard conflicts](matching.md#hard-conflicts)). First find out which number is wrong:
 
-- **The new number is a typing error:** choose **Defer**, and ask the source to correct it. Choose
-  **Not a match** once it has.
+- **The new number is a typing error:** choose **Defer**, and ask the source to correct it. The pair
+  [closes by itself](matching.md#grades) once it has, unless the name and the birth date make it a
+  pair too: then choose **Not a match**.
 - **The old number was wrong,** and the record is of the other patient: do not answer the pair yet.
   **Not a match** keeps the two apart for good, also when every later message agrees.
   1. [Take out](#take-one-record-out) the record with the corrected number, and then each record that names
@@ -100,7 +101,8 @@ card names the reason: one number, but not one name and birth date.
   of either record keep the person as it is, and the pair does not come back.
 - **They are two patients:** choose **Not a match**, and have the source with the
   wrong number correct it. The pair comes back only when a source changes a name,
-  a birth date or another field the matcher compares.
+  a birth date or another field the matcher compares. Without your answer it closes by itself once the
+  two share no number.
 
 ### May be twins
 

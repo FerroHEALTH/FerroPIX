@@ -151,13 +151,10 @@ async fn a_record_rewritten_one_by_one_leaves_with_the_results_that_name_it() {
         assert_eq!(made, only(&harness, first).await, "{case}: Ada keeps it");
         assert_ne!(made, only(&harness, LABORATORY).await, "{case}");
         assert_eq!(1, open_questions(&harness).await, "{case}: whose it is");
-        // TODO(#1493): another birth year under Ada's number made a pair with her registry's
-        // record, which stays open although the two share no number now.
-        let stale = usize::from(second == (0, "Bea", ADULTS[1]));
+        // Another birth year under Ada's number made a pair with her registry's record, which
+        // left the queue with the number (#1493).
         let left = pairs(&harness).await;
-        assert_eq!(stale, left.len(), "{case}: {left:?}");
-        let inside = left.iter().any(|(.., in_one)| *in_one);
-        assert!(!inside, "{case}: no pair is of one person: {left:?}");
+        assert!(left.is_empty(), "{case}: {left:?}");
 
         // The laboratory still writes the name it was given.
         let results = naming(ADULTS[0], LABORATORY, &[(HOSPITAL_DOMAIN, "H-1")]);

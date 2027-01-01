@@ -5,7 +5,7 @@ import type { Grade } from '@/types/overview';
 import type { Demographics, DomainRef, IdentifierConflict, IdentifierRow, PersonStatus, Summary } from '@/types/person';
 
 /** Where a pair stands, as `ferropix_operator_api::candidate::Status` writes it. */
-export type PairStatus = 'open' | 'linked' | 'not-a-match' | 'deferred';
+export type PairStatus = 'open' | 'linked' | 'not-a-match' | 'deferred' | 'withdrawn';
 
 /** A steward's decision on a pair. */
 export type Verdict = 'link' | 'not-a-match' | 'defer';

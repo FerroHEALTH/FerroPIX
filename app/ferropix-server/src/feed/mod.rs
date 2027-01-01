@@ -393,7 +393,7 @@ impl Feeder {
                     && why.waits()
                 {
                     // Boxed, so the other messages do not carry its size.
-                    Box::pin(self.keep(&revising, patient, context)).await?;
+                    Box::pin(self.keep(&revising, (patient, *why), context)).await?;
                 }
                 recording.refused(&error).await?;
                 Err(error)

@@ -31,6 +31,9 @@ const OVER: (&str, &str) = ("2010-01-01", "2020-01-31");
 /// Mira without a full birth date, and without a given name.
 const LITTLE: [Message; 2] = [MIRA.born("1950"), MIRA.given("")];
 
+/// The code of a message that waits for a data steward.
+const KEPT: &str = "kept-for-data-steward";
+
 /// A child born lately who has no name yet.
 const CHILD: Message = MIRA.given("").born("2026-12-20");
 
@@ -150,9 +153,11 @@ async fn a_message_that_says_little_stores_no_day_no_number_and_no_death() {
             applied(&mut sent, who).await;
             sent.has(who, 2).await;
             known(&mut sent, who, &[]).await;
-            known(&mut sent, who.on(SINCE), &["number"]).await;
             known(&mut sent, who.national(1), &["number"]).await;
-            known(&mut sent, who.died(), &["death"]).await;
+            let before = stored(&sent).await;
+            sent.refused_for(who.on(SINCE), KEPT).await;
+            sent.refused_for(who.died(), KEPT).await;
+            assert_eq!(before, stored(&sent).await, "a data steward is asked");
             // The day was not stored, so it proves nothing for the next message.
             sent.refused(who.family("Proefsma").on(SINCE)).await;
         }

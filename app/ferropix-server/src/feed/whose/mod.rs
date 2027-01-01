@@ -228,13 +228,6 @@ async fn former_target(
     })
 }
 
-/// Whether the patient `fed` can be one of two children of one birth who have no name yet: under
-/// five, or without a birth date.
-fn may_have_a_twin(fed: &Subject) -> bool {
-    fed.birth
-        .is_none_or(|birth| birth.young_at(Timestamp::now()))
-}
-
 /// Whether the `period` held of the present holder says who a message means that states it among
 /// `periods`, beside the `former` ones. `past` says that the identifier had another holder or was
 /// removed once.
@@ -337,13 +330,16 @@ impl Feeder {
         if let Some(why) = refused {
             let message = (patient, &fed, stated);
             let sure = !over && !present.lifted() && !present.question.stands();
+            // A period that is over, or has still to begin, is not one a steward can give.
+            let asks = why == Unclear::Whose && matches!(when, When::Unsaid | When::Now);
+            let days = asks && periods.is_some_and(|all| all.other(on_file));
             return self
                 .known_or(
                     transaction,
-                    (present, sure),
+                    (present, sure && !days),
                     (&text, head),
                     message,
-                    (&rows, why),
+                    (&rows, why, asks),
                 )
                 .await;
         }
@@ -368,69 +364,6 @@ impl Feeder {
                 Box::pin(self.lifted(transaction, (present, head), (&fed, patient))).await
             }
         }
-    }
-
-    /// Returns the record `present` of a message that repeats what is held of them, who is `sure`
-    /// to have the number still, so it is taken as known.
-    ///
-    /// # Errors
-    /// [`FeedError::HolderUnclear`] with `why` for every other one.
-    async fn known_or(
-        &self,
-        transaction: &mut PgConnection,
-        (present, sure): (Locked, bool),
-        (demographics, head): (&str, Option<Head>),
-        message: (&Patient, &Subject, Option<Stated>),
-        (former, why): (&[Former], Unclear),
-    ) -> Result<Target, FeedError> {
-        let known = if sure {
-            let holder = (demographics, head.as_ref());
-            // Boxed, so the other messages do not carry its size.
-            Box::pin(self.repeats(transaction, holder, message, former)).await?
-        } else {
-            None
-        };
-        if known.is_none() {
-            return Err(FeedError::HolderUnclear(why));
-        }
-        Ok(Target {
-            locked: Some(present),
-            head,
-            known,
-            ..Target::default()
-        })
-    }
-
-    /// Returns the record a message is a version of under the number of the removed record
-    /// `present`, which has the `demographics`: that one when the message `agrees` with it or
-    /// repeats it, and else a new one that gets the number.
-    async fn after_removal(
-        &self,
-        transaction: &mut PgConnection,
-        (present, head, demographics): (Locked, Option<Head>, &str),
-        (message, agrees): ((&Patient, &Subject, Option<Stated>), bool),
-        former: &[Former],
-    ) -> Result<Target, FeedError> {
-        let known = if agrees || may_have_a_twin(message.1) {
-            None
-        } else {
-            // The version then written holds what the message states alone, so what it leaves out is
-            // a difference: a death left out would bring the patient back alive.
-            let whole = (message.0, message.1, None);
-            let holder = (demographics, head.as_ref());
-            // Boxed, so the other messages do not carry its size.
-            Box::pin(self.repeats(transaction, holder, whole, former)).await?
-        };
-        if agrees || known.is_some() {
-            return Ok(Target {
-                locked: Some(present),
-                head,
-                known,
-                ..Target::default()
-            });
-        }
-        ended::pass_on(transaction, &self.store, present.id).await?;
-        Ok(Target::next(present.id))
     }
 
     /// Lets the locked record `present` pass its identifier on to `patient`, the next one, and

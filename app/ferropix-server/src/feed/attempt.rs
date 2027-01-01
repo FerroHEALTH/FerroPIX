@@ -66,8 +66,26 @@ pub(super) struct Revising<'a> {
     /// The parts of the record the message states, `None` when it states the
     /// whole record.
     pub(super) stated: Option<Stated>,
-    /// Whether a steward or its Source said that its patient is the one of the record.
-    pub(super) said: bool,
+    /// Whose a steward or its Source said that it is.
+    pub(super) said: Said,
+}
+
+/// Whose a message is by the word of a steward or its Source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Said {
+    /// Nobody said so.
+    Nothing,
+    /// The patient's who has this record.
+    Of(RecordId),
+    /// The next patient's, to whom this record passes its number.
+    After(RecordId),
+}
+
+impl Said {
+    /// Whether it is said to be of the patient the record holds.
+    pub(super) const fn held(self) -> bool {
+        matches!(self, Self::Of(_))
+    }
 }
 
 impl<'a> Revising<'a> {
@@ -79,7 +97,7 @@ impl<'a> Revising<'a> {
             value: revision.identifier().value().expose_secret(),
             master: None,
             stated,
-            said: false,
+            said: Said::Nothing,
         }
     }
 }

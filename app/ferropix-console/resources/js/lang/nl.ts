@@ -564,6 +564,8 @@ export const nl: ConsoleMessages = {
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        anotherNextText:
+            'Het nummer gaat naar een nieuw record, en wat wacht wordt daar opgeslagen, ook een overlijden. De patiënt die het had, houdt het oude record. Beide wachten als paar. Dit antwoord is niet terug te draaien.',
         anotherPassedText:
             'Wat wacht, wordt verwijderd, en voor geen van beide patiënten verandert er iets. Een huwelijk, een correctie of een overlijden van de vorige patiënt gaat verloren, tenzij de bron het opnieuw stuurt met de eerste en de laatste dag waarop die het nummer had.',
         lives: 'De patiënt leeft',

@@ -95,6 +95,8 @@ export interface Question {
     held_death?: Death;
     numbers: NumberPair[];
     said?: Demographics;
+    /** Whether "another patient" gives the number to a new record with what waits. */
+    passes_on: boolean;
     /** Whether all that is asked is whether the patient lives whose death an answer kept. */
     lives: boolean;
     messages: WaitingMessage[];

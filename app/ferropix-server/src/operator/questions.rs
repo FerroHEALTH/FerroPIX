@@ -340,6 +340,7 @@ struct Fields {
     state: String,
     joined: bool,
     passed: bool,
+    passes_on: bool,
     answered_version: Option<i32>,
     asked_at: String,
     last_at: String,
@@ -357,6 +358,7 @@ async fn read_one(
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, {PASSED} AS passed,
+                q.whose AND (q.state <> 'open' OR (r.active AND r.former = 0)) AS passes_on,
                 q.answered_version, q.times, q.before_sealed,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
@@ -419,6 +421,7 @@ async fn read_one(
         state: state(&fields.state)?,
         joined: fields.joined,
         passed: fields.passed,
+        passes_on: fields.passes_on,
         asked_at: fields.asked_at,
         last_at: fields.last_at,
         times: u64::try_from(fields.times).unwrap_or_default(),

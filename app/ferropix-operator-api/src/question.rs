@@ -181,6 +181,10 @@ pub struct Question {
     /// absent once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<Demographics>,
+    /// Whether it asks whose the number is, which another patient had before or which was removed
+    /// once: `another-patient` gives it to a new record with what waits, and is not undone.
+    #[serde(default)]
+    pub passes_on: bool,
     /// Whether the one thing they ask is whether the patient lives whose death an answer kept:
     /// `one-patient` takes the death out, and `another-patient` says that it stays.
     #[serde(default)]

@@ -22,7 +22,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use self::person::{Told, digests, firsts, fits, leaves_out, share_a_name, subject};
-use crate::feed::attempt::{Revising, condition};
+use crate::feed::attempt::{Revising, Said, condition};
 use crate::feed::belonging::Minted;
 use crate::feed::change::Stated;
 use crate::feed::unclear::Unclear;
@@ -31,7 +31,7 @@ use crate::feed::{Context, FeedError, Feeder, store};
 use crate::matching::features::{self, leading};
 use crate::store::StoreError;
 use crate::store::demographics::{self, DemographicsError};
-use crate::store::record::{Channel, RecordId};
+use crate::store::record::{Channel, Domains, RecordId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
@@ -258,8 +258,8 @@ pub(super) async fn ask(
         } else {
             Vec::new()
         };
-        let unsaid = waiting.iter().any(|(_, waiting)| {
-            let person = person::of(waiting);
+        let unsaid = waiting.iter().any(|one| {
+            let person = person::of(&one.waiting);
             share_a_name(&subject(&person), &message)
                 && leaves_out((keys, &domains), (&person, &whole), stated)
         });
@@ -321,7 +321,8 @@ pub(super) async fn passed(
     let keys = feeder.store.sealer();
     let domains = feeder.store.domains().read(&mut *connection).await?;
     let told = Told::of(&mut *connection, record).await?;
-    for (id, waiting) in open(&mut *connection, keys, record).await? {
+    for Open { id, whose, waiting } in open(&mut *connection, keys, record).await? {
+        let told = if whose { Told::Past } else { told };
         let dies = reports::death(&waiting).is_some() && reports::reported(next).is_none();
         if !dies && fits((keys, &domains, told), (&person::of(&waiting), next))? {
             sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
@@ -351,28 +352,63 @@ async fn stand(connection: &mut PgConnection, record: RecordId) -> Result<(), St
     Ok(())
 }
 
+/// An open question with the messages that wait for it.
+struct Open {
+    /// Its row.
+    id: Uuid,
+    /// Whether it asks whose the number is ([`Unclear::Past`]).
+    whose: bool,
+    /// What waits.
+    waiting: Vec<Waiting>,
+}
+
 /// Returns the open questions on `record` with the messages that wait for each, the one asked
 /// last first.
 async fn open(
     connection: &mut PgConnection,
     keys: &Sealer,
     record: RecordId,
-) -> Result<Vec<(Uuid, Vec<Waiting>)>, StoreError> {
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM pix.holder_question WHERE record_id = $1 AND state = 'open'
+) -> Result<Vec<Open>, StoreError> {
+    let rows: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, whose FROM pix.holder_question WHERE record_id = $1 AND state = 'open'
          ORDER BY last_at DESC, id DESC FOR UPDATE",
     )
     .bind(record.uuid())
     .fetch_all(&mut *connection)
     .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|(id, _whose)| *id).collect();
     let mut waiting = messages(connection, keys, &ids).await?;
-    let with = |id| (id, waiting.remove(&id).unwrap_or_default());
-    Ok(ids.into_iter().map(with).collect())
+    let with = |(id, whose)| Open {
+        id,
+        whose,
+        waiting: waiting.remove(&id).unwrap_or_default(),
+    };
+    Ok(rows.into_iter().map(with).collect())
+}
+
+/// Returns the open question on the `record` that a message with `patient` waits for, which `asks`
+/// whose the number is or does not, `None` when it asks one of its own.
+async fn joins(
+    (connection, keys, domains): (&mut PgConnection, &Sealer, &Domains),
+    (record, asks): (RecordId, bool),
+    patient: &Patient,
+) -> Result<Option<(Uuid, Vec<Waiting>)>, StoreError> {
+    let told = if asks {
+        Told::Past
+    } else {
+        Told::of(&mut *connection, record).await?
+    };
+    for Open { id, whose, waiting } in open(connection, keys, record).await? {
+        if whose == asks && fits((keys, domains, told), (&person::of(&waiting), patient))? {
+            return Ok(Some((id, waiting)));
+        }
+    }
+    Ok(None)
 }
 
 impl Feeder {
-    /// Keeps the message of `revising` with `patient`, which was refused, with the question it
-    /// asks, in a transaction of its own.
+    /// Keeps the message of `revising` with `patient`, which was refused for `why`, with the
+    /// question it asks, in a transaction of its own.
     ///
     /// It takes the place of each message before it that states nothing more and is no newer.
     ///
@@ -382,7 +418,7 @@ impl Feeder {
     pub(super) async fn keep(
         &self,
         revising: &Revising<'_>,
-        patient: &Patient,
+        (patient, why): (&Patient, Unclear),
         context: &Context,
     ) -> Result<(), FeedError> {
         let keys = self.store.sealer();
@@ -394,14 +430,9 @@ impl Feeder {
         let Some(locked) = locked.filter(|locked| locked.active && !locked.removed) else {
             return Err(FeedError::Contention);
         };
-        let told = Told::of(&mut transaction, locked.id).await?;
-        let mut joined = None;
-        for (id, waiting) in open(&mut transaction, keys, locked.id).await? {
-            if fits((keys, &domains, told), (&person::of(&waiting), patient))? {
-                joined = Some((id, waiting));
-                break;
-            }
-        }
+        let asks = why == Unclear::Past;
+        let on = (locked.id, asks);
+        let joined = joins((&mut transaction, keys, &domains), on, patient).await?;
         let question = if let Some((id, waiting)) = joined {
             let replaced: Vec<&Waiting> = waiting
                 .iter()
@@ -438,9 +469,10 @@ impl Feeder {
             id
         } else {
             sqlx::query_scalar(
-                "INSERT INTO pix.holder_question (record_id) VALUES ($1) RETURNING id",
+                "INSERT INTO pix.holder_question (record_id, whose) VALUES ($1, $2) RETURNING id",
             )
             .bind(locked.id.uuid())
+            .bind(asks)
             .fetch_one(&mut *transaction)
             .await
             .map_err(store)?
@@ -508,7 +540,11 @@ impl Feeder {
         let domains = self.store.domains().read(&mut *transaction).await?;
         let now = answer::whole(&mut *transaction, keys, record).await?;
         let told = Told::of(&mut *transaction, record).await?;
-        for (id, waiting) in open(&mut *transaction, keys, record).await? {
+        for Open { id, whose, waiting } in open(&mut *transaction, keys, record).await? {
+            // Nothing tells the two patients of such a number apart, which settles nothing.
+            if whose {
+                continue;
+            }
             let (head, former, parted, kept): (String, Option<String>, bool, bool) =
                 sqlx::query_as(
                     "SELECT v.demographics::text,
@@ -548,7 +584,10 @@ impl Feeder {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {
-                minted.extend(self.take(&mut *transaction, &waiting, true).await?);
+                minted.extend(
+                    self.take(&mut *transaction, &waiting, Said::Of(record))
+                        .await?,
+                );
             } else if dies {
                 continue;
             }
@@ -563,12 +602,13 @@ impl Feeder {
     }
 
     /// Applies `waiting` in its order, each as its Source sent it. It asks nothing when it is
-    /// `said` that they are of the patient the record holds. It returns the pseudonyms made then.
+    /// `said` whose they are: after the first message of the next patient the others are of the
+    /// record that one began. It returns the pseudonyms made then.
     async fn take(
         &self,
         transaction: &mut PgConnection,
         waiting: &[Waiting],
-        said: bool,
+        mut said: Said,
     ) -> Result<Vec<Minted>, FeedError> {
         let mut minted = Vec::new();
         for one in waiting {
@@ -588,6 +628,9 @@ impl Feeder {
             ))
             .await?;
             minted.extend(applied.minted);
+            if matches!(said, Said::After(_)) {
+                said = Said::Of(applied.record);
+            }
         }
         Ok(minted)
     }

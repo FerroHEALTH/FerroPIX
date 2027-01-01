@@ -106,7 +106,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -129,6 +129,7 @@ impl Case {
         Self::FeedHolderUnclear(Unclear::Said),
         Self::FeedHolderUnclear(Unclear::Lifted),
         Self::FeedHolderUnclear(Unclear::SaidLifted),
+        Self::FeedHolderUnclear(Unclear::Past),
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Returned),
         Self::FeedHolderUnclear(Unclear::Early),
@@ -287,7 +288,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 36] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 37] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -447,6 +448,13 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "nothing is stored: a data steward said that this is another patient than the one who has this identifier; the identifier passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; mistyped: send the right identifier; is it the same patient after all: ask the data steward",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Past),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "not yet in the index, kept for a data steward: this identifier was another patient's before or was removed once, and the message does not say whether it is about the patient who has it now; do not send it again: it is applied as the data steward answers, to the same patient or to the next one",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

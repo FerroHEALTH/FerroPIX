@@ -94,6 +94,9 @@ pub(super) enum Told {
     /// The family name, the first given name, the birth date and the sex, one of which is
     /// enough: the last day of the number was taken back, so it can have passed on (#1437).
     Lifted,
+    /// Anything both state, for a question that asks whose the number is (#1515): each person who
+    /// can have it is asked about.
+    Past,
 }
 
 impl Told {
@@ -119,6 +122,9 @@ pub(super) fn fits(
     (person, message): (&Patient, &Patient),
 ) -> Result<bool, StoreError> {
     let asked = subject(person);
+    if told == Told::Past {
+        return Ok(conflict::may_be_one(&asked, &subject(message)));
+    }
     if told == Told::Lifted {
         let message = subject(message);
         let named = message.names.is_empty() || conflict::may_be_named(&asked, &message);

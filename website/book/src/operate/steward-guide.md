@@ -132,6 +132,25 @@ was taken back, so it can be the next patient's. Then one difference in family n
 birth date or sex is enough, and a marriage waits as well. With **another patient** the number may have
 passed on: ask the source to send the first patient with the last day, and then the other one.
 
+### Whose number is this?
+
+A message under a national or insurance number waits in one more case: another patient had the number
+before, or it was removed once, and the message fits the patient who has it now without saying that it is
+theirs. That is a child without a name, or a patient without a full birth date, whose source sends
+no first day of the number. Nothing on the page then contradicts, so look in the source who was meant.
+
+- **One patient:** what waits is stored for the patient who has the number. With a first day in it
+  the next messages say whose they are by themselves.
+- **Another patient:** the number goes to a new record, and what waits is stored there, a death too.
+  The patient who had it keeps the old record, and the two wait for you as a pair. This answer cannot be
+  undone.
+
+Until you answer, the number shows the patient who has it, and later messages that fit either of
+the two wait as well. The same message sent again after your answer asks nothing. One with something
+new in it, such as the first day, asks once more.
+
+### What the page shows
+
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
 oldest. The overview says how many there are and how many of them report a death. Open one to see
 both persons side by side with their national numbers, masked, and whether those are the same. The

@@ -14,7 +14,7 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 
 use crate::config::section::domain::DomainKind;
-use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
+use crate::feed::attempt::{self, Revising, Said, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
 use crate::feed::{ahead, ended, waiting};
 
@@ -272,9 +272,16 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        if let Said::After(from) = revising.said {
+            let Some(present) = locked.filter(|one| one.id == from && !one.removed) else {
+                return Err(FeedError::Contention);
+            };
+            ended::pass_on(&mut *transaction, &self.store, present.id).await?;
+            return Ok(Target::next(present.id));
+        }
         // A steward said that both are one patient, so nothing is asked, unless the number had
         // another patient since.
-        let settled = |one: &Locked| revising.said && !one.removed && !one.reissued();
+        let settled = |one: &Locked| revising.said == Said::Of(one.id) && !one.removed;
         if let Some(said) = locked.filter(settled) {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
@@ -363,7 +370,7 @@ impl Feeder {
         (revising, patient, kind): (&Revising<'m>, &'m Patient, DomainKind),
     ) -> Result<Heard<'m>, FeedError> {
         let said = Heard::new(*revising, patient, kind);
-        let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said;
+        let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said.held();
         match locked.filter(keeps) {
             // Boxed, so the other messages do not carry its size.
             Some(record) => Box::pin(said.on(transaction, self, &record)).await,
@@ -477,7 +484,7 @@ impl Feeder {
             let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);
             lost = Box::pin(dropped).await?;
         }
-        me = me.after(&written, revising.said);
+        me = me.after(&written, revising.said.held());
         let read = candidates::others(written.rows, &me)?;
         let (linked, passed_on) = self
             .linked(&mut *transaction, &me, (read, from), context)

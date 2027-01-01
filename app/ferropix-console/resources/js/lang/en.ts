@@ -555,6 +555,8 @@ export const en = {
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
+        anotherNextText:
+            'The number goes to a new record, and what waits is stored there, a death too. The patient who had it keeps the old record. Both wait as a pair. This answer cannot be undone.',
         anotherPassedText:
             'What waits is deleted, and nothing changes for either patient. A marriage, a correction or a death of the former patient is lost, unless the source sends it again with the first and last day they had the number.',
         lives: 'The patient lives',

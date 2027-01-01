@@ -817,7 +817,14 @@ end in the same way (#1513). Whose record a message means:
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others, was removed once or the period is not
    now: the message is refused. A period of now that is not the one held proves nothing: a
-   former holder stated one too before theirs ended, and it can be a third patient's.
+   former holder stated one too before theirs ended, and it can be a third patient's. When the
+   message contradicts nothing held of the present holder, and states no period or one of now, it
+   waits for a steward instead (`Unclear::Past`, `holder_question.whose`, #1515), and so does an
+   unchanged one with a death or a day of the identifier that is not held. Later messages that fit
+   either patient wait with it. "One patient" applies what waits. "Another patient" passes the
+   identifier on to a new record, on which it is applied, and moves each other open question to that
+   record; it is not undone. An unchanged message after either answer is known and asks nothing.
+   A message of the present holder never settles such a question.
 
 Whatever pointed to the holder, present or former, a message is refused when the birth dates
 differ in what both state and no given name is the same. The statement that writes the version reads the

@@ -40,9 +40,21 @@ with their identifiers masked, and what a link would move or keep.
 
 When the two persons hold different numbers in a domain that gives a person
 one, such as two BSNs, the page, the side panel and the link dialog say so
-first, with the last characters of both. Such a pair cannot be linked: choose
-**Not a match**, or defer it and ask the source that holds the wrong number to
-correct it ([Hard conflicts](matching.md#hard-conflicts)).
+first, with the last characters of both. Such a pair cannot be linked
+([Hard conflicts](matching.md#hard-conflicts)). First find out which number is wrong:
+
+- **The new number is a typing error:** choose **Defer**, and ask the source to correct it. Choose
+  **Not a match** once it has.
+- **The old number was wrong,** and the record is of the other patient: do not answer the pair yet.
+  **Not a match** keeps the two apart for good, also when every later message agrees.
+  1. [Take out](#take-one-record-out) the record with the corrected number, and then each record that names
+     it, such as the laboratory's.
+  2. Choose **Link records** on the pair of the corrected record and the other patient.
+  3. Answer [whose the earlier results are](#whose-results) now. That does not wait for step 4.
+  4. Link the other records that you took out to the same patient. One that still states the old number
+     cannot be linked: ask its source to send it with the right number, then link it if it does not join
+     by itself. Until then it stands alone, and new results under it are at neither patient.
+- **You do not know:** choose **Defer**.
 
 You decide in the bar at the foot of the page, always with a reason. The
 keys `l`, `n` and `d` start a decision, and `[` and `]` go to the previous

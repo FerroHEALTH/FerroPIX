@@ -345,7 +345,10 @@ async fn undone_before(harness: &Harness) {
 /// the questions, and those about one that is then shown at nobody.
 pub(super) async fn upgraded(harness: &Harness) -> (i64, i64) {
     before_the_upgrade(harness).await;
-    let query = queries().pop().expect("the last query of the page");
+    let mut queries = queries().into_iter();
+    let query = queries
+        .find(|query| query.starts_with("WITH RECURSIVE same"))
+        .expect("the query about the questions");
     let counted = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .fetch_one(harness.store.pool())
         .await

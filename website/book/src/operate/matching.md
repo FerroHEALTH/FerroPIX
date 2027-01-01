@@ -188,16 +188,16 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   waits beside its patient, the pair is in the queue, and the results are on two patients until
   the source sends the right number again, which joins them at once. An adult of the
   same name leaves only when [no number joins the record to its patient any more](#when-a-corrected-record-of-an-adult-leaves).
-  When a steward linked that
-  record, or a steward or a source merged its patient, it stays, and the pair waits, also when that
-  merge had nothing to do with this record: take the record out yourself.
-  A pseudonym that was given back to the patient does not hold it.
+  The record stays, and the pair waits, when a steward linked it, or when a steward or a source merged it
+  with a record that is still in the patient. Was the record whose number it carried already beside it at
+  that merge? Then the merge does not hold it, and neither does a pseudonym that was given back.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
-  conflict, when each holds a number of one identifier domain that the other does not. A
+  conflict, when each holds a number of one identifier domain that the other does not. A pair that waits
+  then goes on waiting after that birthday, until a steward decides or a source says that the two are one. A
   number both hold as well says nothing: it may be the mother's. A third record that fits
   both joins neither, unless it carries a number that one of the two alone holds. An
-  older child or an adult who was registered twice still becomes one patient by a shared
+  older child or an adult who was registered twice, and of whom no pair waits, still becomes one patient by a shared
   number in an `authoritative` domain. The age is FerroPIX's own choice.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
   record whose source sent a birth order FerroPIX cannot read joins no other by
@@ -223,14 +223,16 @@ them at once. The pseudonym stays with the first patient, and a steward is asked
 
 The record **stays** in these cases, and the other patient's data stays visible with it:
 
-- **Another record of the patient names it.** The laboratory's record carries the hospital's own
-  number, so a mistyped national number that nobody has does not part the hospital's record from the
-  results. When the mistyped number is the own number of another patient's record, such as a
-  registry's, the record leaves.
+- **Another record of the patient names it,** by any number of its own source. The laboratory's record
+  carries the hospital's own number, so a mistyped national number does not part the hospital's record from
+  the results. This holds for a child too. When the mistyped number is another patient's, the pair of the two
+  waits for a steward. The record leaves only when it
+  [is the other patient by now](#when-a-record-is-rewritten-to-another-patient).
 - **Only a national number that both records state is corrected,** and neither carries the own number of
   the other.
 - **The correction comes in two messages, the hospital's number first** and the national number
-  second. In the other order it leaves.
+  second. In the other order it leaves. It also leaves when it then
+  [is the other patient](#when-a-record-is-rewritten-to-another-patient).
 - **The wrong numbers are left out first,** and the new ones come in a later message.
 - **A steward said that the message is of that patient,** or one of the merges and links above
   holds it.
@@ -239,6 +241,34 @@ When two records state different national numbers, the person is under
 [Persons with two numbers](steward-guide.md#persons-with-two-numbers).
 Look there every day. Otherwise nobody is told. When
 the record is of somebody else, use **Take out** on the page of the person.
+
+### When a record is rewritten to another patient
+
+A hospital can find that its number H-1 is of Bea and not of Ada, and rewrite the record: the name, the
+birth date and the national number. What the record states now decides, in one message or one by one, and also after
+a steward answered [**One patient**](steward-guide.md#same-patient). It leaves Ada for Bea, a child or an adult, when:
+
+- it carries the own number of a record of Bea, such as the registry's, and agrees with that record on the
+  family name, the first given name, the full birth date and the sex;
+- it shares no number with the records that stay with Ada, and agrees with none of them in that way.
+
+**The records that name H-1 by its own number go along,** such as the laboratory's. The pseudonym
+stays with Ada, and a steward is asked [whose it is](steward-guide.md#whose-results).
+
+**Nobody moves, and the pair waits for a steward,** when one of the records that would go shares a number with one
+that stays, such as a laboratory's record that carries Ada's national number too. Every record of a
+laboratory that sends both numbers is in this case, and a steward
+[takes the records out](steward-guide.md#compare-and-decide). One that still states Ada's number cannot be
+linked to Bea: its source sends the right number first, and until then it stands alone. The same holds when a
+steward linked one of them, or when a steward or a source merged them with those that stay. A record that
+others name also stays when it agrees with Ada, with both or with neither: that is how a typing error looks.
+
+**A chart that is overwritten looks the same.** When a clerk writes Bea over Ada's record piece by piece, the
+record and the results that name it go to Bea, although the older results are Ada's. FerroPIX
+cannot tell this from a repair. The question about the pseudonym is the sign: compare with the papers before
+you answer it.
+
+No specification governs this: it is FerroPIX's own choice.
 
 ### How a newborn does not wait
 
@@ -299,7 +329,8 @@ of one child when at least one of them bears that name as the patient's own:
 FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
 different second given names settle nothing, because some twins share the first. So until the
 fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
-name and the second ones differ, such as "Maria Ada" and "Maria Eva". A name
+name and the second ones differ, such as "Maria Ada" and "Maria Eva". Such a pair
+goes on waiting after that birthday too. A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 

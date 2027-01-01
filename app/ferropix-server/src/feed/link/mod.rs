@@ -305,7 +305,7 @@ pub(super) async fn cross_reference(
         None => candidates::read(connection, feeder, me, current).await?,
     };
     if let Some(person) = current
-        && let Some(held) = corrected::left(connection, me, (person, &read), context).await?
+        && let Some(left) = corrected::left(connection, me, (person, &read), context).await?
     {
         let mut me = me.clone();
         (me.current, me.unchanged, me.renumbered) = (Current::Read(None), false, false);
@@ -318,7 +318,7 @@ pub(super) async fn cross_reference(
             context,
         ));
         let mut linked = linked.await?;
-        linked.minted = corrected::settled(connection, me.record, (&held, person), &linked).await?;
+        linked.minted = corrected::settled(connection, (person, &left), &linked, context).await?;
         linked.left = Some(person);
         return Ok(linked);
     }
@@ -538,7 +538,8 @@ async fn link_alone(
     if older.held.contradicts(&younger.held) {
         return Ok(Err(Conflict::AuthoritativeIdentifier));
     }
-    if !apart::kept(connection, pair).await?.is_empty() {
+    let kept = apart::kept(connection, pair).await?;
+    if !kept.apart.is_empty() {
         return Ok(Err(Conflict::KeptApart));
     }
     let stated = (older.births.as_slice(), younger.births.as_slice());
@@ -548,13 +549,17 @@ async fn link_alone(
     if let Some(conflict) = found {
         return Ok(Err(conflict));
     }
-    if young(me.subject)
+    let waits = kept.waits(older.person);
+    if (waits || young(me.subject))
         && conflict::two_numbers(
             &older.every_number(me.numbers)?,
             &younger.every_number(me.numbers)?,
         )
     {
         return Ok(Err(Conflict::TwoNumbers));
+    }
+    if waits && conflict::second_names_differ(me.subject, &other.subject) {
+        return Ok(Err(Conflict::Unnamed));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {

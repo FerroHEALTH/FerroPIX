@@ -570,6 +570,39 @@ that system takes pseudonyms, add the client to the list on the page of the doma
 console. FerroPIX then sends the ones that exist
 ([Pseudonyms](../integrate/pseudonyms.md)). The list itself does not change with the upgrade.
 
+## Two children who were joined after their fifth birthday, from v0.0.81
+
+Two patients who wait for a steward because they may be two children of one birth go on
+waiting after their fifth birthday
+([A young child with two numbers of one source](matching.md)). Up to v0.0.80 the next message
+of either one joined them, and nobody was asked. The same holds for two adults of whom a pair with
+the conflict `unnamed` or `two_numbers` is open, such as one person who was registered twice. So the
+queue no longer shrinks by itself: look at it every day.
+
+The upgrade takes nobody apart. To find the pairs that were joined that way, run this on the
+store after the upgrade:
+
+```sql
+SELECT DISTINCT m.id AS merge, m.survivor_id AS person, m.made_at
+FROM pix.candidate c
+JOIN pix.merge_effect e ON e.record_id IN (c.record_a, c.record_b)
+JOIN pix.merge m ON m.id = e.merge_id AND m.made_at = c.decided_at
+JOIN pix.source_record r ON r.id = c.record_a
+JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+WHERE c.status = 'linked' AND m.reverted_at IS NULL
+  AND m.kind IN ('deterministic', 'probabilistic')
+  AND (position('\x09'::bytea IN substring(c.evidence FROM 5 FOR get_byte(c.evidence, 3))) > 0
+    OR position('\x0a'::bytea IN substring(c.evidence FROM 5 FOR get_byte(c.evidence, 3))) > 0)
+  AND length(v.demographics ->> 'birthDate') = 10
+  AND m.made_at >= (v.demographics ->> 'birthDate')::date + interval '5 years'
+ORDER BY m.made_at;
+```
+
+It also lists adults. It misses two children for whom no pair ever waited. It shows no name and no
+number. A person it lists can well be one patient, such as a child who got a name since. Open each one in the console and compare the records with the papers. When
+they are of two children, undo the merge
+([Undo a merge](steward-guide.md#undo-a-merge)): FerroPIX then keeps the two apart.
+
 ## Rolling back
 
 [Restore the backup](backup.md#restore) and start the release it was taken

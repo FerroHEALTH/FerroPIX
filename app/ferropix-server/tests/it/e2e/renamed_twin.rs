@@ -57,6 +57,8 @@ async fn twins(days: i64, second: &Value, from_birth: bool) -> Harness {
         other[name] = value.clone();
     }
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Baby girl", days)).await;
+    // A death beside the first name of a child who had none waits for a steward, so it follows.
+    fed(&harness, HOSPITAL_DOMAIN, "H-2", &called("Baby girl", days)).await;
     fed(&harness, HOSPITAL_DOMAIN, "H-2", &other).await;
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Emma", days)).await;
     harness

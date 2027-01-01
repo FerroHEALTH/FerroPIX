@@ -256,6 +256,7 @@ pub(super) fn me<'s>(
         phonetic: blocking::phonetic_key(subject),
         postal: blocking::postal_key(subject),
         unchanged: false,
+        renumbered: false,
         current: Current::Unread,
         holders: Vec::new(),
     }

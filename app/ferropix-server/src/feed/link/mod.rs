@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::config::section::matching::BlockingKey;
 use crate::feed::belonging::Minted;
+use crate::feed::version::Written;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError, Feeder, apart};
 use crate::matching::blocking::{self, Phonetic};
@@ -130,6 +131,8 @@ pub(super) struct Me<'a> {
     /// Whether the version states the demographics of the head before it,
     /// so a pair it scores as its open candidate holds is left as it is.
     pub unchanged: bool,
+    /// Whether the head before it carried identifiers, and others than it does.
+    pub renumbered: bool,
     /// The person its open link names, as the record's lock read it.
     pub current: Current,
     /// The records of the other patients who had its own identifier ([`passed::holders`]).
@@ -137,6 +140,16 @@ pub(super) struct Me<'a> {
 }
 
 impl Me<'_> {
+    /// Returns it with what the write of its version read of the head before it. A record whose
+    /// patient a steward or its Source `said` is not weighed by the numbers it had.
+    pub(super) fn after(self, written: &Written, said: bool) -> Self {
+        Self {
+            unchanged: written.unchanged,
+            renumbered: written.renumbered && !said,
+            ..self
+        }
+    }
+
     /// Returns the identifiers it holds in the domains that give a person
     /// one.
     pub(super) fn single(&self) -> impl Iterator<Item = &IdentifierKey> {
@@ -295,7 +308,7 @@ pub(super) async fn cross_reference(
         && let Some(held) = corrected::left(connection, me, (person, &read), context).await?
     {
         let mut me = me.clone();
-        (me.current, me.unchanged) = (Current::Read(None), false);
+        (me.current, me.unchanged, me.renumbered) = (Current::Read(None), false, false);
         let read = candidates::read(connection, feeder, &me, None).await?;
         let linked = Box::pin(cross_reference(
             connection,

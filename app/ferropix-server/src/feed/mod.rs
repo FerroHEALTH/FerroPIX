@@ -51,6 +51,7 @@ pub mod steward;
 pub mod unclear;
 pub mod undone;
 pub mod untaken;
+mod version;
 pub mod waiting;
 mod whose;
 mod write;
@@ -549,9 +550,9 @@ impl Feeder {
         action: Option<&'static str>,
         reading: Option<&Binds<'_>>,
         context: &Context,
-    ) -> Result<write::Written, FeedError> {
+    ) -> Result<version::Written, FeedError> {
         let stored = demographics::stored(fed.patient, self.own.as_ref())?;
-        let written = write::Version {
+        let written = version::Version {
             record: locked,
             demographics: &stored,
             blocks: &fed.blocks,
@@ -564,7 +565,8 @@ impl Feeder {
             message: fed.message.as_deref(),
         };
         let written =
-            write::add_version(connection, self.store.sealer(), written, context, reading).await?;
+            version::add_version(connection, self.store.sealer(), written, context, reading)
+                .await?;
         if let Some(why) = locked.holder.refuses(written.changed.another) {
             return Err(FeedError::HolderUnclear(why));
         }

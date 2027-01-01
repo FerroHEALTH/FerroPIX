@@ -180,14 +180,23 @@ async fn a_change_of_a_patient_with_a_national_number_is_no_question() {
     nothing_asked(&[
         ("a marriage", known, known.family("Verschuur")),
         ("a number put right", known, now),
-        ("both at once", known, now.family("Verschuur")),
-        (
-            "a second name and the number",
-            known,
-            now.given("Mira^Johanna"),
-        ),
         ("a name spelled right", known, known.given("Myra")),
         ("a date put right", known, known.born("1950-01-03")),
+    ])
+    .await;
+}
+
+#[tokio::test]
+async fn a_name_and_a_national_number_changed_at_once_are_no_question() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mira = MIRA.local();
+    let (known, now) = (mira.national(1), mira.national(2));
+    let second = now.given("Mira^Johanna");
+    nothing_asked(&[
+        ("both at once", known, now.family("Verschuur")),
+        ("a second name and the number", known, second),
     ])
     .await;
 }

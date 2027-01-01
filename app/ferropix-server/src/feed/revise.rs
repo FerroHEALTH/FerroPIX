@@ -354,8 +354,8 @@ impl Feeder {
             let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);
             lost = Box::pin(dropped).await?;
         }
+        me = me.after(&written, revising.said);
         let read = candidates::others(written.rows, &me)?;
-        me.unchanged = written.unchanged;
         let (linked, passed_on) = self
             .linked(&mut *transaction, &me, (read, from), context)
             .await?;

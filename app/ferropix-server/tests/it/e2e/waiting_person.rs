@@ -428,17 +428,25 @@ async fn an_ordinary_day_asks_a_steward_nothing() {
         return;
     }
     let mira = MIRA.local();
-    let newborn = mira.given("Baby girl").born("2026-10-20").named("temp");
     let day = [
         ("a marriage", mira, mira.family("Verschuur")),
         ("a mistyped digit", mira, mira.born("1950-01-03")),
         ("a mistyped year", mira, mira.born("1960-01-02")),
+    ];
+    nothing_asked(&day).await;
+}
+
+#[tokio::test]
+async fn a_name_put_right_or_given_later_asks_a_steward_nothing() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mira = MIRA.local();
+    let newborn = mira.given("Baby girl").born("2026-10-20").named("temp");
+    let noor = newborn.given("Noor").named("official");
+    let day = [
         ("a name spelled right", mira, mira.given("Myra")),
-        (
-            "a newborn named",
-            newborn,
-            newborn.given("Noor").named("official"),
-        ),
+        ("a newborn named", newborn, noor),
         ("the same again", mira, mira),
     ];
     nothing_asked(&day).await;

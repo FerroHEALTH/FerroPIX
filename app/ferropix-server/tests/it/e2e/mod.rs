@@ -80,6 +80,7 @@ mod settled;
 mod several_records;
 mod shared_number;
 mod silent;
+mod stand_in_kept;
 mod subscriber_told;
 mod subscription_owner;
 mod subscriptions;

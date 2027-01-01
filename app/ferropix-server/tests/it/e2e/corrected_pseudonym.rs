@@ -25,6 +25,7 @@ use super::pseudonyms::{current_and_old, mint_records, started};
 use super::silent::carrying;
 use super::taken_out::{asked, only, open_questions};
 use super::unread::fed;
+use super::{BSN_SYSTEM, bsn};
 
 /// Feeds the hospital's record `value`.
 pub(super) async fn hospital_as(harness: &Harness, value: &str) {
@@ -101,6 +102,29 @@ async fn a_pseudonym_made_for_the_record_that_leaves_stays_and_is_asked_about() 
     assert_eq!(made, only(&harness, HOSPITAL).await, "one person");
     laboratory(&harness, "H-2").await;
     stays_and_is_asked_about(&harness, &made, "L-1").await;
+}
+
+#[tokio::test]
+async fn a_record_whose_new_numbers_nobody_has_leaves_the_pseudonym_and_a_steward_is_asked() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = started().await;
+    hospital(&harness).await;
+    let made = only(&harness, HOSPITAL).await;
+    laboratory(&harness, "H-1").await;
+    assert_eq!(made, only(&harness, LABORATORY).await, "one person");
+    let nobodys = json!({"identifier": [
+        {"system": LABORATORY_DOMAIN, "value": "L-1"},
+        {"system": BSN_SYSTEM, "value": bsn(1).expose()},
+        {"system": HOSPITAL_DOMAIN, "value": "H-7"}
+    ]});
+    fed(&harness, LABORATORY_DOMAIN, "L-1", &nobodys).await;
+    stays_and_is_asked_about(&harness, &made, "H-1").await;
+    laboratory(&harness, "H-1").await;
+    let (current, _old) = current_and_old(&asked(&harness, LABORATORY).await);
+    assert_eq!(vec![made], current, "the right numbers bring it back");
+    assert_eq!(0, open_questions(&harness).await, "nobody has to answer");
 }
 
 #[tokio::test]

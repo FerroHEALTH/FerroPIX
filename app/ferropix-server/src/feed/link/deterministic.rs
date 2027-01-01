@@ -20,11 +20,11 @@ use crate::store::held::Held;
 use crate::store::record::{PersonId, RecordId};
 
 use super::merge::{candidates, merge};
-use super::third;
 use super::{
     LinkKind, Linked, Me, MergeKind, Other, Ranked, lock_ranked, new_person, open_link, score_pair,
     young,
 };
+use super::{once, third};
 
 /// What the deterministic tier did.
 #[derive(Debug)]
@@ -241,12 +241,28 @@ async fn hold_apart(
     persons: &[PersonId],
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
-    let kept = if persons.len() > 1 {
+    let mut kept = if persons.len() > 1 {
         apart::kept(connection, persons).await?
     } else {
         Pairs::default()
     };
     let mut taken_out = third::waiting(ranked, (me, matches), &kept, &stays)?;
+    let mine = ranked.iter().map(|ranked| ranked.person);
+    let mine: BTreeSet<PersonId> = mine.filter(|person| stays(*person)).collect();
+    if young(me.subject) || mine.iter().any(|person| kept.waits(*person)) {
+        let waits = |person: PersonId| taken_out.contains_key(&person);
+        let joining = once::by_name(ranked, (me, matches), &stays, waits);
+        if !joining.is_empty() {
+            // Boxed, so the other messages do not carry its size.
+            let called = once::called(connection, ranked, (me, matches), &joining);
+            if let Some((matches, thirds)) = Box::pin(called).await? {
+                kept.wait_beside(&mine, &thirds);
+                for (person, conflict) in third::waiting(ranked, (me, &matches), &kept, &stays)? {
+                    taken_out.entry(person).or_insert(conflict);
+                }
+            }
+        }
+    }
     ranked.retain(|ranked| !taken_out.contains_key(&ranked.person));
     taken_out.extend(
         keep_apart(ranked, &kept.apart, &stays)

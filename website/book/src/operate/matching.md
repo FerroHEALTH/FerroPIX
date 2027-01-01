@@ -177,10 +177,10 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   A third record that fits two such children joins neither of them, unless it carries the
   own number of one, also when each is sent again. When the two are one child, link them,
   and link the third as well. When they are two, say so for that pair, and link the third to
-  the child it is about. **One case joins by name:** when the hospital gives one twin a name
-  and a late record still says "Baby", that record joins the twin who is "Baby" too, also when
-  that twin died. It waits for you when the hospital keeps "Baby" as an old name of the named
-  twin. Look at the third record when you name twins one at a time.
+  the child it is about. **A name the hospital replaced counts as well.** When it calls one twin
+  Emma and a late record still says "Baby", that record waits for you beside the twin who is
+  "Baby" too, also when that twin died, and whether or not the hospital keeps "Baby" as an old name of
+  Emma: FerroPIX has the earlier versions of her record. Link the late record to the child it is about.
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected

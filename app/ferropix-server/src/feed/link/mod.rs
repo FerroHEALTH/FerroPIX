@@ -44,6 +44,7 @@ mod corrected;
 mod counted;
 mod deterministic;
 pub(in crate::feed) mod merge;
+mod once;
 pub(in crate::feed) mod passed;
 mod third;
 pub(in crate::feed) mod withdrawn;
@@ -190,7 +191,7 @@ pub(super) struct Linked {
 }
 
 /// Another record the cross-referencing compares with.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Other {
     /// The record.
     record: RecordId,

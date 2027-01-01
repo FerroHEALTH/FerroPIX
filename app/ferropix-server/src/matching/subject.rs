@@ -544,6 +544,22 @@ impl Subject {
         self.renamed && name.given.first() != lead
     }
 
+    /// Takes each of `names` with another first given name than the one it leads with, as a name
+    /// its Source calls `old`.
+    pub fn was_called(&mut self, names: &[Name]) {
+        let lead = self.names.iter().find_map(|name| name.given.first());
+        let Some(lead) = lead.cloned() else {
+            return;
+        };
+        for name in names {
+            let other = name.given.first().is_some_and(|given| *given != lead);
+            if other && !self.names.contains(name) {
+                self.names.push(name.clone());
+                self.renamed = true;
+            }
+        }
+    }
+
     /// Returns the first family name, the one the blocking key is made of.
     #[must_use]
     pub fn family(&self) -> Option<&str> {

@@ -84,6 +84,19 @@ impl Pairs {
         })
     }
 
+    /// Takes each of `others` to wait with every one of `persons` who waits with any other: who
+    /// waits as a child does so beside a third child as well.
+    pub(super) fn wait_beside(
+        &mut self,
+        persons: &BTreeSet<PersonId>,
+        others: &BTreeSet<PersonId>,
+    ) {
+        let waiting = persons.iter().filter(|person| self.waits(**person));
+        let beside = waiting.flat_map(|one| others.iter().map(|other| (*one, *other)));
+        let pairs: Vec<_> = beside.filter(|(one, other)| one != other).collect();
+        self.waiting.extend(pairs);
+    }
+
     /// Returns whether `person` waits with any other.
     pub(super) fn waits(&self, person: PersonId) -> bool {
         let of = |(a, b): &(PersonId, PersonId)| *a == person || *b == person;

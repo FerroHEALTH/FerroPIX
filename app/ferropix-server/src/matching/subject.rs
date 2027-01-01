@@ -364,6 +364,10 @@ pub struct Subject {
     /// is temporary (FHIR R4 `name-use`, `temp`).
     #[serde(rename = "w", skip_serializing_if = "std::ops::Not::not")]
     pub stand_in: bool,
+    /// Whether a name its Source calls `old` has another first given name than the one it leads
+    /// with, which may be the stand-in of a child who is named since.
+    #[serde(rename = "f", skip_serializing_if = "std::ops::Not::not")]
+    pub renamed: bool,
     /// The places in `names` of those given for want of one (`crate::matching::placeholder`).
     #[serde(skip)]
     pub placeholders: Vec<usize>,
@@ -431,6 +435,11 @@ impl Subject {
             .iter()
             .find(|(_, _, name)| !name.given.is_empty())
             .is_some_and(|(rank, _, _)| *rank == TEMPORARY);
+        let first = |name: &Name| name.given.first().cloned();
+        let lead = names.iter().find_map(|(_, _, name)| first(name));
+        let renamed = names.iter().any(|(rank, _, name)| {
+            *rank == OLD && first(name).is_some_and(|old| Some(old) != lead)
+        });
         let mut addresses: Vec<_> = patient
             .address
             .iter()
@@ -478,6 +487,7 @@ impl Subject {
         Self {
             multiple_birth: MultipleBirth::read(patient),
             stand_in,
+            renamed,
             placeholders,
             names: names.into_iter().map(|(_, _, name)| name).collect(),
             birth: patient
@@ -526,6 +536,14 @@ impl Subject {
                 .is_some_and(|own| own == given)
     }
 
+    /// Returns whether its Source may have taken the first given name of `name` back: another
+    /// one leads, and one of its names is no longer in use.
+    #[must_use]
+    pub fn took_back(&self, name: &Name) -> bool {
+        let lead = self.names.iter().find_map(|name| name.given.first());
+        self.renamed && name.given.first() != lead
+    }
+
     /// Returns the first family name, the one the blocking key is made of.
     #[must_use]
     pub fn family(&self) -> Option<&str> {
@@ -560,6 +578,7 @@ impl fmt::Debug for Subject {
             .field("multiple_birth", &self.multiple_birth.is_some())
             .field("names", &self.names.len())
             .field("stand_in", &self.stand_in)
+            .field("renamed", &self.renamed)
             .field("placeholders", &self.placeholders.len())
             .field("birth", &self.birth.is_some())
             .field("birth_month", &self.birth_month.is_some())
@@ -578,12 +597,17 @@ impl fmt::Debug for Subject {
 /// The place of a temporary name in the order of [`name_rank`].
 const TEMPORARY: u8 = 3;
 
-/// The order a name is compared in: official, usual, the rest, and a temporary one last.
+/// The place of a name no longer in use in the order of [`name_rank`].
+const OLD: u8 = 4;
+
+/// The order a name is compared in: official, usual, the rest, a temporary one, and one no
+/// longer in use last.
 fn name_rank(name: &HumanName) -> u8 {
     match code(name.r#use.as_ref()) {
         Some("official") => 0,
         Some("usual") => 1,
         Some("temp") => TEMPORARY,
+        Some("old") => OLD,
         _ => 2,
     }
 }

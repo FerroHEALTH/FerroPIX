@@ -72,7 +72,8 @@ the same one is typed for many patients when theirs is not known, such as
 and states another name or birth date, or too little to tell, waits in the review
 queue with the `number_alone` conflict.
 
-Once more than five patients hold one number, it says nothing about any of them.
+Once more than five patients hold one number, it says nothing about any of them. The
+children under five of one birth date and one family name count as one there.
 FerroPIX then links nobody on it, puts no new pair in the queue for it, and does
 not count it as another number than a patient's real one. The overview shows the
 number once, with how many patients hold it
@@ -278,6 +279,9 @@ the record is about, twin or not, so the records join at once. Nothing else rele
 child, because FerroPIX does not know the hospital of birth, and twins of a hospital that
 sends nothing leave the same records as one child who was moved.
 
+**A maternity ward avoids every question with one thing:** the hospital's own number of the
+child, never the mother's, on each registration and on each result.
+
 Without that number each newborn is work for a steward, and each further source adds to it.
 Three sources that each register every child and send neither the number nor an order come to
 two decisions for each child: at most 20,000 a year in a region with 10,000 births. That is
@@ -330,12 +334,17 @@ FerroPIX keeps no list of words such as "Baby", since each country has its own. 
 different second given names settle nothing, because some twins share the first. So until the
 fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
 name and the second ones differ, such as "Maria Ada" and "Maria Eva". Such a pair
-goes on waiting after that birthday too. A name
+goes on waiting after that birthday too. The same holds for a name the source keeps as an
+older one (`HumanName.use` `old`): a record that says "Baby girl" may be of the twin of a
+child who was "Baby girl" and is Emma now. A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 
-There is one limit. When you load the records of older children, FerroPIX first hears of
-each one then, so it takes a stand-in that was never replaced for a name. Look at such
+There are two limits. When you load the records of older children, FerroPIX first hears of
+each one then, so it takes a stand-in that was never replaced for a name. "Baby girl" twice
+looks the same as "Emma" twice, and holding both would ask about every young child of the
+load. And a first twin who is registered under the mother's number looks the same as a child whose
+laboratory sends the right number. Look at such
 records in your source before you load them:
 
 - children of one family name and birth date who share a national number;

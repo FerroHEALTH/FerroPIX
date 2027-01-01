@@ -17,8 +17,9 @@
 //! The layout reads in one pass with no parser (#1078). It opens with what the
 //! subject states of a multiple birth in three bytes, a tag (`0` for nothing, `1`
 //! for a single birth, `2` for a multiple one, `3` for a place in it, `4` for one
-//! stated that is not read) with two bits beside it (`128` when the first given name
-//! may be a stand-in, `64` when a gender is stated that is not read), and that
+//! stated that is not read) with three bits beside it (`128` when the first given name
+//! may be a stand-in, `64` when a gender is stated that is not read, `32` when a name no
+//! longer in use has another first given name than the one that leads), and that
 //! place as a little-endian `u16`, so a statement reads it off the front. Each field
 //! follows in the order of [`Subject`]'s fields: a list is a count byte and its
 //! items, an optional value a presence byte and the value, a text a
@@ -35,7 +36,7 @@ use crate::matching::subject::{Birth, IdentifierKey, MultipleBirth, Name, Subjec
 /// The version of the features' form and of the normalisation behind them,
 /// raised by every change that alters what [`encode`] writes for a
 /// `Patient`, the blocking keys included.
-pub const FEATURES_VERSION: i16 = 5;
+pub const FEATURES_VERSION: i16 = 6;
 
 /// The birth date tag of a subject with none.
 const NO_BIRTH: u8 = 0;
@@ -52,6 +53,13 @@ const STAND_IN: u8 = 0x80;
 /// The bit of the first byte of a subject whose Source stated a gender that is not read.
 const GENDER_UNREAD: u8 = 0x40;
 
+/// The bit of the first byte of a subject one of whose names is no longer in use and has
+/// another first given name ([`Subject::renamed`]).
+const RENAMED: u8 = 0x20;
+
+/// The bits of the first byte beside the tag.
+const FLAGS: u8 = STAND_IN | GENDER_UNREAD | RENAMED;
+
 /// Returns the features of `subject`, its local identifiers left out.
 ///
 /// # Errors
@@ -63,6 +71,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         multiple_birth,
         names,
         stand_in,
+        renamed,
         placeholders: _,
         birth,
         birth_month: _,
@@ -83,7 +92,11 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         Some(MultipleBirth::Unread) => (4, 0),
     };
     let bit = |set: bool, bit: u8| if set { bit } else { 0 };
-    out.push(tag | bit(*stand_in, STAND_IN) | bit(*gender_unread, GENDER_UNREAD));
+    out.push(
+        tag | bit(*stand_in, STAND_IN)
+            | bit(*gender_unread, GENDER_UNREAD)
+            | bit(*renamed, RENAMED),
+    );
     out.extend_from_slice(&order.to_le_bytes());
     count(&mut out, names.len())?;
     for Name { family, given } in names {
@@ -221,6 +234,7 @@ pub fn decode_into(
     let flags;
     (subject.multiple_birth, flags) = reader.multiple_birth()?;
     subject.stand_in = flags & STAND_IN != 0;
+    subject.renamed = flags & RENAMED != 0;
     subject.gender_unread = flags & GENDER_UNREAD != 0;
     let n = usize::from(reader.byte()?);
     subject.names.truncate(n);
@@ -477,7 +491,7 @@ impl<'a> Reader<'a> {
     /// Takes what is stated of a multiple birth, with the bits beside its tag.
     fn multiple_birth(&mut self) -> Result<(Option<MultipleBirth>, u8), FeaturesError> {
         let first = self.byte()?;
-        let birth = match (first & !(STAND_IN | GENDER_UNREAD), self.short()?) {
+        let birth = match (first & !FLAGS, self.short()?) {
             (0, 0) => None,
             (1, 0) => Some(MultipleBirth::Single),
             (2, 0) => Some(MultipleBirth::Several),
@@ -485,7 +499,7 @@ impl<'a> Reader<'a> {
             (4, 0) => Some(MultipleBirth::Unread),
             _ => return Err(FeaturesError::Malformed),
         };
-        Ok((birth, first & (STAND_IN | GENDER_UNREAD)))
+        Ok((birth, first & FLAGS))
     }
 
     /// Takes the birth date.
@@ -690,6 +704,7 @@ mod tests {
         for text in corpus() {
             let expected = Subject {
                 stand_in: true,
+                renamed: true,
                 ..subject(&text)
             };
             let features = encode(&expected).unwrap();

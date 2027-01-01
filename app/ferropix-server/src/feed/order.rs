@@ -210,6 +210,12 @@ impl Standing {
         self.periods.as_deref().is_some_and(Periods::later)
     }
 
+    /// Whether the periods the message states come after what is held: it is not an older one. A
+    /// period that ended before the next one begins is, whatever its time.
+    pub(super) fn leads(&self) -> bool {
+        self.order.told != Some(Why::Older)
+    }
+
     /// Returns the first moment at which the period of `one` may be over when it is the one the
     /// message states of the identifier `own` it feeds.
     pub(super) fn doubt(&self, own: (DomainId, [u8; 32]), one: &Carried) -> Option<Timestamp> {

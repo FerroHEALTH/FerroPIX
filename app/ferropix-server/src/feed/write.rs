@@ -61,7 +61,7 @@ impl Carried {
     }
 
     /// When it is over, the latest for one that states no end.
-    fn over_from(&self) -> jiff::Timestamp {
+    pub(super) fn over_from(&self) -> jiff::Timestamp {
         self.validity
             .as_ref()
             .and_then(|validity| validity.over_from)

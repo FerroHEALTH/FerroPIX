@@ -144,28 +144,88 @@ impl Feeder {
     }
 
     /// Writes the periods `stated` of the identifier `own` the locked record is fed under, and
-    /// keeps the identifiers of `message` whose period begins later beside its `version`: that one
+    /// keeps `later`, the identifiers of its message whose period begins later, beside its `version`: that one
     /// alone when a later message stated the others `since`.
     async fn dated(
         &self,
         transaction: &mut PgConnection,
         (locked, version, own): (&Locked, i32, (DomainId, [u8; 32])),
-        (revising, message, stated, since): (&Revising<'_>, &Patient, &Standing, bool),
-        (domains, context): (&[record::Domain], &Context),
+        (revising, stated, since): (&Revising<'_>, &Standing, bool),
+        mut later: Vec<(Carried, bool)>,
     ) -> Result<(), FeedError> {
         stated.file(&mut *transaction, locked.id, revising).await?;
         stated.stay(&mut *transaction, (locked, version)).await?;
         if since && !stated.later() {
             return Ok(());
         }
-        let keys = self.store.sealer();
-        let later = (Valid::Later, context.zone);
-        let mut numbers = write::carried(message, domains, keys, later)?;
         if since {
-            numbers.retain(|one| own == (one.domain, one.hmac));
+            later.retain(|(one, _alone)| own == (one.domain, one.hmac));
         }
-        let ahead = (numbers.as_slice(), |one: &Carried| stated.doubt(own, one));
+        if !stated.leads() {
+            for (one, alone) in &mut later {
+                *alone &= own != (one.domain, one.hmac);
+            }
+        }
+        let keys = self.store.sealer();
+        let ahead = (later.as_slice(), |one: &Carried| stated.doubt(own, one));
         Ok(ahead::keep(transaction, keys, (locked.id, version), ahead).await?)
+    }
+
+    /// Returns the identifiers of `message` whose period begins later, each with whether it states
+    /// it alone: none of the same one is among those valid now, which `identity` carries.
+    fn later(
+        &self,
+        message: &Patient,
+        domains: &Domains,
+        identity: &attempt::Identity,
+        context: &Context,
+    ) -> Result<Vec<(Carried, bool)>, FeedError> {
+        let valid = (Valid::Later, context.zone);
+        let later = write::carried(message, &domains.list, self.store.sealer(), valid)?;
+        let now = |one: &Carried| identity.carried.iter().any(|other| one.is(other));
+        Ok(later
+            .into_iter()
+            .map(|one| {
+                let alone = !now(&one);
+                (one, alone)
+            })
+            .collect())
+    }
+
+    /// Puts each identifier that `later` states alone and the record `locked` carries back into
+    /// those `identity` carries, with the last day held: it is the patient's until then, as the one
+    /// the record is fed under is (#1513). One the message does not list at all stays out.
+    async fn until(
+        &self,
+        transaction: &mut PgConnection,
+        locked: Option<Locked>,
+        (later, domains): (&[(Carried, bool)], &[record::Domain]),
+        identity: &mut attempt::Identity,
+    ) -> Result<(), FeedError> {
+        let own = (identity.domain.id, identity.own);
+        let alone = |one: &Carried| {
+            let named = later.iter().any(|(other, alone)| *alone && one.is(other));
+            named && own != (one.domain, one.hmac)
+        };
+        let Some(record) = locked.filter(|one| !one.removed) else {
+            return Ok(());
+        };
+        if !later.iter().any(|(one, _alone)| alone(one)) {
+            return Ok(());
+        }
+        let now = jiff::Timestamp::now();
+        let keys = self.store.sealer();
+        // Boxed, so the other messages do not carry its size.
+        let (_, held, _) = Box::pin(current(&mut *transaction, keys, record.id, domains)).await?;
+        for one in held {
+            let there = identity.carried.iter().any(|other| one.is(other));
+            if alone(&one) && !there && one.over_from() > now {
+                // Its Source lists it, so it is none a merge gave.
+                identity.carried.push(Carried { given: None, ..one });
+            }
+        }
+        write::advisory(&mut *transaction, authoritative_keys(&identity.carried)).await?;
+        Ok(())
     }
 
     /// Cross-references the record of `me` with the others `read`, and lets its identifier pass
@@ -337,6 +397,7 @@ impl Feeder {
         let standing = self.standing(&mut *transaction, sent, identity, under);
         let (Target { locked, head, from }, mut stated, said) = standing.await?;
         let (revising, message) = (&said.revising, said.patient());
+        let later = self.later(message, domains, identity, context)?;
         let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
         let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
         let completed = self
@@ -351,14 +412,12 @@ impl Feeder {
         let since = completed.as_ref().is_some_and(listed_since);
         if since && stated.renew(identity) {
             over = stands(&mut *transaction, (locked, &stated), identity).await?;
+        } else if !since {
+            self.until(&mut *transaction, locked, (&later, &domains.list), identity)
+                .await?;
         }
         let patient = completed.as_ref().map_or(message, |made| &made.patient);
-        let attempt::Identity {
-            domain,
-            value,
-            carried,
-            own,
-        } = &*identity;
+        let (domain, value, carried) = (&identity.domain, &identity.value, &identity.carried);
         let fed = Fed::new(patient, carried, locked)?.stating(completed.as_ref(), revising.stated);
         let fed = asking(fed, message, locked, revising);
         let locked = match locked {
@@ -374,7 +433,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(domain, *own, stated.periods.as_deref()).filter(|_own| !over);
+        me.own = valid_own(domain, identity.own, stated.periods.as_deref()).filter(|_own| !over);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -393,10 +452,9 @@ impl Feeder {
         let dead = (patient, died, &said);
         answered(&mut *transaction, (&locked, &me), written.changed, dead).await?;
         label::state(&mut *transaction, locked.id, label::stated(message)).await?;
-        let mine = (&locked, me.version, (domain.id, *own));
-        let periods = (revising, message, &stated, since);
-        let under = (domains.list.as_slice(), context);
-        self.dated(&mut *transaction, mine, periods, under).await?;
+        let mine = (&locked, me.version, (domain.id, identity.own));
+        let periods = (revising, &stated, since);
+        self.dated(&mut *transaction, mine, periods, later).await?;
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);

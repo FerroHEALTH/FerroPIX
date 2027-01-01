@@ -50,15 +50,18 @@ macro_rules! own_ahead {
 pub(super) use own_ahead;
 
 /// Keeps `numbers`, which the version `version` of `record` states and which begin
-/// later, each with the first moment at which it may be over that `doubt` returns: a statement
-/// for each, and none for a message that states none.
+/// later, each with whether it states it alone and with the first moment at which it may be over
+/// that `doubt` returns: a statement for each, and none for a message that states none.
 pub(super) async fn keep(
     connection: &mut PgConnection,
     keys: &Sealer,
     (record, version): (RecordId, i32),
-    (numbers, doubt): (&[Carried], impl Fn(&Carried) -> Option<jiff::Timestamp>),
+    (numbers, doubt): (
+        &[(Carried, bool)],
+        impl Fn(&Carried) -> Option<jiff::Timestamp>,
+    ),
 ) -> Result<(), StoreError> {
-    for number in numbers {
+    for (number, alone) in numbers {
         let Some(validity) = &number.validity else {
             continue;
         };
@@ -75,10 +78,11 @@ pub(super) async fn keep(
              )
              INSERT INTO pix.identifier_ahead
                  (record_id, version, domain_id, identifier_hmac, identifier_sealed,
-                  identifier_value, key_id, period, from_at, over_at, due_at, doubt_at)
+                  identifier_value, key_id, period, from_at, over_at, due_at, doubt_at,
+                  alone)
              SELECT $1, $2, $3, $4, $5, $6, $7, $8, t.from_at,
                     timestamptz 'epoch' + $10::bigint * interval '1 microsecond', t.from_at,
-                    timestamptz 'epoch' + $11::bigint * interval '1 microsecond'
+                    timestamptz 'epoch' + $11::bigint * interval '1 microsecond', $12
              FROM (SELECT timestamptz 'epoch' + $9::bigint * interval '1 microsecond') t (from_at)",
         )
         .bind(record.uuid())
@@ -92,6 +96,7 @@ pub(super) async fn keep(
         .bind(moment(validity.begins_from))
         .bind(moment(validity.over_from))
         .bind(moment(doubt(number)))
+        .bind(alone)
         .execute(&mut *connection)
         .await?;
     }
@@ -136,7 +141,8 @@ pub(super) async fn stay(
 }
 
 /// Gives `record` the period that began of the identifier it is fed under, which waited beside
-/// it, in the place of the one held when that ends first.
+/// it, in the place of the one held: when that ends first, or when its message stated it alone. A
+/// record that was merged or removed has it as well, for its survivor and for when it is back.
 pub(super) async fn begin(
     connection: &mut PgConnection,
     record: RecordId,
@@ -146,17 +152,17 @@ pub(super) async fn begin(
          SET own_period = b.period, own_over_at = b.over_at,
              own_doubt_at = coalesce(b.doubt_at, b.over_at)
          FROM (
-             SELECT a.period, a.over_at, a.doubt_at
+             SELECT a.period, a.over_at, a.doubt_at, a.alone
              FROM pix.source_record s
              JOIN pix.identifier_ahead a
                  ON a.domain_id = s.domain_id AND a.identifier_hmac = s.identifier_hmac AND ",
         begun!("s.id", "s.head_version"),
         "
              WHERE s.id = $1
-             ORDER BY a.over_at DESC NULLS FIRST LIMIT 1
+             ORDER BY a.alone DESC, a.over_at DESC NULLS FIRST LIMIT 1
          ) b
-         WHERE r.id = $1 AND r.former = 0 AND r.active AND r.removed_at IS NULL
-           AND r.own_over_at < coalesce(b.over_at, 'infinity')",
+         WHERE r.id = $1 AND r.former = 0
+           AND (b.alone OR r.own_over_at < coalesce(b.over_at, 'infinity'))",
     ))
     .bind(record.uuid())
     .execute(&mut *connection)
@@ -202,12 +208,15 @@ pub(super) async fn follow(
 }
 
 /// Adds to `declined` the identifiers that wait beside `subsumed`, which a merge gives
-/// to nobody.
+/// to nobody. The one it is fed under goes on naming the survivor, so the next period of that one
+/// waits on, beside the version of the merge, and is none of them.
 pub(super) async fn left(
     connection: &mut PgConnection,
     subsumed: &Locked,
     declined: &mut Vec<Declined>,
 ) -> Result<(), StoreError> {
+    let merged = (subsumed.head, subsumed.head.saturating_add(1));
+    stay(&mut *connection, subsumed.id, merged, None).await?;
     let rows: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
         "SELECT a.domain_id, a.identifier_hmac FROM pix.identifier_ahead a
          WHERE a.record_id = $1 AND a.due_at IS NOT NULL AND a.version <= $2

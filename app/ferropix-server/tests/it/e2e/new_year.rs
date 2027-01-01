@@ -54,7 +54,7 @@ impl<'h> Clock<'h> {
     }
 
     /// Moves it to `moment`, at which the pass has not run yet.
-    async fn before_the_pass(&mut self, moment: Timestamp) {
+    pub(super) async fn before_the_pass(&mut self, moment: Timestamp) {
         let seconds = moment.duration_since(self.now).as_secs();
         for statement in [
             "UPDATE pix.identifier_period
@@ -174,7 +174,7 @@ async fn renumbered(harness: &Harness, (old, last): (usize, &str), (new, first):
 }
 
 /// Changes the time zone of the BSNs, `null` for none, and returns the answer.
-async fn zoned(harness: &Harness, zone: impl Into<Value>) -> Answer {
+pub(super) async fn zoned(harness: &Harness, zone: impl Into<Value>) -> Answer {
     let id: String =
         sqlx::query_scalar("SELECT id::text FROM pix.identifier_domain WHERE system = $1")
             .bind(BSN_SYSTEM)

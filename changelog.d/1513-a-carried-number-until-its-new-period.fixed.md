@@ -1,0 +1,1 @@
+- A number that a record lists beside its own, such as an insurance number at a hospital, stays the patient's until the last day held when a message lists it with a new period alone that has still to begin. Before, the patient was not found by it from that message until the new first day.

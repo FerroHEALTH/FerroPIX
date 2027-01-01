@@ -439,8 +439,16 @@ was right.
 alone, such as the card from 1 January, while FerroPIX holds the last day of the old card. The
 patient then keeps the number until that last day, and has it again from the new first day. On the
 days between the two nobody has it, and it passes to no other patient: a message that does not agree
-with the patient is refused. A message without days changes neither period. When FerroPIX holds no
-last day, the number finds the patient before the new first day too.
+with the patient is refused, and a query by the number finds nobody, also when a record of another
+patient lists it. A message without days changes neither period. When FerroPIX holds no last day, the
+number finds the patient before the new first day too. The new period counts from its first day, also
+when it ends before the old one. Was the patient merged or removed meanwhile? Then the new period
+waits on: the number finds the surviving patient, or the patient once they are sent again.
+
+**The same holds for a number a record lists beside its own,** such as the insurance number of a
+patient the hospital feeds under its own number. When a message lists it with the new period alone,
+the patient keeps it until the last day held. A number the message does not list leaves the record at
+once, and so does its next period. So list it in every message.
 
 **When the last day taken back was over already,** the message can be an old one and the number the
 next patient's. From then on a message that states no first day and does not agree with the patient on family

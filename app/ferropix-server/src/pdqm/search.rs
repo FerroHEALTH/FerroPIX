@@ -37,7 +37,7 @@ use crate::pdqm::PdqError;
 use crate::store::identifier::Rule;
 use crate::store::record::{self, Domain};
 use crate::store::seal::Sealer;
-use crate::store::xref::begun;
+use crate::store::xref::{begun, own_waiting};
 
 #[cfg(test)]
 mod e2e;
@@ -345,7 +345,12 @@ pub(super) fn push_identifiers(
                AND NOT EXISTS (
                    SELECT 1 FROM pix.source_record o
                    WHERE o.domain_id = c.domain_id AND o.identifier_hmac = c.identifier_hmac
-                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now())
+                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now() OR EXISTS (
+                         SELECT 1 FROM pix.identifier_ahead a WHERE ",
+    );
+    query.push(own_waiting!("o"));
+    query.push(
+        "))
                ))
          OR p.id IN (
              SELECT l.person_id FROM pix.identifier_ahead a
@@ -364,7 +369,13 @@ pub(super) fn push_identifiers(
                AND NOT EXISTS (
                    SELECT 1 FROM pix.source_record o
                    WHERE o.domain_id = a.domain_id AND o.identifier_hmac = a.identifier_hmac
-                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now())
+                     AND o.id <> r.id
+                     AND (o.own_doubt_at IS NULL OR o.own_doubt_at > now() OR EXISTS (
+                         SELECT 1 FROM pix.identifier_ahead a WHERE ",
+    );
+    query.push(own_waiting!("o"));
+    query.push(
+        "))
                ))",
     );
 }

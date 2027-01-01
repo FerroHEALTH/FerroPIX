@@ -648,7 +648,11 @@ domain.
   could take the number out of the record. Now the patient has the number until the last day held and
   again from the new first day
   ([The number a record is fed under](matching.md#the-number-a-record-is-fed-under)).
+- **The same for an insurance number that a hospital lists beside its own number.** Up to v0.0.81 the
+  patient lost it from the message with the new period alone until the new first day.
 - **The upgrade repairs nothing that was sent before.** The next message with the period does.
+- **Do not run v0.0.81 beside v0.0.82 over a day on which a period begins,** such as 1 January. The
+  older server passes over the new period, and the number then finds nobody.
 - **More answers have a warning.** When one last day replaces another, and FerroPIX does not know
   which message is the later one, the answer names the day replaced. Over ITI-104 that is each time a
   source moves the last day.

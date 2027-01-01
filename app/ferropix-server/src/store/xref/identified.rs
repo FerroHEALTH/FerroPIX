@@ -64,7 +64,7 @@ macro_rules! dating {
         "NULL::text"
     };
     (undated, carried) => {
-        "NULL::text, NULL::timestamptz"
+        "NULL::text, NULL::timestamptz, false"
     };
     (undated, lapsed) => {
         ""
@@ -92,7 +92,7 @@ macro_rules! dating {
                         ) END,
                         CASE WHEN h.dated THEN (
                             SELECT i.over_at FROM pix.identifier_period i WHERE i.carried_id = c.id
-                        ) END"
+                        ) END, false"
     };
     (dated, lapsed) => {
         "AND NOT coalesce(CASE WHEN h.dated THEN (
@@ -105,7 +105,7 @@ macro_rules! dating {
                  SELECT h.person_id, w.*
                  FROM held h CROSS JOIN LATERAL (
                      SELECT a.domain_id, d.system, a.identifier_sealed, a.identifier_value,
-                            a.identifier_hmac, d.identifier_type, a.period, a.over_at
+                            a.identifier_hmac, d.identifier_type, a.period, a.over_at, a.alone
                      FROM pix.identifier_ahead a
                      JOIN pix.identifier_domain d ON d.id = a.domain_id
                      WHERE h.dated AND ",
@@ -135,8 +135,8 @@ pub(super) use dating;
 ///
 /// A carried identifier whose period is over is none of them, one a record is fed under
 /// is marked `over`, one that has begun and waits beside its record is there (`begun!`),
-/// and a number held twice has the period that lasts longest. Only a record that is `dated`
-/// has its periods read. The `undated` form reads none: a row of `part` 2 names each person
+/// and a number held twice has the period that began `alone`, or else the one that lasts longest.
+/// Only a record that is `dated` has its periods read. The `undated` form reads none: a row of `part` 2 names each person
 /// with such a record, and the other rows of that person hold for nothing.
 macro_rules! identified_cte {
     ($held:ident, $form:ident) => {
@@ -185,8 +185,9 @@ macro_rules! identified_cte {
                  ",
             dating!($form, waiting),
             "
-                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at)
-                 ORDER BY n.person_id, n.system, n.hmac, n.over_at DESC NULLS FIRST
+                 ) n (person_id, domain_id, system, sealed, plain, hmac, itype, period, over_at,
+                        alone)
+                 ORDER BY n.person_id, n.system, n.hmac, n.alone DESC, n.over_at DESC NULLS FIRST
              ) carried
              ",
             dating!($form, unread),

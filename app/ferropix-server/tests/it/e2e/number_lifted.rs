@@ -204,7 +204,8 @@ async fn said_passed(sent: &Sent, passed: bool) {
 /// Whether the record of the former patient says that she died.
 async fn former_died(sent: &Sent) -> bool {
     sqlx::query_scalar(
-        "SELECT v.demographics ? 'deceasedDateTime' OR v.demographics ->> 'deceasedBoolean' = 'true'
+        "SELECT v.demographics ? 'deceasedDateTime'
+                OR coalesce(v.demographics ->> 'deceasedBoolean', 'false') = 'true'
          FROM pix.source_record r JOIN pix.source_record_version v
            ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.former > 0",

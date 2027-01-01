@@ -67,12 +67,17 @@ async fn a_word_whose_place_a_later_one_took_while_it_waited_is_nothing_new_eith
     }
     let first = ILSE.local().lives();
     for face in FACES {
-        for then in [first.family("Smit"), ILSE.local().family("Smit")] {
+        // An HL7 v2 message that leaves a part out does not take the place of one that states it.
+        let beside = if matches!(face, Face::V2) { 2 } else { 1 };
+        for (then, waiting) in [
+            (first.family("Smit"), 1),
+            (ILSE.local().family("Smit"), beside),
+        ] {
             let mut sent = Sent::start(face).await;
             sent.taken(MIRA.local().died(), &[]).await;
             sent.refused_for(first, KEPT).await;
             sent.refused_for(then, KEPT).await;
-            let answered = one(&sent, &asked(&sent, 1).await).await;
+            let answered = one(&sent, &asked(&sent, waiting).await).await;
             assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
             // The Source sends its queue again.
             for again in [first, then] {

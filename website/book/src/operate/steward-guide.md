@@ -50,8 +50,10 @@ first, with the last characters of both. Such a pair cannot be linked
   1. [Take out](#take-one-record-out) the record with the corrected number, and then each record that names
      it, such as the laboratory's.
   2. Choose **Link records** on the pair of the corrected record and the other patient.
-  3. Link the records that you took out with it to the same patient.
-  4. Answer [whose the results are](#whose-results).
+  3. Answer [whose the earlier results are](#whose-results) now. That does not wait for step 4.
+  4. Link the other records that you took out to the same patient. One that still states the old number
+     cannot be linked: ask its source to send it with the right number, then link it if it does not join
+     by itself. Until then it stands alone, and new results under it are at neither patient.
 - **You do not know:** choose **Defer**.
 
 You decide in the bar at the foot of the page, always with a reason. The

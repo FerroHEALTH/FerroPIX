@@ -549,20 +549,25 @@ export const en = {
         deathText: 'Nobody who asks the index learns of it until you answer.',
         deathDenied:
             'Another message says that the patient lives. The two can be about two patients: ask the source before you answer.',
-        lastWord: 'One message reports a death and another says that the patient lives: the one that came last holds.',
+        deathStored: (day: string) => `The death of ${day} is stored.`,
+        deathStoredUndated: 'The death is stored, without a date.',
+        deathLost: (day: string) =>
+            `The patient is stored as living. The death of ${day} is not stored. Did they die? Have the source send the death again, as a new message, after your answer.`,
+        deathLostUndated:
+            'The patient is stored as living. The death is not stored. Did they die? Have the source send the death again, as a new message, after your answer.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Linked to the number',
         person: 'Open the person',
         one: 'One patient',
         another: 'Another patient',
         neither: 'Neither',
-        oneLine: 'It is stored for the patient who has the number now, a death too.',
-        anotherLine: 'The number goes to a new record, and it is stored there, a death too.',
+        oneLine: 'It is stored for the patient who has the number now.',
+        anotherLine: 'The number goes to a new record, and it is stored there.',
         neitherLine:
             'Mistyped, or messages of more than one patient: all of it is deleted, a death too, and stored for nobody.',
         oneTitle: 'Are both one patient?',
         oneText:
-            'Everything these messages state replaces what the number has now: also the address, the contact, a death and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',
+            'Everything these messages state replaces what the number has now: also the address, the contact and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',
         oneWholeText: 'A FHIR message is the whole patient, so what it leaves out goes.',
         joinsTitle: '"One patient" can join another person',
         joinsText: (records: number, sources: string) =>
@@ -573,7 +578,7 @@ export const en = {
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
         anotherNextText: (asked: string) =>
-            `The number goes to a new record, and what waits is stored there, a death too. The patient who had it keeps the old record. Both wait as a pair. Results that were filed under the number meanwhile do not move: ask which came in since ${asked}. This answer cannot be undone.`,
+            `The number goes to a new record, and what waits is stored there. The patient who had it keeps the old record. Both wait as a pair. Results that were filed under the number meanwhile do not move: ask which came in since ${asked}. This answer cannot be undone.`,
         anotherPassedText:
             'What waits is deleted, and nothing changes for either patient. A marriage, a correction or a death of the former patient is lost, unless the source sends it again with the first and last day they had the number.',
         neitherTitle: 'Is it of neither patient?',

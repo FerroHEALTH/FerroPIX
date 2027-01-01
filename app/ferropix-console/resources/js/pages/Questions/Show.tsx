@@ -7,7 +7,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
 import { PersonsTable, namesOf } from '@/components/question/compare';
-import { DeathAlert, LivesAlert, useReported } from '@/components/question/death';
+import { DeathAlert, LivesAlert, useReported, useStored } from '@/components/question/death';
 import { JoinsAlert } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
@@ -19,6 +19,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
     const reported = useReported();
+    const stored = useStored(question);
     const { record, messages } = question;
     const title = question.lives ? q.livesTitle : question.passes_on ? q.whose : q.title;
     setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
@@ -43,13 +44,13 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             {question.passes_on && question.state === 'open' && !question.lives ? (
                 <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
                     {[
-                        [q.one, q.oneLine],
-                        [q.another, q.anotherLine],
+                        [q.one, q.oneLine, stored('one')],
+                        [q.another, q.anotherLine, stored('another')],
                         [q.neither, q.neitherLine],
-                    ].map(([answer, line]) => (
+                    ].map(([answer, ...lines]) => (
                         <div key={answer} className="sm:contents">
                             <dt className="font-medium">{answer}</dt>
-                            <dd className="text-muted-foreground">{line}</dd>
+                            <dd className="text-muted-foreground">{lines.filter(Boolean).join(' ')}</dd>
                         </div>
                     ))}
                 </dl>
@@ -145,7 +146,8 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                     </section>
                 ) : null}
             </div>
-            <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
+            {/* On a phone it would cover half the screen, and what waits behind it. */}
+            <div className="-mx-4 border-t bg-background px-4 py-3 md:sticky md:bottom-0 md:z-5 md:-mx-6 md:px-6">
                 <AnswerBar question={question} />
             </div>
         </>

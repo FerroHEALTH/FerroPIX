@@ -178,6 +178,9 @@ pub struct Question {
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
+    /// What each answer stores of the death that waits; absent when none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stores: Option<Stores>,
     /// When it was answered, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<String>,
@@ -247,6 +250,20 @@ impl fmt::Debug for Death {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Death").finish_non_exhaustive()
     }
+}
+
+/// The death the number has after each answer that stores what waits. The newest word holds, by the
+/// time of the event where the messages state one, so it can be that the patient lives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stores {
+    /// After `one-patient`; absent when the patient is stored as living.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one: Option<Death>,
+    /// After `another-patient`, where [`Question::passes_on`] says that it stores what waits;
+    /// absent when the patient is stored as living.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub another: Option<Death>,
 }
 
 /// A kind of change a waiting message states.

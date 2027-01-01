@@ -57,6 +57,8 @@ pub(super) struct Message {
     dead: Option<bool>,
     /// The first and the last day of the number, each empty when it is not stated.
     days: (&'static str, &'static str),
+    /// When its event was recorded, EVN-2 of ITI-8; ITI-104 has no place for it.
+    recorded: &'static str,
 }
 
 /// Mira, whose number has no period.
@@ -70,6 +72,7 @@ pub(super) const MIRA: Message = Message {
     national: None,
     dead: None,
     days: ("", ""),
+    recorded: "20261025100000",
 };
 
 /// Ilse, whose number has no period.
@@ -83,12 +86,18 @@ pub(super) const ILSE: Message = Message {
     national: None,
     dead: None,
     days: ("", ""),
+    recorded: "20261025100000",
 };
 
 impl Message {
     /// The message with the first and the last day `days`.
     pub(super) const fn on(self, days: (&'static str, &'static str)) -> Self {
         Self { days, ..self }
+    }
+
+    /// The message of an event recorded at `recorded`, `YYYYMMDDhhmmss`.
+    pub(super) const fn recorded(self, recorded: &'static str) -> Self {
+        Self { recorded, ..self }
     }
 
     /// The message under the hospital's own number.
@@ -239,6 +248,7 @@ impl Message {
         // XPN-7 says what the name is, behind the given names of XPN-2 and XPN-3.
         let second = 5 - self.given.matches('^').count();
         adt("A08", control, &number, 0, &digits(self.born))
+            .replacen("EVN||20261025100000", &format!("EVN||{}", self.recorded), 1)
             .replacen("|F\rPV1", &format!("{sex}{died}\rPV1"), 1)
             .replacen("|ADT|EAST|", sender, 1)
             .replacen(

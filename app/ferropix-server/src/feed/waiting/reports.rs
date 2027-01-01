@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use ferropix_operator_api::patient::Masked;
-use ferropix_operator_api::question::{Death, Kind};
+use ferropix_operator_api::question::{Death, Kind, Stores};
 use fhir_types::r4::patient::{Patient, PatientDeceased};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -51,6 +51,22 @@ pub(super) struct SoFar {
 }
 
 impl SoFar {
+    /// Hears them on the patient `held`, whose versions since the last whole one state `applied`.
+    const fn on(held: Patient, applied: Vec<Stated>) -> Self {
+        Self {
+            patient: held,
+            applied,
+        }
+    }
+
+    /// Returns the death that stands once each of `waiting` was heard.
+    fn after(mut self, waiting: &[Waiting]) -> Option<Death> {
+        for message in waiting {
+            self.hear(message);
+        }
+        reported(&self.patient)
+    }
+
     /// Hears `message` and returns the death it is applied with, when it states the whole patient
     /// and no word on a death one before it reported: only that the patient lives ends that.
     pub(super) fn hear(&mut self, message: &Waiting) -> Option<PatientDeceased> {
@@ -95,12 +111,26 @@ pub(super) fn contradict(waiting: &[Waiting]) -> bool {
     waiting.iter().any(dies) && waiting.iter().any(|one| lives(&one.patient, one.stated))
 }
 
+/// Returns what each answer stores of the death the messages `waiting` report, `None` when they
+/// report none. The record holds the patient `held` and its versions since the last whole one state
+/// `applied`; `lives` is whether "one patient" says that they live ([`super::answer::alive`]).
+pub(super) fn stores(
+    waiting: &[Waiting],
+    (held, applied): (&Patient, Vec<Stated>),
+    lives: bool,
+) -> Option<Stores> {
+    death(waiting)?;
+    let another = SoFar::default().after(waiting);
+    let kept = reported(held).filter(|_| !lives && another.is_none());
+    let one = kept.or_else(|| SoFar::on(held.clone(), applied).after(waiting));
+    Some(Stores { one, another })
+}
+
 /// Keeps the death `held` reports, when what waits does not end in one: the answer that both
 /// are one patient says nothing of a death, and a message that leaves it out or denies it can be
 /// older than the one that brought it. Returns whether it kept one.
 pub(super) fn keep_death(waiting: &mut [Waiting], held: &Patient) -> bool {
-    let dies = heard(waiting).last().flatten().is_some();
-    if reported(held).is_none() || dies {
+    if reported(held).is_none() || SoFar::default().after(waiting).is_some() {
         return false;
     }
     for message in waiting {

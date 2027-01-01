@@ -556,21 +556,25 @@ export const nl: ConsoleMessages = {
         deathText: 'Wie de index vraagt, hoort dit pas als u hebt geantwoord.',
         deathDenied:
             'Een ander bericht zegt dat de patiënt leeft. De twee kunnen over twee patiënten gaan: vraag het na bij de bron voordat u antwoordt.',
-        lastWord:
-            'Het ene bericht meldt een overlijden en het andere zegt dat de patiënt leeft: wat het laatst binnenkwam, geldt.',
+        deathStored: (day: string) => `Het overlijden van ${day} wordt opgeslagen.`,
+        deathStoredUndated: 'Het overlijden wordt opgeslagen, zonder datum.',
+        deathLost: (day: string) =>
+            `De patiënt wordt opgeslagen als in leven. Het overlijden van ${day} wordt niet opgeslagen. Is de patiënt wel overleden? Laat de bron het overlijden na uw antwoord opnieuw sturen, als nieuw bericht.`,
+        deathLostUndated:
+            'De patiënt wordt opgeslagen als in leven. Het overlijden wordt niet opgeslagen. Is de patiënt wel overleden? Laat de bron het overlijden na uw antwoord opnieuw sturen, als nieuw bericht.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Gekoppeld aan het nummer',
         person: 'Open de persoon',
         one: 'Eén patiënt',
         another: 'Andere patiënt',
         neither: 'Geen van beiden',
-        oneLine: 'Het wordt opgeslagen bij de patiënt die het nummer nu heeft, ook een overlijden.',
-        anotherLine: 'Het nummer gaat naar een nieuw record, en daar wordt het opgeslagen, ook een overlijden.',
+        oneLine: 'Het wordt opgeslagen bij de patiënt die het nummer nu heeft.',
+        anotherLine: 'Het nummer gaat naar een nieuw record, en daar wordt het opgeslagen.',
         neitherLine:
             'Een vergissing, of berichten van meer dan één patiënt: alles wordt verwijderd, ook een overlijden, en voor niemand opgeslagen.',
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
-            'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact, een overlijden en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',
+            'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',
         oneWholeText: 'Een FHIR-bericht is de hele patiënt, dus wat er niet in staat, verdwijnt.',
         joinsTitle: '"Eén patiënt" kan een andere persoon erbij voegen',
         joinsText: (records: number, sources: string) =>
@@ -583,7 +587,7 @@ export const nl: ConsoleMessages = {
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherNextText: (asked: string) =>
-            `Het nummer gaat naar een nieuw record, en wat wacht wordt daar opgeslagen, ook een overlijden. De patiënt die het had, houdt het oude record. Beide wachten als paar. Uitslagen die intussen onder het nummer zijn opgeslagen, verhuizen niet mee: vraag welke er sinds ${asked} bij kwamen. Dit antwoord is niet terug te draaien.`,
+            `Het nummer gaat naar een nieuw record, en wat wacht wordt daar opgeslagen. De patiënt die het had, houdt het oude record. Beide wachten als paar. Uitslagen die intussen onder het nummer zijn opgeslagen, verhuizen niet mee: vraag welke er sinds ${asked} bij kwamen. Dit antwoord is niet terug te draaien.`,
         anotherPassedText:
             'Wat wacht, wordt verwijderd, en voor geen van beide patiënten verandert er iets. Een huwelijk, een correctie of een overlijden van de vorige patiënt gaat verloren, tenzij de bron het opnieuw stuurt met de eerste en de laatste dag waarop die het nummer had.',
         neitherTitle: 'Is het van geen van beide patiënten?',

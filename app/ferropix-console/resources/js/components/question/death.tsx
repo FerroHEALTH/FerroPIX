@@ -16,6 +16,19 @@ export function useReported(): (death: Death) => string {
     return (death) => (death.date ? q.death(format.date(death.date)) : q.deathUndated);
 }
 
+/** What the answer `as` stores of the death that waits, as the server says; nothing when none does. */
+export function useStored(question: Question): (as: 'one' | 'another') => string | undefined {
+    const q = useConsoleMessages().questions;
+    const format = useFormat();
+    const { death, stores } = question;
+    return (as) => {
+        if (!death || !stores) return undefined;
+        const stored = stores[as];
+        if (stored) return stored.date ? q.deathStored(format.date(stored.date)) : q.deathStoredUndated;
+        return death.date ? q.deathLost(format.date(death.date)) : q.deathLostUndated;
+    };
+}
+
 /** A death that waits, in a row of the list. */
 export function DeathBadge({ death }: Props) {
     const reported = useReported();
@@ -41,7 +54,7 @@ export function LivesAlert({ lives }: Readonly<{ lives: boolean }>) {
 }
 
 /** Whether one message that waits reports a death and another says that the patient lives. */
-export function contradicts(question: Question): boolean {
+function contradicts(question: Question): boolean {
     const says = (kind: 'death' | 'lives') => question.messages.some((message) => message.kinds.includes(kind));
     return says('death') && says('lives');
 }

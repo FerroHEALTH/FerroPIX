@@ -435,6 +435,7 @@ async fn read_one(
     };
     let said = (!waiting.is_empty()).then(|| demographics::of(&who(&waiting)));
     let death = reports::death(&waiting);
+    let stores = answer::stores(&mut snapshot, held, (&now, lives), &waiting).await?;
     let died = death.is_some() || reports::reported(&now).is_some();
     let question = Question {
         id: id.to_string(),
@@ -451,6 +452,7 @@ async fn read_one(
         numbers,
         said,
         death,
+        stores,
         lives,
         messages: waiting.iter().map(|one| message(one, died)).collect(),
         before: before.as_ref().map(demographics::of),

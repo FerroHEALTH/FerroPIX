@@ -323,6 +323,9 @@ const ANSWERED = '0193f2b7-0000-7000-8000-000000000003';
 const LIVES = '0193f2b7-0000-7000-8000-000000000006';
 const PASSED = '0193f2b7-0000-7000-8000-000000000007';
 const WHOSE = '0193f2b7-0000-7000-8000-000000000008';
+const WHOSE_DIED = '0193f2b7-0000-7000-8000-000000000009';
+const LIVING =
+    'The patient is stored as living. The death of 17 Dec 2026 is not stored. Did they die? Have the source send the death again, as a new message, after your answer.';
 
 test('the messages that may be about another patient', async ({ page }) => {
     await signIn(page);
@@ -409,8 +412,8 @@ test('a question whose a number is has three answers, and each names its effect'
     await expect(page.getByRole('heading', { level: 1, name: 'Whose number is this?' })).toBeVisible();
     await expect(page.getByText('Another patient had this number before')).toContainText('or of neither?');
     await expect(page.getByRole('definition')).toHaveText([
-        'It is stored for the patient who has the number now, a death too.',
-        'The number goes to a new record, and it is stored there, a death too.',
+        `It is stored for the patient who has the number now. ${LIVING}`,
+        `The number goes to a new record, and it is stored there. ${LIVING}`,
         'Mistyped, or messages of more than one patient: all of it is deleted, a death too, and stored for nobody.',
     ]);
     const headers = page.getByRole('columnheader', { name: /^Message of/ });
@@ -432,10 +435,19 @@ test('a question whose a number is has three answers, and each names its effect'
     await page.getByLabel('Reason').fill('Asked the ward');
     await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
     await capture(page, 'question-whose');
+    const panel = page.getByLabel('Reason');
+    await waits.nth(2).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `screens/${test.info().project.name}/question-whose-screen.png` });
+    const [low, high] = [await waits.nth(2).boundingBox(), await panel.boundingBox()];
+    expect((low?.y ?? 0) + (low?.height ?? 0)).toBeLessThanOrEqual(high?.y ?? 0);
     const dialog = page.getByRole('alertdialog');
     await page.getByRole('button', { name: 'Another patient' }).click();
     await expect(dialog).toContainText('Results that were filed under the number meanwhile do not move');
-    await expect(dialog).toContainText('the one that came last holds');
+    await expect(dialog).toContainText(LIVING);
+    await capture(page, 'question-whose-another');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'One patient' }).click();
+    await expect(dialog).toContainText(LIVING);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Neither' }).click();
     await expect(dialog).toContainText(
@@ -448,12 +460,39 @@ test('a question whose a number is has three answers, and each names its effect'
     await expect(page.getByText('Answered: neither patient, and nothing was stored')).toBeVisible();
 });
 
+test('a question whose a number is says that the death is stored where that word is the newest', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${WHOSE_DIED}`);
+    await expect(page.getByRole('definition').nth(0)).toHaveText(
+        'It is stored for the patient who has the number now. The death of 17 Dec 2026 is stored.',
+    );
+    await expect(page.getByRole('definition').nth(1)).toHaveText(
+        'The number goes to a new record, and it is stored there. The death of 17 Dec 2026 is stored.',
+    );
+    await page.getByLabel('Reason').fill('Asked the ward');
+    await capture(page, 'question-whose-died');
+    const dialog = page.getByRole('alertdialog');
+    for (const answer of ['One patient', 'Another patient']) {
+        await page.getByRole('button', { name: answer }).click();
+        await expect(dialog).toContainText('The death of 17 Dec 2026 is stored.');
+        await expect(dialog).not.toContainText('stored as living');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+    }
+    await inDutch(page);
+    await page.goto(`/questions/${WHOSE_DIED}`);
+    await expect(page.getByRole('definition').nth(0)).toContainText('Het overlijden van 17 dec 2026 wordt opgeslagen.');
+    await capture(page, 'question-whose-died-nl');
+});
+
 test('a question whose a number is in Dutch', async ({ page }) => {
     await signIn(page);
     await inDutch(page);
     await page.goto(`/questions/${WHOSE}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Van wie is dit nummer?' })).toBeVisible();
     await page.getByLabel('Reden').fill('Nagevraagd op de afdeling');
+    await expect(page.getByRole('definition').nth(0)).toContainText(
+        'De patiënt wordt opgeslagen als in leven. Het overlijden van 17 dec 2026 wordt niet opgeslagen.',
+    );
     await capture(page, 'question-whose-nl');
     await page.getByRole('button', { name: 'Geen van beiden' }).click();
     await expect(page.getByRole('alertdialog')).toContainText('voor niemand opgeslagen: Overlijden gemeld');

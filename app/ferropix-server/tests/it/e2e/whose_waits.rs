@@ -26,6 +26,11 @@ use super::whose_asked::{
 /// The answers that store what waits.
 const STORED: [bool; 2] = [true, false];
 
+/// A moment before that of [`MIRA`], one after it, and one after both.
+const BEFORE: &str = "20261024100000";
+const AFTER: &str = "20261026100000";
+const LAST: &str = "20261027100000";
+
 /// Whether a question that is open stands on the list of the deaths.
 async fn death_waits(sent: &Sent) -> bool {
     sqlx::query_scalar(
@@ -54,6 +59,17 @@ async fn words_wait(sent: &Sent, words: &[Kind]) {
         .copied()
         .collect();
     assert_eq!(words, said, "each word waits");
+}
+
+/// Asserts whether the page of the one open question says that a death is stored with "one
+/// patient" and with "another patient".
+async fn stores(sent: &Sent, dies: (bool, bool)) {
+    let said = shown(sent).await.stores.expect("a death waits");
+    assert_eq!(
+        dies,
+        (said.one.is_some(), said.another.is_some()),
+        "{said:?}"
+    );
 }
 
 /// Says of the one open question that it is of neither patient, which changes no record.
@@ -199,6 +215,7 @@ async fn both_words(face: Face) {
                 sent.refused_for(message, KEPT).await;
                 words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
             }
+            stores(&sent, (false, false)).await;
             if theirs {
                 said_one(&sent).await;
             } else {
@@ -225,6 +242,74 @@ async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives_over_iti_
 #[tokio::test]
 async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives_over_iti_8() {
     both_words(Face::V2).await;
+}
+
+/// The word recorded last is stored, whichever arrived last, and the page says which one it is: the
+/// death at `EVENT` beside a word that the patient lives, recorded at `lives`, that arrives after it.
+async fn newest_word(lives: &'static str, dies: bool) {
+    if !e2e_enabled() {
+        return;
+    }
+    let who = MIRA.given("");
+    for theirs in STORED {
+        let mut sent = after_ilse(Face::V2, who).await;
+        sent.refused_for(who.died(), KEPT).await;
+        sent.refused_for(who.lives().recorded(lives), KEPT).await;
+        words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
+        stores(&sent, (dies, dies)).await;
+        if theirs {
+            said_one(&sent).await;
+        } else {
+            said_another(&sent).await;
+        }
+        assert_eq!(dies, held_now(&sent).await.1, "one patient: {theirs}");
+    }
+}
+
+#[tokio::test]
+async fn a_word_of_life_older_than_the_death_it_arrives_after_is_not_stored() {
+    newest_word(BEFORE, true).await;
+}
+
+#[tokio::test]
+async fn a_word_of_life_newer_than_the_death_it_arrives_after_is_stored() {
+    newest_word(AFTER, false).await;
+}
+
+#[tokio::test]
+async fn a_death_older_than_a_word_of_life_the_record_has_is_stored_for_another_patient_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let who = MIRA.given("");
+    for theirs in STORED {
+        let mut sent = after_ilse(Face::V2, who.lives()).await;
+        sent.refused_for(who.died().recorded(BEFORE), KEPT).await;
+        stores(&sent, (false, true)).await;
+        if theirs {
+            said_one(&sent).await;
+        } else {
+            said_another(&sent).await;
+        }
+        assert_eq!(!theirs, held_now(&sent).await.1, "one patient: {theirs}");
+    }
+}
+
+#[tokio::test]
+async fn a_death_that_was_not_stored_is_stored_once_it_is_sent_again_after_the_answer() {
+    if !e2e_enabled() {
+        return;
+    }
+    let who = MIRA.given("");
+    let mut sent = after_ilse(Face::V2, who).await;
+    sent.refused_for(who.died(), KEPT).await;
+    sent.refused_for(who.lives().recorded(AFTER), KEPT).await;
+    said_one(&sent).await;
+    assert!(!held_now(&sent).await.1, "the patient is stored as living");
+    sent.refused_for(who.died().recorded(LAST), KEPT).await;
+    stores(&sent, (true, true)).await;
+    said_one(&sent).await;
+    assert!(held_now(&sent).await.1, "the death is stored");
 }
 
 #[tokio::test]

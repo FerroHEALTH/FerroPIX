@@ -7,6 +7,7 @@
 //! Each is one transaction, and is refused when what the steward was shown changed. No
 //! specification governs this: our own design.
 
+use ferropix_operator_api::question::Stores;
 use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use fhir_types::r4::period::Period;
@@ -539,6 +540,21 @@ pub async fn alive(
     let born_apart = features::born_apart(&subject(&person::of(waiting)), &subject(&held));
     let given = told_apart(connection, store, record, (waiting, &held)).await?;
     Ok(given.is_empty() && !born_apart && reports::reported(&held).is_some())
+}
+
+/// Returns what each answer stores of the death `waiting` reports for `record`, whose head holds
+/// the patient `held`, `None` when it reports none; `lives` is what [`alive`] says of them.
+///
+/// # Errors
+/// Returns [`StoreError`] when a statement fails.
+pub async fn stores(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (held, lives): (&Patient, bool),
+    waiting: &[Waiting],
+) -> Result<Option<Stores>, StoreError> {
+    let applied = write::history(connection, record).await?;
+    Ok(reports::stores(waiting, (held, applied), lives))
 }
 
 /// Closes `question` with the answer that the person told apart by the digests `given` is another

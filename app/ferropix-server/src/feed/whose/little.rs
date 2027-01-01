@@ -8,17 +8,14 @@
 //! it says keeps it from being of another holder. Two children of one birth who have no name
 //! yet say the same. No specification governs this: our own design.
 
-use std::collections::BTreeSet;
-
 use fhir_types::r4::patient::Patient;
 use jiff::Timestamp;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
-use super::former::{Former, undated};
+use super::former::{Former, undated, versions};
 use crate::feed::change::{self, Stated};
 use crate::feed::write::{Head, Locked};
-use crate::feed::{FeedError, Feeder, store};
+use crate::feed::{FeedError, Feeder};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
 use crate::store::demographics;
@@ -66,21 +63,8 @@ impl Feeder {
         if !same || former.is_empty() {
             return Ok(same);
         }
-        let records: Vec<Uuid> = former.iter().map(|one| one.id).collect();
-        let versions: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT demographics::text FROM pix.source_record_version
-             WHERE record_id = ANY($1)",
-        )
-        .bind(records)
-        .fetch_all(connection)
-        .await
-        .map_err(store)?;
-        for version in versions {
-            let theirs = Subject::from_patient(&demographics::patient(&version)?, BTreeSet::new());
-            if conflict::may_be_one(&theirs, fed) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let records = former.iter().map(|one| one.id).collect();
+        let held = versions(connection, records).await?;
+        Ok(!held.iter().any(|theirs| conflict::may_be_one(theirs, fed)))
     }
 }

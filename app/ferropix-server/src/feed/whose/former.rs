@@ -26,7 +26,7 @@ pub(super) struct Former {
     pub(super) head: i32,
     /// Its person.
     pub(super) person: Option<Uuid>,
-    /// When it began, as [`record::began`] reads it.
+    /// When it began, as [`crate::store::record::began`] reads it.
     pub(super) began: i64,
     /// The period held of it, `None` for a record that was removed.
     pub(super) period: Option<String>,
@@ -107,6 +107,21 @@ pub(super) async fn said_by(
     records: Vec<Uuid>,
     (fed, by_name): (&Subject, bool),
 ) -> Result<bool, FeedError> {
+    for theirs in versions(connection, records).await? {
+        if conflict::may_link_alone(&theirs, fed)
+            || (by_name && conflict::may_be_named(&theirs, fed))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Returns the patient of each stored version of `records`.
+pub(super) async fn versions(
+    connection: &mut PgConnection,
+    records: Vec<Uuid>,
+) -> Result<Vec<Subject>, FeedError> {
     let versions: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT demographics::text FROM pix.source_record_version
          WHERE record_id = ANY($1)",
@@ -115,14 +130,10 @@ pub(super) async fn said_by(
     .fetch_all(connection)
     .await
     .map_err(store)?;
+    let mut patients = Vec::with_capacity(versions.len());
     for version in versions {
-        let theirs = demographics::patient(&version)?;
-        let theirs = Subject::from_patient(&theirs, BTreeSet::new());
-        if conflict::may_link_alone(&theirs, fed)
-            || (by_name && conflict::may_be_named(&theirs, fed))
-        {
-            return Ok(true);
-        }
+        let patient = demographics::patient(&version)?;
+        patients.push(Subject::from_patient(&patient, BTreeSet::new()));
     }
-    Ok(false)
+    Ok(patients)
 }

@@ -435,9 +435,9 @@ test('a question whose a number is has three answers, and each names its effect'
     await page.getByLabel('Reason').fill('Asked the ward');
     await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
     await capture(page, 'question-whose');
+    // The panel with the reason comes after what waits, from the top of the page too.
     const panel = page.getByLabel('Reason');
-    await waits.nth(2).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `screens/${test.info().project.name}/question-whose-screen.png` });
+    await page.getByRole('heading', { level: 1 }).scrollIntoViewIfNeeded();
     const [low, high] = [await waits.nth(2).boundingBox(), await panel.boundingBox()];
     expect((low?.y ?? 0) + (low?.height ?? 0)).toBeLessThanOrEqual(high?.y ?? 0);
     const dialog = page.getByRole('alertdialog');

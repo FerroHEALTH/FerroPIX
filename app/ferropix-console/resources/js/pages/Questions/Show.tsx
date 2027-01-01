@@ -146,8 +146,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                     </section>
                 ) : null}
             </div>
-            {/* On a phone it would cover half the screen, and what waits behind it. */}
-            <div className="-mx-4 border-t bg-background px-4 py-3 md:sticky md:bottom-0 md:z-5 md:-mx-6 md:px-6">
+            <div className="-mx-4 border-t px-4 py-3 md:-mx-6 md:px-6">
                 <AnswerBar question={question} />
             </div>
         </>

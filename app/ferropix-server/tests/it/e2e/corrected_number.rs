@@ -19,7 +19,7 @@ use super::decisions::{body, candidate, decide, queue};
 use super::pixm::{Harness, synthetic_seeds};
 use super::silent::{ago, carrying, of};
 use super::undone::owner;
-use super::unread::fed;
+use super::unread::{fed, joined};
 use super::{BSN_SYSTEM, bsn};
 
 /// The three patients of the hospital's H-1 and H-2 and of the laboratory's L-1.
@@ -317,5 +317,39 @@ async fn an_adult_who_still_shares_a_number_stays_when_the_hospitals_is_nobodys(
             owner(&harness, LABORATORY_DOMAIN, "L-1").await,
             "{value}: the national number names one patient"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_correction_in_two_messages_takes_the_record_out_when_the_hospitals_number_is_last() {
+    if !e2e_enabled() {
+        return;
+    }
+    let said = |person: Option<usize>, hospital: Option<&str>| {
+        let own = json!({"system": LABORATORY_DOMAIN, "value": "L-1"});
+        let person = person.map(|one| json!({"system": BSN_SYSTEM, "value": bsn(one).expose()}));
+        let hospital = hospital.map(|one| json!({"system": HOSPITAL_DOMAIN, "value": one}));
+        let all: Vec<Value> = [Some(own), person, hospital]
+            .into_iter()
+            .flatten()
+            .collect();
+        of("1973-09-08", &["Ada"], json!({"identifier": all}))
+    };
+    let corrected = said(Some(1), Some("H-7"));
+    for (between, stays, when) in [
+        (said(Some(0), Some("H-7")), true, "the hospital's first"),
+        (said(Some(1), Some("H-1")), false, "the national one first"),
+        (said(None, None), true, "both left out first"),
+    ] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        let hospital = of("1973-09-08", &["Ada"], json!({}));
+        fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital).await;
+        let wrong = said(Some(0), Some("H-1"));
+        for message in [&wrong, &between] {
+            fed(&harness, LABORATORY_DOMAIN, "L-1", message).await;
+            assert!(joined(&harness).await, "{when}: the record is still there");
+        }
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &corrected).await;
+        assert_eq!(stays, joined(&harness).await, "{when}");
     }
 }

@@ -98,13 +98,13 @@ fn word(
 }
 
 /// The digests of the messages of `waiting` that say that the patient of `record` lives.
-pub(super) fn words(
+pub(super) fn words<'w>(
     keys: &Sealer,
     record: RecordId,
-    waiting: &[Waiting],
+    waiting: impl IntoIterator<Item = &'w Waiting>,
 ) -> Result<Vec<Vec<u8>>, StoreError> {
     let denials = waiting
-        .iter()
+        .into_iter()
         .filter(|one| lives(&one.patient, one.stated))
         .map(|one| word(keys, record, &one.patient, one.stated));
     denials.collect()

@@ -89,6 +89,10 @@ pub struct QuestionRow {
     /// can be answered.
     #[serde(default)]
     pub joined: bool,
+    /// Whether the number passed on to another patient since, so that only `another-patient`
+    /// can be answered, and a change of the former patient has to be sent again.
+    #[serde(default)]
+    pub passed: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
@@ -135,6 +139,10 @@ pub struct WaitingMessage {
 /// What `GET {base}/operator/questions/{id}` answers with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is one fact of the question, which the page reads by its name"
+)]
 pub struct Question {
     /// The question's id.
     pub id: String,
@@ -150,6 +158,10 @@ pub struct Question {
     /// can be answered.
     #[serde(default)]
     pub joined: bool,
+    /// Whether the number passed on to another patient since, so that only `another-patient`
+    /// can be answered, and a change of the former patient has to be sent again.
+    #[serde(default)]
+    pub passed: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,

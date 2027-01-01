@@ -61,6 +61,29 @@ async fn what_waited_sent_again_changes_nothing_and_keeps_the_death() {
 }
 
 #[tokio::test]
+async fn a_word_whose_place_a_later_one_took_while_it_waited_is_nothing_new_either() {
+    if !e2e_enabled() {
+        return;
+    }
+    let first = ILSE.local().lives();
+    for face in FACES {
+        for then in [first.family("Smit"), ILSE.local().family("Smit")] {
+            let mut sent = Sent::start(face).await;
+            sent.taken(MIRA.local().died(), &[]).await;
+            sent.refused_for(first, KEPT).await;
+            sent.refused_for(then, KEPT).await;
+            let answered = one(&sent, &asked(&sent, 1).await).await;
+            assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+            // The Source sends its queue again.
+            for again in [first, then] {
+                sent.taken(again, &[]).await;
+                assert!(dead(&sent).await, "{face:?}: {again:?} after {then:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_new_registration_without_a_word_on_the_death_is_applied_and_keeps_it() {
     if !e2e_enabled() {
         return;

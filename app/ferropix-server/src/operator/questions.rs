@@ -74,6 +74,9 @@ pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
 /// only what still waits.
 const ASKED: &str = "(r.active OR q.state = 'open') AND r.removed_at IS NULL";
 
+/// Whether the number of an open question passed on to another patient while it stood.
+const PASSED: &str = "(q.state = 'open' AND r.former > 0)";
+
 /// Answers one page of the questions.
 pub async fn list(operator: &Operator, request: Request) -> Response {
     let (parts, _body) = request.into_parts();
@@ -230,6 +233,7 @@ struct ListRow {
     record_id: Uuid,
     state: String,
     joined: bool,
+    passed: bool,
     domain_id: Uuid,
     system: String,
     name: String,
@@ -263,7 +267,8 @@ async fn read_list(
     .await?;
     let total = count(total);
     let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.id, q.record_id, q.state, NOT r.active AS joined, d.id AS domain_id, d.system, d.name, d.kind,
+        "SELECT q.id, q.record_id, q.state, NOT r.active AS joined, {PASSED} AS passed,
+                d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics,
                 (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
                  ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1) AS person,
@@ -314,6 +319,7 @@ fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow,
         id: row.id.to_string(),
         state: state(&row.state)?,
         joined: row.joined,
+        passed: row.passed,
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
         said: (!waiting.is_empty()).then(said),
@@ -333,6 +339,7 @@ struct Fields {
     head_version: i32,
     state: String,
     joined: bool,
+    passed: bool,
     answered_version: Option<i32>,
     asked_at: String,
     last_at: String,
@@ -349,8 +356,8 @@ async fn read_one(
 ) -> Result<Option<(Question, Vec<Uuid>)>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, q.answered_version,
-                q.times, q.before_sealed,
+        "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, {PASSED} AS passed,
+                q.answered_version, q.times, q.before_sealed,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
                 to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
@@ -385,7 +392,7 @@ async fn read_one(
         (carried, reports::stated(keys, &domains, patients))
     };
     let lives = answer::alive(&mut snapshot, &operator.store, held, &waiting).await?;
-    let asked = !waiting.is_empty() && !fields.joined;
+    let asked = !waiting.is_empty() && !fields.joined && !fields.passed;
     let (others, joins) = if asked {
         joinable(&mut snapshot, record, &numbers.1).await?
     } else {
@@ -411,6 +418,7 @@ async fn read_one(
         id: id.to_string(),
         state: state(&fields.state)?,
         joined: fields.joined,
+        passed: fields.passed,
         asked_at: fields.asked_at,
         last_at: fields.last_at,
         times: u64::try_from(fields.times).unwrap_or_default(),

@@ -297,8 +297,8 @@ async fn merged(connection: &mut PgConnection, question: Uuid) -> Result<bool, S
 ///
 /// # Errors
 /// Returns [`DecideError::NotFound`] for a question the store does not hold,
-/// [`DecideError::Stale`] when it was answered or either patient changed since they were
-/// shown, [`DecideError::StillJoined`] when another patient's record would stay with the
+/// [`DecideError::Stale`] when it was answered, its number passed on or either patient changed
+/// since they were shown, [`DecideError::StillJoined`] when another patient's record would stay with the
 /// person, and [`DecideError::Feed`] when a message is refused or a statement fails.
 pub async fn one(
     feeder: &Feeder,
@@ -325,7 +325,7 @@ pub async fn one(
             .ok_or(DecideError::NotFound)?;
     let current: Option<i32> = sqlx::query_scalar(
         "SELECT head_version FROM pix.source_record
-         WHERE id = $1 AND active AND removed_at IS NULL",
+         WHERE id = $1 AND active AND removed_at IS NULL AND former = 0",
     )
     .bind(record)
     .fetch_optional(&mut *transaction)
@@ -364,7 +364,8 @@ pub async fn one(
     sqlx::query(
         "UPDATE pix.holder_question
          SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3,
-             answered_version = $4, kept_death = $5
+             answered_version = $4, denied = '{}',
+             kept_death = CASE WHEN $5::bytea[] IS NOT NULL THEN $5 || denied END
          WHERE id = $1",
     )
     .bind(answer.question)
@@ -483,8 +484,8 @@ async fn apart(
     sqlx::query(
         "UPDATE pix.holder_question
          SET state = 'another', answered_at = now(), death = false, given = $2,
-             before_sealed = NULL, key_id = NULL, answered_version = NULL,
-             kept_death = $3
+             before_sealed = NULL, key_id = NULL, answered_version = NULL, denied = '{}',
+             kept_death = CASE WHEN $3::bytea[] IS NOT NULL THEN $3 || denied END
          WHERE id = $1",
     )
     .bind(question)

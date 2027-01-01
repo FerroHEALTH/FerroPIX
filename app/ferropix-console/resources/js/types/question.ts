@@ -41,6 +41,8 @@ export interface QuestionRow {
     times: number;
     /** Whether the number was merged into another one, so that only another patient can be answered. */
     joined: boolean;
+    /** Whether the number passed on to another patient, with the same one answer left. */
+    passed: boolean;
     /** The death that waits, when one does. */
     death?: Death;
     /** Whether all it asks is whether the patient lives. */
@@ -84,6 +86,8 @@ export interface Question {
     times: number;
     /** Whether the number was merged into another one, so that only another patient can be answered. */
     joined: boolean;
+    /** Whether the number passed on to another patient, with the same one answer left. */
+    passed: boolean;
     /** The death that waits, when one does. */
     death?: Death;
     answered_at?: string;

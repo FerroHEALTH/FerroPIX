@@ -95,7 +95,8 @@ export function PersonsTable({
                             <TableRow key={row.id}>
                                 <TableCell className="font-medium">
                                     <span className="flex flex-col items-start gap-1">
-                                        {row.title}
+                                        {/* A word longer than the column widens it and does not break. */}
+                                        <span className="wrap-normal">{row.title}</span>
                                         {both ? (
                                             <StatusBadge tone={same ? 'ok' : 'bad'}>
                                                 {same ? q.same : q.differs}

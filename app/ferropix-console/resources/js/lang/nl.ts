@@ -488,6 +488,7 @@ export const nl: ConsoleMessages = {
         caption: (count: string) => `${count} vragen`,
         question: 'Vraag',
         held: 'Heeft het nummer',
+        had: 'Had het nummer',
         said: 'In het bericht',
         source: 'Bron',
         asked: 'Gevraagd',
@@ -517,6 +518,9 @@ export const nl: ConsoleMessages = {
         joined: 'Nummer samengevoegd',
         joinedText: (left: string) =>
             `Dit nummer is samengevoegd met een ander nummer terwijl het bericht wachtte. Alleen "${left}" kan nog. Vraag de bron om deze persoon opnieuw te sturen.`,
+        passed: 'Nummer doorgegeven',
+        passedText: (left: string) =>
+            `Dit nummer is naar een andere patiënt gegaan terwijl het bericht wachtte. Alleen "${left}" kan nog. Gaat het bericht over de vorige patiënt? Laat de bron het dan opnieuw sturen, met de eerste en de laatste dag waarop die het nummer had.`,
         changedText:
             'De bron heeft deze patiënt na het antwoord gewijzigd, dus terugdraaien kan hier niet. Laat de bron de juiste patiënt sturen.',
         before: 'Voor het antwoord',
@@ -551,13 +555,15 @@ export const nl: ConsoleMessages = {
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        anotherPassedText:
+            'Wat wacht, wordt verwijderd, en voor geen van beide patiënten verandert er iets. Een huwelijk, een correctie of een overlijden van de vorige patiënt gaat verloren, tenzij de bron het opnieuw stuurt met de eerste en de laatste dag waarop die het nummer had.',
         lives: 'De patiënt leeft',
         livesAsked: 'Een bericht zegt dat de patiënt leeft',
         livesUntil:
             'In de index is deze patiënt overleden, en dat blijft zo tot u antwoordt. Vraag het eerst na bij de bron of het register.',
         livesTitle: 'Leeft de patiënt?',
         livesText:
-            'Het overlijden gaat van dit nummer af, en de rest van deze berichten wordt opgeslagen. Andere systemen zien het meteen.',
+            'Het overlijden gaat van dit nummer af, en de rest van deze berichten wordt opgeslagen. Andere systemen zien het meteen. Een overlijden op een ander record van deze patiënt blijft staan tot de bron daarvan het terugneemt.',
         died: 'De patiënt is overleden',
         diedTitle: 'Is de patiënt overleden?',
         diedText:

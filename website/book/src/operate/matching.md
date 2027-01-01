@@ -596,6 +596,13 @@ answer and sends the same again. From then on:
 | a new message that says that the patient lives (`deceasedBoolean` `false`, PID-30 `N`) | goes, or waits for a steward once when it is stored for a number of an `authoritative` domain |
 | a message that says that the patient died | is the source's own from then on, and leaves as any other part does |
 
+The same counts for each earlier message that waited and said so, also when a later one took its
+place. Over ITI-104 a request has no time, so a source that says again that the patient lives, word
+for word as the message that waited, is not heard, also when it is true this time. Undo the
+answer, or have the source send it with another change. A source that fills PID-30 with `N` in every
+message says so anew with each event, and under a national number asks again after each "the patient
+died": have it leave PID-30 empty for who lives.
+
 PIXm, PDQm and the feeds to subscribers show the death all the while. This counts for answers given
 after the upgrade. No specification governs this: our own design.
 

@@ -445,7 +445,8 @@ impl Manager {
                 let place = untaken
                     .place
                     .map(|place| format!("Patient.identifier[{place}]"));
-                warning(left_out::words(untaken.why), place)
+                let (issue, text) = left_out::words_with_day(untaken.why);
+                warning((issue, text.as_ref()), place)
             });
         let unused = left_out::unused_links(&self.store, &self.endpoint, applied, patient).await;
         let links = unused

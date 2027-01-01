@@ -104,6 +104,11 @@ impl Periods {
             && older.is_some_and(|(at, held)| at.as_microsecond() < held)
     }
 
+    /// Whether every period the message states that is not over has still to begin.
+    pub(in crate::feed) const fn later(&self) -> bool {
+        matches!(self.when, When::Later)
+    }
+
     /// Whether the message states the identifier for another time than now.
     pub(in crate::feed) const fn elsewhen(&self) -> bool {
         matches!(self.when, When::Before | When::Later)

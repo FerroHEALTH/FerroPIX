@@ -229,6 +229,7 @@ pub(super) async fn pass_on(
     .execute(&mut *connection)
     .await
     .map_err(StoreError::from)?;
+    ahead::passed(&mut *connection, record).await?;
     changed(connection, store, record.uuid()).await?;
     Ok(())
 }
@@ -245,20 +246,29 @@ pub(super) async fn own_period(
 }
 
 /// Returns the end held of the identifier the locked `record` is fed under, `None` when its
-/// Source stated none.
+/// Source stated none and when the next period of it has begun, which the pass writes.
 pub(super) async fn held(
     connection: &mut PgConnection,
     record: RecordId,
 ) -> Result<Option<Validity>, StoreError> {
-    let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT r.own_period, (extract(epoch FROM r.own_over_at) * 1000000)::bigint
-         FROM pix.source_record r
-         WHERE r.id = $1 AND r.own_period IS NOT NULL AND r.own_over_at IS NOT NULL",
-    )
+    let row: Option<(String, Option<i64>)> = sqlx::query_as(concat!(
+        "SELECT coalesce(b.period, r.own_period),
+                    (extract(epoch FROM CASE WHEN b.period IS NULL THEN r.own_over_at
+                                             ELSE b.over_at END) * 1000000)::bigint
+             FROM pix.source_record r
+             LEFT JOIN LATERAL (
+                 SELECT a.period, a.over_at FROM pix.identifier_ahead a
+                 WHERE a.domain_id = r.domain_id AND a.identifier_hmac = r.identifier_hmac AND ",
+        begun!("r.id", "r.head_version"),
+        "
+                 ORDER BY a.over_at DESC NULLS FIRST LIMIT 1
+             ) b ON r.own_over_at < coalesce(b.over_at, 'infinity')
+             WHERE r.id = $1 AND r.own_period IS NOT NULL AND r.own_over_at IS NOT NULL",
+    ))
     .bind(record.uuid())
     .fetch_optional(connection)
     .await?;
-    let Some((period, over)) = row else {
+    let Some((period, Some(over))) = row else {
         return Ok(None);
     };
     let over = Timestamp::from_microsecond(over)
@@ -276,6 +286,7 @@ async fn changed(
     store: &Store,
     record: Uuid,
 ) -> Result<bool, FeedError> {
+    ahead::begin(&mut *transaction, RecordId::from_uuid(record)).await?;
     let holding: Option<(i32, Option<Uuid>)> = sqlx::query_as(HOLDING)
         .bind(record)
         .fetch_optional(&mut *transaction)

@@ -653,6 +653,25 @@ pub(super) async fn end_own(
     Ok(())
 }
 
+/// Writes that the message `at` was the last to state a period of the identifier `record` is fed
+/// under, and leaves the one held.
+pub(super) async fn stated_own(
+    connection: &mut PgConnection,
+    record: RecordId,
+    at: Option<jiff::Timestamp>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.source_record
+         SET own_stated_at = timestamptz 'epoch' + $2::bigint * interval '1 microsecond'
+         WHERE id = $1",
+    )
+    .bind(record.uuid())
+    .bind(at.map(jiff::Timestamp::as_microsecond))
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 /// What a steward action row names.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Subjects {

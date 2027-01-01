@@ -38,7 +38,7 @@ use crate::store::StoreError;
 use crate::store::demographics;
 use crate::store::identifier::{Ending, Rule};
 use crate::store::label;
-use crate::store::record::{self, Domains, RecordId};
+use crate::store::record::{self, DomainId, Domains, RecordId};
 
 impl Feeder {
     /// Locks the record `identity` names for `revising`, `None` when the store
@@ -143,18 +143,29 @@ impl Feeder {
         Ok(stated)
     }
 
-    /// Keeps the identifiers of `message` whose period begins later beside the record of `me`.
-    async fn wait(
+    /// Writes the periods `stated` of the identifier `own` the locked record is fed under, and
+    /// keeps the identifiers of `message` whose period begins later beside its `version`: that one
+    /// alone when a later message stated the others `since`.
+    async fn dated(
         &self,
         transaction: &mut PgConnection,
-        me: &link::Me<'_>,
-        message: &Patient,
+        (locked, version, own): (&Locked, i32, (DomainId, [u8; 32])),
+        (revising, message, stated, since): (&Revising<'_>, &Patient, &Standing, bool),
         (domains, context): (&[record::Domain], &Context),
     ) -> Result<(), FeedError> {
+        stated.file(&mut *transaction, locked.id, revising).await?;
+        stated.stay(&mut *transaction, (locked, version)).await?;
+        if since && !stated.later() {
+            return Ok(());
+        }
         let keys = self.store.sealer();
         let later = (Valid::Later, context.zone);
-        let ahead = write::carried(message, domains, keys, later)?;
-        Ok(ahead::keep(transaction, keys, (me.record, me.version), &ahead).await?)
+        let mut numbers = write::carried(message, domains, keys, later)?;
+        if since {
+            numbers.retain(|one| own == (one.domain, one.hmac));
+        }
+        let ahead = (numbers.as_slice(), |one: &Carried| stated.doubt(own, one));
+        Ok(ahead::keep(transaction, keys, (locked.id, version), ahead).await?)
     }
 
     /// Cross-references the record of `me` with the others `read`, and lets its identifier pass
@@ -382,11 +393,10 @@ impl Feeder {
         let dead = (patient, died, &said);
         answered(&mut *transaction, (&locked, &me), written.changed, dead).await?;
         label::state(&mut *transaction, locked.id, label::stated(message)).await?;
-        stated.file(&mut *transaction, locked.id, revising).await?;
-        if !since {
-            self.wait(&mut *transaction, &me, message, (&domains.list, context))
-                .await?;
-        }
+        let mine = (&locked, me.version, (domain.id, *own));
+        let periods = (revising, message, &stated, since);
+        let under = (domains.list.as_slice(), context);
+        self.dated(&mut *transaction, mine, periods, under).await?;
         if written.partial && !locked.removed {
             // Boxed, so the other messages do not carry its size.
             let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);
@@ -432,7 +442,7 @@ fn listed_since(made: &Completed) -> bool {
 }
 
 /// Holds the end sent before of the identifier of `identity`, which `locked` is fed under,
-/// against its message, when that states no period of it: one that ends later is carried with that
+/// against its message, when that states no period of it or one that begins later: one that ends later is carried with that
 /// end, and one that is over is carried no more. Returns whether it is over.
 ///
 /// What a message leaves out says nothing of the end, and a repeat of an old message leaves
@@ -443,7 +453,7 @@ async fn stands(
     identity: &mut attempt::Identity,
 ) -> Result<bool, FeedError> {
     stated.keep(identity);
-    let undated = |record: &Locked| stated.periods.is_none() && record.ending.is_some();
+    let undated = |record: &Locked| stated.stands() && record.ending.is_some();
     let Some(record) = locked.filter(undated) else {
         return Ok(false);
     };

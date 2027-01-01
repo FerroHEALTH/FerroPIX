@@ -8,7 +8,8 @@
 //! has not begun is kept apart from those the record carries: no match finds a record by it,
 //! and an answer and a comparison of two persons read it from its first moment on
 //! ([`crate::store::xref`], [`crate::store::held`]). [`crate::feed::ended`] adds it
-//! to the record after that.
+//! to the record after that. The next period of the identifier a record is fed under waits
+//! here too: the record keeps the last day held of it until then.
 //!
 //! A row is of the version whose message stated it, and stands until a later
 //! message states the identifiers of the record again (`pix.still_ahead`). FHIR R4
@@ -23,14 +24,39 @@ use crate::feed::write::{Carried, Locked};
 use crate::store::StoreError;
 use crate::store::record::{DomainId, RecordId};
 use crate::store::seal::{SealError, Sealer};
+use crate::store::xref::begun;
+
+/// The period of the identifier the record `$r` is fed under that waits beside it, the one that
+/// begins last, `NULL` when none does.
+macro_rules! own_ahead {
+    ($r:literal) => {
+        concat!(
+            "(SELECT a.period FROM pix.identifier_ahead a
+              WHERE a.record_id = ",
+            $r,
+            ".id AND a.domain_id = ",
+            $r,
+            ".domain_id AND a.identifier_hmac = ",
+            $r,
+            ".identifier_hmac AND a.due_at IS NOT NULL
+                AND pix.still_ahead(a.record_id, a.version, ",
+            $r,
+            ".head_version)
+              ORDER BY a.from_at DESC LIMIT 1)"
+        )
+    };
+}
+
+pub(super) use own_ahead;
 
 /// Keeps `numbers`, which the version `version` of `record` states and which begin
-/// later: a statement for each, and none for a message that states none.
+/// later, each with the first moment at which it may be over that `doubt` returns: a statement
+/// for each, and none for a message that states none.
 pub(super) async fn keep(
     connection: &mut PgConnection,
     keys: &Sealer,
     (record, version): (RecordId, i32),
-    numbers: &[Carried],
+    (numbers, doubt): (&[Carried], impl Fn(&Carried) -> Option<jiff::Timestamp>),
 ) -> Result<(), StoreError> {
     for number in numbers {
         let Some(validity) = &number.validity else {
@@ -49,9 +75,10 @@ pub(super) async fn keep(
              )
              INSERT INTO pix.identifier_ahead
                  (record_id, version, domain_id, identifier_hmac, identifier_sealed,
-                  identifier_value, key_id, period, from_at, over_at, due_at)
+                  identifier_value, key_id, period, from_at, over_at, due_at, doubt_at)
              SELECT $1, $2, $3, $4, $5, $6, $7, $8, t.from_at,
-                    timestamptz 'epoch' + $10::bigint * interval '1 microsecond', t.from_at
+                    timestamptz 'epoch' + $10::bigint * interval '1 microsecond', t.from_at,
+                    timestamptz 'epoch' + $11::bigint * interval '1 microsecond'
              FROM (SELECT timestamptz 'epoch' + $9::bigint * interval '1 microsecond') t (from_at)",
         )
         .bind(record.uuid())
@@ -64,9 +91,93 @@ pub(super) async fn keep(
         .bind(&validity.period)
         .bind(moment(validity.begins_from))
         .bind(moment(validity.over_from))
+        .bind(moment(doubt(number)))
         .execute(&mut *connection)
         .await?;
     }
+    Ok(())
+}
+
+/// Makes the periods of the identifier `record` is fed under that waited beside the version
+/// `head` wait beside `version`, whose message states the one that begins on `from`: those that
+/// end before that day, and every one when it is `None` and the message states none that counts.
+///
+/// What a message leaves out says nothing of a period sent before (#1439).
+pub(super) async fn stay(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (head, version): (i32, i32),
+    from: Option<&str>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.identifier_ahead a
+         SET version = CASE WHEN s.stays THEN $3 ELSE a.version END,
+             due_at = CASE WHEN s.stays THEN a.due_at END
+         FROM pix.source_record r
+         JOIN pix.identifier_ahead w
+             ON w.record_id = r.id AND w.domain_id = r.domain_id
+            AND w.identifier_hmac = r.identifier_hmac
+         CROSS JOIN LATERAL (
+             SELECT $4::text IS NULL OR (
+                 split_part(w.period, '/', 2) <> ''
+                 AND split_part(w.period, '/', 2) COLLATE \"C\" < $4::text
+             ) AS stays
+         ) s
+         WHERE r.id = $1 AND a.id = w.id AND a.due_at IS NOT NULL
+           AND pix.still_ahead(a.record_id, a.version, $2)",
+    )
+    .bind(record.uuid())
+    .bind(head)
+    .bind(version)
+    .bind(from)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Gives `record` the period that began of the identifier it is fed under, which waited beside
+/// it, in the place of the one held when that ends first.
+pub(super) async fn begin(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<(), StoreError> {
+    sqlx::query(concat!(
+        "UPDATE pix.source_record r
+         SET own_period = b.period, own_over_at = b.over_at,
+             own_doubt_at = coalesce(b.doubt_at, b.over_at)
+         FROM (
+             SELECT a.period, a.over_at, a.doubt_at
+             FROM pix.source_record s
+             JOIN pix.identifier_ahead a
+                 ON a.domain_id = s.domain_id AND a.identifier_hmac = s.identifier_hmac AND ",
+        begun!("s.id", "s.head_version"),
+        "
+             WHERE s.id = $1
+             ORDER BY a.over_at DESC NULLS FIRST LIMIT 1
+         ) b
+         WHERE r.id = $1 AND r.former = 0 AND r.active AND r.removed_at IS NULL
+           AND r.own_over_at < coalesce(b.over_at, 'infinity')",
+    ))
+    .bind(record.uuid())
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Ends the wait of the periods of the identifier `record` is fed under, which it passes on.
+pub(super) async fn passed(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.identifier_ahead a SET due_at = NULL
+         FROM pix.source_record r
+         WHERE r.id = $1 AND a.record_id = r.id AND a.domain_id = r.domain_id
+           AND a.identifier_hmac = r.identifier_hmac AND a.due_at IS NOT NULL",
+    )
+    .bind(record.uuid())
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 

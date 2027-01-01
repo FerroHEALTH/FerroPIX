@@ -421,7 +421,16 @@ the later message is the one with the later EVN-2: an older one changes nothing 
 its answer has a warning. A `PUT` of ITI-104 says no time, and neither does a message without
 EVN-2, so there the message that arrives last counts. When it states the first day and no last day,
 it takes the last day away, and its answer has a warning. That is expected when the source does so
-on purpose; if the number does end, send the last day again.
+on purpose; if the number does end, send the last day again. When it states another last day, that
+one counts, and the answer has a warning that names the day it replaced. Send that day again if it
+was right.
+
+**A new period that has still to begin does not end the old one.** A source can state the new period
+alone, such as the card from 1 January, while FerroPIX holds the last day of the old card. The
+patient then keeps the number until that last day, and has it again from the new first day. On the
+days between the two nobody has it, and it passes to no other patient: a message that does not agree
+with the patient is refused. A message without days changes neither period. When FerroPIX holds no
+last day, the number finds the patient before the new first day too.
 
 **When the last day taken back was over already,** the message can be an old one and the number the
 next patient's. From then on a message that states no first day and does not agree with the patient on family

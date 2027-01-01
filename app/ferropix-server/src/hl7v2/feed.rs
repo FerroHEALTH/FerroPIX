@@ -468,6 +468,7 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         .map(|untaken| {
             let cx = untaken.place.and_then(|place| read.carried.get(place));
             let at = |component| location("PID", 1, 3, cx.map(|cx| cx.repetition), component);
+            let day;
             let (at, code, text) = match untaken.why {
                 Why::Unnamed | Why::UnknownDomain => (
                     at(Some(4)),
@@ -509,6 +510,12 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one; if the identifier does end, send the last day again",
                 ),
+                Why::Replaced(replaced) => {
+                    day = format!(
+                        "the last valid day sent before is replaced by the one of this message, and its EVN-2 does not say that it is the later one; if the day sent before was right, send it again; it was {replaced}"
+                    );
+                    (at(Some(8)), ErrorCode::Accepted, day.as_str())
+                }
                 Why::PassedOn => (
                     at(None),
                     ErrorCode::Accepted,

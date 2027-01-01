@@ -254,6 +254,7 @@ JOIN LATERAL (
     SELECT a.period FROM pix.identifier_ahead a
     WHERE a.record_id = r.id AND a.domain_id = r.domain_id
       AND a.identifier_hmac = r.identifier_hmac
+      AND (a.due_at IS NULL OR NOT pix.still_ahead(a.record_id, a.version, r.head_version))
     UNION
     SELECT p.period FROM pix.identifier_period p
     JOIN pix.carried_identifier c ON c.id = p.carried_id
@@ -633,6 +634,21 @@ SELECT count(*) FILTER (WHERE r.lifted) AS taken_back,
 FROM pix.source_record r
 WHERE r.active AND r.removed_at IS NULL AND r.former = 0;
 ```
+
+## A new period that has still to begin, from v0.0.82
+
+This concerns you when a source sends the first and the last day of a number in an `authoritative`
+domain.
+
+- **A message with the new period alone no longer takes the old last day away.** Up to v0.0.81 the
+  number found the patient on the days between the two periods as well, and a late message over HL7 v2
+  could take the number out of the record. Now the patient has the number until the last day held and
+  again from the new first day
+  ([The number a record is fed under](matching.md#the-number-a-record-is-fed-under)).
+- **The upgrade repairs nothing that was sent before.** The next message with the period does.
+- **More answers have a warning.** When one last day replaces another, and FerroPIX does not know
+  which message is the later one, the answer names the day replaced. Over ITI-104 that is each time a
+  source moves the last day.
 
 ## Rolling back
 

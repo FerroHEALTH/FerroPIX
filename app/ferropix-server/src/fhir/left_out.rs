@@ -10,6 +10,8 @@
 //! §2:3.93.4.2.2 the outcome to `MessageHeader.response`: an issue of severity
 //! `warning` beside the success is our own design ([`crate::feed::untaken`]).
 
+use std::borrow::Cow;
+
 use fhir_types::r4::patient::{Patient, PatientLink};
 use fhir_types::r4::reference::Reference;
 use ihe_iti::outcome::IssueType;
@@ -65,6 +67,10 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
             IssueType::BusinessRule,
             "the last day sent before is taken away: this message states the identifier without one; if the identifier does end, send the patient again with the last day",
         ),
+        Why::Replaced(_) => (
+            IssueType::BusinessRule,
+            "the last day held of this identifier is replaced by the one of this message, and it is not known which is the later one; if the day held was right, send the patient again with it",
+        ),
         Why::PassedOn => (
             IssueType::BusinessRule,
             "another patient had this identifier, and this message began a new patient; if it is the same person, let a steward join the two; to keep one patient from the start, list the identifier twice, with the period it had and with its new one",
@@ -82,6 +88,17 @@ pub(super) const fn words(why: Why) -> (IssueType, &'static str) {
             "this record no longer holds an identifier of a patient merged into it: the message does not list it; if it is the patient's, send the patient again with it",
         ),
     }
+}
+
+/// Returns what [`words`] does, with the last day that another one replaced, which the Source
+/// of the identifier sent itself.
+pub(super) fn words_with_day(why: Why) -> (IssueType, Cow<'static, str>) {
+    let (issue, text) = words(why);
+    let text = match why {
+        Why::Replaced(day) => Cow::from(format!("{text}: {day}")),
+        _ => Cow::from(text),
+    };
+    (issue, text)
 }
 
 /// What a `replaces` link is told whose two patients are not one person.

@@ -18,6 +18,7 @@ use jiff::Timestamp;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::ahead::own_ahead;
 use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store, waiting};
@@ -175,9 +176,28 @@ impl Target {
     }
 }
 
-/// What is held of the present holder: the period, whether it may be over, the demographics
-/// and when the message was that stated the period, in microseconds.
-type PresentRow = (Option<String>, bool, String, Option<i64>);
+/// What is held of the present holder: the period, whether it may be over, the demographics,
+/// when the message was that stated the period, in microseconds, and the period that waits.
+type PresentRow = (Option<String>, bool, String, Option<i64>, Option<String>);
+
+/// Reads what is held of the locked record `present`.
+async fn present_holder(
+    connection: &mut PgConnection,
+    present: RecordId,
+) -> Result<PresentRow, FeedError> {
+    sqlx::query_as(concat!(
+        "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text,
+                (extract(epoch FROM r.own_stated_at) * 1000000)::bigint, ",
+        own_ahead!("r"),
+        " FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+         WHERE r.id = $1",
+    ))
+    .bind(present.uuid())
+    .fetch_one(connection)
+    .await
+    .map_err(store)
+}
 
 /// A former holder.
 #[derive(sqlx::FromRow)]
@@ -237,17 +257,8 @@ impl Feeder {
         (patient, periods, at): (&Patient, Option<&Periods>, Option<Timestamp>),
     ) -> Result<Target, FeedError> {
         let fed = Subject::from_patient(patient, BTreeSet::new());
-        let (period, over, text, stated_at): PresentRow = sqlx::query_as(
-            "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text,
-                    (extract(epoch FROM r.own_stated_at) * 1000000)::bigint
-             FROM pix.source_record r
-             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-             WHERE r.id = $1",
-        )
-        .bind(present.id.uuid())
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(store)?;
+        let (period, over, text, stated_at, ahead) =
+            present_holder(&mut *transaction, present.id).await?;
         if present.removed {
             return if common(&fed, periods, (&text, None), false)?.agrees {
                 Ok(Target {
@@ -262,6 +273,10 @@ impl Feeder {
         }
         let rows = former_holders(transaction, domain, own).await?;
         let past = present.reissued() || present.returned() || present.lifted();
+        // A number that is the patient's again from a later day passes to nobody before it.
+        let over = over && ahead.is_none();
+        let repeated = |held: &String| periods.is_some_and(|all| all.state(held));
+        let period = ahead.filter(repeated).or(period);
         let on_file = period.as_deref();
         let proof = periods
             .zip(on_file)

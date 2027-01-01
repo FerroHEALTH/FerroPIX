@@ -9,6 +9,7 @@
 //! design. An identifier is named by its place in the message, never its value.
 
 use fhir_types::r4::patient::Patient;
+use jiff::civil::Date;
 use jiff::tz::Offset;
 
 use crate::config::section::domain::DomainKind;
@@ -79,6 +80,9 @@ pub enum Why {
     /// It is the one the message feeds, which took its last day away and is not known to be the
     /// later one.
     Lifted,
+    /// It is the one the message feeds, which stated another last day than this one, which was
+    /// held, and is not known to be the later one.
+    Replaced(Date),
     /// It is the one the message feeds, another patient had it before, and the message
     /// began a new patient.
     PassedOn,

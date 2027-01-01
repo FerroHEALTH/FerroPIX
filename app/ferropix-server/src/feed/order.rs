@@ -18,12 +18,14 @@ use std::cmp::Ordering;
 use jiff::Timestamp;
 use sqlx::PgConnection;
 
+use crate::feed::ahead::{self, own_ahead};
 use crate::feed::attempt::{Identity, Revising};
 use crate::feed::untaken::Why;
 use crate::feed::whose::periods::{Periods, start};
-use crate::feed::write::{self, Carried};
+use crate::feed::write::{self, Carried, Locked};
 use crate::store::StoreError;
-use crate::store::record::RecordId;
+use crate::store::identifier::last_day;
+use crate::store::record::{DomainId, RecordId};
 
 /// The period held of the identifier a record is fed under.
 #[derive(sqlx::FromRow)]
@@ -36,6 +38,8 @@ struct Filed {
     over: bool,
     /// When the message was that stated it, in microseconds, `None` when it is not known.
     stated_at: Option<i64>,
+    /// The period that waits beside the record, `None` when none does.
+    ahead: Option<String>,
 }
 
 /// When a message with a period is, against the one that stated the period held.
@@ -61,6 +65,8 @@ struct Order {
     told: Option<Why>,
     /// Whether it takes back a last day that was over and does not say that it is the later one.
     lifts: bool,
+    /// Whether the last day held stands until the period it states begins (#1439).
+    waits: bool,
 }
 
 impl Filed {
@@ -69,12 +75,15 @@ impl Filed {
         connection: &mut PgConnection,
         record: RecordId,
     ) -> Result<Option<Self>, StoreError> {
-        let filed = sqlx::query_as(
+        let filed = sqlx::query_as(concat!(
             "SELECT coalesce(own_period, '') AS period, own_over_at IS NOT NULL AS ends,
                     coalesce(own_over_at <= now(), false) AS over,
-                    (extract(epoch FROM own_stated_at) * 1000000)::bigint AS stated_at
-             FROM pix.source_record WHERE id = $1 AND (own_period IS NOT NULL OR own_stated_at IS NOT NULL)",
-        )
+                    (extract(epoch FROM own_stated_at) * 1000000)::bigint AS stated_at, ",
+            own_ahead!("r"),
+            " AS ahead
+             FROM pix.source_record r
+             WHERE r.id = $1 AND (own_period IS NOT NULL OR own_stated_at IS NOT NULL)",
+        ))
         .bind(record.uuid())
         .fetch_optional(connection)
         .await?;
@@ -86,17 +95,20 @@ impl Filed {
     /// Of two messages of one time, or of an unknown one, the one that arrived last counts. Its
     /// Source is told when it takes a last day away and does not say that the number begins anew.
     /// A period that ends before the first day held is the one before it, whatever its time.
+    /// One that has still to begin leaves the last day held until then.
     fn order(&self, periods: &Periods, at: Option<Timestamp>) -> Order {
         let longest = periods.longest.as_ref();
         let stated = longest.map_or("", |one| one.period.as_str());
         let (held_from, from) = (start(&self.period), start(stated));
         let ends = stated.rsplit('/').next().unwrap_or_default();
-        if !ends.is_empty() && ends < held_from && !held_from.starts_with(ends) {
+        let next = self.ahead.as_deref().unwrap_or_default();
+        let before = |first: &str| !ends.is_empty() && ends < first && !first.starts_with(ends);
+        if before(held_from) || before(start(next)) {
             return Order {
                 age: Age::Older,
                 other: true,
                 told: Some(Why::Before),
-                lifts: false,
+                ..Order::default()
             };
         }
         let compared = at
@@ -114,16 +126,24 @@ impl Filed {
         let anew = !held_from.is_empty() && held_from != from;
         let renewed = !from.is_empty() && (anew || (!last.is_empty() && from > last));
         let other = stated != self.period;
-        let told = if age == Age::Older {
-            other.then_some(Why::Older)
-        } else {
-            (self.ends && open && !newer && !renewed).then_some(Why::Lifted)
+        // A later first day, or one after the last day, says itself that the day is another one.
+        let follows = (!held_from.is_empty() && from > held_from) || from > last;
+        let replaced = !last.is_empty() && !ends.is_empty() && ends != last && !follows;
+        let told = match age {
+            Age::Older => (other && stated != next).then_some(Why::Older),
+            _ if newer || !self.ends => None,
+            _ if open => (!renewed).then_some(Why::Lifted),
+            _ if replaced => last_day(last).map(Why::Replaced),
+            _ => None,
         };
+        // A period held that has not begun itself is corrected, unless the next one follows it.
+        let begun = next != self.period || (!last.is_empty() && from > last);
         Order {
             age,
             other,
             lifts: self.over && told == Some(Why::Lifted),
             told,
+            waits: self.ends && periods.later() && begun,
         }
     }
 }
@@ -179,12 +199,37 @@ impl Standing {
         })
     }
 
+    /// Whether the end held of the identifier stands: the message states no period that counts,
+    /// or one that begins after it.
+    pub(super) fn stands(&self) -> bool {
+        self.periods.is_none() || self.order.waits
+    }
+
+    /// Whether the message states a period that counts and has still to begin.
+    pub(super) fn later(&self) -> bool {
+        self.periods.as_deref().is_some_and(Periods::later)
+    }
+
+    /// Returns the first moment at which the period of `one` may be over when it is the one the
+    /// message states of the identifier `own` it feeds.
+    pub(super) fn doubt(&self, own: (DomainId, [u8; 32]), one: &Carried) -> Option<Timestamp> {
+        let longest = self.periods.as_ref()?.longest.as_ref()?;
+        let stated = one.validity.as_ref()?.period == longest.period;
+        longest
+            .doubt_from
+            .filter(|_from| stated && own == (one.domain, one.hmac))
+    }
+
     /// Puts the identifier back into those `identity` carries when the message states the period
-    /// before the one held of it, as for a message that states none.
+    /// before the one held of it, as for a message that states none, or one that begins after it.
     pub(super) fn keep(&self, identity: &mut Identity) {
-        if self.order.told != Some(Why::Before) {
-            return;
+        if self.order.told == Some(Why::Before) || self.order.waits {
+            Self::put(identity);
         }
+    }
+
+    /// Puts the identifier `identity` is fed under into those it carries, with no period.
+    fn put(identity: &mut Identity) {
         let own = Carried {
             domain: identity.domain.id,
             kind: identity.domain.kind,
@@ -198,10 +243,15 @@ impl Standing {
     }
 
     /// Holds the periods against the identifiers `identity` carries, which a later message stated
-    /// with no period of this one: a period that counts is put into them, and one that is not
-    /// known to be the later one does not count. Returns whether it was one that does not.
+    /// with no period of this one: a period that counts is put into them, one that has still to
+    /// begin leaves the identifier there, and one that is not known to be the later one does not
+    /// count. Returns whether the end held stands.
     pub(super) fn renew(&mut self, identity: &mut Identity) -> bool {
         match self.order.age {
+            Age::Later if self.later() => {
+                Self::put(identity);
+                return self.order.waits;
+            }
             Age::Later => {
                 list(identity, self.listed.as_deref().cloned());
             }
@@ -215,7 +265,7 @@ impl Standing {
     }
 
     /// Writes the period that lasts longest as the one held of `record`, stated by the
-    /// message of `revising`.
+    /// message of `revising`. One that waits for the last day held leaves it.
     pub(super) async fn file(
         &self,
         transaction: &mut PgConnection,
@@ -224,6 +274,7 @@ impl Standing {
     ) -> Result<(), StoreError> {
         let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
+            Some(_) if self.order.waits => Ok(write::stated_own(transaction, record, at).await?),
             Some(periods) => {
                 let ending = (periods.longest.as_ref(), at, self.order.lifts);
                 // Boxed, so the other messages do not carry its size.
@@ -231,6 +282,24 @@ impl Standing {
             }
             None => Ok(()),
         }
+    }
+
+    /// Keeps the next periods of the identifier `record` is fed under, which waited beside the
+    /// version before `version`, as far as the message says nothing else of them.
+    pub(super) async fn stay(
+        &self,
+        transaction: &mut PgConnection,
+        (record, version): (&Locked, i32),
+    ) -> Result<(), StoreError> {
+        // Without a period held none waits.
+        if record.ending.is_none() {
+            return Ok(());
+        }
+        let from = self.periods.as_deref().map(|periods| {
+            let stated = periods.longest.as_ref().filter(|_one| periods.later());
+            stated.map_or("", |one| start(&one.period))
+        });
+        ahead::stay(transaction, record.id, (record.head, version), from).await
     }
 
     /// Returns what the Source is told of the period, `over` when the one sent before is over.

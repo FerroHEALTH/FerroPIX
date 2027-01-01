@@ -277,7 +277,8 @@ const LIFTED: i64 = i64::MIN + 2;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
 /// removed, its person, when it began, its [`Locked::ending`], whether a question
-/// stands on it and whether an answer keeps a death.
+/// stands on it, whether an answer keeps a death and whether its patient died (`None` when its
+/// version was written while the lock waited).
 type LockedRow = (
     Uuid,
     i32,
@@ -288,12 +289,13 @@ type LockedRow = (
     Option<i64>,
     bool,
     bool,
+    Option<bool>,
 );
 
 impl Locked {
     /// Returns the held record of `row`, locked with nothing asked of its holder.
     fn held(row: LockedRow) -> Result<Self, StoreError> {
-        let (id, head, active, removed, person, began, ending, standing, kept) = row;
+        let (id, head, active, removed, person, began, ending, standing, kept, dead) = row;
         Ok(Self {
             id: RecordId::from_uuid(id),
             created: false,
@@ -303,7 +305,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending,
             began: record::began(began)?,
-            question: Question::of(standing, kept),
+            question: Question::of(standing, kept).on_dead(dead != Some(false)),
             holder: Holder::Settled,
         })
     }
@@ -315,7 +317,7 @@ impl Locked {
         head: i32,
         person: Option<Uuid>,
         began: jiff::Timestamp,
-        kept: bool,
+        (kept, dead): (bool, bool),
     ) -> Self {
         Self {
             id: RecordId::from_uuid(id),
@@ -326,7 +328,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
-            question: Question::of(false, kept),
+            question: Question::of(false, kept).on_dead(dead),
             holder: Holder::Asked,
         }
     }
@@ -388,6 +390,20 @@ macro_rules! ending {
     };
 }
 
+/// Whether the patient of the version `$v` died, in SQL.
+macro_rules! dead {
+    ($v:literal) => {
+        concat!(
+            "(",
+            $v,
+            ".demographics ? 'deceasedDateTime' OR coalesce(",
+            $v,
+            ".demographics ->> 'deceasedBoolean' = 'true', false))"
+        )
+    };
+}
+pub(super) use dead;
+
 /// Locks the record `hmac` names in `domain` with `SELECT … FOR UPDATE`,
 /// reading the person its open link names in the same statement.
 pub(super) async fn lock(
@@ -401,7 +417,11 @@ pub(super) async fn lock(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)),
                 extract(epoch FROM r.created_at)::bigint, ",
         ending!("r"),
-        ", r.standing, r.death_kept FROM pix.source_record r
+        ", r.standing, r.death_kept, (SELECT ",
+        dead!("v"),
+        " FROM pix.source_record_version v
+                 WHERE v.record_id = r.id AND v.version = r.head_version)
+         FROM pix.source_record r
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former = 0
          FOR UPDATE OF r",
     ))
@@ -435,7 +455,8 @@ impl Head {
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
-                    v.demographics::text, v.stated, r.began, r.standing, r.death_kept
+                    CASE WHEN $3 THEN v.demographics::text END, CASE WHEN $3 THEN v.stated END,
+                    r.began, r.standing, r.death_kept, {} AS dead
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
@@ -450,8 +471,9 @@ static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
              ) AS r ON true
              LEFT JOIN LATERAL (
                  SELECT p.demographics, p.stated FROM pix.source_record_version p
-                 WHERE $3 AND p.record_id = r.id AND p.version = r.head_version
+                 WHERE p.record_id = r.id AND p.version = r.head_version
              ) AS v ON true",
+        dead!("v"),
         record::DOMAINS_FINGERPRINT,
         ending!("s")
     )
@@ -481,6 +503,7 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<bool>,
         Option<bool>,
+        Option<bool>,
     );
     let sql = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
     let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -490,12 +513,12 @@ async fn lock_seeing_domains(
         .fetch_one(&mut *connection)
         .await?;
     let (fingerprint, id, head, active, removed, person, ending, text, stated, ..) = row;
-    let (.., began, standing, kept) = row;
+    let (.., began, standing, kept, dead) = row;
     let locked = match (id, head, active, removed, began) {
         (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
             let (asked, kept) = (standing == Some(true), kept == Some(true));
             let row = (
-                id, head, active, removed, person, began, ending, asked, kept,
+                id, head, active, removed, person, began, ending, asked, kept, dead,
             );
             Some(Locked::held(row)?)
         }

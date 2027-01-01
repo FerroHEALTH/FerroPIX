@@ -377,7 +377,10 @@ async fn an_iti_104_revision_replaces_the_record_and_a_message_follows_it() {
     let body = serde_json::from_value(revised).expect("a document");
     let fed = v2.pix.feed(HOSPITAL_DOMAIN, "H-1", &body).await;
     assert_eq!(fed.status, StatusCode::OK, "{}", fed.body);
-    let left_out = ["Patient.name", "Patient.birthDate"]
+    // NOTE: FHIR R4 Patient.deceased[x]: no value is "no statement" on the death; R4 http.html §3.1.0.4
+    // asks (SHOULD) to accept an update as submitted, and §3.1.0.13 permits to merge it; PIXm 3.1.0
+    // §2:3.104.4.1.3 requires no Patient to be maintained.
+    let left_out = ["Patient.name", "Patient.birthDate", "Patient.deceased"]
         .map(|place| (place.to_owned(), String::from("business-rule")));
     assert_eq!(
         left_out.to_vec(),
@@ -386,7 +389,7 @@ async fn an_iti_104_revision_replaces_the_record_and_a_message_follows_it() {
     );
     let after = hospital(&v2).await;
     assert!(after["birthDate"].is_null(), "{after}");
-    assert!(after["deceasedDateTime"].is_null(), "{after}");
+    assert_eq!(DIED_FHIR, after["deceasedDateTime"], "nobody took it back");
     let born = &[(7, "19610413")];
     accepted(&v2, &told("A08", "W-2", "20261219100000", 0, born)).await;
     let after = hospital(&v2).await;

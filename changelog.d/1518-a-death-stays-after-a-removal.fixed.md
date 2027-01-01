@@ -1,0 +1,1 @@
+- A patient who died stays dead until a message says that they live. Before, they came back alive when an ITI-104 request left out the death, or when their number was removed and sent again without it, and nobody was told. The answer now has a warning.

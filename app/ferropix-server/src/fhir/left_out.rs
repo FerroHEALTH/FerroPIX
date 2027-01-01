@@ -153,11 +153,28 @@ pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
 
+/// Returns the place in the `patient` of each thing beside the identifiers, links and labels that its
+/// message, which did `applied`, is warned of, with what its Source is told.
+pub(super) fn warned(
+    patient: &Patient,
+    applied: &Applied,
+) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+    not_read(patient)
+        .chain(changed(applied.changed))
+        .chain(known(applied.known))
+        .chain(still_dead(applied.still_dead))
+}
+
+/// Returns the place in the `Patient` of a death that stays, with what the
+/// Source of a message that says nothing of it is told.
+fn still_dead(still_dead: bool) -> Option<(&'static str, (IssueType, &'static str))> {
+    let text = "the patient still counts as dead: the message does not state the death that is held, and that does not end it; if the patient lives, send Patient.deceasedBoolean false";
+    still_dead.then_some(("Patient.deceased", (IssueType::BusinessRule, text)))
+}
+
 /// Returns the place in the `Patient` of each thing beside the identifiers that a message taken
 /// as `known` states and that is not stored, with what its Source is told of it.
-pub(super) fn known(
-    known: Option<Known>,
-) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+fn known(known: Option<Known>) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
     let death = known.is_some_and(|known| known.death).then_some((
         "Patient.deceased",
         "whether the patient died is not stored as this message states it: the patient held has no given name or no full birth date, so the message is taken as one that repeats them and stores nothing; to store it, remove the identifier, then send the patient again with the first day in Patient.identifier.period; when it was another patient's before, it cannot be removed and no message stores this",
@@ -174,9 +191,7 @@ pub(super) fn known(
 
 /// Returns the place in the `Patient` of each thing that says who the patient is and that
 /// a message `changed`, with what its Source is told of it.
-pub(super) fn changed(
-    changed: Changed,
-) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+fn changed(changed: Changed) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
     let given = changed.given.then_some((
         "Patient.name",
         "the given name of this record was changed: if the message is about another patient, it was written over the one who had the identifier; check the identifier, send that patient again, and this one under their own identifier",
@@ -241,9 +256,7 @@ const GENDER_UNREAD: (IssueType, &str) = (
 
 /// Returns each element of `patient` whose value is not read, with its issue type and
 /// diagnostics ([`crate::matching::unread`]).
-pub(super) fn not_read(
-    patient: &Patient,
-) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
+fn not_read(patient: &Patient) -> impl Iterator<Item = (&'static str, (IssueType, &'static str))> {
     let birth = unread::birth_in(patient).then_some(("Patient.multipleBirth", BIRTH_UNREAD));
     let gender = unread::sex_in(patient).then_some(("Patient.gender", GENDER_UNREAD));
     birth.into_iter().chain(gender)

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::periods::{Periods, start};
 use super::{Holder, common};
+use crate::feed::write::dead;
 use crate::feed::{FeedError, store};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
@@ -34,6 +35,8 @@ pub(super) struct Former {
     pub(super) demographics: String,
     /// Whether an answer keeps a death on it.
     pub(super) death_kept: bool,
+    /// Whether their patient died.
+    pub(super) dead: bool,
 }
 
 impl Former {
@@ -55,20 +58,22 @@ pub(super) async fn former_holders(
     domain: &Domain,
     own: &[u8; 32],
 ) -> Result<Vec<Former>, FeedError> {
-    sqlx::query_as(
+    sqlx::query_as(concat!(
         "SELECT r.id, r.head_version AS head,
                 (SELECT l.person_id FROM pix.link l
                  WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
                 extract(epoch FROM r.created_at)::bigint AS began,
                 CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
-                v.demographics::text, r.death_kept
+                v.demographics::text, r.death_kept, ",
+        dead!("v"),
+        " AS dead
          FROM pix.source_record r
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
            AND r.active
          ORDER BY r.former
          FOR UPDATE OF r",
-    )
+    ))
     .bind(domain.id.uuid())
     .bind(own.as_slice())
     .fetch_all(connection)

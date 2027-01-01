@@ -731,8 +731,8 @@ compares an `Identifier.value`. No rule judges a number: any value that is
 not empty is taken as its Source's statement, and an empty one refuses the
 feed.
 A number more than five persons hold, where the children under five years of one birth date
-and one family name count once, says nothing about who a record is about:
-it joins nobody, queues no pair and contradicts no other number, in the tiers,
+and one family name count once, says nothing about who a record is about. Each
+number is counted by itself. Such a number joins nobody, queues no pair and contradicts no other number, in the tiers,
 in ITI-119 and in a steward's link. The feed that finds the sixth holder writes
 the number down (`pix.shared_number`), a server keeps those numbers with the
 domains it keeps, and the outbox's hourly pass takes one out once at most five

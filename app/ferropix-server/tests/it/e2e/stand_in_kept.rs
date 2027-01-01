@@ -15,14 +15,15 @@ use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use serde_json::{Value, json};
 
-use super::BSN_SYSTEM;
+use super::identifier_conflicts::{self, ABROAD};
 use super::pixm::{Harness, synthetic_seeds};
 use super::silent::{ago, of, waiting};
 use super::undone::owner;
 use super::unread::{fed, joined};
+use super::{BSN_SYSTEM, bsn};
 
 /// A number typed for want of a real one.
-const FILLER: &str = "000000000";
+const FILLER: (&str, &str) = (BSN_SYSTEM, "000000000");
 
 /// What a Source states of a child born `born` that is called Emma and was "Baby girl" before,
 /// the older name first.
@@ -149,13 +150,20 @@ async fn a_score_joins_no_two_young_children_whose_names_may_be_of_two() {
     }
 }
 
-/// Feeds a child of 400 days called `family`, as `value` of `system`, with [`FILLER`].
-async fn filled(harness: &Harness, system: &str, value: &str, family: &str) {
-    let numbers = json!({"identifier": [
-        {"system": system, "value": value},
-        {"system": BSN_SYSTEM, "value": FILLER}
-    ]});
-    let mut child = of(&ago(400), &["Baby girl"], numbers);
+/// Feeds a child of 400 days called `family`, as `value` of `system`, with `numbers` beside it.
+async fn filled(
+    harness: &Harness,
+    system: &str,
+    value: &str,
+    family: &str,
+    numbers: &[(&str, &str)],
+) {
+    let stated: Vec<Value> = [(system, value)]
+        .iter()
+        .chain(numbers)
+        .map(|(system, value)| json!({"system": system, "value": value}))
+        .collect();
+    let mut child = of(&ago(400), &["Baby girl"], json!({"identifier": stated}));
     child["name"][0]["family"] = json!(family);
     fed(harness, system, value, &child).await;
 }
@@ -184,10 +192,10 @@ async fn triplets_who_wait_count_once_beside_the_other_families_under_a_number()
         (HOSPITAL_DOMAIN, "H-6", "Testman"),
         (HOSPITAL_DOMAIN, "H-7", "Fictief"),
     ] {
-        filled(&harness, system, value, family).await;
+        filled(&harness, system, value, family, &[FILLER]).await;
         assert_eq!(0, shared(&harness).await, "{value}: at most five families");
     }
-    filled(&harness, HOSPITAL_DOMAIN, "H-8", "Verzonnen").await;
+    filled(&harness, HOSPITAL_DOMAIN, "H-8", "Verzonnen", &[FILLER]).await;
     assert_eq!(1, shared(&harness).await, "the sixth family");
 }
 
@@ -206,9 +214,43 @@ async fn twins_under_two_family_names_count_twice() {
         ("H-4", "Testman"),
         ("H-5", "Fictief"),
     ] {
-        filled(&harness, HOSPITAL_DOMAIN, value, family).await;
+        filled(&harness, HOSPITAL_DOMAIN, value, family, &[FILLER]).await;
     }
     assert_eq!(0, shared(&harness).await, "five may hold one number");
-    filled(&harness, LABORATORY_DOMAIN, "L-1", "Verzonnen").await;
+    filled(&harness, LABORATORY_DOMAIN, "L-1", "Verzonnen", &[FILLER]).await;
     assert_eq!(1, shared(&harness).await, "the twins are two of the six");
+}
+
+/// A child's own number, which six records that wait for a steward hold, keeps its meaning when
+/// one of them also carries the number a ward types for every child.
+#[tokio::test]
+async fn a_childs_own_number_is_counted_apart_from_the_dummy_of_a_ward() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(identifier_conflicts::seeds()).await;
+    let own = bsn(1);
+    let (own, dummy) = ((BSN_SYSTEM, own.expose()), (ABROAD, "000000000"));
+    for value in ["H-1", "H-2", "H-3", "H-4", "H-5", "H-6"] {
+        filled(&harness, HOSPITAL_DOMAIN, value, "Wolderink", &[own]).await;
+    }
+    for (value, family) in [
+        ("H-11", "Proefsma"),
+        ("H-12", "Voorbeeld"),
+        ("H-13", "Testman"),
+        ("H-14", "Fictief"),
+        ("H-15", "Verzonnen"),
+    ] {
+        filled(&harness, HOSPITAL_DOMAIN, value, family, &[dummy]).await;
+    }
+    assert_eq!(0, shared(&harness).await, "one child, and five families");
+    let both = [own, dummy];
+    filled(&harness, LABORATORY_DOMAIN, "L-1", "Wolderink", &both).await;
+    let noted: Vec<String> = sqlx::query_scalar(
+        "SELECT d.system FROM pix.shared_number s JOIN pix.identifier_domain d ON d.id = s.domain_id",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the shared numbers");
+    assert_eq!(vec![ABROAD], noted, "the dummy alone says nothing");
 }

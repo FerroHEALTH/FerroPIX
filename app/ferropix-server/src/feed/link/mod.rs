@@ -203,6 +203,8 @@ struct Other {
     /// Whether it holds a different identifier than the version in a domain
     /// that gives a person one.
     contradicts: bool,
+    /// The authoritative identifiers of the version that it carries, in tier `0` alone.
+    shares: Vec<IdentifierKey>,
     /// What the own identifiers of the two say, read of a record that shares an
     /// authoritative one.
     own: Own,

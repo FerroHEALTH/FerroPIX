@@ -11,12 +11,14 @@
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
 
 use super::decisions::{candidate, queue};
+use super::numbers_at_upgrade::queries;
 use super::pixm::{Harness, synthetic_seeds};
 use super::silent::{ago, carrying, of};
 use super::undone::owner;
-use super::unread::fed;
+use super::unread::{fed, joined};
 
 /// The age in days of a child under five, and the one the same child has later.
 const AGES: [i64; 2] = [1700, 2200];
@@ -140,5 +142,41 @@ async fn a_record_that_joined_by_name_brings_no_two_children_together_from_the_f
         let second = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
         assert_ne!(first, second, "{when}: two children");
         fed(&harness, PRACTICE_DOMAIN, "P-1", &eva).await;
+    }
+}
+
+/// A child born `days` days ago, called `given` for the time being or for good.
+fn called(days: i64, given: &str, temporary: bool) -> Value {
+    let mut said = of(&ago(days), &[given], json!({}));
+    if temporary {
+        said["name"][0]["use"] = json!("temp");
+    }
+    said
+}
+
+#[tokio::test]
+async fn the_query_of_the_upgrade_page_finds_who_was_joined_after_the_fifth_birthday() {
+    if !e2e_enabled() {
+        return;
+    }
+    let query = queries()
+        .into_iter()
+        .find(|query| query.contains("interval '5 years'"))
+        .expect("the query of the page");
+    let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
+    for (days, listed) in AGES.into_iter().zip([0, 1]) {
+        let harness = Harness::start(synthetic_seeds()).await;
+        // Two without a name of their own wait, and both get one name.
+        for (given, temporary) in [("Baby", true), ("Ada", false)] {
+            for (system, value) in records {
+                fed(&harness, system, value, &called(days, given, temporary)).await;
+            }
+            assert_eq!(!temporary, joined(&harness).await, "{days}: {given}");
+        }
+        let rows = sqlx::query(AssertSqlSafe(query.clone()))
+            .fetch_all(harness.store.pool())
+            .await
+            .expect("the query runs");
+        assert_eq!(listed, rows.len(), "joined at {days} days");
     }
 }

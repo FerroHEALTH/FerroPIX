@@ -250,9 +250,9 @@ async fn a_merge_that_joined_a_record_with_the_one_whose_number_it_had_holds_it(
         for survivor in ["H-1", "L-1"] {
             let case = format!("by a source: {by_source}, {survivor} first");
             let harness = started().await;
-            // Nothing says yet that the two are of one patient.
-            let alone = "L-1";
-            let own = || feed(&harness, (LABORATORY_DOMAIN, alone), "Bea", None);
+            // No number says yet that the two are of one patient.
+            let alone = json!({"identifier": [{"system": LABORATORY_DOMAIN, "value": "L-1"}]});
+            let own = || fed(&harness, LABORATORY_DOMAIN, "L-1", &alone);
             if survivor == "L-1" {
                 own().await;
                 hospital_as(&harness, "H-1").await;

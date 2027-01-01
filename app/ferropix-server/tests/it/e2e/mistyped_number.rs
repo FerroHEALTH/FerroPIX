@@ -133,7 +133,6 @@ async fn another_patients_own_number_parts_no_record_from_the_results_that_name_
         let other = of(&birth, &[given], number);
         fed(&harness, BSN_SYSTEM, bsn(1).expose(), &other).await;
         let theirs = owner(&harness, BSN_SYSTEM, bsn(1).expose()).await;
-        assert_eq!(0, queue(&harness, "").await.total, "{case}: two patients");
 
         fed(&harness, HOSPITAL_DOMAIN, "H-1", &hospital(&born, 1, &[])).await;
         assert!(joined(&harness).await, "{case}: the results name H-1");

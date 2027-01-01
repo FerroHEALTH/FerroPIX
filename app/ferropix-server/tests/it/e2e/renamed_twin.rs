@@ -114,6 +114,10 @@ async fn what_a_steward_linked_to_a_renamed_twin_brings_the_other_one_not_in() {
     are_three(&harness, "before the steward").await;
     let mut linked = false;
     for row in queue(&harness, "").await.rows {
+        // The pair of the two children waits by their number alone too.
+        if [&row.a, &row.b].iter().all(|side| side.domain.system != LABORATORY_DOMAIN) {
+            continue;
+        }
         let read = candidate(&harness, &row.id).await;
         if read.evidence.conflicts == ["number_alone"] {
             let answer = decide(&harness, &row.id, &body("link", &read, "")).await;

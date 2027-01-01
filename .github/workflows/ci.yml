@@ -955,7 +955,7 @@ jobs:
   # gate they pass at once in the nextest job above; this is the run where
   # they do their work.
   e2e:
-    name: e2e (PostgreSQL ${{ matrix.postgres }})
+    name: e2e (PostgreSQL ${{ matrix.postgres }}, part ${{ matrix.part }} of 2)
     needs: detect
     if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.server == 'true'
     runs-on: ubuntu-latest
@@ -966,9 +966,11 @@ jobs:
       fail-fast: false
       matrix:
         postgres: ["19", "18"]
+        part: [1, 2]
     env:
       FERROPIX_E2E: "1"
       FERROPIX_E2E_POSTGRES: ${{ matrix.postgres }}
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -993,7 +995,8 @@ jobs:
           provider="$(grep -oE 'ghcr\.io/navikt/mock-oauth2-server:[0-9.]+@sha256:[0-9a-f]{64}' docs/VERSIONS.md | sort -u || true)"
           [[ "$provider" == *@sha256:* && "$provider" != *$'\n'* ]] || { echo "::error::docs/VERSIONS.md pins no single stub OpenID Provider" >&2; exit 1; }
           docker pull --quiet "$provider"
-      - run: cargo nextest run -p ferropix-testkit -p ferropix-server --locked --no-fail-fast -E 'test(/e2e::/)'
+      # Each part runs every second case, so the two together run each case once (#1504).
+      - run: cargo nextest run -p ferropix-testkit -p ferropix-server --locked --no-fail-fast --partition "count:${PART}/2" -E 'test(/e2e::/)'
 
   # The performance gate (#506): ferrohealth-perf's A/B mode, the release
   # build judged against the build of its base on the same runner, in

@@ -1,0 +1,1 @@
+- A patient who died stays dead when their number is removed and sent again by a message that says nothing of the death. The answer has a warning, over ITI-104 and ITI-8, until a message says that the patient died or lives. Before, the patient came back alive, and nobody was told. A migration adds one column.

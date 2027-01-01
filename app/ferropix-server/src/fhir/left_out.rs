@@ -153,6 +153,13 @@ pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
 
+/// Returns the place in the `Patient` of a death from before a removal that stays, with what the
+/// Source of a message that says nothing of it is told.
+pub(super) fn still_dead(still_dead: bool) -> Option<(&'static str, (IssueType, &'static str))> {
+    let text = "the patient still counts as dead: this identifier was removed while the patient had died, and the message does not say that they live; if they do, send Patient.deceasedBoolean false";
+    still_dead.then_some(("Patient.deceased", (IssueType::BusinessRule, text)))
+}
+
 /// Returns the place in the `Patient` of each thing beside the identifiers that a message taken
 /// as `known` states and that is not stored, with what its Source is told of it.
 pub(super) fn known(

@@ -150,7 +150,7 @@ pub fn before(keys: &Sealer, question: Uuid, sealed: &[u8]) -> Result<Patient, S
 
 /// Returns the patient the head of `record` holds as a message that states all of them, with
 /// each identifier their Source stated and its period.
-pub(super) async fn whole(
+pub(in crate::feed) async fn whole(
     connection: &mut PgConnection,
     keys: &Sealer,
     record: RecordId,

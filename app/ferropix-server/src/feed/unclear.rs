@@ -182,12 +182,29 @@ pub(super) struct Question {
     stands: bool,
     /// Whether the answer to one keeps a death ([`crate::feed::waiting::death`]).
     keeps: bool,
+    /// Whether its death is from before a removal, and no message since says whether they died
+    /// ([`crate::feed::still_dead`]).
+    returned: bool,
 }
 
 impl Question {
     /// Reads the two columns of the record.
     pub(super) const fn of(stands: bool, keeps: bool) -> Self {
-        Self { stands, keeps }
+        Self {
+            stands,
+            keeps,
+            returned: false,
+        }
+    }
+
+    /// Returns it with whether the death held is from before a removal.
+    pub(super) const fn returning(self, returned: bool) -> Self {
+        Self { returned, ..self }
+    }
+
+    /// Whether the death held is from before a removal.
+    pub(super) const fn returned(self) -> bool {
+        self.returned
     }
 
     /// Whether one stands.

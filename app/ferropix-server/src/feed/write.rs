@@ -277,7 +277,7 @@ const LIFTED: i64 = i64::MIN + 2;
 
 /// The columns of a held record a lock reads: its id, its head, whether it is active and
 /// removed, its person, when it began, its [`Locked::ending`], whether a question
-/// stands on it and whether an answer keeps a death.
+/// stands on it, whether an answer keeps a death and whether its death is from before a removal.
 type LockedRow = (
     Uuid,
     i32,
@@ -288,12 +288,13 @@ type LockedRow = (
     Option<i64>,
     bool,
     bool,
+    bool,
 );
 
 impl Locked {
     /// Returns the held record of `row`, locked with nothing asked of its holder.
     fn held(row: LockedRow) -> Result<Self, StoreError> {
-        let (id, head, active, removed, person, began, ending, standing, kept) = row;
+        let (id, head, active, removed, person, began, ending, standing, kept, returned) = row;
         Ok(Self {
             id: RecordId::from_uuid(id),
             created: false,
@@ -303,7 +304,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending,
             began: record::began(began)?,
-            question: Question::of(standing, kept),
+            question: Question::of(standing, kept).returning(returned),
             holder: Holder::Settled,
         })
     }
@@ -315,7 +316,7 @@ impl Locked {
         head: i32,
         person: Option<Uuid>,
         began: jiff::Timestamp,
-        kept: bool,
+        (kept, death_returned): (bool, bool),
     ) -> Self {
         Self {
             id: RecordId::from_uuid(id),
@@ -326,7 +327,7 @@ impl Locked {
             person: person.map(PersonId::from_uuid),
             ending: Some(REISSUED),
             began,
-            question: Question::of(false, kept),
+            question: Question::of(false, kept).returning(death_returned),
             holder: Holder::Asked,
         }
     }
@@ -401,7 +402,7 @@ pub(super) async fn lock(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)),
                 extract(epoch FROM r.created_at)::bigint, ",
         ending!("r"),
-        ", r.standing, r.death_kept FROM pix.source_record r
+        ", r.standing, r.death_kept, r.death_returned FROM pix.source_record r
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former = 0
          FOR UPDATE OF r",
     ))
@@ -435,14 +436,15 @@ impl Head {
 static LOCK_SEEING_DOMAINS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT f.fingerprint, r.id, r.head_version, r.active, r.removed, r.person_id, r.ending,
-                    v.demographics::text, v.stated, r.began, r.standing, r.death_kept
+                    v.demographics::text, v.stated, r.began, r.standing, r.death_kept,
+                    r.death_returned
              FROM (SELECT {} AS fingerprint) AS f
              LEFT JOIN LATERAL (
                  SELECT s.id, s.head_version, s.active, s.removed_at IS NOT NULL AS removed,
                         (SELECT l.person_id FROM pix.link l
                          WHERE l.record_id = s.id AND upper_inf(l.valid)) AS person_id,
                         extract(epoch FROM s.created_at)::bigint AS began,
-                        s.standing, s.death_kept,
+                        s.standing, s.death_kept, s.death_returned,
                         {} AS ending
                  FROM pix.source_record s
                  WHERE s.domain_id = $1 AND s.identifier_hmac = $2 AND s.former = 0
@@ -481,6 +483,7 @@ async fn lock_seeing_domains(
         Option<i64>,
         Option<bool>,
         Option<bool>,
+        Option<bool>,
     );
     let sql = Cow::Borrowed(LOCK_SEEING_DOMAINS.as_str());
     let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -490,12 +493,13 @@ async fn lock_seeing_domains(
         .fetch_one(&mut *connection)
         .await?;
     let (fingerprint, id, head, active, removed, person, ending, text, stated, ..) = row;
-    let (.., began, standing, kept) = row;
+    let (.., began, standing, kept, returned) = row;
     let locked = match (id, head, active, removed, began) {
         (Some(id), Some(head), Some(active), Some(removed), Some(began)) => {
             let (asked, kept) = (standing == Some(true), kept == Some(true));
+            let returned = returned == Some(true);
             let row = (
-                id, head, active, removed, person, began, ending, asked, kept,
+                id, head, active, removed, person, began, ending, asked, kept, returned,
             );
             Some(Locked::held(row)?)
         }

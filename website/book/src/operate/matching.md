@@ -597,6 +597,9 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   a data steward sees the two as a pair. A child under five gets a new record too, since two children
   of one birth can have no name yet. Once one of them had the number, a message without a name and a
   first day is refused.
+- **A patient who died stays dead after a removal.** A message about them that says nothing of the death
+  keeps it, and the answer has a warning. Do they live? Send `Patient.deceasedBoolean` `false`, or PID-30 `N`.
+  A message that differs in the name, the birth date or the sex is not about them and has no death.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

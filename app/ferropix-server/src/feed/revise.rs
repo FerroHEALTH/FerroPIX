@@ -362,7 +362,13 @@ impl Feeder {
         locked: Option<Locked>,
         (revising, patient, kind): (&Revising<'m>, &'m Patient, DomainKind),
     ) -> Result<Heard<'m>, FeedError> {
-        let said = Heard::new(*revising, patient, kind);
+        let mut said = Heard::new(*revising, patient, kind);
+        // Boxed, so the other messages do not carry its size.
+        let dead = Box::pin(self.still_dead(&mut *transaction, locked, (revising, patient)));
+        if let Some(dead) = dead.await? {
+            said.return_dead(dead);
+            return Ok(said);
+        }
         let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said;
         match locked.filter(keeps) {
             // Boxed, so the other messages do not carry its size.
@@ -490,7 +496,7 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
-            ..applied(&locked, linked, Arc::clone(domains))
+            ..applied((&locked, said.returned), linked, Arc::clone(domains))
         })
     }
 }
@@ -682,8 +688,12 @@ async fn told_apart(
 }
 
 /// Returns what the revision of `locked` did, which `linked` it, its
-/// identifiers read under `domains`.
-fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
+/// identifiers read under `domains`, and whether its patient is `still_dead`.
+fn applied(
+    (locked, still_dead): (&Locked, bool),
+    linked: link::Linked,
+    domains: Arc<Domains>,
+) -> Applied {
     let action = if locked.created {
         Action::Create
     } else {
@@ -696,6 +706,7 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         scored: linked.scored,
         domains: Some(domains),
         standing: locked.question.stands() && !locked.removed,
+        still_dead,
         ..Applied::of(action, locked.id, linked.person)
     }
 }

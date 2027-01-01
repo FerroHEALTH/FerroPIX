@@ -34,6 +34,8 @@ pub(super) struct Former {
     pub(super) demographics: String,
     /// Whether an answer keeps a death on it.
     pub(super) death_kept: bool,
+    /// Whether its death is from before a removal.
+    pub(super) death_returned: bool,
 }
 
 impl Former {
@@ -61,7 +63,7 @@ pub(super) async fn former_holders(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
                 extract(epoch FROM r.created_at)::bigint AS began,
                 CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
-                v.demographics::text, r.death_kept
+                v.demographics::text, r.death_kept, r.death_returned
          FROM pix.source_record r
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0

@@ -188,8 +188,8 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 - **An open question stays open.** While a pair waits because no name tells two children apart, no message
   joins either record to anybody by a name, the number of the mother, the order of the birth or a score: not when the
   other twin gets another number or is removed, and not when a message says another name in between. Your answer
-  ends it. So does a message with the hospital's own number of one child: the source then says whose the record is, it
-  joins that child, and the pair with the other closes by itself (`withdraw-pair`, `own number`).
+  ends it. So does a message with the hospital's own number of one child and a name of that child: the source then says
+  whose the record is, it joins that child, and the pair with the other closes by itself (`withdraw-pair`, `own number`).
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected

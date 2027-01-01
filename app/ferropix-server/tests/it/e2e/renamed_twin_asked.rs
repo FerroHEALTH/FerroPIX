@@ -388,26 +388,21 @@ async fn the_own_number_of_the_renamed_twin_ends_the_question_about_the_other() 
     let harness = twins(DAYS, &json!({"deceasedBoolean": true}), false).await;
     joins_neither(&harness, "nobody said whose it is").await;
     let asked = unnamed(&harness).await;
-    let mut named = called("Baby girl", DAYS);
-    named["identifier"] = json!([
-        {"system": LABORATORY_DOMAIN, "value": "L-1"},
-        {"system": BSN_SYSTEM, "value": bsn(0).expose()},
-        {"system": HOSPITAL_DOMAIN, "value": "H-1"}
-    ]);
-    for when in ["named", "sent again"] {
+    // A number without a name in common joins nobody, so her old name leaves the question open.
+    for (given, closed) in [("Baby girl", 0), ("Emma", 1), ("Emma", 1)] {
+        let mut named = called(given, DAYS);
+        named["identifier"] = json!([
+            {"system": LABORATORY_DOMAIN, "value": "L-1"},
+            {"system": BSN_SYSTEM, "value": bsn(0).expose()},
+            {"system": HOSPITAL_DOMAIN, "value": "H-1"}
+        ]);
         fed(&harness, LABORATORY_DOMAIN, "L-1", &named).await;
+        let emma = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        let other = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
         let late = owner(&harness, LABORATORY_DOMAIN, "L-1").await;
-        assert_eq!(
-            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
-            late,
-            "{when}"
-        );
-        assert_ne!(
-            owner(&harness, HOSPITAL_DOMAIN, "H-2").await,
-            late,
-            "{when}"
-        );
-        assert_eq!(asked - 1, unnamed(&harness).await, "{when}: closed");
+        assert_eq!(closed == 1, emma == late, "it says {given}");
+        assert_ne!(other, late, "it says {given}");
+        assert_eq!(asked - closed, unnamed(&harness).await, "it says {given}");
     }
     let reason: Vec<String> =
         sqlx::query_scalar("SELECT reason FROM pix.candidate WHERE status = 'withdrawn'")

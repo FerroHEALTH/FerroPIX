@@ -514,8 +514,8 @@ export const en = {
         notStated: 'Not stated',
         noDate: 'Yes, no date given',
         joined: 'Number merged',
-        joinedText:
-            'This number was merged into another one while the message waited. Only "Another patient" is left. Ask the source to send this person again.',
+        joinedText: (left: string) =>
+            `This number was merged into another one while the message waited. Only "${left}" is left. Ask the source to send this person again.`,
         changedText:
             'The source changed this patient after the answer, so it cannot be undone here. Have the source send the right patient.',
         before: 'Before the answer',
@@ -549,6 +549,9 @@ export const en = {
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
         lives: 'The patient lives',
+        livesAsked: 'A message says that the patient lives',
+        livesUntil:
+            'The index has this patient as dead, and so it stays until you answer. Ask the source or the registry first.',
         livesTitle: 'Does the patient live?',
         livesText:
             'The death goes from this number, and the rest of these messages is stored. Other systems see it at once.',
@@ -559,6 +562,8 @@ export const en = {
         undoTitle: 'Undo the answer?',
         undoOneText:
             'The number has the patient of before again, with everything of theirs. Systems are told of the change, but what they filed in between stays where it is. The other person counts as another patient.',
+        undoLivesText:
+            'The patient counts as dead again, with everything as it was before the answer. Other systems see it at once. The same message asks again.',
         undoAnotherText: 'The next message about the other person is asked again.',
         reason: 'Reason',
         reasonHint: 'Why you say so. It is kept with the answer.',
@@ -573,8 +578,10 @@ export const en = {
             'The domain of this number was retired while the message waited, so nothing was changed. No message under this number is taken any more.',
         changed: 'Something changed since you opened this. Load it again and answer once more.',
         savedOne: 'Answered: one patient. What the source sent later stays',
-        savedNothing: 'One patient, but nothing changed: the source has sent newer data since',
+        savedNothing: 'Nothing changed: the source has sent newer data since',
         savedAnother: 'Kept as two patients',
+        savedLives: 'Answered: the patient lives',
+        savedDied: 'Answered: the death stays',
         undone: 'The answer is undone',
     },
     merges: {

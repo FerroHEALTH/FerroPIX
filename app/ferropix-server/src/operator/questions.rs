@@ -227,6 +227,7 @@ fn state(stored: &str) -> Result<State, OperatorError> {
 #[derive(sqlx::FromRow)]
 struct ListRow {
     id: Uuid,
+    record_id: Uuid,
     state: String,
     joined: bool,
     domain_id: Uuid,
@@ -262,7 +263,7 @@ async fn read_list(
     .await?;
     let total = count(total);
     let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.id, q.state, NOT r.active AS joined, d.id AS domain_id, d.system, d.name, d.kind,
+        "SELECT q.id, q.record_id, q.state, NOT r.active AS joined, d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics,
                 (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
                  ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1) AS person,
@@ -285,10 +286,14 @@ async fn read_list(
     let mut persons: Vec<Uuid> = rows.iter().map(|row| row.person).collect();
     persons.sort_unstable();
     persons.dedup();
-    let rows = rows
-        .into_iter()
-        .map(|row| listed(row, &waiting))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut page = Vec::with_capacity(rows.len());
+    for row in rows {
+        let waiting = waiting.get(&row.id).map_or(&[][..], Vec::as_slice);
+        let held = RecordId::from_uuid(row.record_id);
+        let lives = answer::alive(&mut snapshot, &operator.store, held, waiting).await?;
+        page.push(listed(row, waiting, lives)?);
+    }
+    let rows = page;
     let shown = u64::try_from(rows.len()).unwrap_or(u64::MAX);
     let next = (u64::from(query.offset).saturating_add(shown) < total)
         .then(|| query.offset.saturating_add(limit));
@@ -301,25 +306,19 @@ async fn read_list(
     Ok((page, persons))
 }
 
-/// Returns the row of the list that `row` is, with the person of the messages `waiting`.
-fn listed(
-    row: ListRow,
-    waiting: &BTreeMap<Uuid, Vec<Waiting>>,
-) -> Result<QuestionRow, OperatorError> {
-    let said = |waiting: &Vec<Waiting>| -> Summary {
-        demographics::shown(demographics::of(&waiting::said(waiting)))
-    };
+/// Returns the row of the list that `row` is, with the person of the messages `waiting`, which
+/// ask whether the patient lives when `lives` says so.
+fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow, OperatorError> {
+    let said = || -> Summary { demographics::shown(demographics::of(&waiting::said(waiting))) };
     Ok(QuestionRow {
         id: row.id.to_string(),
         state: state(&row.state)?,
         joined: row.joined,
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
-        said: waiting.get(&row.id).map(said),
-        death: waiting
-            .get(&row.id)
-            .map(Vec::as_slice)
-            .and_then(reports::death),
+        said: (!waiting.is_empty()).then(said),
+        death: reports::death(waiting),
+        lives,
         asked_at: row.asked_at,
         last_at: row.last_at,
         times: u64::try_from(row.times).unwrap_or_default(),

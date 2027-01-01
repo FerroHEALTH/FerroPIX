@@ -92,6 +92,9 @@ pub struct QuestionRow {
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
+    /// Whether the one thing it asks is whether the patient lives, as [`Question::lives`] says.
+    #[serde(default)]
+    pub lives: bool,
     /// When it was answered, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<String>,

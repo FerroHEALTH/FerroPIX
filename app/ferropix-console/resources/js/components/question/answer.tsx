@@ -41,6 +41,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const one = question.lives ? q.lives : q.one;
     const another = question.lives ? q.died : q.another;
 
+    // "One patient" keeps a death, so one that went was answered with "the patient lives".
+    const revived = Boolean(question.before_death) && !question.held_death;
+
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: question.lives ? q.livesTitle : q.oneTitle,
@@ -52,17 +55,17 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 .filter(Boolean)
                 .join(' '),
             confirm: one,
-            saved: q.savedOne,
+            saved: question.lives ? q.savedLives : q.savedOne,
         },
         'another-patient': {
             title: question.lives ? q.diedTitle : q.anotherTitle,
             text: question.lives ? q.diedText : question.death ? q.anotherDeathText : q.anotherText,
             confirm: another,
-            saved: q.savedAnother,
+            saved: question.lives ? q.savedDied : q.savedAnother,
         },
         undo: {
             title: q.undoTitle,
-            text: question.state === 'one-patient' ? q.undoOneText : q.undoAnotherText,
+            text: question.state === 'one-patient' ? (revived ? q.undoLivesText : q.undoOneText) : q.undoAnotherText,
             confirm: q.undo,
             saved: q.undone,
         },

@@ -5,12 +5,14 @@
 //! over ITI-104 and ITI-8, behind `FERROPIX_E2E`. No specification governs this: our own
 //! design. Every name, date and number is synthetic.
 
+use ferropix_operator_api::question::{Question, Questions};
 use ferropix_server::feed::waiting::answer::Answer;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::HOSPITAL_DOMAIN;
 use http::StatusCode;
 
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::operator::{document, get};
 use super::waiting_kept::dead;
 use super::waiting_person::{another, asked, one, questions, undo};
 
@@ -156,10 +158,21 @@ async fn national(face: Face) -> Sent {
         assert!(sent.send(message).await.is_some(), "{message:?}");
     }
     sent.refused_for(ILSE, KEPT).await;
+    assert_eq!((false, false), told(&sent).await, "{face:?}: whose it is");
     let answered = one(&sent, &asked(&sent, 1).await).await;
     assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
     assert!(dead(&sent).await, "{face:?}");
     sent
+}
+
+/// What the list and the page of the one open question say of whether the patient lives.
+async fn told(sent: &Sent) -> (bool, bool) {
+    let page = get(sent.pix(), "/operator/questions").await;
+    let page: Questions = document(&page, "the questions");
+    assert_eq!(1, page.rows.len());
+    let uri = format!("/operator/questions/{}", page.rows[0].id);
+    let question: Question = document(&get(sent.pix(), &uri).await, "the question");
+    (page.rows[0].lives, question.lives)
 }
 
 #[tokio::test]
@@ -184,6 +197,7 @@ async fn that_the_patient_of_a_national_number_lives_is_asked_once() {
             let mut sent = national(face).await;
             sent.refused_for(ILSE.lives(), KEPT).await;
             sent.refused_for(ILSE.lives(), KEPT).await;
+            assert_eq!((true, true), told(&sent).await, "{face:?}");
             // Another message of the patient does not answer it.
             assert!(sent.send(ILSE).await.is_some(), "{face:?}");
             assert!(dead(&sent).await, "{face:?}");

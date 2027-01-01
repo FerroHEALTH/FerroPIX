@@ -44,12 +44,15 @@ export function PersonsTable({
     left,
     right,
     deaths,
+    lives = false,
     numbers,
     titles,
 }: Readonly<{
     left: Demographics;
     right?: Demographics;
     deaths: readonly [Death | undefined, Death | undefined];
+    /** Whether the other one is said to live, which then comes first. */
+    lives?: boolean;
     numbers: readonly NumberPair[];
     titles: readonly [string, string];
 }>) {
@@ -59,9 +62,10 @@ export function PersonsTable({
     const [one, other] = [stated(left), stated(right)];
     const died = (death?: Death) => death && (death.date ? format.date(death.date) : q.noDate);
     const digits = (values: readonly string[]) => values.map((value) => masked(value)).join(', ') || undefined;
+    const person = fields.map((field) => ({ id: field, title: q[field], one: one[field], other: other[field] }));
+    const death = { id: 'death', title: q.kinds.death, one: died(deaths[0]), other: lives ? q.lives : died(deaths[1]) };
     const rows: Row[] = [
-        ...fields.map((field) => ({ id: field, title: q[field], one: one[field], other: other[field] })),
-        { id: 'death', title: q.kinds.death, one: died(deaths[0]), other: died(deaths[1]) },
+        ...(lives ? [death, ...person] : [...person, death]),
         ...numbers.map((pair) => ({
             id: pair.domain.id,
             title: pair.domain.name,

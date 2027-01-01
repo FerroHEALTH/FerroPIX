@@ -53,8 +53,8 @@ pub(super) struct Message {
     sex: &'static str,
     /// The national number stated beside the hospital's own.
     national: Option<usize>,
-    /// Whether it says that the patient died.
-    dead: bool,
+    /// Whether it says that the patient died or lives, `None` when it says neither.
+    dead: Option<bool>,
     /// The first and the last day of the number, each empty when it is not stated.
     days: (&'static str, &'static str),
 }
@@ -68,7 +68,7 @@ pub(super) const MIRA: Message = Message {
     born: "1950-01-02",
     sex: "female",
     national: None,
-    dead: false,
+    dead: None,
     days: ("", ""),
 };
 
@@ -81,7 +81,7 @@ pub(super) const ILSE: Message = Message {
     born: "1950-11-30",
     sex: "female",
     national: None,
-    dead: false,
+    dead: None,
     days: ("", ""),
 };
 
@@ -143,7 +143,18 @@ impl Message {
 
     /// The message that says that the patient died as well.
     pub(super) const fn died(self) -> Self {
-        Self { dead: true, ..self }
+        Self {
+            dead: Some(true),
+            ..self
+        }
+    }
+
+    /// It with the word that the patient lives.
+    pub(super) const fn lives(self) -> Self {
+        Self {
+            dead: Some(false),
+            ..self
+        }
     }
 
     /// The `Patient` that states it.
@@ -173,8 +184,8 @@ impl Message {
             "gender": self.sex,
             "birthDate": self.born
         });
-        if self.dead {
-            patient["deceasedBoolean"] = json!(true);
+        if let Some(dead) = self.dead {
+            patient["deceasedBoolean"] = json!(dead);
         }
         patient
     }
@@ -203,11 +214,9 @@ impl Message {
         };
         let sex = if self.sex == "male" { "|M" } else { "|F" };
         // PID-30, the death indicator, behind the sex of PID-8.
-        let died = if self.dead {
-            format!("{}Y", "|".repeat(22))
-        } else {
-            String::new()
-        };
+        let died = self.dead.map_or_else(String::new, |dead| {
+            format!("{}{}", "|".repeat(22), if dead { "Y" } else { "N" })
+        });
         let sender = if self.local {
             "|ADT|EAST|"
         } else {

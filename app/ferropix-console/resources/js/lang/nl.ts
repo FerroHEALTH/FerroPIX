@@ -499,6 +499,7 @@ export const nl: ConsoleMessages = {
         held: 'Heeft het nummer',
         had: 'Had het nummer',
         said: 'In het bericht',
+        saidAt: (moment: string) => `Bericht van ${moment}`,
         source: 'Bron',
         asked: 'Gevraagd',
         times: 'Keer',
@@ -553,6 +554,10 @@ export const nl: ConsoleMessages = {
         death: (day: string) => `Overlijden gemeld: ${day}`,
         deathUndated: 'Overlijden gemeld, zonder datum',
         deathText: 'Wie de index vraagt, hoort dit pas als u hebt geantwoord.',
+        deathDenied:
+            'Een ander bericht zegt dat de patiënt leeft. De twee kunnen over twee patiënten gaan: vraag het na bij de bron voordat u antwoordt.',
+        lastWord:
+            'Het ene bericht meldt een overlijden en het andere zegt dat de patiënt leeft: wat het laatst binnenkwam, geldt.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Gekoppeld aan het nummer',
         person: 'Open de persoon',
@@ -561,7 +566,8 @@ export const nl: ConsoleMessages = {
         neither: 'Geen van beiden',
         oneLine: 'Het wordt opgeslagen bij de patiënt die het nummer nu heeft, ook een overlijden.',
         anotherLine: 'Het nummer gaat naar een nieuw record, en daar wordt het opgeslagen, ook een overlijden.',
-        neitherLine: 'Het wordt verwijderd, ook een overlijden, en voor niemand opgeslagen.',
+        neitherLine:
+            'Een vergissing, of berichten van meer dan één patiënt: alles wordt verwijderd, ook een overlijden, en voor niemand opgeslagen.',
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
             'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact, een overlijden en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',

@@ -15,7 +15,7 @@ import {
 import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
-import { useReported } from '@/components/question/death';
+import { contradicts, useReported } from '@/components/question/death';
 import { useJoins } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
@@ -63,6 +63,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const gone = question.passed ? q.anotherPassedText : question.joined ? q.anotherJoinedText : kept;
     const deleted = question.lives ? q.diedText : gone;
 
+    // Applied in its order, the last word holds; the patient who died in the index stays dead.
+    const lastWord = contradicts(question) && !question.held_death && q.lastWord;
+
     // What "neither" deletes, a death first with its day.
     const kinds = new Set(question.messages.flatMap((message) => message.kinds));
     const death = question.death ? reported(question.death) : q.kinds.death;
@@ -78,6 +81,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             text: [
                 question.lives ? q.livesText : q.oneText,
                 whole && q.oneWholeText,
+                lastWord,
                 question.joins && joins(question.joins),
             ]
                 .filter(Boolean)
@@ -87,7 +91,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
         },
         'another-patient': {
             title: question.lives ? q.diedTitle : q.anotherTitle,
-            text: deleted,
+            text: [deleted, question.passes_on && lastWord].filter(Boolean).join(' '),
             confirm: another,
             saved: question.lives ? q.savedDied : q.savedAnother,
         },

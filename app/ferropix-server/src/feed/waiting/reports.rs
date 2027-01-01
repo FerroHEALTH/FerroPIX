@@ -72,22 +72,35 @@ impl SoFar {
     }
 }
 
-/// Returns the death the messages `waiting` report together, as applying them in their order
-/// would write it: a later message can take its day away, or say that the patient lives.
+/// The death the messages `waiting` report after each of them, as applying them in their order
+/// would write it.
+fn heard(waiting: &[Waiting]) -> impl Iterator<Item = Option<Death>> {
+    waiting.iter().scan(SoFar::default(), |told, message| {
+        told.hear(message);
+        Some(reported(&told.patient))
+    })
+}
+
+/// Returns the death the messages `waiting` report: a later message can take its day away. One that
+/// says that the patient lives does not end it, since it can be about another patient (#1527).
 #[must_use]
 pub fn death(waiting: &[Waiting]) -> Option<Death> {
-    let mut told = SoFar::default();
-    for message in waiting {
-        told.hear(message);
-    }
-    reported(&told.patient)
+    heard(waiting).flatten().last()
+}
+
+/// Whether one of the messages `waiting` reports a death and another says that the patient lives.
+#[must_use]
+pub(super) fn contradict(waiting: &[Waiting]) -> bool {
+    let dies = |one: &Waiting| reported(&one.patient).is_some();
+    waiting.iter().any(dies) && waiting.iter().any(|one| lives(&one.patient, one.stated))
 }
 
 /// Keeps the death `held` reports, when what waits does not end in one: the answer that both
 /// are one patient says nothing of a death, and a message that leaves it out or denies it can be
 /// older than the one that brought it. Returns whether it kept one.
 pub(super) fn keep_death(waiting: &mut [Waiting], held: &Patient) -> bool {
-    if reported(held).is_none() || death(waiting).is_some() {
+    let dies = heard(waiting).last().flatten().is_some();
+    if reported(held).is_none() || dies {
         return false;
     }
     for message in waiting {
@@ -160,10 +173,10 @@ pub fn stated<'p>(
 }
 
 impl Waiting {
-    /// Returns the kinds of change the message states, a death first or that the patient
-    /// `held` as dead lives, and [`Kind::Other`] alone when it is none of them.
+    /// Returns the kinds of change the message states, a death first, or that the patient lives when
+    /// they or another message `died`, and [`Kind::Other`] alone when it is none of them.
     #[must_use]
-    pub fn kinds(&self, held: &Patient) -> Vec<Kind> {
+    pub fn kinds(&self, died: bool) -> Vec<Kind> {
         let patient = &self.patient;
         let whole = |part| match part {
             Part::Names => !patient.name.is_empty(),
@@ -191,7 +204,7 @@ impl Waiting {
         if reported(patient).is_some() {
             kinds.push(Kind::Death);
         }
-        if reported(held).is_some() && lives(patient, self.stated) {
+        if died && lives(patient, self.stated) {
             kinds.push(Kind::Lives);
         }
         if states(&person) {

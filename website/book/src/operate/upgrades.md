@@ -328,6 +328,10 @@ first. Set an alarm on the two gauges `ferropix_questions_open` and
 **Set a sharper one on a death: `ferropix_questions_deaths` above 0.** Until the answer nobody who
 asks the index learns that the patient died. `ferropix_questions_oldest_death_age_seconds` tells how long the oldest waits.
 
+**From v0.0.82 a message that says that the patient lives no longer ends that mark** while the question is
+open, since it can be about another patient. A question from before the upgrade gets its mark back
+at its next message only. So open each question that waits once, and look for a death among its messages.
+
 **Count before the upgrade how much work to expect.** This query counts by month how often a
 number of a hospital got another person: two versions of one record that follow each other, with
 another first given name and another birth date. It names no patient. It reads every version of

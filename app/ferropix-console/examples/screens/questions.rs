@@ -58,7 +58,7 @@ fn question(id: &str, state: &str) -> serde_json::Value {
                 String::from("/messages"),
                 json!([
                     { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
-                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "demographics": sent() }
+                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "death": { "date": "2026-12-17" }, "demographics": sent() }
                 ]),
             ),
         ]
@@ -118,7 +118,7 @@ fn passed() -> serde_json::Value {
 }
 
 /// The question whose a number is that another patient had before: a nameless child has it, and a
-/// name and a death came since.
+/// name, a death and a word that the patient lives came since, each in a message of its own.
 fn whose() -> serde_json::Value {
     let child = json!({
         "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen" }], "birth_date": "2026-12-12", "gender": "female"
@@ -138,12 +138,13 @@ fn whose() -> serde_json::Value {
             (String::from("/said"), named.clone()),
             (String::from("/numbers"), json!([])),
             (String::from("/joins"), json!(null)),
-            (String::from("/times"), json!(2)),
+            (String::from("/times"), json!(3)),
             (
                 String::from("/messages"),
                 json!([
                     { "id": "0193f2b7-0000-7000-8000-000000000015", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction"], "demographics": named },
-                    { "id": "0193f2b7-0000-7000-8000-000000000016", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["death", "correction"], "demographics": child }
+                    { "id": "0193f2b7-0000-7000-8000-000000000016", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["death", "correction"], "death": { "date": "2026-12-17" }, "demographics": child },
+                    { "id": "0193f2b7-0000-7000-8000-000000000017", "received_at": "2026-12-18T09:05:00Z", "channel": "v2", "kinds": ["lives", "correction"], "demographics": child }
                 ]),
             ),
         ],

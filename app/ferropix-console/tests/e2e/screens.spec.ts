@@ -411,17 +411,30 @@ test('a question whose a number is has three answers, and each names its effect'
     await expect(page.getByRole('definition')).toHaveText([
         'It is stored for the patient who has the number now, a death too.',
         'The number goes to a new record, and it is stored there, a death too.',
-        'It is deleted, a death too, and stored for nobody.',
+        'Mistyped, or messages of more than one patient: all of it is deleted, a death too, and stored for nobody.',
     ]);
+    const headers = page.getByRole('columnheader', { name: /^Message of/ });
+    await expect(headers).toHaveCount(3);
+    const name = page.getByRole('row', { name: /^Name/ }).getByRole('cell');
+    await expect(name.nth(2)).toContainText('Wilhelmina');
+    await expect(name.nth(3)).not.toContainText('Wilhelmina');
+    const death = page.getByRole('row', { name: /^Death/ }).getByRole('cell');
+    await expect(death.nth(2)).toHaveText('Not stated');
+    await expect(death.nth(3)).toContainText('2026');
+    await expect(death.nth(4)).toHaveText('The patient lives');
+    await expect(page.getByRole('alert').first()).toContainText('Another message says that the patient lives.');
     await page.getByLabel('Reason').fill('Asked the ward');
     await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
     await capture(page, 'question-whose');
     const dialog = page.getByRole('alertdialog');
     await page.getByRole('button', { name: 'Another patient' }).click();
     await expect(dialog).toContainText('Results that were filed under the number meanwhile do not move');
+    await expect(dialog).toContainText('the one that came last holds');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Neither' }).click();
-    await expect(dialog).toContainText(/stored for nobody: Death reported: .*2026 · Name, birth date or sex\./);
+    await expect(dialog).toContainText(
+        /stored for nobody: Death reported: .*2026 · Name, birth date or sex · The patient lives\./,
+    );
     await expect(dialog).toContainText('ask it to send this right');
     await capture(page, 'question-whose-neither');
     await dialog.getByRole('button', { name: 'Neither' }).click();

@@ -157,8 +157,9 @@ no first day of the number. Nothing on the page then contradicts, so look in the
   when and why are kept. This answer cannot be undone.
 
 **A death that waits stays until you answer.** An unchanged message, or a later one that says nothing of the
-death, leaves it first in the list. Only a message that says that the patient lives ends it, and the page
-still shows that a death was reported.
+death, leaves it first in the list. So does one that says that the patient lives: the two can be about two
+patients, such as twins, so both wait, and the page shows both. Ask the source before you answer. With
+**one patient**, and where **another patient** stores what waits, the word that came last holds.
 
 Until you answer, the source cannot remove the number, so what waits is not lost with it, and it is told
 to ask you. The number shows the patient who has it, and later messages that fit either of
@@ -171,7 +172,9 @@ so ask the source to send it again.
 
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
 oldest. One that asks whose the number is says so in the list. The overview says how many there are and how many of them report a death. Open one to see
-both persons side by side with their national numbers, masked, and whether those are the same. The
+the patient who has the number beside each message that waits, with the name and the death that message
+states and when it came. Two messages can be of two patients, so the page never joins them into one. It shows the
+national numbers too, masked, and whether those are the same. The
 page also shows what is linked to the number, when the messages came and what each brings: a death,
 a correction of the name, birth date or sex, or an address. **Another national number is the best
 sign of two patients,** such as twins, or a father and son with one name. It can also be a mistyped

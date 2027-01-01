@@ -142,6 +142,9 @@ pub struct WaitingMessage {
     pub channel: Channel,
     /// The kinds of change it states, a death first.
     pub kinds: Vec<Kind>,
+    /// The death it reports itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
     /// What it states of the patient, without an identifier.
     pub demographics: Demographics,
 }
@@ -252,7 +255,7 @@ impl fmt::Debug for Death {
 pub enum Kind {
     /// The patient died.
     Death,
-    /// The patient lives.
+    /// The patient lives, where the patient held or another message that waits died.
     Lives,
     /// A name, the birth date or the sex.
     Correction,

@@ -492,6 +492,7 @@ export const en = {
         held: 'Has the number',
         had: 'Had the number',
         said: 'In the message',
+        saidAt: (moment: string) => `Message of ${moment}`,
         source: 'Source',
         asked: 'Asked',
         times: 'Times',
@@ -546,6 +547,9 @@ export const en = {
         death: (day: string) => `Death reported: ${day}`,
         deathUndated: 'Death reported, no date given',
         deathText: 'Nobody who asks the index learns of it until you answer.',
+        deathDenied:
+            'Another message says that the patient lives. The two can be about two patients: ask the source before you answer.',
+        lastWord: 'One message reports a death and another says that the patient lives: the one that came last holds.',
         channels: { fhir: 'FHIR', v2: 'HL7 v2', pmir: 'PMIR' },
         linked: 'Linked to the number',
         person: 'Open the person',
@@ -554,7 +558,8 @@ export const en = {
         neither: 'Neither',
         oneLine: 'It is stored for the patient who has the number now, a death too.',
         anotherLine: 'The number goes to a new record, and it is stored there, a death too.',
-        neitherLine: 'It is deleted, a death too, and stored for nobody.',
+        neitherLine:
+            'Mistyped, or messages of more than one patient: all of it is deleted, a death too, and stored for nobody.',
         oneTitle: 'Are both one patient?',
         oneText:
             'Everything these messages state replaces what the number has now: also the address, the contact, a death and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',

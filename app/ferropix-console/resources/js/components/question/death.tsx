@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle, StatusBadge, useFormat } from '@fe
 import { TriangleAlertIcon } from 'lucide-react';
 
 import { useConsoleMessages } from '@/lang';
-import type { Death } from '@/types/question';
+import type { Death, Question } from '@/types/question';
 
 type Props = Readonly<{ death?: Death | null }>;
 
@@ -40,15 +40,25 @@ export function LivesAlert({ lives }: Readonly<{ lives: boolean }>) {
     ) : null;
 }
 
-/** A death that waits, above both persons. */
-export function DeathAlert({ death }: Props) {
+/** Whether one message that waits reports a death and another says that the patient lives. */
+export function contradicts(question: Question): boolean {
+    const says = (kind: 'death' | 'lives') => question.messages.some((message) => message.kinds.includes(kind));
+    return says('death') && says('lives');
+}
+
+/** A death that waits, above the persons, with another message that says that the patient lives. */
+export function DeathAlert({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
+    const { death } = question;
     const reported = useReported();
     return death ? (
         <Alert variant="destructive">
             <TriangleAlertIcon aria-hidden="true" />
             <AlertTitle>{reported(death)}</AlertTitle>
-            <AlertDescription>{q.deathText}</AlertDescription>
+            <AlertDescription>
+                <p>{q.deathText}</p>
+                {contradicts(question) ? <p>{q.deathDenied}</p> : null}
+            </AlertDescription>
         </Alert>
     ) : null;
 }

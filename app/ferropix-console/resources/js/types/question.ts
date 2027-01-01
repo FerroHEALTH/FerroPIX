@@ -67,6 +67,8 @@ export interface WaitingMessage {
     channel: Channel;
     /** The kinds of change it states, a death first. */
     kinds: Kind[];
+    /** The death it reports itself. */
+    death?: Death;
     demographics: Demographics;
 }
 

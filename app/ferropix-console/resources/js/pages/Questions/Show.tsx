@@ -35,7 +35,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                 }
             />
             <LoggedNote>{q.logged}</LoggedNote>
-            <DeathAlert death={question.death} />
+            <DeathAlert question={question} />
             <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
             {question.passes_on && question.state === 'open' ? <p className="text-sm">{q.whoseText}</p> : null}
@@ -58,12 +58,20 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (
                 <PersonsTable
-                    left={record.demographics}
-                    right={question.said}
-                    deaths={[question.held_death, question.death]}
-                    lives={question.lives}
+                    first={{
+                        id: 'held',
+                        title: question.passed ? q.had : q.held,
+                        demographics: record.demographics,
+                        death: question.held_death,
+                    }}
+                    others={messages.map((message) => ({
+                        id: message.id,
+                        title: messages.length > 1 ? q.saidAt(format.moment(message.received_at)) : q.said,
+                        demographics: message.demographics,
+                        death: message.death,
+                        lives: message.kinds.includes('lives'),
+                    }))}
                     numbers={question.numbers}
-                    titles={[question.passed ? q.had : q.held, q.said]}
                 />
             ) : (
                 <>
@@ -73,11 +81,21 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                     </p>
                     {question.before ? (
                         <PersonsTable
-                            left={question.before}
-                            right={record.demographics}
-                            deaths={[question.before_death, question.held_death]}
+                            first={{
+                                id: 'before',
+                                title: q.before,
+                                demographics: question.before,
+                                death: question.before_death,
+                            }}
+                            others={[
+                                {
+                                    id: 'now',
+                                    title: q.now,
+                                    demographics: record.demographics,
+                                    death: question.held_death,
+                                },
+                            ]}
                             numbers={question.numbers}
-                            titles={[q.before, q.now]}
                         />
                     ) : null}
                 </>

@@ -469,9 +469,12 @@ read as follows:
 | The message | What FerroPIX does |
 |---|---|
 | agrees with the patient who has the number now | it is of that patient |
-| states the period it was stored with for a former holder | it is of that former holder: this is how you send a late correction or a death |
+| states the period it was stored with for a former holder, with its first day | it is of that former holder: this is how you send a late correction or a death |
+| states the last day alone that a former holder was stored with | it is of that former holder when it agrees with them and not with the patient who has the number now. Refused when it agrees with neither |
+| states a last day alone that both were stored with, and agrees with the patient who has the number now alone | it is of that patient. Refused when a former holder was stored with the same name, birth date and sex before: it is then a late message about them |
 | agrees with a former holder and states a period of now | refused: the patient who has it now is not written over |
-| states the period held of the patient who has it now, with its first day | it is of the patient who has it now: this is how you send a correction. Refused when it agrees with something a former holder was stored with before: it is then a late message about them |
+| states the period held of the patient who has it now, with its first day | it is of the patient who has it now: this is how you send a correction. Refused when it agrees with something a former holder was stored with before: it is then a late message about them. Without a full birth date the name decides: refused when a former holder had it and the present one has another |
+| is older than the message that stated the period held, and states the same first day (HL7 v2 alone, by EVN-2) | it is of the patient who has it now, also with a former name, and it changes nothing that is newer. Refused when a former holder was stored with what it states |
 | states another period of now | refused: a former holder can have sent it before their number ended, and it can be the next patient's |
 | would change the given name and the birth date of the patient it is of | refused |
 | states none of these | refused |
@@ -491,7 +494,7 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
 | a removal (ITI-104 only) | The patient, with the last day of the number |
-| a merge into or out of a number that may be over or had another holder, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
+| a merge into or out of a number that may be over, had another holder or was removed once, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
 
 - **Without periods FerroPIX cannot tell a next holder from a correction,** nor after a
   restore from a backup that does not hold the last day. Send each number with its first and

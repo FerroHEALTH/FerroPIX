@@ -181,9 +181,9 @@ such a change as well.
 From 1 January, under a number whose last day is over:
 
 - a patient sent unchanged stays one patient, with a new period, with the old one or with none.
-  One without a full birth date or a given name does so only with the period sent before. One
-  such message is refused: it states a last day alone that another patient of that number had
-  too. Send a period with a first day;
+  One without a full birth date or a given name does so only with the period sent before. A
+  message with a last day alone that another patient of that number had too is of the one it alone
+  agrees with. Otherwise it is refused: send a period with a first day;
 - a change that states the period sent before stays with the patient. When that was a last day
   alone, such as the expiry date of a card, this holds only for a number that nobody else had
   and that was never removed;

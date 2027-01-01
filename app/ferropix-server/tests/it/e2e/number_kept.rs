@@ -29,6 +29,9 @@ use super::{BSN_SYSTEM, bsn};
 /// The last day of the old card, and a new card that begins two weeks after it.
 const CARD: &str = "/2999-12-31";
 const AFTER_A_GAP: &str = "3000-01-15/";
+/// A period that is over, and the use of a number that is.
+const OVER: &str = "/2020-12-31";
+const OLD: &str = "old";
 /// Moments before that last day, after it, and after the later new card began.
 const BEFORE: &str = "2999-12-30T08:00:00Z";
 const NEW_YEAR: &str = "3000-01-02T08:00:00Z";
@@ -207,27 +210,38 @@ async fn between_two_periods_a_number_does_not_find_another_patient_who_carries_
     }
 }
 
-/// Sends the hospital's `H-1` with the number at `0` for `period`, or without it for `None`, over
-/// ITI-104 or ITI-8, as the message `count`.
-async fn hospital(v2: &V2, fhir: bool, count: usize, period: Option<&str>) {
-    let days = period.map(|period| period.split_once('/').unwrap_or_default());
-    if fhir {
-        let number = days.map(|(start, end)| {
-            let mut stated = json!({});
-            for (name, day) in [("start", start), ("end", end)] {
-                if !day.is_empty() {
-                    stated[name] = json!(day);
-                }
+/// The number at `0` as ITI-104 lists it, once for each period of `periods` between two `+`.
+fn listed(periods: &str) -> Vec<Value> {
+    let one = |period: &str| {
+        let Some((start, end)) = period.split_once('/') else {
+            return json!({"system": BSN_SYSTEM, "value": bsn(0).expose(), "use": period});
+        };
+        let mut stated = json!({});
+        for (name, day) in [("start", start), ("end", end)] {
+            if !day.is_empty() {
+                stated[name] = json!(day);
             }
-            valid(BSN_SYSTEM, bsn(0).expose(), &stated)
-        });
-        let numbers: Vec<Value> = number.into_iter().collect();
+        }
+        valid(BSN_SYSTEM, bsn(0).expose(), &stated)
+    };
+    periods.split('+').map(one).collect()
+}
+
+/// Sends the hospital's `H-1` with the number at `0` for `period`, or without it for `None`, over
+/// ITI-104 or ITI-8, as the message `count`. The number is listed once for each period between
+/// two `+`, and [`OLD`] is no period but the use `old` of ITI-104.
+async fn hospital(v2: &V2, fhir: bool, count: usize, period: Option<&str>) {
+    if fhir {
+        let numbers = period.map_or_else(Vec::new, listed);
         fed(&v2.pix, (HOSPITAL_DOMAIN, "H-1", "Mira"), &numbers).await;
     } else {
-        let number = days.map_or_else(String::new, |(start, end)| {
+        let periods = period.into_iter().flat_map(|period| period.split('+'));
+        let number = periods.map(|period| {
+            let (start, end) = period.split_once('/').unwrap_or_default();
             let (first, last) = (start.replace('-', ""), end.replace('-', ""));
             format!("~{}^^^{first}^{last}", bsn_cx(0))
         });
+        let number: String = number.collect();
         let control = format!("H-{count}");
         let pid3 = format!("H-1^^^HOSP{number}");
         let text = adt("A08", &control, &pid3, 0, "19800229");
@@ -283,5 +297,66 @@ async fn a_number_a_message_does_not_list_leaves_the_record_with_its_next_period
         found(&v2.pix, &[], "not listed").await;
         Clock::of(&v2.pix).to(at(NEW_YEAR)).await;
         found(&v2.pix, &[], "after New Year").await;
+    }
+}
+
+/// Holds that nobody has the number until the later new card begins, and then `person`.
+async fn over_until_it_begins(v2: &V2, person: &[String], case: &str) {
+    found(&v2.pix, &[], case).await;
+    let mut clock = Clock::of(&v2.pix);
+    for (day, valid) in [(BEFORE, false), (NEW_YEAR, false), (BEGUN, true)] {
+        clock.to(at(day)).await;
+        let persons = if valid { person } else { &[] };
+        found(&v2.pix, persons, &format!("{day}, {case}")).await;
+    }
+}
+
+#[tokio::test]
+async fn a_carried_number_stated_as_over_beside_its_next_period_is_over_at_once() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (fhir, over) in [(true, OVER), (true, OLD), (false, OVER)] {
+        for old in ["2010-01-01/", CARD] {
+            let v2 = started().await;
+            hospital(&v2, fhir, 1, Some(old)).await;
+            let person = owner(&v2.pix, HOSPITAL_DOMAIN, "H-1").await;
+            found(&v2.pix, &person, old).await;
+            let both = format!("{over}+{AFTER_A_GAP}");
+            // Each message of the patient lists both.
+            hospital(&v2, fhir, 2, Some(&both)).await;
+            hospital(&v2, fhir, 3, Some(&both)).await;
+            let case = format!("{old} and {both}, ITI-104 {fhir}");
+            over_until_it_begins(&v2, &person, &case).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_number_stated_as_over_beside_its_next_period_is_over_at_once() {
+    if !e2e_enabled() {
+        return;
+    }
+    for (fhir, over) in [(true, OVER), (true, OLD), (false, OVER)] {
+        for old in ["2010-01-01/", CARD] {
+            let v2 = started().await;
+            let both = format!("{over}+{AFTER_A_GAP}");
+            let mut person = Vec::new();
+            for (recorded, periods) in [("100000", old), ("120000", &both), ("130000", &both)] {
+                if fhir {
+                    let mut body = patient(FIRST, 0, &Value::Null);
+                    body["identifier"] = json!(listed(periods));
+                    taken(&v2.pix, 0, &body).await;
+                } else {
+                    event(&v2, recorded, periods).await;
+                }
+                if periods == old {
+                    person = answered(&v2.pix).await;
+                    assert_eq!(1, person.len(), "{old}");
+                }
+            }
+            let case = format!("{old} and {both}, ITI-104 {fhir}");
+            over_until_it_begins(&v2, &person, &case).await;
+        }
     }
 }

@@ -39,6 +39,20 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
             {question.passes_on && question.state === 'open' ? <p className="text-sm">{q.whoseText}</p> : null}
+            {question.passes_on && question.state === 'open' && !question.lives ? (
+                <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+                    {[
+                        [q.one, q.oneLine],
+                        [q.another, q.anotherLine],
+                        [q.neither, q.neitherLine],
+                    ].map(([answer, line]) => (
+                        <div key={answer} className="sm:contents">
+                            <dt className="font-medium">{answer}</dt>
+                            <dd className="text-muted-foreground">{line}</dd>
+                        </div>
+                    ))}
+                </dl>
+            ) : null}
             {question.joined ? <p className="text-sm">{q.joinedText(question.lives ? q.died : q.another)}</p> : null}
             {question.passed ? <p className="text-sm">{q.passedText(question.lives ? q.died : q.another)}</p> : null}
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}

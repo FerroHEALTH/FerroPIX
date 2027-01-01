@@ -552,6 +552,9 @@ export const en = {
         one: 'One patient',
         another: 'Another patient',
         neither: 'Neither',
+        oneLine: 'It is stored for the patient who has the number now, a death too.',
+        anotherLine: 'The number goes to a new record, and it is stored there, a death too.',
+        neitherLine: 'It is deleted, a death too, and stored for nobody.',
         oneTitle: 'Are both one patient?',
         oneText:
             'Everything these messages state replaces what the number has now: also the address, the contact, a death and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',

@@ -559,6 +559,9 @@ export const nl: ConsoleMessages = {
         one: 'Eén patiënt',
         another: 'Andere patiënt',
         neither: 'Geen van beiden',
+        oneLine: 'Het wordt opgeslagen bij de patiënt die het nummer nu heeft, ook een overlijden.',
+        anotherLine: 'Het nummer gaat naar een nieuw record, en daar wordt het opgeslagen, ook een overlijden.',
+        neitherLine: 'Het wordt verwijderd, ook een overlijden, en voor niemand opgeslagen.',
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
             'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact, een overlijden en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',

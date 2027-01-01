@@ -121,11 +121,14 @@ fn passed() -> serde_json::Value {
 /// name and a death came since.
 fn whose() -> serde_json::Value {
     let child = json!({
-        "names": [{ "family": "Example" }], "birth_date": "2026-12-12", "gender": "female"
+        "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen" }], "birth_date": "2026-12-12", "gender": "female"
     });
     let named = with(
         child.clone(),
-        vec![(String::from("/names/0/given"), json!(["Alex"]))],
+        vec![(
+            String::from("/names/0/given"),
+            json!(["Wilhelmina Theodora", "Alexandrina"]),
+        )],
     );
     with(
         question(WHOSE, "open"),
@@ -179,8 +182,8 @@ fn questions() -> serde_json::Value {
     let whose = with(
         row(
             WHOSE,
-            "Example",
-            "Alex Example",
+            "van Voorbeeld-Verzonnen tot Nergenshuizen",
+            long,
             2,
             json!({ "date": "2026-12-17" }),
         ),

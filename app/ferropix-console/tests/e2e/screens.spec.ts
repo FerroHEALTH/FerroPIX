@@ -408,6 +408,11 @@ test('a question whose a number is has three answers, and each names its effect'
     await page.goto(`/questions/${WHOSE}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Whose number is this?' })).toBeVisible();
     await expect(page.getByText('Another patient had this number before')).toContainText('or of neither?');
+    await expect(page.getByRole('definition')).toHaveText([
+        'It is stored for the patient who has the number now, a death too.',
+        'The number goes to a new record, and it is stored there, a death too.',
+        'It is deleted, a death too, and stored for nobody.',
+    ]);
     await page.getByLabel('Reason').fill('Asked the ward');
     await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
     await capture(page, 'question-whose');

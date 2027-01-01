@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::decisions::{body, candidate, decide, queue};
 use super::pixm::{Harness, synthetic_seeds};
-use super::silent::of;
+use super::silent::{ago, of};
 use super::unread::fed;
 use super::{BSN_SYSTEM, bsn};
 
@@ -107,6 +107,27 @@ async fn a_pair_that_the_name_and_birth_date_make_as_well_stays() {
         fed(&harness, HOSPITAL_DOMAIN, "H-1", &second).await;
         assert_eq!(vec!["open"], statuses(&harness).await, "number {number}");
     }
+    assert_eq!(0, withdrawn(&harness).await);
+}
+
+#[tokio::test]
+async fn two_who_may_be_children_of_one_birth_go_on_waiting_without_the_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let born = ago(400);
+    let nameless = |value: &str, number: usize| {
+        let said = json!({"identifier": [
+            {"system": HOSPITAL_DOMAIN, "value": value},
+            {"system": BSN_SYSTEM, "value": bsn(number).expose()}
+        ]});
+        of(&born, &["Baby girl"], said)
+    };
+    for (value, number) in [("H-1", 0), ("H-2", 0), ("H-2", 1)] {
+        fed(&harness, HOSPITAL_DOMAIN, value, &nameless(value, number)).await;
+    }
+    assert_eq!(vec!["open"], statuses(&harness).await);
     assert_eq!(0, withdrawn(&harness).await);
 }
 

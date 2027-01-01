@@ -39,7 +39,13 @@ const grades: readonly Grade[] = ['certain', 'probable', 'possible', 'certainly-
 
 const waits = [7, 14, 30] as const;
 
-const statusTones = { open: 'info', linked: 'ok', 'not-a-match': 'neutral', deferred: 'warn', withdrawn: 'neutral' } as const;
+const statusTones = {
+    open: 'info',
+    linked: 'ok',
+    'not-a-match': 'neutral',
+    deferred: 'warn',
+    withdrawn: 'neutral',
+} as const;
 
 /** The query string of `filters`, with the pair `pair` open beside the list. */
 function queryOf(filters: Filters, pair?: string): Record<string, string> {

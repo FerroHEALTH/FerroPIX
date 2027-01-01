@@ -453,6 +453,9 @@ export const en = {
         deferredUntil: (by: string, day: string) => `Deferred by ${by} until ${day}.`,
         thisPair: 'This pair',
         nothing: 'Nothing that both state',
+        withdrawnTitle: (at: string) => `This pair closed by itself, ${at}`,
+        withdrawn:
+            'The two records have no number in common any more, and nothing else made them a pair. There is nothing to do.',
         decided: (status: string, by: string, at: string) => `${status} by ${by}, ${at}.`,
     },
     decide: {

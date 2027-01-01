@@ -460,6 +460,9 @@ export const nl: ConsoleMessages = {
         deferredUntil: (by: string, day: string) => `Uitgesteld door ${by} tot ${day}.`,
         thisPair: 'Dit paar',
         nothing: 'Niets dat beide vermelden',
+        withdrawnTitle: (at: string) => `Dit paar is vanzelf gesloten, ${at}`,
+        withdrawn:
+            'De twee records hebben geen nummer meer gemeen, en verder maakte niets hen een paar. U hoeft niets te doen.',
         decided: (status: string, by: string, at: string) => `${status} door ${by}, ${at}.`,
     },
     decide: {

@@ -9,10 +9,22 @@ import { MaybeTwins } from '@/components/pair/maybe-twins';
 import { useConsoleMessages } from '@/lang';
 import type { Pair } from '@/types/pair';
 
-/** What a steward has to know of a waiting pair before its fields: what bars a link, first, and what changed. */
+/**
+ * What a steward has to know of a pair before its fields: what bars a link, first, and what changed, or that it
+ * closed by itself.
+ */
 export function PairNotices({ pair }: Readonly<{ pair: Pair }>) {
     const p = useConsoleMessages().pair;
     const format = useFormat();
+    if (pair.status === 'withdrawn') {
+        return (
+            <Alert>
+                <InfoIcon aria-hidden="true" />
+                <AlertTitle>{p.withdrawnTitle(pair.decided_at ? format.moment(pair.decided_at) : '')}</AlertTitle>
+                <AlertDescription>{p.withdrawn}</AlertDescription>
+            </Alert>
+        );
+    }
     return (
         <>
             <ConflictAlert conflicts={pair.link.conflicts} />

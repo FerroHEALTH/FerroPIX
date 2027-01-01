@@ -558,15 +558,20 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   let a steward look at the patient afterwards, and take the record out when it is linked to
   records of the wrong person. Never do this for the next holder of a number: it writes over
   the one before.
-- **A patient without a full birth date or a given name: send them unchanged first.** When their
-  number had another holder before or was removed once, a message is theirs only when all it says
-  is what FerroPIX holds of them. Over ITI-104 that is the whole patient. Such a message may set the
-  first day of the number. Then send the change with that same first day. It is refused
-  when it could be about a former holder as well, or about a child under five whose number may have
-  passed on, such as twins without a name: send the period held, with its first day, each time.
-  It is refused too while a question about the number waits for a data steward: let them answer first.
-  After a removal the same message gets the record back, but not for a child under five, who
-  gets a new record.
+- **A patient without a full birth date or a given name: send the first day of the number from the
+  start.** Put it in the first message about them under the number, and in every one after that. That
+  is the first message after a removal, or the first one of the next child. From then on the period
+  says whose message it is, and their name and birth date can be corrected.
+- **Without that first day, under a number that was removed once or had another holder before, such a
+  message stores nothing.** When all it says is what FerroPIX holds, it is taken, and it changes
+  nothing. A first or a last day, another number, a death or a confidentiality in it that is not held
+  is not stored, and the answer has a warning that names it. Each other change is refused. Was the number only
+  removed once? Remove it again, then send the patient with the first day. They then have a new
+  record, and a data steward sees the two as a pair. Had another patient the number before? Then
+  it cannot be removed, and no message stores the change.
+- **After a removal the unchanged message gets the record back,** when it says nothing that is not
+  held. A child under five gets a new record instead, since two children of one birth can have no name
+  yet. Once one of them had the number, a message without a name and a first day is refused.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

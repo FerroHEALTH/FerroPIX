@@ -509,6 +509,8 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one; if the identifier does end, send the last day again",
                 ),
+                Why::KnownDays => (at(None), ErrorCode::Accepted, DAYS_NOT_STORED),
+                Why::Known => (at(None), ErrorCode::Accepted, NUMBER_NOT_STORED),
                 Why::PassedOn => (
                     at(None),
                     ErrorCode::Accepted,
@@ -539,7 +541,24 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         })
         .chain(read.carried.iter().flat_map(undated))
         .chain(changes(applied.changed))
+        .chain(death_not_stored(applied))
         .collect()
+}
+
+/// What the days of the identifier fed are told that a message taken as known states.
+const DAYS_NOT_STORED: &str = "the valid days are not stored: the patient held has no given name or full birth date, so this message stores nothing; only if nobody else had the number: remove it over ITI-104, then send the patient with the first valid day and a new MSH-10";
+
+/// What another identifier is told that such a message states.
+const NUMBER_NOT_STORED: &str = "the number or its days are not stored: the patient held has no given name or full birth date, so nothing is; only if nobody else had the first number: remove that one over ITI-104, then send all with its first valid day and a new MSH-10";
+
+/// What a death is told that a message taken as known states.
+const DEATH_NOT_STORED: &str = "the death is not stored as stated: the patient held has no given name or full birth date, so nothing is; only if nobody else had the number: remove it over ITI-104, then send all with its first valid day and a new MSH-10";
+
+/// The warning for the death the message of `applied` states that is not stored.
+fn death_not_stored(applied: &Applied) -> Option<Error> {
+    let stated = applied.known.is_some_and(|known| known.death);
+    let at = || location("PID", 1, 30, None, None);
+    stated.then(|| warning_at(at(), ErrorCode::Accepted, DEATH_NOT_STORED))
 }
 
 /// What a changed given name is told.

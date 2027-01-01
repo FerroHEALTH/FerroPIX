@@ -205,7 +205,7 @@ impl Feeder {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
                 head,
-                from: None,
+                ..Target::default()
             });
         }
         let now = jiff::Timestamp::now();
@@ -233,7 +233,7 @@ impl Feeder {
             return Ok(Target {
                 locked: locked.map(|locked| locked.asked(holder)),
                 head,
-                from: None,
+                ..Target::default()
             });
         };
         // Boxed, so the other messages do not carry its size.
@@ -250,12 +250,24 @@ impl Feeder {
         &self,
         transaction: &mut PgConnection,
         (revising, patient, context): (&Revising<'m>, &'m Patient, &Context),
-        identity: &attempt::Identity,
+        (domains, identity): (&Arc<Domains>, &attempt::Identity),
         under: Option<&str>,
     ) -> Result<(Target, Standing, Heard<'m>), FeedError> {
         let periods = own_periods(identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
-        let target = self.held(&mut *transaction, fed, identity, under).await?;
+        let mut target = self.held(&mut *transaction, fed, identity, under).await?;
+        if let (Some(record), Some(death)) = (target.locked, target.known) {
+            let (said, under) = ((patient, periods.as_deref()), (domains, identity));
+            // Boxed, so the other messages do not carry its size.
+            let known = self.known(&mut *transaction, (&record, death), said, under, context);
+            let told = Box::pin(known).await?;
+            if !record.removed {
+                target.told = Some(Box::new(told));
+            } else if told.says_more() {
+                ended::pass_on(&mut *transaction, &self.store, record.id).await?;
+                target = Target::next(record.id);
+            }
+        }
         let asked = |one: &Locked| one.question.stands() && one.holder == Holder::Local;
         if let Some(asked) = target.locked.filter(asked) {
             // Boxed, so the other messages do not carry its size.
@@ -322,8 +334,12 @@ impl Feeder {
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let sent = (revising, message, context);
-        let standing = self.standing(&mut *transaction, sent, identity, under);
-        let (Target { locked, head, from }, mut stated, said) = standing.await?;
+        let standing = self.standing(&mut *transaction, sent, (&*domains, &*identity), under);
+        let (mut target, mut stated, said) = standing.await?;
+        if let Some(told) = target.told.take() {
+            return Ok(*told);
+        }
+        let (locked, head, from) = (target.locked, target.head, target.from);
         let (revising, message) = (&said.revising, said.patient());
         let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
         let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
@@ -341,12 +357,7 @@ impl Feeder {
             over = stands(&mut *transaction, (locked, &stated), identity).await?;
         }
         let patient = completed.as_ref().map_or(message, |made| &made.patient);
-        let attempt::Identity {
-            domain,
-            value,
-            carried,
-            own,
-        } = &*identity;
+        let (domain, value, carried) = (&identity.domain, &identity.value, &identity.carried);
         let fed = Fed::new(patient, carried, locked)?.stating(completed.as_ref(), revising.stated);
         let fed = asking(fed, message, locked, revising);
         let locked = match locked {
@@ -362,7 +373,7 @@ impl Feeder {
             (&domains.local, &domains.numbers),
             domain.kind == DomainKind::Master,
         );
-        me.own = valid_own(domain, *own, stated.periods.as_deref()).filter(|_own| !over);
+        me.own = valid_own(domain, identity.own, stated.periods.as_deref()).filter(|_own| !over);
         me.identity = revising.master.map(|master| master.identity);
         me.current = link::Current::Read(locked.person);
         if locked.reissued() {
@@ -590,23 +601,18 @@ async fn told_apart(
 /// Returns what the revision of `locked` did, which `linked` it, its
 /// identifiers read under `domains`.
 fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
+    let action = if locked.created {
+        Action::Create
+    } else {
+        Action::Update
+    };
     Applied {
-        action: if locked.created {
-            Action::Create
-        } else {
-            Action::Update
-        },
-        record: locked.id,
-        person: linked.person,
         merged: linked.merged,
         minted: linked.minted,
         candidates: linked.candidates,
         scored: linked.scored,
         domains: Some(domains),
-        declined: Vec::new(),
-        passed_on: false,
-        period: None,
-        changed: Changed::default(),
         standing: locked.question.stands() && !locked.removed,
+        ..Applied::of(action, locked.id, linked.person)
     }
 }

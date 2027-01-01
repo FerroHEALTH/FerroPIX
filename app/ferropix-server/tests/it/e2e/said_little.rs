@@ -4,13 +4,22 @@
 //! A patient of whom no given name or no full birth date is known, under a number that was
 //! removed once or that another patient had (#1417, #1433), behind `FERROPIX_E2E`. No
 //! specification governs this: our own design. Every name, date and identifier is synthetic.
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test seam: the bodies and answers are JSON values"
+)]
 
 use ferropix_testkit::containers::e2e_enabled;
+use serde_json::json;
 
-use super::fed_message::{FACES, ILSE, MIRA, Message, Sent};
+use super::BSN_SYSTEM;
+use super::bsn;
+use super::fed_message::{AHEAD, FACES, Face, ILSE, MIRA, Message, Sent};
+use super::told::warned;
 
-/// A first day of the number, and a period of it that is over.
+/// A first day of the number, another one, and a period of it that is over.
 const SINCE: (&str, &str) = ("2021-01-01", "");
+const LATER: (&str, &str) = ("2022-01-01", "");
 const OVER: (&str, &str) = ("2010-01-01", "2020-01-31");
 
 /// Mira without a full birth date, and without a given name.
@@ -24,6 +33,34 @@ async fn applied(sent: &mut Sent, message: Message) {
     assert!(sent.send(message).await.is_some(), "{message:?}");
 }
 
+/// Every row the store holds of the records, their numbers and their periods.
+async fn stored(sent: &Sent) -> String {
+    sqlx::query_scalar(
+        "SELECT concat_ws(E'\\n',
+             (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM pix.source_record r),
+             (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.record_id, v.version)
+              FROM pix.source_record_version v),
+             (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM pix.carried_identifier c),
+             (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.carried_id) FROM pix.identifier_period p),
+             (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM pix.identifier_ahead a),
+             (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM pix.link l),
+             (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM pix.candidate c),
+             (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.record_id)
+              FROM pix.record_confidentiality c))",
+    )
+    .fetch_one(sent.store().pool())
+    .await
+    .expect("the store reads")
+}
+
+/// Sends `message`, which is taken as known with a warning at each of `fields`: nothing of it
+/// is stored.
+async fn known(sent: &mut Sent, message: Message, fields: &[&'static str]) {
+    let before = stored(sent).await;
+    sent.taken(message, fields).await;
+    assert_eq!(before, stored(sent).await, "{message:?}");
+}
+
 #[tokio::test]
 async fn a_patient_of_whom_little_is_known_gets_the_record_back_after_a_removal() {
     if !e2e_enabled() {
@@ -35,8 +72,8 @@ async fn a_patient_of_whom_little_is_known_gets_the_record_back_after_a_removal(
             applied(&mut sent, who).await;
             sent.remove(who).await;
             applied(&mut sent, who).await;
-            applied(&mut sent, who).await;
             sent.has(who, 1).await;
+            known(&mut sent, who, &[]).await;
             // Whoever differs in one thing is not taken for them.
             for other in [
                 who.family("Verschuur"),
@@ -51,16 +88,23 @@ async fn a_patient_of_whom_little_is_known_gets_the_record_back_after_a_removal(
 }
 
 #[tokio::test]
-async fn a_patient_of_whom_little_is_known_sets_the_first_day_and_is_then_corrected() {
+async fn after_a_removal_a_message_that_says_more_begins_a_new_record() {
     if !e2e_enabled() {
         return;
     }
     for face in FACES {
         for who in LITTLE {
+            for more in [who.on(SINCE), who.national(1), who.died()] {
+                let mut sent = Sent::start(face).await;
+                applied(&mut sent, who).await;
+                sent.remove(who).await;
+                applied(&mut sent, more).await;
+                sent.has(who, 2).await;
+            }
+            // With its first day the patient can be corrected from then on.
             let mut sent = Sent::start(face).await;
-            applied(&mut sent, ILSE.on(OVER)).await;
             applied(&mut sent, who).await;
-            // The patient unchanged, and then the change with the same first day.
+            sent.remove(who).await;
             applied(&mut sent, who.on(SINCE)).await;
             applied(&mut sent, who.family("Proefsma").on(SINCE)).await;
             sent.has(who.family("Proefsma"), 2).await;
@@ -69,7 +113,106 @@ async fn a_patient_of_whom_little_is_known_sets_the_first_day_and_is_then_correc
 }
 
 #[tokio::test]
-async fn a_message_that_says_little_and_fits_a_former_holder_sets_no_first_day() {
+async fn a_message_that_says_little_stores_no_day_no_number_and_no_death() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for who in LITTLE {
+            let mut sent = Sent::start(face).await;
+            applied(&mut sent, ILSE.on(OVER)).await;
+            applied(&mut sent, who).await;
+            sent.has(who, 2).await;
+            known(&mut sent, who, &[]).await;
+            known(&mut sent, who.on(SINCE), &["number"]).await;
+            known(&mut sent, who.national(1), &["number"]).await;
+            known(&mut sent, who.died(), &["death"]).await;
+            // The day was not stored, so it proves nothing for the next message.
+            sent.refused(who.family("Proefsma").on(SINCE)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_says_little_leaves_the_first_day_and_the_death_held() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for who in LITTLE {
+            let mut sent = Sent::start(face).await;
+            applied(&mut sent, ILSE.on(OVER)).await;
+            applied(&mut sent, who.died().on(SINCE)).await;
+            known(&mut sent, who.died(), &[]).await;
+            known(&mut sent, who.died().on(LATER), &["number"]).await;
+            known(&mut sent, who.lives(), &["death"]).await;
+            // An ITI-104 request states the whole patient, and an ITI-8 message what it holds.
+            let left_out: &[&str] = if face == Face::Fhir { &["death"] } else { &[] };
+            known(&mut sent, who, left_out).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_a_father_without_a_birth_date_is_not_written_over_the_son() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::V2).await;
+    applied(&mut sent, MIRA).await;
+    sent.remove(MIRA).await;
+    applied(&mut sent, MIRA).await;
+    known(&mut sent, MIRA.born("").on(SINCE), &["number"]).await;
+    sent.refused(MIRA.born("1920-05-06").on(SINCE)).await;
+    sent.has(MIRA, 1).await;
+}
+
+#[tokio::test]
+async fn under_a_number_that_may_be_over_a_message_that_says_little_begins_a_new_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for who in LITTLE {
+            for days in [("", ""), SINCE] {
+                let mut sent = Sent::start(face).await;
+                applied(&mut sent, who.on(AHEAD)).await;
+                sent.new_year().await;
+                applied(&mut sent, who.on(days)).await;
+                sent.has(who, 2).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_confidentiality_in_a_message_that_says_little_is_not_stored_and_told() {
+    if !e2e_enabled() {
+        return;
+    }
+    let who = LITTLE[0];
+    let mut sent = Sent::start(Face::Fhir).await;
+    applied(&mut sent, ILSE.on(OVER)).await;
+    applied(&mut sent, who).await;
+    let before = stored(&sent).await;
+    let mut patient = who.patient();
+    patient["meta"] = json!({"security": [{
+        "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+        "code": "R"
+    }]});
+    let body = serde_json::from_value(patient).expect("a patient");
+    let answer = sent.pix().feed(BSN_SYSTEM, bsn(0).expose(), &body).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    let places: Vec<String> = warned(&answer.json()["issue"])
+        .into_iter()
+        .map(|(place, _code)| place)
+        .collect();
+    assert_eq!(vec!["Patient.meta.security".to_owned()], places);
+    assert_eq!(before, stored(&sent).await);
+}
+
+#[tokio::test]
+async fn a_message_that_says_little_and_fits_a_former_holder_is_refused() {
     if !e2e_enabled() {
         return;
     }
@@ -87,7 +230,7 @@ async fn a_message_that_says_little_and_fits_a_former_holder_sets_no_first_day()
         let mut sent = Sent::start(face).await;
         applied(&mut sent, CHILD.on(OVER)).await;
         applied(&mut sent, CHILD.sex("male")).await;
-        applied(&mut sent, CHILD.sex("male").on(SINCE)).await;
+        known(&mut sent, CHILD.sex("male"), &[]).await;
     }
 }
 
@@ -103,6 +246,13 @@ async fn a_nameless_child_is_not_given_the_record_of_a_twin_that_was_removed() {
         applied(&mut sent, CHILD).await;
         sent.has(CHILD, 2).await;
         sent.refused(CHILD.on(SINCE)).await;
+        // With the first day in the first message after the removal the child can be named.
+        let mut sent = Sent::start(face).await;
+        applied(&mut sent, CHILD).await;
+        sent.remove(CHILD).await;
+        applied(&mut sent, CHILD.on(SINCE)).await;
+        applied(&mut sent, CHILD.given("Nora").on(SINCE)).await;
+        sent.has(CHILD.given("Nora"), 2).await;
     }
 }
 

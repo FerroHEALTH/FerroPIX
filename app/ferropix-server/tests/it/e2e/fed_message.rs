@@ -332,6 +332,7 @@ impl Sent {
         let field = |place: &String| match place.as_str() {
             "Patient.name" | "PID^1^5" => "name",
             "Patient.birthDate" | "PID^1^7" => "birth date",
+            "Patient.deceased" | "PID^1^30" => "death",
             _ => "number",
         };
         Some(places.iter().map(field).collect())

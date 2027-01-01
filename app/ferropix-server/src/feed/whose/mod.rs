@@ -20,7 +20,7 @@ use sqlx::PgConnection;
 use crate::feed::change::Stated;
 use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
-use crate::feed::{FeedError, Feeder, attempt, ended, store, waiting};
+use crate::feed::{Applied, FeedError, Feeder, attempt, ended, store, waiting};
 use crate::matching::features::{self, Changed};
 use crate::matching::subject::Subject;
 use crate::matching::{conflict, placeholder};
@@ -28,11 +28,11 @@ use crate::store::record::{self, Domain, RecordId};
 use crate::store::{StoreError, demographics};
 
 use self::former::{Former, former_holders, said_by, undated, was_said};
-use self::little::Present;
+use self::little::Death;
 use self::periods::{Periods, When, start};
 
 mod former;
-mod little;
+pub(super) mod little;
 pub(super) mod periods;
 
 /// What the period that is held of a holder says of the message.
@@ -167,11 +167,16 @@ pub(super) struct Target {
     pub head: Option<Head>,
     /// The record whose identifier the new one has.
     pub from: Option<RecordId>,
+    /// What the message says of the death when it repeats what is held of a patient of whom little
+    /// is known. It stores nothing, and gets a removed record back when it says nothing else.
+    pub known: Option<Death>,
+    /// What its Source is told when nothing of it is stored.
+    pub told: Option<Box<Applied>>,
 }
 
 impl Target {
     /// Returns that of a message that begins a record, to which `from` passed its identifier.
-    fn next(from: RecordId) -> Self {
+    pub(in crate::feed) fn next(from: RecordId) -> Self {
         Self {
             from: Some(from),
             ..Self::default()
@@ -179,9 +184,37 @@ impl Target {
     }
 }
 
+/// Returns that of a message that is about the former holder `one`, with the head of the record
+/// when the message is `completing` it.
+async fn former_target(
+    connection: &mut PgConnection,
+    one: &Former,
+    completing: bool,
+) -> Result<Target, FeedError> {
+    let began = record::began(one.began)?;
+    let locked = Locked::former(one.id, one.head, one.person, began, one.death_kept);
+    let head = if completing {
+        write::head(connection, &locked).await?
+    } else {
+        None
+    };
+    Ok(Target {
+        locked: Some(locked),
+        head,
+        ..Target::default()
+    })
+}
+
 /// What is held of the present holder: the period, whether it may be over, the demographics
 /// and when the message was that stated the period, in microseconds.
 type PresentRow = (Option<String>, bool, String, Option<i64>);
+
+/// Whether the patient `fed` can be one of two children of one birth who have no name yet: under
+/// five, or without a birth date.
+fn may_have_a_twin(fed: &Subject) -> bool {
+    fed.birth
+        .is_none_or(|birth| birth.young_at(Timestamp::now()))
+}
 
 /// Whether the `period` held of the present holder says who a message means that states it among
 /// `periods`, beside the `former` ones. `past` says that the identifier had another holder or was
@@ -234,19 +267,16 @@ impl Feeder {
         .await
         .map_err(store)?;
         let rows = former_holders(transaction, domain, own).await?;
-        let holds = Present {
-            record: &present,
-            demographics: &text,
-            head: head.as_ref(),
-            over: over || present.removed,
-        };
-        let message = (patient, &fed, stated);
-        // Boxed, so the other messages do not carry its size.
-        let repeats = Box::pin(self.repeats(transaction, &holds, message, &rows)).await?;
         if present.removed {
-            let agrees = repeats || common(&fed, periods, (&text, None), false)?.agrees;
+            let message = (patient, &fed, stated);
+            let agrees = common(&fed, periods, (&text, None), false)?.agrees;
             return self
-                .after_removal(transaction, (present, head), agrees)
+                .after_removal(
+                    transaction,
+                    (present, head, &text),
+                    (message, agrees),
+                    &rows,
+                )
                 .await;
         }
         let past = present.reissued() || present.returned() || present.lifted();
@@ -254,8 +284,7 @@ impl Feeder {
         let proof = periods
             .zip(on_file)
             .is_some_and(|(all, held)| proves(held, all, past, &rows));
-        let mut holder = common(&fed, periods, (&text, on_file), proof)?;
-        holder.agrees |= repeats;
+        let holder = common(&fed, periods, (&text, on_file), proof)?;
         let former = rows
             .iter()
             .map(|one| one.in_common(&fed, periods))
@@ -279,61 +308,108 @@ impl Feeder {
         // A last day that a former holder has, or a day two began on, does not say who.
         let shared = former.iter().any(|one| one.period != Held::Unstated);
         let doubted = found == Whose::Present && (!holder.agrees || shared);
-        match found {
-            Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),
+        let refused = match found {
+            Whose::Present if renewed => Some(Unclear::Renewed),
             Whose::Present if doubted && was_said(transaction, &rows, (&fed, &text)).await? => {
-                Err(FeedError::HolderUnclear(late(when)))
+                Some(late(when))
             }
+            Whose::Returned => Some(Unclear::Returned),
+            Whose::Unclear => {
+                let why = unclear((when, renewed), past);
+                (why != Unclear::Whose || !present.lifted()).then_some(why)
+            }
+            Whose::Present | Whose::Former(_) | Whose::New => None,
+        };
+        if let Some(why) = refused {
+            let message = (patient, &fed, stated);
+            let sure = !over && !present.lifted() && !present.question.stands();
+            return self
+                .known_or(
+                    transaction,
+                    (present, sure),
+                    (&text, head),
+                    message,
+                    (&rows, why),
+                )
+                .await;
+        }
+        match found {
             Whose::Present => Ok(Target {
                 locked: Some(present.asked(unclear::Holder::Asked)),
                 head,
-                from: None,
+                ..Target::default()
             }),
             Whose::Former(place) => {
                 let one = rows
                     .get(place)
                     .ok_or(FeedError::HolderUnclear(Unclear::Whose))?;
-                let began = record::began(one.began)?;
-                let locked = Locked::former(one.id, one.head, one.person, began, one.death_kept);
-                let head = match head {
-                    Some(_) => write::head(&mut *transaction, &locked).await?,
-                    None => None,
-                };
-                Ok(Target {
-                    locked: Some(locked),
-                    head,
-                    from: None,
-                })
+                former_target(transaction, one, head.is_some()).await
             }
             Whose::New => {
                 // Boxed, so the other messages do not carry its size.
                 Box::pin(self.next(transaction, &present, patient)).await
             }
-            Whose::Returned => Err(FeedError::HolderUnclear(Unclear::Returned)),
-            Whose::Unclear => {
-                let why = unclear((when, renewed), past);
-                if why != Unclear::Whose || !present.lifted() {
-                    return Err(FeedError::HolderUnclear(why));
-                }
+            Whose::Returned | Whose::Unclear => {
                 // Boxed, so the other messages do not carry its size.
                 Box::pin(self.lifted(transaction, (present, head), (&fed, patient))).await
             }
         }
     }
 
+    /// Returns the record `present` of a message that repeats what is held of them, who is `sure`
+    /// to have the number still, so it is taken as known.
+    ///
+    /// # Errors
+    /// [`FeedError::HolderUnclear`] with `why` for every other one.
+    async fn known_or(
+        &self,
+        transaction: &mut PgConnection,
+        (present, sure): (Locked, bool),
+        (demographics, head): (&str, Option<Head>),
+        message: (&Patient, &Subject, Option<Stated>),
+        (former, why): (&[Former], Unclear),
+    ) -> Result<Target, FeedError> {
+        let known = if sure {
+            let holder = (demographics, head.as_ref());
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(self.repeats(transaction, holder, message, former)).await?
+        } else {
+            None
+        };
+        if known.is_none() {
+            return Err(FeedError::HolderUnclear(why));
+        }
+        Ok(Target {
+            locked: Some(present),
+            head,
+            known,
+            ..Target::default()
+        })
+    }
+
     /// Returns the record a message is a version of under the number of the removed record
-    /// `present`: that one when the message `agrees` with it, and a new one that gets the number.
+    /// `present`, which has the `demographics`: that one when the message `agrees` with it or
+    /// repeats it, and else a new one that gets the number.
     async fn after_removal(
         &self,
         transaction: &mut PgConnection,
-        (present, head): (Locked, Option<Head>),
-        agrees: bool,
+        (present, head, demographics): (Locked, Option<Head>, &str),
+        (message, agrees): ((&Patient, &Subject, Option<Stated>), bool),
+        former: &[Former],
     ) -> Result<Target, FeedError> {
-        if agrees {
+        let known = if agrees || may_have_a_twin(message.1) {
+            None
+        } else {
+            let holder = (demographics, head.as_ref());
+            // Boxed, so the other messages do not carry its size.
+            Box::pin(self.repeats(transaction, holder, message, former)).await?
+        };
+        if agrees || known.is_some() {
             return Ok(Target {
                 locked: Some(present),
                 head,
-                from: None,
+                known,
+                ..Target::default()
             });
         }
         ended::pass_on(transaction, &self.store, present.id).await?;
@@ -376,7 +452,7 @@ impl Feeder {
             return Ok(Target {
                 locked: Some(present.asked(unclear::Holder::Asked)),
                 head,
-                from: None,
+                ..Target::default()
             });
         }
         let keys = self.store.sealer();

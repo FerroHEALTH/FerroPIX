@@ -96,7 +96,7 @@ it is listed:
 |---|---|
 | `birth_order` | two children of one birth |
 | `two_numbers` | two numbers of one identifier domain, for a child under five when the second record came |
-| `unnamed` | two newborns without a name of their own, and nothing that says they are one |
+| `unnamed` | two newborns without a name of their own, and nothing that says they are one; or a child under five joined only by a name its source calls old |
 | `birth_order_unsaid`, `gender_unread` | a birth order or a sex that cannot be read, and no name that tells |
 | `number_alone` | one number, and not one name and birth date |
 | `name_alone` | a birth order or a sex that cannot be read, and only the name to go by |
@@ -178,8 +178,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   own number of one, also when each is sent again. When the two are one child, link them,
   and link the third as well. When they are two, say so for that pair, and link the third to
   the child it is about. **One case joins by name:** when the hospital gives one twin a name
-  and a late record still says "Baby", that record joins the twin who is "Baby" too. Look
-  at the third record when you name twins one at a time.
+  and a late record still says "Baby", that record joins the twin who is "Baby" too, also when
+  that twin died. It waits for you when the hospital keeps "Baby" as an old name of the named
+  twin. Look at the third record when you name twins one at a time.
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected
@@ -335,7 +336,7 @@ different second given names settle nothing, because some twins share the first.
 fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
 name and the second ones differ, such as "Maria Ada" and "Maria Eva". Such a pair
 goes on waiting after that birthday too. The same holds for a name the source keeps as an
-older one (`HumanName.use` `old`): a record that says "Baby girl" may be of the twin of a
+older one (`HumanName.use` `old`; in HL7 v2 the name type PID-5.7 `NOUSE` or `BAD`): a record that says "Baby girl" may be of the twin of a
 child who was "Baby girl" and is Emma now. A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.

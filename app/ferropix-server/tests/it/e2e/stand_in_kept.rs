@@ -10,11 +10,15 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::hl7v2::cursor::Cursors;
 use ferropix_server::store::unconfirmed::{Reason, unconfirmed};
 use ferropix_testkit::containers::e2e_enabled;
-use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
+use ferropix_testkit::synthetic::{
+    FAMILY_NAMES, GIVEN_NAMES, HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN,
+};
 use serde_json::{Value, json};
 
+use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::identifier_conflicts::{self, ABROAD};
 use super::pixm::{Harness, synthetic_seeds};
 use super::silent::{ago, of, waiting};
@@ -47,6 +51,30 @@ async fn a_late_record_under_the_old_name_of_a_named_child_waits() {
         fed(&harness, LABORATORY_DOMAIN, "L-1", laboratory).await;
         assert!(!joined(&harness).await, "it may be the twin of Emma");
         waiting(&harness, "unnamed", 1).await;
+    }
+}
+
+/// PID-5.7 `NOUSE` and `BAD` are read as `HumanName.use` `old`.
+#[tokio::test]
+async fn in_iti_8_a_late_record_under_the_old_name_of_a_named_child_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    let born = ago(400);
+    for kind in ["NOUSE", "BAD"] {
+        let v2 = Box::pin(V2::start(Cursors::default())).await;
+        let pid3 = format!("H-1^^^HOSP~{}", bsn_cx(0));
+        let message = adt("A08", "T-1", &pid3, 0, &born.replace('-', ""));
+        let name = format!("{}^{}^^^^^L", FAMILY_NAMES[0], GIVEN_NAMES[0]);
+        let names = format!("Wolderink^Emma^^^^^L~Wolderink^Baby girl^^^^^{kind}");
+        let message = message.replacen(&name, &names, 1);
+        assert!(message.contains(&names), "{message}");
+        let answer = v2.send(&message).await;
+        assert_eq!("AA", code(&answer), "{answer}");
+        let baby = of(&born, &["Baby girl"], json!({}));
+        fed(&v2.pix, LABORATORY_DOMAIN, "L-1", &baby).await;
+        assert!(!joined(&v2.pix).await, "{kind}: it may be the twin of Emma");
+        waiting(&v2.pix, "unnamed", 1).await;
     }
 }
 

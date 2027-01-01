@@ -423,6 +423,36 @@ async fn demographics_settle_cases_one_two_and_four() {
 }
 
 #[tokio::test]
+async fn a_patient_who_died_is_answered_as_dead() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let sanne = ("Sanne", "Wolderink", "1966-08-17");
+    let ada = ("Ada", "Brouwershaven", "1971-03-05");
+    for (value, (given, family, born), element, stated) in [
+        ("H-1", sanne, "deceasedBoolean", "true"),
+        ("H-2", ada, "deceasedDateTime", r#""2026-12-24""#),
+    ] {
+        let alive = patient(HOSPITAL_DOMAIN, value, family, given, born);
+        let mut text = serde_json::to_string(&alive).expect("JSON");
+        text.truncate(text.len() - 1);
+        let dead = serde_json::from_str(&format!(r#"{text},"{element}":{stated}}}"#));
+        fed(&harness, HOSPITAL_DOMAIN, value, &dead.expect("a patient")).await;
+    }
+    let app = gateway(&harness, &harness.matching);
+    let died = r#"<deceasedInd value="true"/>"#;
+    for ((given, family, born), dated) in [(sanne, false), (ada, true)] {
+        let asked = named(given, family, &born.replace('-', ""), FEMALE);
+        let (_, answer) = post(&app, SOAP, request(INITIATING, None, "I", &asked)).await;
+        assert_eq!(1, events(&answer), "{answer}");
+        assert!(answer.contains(died), "{answer}");
+        let time = answer.contains(r#"<deceasedTime value="20261224"/>"#);
+        assert_eq!(dated, time, "{answer}");
+    }
+}
+
+#[tokio::test]
 async fn a_possible_match_alone_is_case_three_asking_for_the_attributes_left_out() {
     if !e2e_enabled() {
         return;

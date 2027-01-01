@@ -846,8 +846,8 @@ its audit record names the field in `outcomeDesc` (`features::changed`): the PMI
 profile closes its entities.
 
 Otherwise no record is written over when it cannot be told whose it is. A merge into or out of such
-an identifier needs two patients who agree, and a removal of one that had another holder is
-refused.
+an identifier needs two patients who agree, and a removal of one that had another holder, or of
+which a data steward is asked whose it is, is refused.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created

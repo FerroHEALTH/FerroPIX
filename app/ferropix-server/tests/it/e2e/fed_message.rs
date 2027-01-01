@@ -21,7 +21,7 @@ use super::feeds::condition;
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::new_year::{Clock, at};
-use super::pixm::Harness;
+use super::pixm::{Answer, Harness};
 use super::told::warned;
 use super::{BSN_SYSTEM, bsn};
 
@@ -405,14 +405,18 @@ impl Sent {
 
     /// Removes the number of `message`, which ITI-104 alone can.
     pub(super) async fn remove(&self, message: Message) {
+        let answer = self.removal(message).await;
+        assert!(answer.status.is_success(), "{}", answer.body);
+    }
+
+    /// The answer of ITI-104 to the removal of the number of `message`.
+    pub(super) async fn removal(&self, message: Message) -> Answer {
         let pix = &self.v2.pix;
         let (system, value) = message.number();
         let uri = format!("/fhir/Patient?{}", condition(system, &value));
         let source = pix.source();
-        let answer = pix
-            .send(Method::DELETE, &uri, Some(&source), &[], None)
-            .await;
-        assert!(answer.status.is_success(), "{}", answer.body);
+        pix.send(Method::DELETE, &uri, Some(&source), &[], None)
+            .await
     }
 
     /// The given name, the family name and the birth date each record holds, and whether

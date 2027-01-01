@@ -505,7 +505,9 @@ impl Feeder {
             return Err(FeedError::NotFound);
         }
         // A removal names the identifier alone, and not whose it is.
-        if locked.reissued() {
+        let asked =
+            locked.question.stands() && waiting::asks_whose(&mut *transaction, locked.id).await?;
+        if locked.reissued() || asked {
             return Err(FeedError::HolderUnclear(Unclear::Removal));
         }
         let action = write::recorded(

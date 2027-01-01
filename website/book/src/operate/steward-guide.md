@@ -145,7 +145,8 @@ no first day of the number. Nothing on the page then contradicts, so look in the
   The patient who had it keeps the old record, and the two wait for you as a pair. This answer cannot be
   undone.
 
-Until you answer, the number shows the patient who has it, and later messages that fit either of
+Until you answer, the source cannot remove the number, so what waits is not lost with it, and it is told
+to ask you. The number shows the patient who has it, and later messages that fit either of
 the two wait as well. The same message sent again after your answer asks nothing. One with something
 new in it, such as the first day, asks once more.
 

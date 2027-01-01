@@ -144,7 +144,9 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 ) : (
                     <Button
                         variant="outline"
-                        disabled={processing || question.changed || (question.passes_on && question.state === 'another-patient')}
+                        disabled={
+                            processing || question.changed || (question.passes_on && question.state === 'another-patient')
+                        }
                         onClick={() => start('undo')}
                     >
                         {q.undo}

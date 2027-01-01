@@ -10,9 +10,12 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 use uuid::Uuid;
 
+use ferropix_operator_api::question::Questions;
 use ferropix_server::feed::waiting::answer::Answer;
 
-use super::fed_message::{FACES, ILSE, MIRA, Message, Sent};
+use super::fed_message::{AHEAD, FACES, Face, ILSE, MIRA, Message, Sent};
+use super::hl7v2::bsn_cx;
+use super::operator::{document, get};
 use super::waiting_person::{another, one, questions, undo};
 
 /// The first day of the number, and a period of it that is over.
@@ -287,5 +290,99 @@ async fn a_message_of_neither_patient_is_refused_and_asks_nobody() {
             assert!(questions(&sent).await.is_empty(), "{face:?}");
             sent.has(who, 2).await;
         }
+    }
+}
+
+/// The questions as the page lists them that are open.
+async fn page(sent: &Sent) -> Questions {
+    document(
+        &get(sent.pix(), "/operator/questions").await,
+        "the questions",
+    )
+}
+
+/// Answers the one open question on a record that lost its number since: "one patient" is refused,
+/// and "another patient" makes no record.
+async fn only_another(sent: &Sent) {
+    let asked = the_one(sent).await;
+    let refused = one(sent, &asked).await;
+    assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+    let before = counted(sent).await;
+    another(sent, &asked).await;
+    assert_eq!(before, counted(sent).await, "no record is made");
+    assert!(open(sent).await.is_empty(), "the question is answered");
+}
+
+#[tokio::test]
+async fn a_removal_takes_away_no_message_that_waits() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for theirs in [true, false] {
+            let who = MIRA.given("");
+            let mut sent = Sent::start(face).await;
+            applied(&mut sent, who).await;
+            sent.remove(who).await;
+            applied(&mut sent, who).await;
+            sent.refused_for(who.on(SINCE), KEPT).await;
+            let refused = sent.removal(who).await;
+            assert_eq!(422, refused.status.as_u16(), "{}", refused.body);
+            assert!(refused.body.contains("waits for a data steward"));
+            if theirs {
+                said_one(&sent).await;
+                sent.remove(who).await;
+            } else {
+                said_another(&sent).await;
+                assert_eq!(2, counted(&sent).await.0, "{face:?}");
+                let (period, _) = held_now(&sent).await;
+                assert_eq!(Some("2021-01-01/"), period.as_deref(), "{face:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_waits_is_shown_after_a_merge_of_the_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    let mut sent = Sent::start(Face::V2).await;
+    applied(&mut sent, MIRA).await;
+    sent.remove(MIRA).await;
+    applied(&mut sent, MIRA).await;
+    // The father who bears the name can have the number now.
+    sent.refused_for(MIRA.born("").on(SINCE), KEPT).await;
+    let second = |text: String| text.replacen(&bsn_cx(0), &bsn_cx(1), 1);
+    sent.takes(&second(MIRA.adt("S-1"))).await;
+    let merge = second(MIRA.adt("S-2"))
+        .replacen("ADT^A08^ADT_A01", "ADT^A40^ADT_A39", 1)
+        .replacen("PV1|1|O\r", &format!("MRG|{}\rPV1|1|O\r", bsn_cx(0)), 1);
+    sent.takes(&merge).await;
+    let page = page(&sent).await;
+    let joined: Vec<bool> = page.rows.iter().map(|row| row.joined).collect();
+    assert_eq!(vec![true], joined, "the page says that the number merged");
+    only_another(&sent).await;
+}
+
+#[tokio::test]
+async fn a_message_that_waits_is_shown_after_the_number_went_to_a_third_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let third = ILSE.given("Oda").born("1931-05-06");
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        applied(&mut sent, ILSE.on(OVER)).await;
+        applied(&mut sent, MIRA.given("").on(AHEAD)).await;
+        sent.refused_for(MIRA, KEPT).await;
+        sent.new_year().await;
+        applied(&mut sent, third).await;
+        sent.has(third, 3).await;
+        let page = page(&sent).await;
+        let passed: Vec<bool> = page.rows.iter().map(|row| row.passed).collect();
+        assert_eq!(vec![true], passed, "{face:?}: the page says it passed on");
+        only_another(&sent).await;
+        sent.has(third, 3).await;
     }
 }

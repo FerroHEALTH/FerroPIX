@@ -377,7 +377,7 @@ impl Feeder {
         if present.question.stands() {
             waiting::passed(&mut *transaction, self, present.id, patient).await?;
         }
-        ended::pass_on(transaction, &self.store, present.id).await?;
+        ended::pass_on(transaction, &self.store, present.id, None).await?;
         Ok(Target::next(present.id))
     }
 

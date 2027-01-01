@@ -309,6 +309,22 @@ pub(super) async fn lifted(
     })
 }
 
+/// Whether an open question asks whose the number of `record` is: what waits with it can be the
+/// next patient's, so a removal would take their messages away unread (#1515).
+pub(super) async fn asks_whose(
+    connection: &mut PgConnection,
+    record: RecordId,
+) -> Result<bool, FeedError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pix.holder_question
+                        WHERE record_id = $1 AND state = 'open' AND whose)",
+    )
+    .bind(record.uuid())
+    .fetch_one(connection)
+    .await
+    .map_err(store)
+}
+
 /// Ends each question on the locked `record`, whose number passed on to the patient `next`, that
 /// asks about them: they have a record of their own now. One that reports a death `next` does not
 /// state stays for a steward.
@@ -628,8 +644,8 @@ impl Feeder {
             ))
             .await?;
             minted.extend(applied.minted);
-            if matches!(said, Said::After(_)) {
-                said = Said::Of(applied.record);
+            if matches!(said, Said::After(..)) {
+                said = Said::Has(applied.record);
             }
         }
         Ok(minted)

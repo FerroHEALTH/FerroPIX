@@ -162,7 +162,7 @@ between releases. No profile names these codes, they are FerroPIX's own.
 | `returned` | is of a former patient of the number and states it for now |
 | `not-begun` | comes before the first day of the number for this patient |
 | `other-first-day` | states another first day of the number and another name, birth date or sex |
-| `removal-unclear` | removes a number that two patients had |
+| `removal-unclear` | removes a number that two patients had, or one a data steward is asked whose it is |
 | `merge-unclear` | merges two patients who differ, and a number of one may be over |
 | `identifier-refused` | has an identifier whose value breaks the rule of its domain |
 | `gender-invalid` | has a `gender` that is no code |

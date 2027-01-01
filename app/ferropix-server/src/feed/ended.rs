@@ -211,21 +211,26 @@ async fn change(store: &Store, record: Uuid) -> Result<bool, FeedError> {
 
 /// Lets the locked `record`, which was removed or is fed under an identifier that may be
 /// over, pass it on: it keeps its versions and its person, and the identifier is the key of the record
-/// of the next patient fed under it. For a record that was removed it is over since then.
+/// of the next patient fed under it. For a record that was removed it is over since then, and for
+/// one whose number a steward gives to the next patient it is over `since` they had it, also when
+/// its Source stated no end.
 pub(super) async fn pass_on(
     connection: &mut PgConnection,
     store: &Store,
     record: RecordId,
+    since: Option<Timestamp>,
 ) -> Result<(), FeedError> {
     sqlx::query(
         "UPDATE pix.source_record r SET former = (
              SELECT max(o.former) + 1 FROM pix.source_record o
              WHERE o.domain_id = r.domain_id AND o.identifier_hmac = r.identifier_hmac
-         ), own_doubt_at = least(r.own_doubt_at, r.removed_at),
-            own_over_at = least(r.own_over_at, r.removed_at)
+         ), own_doubt_at = least(r.own_doubt_at, r.removed_at, s.since),
+            own_over_at = least(r.own_over_at, r.removed_at, s.since)
+         FROM (SELECT timestamptz 'epoch' + $2::bigint * interval '1 microsecond') s (since)
          WHERE r.id = $1",
     )
     .bind(record.uuid())
+    .bind(since.map(Timestamp::as_microsecond))
     .execute(&mut *connection)
     .await
     .map_err(StoreError::from)?;

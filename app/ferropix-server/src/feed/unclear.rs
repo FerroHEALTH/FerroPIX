@@ -46,7 +46,7 @@ pub enum Unclear {
     Early,
     /// The patient who has the identifier was sent with another start of it, and the two differ.
     Renewed,
-    /// A removal names an identifier two patients had.
+    /// A removal names an identifier two patients had, or one a data steward is asked whose it is.
     Removal,
     /// A merge names an identifier that may be over or had another holder, and the two
     /// patients differ.
@@ -126,7 +126,7 @@ impl Unclear {
                 "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one"
             }
             Self::Removal => {
-                "nothing is removed: two patients had this identifier, and a removal does not say which it means; send the patient with the end of Patient.identifier.period instead"
+                "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; send the patient with the end of Patient.identifier.period instead, or ask the data steward"
             }
             Self::Merge => {
                 "nothing is merged: one identifier may be over or had another patient, and the two patients differ in name, birth date or sex; send the patient under the surviving identifier, then the merge again, or let a steward join them"
@@ -164,7 +164,7 @@ impl Unclear {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; passed on: first that patient with a last day in CX-8, then this; mistyped: the right one; the same after all: ask the data steward; new MSH-10"
             }
             Self::Past => {
-                "not yet in the index, kept for a data steward: this number was another patient's before or was removed once, and the message does not say whose it is now; do not send it again: it is applied as the data steward answers, to the same patient or the next"
+                "not yet in the index, kept for a data steward: this number was another patient's before or was removed once, and the message does not say whose it is; do not send it again: it is applied as the data steward answers"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"

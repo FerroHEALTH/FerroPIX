@@ -272,16 +272,23 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
-        if let Said::After(from) = revising.said {
+        if let Said::After(from, since) = revising.said {
             let Some(present) = locked.filter(|one| one.id == from && !one.removed) else {
                 return Err(FeedError::Contention);
             };
-            ended::pass_on(&mut *transaction, &self.store, present.id).await?;
+            ended::pass_on(&mut *transaction, &self.store, present.id, Some(since)).await?;
             return Ok(Target::next(present.id));
         }
         // A steward said that both are one patient, so nothing is asked, unless the number had
-        // another patient since.
-        let settled = |one: &Locked| revising.said == Said::Of(one.id) && !one.removed;
+        // another patient since. Whose such a number is, is a question of its own.
+        let settled = |one: &Locked| {
+            let said = match revising.said {
+                Said::Of(record) => record == one.id && !one.reissued(),
+                Said::Has(record) => record == one.id,
+                Said::Nothing | Said::After(..) => false,
+            };
+            said && !one.removed
+        };
         if let Some(said) = locked.filter(settled) {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
@@ -345,7 +352,7 @@ impl Feeder {
             if !record.removed {
                 target.told = Some(Box::new(told));
             } else if told.says_more() {
-                ended::pass_on(&mut *transaction, &self.store, record.id).await?;
+                ended::pass_on(&mut *transaction, &self.store, record.id, None).await?;
                 target = Target::next(record.id);
             }
         }

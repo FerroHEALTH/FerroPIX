@@ -489,7 +489,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is removed: two patients had this identifier, and a removal does not say which it means; send the patient with the end of Patient.identifier.period instead",
+            "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; send the patient with the end of Patient.identifier.period instead, or ask the data steward",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Merge),

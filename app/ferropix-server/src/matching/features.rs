@@ -622,6 +622,9 @@ mod tests {
             String::from(
                 r#"{"resourceType":"Patient","multipleBirthInteger":0,"_gender":{"extension":[{"url":"http://hl7.org/fhir/StructureDefinition/data-absent-reason","valueCode":"error"}]}}"#,
             ),
+            String::from(
+                r#"{"resourceType":"Patient","name":[{"use":"old","given":["Ada"]},{"given":["Emma"]}]}"#,
+            ),
         ]
     }
 
@@ -688,6 +691,15 @@ mod tests {
             .concat(),
             vec![0; 11],
             vec![0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [
+                vec![0x20, 0, 0],
+                vec![2, 0, 1],
+                text("emma"),
+                vec![0, 1],
+                text("ada"),
+                vec![0; 7],
+            ]
+            .concat(),
         ];
         for (text, expected) in corpus().iter().zip(expected) {
             assert_eq!(
@@ -696,7 +708,7 @@ mod tests {
                 "a change to the features' form or the normalisation behind them raises FEATURES_VERSION and updates this pin"
             );
         }
-        assert_eq!(5, FEATURES_VERSION);
+        assert_eq!(6, FEATURES_VERSION);
     }
 
     #[test]

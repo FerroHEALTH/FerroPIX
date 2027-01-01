@@ -324,3 +324,95 @@ async fn a_single_child_with_another_family_name_keeps_the_late_record() {
 async fn late_named(harness: &Harness, given: &str) {
     fed(harness, LABORATORY_DOMAIN, "L-1", &called(given, DAYS)).await;
 }
+
+#[tokio::test]
+async fn the_own_number_of_the_twin_who_died_ends_the_question_and_brings_no_death_to_the_other() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = twins(DAYS, &json!({"deceasedBoolean": true}), false).await;
+    joins_neither(&harness, "nobody said whose it is").await;
+    let asked = unnamed(&harness).await;
+    let mut named = called("Baby girl", DAYS);
+    named["identifier"] = json!([
+        {"system": LABORATORY_DOMAIN, "value": "L-1"},
+        {"system": BSN_SYSTEM, "value": bsn(0).expose()},
+        {"system": HOSPITAL_DOMAIN, "value": "H-2"}
+    ]);
+    for when in [
+        "named",
+        "sent again",
+        "after the living twin",
+        "after the other",
+    ] {
+        match when {
+            "after the living twin" => {
+                let emma = called("Emma", DAYS);
+                fed(&harness, HOSPITAL_DOMAIN, "H-1", &emma).await;
+            }
+            "after the other" => {
+                let mut died = called("Baby girl", DAYS);
+                died["deceasedBoolean"] = json!(true);
+                fed(&harness, HOSPITAL_DOMAIN, "H-2", &died).await;
+            }
+            _ => {
+                fed(&harness, LABORATORY_DOMAIN, "L-1", &named).await;
+            }
+        }
+        let emma = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        let other = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+        let late = owner(&harness, LABORATORY_DOMAIN, "L-1").await;
+        assert_eq!(other, late, "{when}: it names the child who died");
+        assert_ne!(emma, late, "{when}");
+        assert_eq!(asked - 1, unnamed(&harness).await, "{when}: answered");
+        let served = harness
+            .send(
+                Method::GET,
+                &format!("/fhir/{}", emma.first().expect("a patient")),
+                Some(&harness.consumer()),
+                &[],
+                None,
+            )
+            .await;
+        assert_eq!(StatusCode::OK, served.status, "{}", served.body);
+        let emma = served.json();
+        assert!(emma["deceasedBoolean"] != true, "{when}: she lives: {emma}");
+    }
+}
+
+#[tokio::test]
+async fn the_own_number_of_the_renamed_twin_ends_the_question_about_the_other() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = twins(DAYS, &json!({"deceasedBoolean": true}), false).await;
+    joins_neither(&harness, "nobody said whose it is").await;
+    let asked = unnamed(&harness).await;
+    let mut named = called("Baby girl", DAYS);
+    named["identifier"] = json!([
+        {"system": LABORATORY_DOMAIN, "value": "L-1"},
+        {"system": BSN_SYSTEM, "value": bsn(0).expose()},
+        {"system": HOSPITAL_DOMAIN, "value": "H-1"}
+    ]);
+    for when in ["named", "sent again"] {
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &named).await;
+        let late = owner(&harness, LABORATORY_DOMAIN, "L-1").await;
+        assert_eq!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+            late,
+            "{when}"
+        );
+        assert_ne!(
+            owner(&harness, HOSPITAL_DOMAIN, "H-2").await,
+            late,
+            "{when}"
+        );
+        assert_eq!(asked - 1, unnamed(&harness).await, "{when}: closed");
+    }
+    let reason: Vec<String> =
+        sqlx::query_scalar("SELECT reason FROM pix.candidate WHERE status = 'withdrawn'")
+            .fetch_all(harness.store.pool())
+            .await
+            .expect("the closed pair reads");
+    assert_eq!(vec!["own number".to_owned()], reason);
+}

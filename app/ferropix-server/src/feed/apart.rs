@@ -74,8 +74,6 @@ pub(super) struct Pairs {
     pub apart: Vec<(PersonId, PersonId)>,
     /// Those that wait because they may be two children of one birth.
     waiting: Vec<(PersonId, PersonId)>,
-    /// Those with an open question whether they are one of two children whom no name tells apart.
-    asked: BTreeSet<PersonId>,
 }
 
 impl Pairs {
@@ -99,12 +97,6 @@ impl Pairs {
         self.waiting.extend(pairs);
     }
 
-    /// Returns whether a steward is still asked which child `person` is. Nothing joins them to
-    /// anybody by itself until the steward answers, whatever a message brings (#1509).
-    pub(super) fn is_asked(&self, person: PersonId) -> bool {
-        self.asked.contains(&person)
-    }
-
     /// Returns whether `person` waits with any other.
     pub(super) fn waits(&self, person: PersonId) -> bool {
         let of = |(a, b): &(PersonId, PersonId)| *a == person || *b == person;
@@ -114,8 +106,6 @@ impl Pairs {
 
 /// Returns the pairs among `persons` that a steward keeps apart, and those that wait since they
 /// may be two children: a birthday does not say that they are one (#1421).
-///
-/// It says as well of whom a steward is still asked, also when the other one is not in `persons`.
 ///
 /// A decision names records. One its Source merged since has no open link, so the
 /// decision holds for the record that replaced it, until the merge is undone.
@@ -128,7 +118,7 @@ pub(super) async fn kept(
     persons: &[PersonId],
 ) -> Result<Pairs, FeedError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
-    let rows: Vec<(Uuid, Option<Uuid>, Option<Vec<u8>>)> = sqlx::query_as(concat!(
+    let rows: Vec<(Uuid, Uuid, Option<Vec<u8>>)> = sqlx::query_as(concat!(
         within!(),
         ", ",
         held_records!(),
@@ -161,12 +151,8 @@ pub(super) async fn kept(
          UNION ALL
          SELECT a.person, b.person, c.evidence FROM held a
          JOIN pix.candidate c ON c.record_a = a.id AND c.status IN ('open', 'deferred')
-         LEFT JOIN held b ON b.id = c.record_b
-         WHERE a.person IS DISTINCT FROM b.person
-         UNION ALL
-         SELECT b.person, NULL::uuid, c.evidence FROM held b
-         JOIN pix.candidate c ON c.record_b = b.id AND c.status IN ('open', 'deferred')
-         WHERE NOT EXISTS (SELECT 1 FROM held a WHERE a.id = c.record_a)"
+         JOIN held b ON b.id = c.record_b
+         WHERE a.person <> b.person"
     ))
     .bind(&ids)
     .fetch_all(&mut *connection)
@@ -174,18 +160,15 @@ pub(super) async fn kept(
     .map_err(StoreError::from)?;
     let mut pairs = Pairs::default();
     for (a, b, evidence) in rows {
-        let (one, other) = (PersonId::from_uuid(a), b.map(PersonId::from_uuid));
+        let pair = (PersonId::from_uuid(a), PersonId::from_uuid(b));
         let Some(evidence) = evidence else {
-            pairs.apart.extend(other.map(|other| (one, other)));
+            pairs.apart.push(pair);
             continue;
         };
         let found = evidence::unpack(&evidence).map_err(|_unread| FeedError::Evidence)?;
         let children = |one: &Conflict| matches!(one, Conflict::Unnamed | Conflict::TwoNumbers);
-        if found.conflicts.contains(&Conflict::Unnamed) {
-            pairs.asked.extend(other.into_iter().chain([one]));
-        }
         if found.conflicts.iter().any(children) {
-            pairs.waiting.extend(other.map(|other| (one, other)));
+            pairs.waiting.push(pair);
         }
     }
     Ok(pairs)

@@ -186,8 +186,10 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   "Baby" in FerroPIX, then the late record joins the other child. With `auto_link` on, a score alone can
   still join it when they share no number. Link the late record to the child it is about.
 - **An open question stays open.** While a pair waits because no name tells two children apart, no message
-  joins either record to anybody: not when the other twin gets another number or is removed, and not when it
-  states an own number. Your answer ends it.
+  joins either record to anybody by a name, the number of the mother, the order of the birth or a score: not when the
+  other twin gets another number or is removed, and not when a message says another name in between. Your answer
+  ends it. So does a message with the hospital's own number of one child: the source then says whose the record is, it
+  joins that child, and the pair with the other closes by itself (`withdraw-pair`, `own number`).
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected
@@ -766,7 +768,7 @@ an import with its numbers shifted by a row. It leaves the queue, also when a st
 the trail names it (`withdraw-pair`). The same number sent again makes the pair again. These stay:
 
 - a pair that the name and the birth date make as well, and one of two who may be children of one
-  birth or whose number passed from one to the other;
+  birth, unless a source states the own number of one, or whose number passed from one to the other;
 - a pair a steward answered: **Not a match** holds as it did;
 - a pair whose number a message only leaves out, which says nothing of whose it is. It also stays when a
   second message then states the right number, so correct a number in one message;

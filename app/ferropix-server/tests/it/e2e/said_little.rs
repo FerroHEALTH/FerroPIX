@@ -87,21 +87,41 @@ async fn a_patient_of_whom_little_is_known_gets_the_record_back_after_a_removal(
     }
 }
 
+/// Holds that after a removal each message that says more than what is held of `who` begins a
+/// new record.
+async fn says_more(who: Message) {
+    for face in FACES {
+        for more in [who.on(SINCE), who.national(1), who.died()] {
+            let mut sent = Sent::start(face).await;
+            applied(&mut sent, who).await;
+            sent.remove(who).await;
+            applied(&mut sent, more).await;
+            sent.has(who, 2).await;
+        }
+    }
+}
+
 #[tokio::test]
-async fn after_a_removal_a_message_that_says_more_begins_a_new_record() {
+async fn after_a_removal_a_message_without_a_full_birth_date_that_says_more_begins_a_new_record() {
+    if e2e_enabled() {
+        says_more(LITTLE[0]).await;
+    }
+}
+
+#[tokio::test]
+async fn after_a_removal_a_message_without_a_given_name_that_says_more_begins_a_new_record() {
+    if e2e_enabled() {
+        says_more(LITTLE[1]).await;
+    }
+}
+
+#[tokio::test]
+async fn with_the_first_day_sent_after_a_removal_a_patient_of_whom_little_is_known_is_corrected() {
     if !e2e_enabled() {
         return;
     }
     for face in FACES {
         for who in LITTLE {
-            for more in [who.on(SINCE), who.national(1), who.died()] {
-                let mut sent = Sent::start(face).await;
-                applied(&mut sent, who).await;
-                sent.remove(who).await;
-                applied(&mut sent, more).await;
-                sent.has(who, 2).await;
-            }
-            // With its first day the patient can be corrected from then on.
             let mut sent = Sent::start(face).await;
             applied(&mut sent, who).await;
             sent.remove(who).await;
@@ -269,7 +289,8 @@ async fn a_message_that_says_little_is_nobodys_while_a_question_waits() {
         applied(&mut sent, CHILD.given("Mira").on(since)).await;
         // The name was of her twin, so it is taken back as well.
         applied(&mut sent, CHILD.on(since)).await;
-        applied(&mut sent, CHILD).await;
+        // The number can be the next patient's, so a data steward is asked, as before.
+        sent.refused(CHILD).await;
         sent.refused(CHILD.given("Nora")).await;
         sent.refused(CHILD).await;
     }

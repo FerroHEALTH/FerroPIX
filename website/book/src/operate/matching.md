@@ -238,7 +238,8 @@ The record **stays** in these cases, and the other patient's data stays visible 
   holds it.
 
 When two records state different national numbers, the person is under
-[Persons with two numbers](steward-guide.md#persons-with-two-numbers). Otherwise nobody is told. When
+[Persons with two numbers](steward-guide.md#persons-with-two-numbers).
+Look there every day. Otherwise nobody is told. When
 the record is of somebody else, use **Take out** on the page of the person.
 
 ### When a record is rewritten to another patient

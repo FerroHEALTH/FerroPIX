@@ -309,7 +309,8 @@ pub(super) async fn lifted(
 }
 
 /// Ends each question on the locked `record`, whose number passed on to the patient `next`, that
-/// asks about them: they have a record of their own now.
+/// asks about them: they have a record of their own now. One that reports a death `next` does not
+/// state stays for a steward.
 pub(super) async fn passed(
     connection: &mut PgConnection,
     feeder: &Feeder,
@@ -320,7 +321,8 @@ pub(super) async fn passed(
     let domains = feeder.store.domains().read(&mut *connection).await?;
     let told = Told::of(&mut *connection, record).await?;
     for (id, waiting) in open(&mut *connection, keys, record).await? {
-        if fits((keys, &domains, told), (&person::of(&waiting), next))? {
+        let dies = reports::death(&waiting).is_some() && reports::reported(next).is_none();
+        if !dies && fits((keys, &domains, told), (&person::of(&waiting), next))? {
             sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
                 .bind(id)
                 .execute(&mut *connection)

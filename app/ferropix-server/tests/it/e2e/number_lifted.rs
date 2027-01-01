@@ -165,3 +165,19 @@ async fn a_source_that_states_the_first_day_settles_the_question_itself() {
         assert!(questions(&sent).await.is_empty(), "{face:?}");
     }
 }
+
+#[tokio::test]
+async fn a_death_of_the_next_patient_that_waits_is_not_lost_when_the_number_passes_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = lifted(face).await;
+        sent.refused_for(NEXT.died(), KEPT).await;
+        applied(&mut sent, MIRA.on(ENDED)).await;
+        applied(&mut sent, NEXT).await;
+        sent.has(NEXT, 2).await;
+        // It says nothing of the death, so a steward still sees the message that does.
+        asked(&sent, 1).await;
+    }
+}

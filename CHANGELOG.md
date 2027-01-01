@@ -13,6 +13,158 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.81] - 2027-01-01
+
+**A source that corrects a wrong patient number now takes its record out of the wrong patient, also when nobody
+has the new number.** Up to v0.0.80 the record stayed there, and the source's own number went on naming the first
+patient.
+
+**A typing error can take a record out too.** That number then opens a patient without the earlier results,
+allergies and medicines, until the source sends the right number again, which joins the two at once.
+
+## Who has to act
+
+| Who | What | When |
+|---|---|---|
+| The data steward | Look for the patients who are wrong already. The upgrade neither finds nor repairs them, and the same message sent again changes nothing. See below. | after |
+| The data steward | Look every day at **Persons**, filter **Numbers**. A record with a mistyped national number can stay with its patient, and no question or alarm tells you. | from then on |
+| The data steward | Answer each new question under **Same patient?**. New there: a marriage or a corrected birth date under a national number whose last day was taken back, and a message that a patient lives after your answer kept their death on a national number. Nothing of such a message is stored until you answer. A corrected number can also ask whose the pseudonym is; it stays with the first patient until then. | from then on |
+| The data steward | Look through the answered questions of patients who had died. A death that an answer kept before the upgrade leaves at the next message that does not state it. | after |
+| Who runs FerroPIX | Run the query on the [upgrade page](https://ferropix.eu/docs/operate/upgrades.html) that counts the numbers whose last day can be taken back, to know how many questions to expect. | after, and each month |
+| Who arranges the interfaces | Ask each source to correct all wrong numbers of a record in one message. In two messages, with the national number last, the record stays with the wrong patient, unless it then states the other patient in full. | before |
+| Who arranges the interfaces | Have each source send the first day of a national or insurance number with every change. A change without it can wait for a steward or be refused. | before |
+| Who arranges the interfaces | Have sources leave PID-30 empty for a patient who lives. With `N` in every message, a national number asks a steward again after each "The patient died". | before |
+| Who arranges the interfaces | When a steward's answer kept a death, a source that says over ITI-104 that the patient lives, word for word as the message that waited, is not heard, also when it is true. Undo the answer, or have the source send it with another change. | from then on |
+| Who reads the refusals at the sources | Act on each newly refused message under a number that ends or passes on ([below](#numbers-that-end-or-pass-on)). No steward sees it: only the source is told. | from then on |
+| Who reads the operator API | Accept the new status `withdrawn` of a pair, and `lives` and `passed` on a question. | before |
+| Who runs FerroEHR 6.0.0-rc22 | The limits of v0.0.80 stand, and one more kind of correction leads to them ([upgrade page](https://ferropix.eu/docs/operate/upgrades.html)). In the cases of [run 53099985328](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53099985328), each patient's number opened the same records beside rc22 with v0.0.80 and with the code of v0.0.81. With FerroEHR on the subscriber list, where rc22 should not be, it refuses one message more (`pseudonym-held`), and with reason: a laboratory record that was a patient of its own once now leaves the patient it was wrongly joined to, and rc22 moves a pseudonym to another patient at a merge alone. | before |
+
+The migrations add columns and admit one new status of a pair; they rewrite no record.
+
+## How to find the patients who are wrong already
+
+1. Open **Persons** and choose the filter **Numbers**. It lists the persons who hold two different numbers of a
+   type of which a person has one (`NI`, `SS`, `JHN`, `HI`).
+2. Compare the records on the page of the person, with the papers. Two numbers can also be a typing error.
+3. Is a record of somebody else? Use **Take out** on it. FerroPIX then asks whose the pseudonym is.
+
+**The filter misses** a patient when one of the two records states no such number, and when the two differ in a
+hospital's or a laboratory's own number alone. Nothing lists those. Ask each source which patient numbers it
+corrected, and look those up.
+
+## When a record stays with its patient
+
+- Another record of the patient names it by its own number. A hospital's record with a mistyped national number
+  that nobody has stays beside the laboratory results that name it ([run 53062698665](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53062698665)).
+  When the number is the own number of another patient's record, such as a registry's, the record stays too and
+  the pair of the two patients waits for a steward ([run 53078378135](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53078378135)). It leaves, and the records that name it go along,
+  only once it agrees with that other patient on name, birth date and sex and with no record that stays, and when none of
+  those that go shares a number with one that stays ([run 53078378135](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53078378135)). Otherwise a steward takes them apart: **Take out** the
+  record and each one that names it, then **Link records** on the pair of the corrected record. A record that
+  still states the old number cannot be linked: its source has to send the right one first. Until then it stands
+  alone, and new results under it are at neither patient. The question whose the earlier results are can be answered
+  at once. **Not a match** would keep them apart for good.
+- Only a national number that both records state was corrected ([run 53062698665](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53062698665)).
+- The correction came in two messages, the other source's number first and the national number second, or after a
+  message that left the wrong numbers out, unless the record then states the other patient in full ([run 53062698665](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53062698665)).
+- A steward linked the record, or a steward or a source merged it with a record that is still in the patient. A merge
+  at which the record whose number it carried was already beside it no longer holds it ([run 53078378135](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53078378135)).
+
+In these cases the data of the other patient stays visible. Use **Take out**.
+
+**A chart that is overwritten piece by piece looks like a repair.** The record and the results that name it then go
+to the patient it names now, although the older results are of the first one. The question whose the pseudonym is is
+the only sign. Compare with the papers before you answer it.
+
+## What also changes
+
+- **Two who wait for a steward go on waiting after the fifth birthday,** and so do two adults whose pair is open with
+  the conflict `unnamed` or `two_numbers`. The queue no longer shrinks by itself: look at it every day ([run 53078378135](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53078378135)).
+- **Those who were joined before are not taken apart.** The [upgrade page](https://ferropix.eu/docs/operate/upgrades.html)
+  has a query that lists them. Compare each with the papers, and undo the merge when they are two.
+- **The upgrade repairs no record.** One that an unrelated merge kept with the wrong patient stays there, also when the
+  same message is sent again. Use **Take out**.
+- **For subscribers:** a `Patient` can carry two national numbers, with no mark. Key on `Patient.id` or the
+  pseudonym, not on the national number.
+- **There is no alarm** for persons with two numbers yet ([#1490](https://github.com/FerroHEALTH/FerroPIX/issues/1490)).
+- **A pair that only a shared national number made closes by itself** once a message states another number in its place ([run 53095502014](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53095502014)).
+  Pairs that were open before the upgrade close only at such a later message. A pair that the name and the birth date
+  make as well stays, and so does one of two who may be children of one birth. A message that only leaves the number
+  out closes nothing, so correct a number in one message.
+- **A death that "one patient" kept stays** when the source sends the same message again, or another one that says
+  nothing of the death ([run 53098702634](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53098702634)). A new message that says that the patient lives takes it out. When the death is stored
+  for a national number, a steward is asked first, under **Same patient?**: **The patient lives** or **The patient
+  died**. A death on another record of the patient stays until its own source takes it back. Answers given before the
+  upgrade do not count.
+
+## Numbers that end or pass on
+
+This concerns numbers in an `authoritative` domain, such as a national or an insurance number, that end, pass to another
+patient or were removed once. The cases are in [run 53089339726](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53089339726).
+
+- **The next patient is no longer written over the one before** when the last day was over and an old message took it
+  back. Over ITI-104 any request with the first day alone does that. A message that differs from the patient in family
+  name, first given name, birth date or sex now waits under **Same patient?**.
+- **A marriage and a corrected birth date under such a number wait too.** One answer settles the later messages. A source
+  avoids the question: first the patient unchanged with the first day of the number, then the change with that same day.
+- **A number that passes on while a message waits** says so on the page of the question, and only **Another patient** is
+  left. Is the message a marriage or a death of the former patient? Have the source send it again with the first and the
+  last day they had the number ([run 53098702634](https://github.com/FerroHEALTH/FerroPIX/actions/runs/53098702634)).
+- **Only last days taken back after the upgrade count.** Nothing in the store says which were taken back before. The
+  [upgrade page](https://ferropix.eu/docs/operate/upgrades.html) has a query that counts the numbers it reaches: run it
+  after the upgrade and each month, to know how many questions to expect.
+- **Refused now:** a former patient's name without a full birth date, and a last day alone of a former patient when the
+  message agrees with neither. Up to v0.0.80 they could change the wrong record.
+- **Taken now:** the patient who has the number, sent unchanged with a last day that a former one has too.
+- **A merge** under a number that was removed once, or whose last day was taken back, needs two patients who agree on
+  name, birth date and sex.
+
+### Changed
+
+- A record whose source corrects its numbers stays with its person in three cases, and the book says so: when
+  another record of the person carries its own number and it does not state the other patient in full, when only
+  a national number both state is corrected, and when the correction comes in two messages with the national
+  number last, or after a message without the wrong numbers. Use **Take out** when the record is of somebody else (#1488).
+- A pair of two records that only shared a national number leaves the review queue once a message states another
+  number in its place, as after a typing error or an import with its numbers shifted by a row. One that only leaves the
+  number out closes nothing. The trail names each pair that closes (`withdraw-pair`), and the same number sent again makes
+  the pair again. A pair that the name and the birth date make as well stays (#1493).
+
+### Fixed
+
+- Two patients who wait for a steward because they may be two children of one birth go on waiting after the fifth
+  birthday. They became one patient at the next message before, and nobody was asked. Those that were joined are
+  not taken apart (#1421).
+- A merge into or out of a number that was removed once needs two patients who agree on name, birth date and sex,
+  also when no period is held (#1430).
+- A late message about a former patient of a number that states no full birth date no longer puts their name on the
+  patient who has the number now. It is refused when a former patient had the name and the present one has another (#1431).
+- The last day alone of a former patient of a number no longer writes a message on their record when it agrees with
+  neither patient: it is refused. The patient who has the number now, sent unchanged with a last day that a former
+  one has too, is taken (#1435).
+- The next patient of a number whose last day was over and was taken back, as by an old ITI-104 request sent again, is
+  no longer written over the one before when the given name or the birth date is the same. A message that differs
+  waits for a data steward under **Same patient?**, also after a marriage, and one answer settles the later ones. Only
+  a last day that is taken back after the upgrade counts. When the number passes on while a message waits, the
+  question says so, and says what to do for a marriage or a death of the former patient (#1437).
+- An older HL7 v2 message with the first day of a number and a former name, sent again after the last day, no longer
+  begins a second patient (#1440).
+- A merge by a steward or a source no longer keeps a record with its patient when the record whose number it carried
+  was beside it at that merge, or when it came later, and its source corrects that number. A merge that joined it
+  with a record that is still there does (#1478).
+- When a source corrects, in one message, each number that put its record into a person, and nobody has the
+  new ones, the record leaves that person and is matched as one that is new. It stayed with the first patient
+  before, and the source's own number went on naming them. A typing error does the same, until the right number
+  comes (#1485).
+- A record that others name by its own number, such as a hospital's with a laboratory's results, stays with its patient
+  when its source sends the number of another patient, and the pair waits for a steward. It leaves, and those that
+  name it go along, once it agrees with that patient on name, birth date and sex and with no record that stays, and
+  shares no number with one (#1489).
+- A death that a data steward's "one patient" kept stays when the source sends the message that waited again over
+  ITI-104, an earlier one whose place it took, or another one that says nothing of the death. A new message that says
+  that the patient lives takes it out; when the death is stored for a national number, a steward is asked first, once. Answers given before the upgrade do
+  not count (#1495).
+
 ## [0.0.80] - 2027-01-01
 
 **With FerroEHR 6.0.0-rc22: keep FerroEHR out of `subscriber_client_ids` until the candidate after it**, because

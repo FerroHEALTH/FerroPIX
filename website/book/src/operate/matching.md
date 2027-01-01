@@ -256,7 +256,9 @@ a steward answered [**One patient**](steward-guide.md#same-patient). It leaves A
 stays with Ada, and a steward is asked [whose it is](steward-guide.md#whose-results).
 
 **Nobody moves, and the pair waits for a steward,** when one of the records that would go shares a number with one
-that stays, such as a laboratory's record that carries Ada's national number too. The same holds when a
+that stays, such as a laboratory's record that carries Ada's national number too. Every record of a
+laboratory that sends both numbers is in this case, and a steward
+[takes the records out](steward-guide.md#compare-and-decide). The same holds when a
 steward linked one of them, or when a steward or a source merged them with those that stay. A record that
 others name also stays when it agrees with Ada, with both or with neither: that is how a typing error looks.
 

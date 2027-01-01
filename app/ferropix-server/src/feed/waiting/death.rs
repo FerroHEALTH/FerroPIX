@@ -51,8 +51,8 @@ pub(in crate::feed) struct Heard<'m> {
     kind: DomainKind,
     /// What it says itself.
     word: Word,
-    /// Whether the death is from before a removal, and it says nothing of it (#1518).
-    pub(in crate::feed) returned: bool,
+    /// Whether the patient held died, and it says nothing of it (#1518).
+    pub(in crate::feed) still_dead: bool,
 }
 
 /// Whether `patient` says itself, in the parts `stated`, that they live.
@@ -126,14 +126,14 @@ impl<'m> Heard<'m> {
             with_death: None,
             kind,
             word: Word::Nothing,
-            returned: false,
+            still_dead: false,
         }
     }
 
-    /// Applies it with the death of `dead`, which is from before a removal.
-    pub(in crate::feed) fn return_dead(&mut self, dead: Box<Patient>) {
+    /// Applies it with the death of `dead`, of which it says nothing.
+    pub(in crate::feed) fn keep_dead(&mut self, dead: Box<Patient>) {
         self.with_death = Some(dead);
-        self.returned = true;
+        self.still_dead = true;
     }
 
     /// Returns the patient it states as they are applied.

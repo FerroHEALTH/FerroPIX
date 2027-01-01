@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The death of a patient whose number was removed and is sent again (#1518), over ITI-104 and
-//! ITI-8, behind `FERROPIX_E2E`. No specification governs this: our own design. Every name, date
+//! A death that a later message leaves out, also after a removal (#1518), over ITI-104 and ITI-8,
+//! behind `FERROPIX_E2E`. A `Patient` without `deceased[x]` makes no statement on it (FHIR R4
+//! Patient.deceased[x], Comments); the rest is our own design, no specification governs it. Every name, date
 //! and number is synthetic.
 
 use ferropix_testkit::containers::e2e_enabled;
+
+use http::{Method, StatusCode};
 
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
 use super::waiting_kept::dead;
@@ -13,6 +16,39 @@ use super::waiting_kept::dead;
 /// A patient under a national number, under the hospital's own, and one without a full birth date
 /// under the hospital's own.
 const PATIENTS: [Message; 3] = [MIRA, MIRA.local(), MIRA.local().born("1950")];
+
+/// Whether every answer a consumer gets says that `who` died: by the name over PDQm, and by the
+/// number over PIXm, read by the id it answers.
+async fn served_dead(sent: &Sent, who: Message) -> bool {
+    let pix = sent.pix();
+    let read = async |uri: &str| {
+        let answer = pix
+            .send(Method::GET, uri, Some(&pix.consumer()), &[], None)
+            .await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        answer.json()
+    };
+    let patient = who.patient();
+    let family = patient["name"][0]["family"].as_str().expect("a name");
+    let page = read(&format!("/fhir/Patient?family={family}")).await;
+    let found = page["entry"].as_array().expect("entries");
+    let mut all: Vec<_> = found.iter().map(|one| one["resource"].clone()).collect();
+    let (system, value) = who.number();
+    let answer = pix.pix_get(system, &value, &[]).await;
+    assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    let ids = answer.target_ids();
+    assert!(
+        !ids.is_empty() && !all.is_empty(),
+        "{}: {page}",
+        answer.body
+    );
+    for id in ids {
+        let id = id.rsplit('/').next().expect("an id");
+        all.push(read(&format!("/fhir/Patient/{id}")).await);
+    }
+    all.iter()
+        .all(|one| one["deceasedBoolean"] == true || one["deceasedDateTime"].is_string())
+}
 
 /// A server that was sent that `who` died, and then the removal of their number.
 async fn removed(face: Face, who: Message) -> Sent {
@@ -33,15 +69,35 @@ async fn a_message_without_the_death_after_a_removal_keeps_it_and_says_so() {
             let mut sent = removed(face, who).await;
             sent.taken(who, &["death"]).await;
             assert!(dead(&sent).await, "{face:?}: {who:?}");
+            assert!(served_dead(&sent, who).await, "{face:?}: {who:?}");
             // An ITI-104 request states the whole patient, and an ITI-8 message what changed.
             let again: &[&str] = if face == Face::Fhir { &["death"] } else { &[] };
             sent.taken(who, again).await;
             assert!(dead(&sent).await, "{face:?}: {who:?}, again");
-            // Their own word ends it: after that a request can leave the death out as before.
+            // That the source says the death itself changes nothing of that.
             sent.taken(who.died(), &[]).await;
-            sent.taken(who, &[]).await;
-            assert_eq!(face == Face::V2, dead(&sent).await, "{face:?}: {who:?}");
+            sent.taken(who, again).await;
+            assert!(dead(&sent).await, "{face:?}: {who:?}, after their own word");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_request_without_the_death_keeps_it_until_one_says_that_they_live() {
+    if !e2e_enabled() {
+        return;
+    }
+    for who in PATIENTS {
+        let mut sent = Sent::start(Face::Fhir).await;
+        sent.taken(who.died(), &[]).await;
+        for _again in 0..2 {
+            sent.taken(who, &["death"]).await;
+            assert!(dead(&sent).await, "{who:?}");
+            assert!(served_dead(&sent, who).await, "{who:?}");
+        }
+        sent.taken(who.lives(), &[]).await;
+        sent.taken(who, &[]).await;
+        assert!(!dead(&sent).await, "{who:?}");
     }
 }
 

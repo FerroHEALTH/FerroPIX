@@ -182,7 +182,7 @@ pub struct Applied {
     pub changed: Changed,
     /// Whether a question stands on the record ([`waiting`]).
     pub standing: bool,
-    /// Whether the death held before a removal stays, of which the message says nothing.
+    /// Whether the death held stays, of which the message says nothing.
     pub still_dead: bool,
     /// What the message states that is not held, when it was taken as known and stored nothing.
     pub known: Option<Known>,

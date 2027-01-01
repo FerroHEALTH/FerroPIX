@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! The death of a patient whose number was removed and is sent again (#1518).
+//! The death of a patient of which a later message says nothing (#1518).
 //!
-//! A removal says nothing of whether the patient lives. So a message about the same patient that
-//! says nothing of the death either does not take it away, and its Source is told. An ITI-104
-//! request states the whole patient, so each later one without a word on the death keeps it too,
-//! until one says that the patient died or lives. No specification governs this: our own design.
+//! An ITI-104 request states the whole patient, and what it leaves out goes. A death stays, also
+//! after the number was removed, and its Source is told, until a message says that they live. What
+//! an ITI-8 message leaves out stays as it is, so there only a removal is looked at.
 
 use std::collections::BTreeSet;
 
@@ -18,58 +17,36 @@ use crate::feed::waiting::answer;
 use crate::feed::waiting::death::lives;
 use crate::feed::waiting::reports::reported;
 use crate::feed::write::Locked;
-use crate::feed::{FeedError, Feeder, store};
+use crate::feed::{FeedError, Feeder};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
-use crate::store::record::RecordId;
 
 impl Feeder {
-    /// Returns the patient `message` of `revising` with the death `locked` held before it was
-    /// removed, `None` when the message is applied as it is: it says whether they died, they did
-    /// not, or it is about somebody else.
+    /// Returns the patient `message` of `revising` with the death `locked` holds, `None` when the
+    /// message is applied as it is: it says whether they died, they did not, a steward's answer
+    /// says what becomes of it, or it is about somebody else.
     pub(super) async fn still_dead(
         &self,
         connection: &mut PgConnection,
         locked: Option<Locked>,
         (revising, message): (&Revising<'_>, &Patient),
     ) -> Result<Option<Box<Patient>>, FeedError> {
-        let Some(locked) = locked.filter(|one| one.removed || one.question.returned()) else {
+        let leaves_out = revising.stated.is_none() && !revising.said;
+        let held = locked.filter(|one| one.question.dead() && (one.removed || leaves_out));
+        // NOTE: FHIR R4 Patient.deceased[x], Comments: with no value "there is no statement on
+        // whether or not the individual is deceased", so a request without it ends no death.
+        let says = || reported(message).is_some() || lives(message, revising.stated);
+        let Some(locked) = held.filter(|_| !says()) else {
             return Ok(None);
         };
-        let says = reported(message).is_some() || lives(message, revising.stated);
-        if !says && !locked.removed && revising.stated.is_some() {
-            // What an ITI-8 message leaves out stays as it is.
+        let held = answer::whole(connection, self.store.sealer(), locked.id).await?;
+        let of = |patient| Subject::from_patient(patient, BTreeSet::new());
+        let theirs = !locked.removed || conflict::may_be_one(&of(&held), &of(message));
+        if !theirs || reported(&held).is_none() {
             return Ok(None);
         }
-        let mut dead = None;
-        if !says {
-            let held = answer::whole(&mut *connection, self.store.sealer(), locked.id).await?;
-            let of = |patient| Subject::from_patient(patient, BTreeSet::new());
-            let theirs = !locked.removed || conflict::may_be_one(&of(&held), &of(message));
-            if theirs && reported(&held).is_some() {
-                let mut patient = Box::new(message.clone());
-                patient.deceased = held.deceased;
-                dead = Some(patient);
-            }
-        }
-        if dead.is_some() != locked.question.returned() {
-            returned(connection, locked.id, dead.is_some()).await?;
-        }
-        Ok(dead)
+        let mut patient = Box::new(message.clone());
+        patient.deceased = held.deceased;
+        Ok(Some(patient))
     }
-}
-
-/// Writes whether the death of `record` is from before a removal.
-async fn returned(
-    connection: &mut PgConnection,
-    record: RecordId,
-    death: bool,
-) -> Result<(), FeedError> {
-    sqlx::query("UPDATE pix.source_record SET death_returned = $2 WHERE id = $1")
-        .bind(record.uuid())
-        .bind(death)
-        .execute(connection)
-        .await
-        .map_err(store)?;
-    Ok(())
 }

@@ -544,6 +544,11 @@ v0.0.80 beside the code of rc22
   present, what is filed under it still opens by the first patient's number.
 - The answer that leaves a current pseudonym with the first patient changes nothing in FerroEHR.
 
+From v0.0.81 a record also leaves the first patient when its numbers are corrected to ones nobody has. When it was a
+patient of its own before, what is filed under its pseudonym still opens by the first patient's number, as with
+v0.0.80, with FerroEHR on the list and without
+([run 53099985328](https://github.com/FerroHEALTH/FerroEHR/actions/runs/53099985328)). On the list rc22 refuses that message too.
+
 **Keep FerroEHR out of `subscriber_client_ids` with rc22.** The files of rc22 do not name it there. On the list,
 rc22 refuses each message that gives a pseudonym to another patient as `pseudonym-held`, with every other patient
 in it, and then the later changes of that patient too. When it is on the list already, leave it there: no run shows

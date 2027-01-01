@@ -43,9 +43,10 @@ lists the state an upgrade carries across.
   older release first: it cannot read the rewritten fields. v0.0.74, v0.0.76
   and v0.0.82 are such releases. In v0.0.82 the step took 35 to 44
   seconds for 300,000 records on a build runner. Servers that start together share the
-  work. A server of the older release that still runs then refuses feeds and matches, and a record it writes stops the new one until its next start. On
-  Kubernetes scale the Deployment to 0 before `helm upgrade`. The chart runs this step in
-  an init container, which no probe watches, so a long rewrite is never cut short.
+  work. A server of the older release that still runs then refuses feeds and matches,
+  and a record it writes stops the new one until its next start. On Kubernetes scale
+  the Deployment to 0 before `helm upgrade`. The chart runs this step in an init
+  container, which no probe watches, so a long rewrite is never cut short.
 - **The images.** With the chart, `helm upgrade` to the chart version of the
   release ([The Helm chart](helm-chart.md)); with compose, download the
   release's `compose.yaml` or set `FERROPIX_VERSION`. Upgrade the console to

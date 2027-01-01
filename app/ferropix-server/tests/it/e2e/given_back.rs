@@ -29,6 +29,7 @@ use super::taken_out::{
     HOSPITAL_FIRST, asked, asked_about, made_while_one, only, stays_and_is_asked, taken_out,
 };
 use super::unread::fed;
+use super::{BSN_SYSTEM, bsn};
 
 /// The pseudonym a restored store no longer holds.
 const HAD: &str = "5f0c2a9e-0000-4000-8000-000000001474";
@@ -314,7 +315,7 @@ async fn an_answer_does_not_hold_a_record_whose_number_is_corrected() {
     );
 }
 
-/// Feeds `value` of `system` for Bea, an adult whom no number but those `more` ties to others.
+/// Feeds `value` of `system` for Bea, an adult whom no number but those of `more` ties to others.
 async fn bea(harness: &Harness, (system, value): (&str, &str), more: &[(&str, &str)]) {
     let identifiers: Vec<_> = [(system, value)]
         .iter()
@@ -348,9 +349,11 @@ async fn a_merge_that_joined_a_record_with_a_third_holds_it_when_its_number_is_c
             } else {
                 steward_merges(&harness, [survivor.1, merged.1]).await;
             }
-            bea(&harness, HOSPITAL, &[]).await;
-            for (number, when) in [("H-1", "stated"), ("H-2", "corrected")] {
-                bea(&harness, LABORATORY, &[(HOSPITAL_DOMAIN, number)]).await;
+            bea(&harness, HOSPITAL, &[(BSN_SYSTEM, bsn(0).expose())]).await;
+            for (number, person, when) in [("H-1", 0, "stated"), ("H-2", 1, "corrected")] {
+                let national = bsn(person);
+                let numbers = [(HOSPITAL_DOMAIN, number), (BSN_SYSTEM, national.expose())];
+                bea(&harness, LABORATORY, &numbers).await;
                 let laboratory = person_of(&harness, "L-1").await;
                 for other in ["P-1", "H-1"] {
                     assert_eq!(

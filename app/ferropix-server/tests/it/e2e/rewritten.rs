@@ -14,7 +14,7 @@ use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_D
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::apart::LABORATORY;
+use super::apart::{HOSPITAL, LABORATORY};
 use super::decisions::queue;
 use super::fed_message::{Face, Sent};
 use super::merges::{merge, preview};
@@ -57,9 +57,27 @@ fn naming(born: &str, (system, value): (&str, &str), numbers: &[(&str, &str)]) -
     of(born, &["Ada"], json!({"identifier": identifiers}))
 }
 
+/// Feeds the record `own` of Ada, born `born`, that joins her by her national number and names
+/// `named`. Without `keeps`, its Source then leaves the national number out.
+async fn joining(
+    harness: &Harness,
+    born: &str,
+    own: (&str, &str),
+    named: (&str, &str),
+    keeps: bool,
+) {
+    let national = bsn(0);
+    let both = [named, (BSN_SYSTEM, national.expose())];
+    fed(harness, own.0, own.1, &naming(born, own, &both)).await;
+    if !keeps {
+        fed(harness, own.0, own.1, &naming(born, own, &[named])).await;
+    }
+}
+
 /// Feeds the registry's records of Ada and of Bea, the hospital's H-1 of Ada and the
-/// laboratory's L-1 that names H-1 and carries `more`. H-1 and L-1 are with Ada.
-async fn registered(harness: &Harness, [ada, bea]: [&str; 2], more: &[(&str, &str)]) {
+/// laboratory's L-1 that names H-1, and that `keeps` Ada's national number or not. H-1 and L-1
+/// are with Ada.
+async fn registered(harness: &Harness, [ada, bea]: [&str; 2], keeps: bool) {
     for (number, given, born) in [(0, "Ada", ada), (1, "Bea", bea)] {
         let national = bsn(number);
         let value = national.expose();
@@ -67,9 +85,7 @@ async fn registered(harness: &Harness, [ada, bea]: [&str; 2], more: &[(&str, &st
         fed(harness, BSN_SYSTEM, value, &of(born, &[given], own)).await;
     }
     hospital(harness, (0, "Ada", ada)).await;
-    let names = [&[(HOSPITAL_DOMAIN, "H-1")][..], more].concat();
-    let results = naming(ada, LABORATORY, &names);
-    fed(harness, LABORATORY_DOMAIN, "L-1", &results).await;
+    joining(harness, ada, LABORATORY, HOSPITAL, keeps).await;
     with(harness, 0, "as it began").await;
 }
 
@@ -102,7 +118,7 @@ async fn a_record_rewritten_one_by_one_leaves_with_the_results_that_name_it() {
     for messages in one_by_one(ADULTS) {
         let case = format!("{messages:?}");
         let harness = started().await;
-        registered(&harness, ADULTS, &[]).await;
+        registered(&harness, ADULTS, false).await;
         let made = only(&harness, LABORATORY).await;
         let [first, second, last] = messages;
         for stated in [first, second] {
@@ -143,7 +159,7 @@ async fn a_twins_record_rewritten_one_by_one_leaves_with_the_results_that_name_i
     let born = ago(400);
     for number in [0, 1] {
         let harness = Harness::start(synthetic_seeds()).await;
-        registered(&harness, [&born, &born], &[]).await;
+        registered(&harness, [&born, &born], false).await;
         // The name first, or the number first.
         let given = if number == 0 { "Bea" } else { "Ada" };
         hospital(&harness, (number, given, &born)).await;
@@ -164,12 +180,11 @@ async fn results_that_carry_the_first_patients_number_keep_the_rewritten_record(
             let case = format!("by a practice: {by_practice}, {messages:?}");
             let harness = Harness::start(synthetic_seeds()).await;
             if by_practice {
-                registered(&harness, ADULTS, &[]).await;
+                registered(&harness, ADULTS, false).await;
                 let practice = (PRACTICE_DOMAIN, "P-1");
-                let record = naming(ADULTS[0], practice, &[LABORATORY]);
-                fed(&harness, practice.0, practice.1, &record).await;
+                joining(&harness, ADULTS[0], practice, LABORATORY, false).await;
             } else {
-                registered(&harness, ADULTS, &[(BSN_SYSTEM, bsn(0).expose())]).await;
+                registered(&harness, ADULTS, true).await;
             }
             for stated in messages {
                 hospital(&harness, stated).await;
@@ -197,12 +212,15 @@ async fn a_stewards_merge_keeps_the_rewritten_record() {
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &unnumbered).await;
     let results = naming("1973-09-09", LABORATORY, &[(HOSPITAL_DOMAIN, "H-1")]);
     fed(&harness, LABORATORY_DOMAIN, "L-1", &results).await;
-    let ada = owner(&harness, BSN_SYSTEM, bsn(0).expose()).await.concat();
-    let other = owner(&harness, HOSPITAL_DOMAIN, "H-1").await.concat();
-    let [ada, other] = [&ada, &other].map(|person| person.trim_start_matches("Patient/"));
-    let seen = preview(&harness, ada, other).await;
-    let done = merge(&harness, &seen).await;
-    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    // No national number joins the two to each other or to her, so a steward does.
+    for (system, value) in [HOSPITAL, LABORATORY] {
+        let ada = owner(&harness, BSN_SYSTEM, bsn(0).expose()).await.concat();
+        let other = owner(&harness, system, value).await.concat();
+        let [ada, other] = [&ada, &other].map(|person| person.trim_start_matches("Patient/"));
+        let seen = preview(&harness, ada, other).await;
+        let done = merge(&harness, &seen).await;
+        assert_eq!(StatusCode::OK, done.status, "{}", done.body);
+    }
     with(&harness, 0, "merged").await;
     for stated in [
         (1, "Ada", ADULTS[0]),
@@ -221,7 +239,7 @@ async fn one_patient_lets_the_rewritten_record_leave_and_its_undo_brings_it_back
     }
     let sent = Sent::start(Face::Fhir).await;
     let harness = sent.pix();
-    registered(harness, ADULTS, &[]).await;
+    registered(harness, ADULTS, false).await;
     let body = serde_json::from_value(child(
         Some((HOSPITAL_DOMAIN, "H-1")),
         &hospital_body((1, "Bea", ADULTS[1])),

@@ -445,7 +445,7 @@ async fn reinstate(
          ), ahead AS (
              UPDATE pix.identifier_ahead a SET version = w.version, due_at = a.from_at
              FROM written w
-             WHERE a.record_id = w.record_id AND a.version <= $2
+             WHERE a.record_id = w.record_id
                AND pix.still_ahead(a.record_id, a.version, $2)
          )
          UPDATE pix.source_record r

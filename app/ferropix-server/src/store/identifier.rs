@@ -180,6 +180,14 @@ fn over_from(end: &str, zone: Option<&Zone>, doubt: Doubt) -> Option<Timestamp> 
     })
 }
 
+/// Returns the last day the stored end `end` names, `None` for one that is no date.
+pub(crate) fn last_day(end: &str) -> Option<Date> {
+    let day = |length: usize| first_day(end.get(..length)?);
+    day(10)
+        .or_else(|| day(7).map(Date::last_of_month))
+        .or_else(|| day(4).map(Date::last_of_year))
+}
+
 /// Returns the first day of the FHIR `date` `date`, of a year, a month or a day.
 fn first_day(date: &str) -> Option<Date> {
     let rest = match date.len() {

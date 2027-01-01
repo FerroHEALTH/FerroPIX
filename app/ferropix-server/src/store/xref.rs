@@ -72,6 +72,30 @@ macro_rules! begun {
 
 pub(crate) use begun;
 
+/// The condition that `a` of `pix.identifier_ahead` is a period of the identifier the record in the
+/// row `$record` of `pix.source_record` is fed under that waits beside it, or has begun and is not
+/// written to it yet (#1439).
+macro_rules! own_waiting {
+    ($record:literal) => {
+        concat!(
+            $record,
+            ".dated AND a.record_id = ",
+            $record,
+            ".id AND a.domain_id = ",
+            $record,
+            ".domain_id AND a.identifier_hmac = ",
+            $record,
+            ".identifier_hmac AND a.due_at IS NOT NULL
+               AND (a.over_at IS NULL OR a.over_at > now())
+               AND pix.still_ahead(a.record_id, a.version, ",
+            $record,
+            ".head_version)"
+        )
+    };
+}
+
+pub(crate) use own_waiting;
+
 /// The condition of a read of the persons `$1`, an array of ids: `one` for an array of one
 /// id, `many` for any other. [`by_count`] picks the statement.
 ///
@@ -104,16 +128,27 @@ pub(crate) const fn by_count(ids: &[Uuid], one: &'static str, many: &'static str
 ///
 /// A record fed under the identifier answers for it, and one that carries it only while
 /// no other is `sure` to hold it: until the first moment its period may be over.
-/// Once it is over the record answers for it no more (#1374).
+/// Once it is over the record answers for it no more (#1374), until the next period of it that waits
+/// beside the record begins. Between the two nobody has it (#1439). A record its Source subsumed
+/// answers as well, for its survivor.
 macro_rules! persons_ctes {
     () => {
-        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, sure) AS (
-             SELECT id, replaced_by, removed_at IS NOT NULL, 0,
-                    own_doubt_at IS NULL OR own_doubt_at > now()
-             FROM pix.source_record WHERE domain_id = $1 AND identifier_hmac = $2
-               AND (own_over_at IS NULL OR own_over_at > now())
+        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, held, sure) AS (
+             SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, 0,
+                    r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at <= now(),
+                    r.own_doubt_at IS NULL OR r.own_doubt_at > now()
+                        OR (n.from_at IS NOT NULL
+                            AND coalesce(n.doubt_at, n.over_at, 'infinity') > now())
+             FROM pix.source_record r
+             LEFT JOIN LATERAL (
+                 SELECT a.from_at, a.doubt_at, a.over_at FROM pix.identifier_ahead a
+                 WHERE r.own_doubt_at <= now() AND ", own_waiting!("r"), "
+                 ORDER BY a.from_at LIMIT 1
+             ) n ON true
+             WHERE r.domain_id = $1 AND r.identifier_hmac = $2
+               AND (r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at IS NOT NULL)
              UNION ALL
-             SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.sure
+             SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.held, c.sure
              FROM pix.source_record r JOIN chain c ON r.id = c.replaced_by
              WHERE c.hops < $3
          ),
@@ -121,7 +156,7 @@ macro_rules! persons_ctes {
              SELECT l.person_id
              FROM chain s
              JOIN pix.link l ON l.record_id = s.id AND upper_inf(l.valid)
-             WHERE s.replaced_by IS NULL AND NOT s.removed
+             WHERE s.replaced_by IS NULL AND NOT s.removed AND s.held
              UNION ALL
              SELECT l.person_id
              FROM pix.carried_identifier c

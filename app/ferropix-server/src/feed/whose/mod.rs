@@ -17,6 +17,7 @@ use fhir_types::r4::patient::Patient;
 use jiff::Timestamp;
 use sqlx::PgConnection;
 
+use crate::feed::ahead::own_ahead;
 use crate::feed::change::Stated;
 use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
@@ -184,6 +185,28 @@ impl Target {
     }
 }
 
+/// What is held of the present holder: the period, whether it may be over, the demographics,
+/// when the message was that stated the period, in microseconds, and the period that waits.
+type PresentRow = (Option<String>, bool, String, Option<i64>, Option<String>);
+
+/// Reads what is held of the locked record `present`.
+async fn present_holder(
+    connection: &mut PgConnection,
+    present: RecordId,
+) -> Result<PresentRow, FeedError> {
+    sqlx::query_as(concat!(
+        "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text,
+                (extract(epoch FROM r.own_stated_at) * 1000000)::bigint, ",
+        own_ahead!("r"),
+        " FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+         WHERE r.id = $1",
+    ))
+    .bind(present.uuid())
+    .fetch_one(connection)
+    .await
+    .map_err(store)
+}
 /// Returns that of a message that is about the former holder `one`, with the head of the record
 /// when the message is `completing` it.
 async fn former_target(
@@ -204,10 +227,6 @@ async fn former_target(
         ..Target::default()
     })
 }
-
-/// What is held of the present holder: the period, whether it may be over, the demographics
-/// and when the message was that stated the period, in microseconds.
-type PresentRow = (Option<String>, bool, String, Option<i64>);
 
 /// Whether the patient `fed` can be one of two children of one birth who have no name yet: under
 /// five, or without a birth date.
@@ -255,17 +274,8 @@ impl Feeder {
         (patient, periods, stated): (&Patient, Option<&Periods>, Option<Stated>),
     ) -> Result<Target, FeedError> {
         let fed = Subject::from_patient(patient, BTreeSet::new());
-        let (period, over, text, stated_at): PresentRow = sqlx::query_as(
-            "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text,
-                    (extract(epoch FROM r.own_stated_at) * 1000000)::bigint
-             FROM pix.source_record r
-             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-             WHERE r.id = $1",
-        )
-        .bind(present.id.uuid())
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(store)?;
+        let (period, over, text, stated_at, ahead) =
+            present_holder(&mut *transaction, present.id).await?;
         let rows = former_holders(transaction, domain, own).await?;
         if present.removed {
             let message = (patient, &fed, stated);
@@ -280,6 +290,10 @@ impl Feeder {
                 .await;
         }
         let past = present.reissued() || present.returned() || present.lifted();
+        // A number that is the patient's again from a later day passes to nobody before it.
+        let over = over && ahead.is_none();
+        let repeated = |held: &String| periods.is_some_and(|all| all.state(held));
+        let period = ahead.filter(repeated).or(period);
         let on_file = period.as_deref();
         let proof = periods
             .zip(on_file)

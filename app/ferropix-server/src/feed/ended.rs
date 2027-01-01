@@ -40,8 +40,8 @@ const STEP: i64 = 64;
 const RETRY: &str = "15 minutes";
 
 /// The head version of `$1` and its person, when that version carries an identifier that
-/// is over, or one begins that it does not carry, or carries for less long: a renewed
-/// number takes over from its period before.
+/// is over, or one begins that it does not carry, or carries for less long, or that its message
+/// stated alone: a renewed number takes over from its period before.
 const HOLDING: &str = concat!(
     "SELECT r.head_version,
             (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id AND upper_inf(l.valid))
@@ -59,7 +59,7 @@ const HOLDING: &str = concat!(
              LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
              WHERE c.record_id = r.id AND c.version = r.head_version
                AND c.domain_id = a.domain_id AND c.identifier_hmac = a.identifier_hmac
-               AND (p.over_at IS NULL OR p.over_at >= a.over_at)
+               AND NOT a.alone AND (p.over_at IS NULL OR p.over_at >= a.over_at)
          )
      ))"
 );
@@ -78,20 +78,20 @@ const CHANGED: &str = concat!(
          SELECT DISTINCT ON (h.domain_id, h.identifier_hmac) h.*
          FROM (
              SELECT c.id, c.domain_id, c.identifier_hmac, c.identifier_sealed,
-                    c.identifier_value, c.key_id, p.period, p.over_at
+                    c.identifier_value, c.key_id, p.period, p.over_at, false AS alone
              FROM pix.carried_identifier c
              LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
              WHERE c.record_id = $1 AND c.version = $2
                AND (p.over_at IS NULL OR p.over_at > now())
              UNION ALL
              SELECT NULL, a.domain_id, a.identifier_hmac, a.identifier_sealed,
-                    a.identifier_value, a.key_id, a.period, a.over_at
+                    a.identifier_value, a.key_id, a.period, a.over_at, a.alone
              FROM pix.source_record r JOIN pix.identifier_ahead a ON ",
     begun!("r.id", "r.head_version"),
     "
              WHERE r.id = $1
          ) h
-         ORDER BY h.domain_id, h.identifier_hmac, h.over_at DESC NULLS FIRST, h.id
+         ORDER BY h.domain_id, h.identifier_hmac, h.alone DESC, h.over_at DESC NULLS FIRST, h.id
      ), carried AS (
          INSERT INTO pix.carried_identifier
              (record_id, version, domain_id, identifier_hmac, identifier_sealed,
@@ -229,6 +229,7 @@ pub(super) async fn pass_on(
     .execute(&mut *connection)
     .await
     .map_err(StoreError::from)?;
+    ahead::passed(&mut *connection, record).await?;
     changed(connection, store, record.uuid()).await?;
     Ok(())
 }
@@ -245,20 +246,30 @@ pub(super) async fn own_period(
 }
 
 /// Returns the end held of the identifier the locked `record` is fed under, `None` when its
-/// Source stated none.
+/// Source stated none and when the next period of it has begun, which the pass writes.
 pub(super) async fn held(
     connection: &mut PgConnection,
     record: RecordId,
 ) -> Result<Option<Validity>, StoreError> {
-    let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT r.own_period, (extract(epoch FROM r.own_over_at) * 1000000)::bigint
-         FROM pix.source_record r
-         WHERE r.id = $1 AND r.own_period IS NOT NULL AND r.own_over_at IS NOT NULL",
-    )
+    let row: Option<(String, Option<i64>)> = sqlx::query_as(concat!(
+        "SELECT coalesce(b.period, r.own_period),
+                    (extract(epoch FROM CASE WHEN b.period IS NULL THEN r.own_over_at
+                                             ELSE b.over_at END) * 1000000)::bigint
+             FROM pix.source_record r
+             LEFT JOIN LATERAL (
+                 SELECT a.period, a.over_at, a.alone FROM pix.identifier_ahead a
+                 WHERE a.domain_id = r.domain_id AND a.identifier_hmac = r.identifier_hmac AND ",
+        begun!("r.id", "r.head_version"),
+        "
+                 ORDER BY a.alone DESC, a.over_at DESC NULLS FIRST LIMIT 1
+             ) b ON b.alone OR r.own_over_at < coalesce(b.over_at, 'infinity')
+             WHERE r.id = $1 AND r.own_period IS NOT NULL
+               AND (b.period IS NOT NULL OR r.own_over_at IS NOT NULL)",
+    ))
     .bind(record.uuid())
     .fetch_optional(connection)
     .await?;
-    let Some((period, over)) = row else {
+    let Some((period, Some(over))) = row else {
         return Ok(None);
     };
     let over = Timestamp::from_microsecond(over)
@@ -276,6 +287,7 @@ async fn changed(
     store: &Store,
     record: Uuid,
 ) -> Result<bool, FeedError> {
+    ahead::begin(&mut *transaction, RecordId::from_uuid(record)).await?;
     let holding: Option<(i32, Option<Uuid>)> = sqlx::query_as(HOLDING)
         .bind(record)
         .fetch_optional(&mut *transaction)

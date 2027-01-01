@@ -61,7 +61,7 @@ impl Carried {
     }
 
     /// When it is over, the latest for one that states no end.
-    fn over_from(&self) -> jiff::Timestamp {
+    pub(super) fn over_from(&self) -> jiff::Timestamp {
         self.validity
             .as_ref()
             .and_then(|validity| validity.over_from)
@@ -76,6 +76,8 @@ pub(super) enum Valid {
     Now,
     /// Those of an `authoritative` domain whose period begins later.
     Later,
+    /// Those of an `authoritative` domain their Source [`retired`].
+    Over,
 }
 
 /// Returns the identifiers `patient` carries in the domains of `domains`
@@ -111,19 +113,24 @@ pub(super) fn carried(
         let zone = zone.as_ref();
         let authoritative = domain.kind == DomainKind::Authoritative;
         let when = match authoritative {
-            true if retired(identifier, now, zone) => continue,
+            true if retired(identifier, now, zone) => Valid::Over,
             true if early(identifier, now, zone) => Valid::Later,
             _ => Valid::Now,
         };
         if when != valid {
             continue;
         }
-        let value = Rule::of(system)
-            .normalise(value)
-            .map_err(|source| FeedError::Identifier {
-                system: system.to_owned(),
-                source,
-            })?;
+        let value = match Rule::of(system).normalise(value) {
+            Ok(value) => value,
+            // One that is over and is no value of its domain names none that is held.
+            Err(_unread) if matches!(valid, Valid::Over) => continue,
+            Err(source) => {
+                return Err(FeedError::Identifier {
+                    system: system.to_owned(),
+                    source,
+                });
+            }
+        };
         let hmac = keys.hmac(domain.id.uuid(), &value);
         carried.push(Carried {
             domain: domain.id,
@@ -648,6 +655,25 @@ pub(super) async fn end_own(
     .bind(moment(ending.and_then(|ending| ending.over_from)))
     .bind(moment(at))
     .bind(lifts)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Writes that the message `at` was the last to state a period of the identifier `record` is fed
+/// under, and leaves the one held.
+pub(super) async fn stated_own(
+    connection: &mut PgConnection,
+    record: RecordId,
+    at: Option<jiff::Timestamp>,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE pix.source_record
+         SET own_stated_at = timestamptz 'epoch' + $2::bigint * interval '1 microsecond'
+         WHERE id = $1",
+    )
+    .bind(record.uuid())
+    .bind(at.map(jiff::Timestamp::as_microsecond))
     .execute(&mut *connection)
     .await?;
     Ok(())

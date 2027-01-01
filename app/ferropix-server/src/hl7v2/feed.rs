@@ -459,15 +459,14 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
             early: begins.is_some_and(|start| begins_later(start, now, zone.as_ref())),
         }
     });
-    let fed = Fed {
-        system: domain,
-        values: &[read.own.value.expose_secret()],
-    };
-    untaken(applied, face.store.sealer(), &fed, listed)
+    let values = &[read.own.value.expose_secret()];
+    let (system, sealer) = (domain, face.store.sealer());
+    untaken(applied, sealer, &Fed { system, values }, listed)
         .into_iter()
         .map(|untaken| {
             let cx = untaken.place.and_then(|place| read.carried.get(place));
             let at = |component| location("PID", 1, 3, cx.map(|cx| cx.repetition), component);
+            let day;
             let (at, code, text) = match untaken.why {
                 Why::Unnamed | Why::UnknownDomain => (
                     at(Some(4)),
@@ -509,6 +508,10 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
                     ErrorCode::Accepted,
                     "the last valid day sent before is taken away: this message has none, and its EVN-2 does not say that it is the later one; if the identifier does end, send the last day again",
                 ),
+                Why::Replaced(replaced) => {
+                    day = format!("{DAY_REPLACED}; it was {replaced}");
+                    (at(Some(8)), ErrorCode::Accepted, day.as_str())
+                }
                 Why::KnownDays => (at(None), ErrorCode::Accepted, DAYS_NOT_STORED),
                 Why::Known => (at(None), ErrorCode::Accepted, NUMBER_NOT_STORED),
                 Why::PassedOn => (
@@ -544,6 +547,9 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         .chain(death_not_stored(applied))
         .collect()
 }
+
+/// What the last day of the identifier fed is told that takes the place of another one.
+const DAY_REPLACED: &str = "the last valid day sent before is replaced by the one of this message, and its EVN-2 does not say that it is the later one; if the day sent before was right, send it again";
 
 /// What the days of the identifier fed are told that a message taken as known states.
 const DAYS_NOT_STORED: &str = "the valid days are not stored: the patient held has no given name or full birth date, so this message stores nothing; only if nobody else had the number: remove it over ITI-104, then send the patient with the first valid day and a new MSH-10";

@@ -9,12 +9,18 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::feed::Feeder;
+use ferropix_server::store::outbox::Wake;
 use ferropix_testkit::containers::e2e_enabled;
+use ihe_iti::pixm::server::feed::Feed;
+use ihe_iti::server::format::Format;
 use serde_json::json;
 
 use super::BSN_SYSTEM;
 use super::bsn;
 use super::fed_message::{AHEAD, FACES, Face, ILSE, MIRA, Message, Sent};
+use super::feed_sender::{feeding, rows, subscribe};
+use super::feeds::{Fed, condition, context};
 use super::told::warned;
 
 /// A first day of the number, another one, and a period of it that is over.
@@ -293,5 +299,82 @@ async fn a_message_that_says_little_is_nobodys_while_a_question_waits() {
         sent.refused(CHILD).await;
         sent.refused(CHILD.given("Nora")).await;
         sent.refused(CHILD).await;
+    }
+}
+
+/// How many of the records held are of a dead patient, and of how many the sex is held.
+async fn dead_and_sexed(sent: &Sent) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE v.demographics -> 'deceasedBoolean' = 'true'),
+                count(*) FILTER (WHERE v.demographics ? 'gender')
+         FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version",
+    )
+    .fetch_one(sent.store().pool())
+    .await
+    .expect("the store reads")
+}
+
+#[tokio::test]
+async fn after_a_removal_a_message_that_leaves_out_the_death_brings_nobody_back_alive() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for who in LITTLE {
+            let mut sent = Sent::start(face).await;
+            applied(&mut sent, who.died()).await;
+            sent.remove(who).await;
+            applied(&mut sent, who).await;
+            sent.has(who, 2).await;
+            assert_eq!((1, 2), dead_and_sexed(&sent).await, "{face:?}: {who:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn in_iti_8_after_a_removal_a_message_that_leaves_out_the_sex_begins_a_new_record() {
+    if !e2e_enabled() {
+        return;
+    }
+    for who in LITTLE {
+        let mut sent = Sent::start(Face::V2).await;
+        applied(&mut sent, who).await;
+        sent.remove(who).await;
+        applied(&mut sent, who.sex("")).await;
+        sent.has(who, 2).await;
+        assert_eq!((0, 1), dead_and_sexed(&sent).await, "{who:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_says_little_is_announced_to_no_subscriber() {
+    if !e2e_enabled() {
+        return;
+    }
+    for who in LITTLE {
+        let sent = Sent::start(Face::Fhir).await;
+        let store = feeding(sent.pix(), 3, &Wake::default());
+        subscribe(&store, "Patient", "https://subscriber.example.org/pmir").await;
+        let feeder = Fed::with(Feeder::new(store.clone(), &sent.pix().matching), &store);
+        let feed = async |message: Message| {
+            let body = message.patient().to_string();
+            let query = condition(BSN_SYSTEM, bsn(0).expose());
+            let Ok(Feed::Revise(revision)) =
+                Feed::from_update(&query, Format::Json, body.as_bytes())
+            else {
+                panic!("an add or revise message: {body}");
+            };
+            let applied = feeder.revise(&revision, &context()).await;
+            applied.expect("taken").known.is_some()
+        };
+        assert!(!feed(ILSE.on(OVER)).await);
+        assert!(!feed(who).await);
+        let announced = rows(&store).await.len();
+        assert_eq!(2, announced, "one message for each patient");
+        for message in [who, who.on(SINCE), who.died()] {
+            assert!(feed(message).await, "{message:?}");
+            assert_eq!(announced, rows(&store).await.len(), "{message:?}");
+        }
     }
 }

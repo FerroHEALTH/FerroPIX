@@ -305,7 +305,7 @@ pub(super) async fn cross_reference(
         None => candidates::read(connection, feeder, me, current).await?,
     };
     if let Some(person) = current
-        && let Some(held) = corrected::left(connection, me, (person, &read), context).await?
+        && let Some(left) = corrected::left(connection, me, (person, &read), context).await?
     {
         let mut me = me.clone();
         (me.current, me.unchanged, me.renumbered) = (Current::Read(None), false, false);
@@ -318,7 +318,7 @@ pub(super) async fn cross_reference(
             context,
         ));
         let mut linked = linked.await?;
-        linked.minted = corrected::settled(connection, me.record, (&held, person), &linked).await?;
+        linked.minted = corrected::settled(connection, (person, &left), &linked, context).await?;
         linked.left = Some(person);
         return Ok(linked);
     }

@@ -79,6 +79,11 @@ pub enum Why {
     /// It is the one the message feeds, which took its last day away and is not known to be the
     /// later one.
     Lifted,
+    /// It is the one the message feeds, which states another period of it than the one held and is
+    /// taken as known ([`crate::feed::known`]).
+    KnownDays,
+    /// The message is taken as known, and it is not held as the message states it.
+    Known,
     /// It is the one the message feeds, another patient had it before, and the message
     /// began a new patient.
     PassedOn,
@@ -137,6 +142,11 @@ pub fn untaken<'a>(
         return Vec::new();
     };
     let merge = applied.action == Action::ResolveDuplicate;
+    let refused = if applied.known.is_some() {
+        Why::Known
+    } else {
+        Why::Declined
+    };
     let mut unlisted = applied.declined.clone();
     let mut untaken = Vec::new();
     let (mut own, mut valid) = (None, false);
@@ -150,6 +160,7 @@ pub fn untaken<'a>(
                 unlisted.retain(|other| *other != key);
                 applied.declined.contains(&key)
             });
+        let declined = declined.then_some(refused);
         if let Some(why) = judged(domains, &identifier, fed, merge, declined) {
             untaken.push(Untaken {
                 place: Some(place),
@@ -163,7 +174,7 @@ pub fn untaken<'a>(
     }
     if matches!(
         applied.period,
-        Some(Why::Older | Why::Before | Why::Unordered)
+        Some(Why::Older | Why::Before | Why::Unordered | Why::KnownDays)
     ) {
         untaken.retain(|untaken| untaken.why != Why::Ended);
     }
@@ -203,7 +214,7 @@ fn judged(
     identifier: &Listed<'_>,
     fed: &Fed<'_>,
     merge: bool,
-    declined: bool,
+    declined: Option<Why>,
 ) -> Option<Why> {
     let (Some(system), Some(_)) = (identifier.system, identifier.value) else {
         return Some(Why::Unnamed);
@@ -226,7 +237,7 @@ fn judged(
     if merge && found && identifier.early {
         return Some(Why::Early);
     }
-    declined.then_some(Why::Declined)
+    declined
 }
 
 /// Whether `one` and `other` are the same value of the domain `system`.

@@ -230,6 +230,28 @@ pub fn may_be_named(a: &Subject, b: &Subject) -> bool {
     shared_name(a, b, |_, _| true) && conflicts(a, b).is_empty()
 }
 
+/// Returns whether nothing that both `a` and `b` state keeps them from being one patient: what
+/// one leaves out, or a name given for want of one, says nothing.
+#[must_use]
+pub fn may_be_one(a: &Subject, b: &Subject) -> bool {
+    fn same<T: PartialEq>(x: Option<&T>, y: Option<&T>) -> bool {
+        x.is_none() || y.is_none() || x == y
+    }
+    let day = |one: &Subject| one.birth.and_then(|birth| birth.day);
+    let wanting = [a, b]
+        .iter()
+        .any(|one| one.stand_in || !one.placeholders.is_empty());
+    let alike = |x: &Name, y: &Name| {
+        let given = wanting || same(x.given.first(), y.given.first());
+        given && same(x.family.as_ref(), y.family.as_ref())
+    };
+    let names = a.names.is_empty()
+        || b.names.is_empty()
+        || a.names.iter().any(|x| b.names.iter().any(|y| alike(x, y)));
+    let apart = |one: &Conflict| *one != Conflict::GenderUnread;
+    names && same(day(a).as_ref(), day(b).as_ref()) && !conflicts(a, b).iter().any(apart)
+}
+
 /// Returns whether the given name says that `a` and `b` are one child of a birth: both
 /// state one name and one full birth date, and it is the patient's own by one of the two
 /// ([`Subject::is_named`]).

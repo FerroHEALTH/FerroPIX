@@ -40,6 +40,7 @@ mod lists;
 mod local_number;
 mod match_identifiers;
 mod merges;
+mod mistyped_number;
 mod mixed_before;
 mod new_year;
 mod notify;

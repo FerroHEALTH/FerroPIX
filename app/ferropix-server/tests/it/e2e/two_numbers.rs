@@ -53,7 +53,7 @@ async fn feed(harness: &Harness, system: &str, value: &str, identifiers: &[Strin
 }
 
 /// The count the server answers.
-async fn counted(harness: &Harness) -> u64 {
+pub(super) async fn counted(harness: &Harness) -> u64 {
     let answer = get(harness, "/operator/persons/two-numbers").await;
     document::<TwoNumbers>(&answer, "the count").persons
 }

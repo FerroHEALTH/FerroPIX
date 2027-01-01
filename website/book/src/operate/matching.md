@@ -186,9 +186,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   typing error, or a new hospital number that is sent before the hospital merges the two. It
   holds for a child under five, and for a patient whose name changed in the same message. The record then
   waits beside its patient, the pair is in the queue, and the results are on two patients until
-  the source sends the right number again, which joins them at once. When no number joins
-  the record to its patient any more, it leaves an adult of the same name as well, and is matched as one that
-  is new, unless a steward said that the message is of that patient. When a steward linked that
+  the source sends the right number again, which joins them at once. An adult of the
+  same name leaves only when [no number joins the record to its patient any more](#when-a-corrected-record-of-an-adult-leaves).
+  When a steward linked that
   record, or a steward or a source merged its patient, it stays, and the pair waits, also when that
   merge had nothing to do with this record: take the record out yourself.
   A pseudonym that was given back to the patient does not hold it.
@@ -211,6 +211,34 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   because it changes nothing. The page of an identifier domain in the console counts the
   records of that source with such a value (**Not readable**).
 - **Two master identities**, which only their Source merges.
+
+### When a corrected record of an adult leaves
+
+One message of the source changes the number of another source that put the record into its
+patient, and no record of that patient shares a number with it any more. The record then leaves and is
+matched as one that is new. A typing error does the same: the source's own number then opens a
+patient without the earlier results, until the source sends the right number again, which joins
+them at once. The pseudonym stays with the first patient, and a steward is asked
+[whose it is](steward-guide.md#whose-results).
+
+The record **stays** in these cases, and the other patient's data stays visible with it:
+
+- **Another record of the patient names it.** The laboratory's record carries the hospital's own
+  number, so a mistyped national number that nobody has does not part the hospital's record from the
+  results. When the mistyped number is the own number of another patient's record, such as a
+  registry's, the record leaves.
+- **Only a national number that both records state is corrected,** and neither carries the own number of
+  the other.
+- **The correction comes in two messages, the hospital's number first** and the national number
+  second. In the other order it leaves.
+- **The wrong numbers are left out first,** and the new ones come in a later message.
+- **A steward said that the message is of that patient,** or one of the merges and links above
+  holds it.
+
+When two records state different national numbers, the person is under
+[Persons with two numbers](steward-guide.md#persons-with-two-numbers).
+Look there every day. Otherwise nobody is told. When
+the record is of somebody else, use **Take out** on the page of the person.
 
 ### How a newborn does not wait
 

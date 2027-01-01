@@ -45,7 +45,7 @@ fn stated(period: &str) -> Value {
 }
 
 /// The period held of the record each patient has under the number, the one who has it first.
-async fn held(harness: &Harness) -> Vec<Option<String>> {
+pub(super) async fn held(harness: &Harness) -> Vec<Option<String>> {
     sqlx::query_scalar("SELECT own_period FROM pix.source_record ORDER BY former, id")
         .fetch_all(harness.store.pool())
         .await
@@ -55,12 +55,17 @@ async fn held(harness: &Harness) -> Vec<Option<String>> {
 /// Sends the first patient over ITI-8 with an EVN-2 of `recorded` on one day, for `period`, and
 /// returns how many warnings the answer has. The number is listed once for each period between
 /// two `+`.
-async fn event(v2: &V2, recorded: &str, period: &str) -> usize {
+pub(super) async fn event(v2: &V2, recorded: &str, period: &str) -> usize {
     event_of(v2, FIRST, recorded, period).await
 }
 
 /// Sends the patient `who`, a given name and a birth date, as [`event`] does.
-async fn event_of(v2: &V2, who: (&str, &str), recorded: &str, period: &str) -> usize {
+pub(super) async fn event_of(v2: &V2, who: (&str, &str), recorded: &str, period: &str) -> usize {
+    told(&answer_of(v2, who, recorded, period).await).len()
+}
+
+/// The answer to the message [`event_of`] sends, which is accepted.
+pub(super) async fn answer_of(v2: &V2, who: (&str, &str), recorded: &str, period: &str) -> String {
     let digits = period.replace('-', "");
     let listed = digits.split('+').map(|period| {
         let (first, last) = period.split_once('/').unwrap_or_default();
@@ -77,7 +82,7 @@ async fn event_of(v2: &V2, who: (&str, &str), recorded: &str, period: &str) -> u
     let text = message(("A08", &control, &recorded), &number, who, "");
     let answer = v2.send(&text).await;
     assert_eq!("AA", code(&answer), "{answer}");
-    told(&answer).len()
+    answer
 }
 
 /// How many of the numbers the records carry now have an end.
@@ -94,14 +99,14 @@ async fn ends(harness: &Harness) -> i64 {
 
 /// Sends the first patient over ITI-104 for `period`, and returns how many warnings the answer
 /// has.
-async fn put(harness: &Harness, period: &str) -> usize {
+pub(super) async fn put(harness: &Harness, period: &str) -> usize {
     let answer = sent(harness, 0, &patient(FIRST, 0, &stated(period))).await;
     assert!(answer.status.is_success(), "{}", answer.body);
     warned(&answer.json()["issue"]).len()
 }
 
 /// A server with both faces.
-async fn started() -> V2 {
+pub(super) async fn started() -> V2 {
     Box::pin(V2::start(Cursors::default())).await
 }
 
@@ -326,7 +331,7 @@ async fn the_upgrade_marks_a_number_that_was_removed_and_sent_again() {
 
 /// Whether ITI-83 and ITI-78 find the first patient by the number, and how many numbers the
 /// record carries.
-async fn finds(harness: &Harness) -> (bool, usize, i64) {
+pub(super) async fn finds(harness: &Harness) -> (bool, usize, i64) {
     let carried = sqlx::query_scalar(
         "SELECT count(*) FROM pix.carried_identifier c
          JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version",
@@ -341,7 +346,7 @@ async fn finds(harness: &Harness) -> (bool, usize, i64) {
 
 /// The first day of a period that has begun, and one of a period that has not.
 const BEGUN: &str = "2021-01-01/";
-const AHEAD: &str = "3000-01-01/";
+pub(super) const AHEAD: &str = "3000-01-01/";
 
 #[tokio::test]
 async fn in_iti_8_the_period_before_the_one_held_leaves_it_after_the_new_year() {

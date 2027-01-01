@@ -428,11 +428,13 @@ async fn a_patient_who_died_is_answered_as_dead() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    for (value, given, element, stated) in [
-        ("H-1", "Sanne", "deceasedBoolean", "true"),
-        ("H-2", "Ada", "deceasedDateTime", r#""2026-12-24""#),
+    let sanne = ("Sanne", "Wolderink", "1966-08-17");
+    let ada = ("Ada", "Brouwershaven", "1971-03-05");
+    for (value, (given, family, born), element, stated) in [
+        ("H-1", sanne, "deceasedBoolean", "true"),
+        ("H-2", ada, "deceasedDateTime", r#""2026-12-24""#),
     ] {
-        let alive = patient(HOSPITAL_DOMAIN, value, "Wolderink", given, "1966-08-17");
+        let alive = patient(HOSPITAL_DOMAIN, value, family, given, born);
         let mut text = serde_json::to_string(&alive).expect("JSON");
         text.truncate(text.len() - 1);
         let dead = serde_json::from_str(&format!(r#"{text},"{element}":{stated}}}"#));
@@ -440,9 +442,10 @@ async fn a_patient_who_died_is_answered_as_dead() {
     }
     let app = gateway(&harness, &harness.matching);
     let died = r#"<deceasedInd value="true"/>"#;
-    for (given, dated) in [("Sanne", false), ("Ada", true)] {
-        let asked = named(given, "Wolderink", "19660817", FEMALE);
+    for ((given, family, born), dated) in [(sanne, false), (ada, true)] {
+        let asked = named(given, family, &born.replace('-', ""), FEMALE);
         let (_, answer) = post(&app, SOAP, request(INITIATING, None, "I", &asked)).await;
+        assert_eq!(1, events(&answer), "{answer}");
         assert!(answer.contains(died), "{answer}");
         let time = answer.contains(r#"<deceasedTime value="20261224"/>"#);
         assert_eq!(dated, time, "{answer}");

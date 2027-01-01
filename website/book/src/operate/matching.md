@@ -445,10 +445,16 @@ number finds the patient before the new first day too. The new period counts fro
 when it ends before the old one. Was the patient merged or removed meanwhile? Then the new period
 waits on: the number finds the surviving patient, or the patient once they are sent again.
 
-**The same holds for a number a record lists beside its own,** such as the insurance number of a
+**A period that is over ends at once.** When the message lists the number twice, with
+a period that is over (or `use` `old` in ITI-104) and with the one still to begin, the patient does not
+have it until the new first day.
+
+**A number a record lists beside its own waits in the same way,** such as the insurance number of a
 patient the hospital feeds under its own number. When a message lists it with the new period alone,
-the patient keeps it until the last day held. A number the message does not list leaves the record at
-once, and so does its next period. So list it in every message.
+the patient keeps it until the last day held, and has it again from the new first day. On the days
+between the two a query by the number still finds another patient whose record lists it. A number the
+message does not list leaves the record at once, and so does its next period. So list it in every
+message.
 
 **When the last day taken back was over already,** the message can be an old one and the number the
 next patient's. From then on a message that states no first day and does not agree with the patient on family

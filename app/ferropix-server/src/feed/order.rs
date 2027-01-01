@@ -24,7 +24,7 @@ use crate::feed::untaken::Why;
 use crate::feed::whose::periods::{Periods, start};
 use crate::feed::write::{self, Carried, Locked};
 use crate::store::StoreError;
-use crate::store::identifier::last_day;
+use crate::store::identifier::{Ending, last_day};
 use crate::store::record::{DomainId, RecordId};
 
 /// The period held of the identifier a record is fed under.
@@ -65,7 +65,8 @@ struct Order {
     told: Option<Why>,
     /// Whether it takes back a last day that was over and does not say that it is the later one.
     lifts: bool,
-    /// Whether the last day held stands until the period it states begins (#1439).
+    /// Whether the last day held stands until the period it states begins (#1439), or the one it
+    /// states that is over does ([`Standing::ended`]).
     waits: bool,
 }
 
@@ -143,7 +144,7 @@ impl Filed {
             other,
             lifts: self.over && told == Some(Why::Lifted),
             told,
-            waits: self.ends && periods.later() && begun,
+            waits: (self.ends || periods.over.is_some()) && periods.later() && begun,
         }
     }
 }
@@ -180,6 +181,7 @@ impl Standing {
                 filed.map_or_else(
                     || Order {
                         age: at.map_or(Age::Unknown, |_at| Age::Later),
+                        waits: periods.over.is_some() && periods.later(),
                         ..Order::default()
                     },
                     |filed| filed.order(periods, at),
@@ -203,6 +205,13 @@ impl Standing {
     /// or one that begins after it.
     pub(super) fn stands(&self) -> bool {
         self.periods.is_none() || self.order.waits
+    }
+
+    /// Returns the period the message states that is over, when the other one it states has still
+    /// to begin: what its Source says is over ends at once, whatever last day is held (#1439).
+    pub(super) fn ended(&self) -> Option<&Ending> {
+        let periods = self.periods.as_deref().filter(|_one| self.order.waits)?;
+        periods.over.as_ref()
     }
 
     /// Whether the message states a period that counts and has still to begin.
@@ -271,7 +280,8 @@ impl Standing {
     }
 
     /// Writes the period that lasts longest as the one held of `record`, stated by the
-    /// message of `revising`. One that waits for the last day held leaves it.
+    /// message of `revising`. One that waits for the last day held leaves it, and one that is
+    /// stated beside a period that is over waits behind that one.
     pub(super) async fn file(
         &self,
         transaction: &mut PgConnection,
@@ -280,9 +290,12 @@ impl Standing {
     ) -> Result<(), StoreError> {
         let at = revising.stated.and_then(|stated| stated.at);
         match &self.periods {
-            Some(_) if self.order.waits => Ok(write::stated_own(transaction, record, at).await?),
+            Some(_) if self.order.waits && self.ended().is_none() => {
+                Ok(write::stated_own(transaction, record, at).await?)
+            }
             Some(periods) => {
-                let ending = (periods.longest.as_ref(), at, self.order.lifts);
+                let held = self.ended().or(periods.longest.as_ref());
+                let ending = (held, at, self.order.lifts);
                 // Boxed, so the other messages do not carry its size.
                 Box::pin(write::end_own(transaction, record, ending)).await
             }

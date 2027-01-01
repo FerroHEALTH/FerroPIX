@@ -194,13 +194,14 @@ impl Feeder {
 
     /// Puts each identifier that `later` states alone and the record `locked` carries back into
     /// those `identity` carries, with the last day held: it is the patient's until then, as the one
-    /// the record is fed under is (#1513). One the message does not list at all stays out.
+    /// the record is fed under is (#1513). One the `message` does not list at all stays out, and so
+    /// does one it lists with a period that is over as well.
     async fn until(
         &self,
         transaction: &mut PgConnection,
         locked: Option<Locked>,
         (later, domains): (&[(Carried, bool)], &[record::Domain]),
-        identity: &mut attempt::Identity,
+        (identity, message, context): (&mut attempt::Identity, &Patient, &Context),
     ) -> Result<(), FeedError> {
         let own = (identity.domain.id, identity.own);
         let alone = |one: &Carried| {
@@ -215,10 +216,12 @@ impl Feeder {
         }
         let now = jiff::Timestamp::now();
         let keys = self.store.sealer();
+        let over = write::carried(message, domains, keys, (Valid::Over, context.zone))?;
         // Boxed, so the other messages do not carry its size.
         let (_, held, _) = Box::pin(current(&mut *transaction, keys, record.id, domains)).await?;
         for one in held {
-            let there = identity.carried.iter().any(|other| one.is(other));
+            let listed = identity.carried.iter().chain(&over);
+            let there = listed.into_iter().any(|other| one.is(other));
             if alone(&one) && !there && one.over_from() > now {
                 // Its Source lists it, so it is none a merge gave.
                 identity.carried.push(Carried { given: None, ..one });
@@ -413,7 +416,8 @@ impl Feeder {
         if since && stated.renew(identity) {
             over = stands(&mut *transaction, (locked, &stated), identity).await?;
         } else if !since {
-            self.until(&mut *transaction, locked, (&later, &domains.list), identity)
+            let fed = (&mut *identity, message, context);
+            self.until(&mut *transaction, locked, (&later, &domains.list), fed)
                 .await?;
         }
         let patient = completed.as_ref().map_or(message, |made| &made.patient);
@@ -511,6 +515,12 @@ async fn stands(
     identity: &mut attempt::Identity,
 ) -> Result<bool, FeedError> {
     stated.keep(identity);
+    let (domain, own) = (identity.domain.id, identity.own);
+    let is_own = |one: &Carried| one.domain == domain && one.hmac == own;
+    if locked.is_some() && stated.ended().is_some() {
+        identity.carried.retain(|one| !is_own(one));
+        return Ok(true);
+    }
     let undated = |record: &Locked| stated.stands() && record.ending.is_some();
     let Some(record) = locked.filter(undated) else {
         return Ok(false);
@@ -519,8 +529,6 @@ async fn stands(
     let Some(end) = Box::pin(ended::held(transaction, record.id)).await? else {
         return Ok(false);
     };
-    let (domain, own) = (identity.domain.id, identity.own);
-    let is_own = |one: &Carried| one.domain == domain && one.hmac == own;
     let over = end
         .over_from
         .is_some_and(|over| over <= jiff::Timestamp::now());

@@ -166,6 +166,10 @@ pub struct Question {
     /// absent once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<Demographics>,
+    /// Whether the one thing they ask is whether the patient lives whose death an answer kept:
+    /// `one-patient` takes the death out, and `another-patient` says that it stays.
+    #[serde(default)]
+    pub lives: bool,
     /// The messages that wait, in the order they came in: none once it is answered.
     pub messages: Vec<WaitingMessage>,
     /// The patient the record held before both were said to be one, whom an undo brings back.
@@ -218,6 +222,8 @@ impl fmt::Debug for Death {
 pub enum Kind {
     /// The patient died.
     Death,
+    /// The patient lives.
+    Lives,
     /// A name, the birth date or the sex.
     Correction,
     /// An address or a contact point.

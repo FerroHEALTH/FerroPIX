@@ -517,6 +517,7 @@ export const en = {
         messages: 'What waits',
         kinds: {
             death: 'Death',
+            lives: 'The patient lives',
             correction: 'Name, birth date or sex',
             address: 'Address or contact',
             other: 'Something else',
@@ -541,6 +542,13 @@ export const en = {
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
+        lives: 'The patient lives',
+        livesTitle: 'Does the patient live?',
+        livesText:
+            'The death goes from this number, and the rest of these messages is stored. Other systems see it at once.',
+        died: 'The patient died',
+        diedTitle: 'Did the patient die?',
+        diedText: 'What waits is deleted, and the death stays. The same message does not ask again.',
         undo: 'Undo the answer',
         undoTitle: 'Undo the answer?',
         undoOneText:

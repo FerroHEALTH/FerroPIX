@@ -23,6 +23,7 @@ use ferropix_operator_api::question::{
     Answer, Answered, Joins, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow,
     Questions, State, Undo, Verdict, WaitingMessage,
 };
+use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
@@ -384,6 +385,7 @@ async fn read_one(
         let patients = waiting.iter().map(|one| &one.patient);
         (carried, reports::stated(keys, &domains, patients))
     };
+    let lives = answer::alive(&mut snapshot, &operator.store, held, &waiting).await?;
     let asked = !waiting.is_empty() && !fields.joined;
     let (others, joins) = if asked {
         joinable(&mut snapshot, record, &numbers.1).await?
@@ -419,7 +421,8 @@ async fn read_one(
         numbers,
         said,
         death: reports::death(&waiting),
-        messages: waiting.iter().map(message).collect(),
+        lives,
+        messages: waiting.iter().map(|one| message(one, &now)).collect(),
         before: before.as_ref().map(demographics::of),
         before_death: before.as_ref().and_then(reports::reported),
         changed,
@@ -523,8 +526,8 @@ async fn compared(
     Ok(pairs)
 }
 
-/// Returns `waiting` as the page of its question shows it.
-fn message(waiting: &Waiting) -> WaitingMessage {
+/// Returns `waiting` as the page of its question on the patient `held` shows it.
+fn message(waiting: &Waiting, held: &Patient) -> WaitingMessage {
     WaitingMessage {
         id: waiting.id.to_string(),
         received_at: waiting
@@ -535,7 +538,7 @@ fn message(waiting: &Waiting) -> WaitingMessage {
             record::Channel::V2 => Channel::V2,
             record::Channel::Fhir | record::Channel::Pmir => Channel::Fhir,
         },
-        kinds: waiting.kinds(),
+        kinds: waiting.kinds(held),
         demographics: demographics::of(&waiting.patient),
     }
 }

@@ -35,6 +35,7 @@ use crate::store::record::{Channel, RecordId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
+pub(super) mod death;
 pub(super) mod person;
 pub mod reports;
 pub mod watch;
@@ -233,7 +234,7 @@ pub(super) async fn ask(
     let (held, message) = (subject(&whole), subject(stated));
     let (asks, answered, said): (bool, bool, bool) = sqlx::query_as(
         "SELECT coalesce(bool_or(state = 'open'), false),
-                coalesce(bool_or(state = 'another'), false),
+                coalesce(bool_or(state = 'another' AND kept_death IS NULL), false),
                 coalesce(bool_or(given && $2), false)
          FROM pix.holder_question WHERE record_id = $1",
     )
@@ -333,11 +334,15 @@ pub(super) async fn passed(
     Ok(stand(connection, record).await?)
 }
 
-/// Writes on `record` whether a question stands on it.
+/// Writes on `record` whether a question stands on it, and whether an answer keeps a death. An
+/// answer that the patient did die is of the patient held, and keeps nobody apart.
 async fn stand(connection: &mut PgConnection, record: RecordId) -> Result<(), StoreError> {
     sqlx::query(
-        "UPDATE pix.source_record r SET standing = EXISTS (
-             SELECT 1 FROM pix.holder_question q WHERE q.record_id = r.id AND q.state <> 'one')
+        "UPDATE pix.source_record r SET (standing, death_kept) = (
+             SELECT coalesce(bool_or(q.state = 'open'
+                                     OR q.state = 'another' AND q.kept_death IS NULL), false),
+                    coalesce(bool_or(q.kept_death IS NOT NULL), false)
+             FROM pix.holder_question q WHERE q.record_id = r.id)
          WHERE r.id = $1",
     )
     .bind(record.uuid())
@@ -498,20 +503,21 @@ impl Feeder {
         let now = answer::whole(&mut *transaction, keys, record).await?;
         let told = Told::of(&mut *transaction, record).await?;
         for (id, waiting) in open(&mut *transaction, keys, record).await? {
-            let (head, former, parted): (String, Option<String>, bool) = sqlx::query_as(
-                "SELECT v.demographics::text,
+            let (head, former, parted, kept): (String, Option<String>, bool, bool) =
+                sqlx::query_as(
+                    "SELECT v.demographics::text,
                         (SELECT f.demographics::text FROM pix.source_record_version f
                          WHERE f.record_id = r.id AND f.version = r.head_version - 1),
-                        v.stated IS NOT NULL
+                        v.stated IS NOT NULL, r.death_kept
                  FROM pix.source_record r
                  JOIN pix.source_record_version v
                    ON v.record_id = r.id AND v.version = r.head_version
                  WHERE r.id = $1",
-            )
-            .bind(record.uuid())
-            .fetch_one(&mut *transaction)
-            .await
-            .map_err(store)?;
+                )
+                .bind(record.uuid())
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(store)?;
             let head = subject(&demographics::patient(&head)?);
             let former = former.as_deref().map(demographics::patient).transpose()?;
             let former = subject(&former.unwrap_or_default());
@@ -528,6 +534,11 @@ impl Feeder {
             // Two patients of one number can share the first name, so there it says nothing.
             let named = told == Told::Apart && given.iter().any(theirs);
             if !one && (dies || !named) {
+                continue;
+            }
+            // That a patient lives whose death an answer kept is not for their Source to settle.
+            let denied = |one: &Waiting| death::lives(&one.patient, one.stated);
+            if kept && waiting.iter().any(denied) && reports::reported(&now).is_some() {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {

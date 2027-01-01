@@ -524,6 +524,7 @@ export const nl: ConsoleMessages = {
         messages: 'Wat er wacht',
         kinds: {
             death: 'Overlijden',
+            lives: 'De patiënt leeft',
             correction: 'Naam, geboortedatum of geslacht',
             address: 'Adres of contact',
             other: 'Iets anders',
@@ -550,6 +551,13 @@ export const nl: ConsoleMessages = {
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        lives: 'De patiënt leeft',
+        livesTitle: 'Leeft de patiënt?',
+        livesText:
+            'Het overlijden gaat van dit nummer af, en de rest van deze berichten wordt opgeslagen. Andere systemen zien het meteen.',
+        died: 'De patiënt is overleden',
+        diedTitle: 'Is de patiënt overleden?',
+        diedText: 'Wat wacht, wordt verwijderd en het overlijden blijft staan. Hetzelfde bericht vraagt het niet opnieuw.',
         undo: 'Antwoord terugdraaien',
         undoTitle: 'Antwoord terugdraaien?',
         undoOneText:

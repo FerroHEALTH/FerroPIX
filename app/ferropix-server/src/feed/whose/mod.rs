@@ -194,6 +194,8 @@ struct Former {
     period: Option<String>,
     /// Its demographics.
     demographics: String,
+    /// Whether an answer keeps a death on it.
+    death_kept: bool,
 }
 
 /// Whether the `period` held of the present holder says who a message means that states it among
@@ -312,7 +314,7 @@ impl Feeder {
                     .get(place)
                     .ok_or(FeedError::HolderUnclear(Unclear::Whose))?;
                 let began = record::began(one.began)?;
-                let locked = Locked::former(one.id, one.head, one.person, began);
+                let locked = Locked::former(one.id, one.head, one.person, began, one.death_kept);
                 let head = match head {
                     Some(_) => write::head(&mut *transaction, &locked).await?,
                     None => None,
@@ -433,7 +435,7 @@ async fn former_holders(
                  WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
                 extract(epoch FROM r.created_at)::bigint AS began,
                 CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
-                v.demographics::text
+                v.demographics::text, r.death_kept
          FROM pix.source_record r
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0

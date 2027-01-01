@@ -21,6 +21,9 @@ pub enum Unclear {
     /// The message says that the patient died, and the living one under a number a system gives
     /// itself differs in one of the three, so it waits for a data steward (#1448).
     Death,
+    /// The message says that the patient lives whose death a steward's answer kept, and a national
+    /// number has that death, so it waits for a data steward (#1495).
+    Lives,
     /// The same under the number of an `authoritative` domain, where no message waits.
     DeathRefused,
     /// A data steward said that the person of the message is another patient than the one who
@@ -50,7 +53,10 @@ impl Unclear {
     /// Whether the message is kept for a data steward ([`crate::feed::waiting`]).
     #[must_use]
     pub const fn waits(self) -> bool {
-        matches!(self, Self::Person | Self::Death | Self::Lifted)
+        matches!(
+            self,
+            Self::Person | Self::Death | Self::Lives | Self::Lifted
+        )
     }
 
     /// The code of it, as ITI-104 and HL7 v2 state it (#1453).
@@ -58,7 +64,9 @@ impl Unclear {
     pub const fn refusal(self) -> FeedRefusal {
         match self {
             Self::Another => FeedRefusal::AnotherPatient,
-            Self::Person | Self::Death | Self::Lifted => FeedRefusal::KeptForDataSteward,
+            Self::Person | Self::Death | Self::Lives | Self::Lifted => {
+                FeedRefusal::KeptForDataSteward
+            }
             Self::DeathRefused => FeedRefusal::DeathRefused,
             Self::Said | Self::SaidLifted => FeedRefusal::SaidAnotherPatient,
             Self::Whose => FeedRefusal::HolderUnclear,
@@ -82,6 +90,9 @@ impl Unclear {
             }
             Self::Death => {
                 "not yet in the index, kept for a data steward: the message says that the patient died, and the living one who has this identifier has another given name, birth date or national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the correction first, then the death, each in a message of its own"
+            }
+            Self::Lives => {
+                "not yet in the index, kept for a data steward: the message says that the patient lives, and a data steward kept the death that is stored for a national number; do not send it again; a change beside it that cannot wait: send it in a message that says nothing of the death"
             }
             Self::DeathRefused => {
                 "nothing is stored: the message says that the patient died, and the living one who has this identifier has another given name, birth date or national number; the same patient: send the correction first, then the death in a second message; mistyped: send the right identifier; another patient, to whom it passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one"
@@ -130,6 +141,9 @@ impl Unclear {
             Self::Death => {
                 "not yet in the index, kept for a data steward: a death, and the living patient with this number has another given name, birth date or national number; another patient: a number of their own; the same, and urgent: the correction first, then the death"
             }
+            Self::Lives => {
+                "not yet in the index, kept for a data steward: the message says that the patient lives, and the death stored for a national number was kept by a steward; do not send it again; another change, and urgent: a message that says nothing of the death"
+            }
             Self::DeathRefused => {
                 "nothing is stored: a death, and the living patient with this number has another name, birth date or national number; the same: the correction, then the death; mistyped: the right one; passed on: first that patient with a last day in CX-8; new MSH-10"
             }
@@ -161,24 +175,29 @@ impl Unclear {
     }
 }
 
-/// Whether a question stands on whose a locked record is ([`crate::feed::waiting`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Question {
-    /// None does.
-    None,
-    /// A message waits for a steward, or a steward said that its person is another patient.
-    Stands,
+/// What the questions on whose a locked record is say ([`crate::feed::waiting`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Question {
+    /// Whether a message waits for a steward, or one said that its person is another patient.
+    stands: bool,
+    /// Whether the answer to one keeps a death ([`crate::feed::waiting::death`]).
+    keeps: bool,
 }
 
 impl Question {
-    /// Reads the column of the record.
-    pub(super) const fn of(standing: bool) -> Self {
-        if standing { Self::Stands } else { Self::None }
+    /// Reads the two columns of the record.
+    pub(super) const fn of(stands: bool, keeps: bool) -> Self {
+        Self { stands, keeps }
     }
 
     /// Whether one stands.
     pub(super) const fn stands(self) -> bool {
-        matches!(self, Self::Stands)
+        self.stands
+    }
+
+    /// Whether an answer keeps a death on the record.
+    pub(super) const fn keeps(self) -> bool {
+        self.keeps
     }
 }
 
@@ -217,6 +236,7 @@ mod tests {
             Unclear::Another,
             Unclear::Person,
             Unclear::Death,
+            Unclear::Lives,
             Unclear::DeathRefused,
             Unclear::Said,
             Unclear::Lifted,

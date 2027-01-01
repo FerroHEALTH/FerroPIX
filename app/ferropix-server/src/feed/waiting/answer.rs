@@ -15,13 +15,14 @@ use sqlx::{Connection as _, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::person::{self, Told, digests, firsts, subject};
-use super::{Waiting, messages, open, opened, sealed, stand};
+use super::{Waiting, malformed, messages, open, opened, sealed, stand};
 use crate::feed::attempt::current;
 use crate::feed::belonging::Minted;
 use crate::feed::steward::DecideError;
-use crate::feed::waiting::reports;
+use crate::feed::waiting::{death, reports};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, Feeder, store};
+use crate::matching::features;
 use crate::store::record::{self, PersonId, RecordId};
 use crate::store::seal::Sealer;
 use crate::store::{Store, StoreError, demographics};
@@ -334,9 +335,11 @@ pub async fn one(
     }
     let record = RecordId::from_uuid(record);
     let held = whole(&mut transaction, keys, record).await?;
+    let words = death::words(keys, record, &waiting)?;
+    let lives = alive(&mut transaction, store, record, &waiting).await?;
     let number = (first.system.as_str(), first.value.expose());
     let before = sealed(keys, answer.question, number, &held)?;
-    reports::keep_death(&mut waiting, &held);
+    let kept = (!lives && reports::keep_death(&mut waiting, &held)).then_some(words);
     // The feed takes its locks first, and what was shown is asked again under them.
     let minted = feeder.take(&mut transaction, &waiting, true).await?;
     let asked = asked(&mut transaction, answer.question, "open").await?;
@@ -361,15 +364,19 @@ pub async fn one(
     sqlx::query(
         "UPDATE pix.holder_question
          SET state = 'one', answered_at = now(), death = false, before_sealed = $2, key_id = $3,
-             answered_version = $4
+             answered_version = $4, kept_death = $5
          WHERE id = $1",
     )
     .bind(answer.question)
     .bind(before)
     .bind(keys.key_id().as_bytes().as_slice())
     .bind(asked.version)
+    .bind(kept)
     .execute(&mut *transaction)
     .await?;
+    if lives {
+        death::forget(&mut transaction, record).await?;
+    }
     stand(&mut transaction, asked.record).await?;
     let answered = recorded(&mut transaction, (ONE, &asked), &answer.reason, context).await?;
     let written = differ(&mut transaction, record, (answer.version, asked.version)).await?;
@@ -399,25 +406,75 @@ pub async fn another(
     {
         return Err(DecideError::Stale);
     }
-    let domains = feeder.store.domains().read(&mut transaction).await?;
     let held = whole(&mut transaction, keys, asked.record).await?;
-    let told = Told::of(&mut transaction, asked.record).await?;
-    let given = digests(
-        (keys, &domains, told),
-        asked.record,
-        (&person::of(&waiting), &held),
-    );
-    apart(&mut transaction, answer.question, given).await?;
+    let waits = (waiting.as_slice(), &held);
+    let given = told_apart(&mut transaction, &feeder.store, asked.record, waits).await?;
+    let stays = alive(&mut transaction, &feeder.store, asked.record, &waiting).await?;
+    let stays = stays
+        .then(|| death::words(keys, asked.record, &waiting))
+        .transpose()?;
+    apart(&mut transaction, answer.question, (given, stays)).await?;
+    stand(&mut transaction, asked.record).await?;
     let answered = recorded(&mut transaction, (ANOTHER, &asked), &answer.reason, context).await?;
     Ok((transaction, answered))
 }
 
+/// The digests of what tells the person of `waiting` apart from the patient `held` of `record`.
+async fn told_apart(
+    connection: &mut PgConnection,
+    store: &Store,
+    record: RecordId,
+    (waiting, held): (&[Waiting], &Patient),
+) -> Result<Vec<Vec<u8>>, StoreError> {
+    let domains = store.domains().read(&mut *connection).await?;
+    let told = Told::of(connection, record).await?;
+    let read = (store.sealer(), &*domains, told);
+    Ok(digests(read, record, (&person::of(waiting), held)))
+}
+
+/// Whether all that `waiting` asks on `record` is whether the patient held lives (#1495).
+///
+/// An answer kept their death, nothing tells the two apart, and a message says that they live.
+/// "One patient" then takes the death out, and "another patient" says that it stays.
+///
+/// # Errors
+/// Returns [`StoreError`] when a statement fails or the patient held does not read.
+pub async fn alive(
+    connection: &mut PgConnection,
+    store: &Store,
+    record: RecordId,
+    waiting: &[Waiting],
+) -> Result<bool, StoreError> {
+    if !waiting
+        .iter()
+        .any(|one| death::lives(&one.patient, one.stated))
+    {
+        return Ok(false);
+    }
+    let kept: bool = sqlx::query_scalar("SELECT death_kept FROM pix.source_record WHERE id = $1")
+        .bind(record.uuid())
+        .fetch_one(&mut *connection)
+        .await?;
+    if !kept {
+        return Ok(false);
+    }
+    let held = whole(&mut *connection, store.sealer(), record).await;
+    let held = held.map_err(|error| match error {
+        FeedError::Store(error) => error,
+        _ => malformed(),
+    })?;
+    let born_apart = features::born_apart(&subject(&person::of(waiting)), &subject(&held));
+    let given = told_apart(connection, store, record, (waiting, &held)).await?;
+    Ok(given.is_empty() && !born_apart && reports::reported(&held).is_some())
+}
+
 /// Closes `question` with the answer that the person told apart by the digests `given` is another
-/// patient.
+/// patient, or that the patient died all the same, with the digests `stays` of the messages
+/// that deny it.
 async fn apart(
     connection: &mut PgConnection,
     question: Uuid,
-    given: Vec<Vec<u8>>,
+    (given, stays): (Vec<Vec<u8>>, Option<Vec<Vec<u8>>>),
 ) -> Result<(), StoreError> {
     sqlx::query("DELETE FROM pix.waiting_message WHERE question_id = $1")
         .bind(question)
@@ -426,11 +483,13 @@ async fn apart(
     sqlx::query(
         "UPDATE pix.holder_question
          SET state = 'another', answered_at = now(), death = false, given = $2,
-             before_sealed = NULL, key_id = NULL, answered_version = NULL
+             before_sealed = NULL, key_id = NULL, answered_version = NULL,
+             kept_death = $3
          WHERE id = $1",
     )
     .bind(question)
     .bind(given)
+    .bind(stays)
     .execute(connection)
     .await?;
     Ok(())
@@ -557,7 +616,10 @@ pub async fn undo(
     if joined(&mut transaction, record, (undo.version, asked.version)).await? {
         return Err(DecideError::StillJoined);
     }
-    apart(&mut transaction, question, given).await?;
+    // The undo of the answer that the patient lives: the death that is back stays.
+    let back_dead = given.is_empty() && reports::reported(&back.patient).is_some();
+    let stays = back_dead.then(Vec::new);
+    apart(&mut transaction, question, (given, stays)).await?;
     stand(&mut transaction, record).await?;
     minted.extend(returned(feeder, &mut transaction, (record, &back.patient)).await?);
     let answered = recorded(

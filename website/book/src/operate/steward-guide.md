@@ -168,6 +168,16 @@ it. The page
 says so above both persons, with the day the message states. "Another patient" deletes it with the
 messages, also when it was of the patient who has the number: then have the source send it again.
 
+**After "one patient" a death that was kept stays** when the source sends the same message again, or
+another one that says nothing of the death. It goes once the source says anew that the patient
+lives. When the death is stored for a national number, of this record or of another one of the
+patient, the page first asks you, with two other answers:
+
+- **The patient lives:** the death goes from this number, and the rest of the message is stored.
+  A death on another record of the patient stays there until its own source takes it back.
+- **The patient died:** the message is deleted and the death stays. The same message does not ask
+  again, and a later one that says so does.
+
 A question can also end by itself: the source sends the corrections one at a time, or removes the
 number. When the number is merged into another one, the question stays, and only "another patient"
 is left: have the source send that person again.

@@ -17,7 +17,7 @@ export interface Death {
 }
 
 /** A kind of change a waiting message states, as `ferropix_operator_api::question::Kind` writes it. */
-export type Kind = 'death' | 'correction' | 'address' | 'other';
+export type Kind = 'death' | 'lives' | 'correction' | 'address' | 'other';
 
 /** The national numbers of two patients in one domain, masked. */
 export interface NumberPair {
@@ -89,6 +89,8 @@ export interface Question {
     held_death?: Death;
     numbers: NumberPair[];
     said?: Demographics;
+    /** Whether all that is asked is whether the patient lives whose death an answer kept. */
+    lives: boolean;
     messages: WaitingMessage[];
     /** Whom an undo brings back. */
     before?: Demographics;

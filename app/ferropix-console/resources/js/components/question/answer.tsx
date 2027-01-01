@@ -37,19 +37,27 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     // A FHIR message states the whole patient, so what it leaves out goes.
     const whole = question.messages.some((message) => message.channel === 'fhir');
 
+    // The same two answers say whether the patient lives when that is all that is asked.
+    const one = question.lives ? q.lives : q.one;
+    const another = question.lives ? q.died : q.another;
+
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
-            title: q.oneTitle,
-            text: [q.oneText, whole && q.oneWholeText, question.joins && joins(question.joins)]
+            title: question.lives ? q.livesTitle : q.oneTitle,
+            text: [
+                question.lives ? q.livesText : q.oneText,
+                whole && q.oneWholeText,
+                question.joins && joins(question.joins),
+            ]
                 .filter(Boolean)
                 .join(' '),
-            confirm: q.one,
+            confirm: one,
             saved: q.savedOne,
         },
         'another-patient': {
-            title: q.anotherTitle,
-            text: question.death ? q.anotherDeathText : q.anotherText,
-            confirm: q.another,
+            title: question.lives ? q.diedTitle : q.anotherTitle,
+            text: question.lives ? q.diedText : question.death ? q.anotherDeathText : q.anotherText,
+            confirm: another,
             saved: q.savedAnother,
         },
         undo: {
@@ -115,14 +123,14 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 {question.state === 'open' ? (
                     <>
                         <Button variant="outline" disabled={processing} onClick={() => start('another-patient')}>
-                            {q.another}
+                            {another}
                         </Button>
                         <Button
                             variant="outline"
                             disabled={processing || question.joined}
                             onClick={() => start('one-patient')}
                         >
-                            {q.one}
+                            {one}
                         </Button>
                     </>
                 ) : (

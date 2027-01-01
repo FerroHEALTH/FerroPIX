@@ -18,6 +18,7 @@ use crate::config::section::domain::DomainKind;
 use crate::feed::FeedError;
 use crate::feed::attempt::{condition, current};
 use crate::feed::change::{Part, Stated, complete};
+use crate::feed::waiting::death::{hold, lives};
 use crate::feed::waiting::{Waiting, malformed};
 use crate::store::StoreError;
 use crate::store::record::{Domain, RecordId};
@@ -62,19 +63,15 @@ pub fn death(waiting: &[Waiting]) -> Option<Death> {
 
 /// Keeps the death `held` reports, when what waits does not end in one: the answer that both
 /// are one patient says nothing of a death, and a message that leaves it out or denies it can be
-/// older than the one that brought it.
-pub(super) fn keep_death(waiting: &mut [Waiting], held: &Patient) {
+/// older than the one that brought it. Returns whether it kept one.
+pub(super) fn keep_death(waiting: &mut [Waiting], held: &Patient) -> bool {
     if reported(held).is_none() || death(waiting).is_some() {
-        return;
+        return false;
     }
     for message in waiting {
-        if let Some(stated) = &mut message.stated {
-            let parts = stated.parts;
-            stated.parts = parts.without(Part::DeathTime).without(Part::Death);
-        } else {
-            message.patient.deceased.clone_from(&held.deceased);
-        }
+        hold(&mut message.patient, &mut message.stated, held);
     }
+    true
 }
 
 /// The numbers of each `authoritative` domain, by their keyed digests, masked.
@@ -141,10 +138,10 @@ pub fn stated<'p>(
 }
 
 impl Waiting {
-    /// Returns the kinds of change the message states, a death first, and [`Kind::Other`]
-    /// alone when it is none of them.
+    /// Returns the kinds of change the message states, a death first or that the patient
+    /// `held` as dead lives, and [`Kind::Other`] alone when it is none of them.
     #[must_use]
-    pub fn kinds(&self) -> Vec<Kind> {
+    pub fn kinds(&self, held: &Patient) -> Vec<Kind> {
         let patient = &self.patient;
         let whole = |part| match part {
             Part::Names => !patient.name.is_empty(),
@@ -171,6 +168,9 @@ impl Waiting {
         let mut kinds = Vec::new();
         if reported(patient).is_some() {
             kinds.push(Kind::Death);
+        }
+        if reported(held).is_some() && lives(patient, self.stated) {
+            kinds.push(Kind::Lives);
         }
         if states(&person) {
             kinds.push(Kind::Correction);

@@ -585,6 +585,20 @@ read the refusals of the source each day. A system that repeats the death in eve
 send the correction without it: let somebody send the correction by hand
 ([#1443](https://github.com/FerroHEALTH/FerroPIX/issues/1443)).
 
+**A death that "one patient" kept does not leave without a word.** The patient held had died, and
+what waited left the death out or said that the patient lives. Its source knows nothing of the
+answer and sends the same again. From then on:
+
+| The source sends | The death |
+|---|---|
+| a message that says nothing of it, the same or another one | stays, and the rest of the message is stored |
+| the message that waited and said that the patient lives, once more | stays. A new message id or sending time makes it no other message, another time of the event does |
+| a new message that says that the patient lives (`deceasedBoolean` `false`, PID-30 `N`) | goes, or waits for a steward once when it is stored for a number of an `authoritative` domain |
+| a message that says that the patient died | is the source's own from then on, and leaves as any other part does |
+
+PIXm, PDQm and the feeds to subscribers show the death all the while. This counts for answers given
+after the upgrade. No specification governs this: our own design.
+
 Nothing of it is in the index until then. The answer is `AA` with a warning in HL7 v2 and `422` in
 ITI-104, and it says that the message is kept. The source has two ways that do not wait:
 

@@ -99,6 +99,24 @@ async fn with(harness: &Harness, number: usize, case: &str) {
     );
 }
 
+/// The open pairs, each by the systems of its two records, its grade and whether the two are in
+/// one person.
+async fn pairs(harness: &Harness) -> Vec<(String, String, String, bool)> {
+    sqlx::query_as(
+        "SELECT (SELECT d.system FROM pix.source_record r
+                 JOIN pix.identifier_domain d ON d.id = r.domain_id WHERE r.id = c.record_a),
+                (SELECT d.system FROM pix.source_record r
+                 JOIN pix.identifier_domain d ON d.id = r.domain_id WHERE r.id = c.record_b),
+                c.grade,
+                (SELECT count(DISTINCT l.person_id) = 1 FROM pix.link l
+                 WHERE l.record_id IN (c.record_a, c.record_b) AND upper_inf(l.valid))
+         FROM pix.candidate c WHERE c.status IN ('open', 'deferred')",
+    )
+    .fetch_all(harness.store.pool())
+    .await
+    .expect("the pairs")
+}
+
 /// The three messages that make Ada's H-1 one of Bea, in each order.
 fn one_by_one([ada, bea]: [&'static str; 2]) -> [[Stated<'static>; 3]; 4] {
     let last = (1, "Bea", bea);
@@ -133,11 +151,8 @@ async fn a_record_rewritten_one_by_one_leaves_with_the_results_that_name_it() {
         assert_eq!(made, only(&harness, first).await, "{case}: Ada keeps it");
         assert_ne!(made, only(&harness, LABORATORY).await, "{case}");
         assert_eq!(1, open_questions(&harness).await, "{case}: whose it is");
-        assert_eq!(
-            0,
-            queue(&harness, "").await.total,
-            "{case}: no pair is left"
-        );
+        let left = pairs(&harness).await;
+        assert!(left.is_empty(), "{case}: no pair is left: {left:?}");
 
         // The laboratory still writes the name it was given.
         let results = naming(ADULTS[0], LABORATORY, &[(HOSPITAL_DOMAIN, "H-1")]);

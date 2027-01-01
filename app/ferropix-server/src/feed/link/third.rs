@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::feed::FeedError;
+use crate::feed::apart::Pairs;
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::store::held::Held;
@@ -71,8 +72,8 @@ impl<'a> Side<'a> {
     }
 
     /// Returns whether a steward keeps the two apart, as the pairs `kept` say.
-    fn is_kept_from(&self, other: &Self, kept: &[(PersonId, PersonId)]) -> bool {
-        kept.iter().any(|(a, b)| {
+    fn is_kept_from(&self, other: &Self, kept: &Pairs) -> bool {
+        kept.apart.iter().any(|(a, b)| {
             (self.persons.contains(a) && other.persons.contains(b))
                 || (self.persons.contains(b) && other.persons.contains(a))
         })
@@ -92,12 +93,15 @@ impl<'a> Side<'a> {
 
     /// Returns how the two stand to each other, with the pairs `kept` a steward keeps apart.
     ///
-    /// A named patient from the fifth birthday on is held by no third one.
-    fn stand(&self, other: &Self, kept: &[(PersonId, PersonId)]) -> Stand {
+    /// A named patient from the fifth birthday on is held by no third one, unless the two already
+    /// wait as children.
+    fn stand(&self, other: &Self, kept: &Pairs) -> Stand {
+        let children = kept.wait(&self.persons, &other.persons);
         let open = self.any(other, |one, two| {
-            conflict::unnamed(one, two) || (young(one) && conflict::second_names_differ(one, two))
+            conflict::unnamed(one, two)
+                || ((children || young(one)) && conflict::second_names_differ(one, two))
         });
-        let child = self.any(other, |one, two| young(one) || young(two));
+        let child = children || self.any(other, |one, two| young(one) || young(two));
         let two = || {
             self.is_kept_from(other, kept)
                 || self.held.contradicts(&other.held)
@@ -121,8 +125,11 @@ impl<'a> Side<'a> {
     ///
     /// The number says whose that one record is, and not that those beside it are of the
     /// same patient.
-    fn stays_behind(&self, other: &Self, two_numbers: bool, kept: &[(PersonId, PersonId)]) -> bool {
-        let child = || self.any(other, |one, two| young(one) || young(two));
+    fn stays_behind(&self, other: &Self, two_numbers: bool, kept: &Pairs) -> bool {
+        let child = || {
+            kept.wait(&self.persons, &other.persons)
+                || self.any(other, |one, two| young(one) || young(two))
+        };
         !self.records.is_empty()
             && match self.stand(other, kept) {
                 Stand::Two | Stand::Open => true,
@@ -164,7 +171,7 @@ fn excluded<'a>(ranked: &[Ranked], matches: &'a [Other]) -> BTreeMap<PersonId, (
 fn dragged(
     ranked: &[Ranked],
     (me, matches): (&Me<'_>, &[Other]),
-    kept: &[(PersonId, PersonId)],
+    kept: &Pairs,
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeMap<PersonId, bool>, FeedError> {
     let said = |person: PersonId, own: Own| {
@@ -217,7 +224,7 @@ fn dragged(
 pub(super) fn waiting(
     ranked: &[Ranked],
     (me, matches): (&Me<'_>, &[Other]),
-    kept: &[(PersonId, PersonId)],
+    kept: &Pairs,
     stays: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeMap<PersonId, Conflict>, FeedError> {
     let mut mine = Side {
@@ -308,6 +315,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::{Side, Stand};
+    use crate::feed::apart::Pairs;
     use crate::matching::subject::{Birth, IdentifierKey, Name, Subject};
     use crate::store::held::Held;
 
@@ -341,9 +349,18 @@ mod tests {
             .to_datetime(jiff::Timestamp::now())
             .year();
         let child = baby(year - 1);
-        assert_eq!(Stand::Two, side(&child, 1).stand(&side(&child, 2), &[]));
-        assert_eq!(Stand::Fits, side(&child, 1).stand(&side(&child, 1), &[]));
+        assert_eq!(
+            Stand::Two,
+            side(&child, 1).stand(&side(&child, 2), &Pairs::default())
+        );
+        assert_eq!(
+            Stand::Fits,
+            side(&child, 1).stand(&side(&child, 1), &Pairs::default())
+        );
         let grown = baby(year - 30);
-        assert_eq!(Stand::Fits, side(&grown, 1).stand(&side(&grown, 2), &[]));
+        assert_eq!(
+            Stand::Fits,
+            side(&grown, 1).stand(&side(&grown, 2), &Pairs::default())
+        );
     }
 }

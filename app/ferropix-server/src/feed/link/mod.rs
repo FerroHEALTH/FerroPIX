@@ -538,7 +538,8 @@ async fn link_alone(
     if older.held.contradicts(&younger.held) {
         return Ok(Err(Conflict::AuthoritativeIdentifier));
     }
-    if !apart::kept(connection, pair).await?.is_empty() {
+    let kept = apart::kept(connection, pair).await?;
+    if !kept.apart.is_empty() {
         return Ok(Err(Conflict::KeptApart));
     }
     let stated = (older.births.as_slice(), younger.births.as_slice());
@@ -548,13 +549,17 @@ async fn link_alone(
     if let Some(conflict) = found {
         return Ok(Err(conflict));
     }
-    if young(me.subject)
+    let waits = kept.waits(older.person);
+    if (waits || young(me.subject))
         && conflict::two_numbers(
             &older.every_number(me.numbers)?,
             &younger.every_number(me.numbers)?,
         )
     {
         return Ok(Err(Conflict::TwoNumbers));
+    }
+    if waits && conflict::second_names_differ(me.subject, &other.subject) {
+        return Ok(Err(Conflict::Unnamed));
     }
     let (older, younger) = (older.person, younger.person);
     let recording = Recording {

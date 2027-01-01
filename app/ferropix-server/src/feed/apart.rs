@@ -12,6 +12,8 @@
 //! the cross-referencing to the Manager, and PMIR 1.6.0 §2:3.93.4.1.3 the undo
 //! to local policy: the rules are our own design.
 
+use std::collections::BTreeSet;
+
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -21,8 +23,9 @@ use crate::feed::merging::{self, Undo};
 use crate::feed::steward::DecideError;
 use crate::feed::write::{self, Subjects};
 use crate::feed::{Context, FeedError, undone};
+use crate::matching::conflict::Conflict;
 use crate::store::record::{PersonId, RecordId};
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, evidence};
 
 /// The kind of the steward action that takes a record out of a person.
 ///
@@ -64,8 +67,32 @@ macro_rules! held_records {
 
 pub(crate) use {held_records, within};
 
-/// Returns the pairs among `persons` that a steward keeps apart, each once in
-/// either order.
+/// The pairs among persons that nothing but a steward or a Source brings together.
+#[derive(Debug, Default)]
+pub(super) struct Pairs {
+    /// Those a steward keeps apart, each once in either order.
+    pub apart: Vec<(PersonId, PersonId)>,
+    /// Those that wait because they may be two children of one birth.
+    waiting: Vec<(PersonId, PersonId)>,
+}
+
+impl Pairs {
+    /// Returns whether a person of `one` waits with one of `other`.
+    pub(super) fn wait(&self, one: &BTreeSet<PersonId>, other: &BTreeSet<PersonId>) -> bool {
+        self.waiting.iter().any(|(a, b)| {
+            (one.contains(a) && other.contains(b)) || (one.contains(b) && other.contains(a))
+        })
+    }
+
+    /// Returns whether `person` waits with any other.
+    pub(super) fn waits(&self, person: PersonId) -> bool {
+        let of = |(a, b): &(PersonId, PersonId)| *a == person || *b == person;
+        self.waiting.iter().any(of)
+    }
+}
+
+/// Returns the pairs among `persons` that a steward keeps apart, and those that wait since they
+/// may be two children: a birthday does not say that they are one (#1421).
 ///
 /// A decision names records. One its Source merged since has no open link, so the
 /// decision holds for the record that replaced it, until the merge is undone.
@@ -76,9 +103,9 @@ pub(crate) use {held_records, within};
 pub(super) async fn kept(
     connection: &mut PgConnection,
     persons: &[PersonId],
-) -> Result<Vec<(PersonId, PersonId)>, FeedError> {
+) -> Result<Pairs, FeedError> {
     let ids: Vec<Uuid> = persons.iter().map(|person| person.uuid()).collect();
-    let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(concat!(
+    let rows: Vec<(Uuid, Uuid, Option<Vec<u8>>)> = sqlx::query_as(concat!(
         within!(),
         ", ",
         held_records!(),
@@ -99,24 +126,39 @@ pub(super) async fn kept(
              SELECT n.person, r.id, r.replaced_by
              FROM now n JOIN pix.source_record r ON r.id = n.replaced_by
          )
-         SELECT a.head, b.head
+         SELECT a.head, b.head, NULL::bytea
          FROM pix.merge m
          JOIN within a ON a.id = m.survivor_id
          JOIN within b ON b.id = m.merged_id
          WHERE m.reverted_at IS NOT NULL AND a.head <> b.head
          UNION
-         SELECT n.person, l.person_id
+         SELECT n.person, l.person_id, NULL::bytea
          FROM now n JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
-         WHERE n.replaced_by IS NULL AND l.person_id = ANY($1) AND l.person_id <> n.person"
+         WHERE n.replaced_by IS NULL AND l.person_id = ANY($1) AND l.person_id <> n.person
+         UNION ALL
+         SELECT a.person, b.person, c.evidence FROM held a
+         JOIN pix.candidate c ON c.record_a = a.id AND c.status IN ('open', 'deferred')
+         JOIN held b ON b.id = c.record_b
+         WHERE a.person <> b.person"
     ))
     .bind(&ids)
     .fetch_all(&mut *connection)
     .await
     .map_err(StoreError::from)?;
-    Ok(pairs
-        .into_iter()
-        .map(|(a, b)| (PersonId::from_uuid(a), PersonId::from_uuid(b)))
-        .collect())
+    let mut pairs = Pairs::default();
+    for (a, b, evidence) in rows {
+        let pair = (PersonId::from_uuid(a), PersonId::from_uuid(b));
+        let Some(evidence) = evidence else {
+            pairs.apart.push(pair);
+            continue;
+        };
+        let found = evidence::unpack(&evidence).map_err(|_unread| FeedError::Evidence)?;
+        let children = |one: &Conflict| matches!(one, Conflict::Unnamed | Conflict::TwoNumbers);
+        if found.conflicts.iter().any(children) {
+            pairs.waiting.push(pair);
+        }
+    }
+    Ok(pairs)
 }
 
 /// A record to take out of a person, as a steward asked for it.

@@ -30,10 +30,11 @@ const CORRECTED: &str = "correct-number";
 /// The version before carried the own number of a record of the person. This one carries none
 /// of them, and in its place another number of that domain or the own number of a record of
 /// somebody else. The records `read` and whether the version changed its numbers say whether
-/// that can be, so any other feed pays no statement. A person a steward or a Source merged
-/// others into keeps the record, since a person decided that, and so does one whose name an
-/// older patient still bears. A record whose new numbers nobody has stays too while another of
-/// the person carries its own number, since its Source says that the two are of one (#1488).
+/// that can be, so any other feed pays no statement. The record stays where a steward or a Source
+/// merged it with the one whose number it carried, since a person decided that; a merge of others
+/// says nothing of it (#1478). So it does in a person whose name an older patient still bears, and
+/// while another record there carries its own number, whose Source says that the two are of one,
+/// also when its new number is somebody else's: a steward is asked then (#1488, #1489).
 /// A pseudonym given back or placed is a merge too, of a person without a record, and says
 /// nothing of who belongs together.
 pub(super) async fn left(
@@ -58,45 +59,54 @@ pub(super) async fn left(
     write::advisory(connection, vec![write::person_key(person)]).await?;
     let corrected: bool = sqlx::query_scalar(concat!(
         within!(),
-        ", held (domain_id, hmac) AS (
-             SELECT r.domain_id, r.identifier_hmac
+        ", held (id, domain_id, hmac) AS (
+             SELECT r.id, r.domain_id, r.identifier_hmac
              FROM pix.link l JOIN pix.source_record r ON r.id = l.record_id
              WHERE l.person_id = ANY($1) AND upper_inf(l.valid) AND r.id <> $2
          ), carries (domain_id, hmac) AS (
              SELECT c.domain_id, c.identifier_hmac FROM pix.carried_identifier c
              WHERE c.record_id = $2 AND c.version = $3
-         )
-         SELECT EXISTS (
-             SELECT 1 FROM pix.carried_identifier c
+         ), named (id, domain_id) AS (
+             SELECT h.id, h.domain_id FROM pix.carried_identifier c
              JOIN held h ON h.domain_id = c.domain_id AND h.hmac = c.identifier_hmac
              WHERE c.record_id = $2 AND c.version = $3 - 1
-               AND ($4 OR EXISTS (SELECT 1 FROM carries n WHERE n.domain_id = c.domain_id))
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM named b
+             WHERE $4 OR EXISTS (SELECT 1 FROM carries n WHERE n.domain_id = b.domain_id)
          ) AND NOT EXISTS (
              SELECT 1 FROM carries n
              JOIN held h ON h.domain_id = n.domain_id AND h.hmac = n.hmac
          ) AND NOT EXISTS (
-             SELECT 1 FROM pix.merge m JOIN within w ON w.id = m.survivor_id
+             SELECT 1 FROM pix.merge m JOIN within w ON w.id = m.survivor_id CROSS JOIN named b
              WHERE m.kind IN ('steward', 'source') AND m.reverted_at IS NULL
                AND NOT EXISTS (SELECT 1 FROM pix.steward_action a
                                WHERE a.merge_id = m.id AND a.kind = $5)
+               AND EXISTS (SELECT 1 FROM pix.merge_effect e
+                           WHERE e.merge_id = m.id AND e.record_id = $2)
+                <> EXISTS (SELECT 1 FROM pix.merge_effect e
+                           WHERE e.merge_id = m.id AND e.record_id = b.id)
+               AND EXISTS (SELECT 1 FROM pix.link l
+                           WHERE l.record_id IN ($2, b.id) AND l.person_id = m.survivor_id
+                             AND lower(l.valid) <= m.made_at
+                             AND (upper_inf(l.valid) OR upper(l.valid) > m.made_at))
          ) AND NOT EXISTS (
              SELECT 1 FROM pix.link l
              WHERE l.record_id = $2 AND upper_inf(l.valid) AND l.kind = 'steward'
-         ) AND NOT ($6 AND EXISTS (
+         ) AND NOT EXISTS (
              SELECT 1 FROM pix.source_record me
              JOIN pix.carried_identifier c
                ON c.domain_id = me.domain_id AND c.identifier_hmac = me.identifier_hmac
              JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
              JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
              WHERE me.id = $2 AND r.id <> $2 AND l.person_id = ANY($1)
-         ))"
+         )"
     ))
     .bind([person.uuid()])
     .bind(me.record.uuid())
     .bind(me.version)
     .bind(elsewhere)
     .bind(RETURN)
-    .bind(!(elsewhere || another))
     .fetch_one(&mut *connection)
     .await
     .map_err(store)?;

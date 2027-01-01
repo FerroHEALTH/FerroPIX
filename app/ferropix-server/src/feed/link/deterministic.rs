@@ -11,7 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::{Context, FeedError, Feeder, apart};
+use crate::feed::apart::{self, Pairs};
+use crate::feed::{Context, FeedError, Feeder};
 use crate::matching::conflict::{self, Conflict};
 use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, MultipleBirth};
@@ -243,12 +244,12 @@ async fn hold_apart(
     let kept = if persons.len() > 1 {
         apart::kept(connection, persons).await?
     } else {
-        Vec::new()
+        Pairs::default()
     };
     let mut taken_out = third::waiting(ranked, (me, matches), &kept, &stays)?;
     ranked.retain(|ranked| !taken_out.contains_key(&ranked.person));
     taken_out.extend(
-        keep_apart(ranked, &kept, &stays)
+        keep_apart(ranked, &kept.apart, &stays)
             .into_iter()
             .map(|person| (person, Conflict::KeptApart)),
     );
@@ -258,9 +259,11 @@ async fn hold_apart(
             .map(|person| (person, Conflict::AuthoritativeIdentifier)),
     );
     taken_out.extend(births_apart(ranked, (me, matches), &stays));
-    if young(me.subject) {
+    let child = young(me.subject);
+    if child || ranked.iter().any(|ranked| kept.waits(ranked.person)) {
+        let asked = |person: PersonId| child || kept.waits(person);
         taken_out.extend(
-            numbers_apart(ranked, (me, matches), &stays)?
+            numbers_apart(ranked, (me, matches), &stays, asked)?
                 .into_iter()
                 .map(|person| (person, Conflict::TwoNumbers)),
         );
@@ -313,10 +316,13 @@ fn births_apart(
 /// when it holds such a number of `me` in common, so a record that carries none of them
 /// joins nobody and brings no two together. A number two such persons hold is of neither:
 /// it may be their mother's.
+///
+/// Only those `asked` are compared: from the fifth birthday on, the ones who wait already.
 fn numbers_apart(
     ranked: &mut Vec<Ranked>,
     (me, matches): (&Me<'_>, &[Other]),
     stays: impl Fn(PersonId) -> bool,
+    asked: impl Fn(PersonId) -> bool,
 ) -> Result<BTreeSet<PersonId>, FeedError> {
     let mut mine: BTreeSet<IdentifierKey> = me
         .subject
@@ -332,7 +338,7 @@ fn numbers_apart(
         let numbers = person.every_number(me.numbers)?;
         if stays(person.person) {
             mine.extend(numbers);
-        } else {
+        } else if asked(person.person) {
             others.push((person.person, numbers));
         }
     }

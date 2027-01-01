@@ -188,16 +188,16 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   waits beside its patient, the pair is in the queue, and the results are on two patients until
   the source sends the right number again, which joins them at once. An adult of the
   same name leaves only when [no number joins the record to its patient any more](#when-a-corrected-record-of-an-adult-leaves).
-  When a steward linked that
-  record, or a steward or a source merged its patient, it stays, and the pair waits, also when that
-  merge had nothing to do with this record: take the record out yourself.
-  A pseudonym that was given back to the patient does not hold it.
+  The record stays, and the pair waits, when a steward linked it, or when a steward or a source merged it
+  with the patient whose number it carried. A merge of other records of that patient does not hold it, and
+  neither does a pseudonym that was given back.
 - **A young child with two numbers of one source.** One hospital that gives two numbers may
   mean two children. Until the fifth birthday two patients wait, with the `two_numbers`
-  conflict, when each holds a number of one identifier domain that the other does not. A
+  conflict, when each holds a number of one identifier domain that the other does not. A pair that waits
+  then goes on waiting after that birthday, until a steward decides or a source says that the two are one. A
   number both hold as well says nothing: it may be the mother's. A third record that fits
   both joins neither, unless it carries a number that one of the two alone holds. An
-  older child or an adult who was registered twice still becomes one patient by a shared
+  older child or an adult who was registered twice, and of whom no pair waits, still becomes one patient by a shared
   number in an `authoritative` domain. The age is FerroPIX's own choice.
 - **A birth order or a sex that cannot be read.** It is not the same as none. A
   record whose source sent a birth order FerroPIX cannot read joins no other by
@@ -224,7 +224,9 @@ them at once. The pseudonym stays with the first patient, and a steward is asked
 The record **stays** in these cases, and the other patient's data stays visible with it:
 
 - **Another record of the patient names it.** The laboratory's record carries the hospital's own
-  number, so a mistyped national number does not part the hospital's record from the results.
+  number, so a mistyped national number does not part the hospital's record from the results. When the
+  mistyped number is another patient's, the pair of the two waits for a steward. Was the old number the wrong
+  one? Then use **Take out** on the hospital's record, and on each record that names it.
 - **Only a national number that both records state is corrected,** and neither carries the own number of
   the other.
 - **The correction comes in two messages, the hospital's number first** and the national number
@@ -296,7 +298,8 @@ of one child when at least one of them bears that name as the patient's own:
 FerroPIX keeps no list of words such as "Baby", since each country has its own. Two
 different second given names settle nothing, because some twins share the first. So until the
 fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
-name and the second ones differ, such as "Maria Ada" and "Maria Eva". A name
+name and the second ones differ, such as "Maria Ada" and "Maria Eva". Such a pair
+goes on waiting after that birthday too. A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 

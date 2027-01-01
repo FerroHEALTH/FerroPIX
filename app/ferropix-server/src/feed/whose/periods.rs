@@ -15,6 +15,8 @@ use crate::store::identifier::Ending;
 pub(in crate::feed) struct Periods {
     /// The one that lasts longest, `None` when it states none.
     pub longest: Option<Ending>,
+    /// The one that was over last, `None` when it states none that is over.
+    pub over: Option<Ending>,
     /// When the identifier is the patient's.
     pub(super) when: When,
     /// Every one that has an end, as it was stated.
@@ -36,8 +38,15 @@ impl Periods {
                 without = true;
                 continue;
             };
-            if when(&ending, now) == When::Now {
-                valid = true;
+            match when(&ending, now) {
+                When::Now => valid = true,
+                When::Before => {
+                    let last = periods.over.as_ref().and_then(|one| one.over_from);
+                    if last < ending.over_from {
+                        periods.over = Some(ending.clone());
+                    }
+                }
+                When::Unsaid | When::Later => {}
             }
             if ending.over_from.is_some() && ending.period != "/" {
                 periods.ended.insert(ending.period.clone());
@@ -112,6 +121,11 @@ impl Periods {
         !stated.is_empty()
             && stated == start(period)
             && older.is_some_and(|(at, held)| at.as_microsecond() < held)
+    }
+
+    /// Whether every period the message states that is not over has still to begin.
+    pub(in crate::feed) const fn later(&self) -> bool {
+        matches!(self.when, When::Later)
     }
 
     /// Whether the message states the identifier for another time than now.

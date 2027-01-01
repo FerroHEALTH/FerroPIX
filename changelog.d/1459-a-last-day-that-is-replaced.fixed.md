@@ -1,0 +1,1 @@
+- When one last day of a number replaces another and FerroPIX does not know which message is the later one, the answer has a warning that names the day replaced. Before, a late message with the last day of an old card could end the number too early and nobody was told.

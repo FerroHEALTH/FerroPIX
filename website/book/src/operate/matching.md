@@ -431,7 +431,30 @@ the later message is the one with the later EVN-2: an older one changes nothing 
 its answer has a warning. A `PUT` of ITI-104 says no time, and neither does a message without
 EVN-2, so there the message that arrives last counts. When it states the first day and no last day,
 it takes the last day away, and its answer has a warning. That is expected when the source does so
-on purpose; if the number does end, send the last day again.
+on purpose; if the number does end, send the last day again. When it states another last day, that
+one counts, and the answer has a warning that names the day it replaced. Send that day again if it
+was right.
+
+**A new period that has still to begin does not end the old one.** A source can state the new period
+alone, such as the card from 1 January, while FerroPIX holds the last day of the old card. The
+patient then keeps the number until that last day, and has it again from the new first day. On the
+days between the two nobody has it, and it passes to no other patient: a message that does not agree
+with the patient is refused, and a query by the number finds nobody, also when a record of another
+patient lists it. A message without days changes neither period. When FerroPIX holds no last day, the
+number finds the patient before the new first day too. The new period counts from its first day, also
+when it ends before the old one. Was the patient merged or removed meanwhile? Then the new period
+waits on: the number finds the surviving patient, or the patient once they are sent again.
+
+**A period that is over ends at once.** When the message lists the number twice, with
+a period that is over (or `use` `old` in ITI-104) and with the one still to begin, the patient does not
+have it until the new first day.
+
+**A number a record lists beside its own waits in the same way,** such as the insurance number of a
+patient the hospital feeds under its own number. When a message lists it with the new period alone,
+the patient keeps it until the last day held, and has it again from the new first day. On the days
+between the two a query by the number still finds another patient whose record lists it. A number the
+message does not list leaves the record at once, and so does its next period. So list it in every
+message.
 
 **When the last day taken back was over already,** the message can be an old one and the number the
 next patient's. From then on a message that states no first day and does not agree with the patient on family

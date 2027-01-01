@@ -269,7 +269,7 @@ row reads in order without a sequence.
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `identifier_given` | `carried_id`, `record_id`, `version`, `given_by`, `given_at` | one row per carried identifier a merge gave a record and its Source did not state: the merges, and the time of the last; apart from `carried_identifier`, so a feed that merges nothing pays nothing for it |
 | `identifier_period` | `carried_id`, `record_id`, `version`, `period`, `over_at`, `due_at` | one row per carried identifier whose Source states a period: the start and the end as stated, and for an `authoritative` domain the moment it is over; `source_record.dated` says that a record has any, so one that has none pays nothing for it |
-| `identifier_ahead` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id`, `period`, `from_at`, `over_at`, `due_at` | an identifier of an `authoritative` domain whose period begins later, sealed as a carried one and kept apart, so no answer and no match reads it before; it stands until a later message states the identifiers of the record |
+| `identifier_ahead` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id`, `period`, `from_at`, `over_at`, `doubt_at`, `alone`, `due_at` | an identifier of an `authoritative` domain whose period begins later, sealed as a carried one and kept apart, so no answer and no match reads it before; it stands until a later message states the identifiers of the record, and the next period of the identifier the record is fed under until one states another period of it |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
 | `candidate` | `id`, `record_a`, `record_b`, `a_version`, `b_version`, `score`, `grade`, `evidence` (jsonb), `status` (`open`, `linked`, `not-a-match`, `deferred`, `withdrawn`), `decided_by`, `decided_at`, `reason`, `deferred_until` | the review queue; a `not-a-match` pair is not queued again until either record changes; a `withdrawn` one shared a number alone, which a message replaced by another, and is queued again when it does (#1493) |
@@ -787,9 +787,14 @@ a patient who does not agree with it, and is brought back only by one who does. 
 until a message states another period, since a repeat of an old message states none. An ITI-8
 message whose EVN-2 is before that of the one that stated the period held (`own_stated_at`)
 states none either (`src/feed/order.rs`). With no period held, one with a time counts. Without both
-times the message that arrives last counts, and its Source is told when it takes an end away; one
+times the message that arrives last counts, and its Source is told when it takes an end away or replaces it by another one; one
 that comes after a newer message which stated no period changes nothing, and is told so. A period that ended before the first day held changes
-nothing whatever its time, and is told:
+nothing whatever its time, and is told. A message that states only a period still to begin leaves the
+end held: that period waits beside the record (`identifier_ahead`) and becomes the one held on its
+first day (#1439), also when it ends before that one (`alone`). Between the two nobody has the
+identifier, and it passes to nobody. The period waits on beside a record that is merged or removed, and
+a merged one names its survivor by it. An identifier a record only carries is kept until its
+end in the same way (#1513). Whose record a message means:
 
 1. It states the period that is held of a patient, alone or beside the new one: that patient,
    unless it agrees with another holder and not with them, since one insurer gives all its

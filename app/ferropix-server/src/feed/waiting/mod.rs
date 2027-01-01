@@ -210,6 +210,17 @@ pub fn said(waiting: &[Waiting]) -> Patient {
     said
 }
 
+/// Returns who the messages `waiting` of a question that asks whose the number is say they are.
+///
+/// It is as [`said`] has it, but a later message without a given name or the day of birth takes neither away,
+/// since it can be of the other patient (#1515).
+#[must_use]
+pub fn together(waiting: &[Waiting]) -> Patient {
+    let mut patient = said(waiting);
+    person::complete(&mut patient, waiting);
+    patient
+}
+
 /// Refuses a message with the patient `message` when it has to wait with a question that
 /// stands on `locked`, or when a steward said that its person is another patient.
 ///
@@ -327,31 +338,8 @@ pub(super) async fn asks_whose(
     .map_err(store)
 }
 
-/// Whether an unchanged message `patient` of the patient of `record`, which states the parts
-/// `stated`, leaves the questions there as they are: each asks whose the number is, and the message
-/// does not say that somebody lives whose death waits.
-pub(super) async fn untouched(
-    connection: &mut PgConnection,
-    record: RecordId,
-    (patient, stated): (&Patient, Option<Stated>),
-) -> Result<bool, FeedError> {
-    sqlx::query_scalar(
-        "SELECT NOT EXISTS (
-             SELECT 1 FROM pix.holder_question
-             WHERE record_id = $1
-               AND (state = 'open' AND (NOT whose OR death AND $2)
-                    OR state = 'another' AND kept_death IS NULL))",
-    )
-    .bind(record.uuid())
-    .bind(death::lives(patient, stated))
-    .fetch_one(connection)
-    .await
-    .map_err(store)
-}
-
-/// Whether the whole patient `later` states each part that `before` states too, with the first day
-/// of a number: under a number that two patients can have, a message that leaves one out can be of
-/// the other one.
+/// Whether `later` states each part that `before` states too, with the first day of a number: under
+/// a number that two patients can have, a message that leaves one out can be of the other one.
 fn covers(later: &Patient, before: &Patient) -> bool {
     let parts = |patient: &Patient| {
         let read = subject(patient);
@@ -463,7 +451,11 @@ async fn joins(
         Told::of(&mut *connection, record).await?
     };
     for Open { id, whose, waiting } in open(connection, keys, record).await? {
-        if whose == asks && fits((keys, domains, told), (&person::of(&waiting), patient))? {
+        let mut person = person::of(&waiting);
+        if whose {
+            person::complete(&mut person, &waiting);
+        }
+        if whose == asks && fits((keys, domains, told), (&person, patient))? {
             return Ok(Some((id, waiting)));
         }
     }
@@ -503,8 +495,9 @@ impl Feeder {
             let replaced: Vec<&Waiting> = waiting
                 .iter()
                 .filter(|before| dies || reports::reported(&before.patient).is_none())
+                .filter(|before| !asks || covers(patient, &before.patient))
                 .filter(|before| match (revising.stated, before.stated) {
-                    (None, _) => !asks || covers(patient, &before.patient),
+                    (None, _) => true,
                     (Some(now), Some(before)) => now.replaces(&before),
                     (Some(_), None) => false,
                 })
@@ -670,7 +663,8 @@ impl Feeder {
 
     /// Applies `waiting` in its order, each as its Source sent it. It asks nothing when it is
     /// `said` whose they are: after the first message of the next patient the others are of the
-    /// record that one began. A death stays until one says that the patient lives. It returns the
+    /// record that one began. A death stays until one says that the patient lives, and so do a given
+    /// name and a day of birth when it is said whose the number is ([`together`]). It returns the
     /// pseudonyms made then.
     async fn take(
         &self,
@@ -680,11 +674,15 @@ impl Feeder {
     ) -> Result<Vec<Minted>, FeedError> {
         let mut minted = Vec::new();
         let mut told = reports::SoFar::default();
-        for one in waiting {
-            let died = told.hear(one).map(|deceased| Patient {
-                deceased: Some(deceased),
-                ..one.patient.clone()
-            });
+        let whose = matches!(said, Said::Has(_) | Said::After(..));
+        for (place, one) in waiting.iter().enumerate() {
+            let mut patient = one.patient.clone();
+            if let Some(deceased) = told.hear(one) {
+                patient.deceased = Some(deceased);
+            }
+            if whose {
+                person::complete(&mut patient, waiting.split_at(place).0);
+            }
             let revising = Revising {
                 system: &one.system,
                 value: one.value.expose(),
@@ -695,7 +693,7 @@ impl Feeder {
             let applied = Box::pin(self.revise_in(
                 &mut *transaction,
                 &revising,
-                died.as_ref().unwrap_or(&one.patient),
+                &patient,
                 &one.context,
                 None,
             ))

@@ -86,11 +86,11 @@ async fn an_unchanged_message_leaves_what_waits() {
             for theirs in STORED {
                 let mut sent = after_ilse(face, who).await;
                 sent.refused_for(waits, KEPT).await;
-                let asked = the_one(&sent).await;
-                for _ in 0..2 {
-                    sent.taken(who, &[]).await;
+                // It can be of either patient, so it waits too and takes nothing away.
+                for _ in 0..3 {
+                    sent.refused_for(who, KEPT).await;
                 }
-                assert_eq!(asked.message, the_one(&sent).await.message, "{waits:?}");
+                assert_eq!(2, shown(&sent).await.messages.len(), "{waits:?}");
                 assert_eq!(waits.says_died(), death_waits(&sent).await, "{waits:?}");
                 if theirs {
                     said_one(&sent).await;
@@ -117,10 +117,14 @@ async fn a_later_message_without_a_word_on_it_leaves_the_death_that_waits() {
             let mut sent = after_ilse(face, MIRA.given("")).await;
             sent.refused_for(MIRA.given("").died(), KEPT).await;
             sent.refused_for(MIRA, KEPT).await;
+            sent.refused_for(MIRA.given(""), KEPT).await;
             sent.refused_for(MIRA, KEPT).await;
             assert!(death_waits(&sent).await, "{face:?}: the death is shown");
             let question = shown(&sent).await;
             assert!(question.death.is_some(), "{face:?}: the page names it");
+            let names = question.said.expect("a person waits").names;
+            let given = names.first().map(|name| name.given.clone());
+            assert_eq!(Some(vec![String::from("Mira")]), given, "{face:?}");
             assert_eq!(2, question.messages.len(), "{face:?}: both are shown");
             if theirs {
                 said_one(&sent).await;
@@ -178,10 +182,6 @@ async fn the_word_that_the_patient_lives_ends_a_death_that_waits() {
             said_one(&sent).await;
             assert!(!held_now(&sent).await.1, "{face:?}: the patient lives");
         }
-        // With no death that waits, the same word says nothing new.
-        let mut sent = after_ilse(face, who).await;
-        sent.refused_for(MIRA, KEPT).await;
-        sent.taken(who.lives(), &[]).await;
     }
 }
 

@@ -39,6 +39,28 @@ pub(super) fn of(waiting: &[Waiting]) -> Patient {
     }
 }
 
+/// Gives `patient` the given names and the day of birth that the messages `earlier` stated last,
+/// when it states none of its own.
+pub(super) fn complete(patient: &mut Patient, earlier: &[Waiting]) {
+    let read = subject(patient);
+    if firsts(&read).is_empty() {
+        let mut stated = earlier.iter().rev().flat_map(|one| &one.patient.name);
+        let full = stated.find(|name| !name.given.is_empty());
+        match (patient.name.first_mut(), full) {
+            (Some(name), Some(full)) => name.given.clone_from(&full.given),
+            (None, Some(full)) => patient.name.push(full.clone()),
+            (_, None) => {}
+        }
+    }
+    let dated = |read: &Subject| read.birth.is_some_and(|birth| birth.day.is_some());
+    if !dated(&read) {
+        let mut earlier = earlier.iter().rev().map(|one| &one.patient);
+        if let Some(born) = earlier.find(|one| dated(&subject(one))) {
+            patient.birth_date.clone_from(&born.birth_date);
+        }
+    }
+}
+
 /// The first given name of each name of `subject`: a second name or an initial behind it can
 /// be of anybody.
 pub(super) fn firsts(subject: &Subject) -> BTreeSet<&str> {

@@ -317,7 +317,12 @@ async fn read_list(
 /// Returns the row of the list that `row` is, with the person of the messages `waiting`, which
 /// ask whether the patient lives when `lives` says so.
 fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow, OperatorError> {
-    let said = || -> Summary { demographics::shown(demographics::of(&waiting::said(waiting))) };
+    let who = if row.whose {
+        waiting::together
+    } else {
+        waiting::said
+    };
+    let said = || -> Summary { demographics::shown(demographics::of(&who(waiting))) };
     Ok(QuestionRow {
         id: row.id.to_string(),
         state: state(&row.state)?,
@@ -338,12 +343,17 @@ fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow,
 
 /// One question as its page reads it.
 #[derive(sqlx::FromRow)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is one fact of the question, which its page reads by its name"
+)]
 struct Fields {
     record_id: Uuid,
     head_version: i32,
     state: String,
     joined: bool,
     passed: bool,
+    whose: bool,
     passes_on: bool,
     answered_version: Option<i32>,
     asked_at: String,
@@ -362,7 +372,7 @@ async fn read_one(
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, {PASSED} AS passed,
-                q.whose AND (q.state <> 'open' OR (r.active AND r.former = 0)) AS passes_on,
+                q.whose, q.whose AND (q.state <> 'open' OR (r.active AND r.former = 0)) AS passes_on,
                 q.answered_version, q.times, q.before_sealed,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
@@ -419,7 +429,12 @@ async fn read_one(
     .fetch_one(&mut *snapshot)
     .await?;
     let now = crate::store::demographics::patient(&now)?;
-    let said = (!waiting.is_empty()).then(|| demographics::of(&waiting::said(&waiting)));
+    let who = if fields.whose {
+        waiting::together
+    } else {
+        waiting::said
+    };
+    let said = (!waiting.is_empty()).then(|| demographics::of(&who(&waiting)));
     let question = Question {
         id: id.to_string(),
         state: state(&fields.state)?,

@@ -824,8 +824,9 @@ end in the same way (#1513). Whose record a message means:
    either patient wait with it. "One patient" applies what waits. "Another patient" passes the
    identifier on to a new record, on which it is applied, and moves each other open question to that
    record; "neither" deletes what waits and leaves the identifier. Neither of these two is undone. An
-   unchanged message of the present holder is known and asks nothing, also while the question is open.
-   A message of theirs never settles such a question, and it stays when the identifier passes on.
+   unchanged message after an answer is known and asks nothing. While the question is open it waits too,
+   and takes away no given name, day of birth or first day that waits. No message settles such a
+   question, and it stays when the identifier passes on.
    In each question a death that waits is ended by a message that says that the patient lives or by
    the answer alone: one that says nothing of it does not replace it, and is applied with it.
 

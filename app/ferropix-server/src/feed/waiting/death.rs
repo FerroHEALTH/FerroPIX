@@ -11,8 +11,6 @@
 //!
 //! No specification governs this: our own design.
 
-use std::borrow::Cow;
-
 use fhir_types::codec::Json as _;
 use fhir_types::r4::patient::{Patient, PatientDeceased};
 use sqlx::PgConnection;
@@ -44,8 +42,11 @@ enum Word {
 pub(in crate::feed) struct Heard<'m> {
     /// What it revises, without the death when it says nothing new of it.
     pub(in crate::feed) revising: Revising<'m>,
-    /// The patient it states, with the death held when it says nothing new of it.
-    pub(in crate::feed) message: Cow<'m, Patient>,
+    /// The patient it states.
+    message: &'m Patient,
+    /// The same with the death held, when it says nothing new of it. Boxed, so the other messages
+    /// do not carry its size.
+    with_death: Option<Box<Patient>>,
     /// The kind of the domain of its number.
     kind: DomainKind,
     /// What it says itself.
@@ -119,10 +120,16 @@ impl<'m> Heard<'m> {
     ) -> Self {
         Self {
             revising,
-            message: Cow::Borrowed(patient),
+            message: patient,
+            with_death: None,
             kind,
             word: Word::Nothing,
         }
+    }
+
+    /// Returns the patient it states as they are applied.
+    pub(in crate::feed) fn patient(&self) -> &Patient {
+        self.with_death.as_deref().unwrap_or(self.message)
     }
 
     /// Returns the message as it is applied on `locked`, where an answer keeps a death.
@@ -135,18 +142,18 @@ impl<'m> Heard<'m> {
         feeder: &Feeder,
         locked: &Locked,
     ) -> Result<Self, FeedError> {
-        if reports::reported(&self.message).is_some() {
+        if reports::reported(self.message).is_some() {
             self.word = Word::Died;
             return Ok(self);
         }
         let keys = feeder.store.sealer();
-        if lives(&self.message, self.revising.stated) {
+        if lives(self.message, self.revising.stated) {
             let known: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM pix.holder_question
                                 WHERE record_id = $1 AND $2 = ANY(kept_death))",
             )
             .bind(locked.id.uuid())
-            .bind(word(keys, locked.id, &self.message, self.revising.stated)?)
+            .bind(word(keys, locked.id, self.message, self.revising.stated)?)
             .fetch_one(&mut *connection)
             .await
             .map_err(store)?;
@@ -158,7 +165,9 @@ impl<'m> Heard<'m> {
             return Ok(self);
         }
         let held = answer::whole(connection, keys, locked.id).await?;
-        hold(self.message.to_mut(), &mut self.revising.stated, &held);
+        let mut patient = Box::new(self.message.clone());
+        hold(&mut patient, &mut self.revising.stated, &held);
+        self.with_death = Some(patient);
         Ok(self)
     }
 

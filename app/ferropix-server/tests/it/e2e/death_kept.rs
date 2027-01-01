@@ -30,12 +30,15 @@ async fn joined(face: Face, held: Message, waited: Message) -> Sent {
     sent
 }
 
-/// The version the record has.
-async fn version(sent: &Sent) -> i32 {
-    sqlx::query_scalar("SELECT head_version FROM pix.source_record")
-        .fetch_one(sent.store().pool())
-        .await
-        .expect("the version reads")
+/// The patient the record has now. Every feed writes a version, also one that changes nothing.
+async fn stored(sent: &Sent) -> String {
+    sqlx::query_scalar(
+        "SELECT v.demographics::text FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version",
+    )
+    .fetch_one(sent.store().pool())
+    .await
+    .expect("the patient reads")
 }
 
 #[tokio::test]
@@ -46,14 +49,12 @@ async fn what_waited_sent_again_changes_nothing_and_keeps_the_death() {
     for face in FACES {
         for waited in [ILSE.local(), ILSE.local().lives()] {
             let mut sent = joined(face, MIRA.local(), waited).await;
-            let before = version(&sent).await;
+            let before = stored(&sent).await;
             for _again in 0..2 {
                 sent.taken(waited, &[]).await;
                 assert!(dead(&sent).await, "{face:?}: {waited:?}");
             }
-            if face == Face::Fhir {
-                assert_eq!(before, version(&sent).await, "no version: {waited:?}");
-            }
+            assert_eq!(before, stored(&sent).await, "{face:?}: {waited:?}");
             assert_eq!(1, questions(&sent).await.len(), "{face:?}");
         }
     }

@@ -184,7 +184,8 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   for a child under five, or a pair that waits since then, and only while both children carry the number. Had
   Emma her own number in its place before the late record came, was her record removed, or was she never
   "Baby" in FerroPIX, then the late record joins the other child. With `auto_link` on, a score alone can
-  still join it when they share no number. Link the late record to the child it is about.
+  still join it when they share no number. Link the late record to the child it is about. **When a twin
+  gets her own number, look at each later "Baby" record by hand**, because it can be about her.
 - **An open question stays open.** While a pair waits because no name tells two children apart, no message
   joins either record to anybody by a name, the number of the mother, the order of the birth or a score: not when the
   other twin gets another number or is removed, and not when a message says another name in between. Your answer

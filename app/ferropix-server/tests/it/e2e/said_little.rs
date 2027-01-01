@@ -9,7 +9,8 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
-use ferropix_server::feed::Feeder;
+use ferropix_server::feed::unclear::Unclear;
+use ferropix_server::feed::{FeedError, Feeder};
 use ferropix_server::store::outbox::Wake;
 use ferropix_testkit::containers::e2e_enabled;
 use ihe_iti::pixm::server::feed::Feed;
@@ -31,6 +32,9 @@ const OVER: (&str, &str) = ("2010-01-01", "2020-01-31");
 /// Mira without a full birth date, and without a given name.
 const LITTLE: [Message; 2] = [MIRA.born("1950"), MIRA.given("")];
 
+/// The code of a message that waits for a data steward.
+const KEPT: &str = "kept-for-data-steward";
+
 /// A child born lately who has no name yet.
 const CHILD: Message = MIRA.given("").born("2026-12-20");
 
@@ -41,9 +45,21 @@ async fn applied(sent: &mut Sent, message: Message) {
 
 /// Every row the store holds of the records, their numbers and their periods.
 async fn stored(sent: &Sent) -> String {
+    rows_but(sent, "").await
+}
+
+/// As [`stored`], without whether a question stands on a record, which a message that waits alone
+/// changes.
+async fn held(sent: &Sent) -> String {
+    rows_but(sent, "standing").await
+}
+
+/// Every row of the records, their numbers and their periods, without the column `column` of a
+/// record.
+async fn rows_but(sent: &Sent, column: &str) -> String {
     sqlx::query_scalar(
         "SELECT concat_ws(E'\\n',
-             (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM pix.source_record r),
+             (SELECT jsonb_agg(to_jsonb(r) - $1::text ORDER BY r.id) FROM pix.source_record r),
              (SELECT jsonb_agg(to_jsonb(v) ORDER BY v.record_id, v.version)
               FROM pix.source_record_version v),
              (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM pix.carried_identifier c),
@@ -54,6 +70,7 @@ async fn stored(sent: &Sent) -> String {
              (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.record_id)
               FROM pix.record_confidentiality c))",
     )
+    .bind(column)
     .fetch_one(sent.store().pool())
     .await
     .expect("the store reads")
@@ -150,9 +167,11 @@ async fn a_message_that_says_little_stores_no_day_no_number_and_no_death() {
             applied(&mut sent, who).await;
             sent.has(who, 2).await;
             known(&mut sent, who, &[]).await;
-            known(&mut sent, who.on(SINCE), &["number"]).await;
             known(&mut sent, who.national(1), &["number"]).await;
-            known(&mut sent, who.died(), &["death"]).await;
+            let before = held(&sent).await;
+            sent.refused_for(who.on(SINCE), KEPT).await;
+            sent.refused_for(who.died(), KEPT).await;
+            assert_eq!(before, held(&sent).await, "a data steward is asked");
             // The day was not stored, so it proves nothing for the next message.
             sent.refused(who.family("Proefsma").on(SINCE)).await;
         }
@@ -188,7 +207,10 @@ async fn in_iti_8_a_father_without_a_birth_date_is_not_written_over_the_son() {
     applied(&mut sent, MIRA).await;
     sent.remove(MIRA).await;
     applied(&mut sent, MIRA).await;
-    known(&mut sent, MIRA.born("").on(SINCE), &["number"]).await;
+    // The first day is new, so a data steward is asked whether the father has the number now.
+    let before = held(&sent).await;
+    sent.refused_for(MIRA.born("").on(SINCE), KEPT).await;
+    assert_eq!(before, held(&sent).await, "nothing is written over the son");
     sent.refused(MIRA.born("1920-05-06").on(SINCE)).await;
     sent.has(MIRA, 1).await;
 }
@@ -347,6 +369,17 @@ async fn in_iti_8_after_a_removal_a_message_that_leaves_out_the_sex_begins_a_new
     }
 }
 
+/// What became of a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// A version was written.
+    Written,
+    /// It said nothing that is stored.
+    Known,
+    /// It waits for a data steward.
+    Waits,
+}
+
 #[tokio::test]
 async fn a_message_that_says_little_is_announced_to_no_subscriber() {
     if !e2e_enabled() {
@@ -365,15 +398,24 @@ async fn a_message_that_says_little_is_announced_to_no_subscriber() {
             else {
                 panic!("an add or revise message: {body}");
             };
-            let applied = feeder.revise(&revision, &context()).await;
-            applied.expect("taken").known.is_some()
+            match feeder.revise(&revision, &context()).await {
+                Ok(applied) if applied.known.is_some() => Taken::Known,
+                Ok(_) => Taken::Written,
+                Err(FeedError::HolderUnclear(Unclear::Past)) => Taken::Waits,
+                Err(error) => panic!("{error:?}: {body}"),
+            }
         };
-        assert!(!feed(ILSE.on(OVER)).await);
-        assert!(!feed(who).await);
+        assert_eq!(Taken::Written, feed(ILSE.on(OVER)).await);
+        assert_eq!(Taken::Written, feed(who).await);
         let announced = rows(&store).await.len();
         assert_eq!(2, announced, "one message for each patient");
-        for message in [who, who.on(SINCE), who.died()] {
-            assert!(feed(message).await, "{message:?}");
+        for (message, taken) in [
+            (who, Taken::Known),
+            (who.national(1), Taken::Known),
+            (who.on(SINCE), Taken::Waits),
+            (who.died(), Taken::Waits),
+        ] {
+            assert_eq!(taken, feed(message).await, "{message:?}");
             assert_eq!(announced, rows(&store).await.len(), "{message:?}");
         }
     }

@@ -221,6 +221,11 @@ mod domains;
     reason = "the wiremock server's bodies are the wire seam of the screens"
 )]
 mod fixtures;
+#[expect(
+    clippy::disallowed_types,
+    reason = "the wiremock server's bodies are the wire seam of the screens"
+)]
+mod questions;
 mod registry;
 
 type Started = (

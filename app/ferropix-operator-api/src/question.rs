@@ -32,6 +32,8 @@ pub enum State {
     OnePatient,
     /// A steward said that they are two, and what waited was deleted.
     AnotherPatient,
+    /// A steward said that what waited was of neither, and it was deleted.
+    Neither,
 }
 
 /// Which questions a page lists.
@@ -67,6 +69,10 @@ pub struct NumberPair {
 /// One question of the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is one fact of the question, which the list reads by its name"
+)]
 pub struct QuestionRow {
     /// The question's id.
     pub id: String,
@@ -93,6 +99,10 @@ pub struct QuestionRow {
     /// can be answered, and a change of the former patient has to be sent again.
     #[serde(default)]
     pub passed: bool,
+    /// Whether it asks whose the number is, which another patient had before or which was removed
+    /// once.
+    #[serde(default)]
+    pub whose: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
@@ -181,6 +191,11 @@ pub struct Question {
     /// absent once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<Demographics>,
+    /// Whether it asks whose the number is, which another patient had before or which was removed
+    /// once: `another-patient` gives it to a new record with what waits, and `neither`
+    /// stores nothing of it. Neither answer is undone.
+    #[serde(default)]
+    pub passes_on: bool,
     /// Whether the one thing they ask is whether the patient lives whose death an answer kept:
     /// `one-patient` takes the death out, and `another-patient` says that it stays.
     #[serde(default)]
@@ -255,6 +270,9 @@ pub enum Verdict {
     OnePatient,
     /// They are not: what waits is deleted.
     AnotherPatient,
+    /// What waits is of neither patient, where the question asks whose the number is: nothing of
+    /// it is stored, and the number stays with its patient.
+    Neither,
 }
 
 /// What `POST {base}/operator/questions/{id}/answer` takes.

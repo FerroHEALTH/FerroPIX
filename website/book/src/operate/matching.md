@@ -527,7 +527,8 @@ read as follows:
 | is older than the message that stated the period held, and states the same first day (HL7 v2 alone, by EVN-2) | it is of the patient who has it now, also with a former name, and it changes nothing that is newer. Refused when a former holder was stored with what it states |
 | states another period of now | refused: a former holder can have sent it before their number ended, and it can be the next patient's |
 | would change the given name and the birth date of the patient it is of | refused |
-| states none of these | refused |
+| states none of these, and nothing in it differs from the patient who has the number now | [a data steward says whose it is](steward-guide.md#whose-number-is-this) |
+| states none of these, and differs from that patient | refused |
 | removes the number | refused once another patient had it; a number that was only removed before can be removed again |
 
 #### A message that is refused
@@ -596,17 +597,17 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   is the first message after a removal, or the first one of the next child. From then on the period
   says whose message it is, and their name and birth date can be corrected.
 - **Without that first day, under a number that was removed once or had another holder before, such a
-  message stores nothing.** When all it says is what FerroPIX holds, it is taken, and it changes
-  nothing. A first or a last day, another number, a death or a confidentiality in it that is not held
-  is not stored, and the answer has a warning that names it. Each other change is refused. Was the number only
-  removed once? Remove it again, then send the patient with the first day. They then have a new
-  record, and a data steward sees the two as a pair. Had another patient the number before? Then
-  it cannot be removed, and no message stores the change.
+  message stores nothing by itself.** When all it says is what FerroPIX holds, it is taken, and it changes
+  nothing. Another number or a confidentiality in it that is not held is not stored, and the answer has
+  a warning that names it. When it says more, such as a first day, a name or a death, and nothing in it
+  differs from the patient held, it waits for a data steward, who says
+  [whose number it is](steward-guide.md#whose-number-is-this). Do not send it again: it is stored after
+  the answer. A message that differs from the patient held is refused.
 - **After a removal the unchanged message gets the record back,** when it says nothing that is not
   held and leaves out nothing that is. A message without the death or the sex begins a new record, and
   a data steward sees the two as a pair. A child under five gets a new record too, since two children
   of one birth can have no name yet. Once one of them had the number, a message without a name and a
-  first day is refused.
+  first day waits for a data steward.
 - **A patient who died stays dead until a message says that they live.** An ITI-104 request about them
   without `Patient.deceased` keeps the death, also after a removal, and so does an HL7 v2 message after a
   removal. The answer has a warning. Do they live? Send `Patient.deceasedBoolean` `false`, or PID-30 `N`.

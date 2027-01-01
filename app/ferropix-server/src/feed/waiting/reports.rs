@@ -41,24 +41,46 @@ pub fn reported(patient: &Patient) -> Option<Death> {
     }
 }
 
+/// What the messages that wait said of the death so far, each heard in its order.
+#[derive(Default)]
+pub(super) struct SoFar {
+    /// The patient with the death they state.
+    patient: Patient,
+    /// What the messages since the last whole patient state.
+    applied: Vec<Stated>,
+}
+
+impl SoFar {
+    /// Hears `message` and returns the death it is applied with, when it states the whole patient
+    /// and no word on a death one before it reported: only that the patient lives ends that.
+    pub(super) fn hear(&mut self, message: &Waiting) -> Option<PatientDeceased> {
+        if let Some(stated) = message.stated {
+            let stated = stated.take(&self.applied);
+            let before = std::mem::take(&mut self.patient);
+            let next = complete(before, self.applied.last(), &message.patient, stated);
+            self.patient = *next.patient;
+            self.applied.push(next.stated);
+            return None;
+        }
+        self.applied.clear();
+        if message.patient.deceased.is_none() && reported(&self.patient).is_some() {
+            return self.patient.deceased.clone();
+        }
+        let said = &message.patient.deceased;
+        self.patient.deceased.clone_from(said);
+        None
+    }
+}
+
 /// Returns the death the messages `waiting` report together, as applying them in their order
-/// would write it: a later message can take a day or the death itself away.
+/// would write it: a later message can take its day away, or say that the patient lives.
 #[must_use]
 pub fn death(waiting: &[Waiting]) -> Option<Death> {
-    let mut patient = Patient::default();
-    let mut applied: Vec<Stated> = Vec::new();
+    let mut told = SoFar::default();
     for message in waiting {
-        if let Some(stated) = message.stated {
-            let stated = stated.take(&applied);
-            let next = complete(patient, applied.last(), &message.patient, stated);
-            patient = *next.patient;
-            applied.push(next.stated);
-        } else {
-            patient.deceased.clone_from(&message.patient.deceased);
-            applied.clear();
-        }
+        told.hear(message);
     }
-    reported(&patient)
+    reported(&told.patient)
 }
 
 /// Keeps the death `held` reports, when what waits does not end in one: the answer that both

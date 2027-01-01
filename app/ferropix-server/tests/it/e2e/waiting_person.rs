@@ -69,7 +69,7 @@ fn steward() -> Context {
 }
 
 /// Posts the `verdict` of `answer` as a steward.
-async fn answered(sent: &Sent, answer: &Answer, verdict: Verdict) -> pixm::Answer {
+pub(super) async fn answered(sent: &Sent, answer: &Answer, verdict: Verdict) -> pixm::Answer {
     let body = question::Answer {
         verdict,
         version: answer.version,

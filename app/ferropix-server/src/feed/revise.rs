@@ -14,7 +14,7 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 
 use crate::config::section::domain::DomainKind;
-use crate::feed::attempt::{self, Revising, announced, authoritative_keys, current, me};
+use crate::feed::attempt::{self, Revising, Said, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
 use crate::feed::{ahead, ended, still_dead, waiting};
 
@@ -272,9 +272,23 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        if let Said::After(from, since) = revising.said {
+            let Some(present) = locked.filter(|one| one.id == from && !one.removed) else {
+                return Err(FeedError::Contention);
+            };
+            ended::pass_on(&mut *transaction, &self.store, present.id, Some(since)).await?;
+            return Ok(Target::next(present.id));
+        }
         // A steward said that both are one patient, so nothing is asked, unless the number had
-        // another patient since.
-        let settled = |one: &Locked| revising.said && !one.removed && !one.reissued();
+        // another patient since. Whose such a number is, is a question of its own.
+        let settled = |one: &Locked| {
+            let said = match revising.said {
+                Said::Of(record) => record == one.id && !one.reissued(),
+                Said::Has(record) => record == one.id,
+                Said::Nothing | Said::After(..) => false,
+            };
+            said && !one.removed
+        };
         if let Some(said) = locked.filter(settled) {
             return Ok(Target {
                 locked: Some(said.asked(Holder::Settled)),
@@ -338,7 +352,7 @@ impl Feeder {
             if !record.removed {
                 target.told = Some(Box::new(told));
             } else if told.says_more() {
-                ended::pass_on(&mut *transaction, &self.store, record.id).await?;
+                ended::pass_on(&mut *transaction, &self.store, record.id, None).await?;
                 target = Target::next(record.id);
             }
         }
@@ -363,7 +377,7 @@ impl Feeder {
         (revising, patient, kind): (&Revising<'m>, &'m Patient, DomainKind),
     ) -> Result<Heard<'m>, FeedError> {
         let mut said = Heard::new(*revising, patient, kind);
-        let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said;
+        let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said.held();
         if let Some(record) = locked.filter(keeps) {
             // Boxed, so the other messages do not carry its size.
             return Box::pin(said.on(transaction, self, &record)).await;
@@ -484,7 +498,7 @@ impl Feeder {
             let dropped = gained::dropped(&mut *transaction, &locked, carried, &domains.list);
             lost = Box::pin(dropped).await?;
         }
-        me = me.after(&written, revising.said);
+        me = me.after(&written, revising.said.held());
         let read = candidates::others(written.rows, &me)?;
         let (linked, passed_on) = self
             .linked(&mut *transaction, &me, (read, from), context)

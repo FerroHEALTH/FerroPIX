@@ -74,6 +74,7 @@ export default function Index({
                     {person(row.original.said)}
                     <DeathBadge death={row.original.death} />
                     <LivesBadge lives={row.original.lives} />
+                    {row.original.whose ? <StatusBadge tone="neutral">{q.whose}</StatusBadge> : null}
                     {row.original.joined ? <StatusBadge tone="neutral">{q.joined}</StatusBadge> : null}
                     {row.original.passed ? <StatusBadge tone="neutral">{q.passed}</StatusBadge> : null}
                 </span>

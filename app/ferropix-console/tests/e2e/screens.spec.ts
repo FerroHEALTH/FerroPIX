@@ -322,6 +322,7 @@ const QUESTION = '0193f2b7-0000-7000-8000-000000000001';
 const ANSWERED = '0193f2b7-0000-7000-8000-000000000003';
 const LIVES = '0193f2b7-0000-7000-8000-000000000006';
 const PASSED = '0193f2b7-0000-7000-8000-000000000007';
+const WHOSE = '0193f2b7-0000-7000-8000-000000000008';
 
 test('the messages that may be about another patient', async ({ page }) => {
     await signIn(page);
@@ -330,6 +331,7 @@ test('the messages that may be about another patient', async ({ page }) => {
     await expect(page.getByRole('row', { name: /Robin Example/ })).toBeVisible();
     await expect(page.getByRole('row').nth(1)).toContainText('Death reported');
     await expect(page.getByRole('row', { name: /A message says that the patient lives/ })).toHaveCount(1);
+    await expect(page.getByRole('row', { name: /Whose number is this/ })).toHaveCount(1);
     await capture(page, 'questions');
 });
 
@@ -399,6 +401,44 @@ test('a question whether the patient lives says so, and each answer names its ef
     await page.getByRole('button', { name: 'The patient lives' }).click();
     await expect(page.getByRole('alertdialog')).toContainText('The death goes from this number');
     await expect(page.getByRole('alertdialog')).toContainText('A death on another record of this patient stays');
+});
+
+test('a question whose a number is has three answers, and each names its effect', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${WHOSE}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Whose number is this?' })).toBeVisible();
+    await expect(page.getByText('Another patient had this number before')).toContainText('or of neither?');
+    await expect(page.getByRole('definition')).toHaveText([
+        'It is stored for the patient who has the number now, a death too.',
+        'The number goes to a new record, and it is stored there, a death too.',
+        'It is deleted, a death too, and stored for nobody.',
+    ]);
+    await page.getByLabel('Reason').fill('Asked the ward');
+    await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
+    await capture(page, 'question-whose');
+    const dialog = page.getByRole('alertdialog');
+    await page.getByRole('button', { name: 'Another patient' }).click();
+    await expect(dialog).toContainText('Results that were filed under the number meanwhile do not move');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Neither' }).click();
+    await expect(dialog).toContainText(/stored for nobody: Death reported: .*2026 · Name, birth date or sex\./);
+    await expect(dialog).toContainText('ask it to send this right');
+    await capture(page, 'question-whose-neither');
+    await dialog.getByRole('button', { name: 'Neither' }).click();
+    await page.waitForURL('**/questions');
+    await expect(page.getByText('Answered: neither patient, and nothing was stored')).toBeVisible();
+});
+
+test('a question whose a number is in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto(`/questions/${WHOSE}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Van wie is dit nummer?' })).toBeVisible();
+    await page.getByLabel('Reden').fill('Nagevraagd op de afdeling');
+    await capture(page, 'question-whose-nl');
+    await page.getByRole('button', { name: 'Geen van beiden' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('voor niemand opgeslagen: Overlijden gemeld');
+    await capture(page, 'question-whose-neither-nl');
 });
 
 test('a question whose number passed on leaves one answer and says what to do', async ({ page }) => {

@@ -817,7 +817,18 @@ end in the same way (#1513). Whose record a message means:
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others, was removed once or the period is not
    now: the message is refused. A period of now that is not the one held proves nothing: a
-   former holder stated one too before theirs ended, and it can be a third patient's.
+   former holder stated one too before theirs ended, and it can be a third patient's. When the
+   message contradicts nothing held of the present holder, and states no period or one of now, it
+   waits for a steward instead (`Unclear::Past`, `holder_question.whose`, #1515), and so does an
+   unchanged one with a death or a day of the identifier that is not held. Later messages that fit
+   either patient wait with it. "One patient" applies what waits. "Another patient" passes the
+   identifier on to a new record, on which it is applied, and moves each other open question to that
+   record; "neither" deletes what waits and leaves the identifier. Neither of these two is undone. An
+   unchanged message after an answer is known and asks nothing. While the question is open it waits too,
+   and takes away no given name, day of birth or first day that waits. No message settles such a
+   question, and it stays when the identifier passes on.
+   In each question a death that waits is ended by a message that says that the patient lives or by
+   the answer alone: one that says nothing of it does not replace it, and is applied with it.
 
 Whatever pointed to the holder, present or former, a message is refused when the birth dates
 differ in what both state and no given name is the same. The statement that writes the version reads the
@@ -839,8 +850,8 @@ its audit record names the field in `outcomeDesc` (`features::changed`): the PMI
 profile closes its entities.
 
 Otherwise no record is written over when it cannot be told whose it is. A merge into or out of such
-an identifier needs two patients who agree, and a removal of one that had another holder is
-refused.
+an identifier needs two patients who agree, and a removal of one that had another holder, or of
+which a data steward is asked whose it is, is refused.
 The record joins the person that survives the others its identifiers name,
 and every other is merged into it with `kind = deterministic`. A master
 identity survives any other person; between two of one kind the one created

@@ -23,7 +23,7 @@ use crate::matching::subject::Subject;
 
 /// Whether the patient `held` died and a message of `revising` that says nothing of it would end that.
 pub(super) fn can_end(held: &Locked, revising: &Revising<'_>) -> bool {
-    let leaves_out = revising.stated.is_none() && !revising.said;
+    let leaves_out = revising.stated.is_none() && !revising.said.held();
     held.question.dead() && (held.removed || leaves_out)
 }
 

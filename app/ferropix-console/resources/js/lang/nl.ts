@@ -503,13 +503,21 @@ export const nl: ConsoleMessages = {
         asked: 'Gevraagd',
         times: 'Keer',
         state: 'Status',
-        states: { open: 'Open', 'one-patient': 'Eén patiënt', 'another-patient': 'Andere patiënt' },
+        states: {
+            open: 'Open',
+            'one-patient': 'Eén patiënt',
+            'another-patient': 'Andere patiënt',
+            neither: 'Geen van beide patiënten',
+        },
         show: 'Toon',
         open: 'Open',
         answered: 'Beantwoord',
         clear: 'Wissen',
         emptyTitle: 'Er wacht geen bericht',
-        emptyText: 'Een bericht over iemand anders onder een eigen nummer van een ziekenhuis wordt hier gevraagd.',
+        emptyText: 'Een bericht dat over een andere patiënt kan gaan dan die met het nummer, wordt hier gevraagd.',
+        whose: 'Van wie is dit nummer?',
+        whoseText:
+            'Een andere patiënt had dit nummer eerder, of het is een keer verwijderd. Is wat wacht van de patiënt die het nu heeft, van een andere patiënt, of van geen van beiden?',
         noneFound: 'Er is nog geen vraag beantwoord.',
         line: (source: string, asked: string, times: number) =>
             `${source} · gevraagd ${asked}${times > 1 ? `, ${times} keer gestuurd` : ''}`,
@@ -550,6 +558,10 @@ export const nl: ConsoleMessages = {
         person: 'Open de persoon',
         one: 'Eén patiënt',
         another: 'Andere patiënt',
+        neither: 'Geen van beiden',
+        oneLine: 'Het wordt opgeslagen bij de patiënt die het nummer nu heeft, ook een overlijden.',
+        anotherLine: 'Het nummer gaat naar een nieuw record, en daar wordt het opgeslagen, ook een overlijden.',
+        neitherLine: 'Het wordt verwijderd, ook een overlijden, en voor niemand opgeslagen.',
         oneTitle: 'Zijn beiden één patiënt?',
         oneText:
             'Alles wat deze berichten vermelden, komt in de plaats van wat het nummer nu heeft: ook het adres, het contact, een overlijden en de landelijke nummers, en daarmee de gekoppelde dossiers. Een overlijden dat er nu staat, blijft. Andere systemen zien het meteen.',
@@ -564,8 +576,15 @@ export const nl: ConsoleMessages = {
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        anotherNextText: (asked: string) =>
+            `Het nummer gaat naar een nieuw record, en wat wacht wordt daar opgeslagen, ook een overlijden. De patiënt die het had, houdt het oude record. Beide wachten als paar. Uitslagen die intussen onder het nummer zijn opgeslagen, verhuizen niet mee: vraag welke er sinds ${asked} bij kwamen. Dit antwoord is niet terug te draaien.`,
         anotherPassedText:
             'Wat wacht, wordt verwijderd, en voor geen van beide patiënten verandert er iets. Een huwelijk, een correctie of een overlijden van de vorige patiënt gaat verloren, tenzij de bron het opnieuw stuurt met de eerste en de laatste dag waarop die het nummer had.',
+        neitherTitle: 'Is het van geen van beide patiënten?',
+        neitherText: (dropped: string) =>
+            `Dit wordt verwijderd en voor niemand opgeslagen: ${dropped}. Het nummer blijft van de patiënt die het heeft. De bron krijgt dit niet te horen, dus vraag die om het goed te sturen. Dit antwoord is niet terug te draaien.`,
+        anotherJoinedText:
+            'Wat wacht, wordt verwijderd, ook een overlijden, en voor geen van beide patiënten verandert er iets. De bron krijgt dit niet te horen, dus vraag die om deze persoon opnieuw te sturen.',
         lives: 'De patiënt leeft',
         livesAsked: 'Een bericht zegt dat de patiënt leeft',
         livesUntil:
@@ -599,6 +618,7 @@ export const nl: ConsoleMessages = {
         savedOne: 'Beantwoord: één patiënt. Wat de bron later stuurde, blijft staan',
         savedNothing: 'Er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',
         savedAnother: 'Blijven twee patiënten',
+        savedNeither: 'Beantwoord: geen van beide patiënten, en er is niets opgeslagen',
         savedLives: 'Beantwoord: de patiënt leeft',
         savedDied: 'Beantwoord: het overlijden blijft staan',
         undone: 'Het antwoord is teruggedraaid',
@@ -1097,6 +1117,7 @@ export const nl: ConsoleMessages = {
         'one-patient-undo': 'Eén patiënt teruggedraaid',
         'another-patient': 'Aangemerkt als andere patiënt',
         'another-patient-undo': 'Andere patiënt teruggedraaid',
+        'neither-patient': 'Aangemerkt als geen van beide patiënten',
         'pseudonym-return': 'Pseudoniem teruggegeven',
     } as Record<string, string>,
     audit: {

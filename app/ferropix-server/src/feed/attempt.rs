@@ -23,6 +23,7 @@ use crate::store::seal::Sealer;
 use crate::store::shared_number::Numbers;
 use fhir_types::r4::patient::Patient;
 use ihe_iti::pixm::server::feed::Revision;
+use jiff::Timestamp;
 use jiff::tz::Offset;
 use secrecy::ExposeSecret as _;
 use sqlx::PgConnection;
@@ -66,8 +67,29 @@ pub(super) struct Revising<'a> {
     /// The parts of the record the message states, `None` when it states the
     /// whole record.
     pub(super) stated: Option<Stated>,
-    /// Whether a steward or its Source said that its patient is the one of the record.
-    pub(super) said: bool,
+    /// Whose a steward or its Source said that it is.
+    pub(super) said: Said,
+}
+
+/// Whose a message is by the word of a steward or its Source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Said {
+    /// Nobody said so.
+    Nothing,
+    /// The patient's who has this record, unless its number had another patient before.
+    Of(RecordId),
+    /// The patient's who has this record, whoever had its number before: the answer to whose the
+    /// number is (#1515).
+    Has(RecordId),
+    /// The next patient's, to whom this record passes its number, which they had at the moment.
+    After(RecordId, Timestamp),
+}
+
+impl Said {
+    /// Whether it is said to be of the patient the record holds.
+    pub(super) const fn held(self) -> bool {
+        matches!(self, Self::Of(_) | Self::Has(_))
+    }
 }
 
 impl<'a> Revising<'a> {
@@ -79,7 +101,7 @@ impl<'a> Revising<'a> {
             value: revision.identifier().value().expose_secret(),
             master: None,
             stated,
-            said: false,
+            said: Said::Nothing,
         }
     }
 }
@@ -322,7 +344,7 @@ pub(super) async fn current(
             (None, None) => return Err(malformed()),
         };
         let moment = |at: Option<i64>| {
-            at.map(jiff::Timestamp::from_microsecond)
+            at.map(Timestamp::from_microsecond)
                 .transpose()
                 .map_err(|_range| malformed())
         };

@@ -9,9 +9,10 @@ use serde_json::json;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::questions::{self, ANSWERED};
 use super::{CHANGED, MERGE, NEWBORNS, PAIR, PERSON, TWINS, TWO_NUMBERS, WITHDRAWN};
 
-fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
+pub(super) fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
 }
 
@@ -279,147 +280,6 @@ pub(super) fn candidates() -> serde_json::Value {
     json!({ "total": 37, "offset": 0, "rows": rows, "last_decision_at": "2026-12-18T12:46:00Z" })
 }
 
-/// The question that waits, and the one that was answered.
-const QUESTION: &str = "0193f2b7-0000-7000-8000-000000000001";
-const ANSWERED: &str = "0193f2b7-0000-7000-8000-000000000003";
-/// The question whether a patient lives whose death an answer kept.
-const LIVES: &str = "0193f2b7-0000-7000-8000-000000000006";
-
-/// The question whose number passed on to another patient.
-const PASSED: &str = "0193f2b7-0000-7000-8000-000000000007";
-
-/// The person of the message: names as long as real records have shown.
-fn sent() -> serde_json::Value {
-    json!({
-        "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen", "given": ["Wilhelmina Theodora", "Alexandrina"] }],
-        "birth_date": "1950-11-30", "gender": "female",
-        "addresses": [{ "lines": ["Example Street 1"], "postal_code": "1000 AA", "city": "Sampletown" }]
-    })
-}
-
-/// The hospital's record of the pair.
-fn hospital() -> serde_json::Value {
-    candidate().get("a").cloned().unwrap_or_default()
-}
-
-/// The question `id` in `state`, on the hospital's record of the pair's first side.
-fn question(id: &str, state: &str) -> serde_json::Value {
-    let question = json!({
-        "id": id, "state": state, "asked_at": "2026-12-16T09:12:00Z",
-        "last_at": "2026-12-18T07:40:00Z", "times": 3, "record": hospital(), "messages": []
-    });
-    let changes = if state == "open" {
-        vec![
-            (String::from("/said"), sent()),
-            (
-                String::from("/numbers"),
-                json!([{ "domain": domain("0193f2c0-0000-7000-8000-000000000014", "http://fhir.nl/fhir/NamingSystem/bsn", "National number", "authoritative"),
-                    "first": ["024"], "second": ["135"], "same": false }]),
-            ),
-            (String::from("/death"), json!({ "date": "2026-12-17" })),
-            (
-                String::from("/joins"),
-                json!({ "sources": ["City registry", "GP practice"], "records": 2, "pseudonyms": true }),
-            ),
-            (
-                String::from("/messages"),
-                json!([
-                    { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
-                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "demographics": sent() }
-                ]),
-            ),
-        ]
-    } else {
-        vec![
-            (String::from("/before"), sent()),
-            (String::from("/answered_at"), json!("2026-12-18T08:00:00Z")),
-        ]
-    };
-    with(question, changes)
-}
-
-/// The question whether the patient of the hospital's record lives.
-fn lives() -> serde_json::Value {
-    let hospital = hospital();
-    let said = hospital.get("demographics").cloned().unwrap_or_default();
-    with(
-        question(LIVES, "open"),
-        vec![
-            (String::from("/lives"), json!(true)),
-            (String::from("/held_death"), json!({ "date": "2026-12-11" })),
-            (String::from("/said"), said.clone()),
-            (String::from("/numbers"), json!([])),
-            (String::from("/death"), json!(null)),
-            (String::from("/joins"), json!(null)),
-            (String::from("/times"), json!(1)),
-            (
-                String::from("/messages"),
-                json!([{ "id": "0193f2b7-0000-7000-8000-000000000013", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["lives"], "demographics": said }]),
-            ),
-        ],
-    )
-}
-
-/// The question about a marriage of the patient whose number passed on while it waited.
-fn passed() -> serde_json::Value {
-    let hospital = hospital();
-    let mut said = hospital.get("demographics").cloned().unwrap_or_default();
-    if let Some(family) = said.pointer_mut("/names/0/family") {
-        *family = json!("Example-Married");
-    }
-    with(
-        question(PASSED, "open"),
-        vec![
-            (String::from("/passed"), json!(true)),
-            (String::from("/said"), said.clone()),
-            (String::from("/numbers"), json!([])),
-            (String::from("/death"), json!(null)),
-            (String::from("/joins"), json!(null)),
-            (String::from("/times"), json!(1)),
-            (
-                String::from("/messages"),
-                json!([{ "id": "0193f2b7-0000-7000-8000-000000000014", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["correction"], "demographics": said }]),
-            ),
-        ],
-    )
-}
-
-/// The open questions.
-fn questions() -> serde_json::Value {
-    let hospital = hospital();
-    let domain = hospital.get("domain");
-    let row = |id: &str, held: &str, said: &str, times: u8, death: serde_json::Value| {
-        json!({
-            "death": death,
-            "id": id, "state": "open", "domain": domain, "times": times,
-            "held": { "name": held, "birth_date": "1980-01-01", "gender": "female" },
-            "said": { "name": said, "birth_date": "1950-11-30", "gender": "female" },
-            "asked_at": "2026-12-16T09:12:00Z", "last_at": "2026-12-18T07:40:00Z"
-        })
-    };
-    let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
-    let held =
-        json!({ "name": "Jordan A. Sample", "birth_date": "1980-01-01", "gender": "female" });
-    let lives = with(
-        row(
-            LIVES,
-            "Jordan A. Sample",
-            "Jordan A. Sample",
-            1,
-            json!(null),
-        ),
-        vec![
-            (String::from("/lives"), json!(true)),
-            (String::from("/said"), held),
-        ],
-    );
-    json!({ "total": 3, "offset": 0, "rows": [
-        row(QUESTION, "Jordan A. Sample", long, 3, json!({ "date": "2026-12-17" })),
-        row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1, json!(null)),
-        lives,
-    ] })
-}
-
 /// The pseudonyms nobody could tell the patient of: one named at nobody, and one that is the
 /// first patient's until the answer.
 fn pseudonym_questions() -> serde_json::Value {
@@ -547,7 +407,7 @@ pub(super) fn candidate() -> serde_json::Value {
 
 /// Returns `document` with each value of `changes` set at its JSON pointer
 /// (RFC 6901), whose last name is a member of an object the document holds.
-fn with(
+pub(super) fn with(
     mut document: serde_json::Value,
     changes: impl IntoIterator<Item = (String, serde_json::Value)>,
 ) -> serde_json::Value {
@@ -893,19 +753,6 @@ fn answers() -> Vec<(&'static str, String, serde_json::Value)> {
             withdrawn(),
         ),
         ("GET", format!("/operator/candidates/{CHANGED}"), changed()),
-        ("GET", String::from("/operator/questions"), questions()),
-        (
-            "GET",
-            format!("/operator/questions/{QUESTION}"),
-            question(QUESTION, "open"),
-        ),
-        ("GET", format!("/operator/questions/{LIVES}"), lives()),
-        ("GET", format!("/operator/questions/{PASSED}"), passed()),
-        (
-            "GET",
-            format!("/operator/questions/{ANSWERED}"),
-            question(ANSWERED, "one-patient"),
-        ),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),
         (
@@ -941,7 +788,7 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
         .respond_with(refusal("still-one-person")?)
         .mount(pix)
         .await;
-    for (verb, at, body) in answers() {
+    for (verb, at, body) in answers().into_iter().chain(questions::answers()) {
         Mock::given(method(verb))
             .and(path(at))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))

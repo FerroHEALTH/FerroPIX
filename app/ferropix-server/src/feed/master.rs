@@ -25,6 +25,7 @@ use ihe_atna::balp::Exchange;
 use sqlx::{Acquire as _, PgConnection};
 
 use crate::audit::Audit;
+use crate::feed::attempt::Said;
 use crate::feed::{
     ATTEMPTS, Applied, Context, FeedError, Feeder, Resolving, Revising, Step, store,
 };
@@ -165,7 +166,7 @@ impl Feeder {
                                 known: matches!(change, MasterChange::Update),
                             }),
                             stated: None,
-                            said: false,
+                            said: Said::Nothing,
                         },
                         patient,
                     )

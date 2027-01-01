@@ -496,13 +496,21 @@ export const en = {
         asked: 'Asked',
         times: 'Times',
         state: 'State',
-        states: { open: 'Open', 'one-patient': 'One patient', 'another-patient': 'Another patient' },
+        states: {
+            open: 'Open',
+            'one-patient': 'One patient',
+            'another-patient': 'Another patient',
+            neither: 'Neither patient',
+        },
         show: 'Show',
         open: 'Open',
         answered: 'Answered',
         clear: 'Clear',
         emptyTitle: 'No message waits',
-        emptyText: 'A message about another person under a number a hospital gives itself is asked here.',
+        emptyText: 'A message that can be about another patient than the one who has its number is asked here.',
+        whose: 'Whose number is this?',
+        whoseText:
+            'Another patient had this number before, or it was removed once. Is what waits of the patient who has it now, of another patient, or of neither?',
         noneFound: 'Nobody has answered one yet.',
         line: (source: string, asked: string, times: number) =>
             `${source} · asked ${asked}${times > 1 ? `, sent ${times} times` : ''}`,
@@ -543,6 +551,10 @@ export const en = {
         person: 'Open the person',
         one: 'One patient',
         another: 'Another patient',
+        neither: 'Neither',
+        oneLine: 'It is stored for the patient who has the number now, a death too.',
+        anotherLine: 'The number goes to a new record, and it is stored there, a death too.',
+        neitherLine: 'It is deleted, a death too, and stored for nobody.',
         oneTitle: 'Are both one patient?',
         oneText:
             'Everything these messages state replaces what the number has now: also the address, the contact, a death and the national numbers, and with those the linked records. A death it has now stays. Other systems see it at once.',
@@ -555,8 +567,15 @@ export const en = {
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
+        anotherNextText: (asked: string) =>
+            `The number goes to a new record, and what waits is stored there, a death too. The patient who had it keeps the old record. Both wait as a pair. Results that were filed under the number meanwhile do not move: ask which came in since ${asked}. This answer cannot be undone.`,
         anotherPassedText:
             'What waits is deleted, and nothing changes for either patient. A marriage, a correction or a death of the former patient is lost, unless the source sends it again with the first and last day they had the number.',
+        neitherTitle: 'Is it of neither patient?',
+        neitherText: (dropped: string) =>
+            `This is deleted and stored for nobody: ${dropped}. The number stays with the patient who has it. Nobody tells the source, so ask it to send this right. This answer cannot be undone.`,
+        anotherJoinedText:
+            'What waits is deleted, a death too, and nothing changes for either patient. Nobody tells the source, so ask it to send this person again.',
         lives: 'The patient lives',
         livesAsked: 'A message says that the patient lives',
         livesUntil:
@@ -589,6 +608,7 @@ export const en = {
         savedOne: 'Answered: one patient. What the source sent later stays',
         savedNothing: 'Nothing changed: the source has sent newer data since',
         savedAnother: 'Kept as two patients',
+        savedNeither: 'Answered: neither patient, and nothing was stored',
         savedLives: 'Answered: the patient lives',
         savedDied: 'Answered: the death stays',
         undone: 'The answer is undone',
@@ -1078,6 +1098,7 @@ export const en = {
         'one-patient-undo': 'Took back that it is one patient',
         'another-patient': 'Said to be another patient',
         'another-patient-undo': 'Took back that it is another patient',
+        'neither-patient': 'Said to be neither patient',
         'pseudonym-return': 'Gave a pseudonym back',
     } as Record<string, string>,
     audit: {

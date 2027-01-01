@@ -10,7 +10,7 @@ import type { Death } from '@/types/question';
 type Props = Readonly<{ death?: Death | null }>;
 
 /** That what waits reports a death, with the day it states, in the words of the page's language. */
-function useReported(): (death: Death) => string {
+export function useReported(): (death: Death) => string {
     const q = useConsoleMessages().questions;
     const format = useFormat();
     return (death) => (death.date ? q.death(format.date(death.date)) : q.deathUndated);

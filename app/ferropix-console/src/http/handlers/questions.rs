@@ -40,7 +40,7 @@ pub struct QuestionsQuery {
 #[laravel::input]
 #[derive(Debug)]
 pub struct AnswerForm {
-    /// `one-patient` or `another-patient`.
+    /// `one-patient`, `another-patient` or `neither`.
     pub verdict: String,
     /// The version of the record the page read.
     pub version: i32,

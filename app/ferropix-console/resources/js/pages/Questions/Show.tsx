@@ -6,8 +6,8 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
-import { PersonsTable } from '@/components/question/compare';
-import { DeathAlert, LivesAlert } from '@/components/question/death';
+import { PersonsTable, namesOf } from '@/components/question/compare';
+import { DeathAlert, LivesAlert, useReported } from '@/components/question/death';
 import { JoinsAlert } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
@@ -18,6 +18,7 @@ import type { Question } from '@/types/question';
 export default function Show({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
+    const reported = useReported();
     const { record, messages } = question;
     const title = question.lives ? q.livesTitle : question.passes_on ? q.whose : q.title;
     setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
@@ -124,11 +125,20 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                                 <li key={message.id} className="flex gap-3">
                                     <span className="mr-auto flex flex-col">
                                         {format.moment(message.received_at)}
+                                        {message.death ? (
+                                            <span className="text-destructive">{reported(message.death)}</span>
+                                        ) : null}
+                                        <span>{namesOf(message.demographics)}</span>
                                         <span className="text-muted-foreground">
-                                            {message.kinds.map((kind) => q.kinds[kind]).join(' · ')}
+                                            {message.kinds
+                                                .filter((kind) => kind !== 'death')
+                                                .map((kind) => q.kinds[kind])
+                                                .join(' · ')}
                                         </span>
                                     </span>
-                                    <span className="text-muted-foreground">{q.channels[message.channel]}</span>
+                                    <span className="shrink-0 text-muted-foreground">
+                                        {q.channels[message.channel]}
+                                    </span>
                                 </li>
                             ))}
                         </ul>

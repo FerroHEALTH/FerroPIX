@@ -14,6 +14,11 @@ function nameOf(name?: Name): string | undefined {
     return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
+/** The names `demographics` states, as they are read. */
+export function namesOf(demographics?: Demographics): string | undefined {
+    return (demographics?.names ?? []).map(nameOf).filter(Boolean).join(', ') || undefined;
+}
+
 /** What `demographics` states, field by field, in the words of the page's language. */
 function useStated(): (demographics?: Demographics) => Record<Field, string | undefined> {
     const t = useConsoleMessages();
@@ -23,7 +28,7 @@ function useStated(): (demographics?: Demographics) => Record<Field, string | un
         const lines = [...(address?.lines ?? []), address?.postal_code, address?.city, address?.country];
         const contact = demographics?.telecom?.map((point) => point.value).join(', ');
         return {
-            name: (demographics?.names ?? []).map(nameOf).filter(Boolean).join(', ') || undefined,
+            name: namesOf(demographics),
             birthDate: demographics?.birth_date ? format.date(demographics.birth_date) : undefined,
             sex: demographics?.gender ? sexWord(t, demographics.gender) : undefined,
             address: lines.filter(Boolean).join(', ') || undefined,
@@ -84,17 +89,22 @@ export function PersonsTable({ first, others, numbers }: Props) {
         others: said.map((other) => other[field]),
     }));
     const death: Row = { id: 'death', title: q.kinds.death, one: word(first), others: others.map(word) };
-    // That a patient lives whom the index has as dead comes first.
-    const rows = first.death && others.some((side) => side.lives) ? [death, ...person] : [...person, death];
+    // A death comes first, and so does that a patient lives whom the index has as dead.
+    const urgent = others.some((side) => side.death ?? side.lives);
+    const rows = urgent ? [death, ...person] : [...person, death];
+    // Beside several messages a name keeps its words whole, and the table scrolls.
+    const width = others.length > 1 ? 'min-w-36' : undefined;
     const shown = (value?: string) => value ?? <span className="text-muted-foreground">{q.notStated}</span>;
     return (
         <Table>
             <TableHeader>
                 <TableRow>
                     <TableHead>{q.field}</TableHead>
-                    <TableHead>{first.title}</TableHead>
+                    <TableHead className={width}>{first.title}</TableHead>
                     {others.map((side) => (
-                        <TableHead key={side.id}>{side.title}</TableHead>
+                        <TableHead key={side.id} className={width}>
+                            {side.title}
+                        </TableHead>
                     ))}
                 </TableRow>
             </TableHeader>

@@ -423,6 +423,12 @@ test('a question whose a number is has three answers, and each names its effect'
     await expect(death.nth(3)).toContainText('2026');
     await expect(death.nth(4)).toHaveText('The patient lives');
     await expect(page.getByRole('alert').first()).toContainText('Another message says that the patient lives.');
+    const waits = page.getByRole('region', { name: 'What waits' }).getByRole('listitem');
+    await expect(waits).toHaveCount(3);
+    await expect(waits.nth(0)).toContainText('Wilhelmina');
+    await expect(waits.nth(1)).toContainText('Death reported');
+    await expect(waits.nth(1)).not.toContainText('Wilhelmina');
+    await expect(waits.nth(2)).toContainText('The patient lives');
     await page.getByLabel('Reason').fill('Asked the ward');
     await expect(page.getByRole('button', { name: 'One patient' })).toBeEnabled();
     await capture(page, 'question-whose');

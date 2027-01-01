@@ -483,7 +483,7 @@ export const nl: ConsoleMessages = {
     questions: {
         title: 'Dezelfde patiënt?',
         description:
-            'Een bericht verschilt van de patiënt met het nummer in twee van naam, geboortedatum en nationaal nummer, of in één als het een overlijden meldt. Het wacht tot u zegt van wie het nummer is.',
+            'Deze berichten wachten tot u antwoordt. Elk gaat misschien over een andere patiënt dan die met het nummer, of zegt dat een patiënt leeft die in de index overleden is.',
         answeredDescription: 'Wat een databeheerder zei, het laatste eerst.',
         caption: (count: string) => `${count} vragen`,
         question: 'Vraag',

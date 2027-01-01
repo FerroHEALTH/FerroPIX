@@ -145,12 +145,10 @@ async fn a_record_that_joined_by_name_brings_no_two_children_together_from_the_f
     }
 }
 
-/// A child born `days` days ago, called `given` for the time being or for good.
-fn called(days: i64, given: &str, temporary: bool) -> Value {
-    let mut said = of(&ago(days), &[given], json!({}));
-    if temporary {
-        said["name"][0]["use"] = json!("temp");
-    }
+/// A child born `days` days ago who has no name of their own yet, with `more`.
+fn baby(days: i64, more: Value) -> Value {
+    let mut said = of(&ago(days), &["Baby"], more);
+    said["name"][0]["use"] = json!("temp");
     said
 }
 
@@ -166,13 +164,14 @@ async fn the_query_of_the_upgrade_page_finds_who_was_joined_after_the_fifth_birt
     let records = [(HOSPITAL_DOMAIN, "H-1"), (LABORATORY_DOMAIN, "L-1")];
     for (days, listed) in AGES.into_iter().zip([0, 1]) {
         let harness = Harness::start(synthetic_seeds()).await;
-        // Two without a name of their own wait, and both get one name.
-        for (given, temporary) in [("Baby", true), ("Ada", false)] {
-            for (system, value) in records {
-                fed(&harness, system, value, &called(days, given, temporary)).await;
-            }
-            assert_eq!(!temporary, joined(&harness).await, "{days}: {given}");
+        // Two without a name of their own wait, until a Source says that they are one.
+        for (system, value) in records {
+            fed(&harness, system, value, &baby(days, json!({}))).await;
         }
+        assert!(!joined(&harness).await, "{days}: the two wait");
+        let said = baby(days, carrying("H-1"));
+        fed(&harness, LABORATORY_DOMAIN, "L-1", &said).await;
+        assert!(joined(&harness).await, "{days}: the laboratory says so");
         let rows = sqlx::query(AssertSqlSafe(query.clone()))
             .fetch_all(harness.store.pool())
             .await

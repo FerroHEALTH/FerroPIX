@@ -217,6 +217,7 @@ async fn a_merge_a_source_made_of_others_holds_no_record_whose_number_is_correct
     .await
     .expect("the merges");
     assert_eq!(1, merges, "the hospital merged its two numbers");
+    only(&harness, HOSPITAL).await;
     laboratory(&harness, "H-2").await;
     leaves_and_is_asked_about(&harness).await;
 }

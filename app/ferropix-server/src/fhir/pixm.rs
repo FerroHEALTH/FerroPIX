@@ -459,10 +459,7 @@ impl Manager {
         let active = left_out::still_active(&self.store, applied, patient)
             .await
             .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
-        let unread = left_out::not_read(patient)
-            .chain(left_out::changed(applied.changed))
-            .chain(left_out::known(applied.known))
-            .chain(left_out::still_dead(applied.still_dead))
+        let unread = left_out::warned(patient, applied)
             .map(|(place, words)| warning(words, Some(place.to_owned())));
         identifiers
             .chain(links)

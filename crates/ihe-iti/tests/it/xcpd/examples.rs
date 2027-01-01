@@ -255,6 +255,7 @@ fn every_element_of_a_matched_answer_is_one_ihes_example_answer_carries() {
         }],
         gender: Some(String::from("M")),
         birth_time: Some(String::from("19630804")),
+        death: None,
         addresses: vec![PostalAddress {
             lines: vec![String::from("3443 North Arctic Avenue")],
             city: Some(String::from("Some City")),

@@ -71,8 +71,27 @@ pub struct Candidate {
     pub gender: Option<String>,
     /// `Person.birthTime`, an HL7 v3 `TS` text.
     pub birth_time: Option<String>,
+    /// `Person.deceasedInd` and `Person.deceasedTime`; `None` writes neither.
+    pub death: Option<Death>,
     /// `Person.addr`.
     pub addresses: Vec<PostalAddress>,
+}
+
+/// That a patient died (Table 3.55.4.2.2.2-1).
+///
+/// `Debug` shows whether a date is known, never the date.
+#[derive(Clone, Default)]
+pub struct Death {
+    /// `Person.deceasedTime`, an HL7 v3 `TS` text, where the date is known.
+    pub time: Option<String>,
+}
+
+impl fmt::Debug for Death {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Death")
+            .field("time", &self.time.as_ref().map(|_| REDACTED))
+            .finish()
+    }
 }
 
 impl fmt::Debug for Candidate {

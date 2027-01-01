@@ -16,9 +16,9 @@ use fhir_types::r4::contact_point::ContactPoint;
 use fhir_types::r4::extension::{Extension, ExtensionValue};
 use fhir_types::r4::human_name::HumanName;
 use fhir_types::r4::identifier::Identifier;
-use fhir_types::r4::patient::Patient;
+use fhir_types::r4::patient::{Patient, PatientDeceased};
 use ihe_iti::xcpd::identifier::HomeCommunityId;
-use ihe_iti::xcpd::responding::answer::Candidate;
+use ihe_iti::xcpd::responding::answer::{Candidate, Death};
 use ihe_iti::xcpd::responding::query::{BirthTime, Parameters, PersonName, PostalAddress};
 use secrecy::{ExposeSecret as _, SecretString};
 
@@ -100,7 +100,7 @@ pub fn input(parameters: &Parameters) -> Patient {
 ///
 /// It carries the patient's identifiers in `domains`, the first held as
 /// `Patient.id` and the others as `OtherIDs`, with its names, gender, birth
-/// date and addresses.
+/// date, death and addresses.
 ///
 /// `None` when the patient holds no identifier in `domains`, since the
 /// answer would name no patient the initiating community can query for.
@@ -142,8 +142,27 @@ pub fn candidate(
             .as_ref()
             .and_then(|date| date.value.as_deref())
             .map(|date| date.chars().filter(char::is_ascii_digit).collect()),
+        death: patient.deceased.as_ref().and_then(death),
         addresses: patient.address.iter().map(postal_address).collect(),
     })
+}
+
+/// Returns the death a `Patient.deceased[x]` states, `None` when it says that the patient
+/// lives. One whose date has no value is a death without a date.
+fn death(deceased: &PatientDeceased) -> Option<Death> {
+    match deceased {
+        PatientDeceased::DateTime(time) => Some(Death {
+            time: time.value.as_deref().map(moment),
+        }),
+        PatientDeceased::Boolean(flag) => (flag.value == Some(true)).then(Death::default),
+    }
+}
+
+/// Returns the HL7 v3 `TS` of a FHIR `dateTime`, to the precision it states.
+fn moment(time: &str) -> String {
+    let (date, clock) = time.split_once('T').unwrap_or((time, ""));
+    let clock = clock.replace('Z', "+0000").replace(':', "");
+    format!("{}{clock}", date.replace('-', ""))
 }
 
 /// Returns the identifier's system.
@@ -256,7 +275,7 @@ pub fn patient_id(candidate: &Candidate) -> (String, SecretString) {
 #[cfg(test)]
 mod tests {
     use fhir_types::r4::identifier::Identifier;
-    use fhir_types::r4::patient::Patient;
+    use fhir_types::r4::patient::{Patient, PatientDeceased};
     use ihe_iti::xcpd::identifier::{HomeCommunityId, Oid};
     use ihe_iti::xcpd::responding::query::{BirthTime, Parameters, PersonName, PostalAddress};
     use secrecy::ExposeSecret as _;
@@ -339,6 +358,34 @@ mod tests {
             ..Parameters::default()
         };
         assert!(input(&range).birth_date.is_none());
+    }
+
+    #[test]
+    fn a_death_is_answered_with_its_date_and_without_one() {
+        let community = HomeCommunityId::new(Oid::new("2.999.7").expect("an OID"));
+        let domains = [domain("2.999.1.1")];
+        let answered = |deceased| {
+            let patient = Patient {
+                identifier: vec![identifier("urn:oid:2.999.1.1", "H-1")],
+                deceased,
+                ..Patient::default()
+            };
+            let answered = candidate(&patient, &community, &domains).expect("a candidate");
+            answered.death.map(|death| death.time)
+        };
+        for (stated, time) in [
+            ("2026-12-24", "20261224"),
+            ("2026-12", "202612"),
+            ("2026-12-24T10:15:30Z", "20261224101530+0000"),
+            ("2026-12-24T10:15:30.5-01:00", "20261224101530.5-0100"),
+        ] {
+            let dated = Some(PatientDeceased::DateTime(stated.into()));
+            assert_eq!(Some(Some(String::from(time))), answered(dated), "{stated}");
+        }
+        let flag = |dead: bool| Some(PatientDeceased::Boolean(dead.into()));
+        assert_eq!(Some(None), answered(flag(true)));
+        assert_eq!(None, answered(flag(false)));
+        assert_eq!(None, answered(None));
     }
 
     #[test]

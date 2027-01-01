@@ -13,7 +13,9 @@ use ihe_iti::soap::FaultCode;
 use ihe_iti::xcpd::discovery::{Discovery, RequestedAttribute};
 use ihe_iti::xcpd::error::{DetectedIssue, XcpdError};
 use ihe_iti::xcpd::identifier::HomeCommunityId;
-use ihe_iti::xcpd::responding::answer::{self, Blame, Candidate, MEDIA_TYPE, Outcome, Responder};
+use ihe_iti::xcpd::responding::answer::{
+    self, Blame, Candidate, Death, MEDIA_TYPE, Outcome, Responder,
+};
 use ihe_iti::xcpd::responding::query::{
     self, BirthTime, PersonName, PostalAddress, Priority, Refusal,
 };
@@ -61,6 +63,7 @@ fn candidate(value: &str) -> Candidate {
         }],
         gender: Some(String::from("F")),
         birth_time: Some(String::from("19630804")),
+        death: None,
         addresses: vec![PostalAddress {
             lines: vec![String::from("1 Example Lane")],
             city: Some(String::from("Exampleton")),
@@ -382,6 +385,36 @@ async fn a_fault_the_gateway_writes_reads_back_as_a_sender_fault() {
         Err(XcpdError::Fault { code, .. }) => assert_eq!(FaultCode::Sender, code),
         other => panic!("a sender fault: {other:?}"),
     }
+}
+
+/// The answer that names one candidate with `death`.
+fn answered_with(death: Option<Death>) -> String {
+    let body = demographics_request("I", ACTION);
+    let read = query::read(Some(MEDIA_TYPE), body.as_bytes()).expect("the request reads");
+    let responder = Responder {
+        device: oid(RECEIVER),
+        community: HomeCommunityId::new(oid(COMMUNITY)),
+    };
+    let dead = Candidate {
+        death,
+        ..candidate("RG-1")
+    };
+    let answer = answer::envelope(&read, &responder, &Outcome::Matched(vec![dead]));
+    String::from_utf8(answer.expect("written")).expect("UTF-8")
+}
+
+/// Table 3.55.4.2.2.2-1 lists both elements between `birthTime` and `addr`.
+#[test]
+fn a_death_stands_between_the_birth_time_and_the_address() {
+    let birth = r#"<birthTime value="19630804"/><deceasedInd value="true"/>"#;
+    let undated = answered_with(Some(Death::default()));
+    assert!(undated.contains(&format!("{birth}<addr>")), "{undated}");
+    let dated = answered_with(Some(Death {
+        time: Some(String::from("20261224")),
+    }));
+    let both = format!(r#"{birth}<deceasedTime value="20261224"/><addr>"#);
+    assert!(dated.contains(&both), "{dated}");
+    assert!(!answered_with(None).contains("deceased"));
 }
 
 #[test]

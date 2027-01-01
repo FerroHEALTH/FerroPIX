@@ -130,6 +130,18 @@ fn person(writer: &mut Out, candidate: &Candidate) -> std::io::Result<()> {
             .with_attribute(("value", birth.as_str()))
             .write_empty()?;
     }
+    if let Some(death) = &candidate.death {
+        writer
+            .create_element("deceasedInd")
+            .with_attribute(("value", "true"))
+            .write_empty()?;
+        if let Some(time) = &death.time {
+            writer
+                .create_element("deceasedTime")
+                .with_attribute(("value", time.as_str()))
+                .write_empty()?;
+        }
+    }
     for address in &candidate.addresses {
         writer
             .create_element("addr")

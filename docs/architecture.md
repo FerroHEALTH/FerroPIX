@@ -693,8 +693,10 @@ neither, in whatever order and however often each is sent, unless it carries the
 of one or states the same order. The own number says whose that one record is and nothing
 of those beside it: a Source that sends another one in its place, or leaves the first out
 for that of somebody else, takes its record out of the first person (`correct-number`), and
-the two persons stay two. A person whom a steward or a Source merged keeps the record, and
-the pair waits. One order joins nobody while a record with that order shows two children,
+the two persons stay two. A record that others name by its own number stays, and the pair
+waits, until what it states agrees with the other patient alone and it shares no number with
+those that stay: then it leaves, and those that name it go along (#1489). What a steward or a
+Source merged with a record that is still there keeps the record, and the pair waits. One order joins nobody while a record with that order shows two children,
 as a girl and a boy. Under five years, two records that share the first given
 name and differ in the second are held in the same way; ITI-119 and
 `ferropix matching unconfirmed` do not compare second names.

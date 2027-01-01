@@ -575,7 +575,9 @@ console. FerroPIX then sends the ones that exist
 Two patients who wait for a steward because they may be two children of one birth go on
 waiting after their fifth birthday
 ([A young child with two numbers of one source](matching.md)). Up to v0.0.80 the next message
-of either one joined them, and nobody was asked.
+of either one joined them, and nobody was asked. The same holds for two adults of whom a pair with
+the conflict `unnamed` or `two_numbers` is open, such as one person who was registered twice. So the
+queue no longer shrinks by itself: look at it every day.
 
 The upgrade takes nobody apart. To find the pairs that were joined that way, run this on the
 store after the upgrade:
@@ -596,8 +598,8 @@ WHERE c.status = 'linked' AND m.reverted_at IS NULL
 ORDER BY m.made_at;
 ```
 
-It shows no name and no number. A person it lists can well be one patient, such as a child who
-got a name since. Open each one in the console and compare the records with the papers. When
+It also lists adults. It misses two children for whom no pair ever waited. It shows no name and no
+number. A person it lists can well be one patient, such as a child who got a name since. Open each one in the console and compare the records with the papers. When
 they are of two children, undo the merge
 ([Undo a merge](steward-guide.md#undo-a-merge)): FerroPIX then keeps the two apart.
 

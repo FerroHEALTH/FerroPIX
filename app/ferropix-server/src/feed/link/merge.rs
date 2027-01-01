@@ -12,7 +12,7 @@ use crate::feed::apart::{held_records, within};
 use crate::feed::write::{self, Subjects};
 use crate::feed::{CandidateId, Context, FeedError};
 use crate::matching::scorer::Scored;
-use crate::store::evidence;
+use crate::store::evidence::{self, unnamed};
 use crate::store::record::PersonId;
 
 use super::{Head, LinkKind, Me, MergeKind, Other, store};
@@ -244,10 +244,46 @@ pub(in crate::feed) async fn close_candidates(
     Ok(())
 }
 
+/// The pairs of `p` that `$how` answered while both records stated what they state now.
+macro_rules! answered {
+    ($how:literal) => {
+        concat!(
+            "SELECT 1 FROM pix.candidate c
+             JOIN pix.source_record_version da ON da.record_id = c.record_a AND da.version = c.a_version
+             JOIN pix.source_record_version db ON db.record_id = c.record_b AND db.version = c.b_version
+             JOIN pix.source_record_version na ON na.record_id = c.record_a AND na.version = p.a_version
+             JOIN pix.source_record_version nb ON nb.record_id = c.record_b AND nb.version = p.b_version
+             WHERE c.record_a = p.record_a AND c.record_b = p.record_b AND ",
+            $how,
+            "
+               AND da.demographics = na.demographics AND db.demographics = nb.demographics"
+        )
+    };
+}
+
+/// The evidence an open pair is written anew with, which keeps the conflict `unnamed`
+/// ([`evidence::pack`]) the pair had: a message does not answer which child it is (#1509).
+macro_rules! still_unnamed {
+    () => {
+        concat!(
+            "CASE WHEN ",
+            unnamed!("pix.candidate"),
+            " AND NOT ",
+            unnamed!("EXCLUDED"),
+            " THEN set_byte(substring(EXCLUDED.evidence FROM 1 FOR 4 + get_byte(EXCLUDED.evidence, 3)),
+                            3, get_byte(EXCLUDED.evidence, 3) + 1)
+                   || '\\x09'::bytea
+                   || substring(EXCLUDED.evidence FROM 5 + get_byte(EXCLUDED.evidence, 3))
+              ELSE EXCLUDED.evidence END"
+        )
+    };
+}
+
 /// The statement of [`candidates`]: the pairs `$1` to `$8`, `$9` whether
 /// the version states its head's demographics, `$10` its version, `$11`
 /// the actor, `$12` the record and `$13` the request.
-const CANDIDATES: &str = "WITH pair AS (
+const CANDIDATES: &str = concat!(
+    "WITH pair AS (
          SELECT p.*, EXISTS (
              SELECT 1 FROM pix.candidate c
              WHERE c.record_a = p.record_a AND c.record_b = p.record_b
@@ -276,22 +312,23 @@ const CANDIDATES: &str = "WITH pair AS (
          INSERT INTO pix.candidate (record_a, record_b, a_version, b_version, score, grade, evidence)
          SELECT p.record_a, p.record_b, p.a_version, p.b_version, p.score, p.grade, p.evidence
          FROM kept p
-         WHERE NOT EXISTS (
-             SELECT 1 FROM pix.candidate c
-             JOIN pix.source_record_version da ON da.record_id = c.record_a AND da.version = c.a_version
-             JOIN pix.source_record_version db ON db.record_id = c.record_b AND db.version = c.b_version
-             JOIN pix.source_record_version na ON na.record_id = c.record_a AND na.version = p.a_version
-             JOIN pix.source_record_version nb ON nb.record_id = c.record_b AND nb.version = p.b_version
-             WHERE c.record_a = p.record_a AND c.record_b = p.record_b AND c.status = 'not-a-match'
-               AND da.demographics = na.demographics AND db.demographics = nb.demographics)
+         WHERE NOT EXISTS (",
+    answered!("c.status = 'not-a-match'"),
+    ") AND NOT EXISTS (",
+    answered!("c.status = 'withdrawn' AND c.reason = 'own number'"),
+    ")
          ORDER BY p.n
          ON CONFLICT (record_a, record_b) WHERE status IN ('open', 'deferred')
          DO UPDATE SET a_version = EXCLUDED.a_version, b_version = EXCLUDED.b_version,
-                       score = EXCLUDED.score, grade = EXCLUDED.grade, evidence = EXCLUDED.evidence
+                       score = EXCLUDED.score, grade = EXCLUDED.grade, evidence = ",
+    still_unnamed!(),
+    "
          WHERE pix.candidate.status = 'open'
            AND NOT ($9 AND pix.candidate.score = EXCLUDED.score
                     AND pix.candidate.grade = EXCLUDED.grade
-                    AND pix.candidate.evidence = EXCLUDED.evidence)
+                    AND pix.candidate.evidence = ",
+    still_unnamed!(),
+    ")
          RETURNING id, record_a, record_b
      ), ordered AS (
          SELECT w.id, p.n FROM written w
@@ -300,8 +337,8 @@ const CANDIDATES: &str = "WITH pair AS (
          INSERT INTO pix.steward_action (kind, actor, record_id, candidate_id, request_id)
          SELECT 'candidate', $11, $12, o.id, $13 FROM ordered o ORDER BY o.n
      )
-     SELECT id FROM ordered ORDER BY n";
-
+     SELECT id FROM ordered ORDER BY n"
+);
 /// Records each pair of `me` and another record in `pairs` as an open
 /// candidate, or refreshes the open candidate of the pair, with the system
 /// action of each, in one statement, and returns the candidates written in

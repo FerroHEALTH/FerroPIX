@@ -22,7 +22,7 @@ use super::undone::owner;
 use super::unread::fed;
 
 /// What a Source states of a child of `days` days called `given`.
-fn called(given: &str, days: i64) -> Value {
+pub(super) fn called(given: &str, days: i64) -> Value {
     of(&ago(days), &[given], json!({}))
 }
 
@@ -36,7 +36,7 @@ async fn conflicts(harness: &Harness) -> Vec<Vec<String>> {
 }
 
 /// How many pairs wait since no name tells the two children apart.
-async fn unnamed(harness: &Harness) -> usize {
+pub(super) async fn unnamed(harness: &Harness) -> usize {
     let all = conflicts(harness).await;
     all.iter().filter(|one| *one == &["unnamed"]).count()
 }
@@ -44,7 +44,7 @@ async fn unnamed(harness: &Harness) -> usize {
 /// The hospital's H-1 and H-2, two children of `days` days under one number who were "Baby girl",
 /// of whom H-1 is called Emma since and H-2 states `second` too. With `from_birth` their
 /// records began at the birth.
-async fn twins(days: i64, second: &Value, from_birth: bool) -> Harness {
+pub(super) async fn twins(days: i64, second: &Value, from_birth: bool) -> Harness {
     let harness = Harness::start(synthetic_seeds()).await;
     if from_birth {
         for value in ["H-1", "H-2"] {
@@ -65,7 +65,7 @@ async fn twins(days: i64, second: &Value, from_birth: bool) -> Harness {
 }
 
 /// Asserts that the hospital's two children and the laboratory's L-1 are three patients.
-async fn are_three(harness: &Harness, when: &str) {
+pub(super) async fn are_three(harness: &Harness, when: &str) {
     let late = owner(harness, LABORATORY_DOMAIN, "L-1").await;
     let emma = owner(harness, HOSPITAL_DOMAIN, "H-1").await;
     let other = owner(harness, HOSPITAL_DOMAIN, "H-2").await;

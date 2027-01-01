@@ -703,7 +703,7 @@ name and differ in the second are held in the same way; ITI-119 and
 given name one Source calls `old` (R4 `name-use`) while another one leads: "Baby girl" beside
 Emma may be her twin. That command lists them; ITI-119 does not hold them. A name that only an
 earlier version of the record of a third child has counts the same when a name alone is about to
-join a child (`src/feed/link/once.rs`, #1509). The versions are read then and for no other message.
+join a child (`src/feed/link/once.rs`, #1509). For this rule the versions are read then and for no other message, those of a record merged into it too. An open question on such a pair holds both records from every other join until a steward answers or an own number says whose the record is (`src/feed/link/mod.rs`, `Ranked::asked`).
 Children who are loaded later all begin on that day, so for them the Source is asked: while
 the child is under five years at the join, two persons that hold two numbers of one
 domain, each one that the other does not hold, wait, with the `two_numbers` conflict. A third record that fits

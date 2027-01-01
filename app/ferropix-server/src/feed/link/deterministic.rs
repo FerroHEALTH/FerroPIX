@@ -21,10 +21,10 @@ use crate::store::record::{PersonId, RecordId};
 
 use super::merge::{candidates, merge};
 use super::{
-    LinkKind, Linked, Me, MergeKind, Other, Ranked, lock_ranked, new_person, open_link, score_pair,
-    young,
+    LinkKind, Linked, Me, MergeKind, Other, Own, Ranked, lock_ranked, new_person, open_link,
+    score_pair, young,
 };
-use super::{once, third};
+use super::{once, third, withdrawn};
 
 /// What the deterministic tier did.
 #[derive(Debug)]
@@ -102,6 +102,11 @@ pub(super) async fn join(
     let stays = |person: PersonId| current == Some(person) || identity == Some(person);
     let compared = joinable.iter().any(|person| !stays(*person));
     let mut ranked = lock_ranked(connection, &persons, compared.then_some(me.numbers)).await?;
+    let asked: BTreeSet<PersonId> = ranked
+        .iter()
+        .filter(|ranked| ranked.asked)
+        .map(|ranked| ranked.person)
+        .collect();
     let taken_out = if compared {
         hold_apart(connection, &mut ranked, (me, matches), &persons, stays).await?
     } else {
@@ -148,6 +153,7 @@ pub(super) async fn join(
         Some((other, vec![*conflict]))
     }));
     conflicted.extend(taken_out.into_keys());
+    let named = named((me, current), matches, (&asked, &conflicted));
     let held_apart: Vec<(&Other, Scored)> = conflicting
         .into_iter()
         .map(|(other, found)| (other, held_for_review(feeder, me, other, found)))
@@ -155,12 +161,38 @@ pub(super) async fn join(
     linked
         .candidates
         .extend(candidates(connection, me, &held_apart, context).await?);
+    for record in named {
+        // Boxed, so the other messages do not carry its size.
+        Box::pin(withdrawn::named(connection, record, context)).await?;
+    }
     Ok(Joined {
         person: survivor,
         master: survivor_master,
         apart: conflicted,
         recorded: held_apart.iter().map(|(other, _)| other.record).collect(),
     })
+}
+
+/// Returns each record, `me` in the person `current` or one of `matches`, that carries the own
+/// number of the other and whose person is `asked` about: its Source says which child it is. One whose two are kept `apart`
+/// says nothing.
+fn named(
+    (me, current): (&Me<'_>, Option<PersonId>),
+    matches: &[Other],
+    (asked, apart): (&BTreeSet<PersonId>, &BTreeSet<PersonId>),
+) -> BTreeSet<RecordId> {
+    let carrier = |other: &Other| match other.own {
+        Own::Theirs => current.map(|person| (me.record, person)),
+        Own::Mine => Some((other.record, other.person)),
+        Own::Unsaid | Own::Another => None,
+    };
+    matches
+        .iter()
+        .filter(|other| !apart.contains(&other.person))
+        .filter_map(carrier)
+        .filter(|(_, person)| asked.contains(person))
+        .map(|(record, _)| record)
+        .collect()
 }
 
 /// Returns the records of `matches` a conflict keeps from joining `me`, in the
@@ -284,6 +316,21 @@ async fn hold_apart(
                 .map(|person| (person, Conflict::TwoNumbers)),
         );
     }
+    let asked = ranked
+        .iter()
+        .any(|ranked| ranked.asked && stays(ranked.person));
+    ranked.retain(|ranked| {
+        let person = ranked.person;
+        let own = || {
+            let mut theirs = matches.iter().filter(|other| other.person == person);
+            theirs.any(Other::names_own)
+        };
+        let waits = !stays(person) && (asked || ranked.asked) && !own();
+        if waits {
+            taken_out.insert(person, Conflict::Unnamed);
+        }
+        !waits
+    });
     Ok(taken_out)
 }
 

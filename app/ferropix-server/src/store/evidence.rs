@@ -40,6 +40,33 @@ use crate::store::StoreError;
 /// The version of the layout [`pack`] writes.
 pub const VERSION: u8 = 1;
 
+/// Whether the evidence of the pair `$pair` has the conflict `unnamed`, in the SQL of the indexes of
+/// migration 0128: the codes follow the fourth byte, which counts them ([`pack`]).
+macro_rules! unnamed {
+    ($pair:literal) => {
+        concat!(
+            "position('\\x09'::bytea IN substring(",
+            $pair,
+            ".evidence FROM 5 FOR get_byte(",
+            $pair,
+            ".evidence, 3))) > 0"
+        )
+    };
+}
+
+/// Whether the pair `$pair` waits for a steward with the conflict `unnamed`.
+macro_rules! open_unnamed {
+    ($pair:literal) => {
+        concat!(
+            $pair,
+            ".status IN ('open', 'deferred') AND ",
+            $crate::store::evidence::unnamed!($pair)
+        )
+    };
+}
+
+pub(crate) use {open_unnamed, unnamed};
+
 /// The rows one transaction of the refill moves.
 pub const BATCH: i64 = 1000;
 

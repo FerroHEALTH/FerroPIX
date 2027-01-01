@@ -462,7 +462,7 @@ export const nl: ConsoleMessages = {
         nothing: 'Niets dat beide vermelden',
         withdrawnTitle: (at: string) => `Dit paar is vanzelf gesloten, ${at}`,
         withdrawn:
-            'De twee records hebben geen nummer meer gemeen, en verder maakte niets hen een paar. U hoeft niets te doen.',
+            'Een bron noemde een ander nummer dan het gedeelde, of het eigen nummer van het kind dat zij bedoelt. U hoeft niets te doen.',
         decided: (status: string, by: string, at: string) => `${status} door ${by}, ${at}.`,
     },
     decide: {
@@ -1095,7 +1095,7 @@ export const nl: ConsoleMessages = {
         unmerge: 'Samenvoeging ongedaan',
         separate: 'Record uitgenomen',
         'correct-number': 'Record verplaatst door een verbeterd nummer',
-        'withdraw-pair': 'Paar gesloten: geen nummer meer gemeen',
+        'withdraw-pair': 'Paar gesloten: een bron noemde een ander nummer',
         'retry-delivery': 'Wachtend bericht opnieuw geprobeerd',
         'skip-delivery': 'Wachtend bericht overgeslagen',
         'subscription-assign': 'Abonnement aan een client gegeven',

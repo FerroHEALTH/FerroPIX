@@ -99,6 +99,8 @@ card names the reason: one number, but not one name and birth date.
 
 - **It is one patient:** choose **Link records**. That settles it. Later messages
   of either record keep the person as it is, and the pair does not come back.
+- **Two young children who share the number, such as twins:** read [May be twins](#may-be-twins) first. A
+  late "Baby girl" can be of a child who has a name now.
 - **They are two patients:** choose **Not a match**, and have the source with the
   wrong number correct it. The pair comes back only when a source changes a name,
   a birth date or another field the matcher compares. Without your answer it closes by itself once the
@@ -118,6 +120,10 @@ of each patient.
 - **A number both patients carry** may be the mother's. The page shows the numbers of the
   sources' own records and of `authoritative` domains; for another number a record carries,
   look in its source.
+- **A late "Baby girl" beside two children of one birth:** it can be of either, also of the one who has a name
+  now, and the page does not show that she was "Baby girl" before. Open **Other candidates** first: the
+  record waits beside each child. Ask the source which child it is about. Link it to that one, and
+  choose **Not a match** on the other pair. Choose **Defer** when nobody knows.
 
 ## Same patient?
 

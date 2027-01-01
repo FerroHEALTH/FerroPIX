@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 
 -- The grants again, last in the set (0029_grants.sql says why), after 0128
--- added a column to pix.holder_question.
+-- added indexes to pix.candidate.
 
 DO $$
 BEGIN

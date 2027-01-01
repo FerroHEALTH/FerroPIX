@@ -282,6 +282,8 @@ pub(super) fn candidates() -> serde_json::Value {
 /// The question that waits, and the one that was answered.
 const QUESTION: &str = "0193f2b7-0000-7000-8000-000000000001";
 const ANSWERED: &str = "0193f2b7-0000-7000-8000-000000000003";
+/// The question whether a patient lives whose death an answer kept.
+const LIVES: &str = "0193f2b7-0000-7000-8000-000000000006";
 
 /// The person of the message: names as long as real records have shown.
 fn sent() -> serde_json::Value {
@@ -333,6 +335,28 @@ fn question(id: &str, state: &str) -> serde_json::Value {
     with(question, changes)
 }
 
+/// The question whether the patient of the hospital's record lives.
+fn lives() -> serde_json::Value {
+    let hospital = hospital();
+    let said = hospital.get("demographics").cloned().unwrap_or_default();
+    with(
+        question(LIVES, "open"),
+        vec![
+            (String::from("/lives"), json!(true)),
+            (String::from("/held_death"), json!({ "date": "2026-12-11" })),
+            (String::from("/said"), said.clone()),
+            (String::from("/numbers"), json!([])),
+            (String::from("/death"), json!(null)),
+            (String::from("/joins"), json!(null)),
+            (String::from("/times"), json!(1)),
+            (
+                String::from("/messages"),
+                json!([{ "id": "0193f2b7-0000-7000-8000-000000000013", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["lives"], "demographics": said }]),
+            ),
+        ],
+    )
+}
+
 /// The open questions.
 fn questions() -> serde_json::Value {
     let hospital = hospital();
@@ -347,9 +371,25 @@ fn questions() -> serde_json::Value {
         })
     };
     let long = "Wilhelmina Theodora Alexandrina van Voorbeeld-Verzonnen tot Nergenshuizen";
-    json!({ "total": 2, "offset": 0, "rows": [
+    let held =
+        json!({ "name": "Jordan A. Sample", "birth_date": "1980-01-01", "gender": "female" });
+    let lives = with(
+        row(
+            LIVES,
+            "Jordan A. Sample",
+            "Jordan A. Sample",
+            1,
+            json!(null),
+        ),
+        vec![
+            (String::from("/lives"), json!(true)),
+            (String::from("/said"), held),
+        ],
+    );
+    json!({ "total": 3, "offset": 0, "rows": [
         row(QUESTION, "Jordan A. Sample", long, 3, json!({ "date": "2026-12-17" })),
         row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1, json!(null)),
+        lives,
     ] })
 }
 
@@ -817,6 +857,7 @@ pub(super) async fn mount(pix: &MockServer) -> Result<(), ProblemError> {
             format!("/operator/questions/{QUESTION}"),
             question(QUESTION, "open"),
         ),
+        ("GET", format!("/operator/questions/{LIVES}"), lives()),
         (
             "GET",
             format!("/operator/questions/{ANSWERED}"),

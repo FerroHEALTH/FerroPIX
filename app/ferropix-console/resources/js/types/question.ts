@@ -43,6 +43,8 @@ export interface QuestionRow {
     joined: boolean;
     /** The death that waits, when one does. */
     death?: Death;
+    /** Whether all it asks is whether the patient lives. */
+    lives: boolean;
     answered_at?: string;
 }
 

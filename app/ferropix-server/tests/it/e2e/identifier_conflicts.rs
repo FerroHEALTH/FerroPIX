@@ -33,7 +33,7 @@ const PASSPORTS: &str = "urn:oid:2.999.1.9";
 
 /// A domain of the national numbers of another country, invented for these
 /// cases.
-const ABROAD: &str = "urn:oid:2.999.1.8";
+pub(super) const ABROAD: &str = "urn:oid:2.999.1.8";
 
 /// The synthetic BSN at `index`.
 fn number(index: usize) -> String {
@@ -43,7 +43,7 @@ fn number(index: usize) -> String {
 /// The seeds with two more authoritative domains beside the synthetic ones:
 /// the passports, of a type one person may hold several of, and the numbers of
 /// another country, of which a person has one.
-fn seeds() -> Vec<DomainSeed> {
+pub(super) fn seeds() -> Vec<DomainSeed> {
     let authoritative = |system: &str, name: &str, identifier_type| DomainSeed {
         system: system.to_owned(),
         name: name.to_owned(),

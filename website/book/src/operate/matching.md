@@ -72,7 +72,8 @@ the same one is typed for many patients when theirs is not known, such as
 and states another name or birth date, or too little to tell, waits in the review
 queue with the `number_alone` conflict.
 
-Once more than five patients hold one number, it says nothing about any of them.
+Once more than five patients hold one number, it says nothing about any of them. The
+children under five of one birth date and one family name count as one there.
 FerroPIX then links nobody on it, puts no new pair in the queue for it, and does
 not count it as another number than a patient's real one. The overview shows the
 number once, with how many patients hold it
@@ -95,7 +96,7 @@ it is listed:
 |---|---|
 | `birth_order` | two children of one birth |
 | `two_numbers` | two numbers of one identifier domain, for a child under five when the second record came |
-| `unnamed` | two newborns without a name of their own, and nothing that says they are one |
+| `unnamed` | two newborns without a name of their own, and nothing that says they are one; or a child under five joined only by a name its source calls old |
 | `birth_order_unsaid`, `gender_unread` | a birth order or a sex that cannot be read, and no name that tells |
 | `number_alone` | one number, and not one name and birth date |
 | `name_alone` | a birth order or a sex that cannot be read, and only the name to go by |
@@ -177,8 +178,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   own number of one, also when each is sent again. When the two are one child, link them,
   and link the third as well. When they are two, say so for that pair, and link the third to
   the child it is about. **One case joins by name:** when the hospital gives one twin a name
-  and a late record still says "Baby", that record joins the twin who is "Baby" too. Look
-  at the third record when you name twins one at a time.
+  and a late record still says "Baby", that record joins the twin who is "Baby" too, also when
+  that twin died. It waits for you when the hospital keeps "Baby" as an old name of the named
+  twin. Look at the third record when you name twins one at a time.
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected
@@ -278,6 +280,9 @@ the record is about, twin or not, so the records join at once. Nothing else rele
 child, because FerroPIX does not know the hospital of birth, and twins of a hospital that
 sends nothing leave the same records as one child who was moved.
 
+**A maternity ward avoids every question with one thing:** the hospital's own number of the
+child, never the mother's, on each registration and on each result.
+
 Without that number each newborn is work for a steward, and each further source adds to it.
 Three sources that each register every child and send neither the number nor an order come to
 two decisions for each child: at most 20,000 a year in a region with 10,000 births. That is
@@ -330,12 +335,17 @@ FerroPIX keeps no list of words such as "Baby", since each country has its own. 
 different second given names settle nothing, because some twins share the first. So until the
 fifth birthday two records wait, with the `unnamed` conflict, when they share the first given
 name and the second ones differ, such as "Maria Ada" and "Maria Eva". Such a pair
-goes on waiting after that birthday too. A name
+goes on waiting after that birthday too. The same holds for a name the source keeps as an
+older one (`HumanName.use` `old`; in HL7 v2 the name type PID-5.7 `NOUSE` or `BAD`): a record that says "Baby girl" may be of the twin of a
+child who was "Baby girl" and is Emma now. A name
 never outweighs what a source does say: two birth orders that differ, or a child known to
 be one of several beside a record that does not state the same order.
 
-There is one limit. When you load the records of older children, FerroPIX first hears of
-each one then, so it takes a stand-in that was never replaced for a name. Look at such
+There are two limits. When you load the records of older children, FerroPIX first hears of
+each one then, so it takes a stand-in that was never replaced for a name. "Baby girl" twice
+looks the same as "Emma" twice, and holding both would ask about every young child of the
+load. And a first twin who is registered under the mother's number looks the same as a child whose
+laboratory sends the right number. Look at such
 records in your source before you load them:
 
 - children of one family name and birth date who share a national number;

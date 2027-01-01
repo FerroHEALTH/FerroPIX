@@ -147,7 +147,10 @@ async fn the_page_counts_and_lists_who_was_written_over_under_a_number_of_the_ho
         panic!("the page has two queries about the numbers of a hospital");
     };
     let rest = queries.count();
-    assert_eq!(2, rest, "the records taken out, and the children joined");
+    assert_eq!(
+        3, rest,
+        "the records taken out, the children joined, the last days taken back"
+    );
     for face in FACES {
         let mut sent = asking(face).await;
         let pool = sent.store().pool().clone();

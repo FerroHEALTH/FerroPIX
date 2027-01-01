@@ -422,6 +422,12 @@ EVN-2, so there the message that arrives last counts. When it states the first d
 it takes the last day away, and its answer has a warning. That is expected when the source does so
 on purpose; if the number does end, send the last day again.
 
+**When the last day taken back was over already,** the message can be an old one and the number the
+next patient's. From then on a message that states no first day and does not agree with the patient on family
+name, first given name, full birth date and sex waits for a steward
+([Same patient?](steward-guide.md#same-patient)), also after a marriage. An earlier message of that
+patient, with a name or birth date they had before, is theirs. A merge needs two patients who agree.
+
 **The period before the one held changes nothing,** whatever its EVN-2: the last day of an old card, sent
 again after the new period, is before the first day held. The new period stands, the patient is found
 by the number, and the answer has a warning. A number that was sent with a wrong first day ends in two
@@ -494,7 +500,7 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
 | a patient who differs from the one who has the number, both with a first day, and not the same one | The same patient: first as they were with the new first day, then the change. Another patient: first the one who has it, with the last day, then this one |
 | the next holder before their first day | First the patient who has the number now, with their last day. Then the next holder, on their first day or later |
 | a removal (ITI-104 only) | The patient, with the last day of the number |
-| a merge into or out of a number that may be over, had another holder or was removed once, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
+| a merge into or out of a number that may be over, had another holder, was removed once or had its last day taken back, of two records that differ in name, birth date or sex | The patient under the surviving number, then the merge again. Or let a steward join the two: then the merge is not needed |
 
 - **Without periods FerroPIX cannot tell a next holder from a correction,** nor after a
   restore from a backup that does not hold the last day. Send each number with its first and

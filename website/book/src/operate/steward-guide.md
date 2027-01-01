@@ -123,6 +123,11 @@ number of the first. FerroPIX cannot tell which, so it keeps the message and ask
 the patient died waits when one of the three differs. Until you
 answer, the number stays with the patient who had it.
 
+A message under a national or insurance number waits in one case: the last day of the number was over and
+was taken back, so it can be the next patient's. Then one difference in family name, first given name,
+birth date or sex is enough, and a marriage waits as well. With **another patient** the number may have
+passed on: ask the source to send the first patient with the last day, and then the other one.
+
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
 oldest. The overview says how many there are and how many of them report a death. Open one to see
 both persons side by side with their national numbers, masked, and whether those are the same. The

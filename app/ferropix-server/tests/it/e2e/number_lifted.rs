@@ -9,6 +9,7 @@ use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
 
 use super::fed_message::{FACES, Face, ILSE, MIRA, Message, Sent};
+use super::numbers_at_upgrade::queries;
 use super::waiting_person::{another, asked, one, questions};
 
 /// The number from its first day on.
@@ -65,6 +66,24 @@ async fn the_next_patient_is_not_written_over_one_whose_last_day_was_taken_back(
         sent.has(NEXT, 2).await;
         assert!(questions(&sent).await.is_empty(), "{face:?}");
     }
+}
+
+#[tokio::test]
+async fn the_query_of_the_upgrade_page_counts_the_numbers_it_reaches() {
+    if !e2e_enabled() {
+        return;
+    }
+    let query = queries().pop().expect("the query");
+    let mut sent = lifted(Face::Fhir).await;
+    let count = async |sent: &Sent| -> (i64, i64) {
+        sqlx::query_as(sqlx::AssertSqlSafe(query.clone()))
+            .fetch_one(sent.store().pool())
+            .await
+            .expect("the query reads")
+    };
+    assert_eq!((1, 0), count(&sent).await);
+    applied(&mut sent, MIRA.on(ENDED)).await;
+    assert_eq!((1, 1), count(&sent).await);
 }
 
 #[tokio::test]

@@ -215,7 +215,8 @@ async fn former_target(
     completing: bool,
 ) -> Result<Target, FeedError> {
     let began = record::began(one.began)?;
-    let locked = Locked::former(one.id, one.head, one.person, began, one.death_kept);
+    let death = (one.death_kept, one.dead);
+    let locked = Locked::former(one.id, one.head, one.person, began, death);
     let head = if completing {
         write::head(connection, &locked).await?
     } else {

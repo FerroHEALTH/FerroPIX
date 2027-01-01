@@ -153,13 +153,16 @@ async fn another_resource_id_and_version_make_no_new_word() {
 }
 
 #[tokio::test]
-async fn a_source_that_said_the_death_itself_can_leave_it_out_as_before() {
+async fn a_source_that_said_the_death_itself_takes_it_back_by_saying_that_they_live() {
     if !e2e_enabled() {
         return;
     }
     let mut sent = joined(Face::Fhir, MIRA.local(), ILSE.local()).await;
     sent.taken(ILSE.local().died(), &[]).await;
-    sent.taken(ILSE.local(), &[]).await;
+    // NOTE: FHIR R4 Patient.deceased[x], Comments: no value is "no statement" on the death.
+    sent.taken(ILSE.local(), &["death"]).await;
+    assert!(dead(&sent).await, "it said nothing of it");
+    sent.taken(ILSE.local().lives(), &[]).await;
     assert!(!dead(&sent).await, "it took back what it had said");
 }
 

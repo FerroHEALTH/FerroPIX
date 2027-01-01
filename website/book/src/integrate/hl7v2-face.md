@@ -115,7 +115,8 @@ else of the survivor changes; send an A08 for that.
 
 ### What a message changes
 
-An ITI-104 revision states the whole patient. An ITI-8 message states what
+An ITI-104 revision states the whole patient; only a death it leaves out
+[stays](pixm-manager.md#a-death-that-a-revision-leaves-out). An ITI-8 message states what
 changed, as HL7 v2.4 §2.7 has it:
 
 | In PID | What happens |
@@ -129,6 +130,9 @@ So an A08 without PID-7, PID-8, PID-29 and PID-30 leaves the birth date, the sex
 and the death as they were. Only what the same source said of the same identifier
 is kept, never what another source said.
 
+- **The death after a removal:** when the number of a patient who died was removed, a message that
+  says nothing of the death keeps it, and the `AA` has a warning at `PID^1^30`. Does the patient live?
+  Send PID-30 `N`.
 - **The death:** PID-30 `N` ends a death, also one with a time. PID-30 `Y` keeps
   the time sent before. A PID-29 with a time and no time zone is kept as its day.
 - **A code that is not read:** each field is judged by itself. `""` in PID-29 deletes

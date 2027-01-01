@@ -192,12 +192,28 @@ pub(super) struct Question {
     stands: bool,
     /// Whether the answer to one keeps a death ([`crate::feed::waiting::death`]).
     keeps: bool,
+    /// Whether the patient it holds died ([`crate::feed::still_dead`]).
+    dead: bool,
 }
 
 impl Question {
     /// Reads the two columns of the record.
     pub(super) const fn of(stands: bool, keeps: bool) -> Self {
-        Self { stands, keeps }
+        Self {
+            stands,
+            keeps,
+            dead: false,
+        }
+    }
+
+    /// Returns it with whether the patient held died.
+    pub(super) const fn on_dead(self, dead: bool) -> Self {
+        Self { dead, ..self }
+    }
+
+    /// Whether the patient held died.
+    pub(super) const fn dead(self) -> bool {
+        self.dead
     }
 
     /// Whether one stands.

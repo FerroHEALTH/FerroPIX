@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use crate::config::section::domain::DomainKind;
 use crate::feed::attempt::{self, Revising, Said, announced, authoritative_keys, current, me};
 use crate::feed::change::{self, Completed, Part, Stated};
-use crate::feed::{ahead, ended, waiting};
+use crate::feed::{ahead, ended, still_dead, waiting};
 
 use crate::feed::gained::{self, Declined};
 use crate::feed::link::candidates::{self, Binds};
@@ -369,20 +369,27 @@ impl Feeder {
     }
 
     /// Returns the message `patient` of `revising` under a number of a domain of `kind` as it is
-    /// applied on `locked`, where a steward's answer can keep a death that it does not state.
+    /// applied on `locked`, with a death it does not state.
     async fn heard<'m>(
         &self,
         transaction: &mut PgConnection,
         locked: Option<Locked>,
         (revising, patient, kind): (&Revising<'m>, &'m Patient, DomainKind),
     ) -> Result<Heard<'m>, FeedError> {
-        let said = Heard::new(*revising, patient, kind);
+        let mut said = Heard::new(*revising, patient, kind);
         let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said.held();
-        match locked.filter(keeps) {
+        if let Some(record) = locked.filter(keeps) {
             // Boxed, so the other messages do not carry its size.
-            Some(record) => Box::pin(said.on(transaction, self, &record)).await,
-            None => Ok(said),
+            return Box::pin(said.on(transaction, self, &record)).await;
         }
+        if let Some(record) = locked.filter(|one| still_dead::can_end(one, revising)) {
+            // Boxed, so the other messages do not carry its size.
+            let dead = Box::pin(self.still_dead(transaction, &record, (revising, patient)));
+            if let Some(dead) = dead.await? {
+                said.keep_dead(dead);
+            }
+        }
+        Ok(said)
     }
 
     /// Returns the domains and the identity the message of `revising` with `patient` is fed under.
@@ -504,7 +511,7 @@ impl Feeder {
             passed_on,
             period: stated.told(since, over),
             changed: written.changed,
-            ..applied(&locked, linked, Arc::clone(domains))
+            ..applied((&locked, said.still_dead), linked, Arc::clone(domains))
         })
     }
 }
@@ -696,8 +703,12 @@ async fn told_apart(
 }
 
 /// Returns what the revision of `locked` did, which `linked` it, its
-/// identifiers read under `domains`.
-fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Applied {
+/// identifiers read under `domains`, and whether its patient is `still_dead`.
+fn applied(
+    (locked, still_dead): (&Locked, bool),
+    linked: link::Linked,
+    domains: Arc<Domains>,
+) -> Applied {
     let action = if locked.created {
         Action::Create
     } else {
@@ -710,6 +721,7 @@ fn applied(locked: &Locked, linked: link::Linked, domains: Arc<Domains>) -> Appl
         scored: linked.scored,
         domains: Some(domains),
         standing: locked.question.stands() && !locked.removed,
+        still_dead,
         ..Applied::of(action, locked.id, linked.person)
     }
 }

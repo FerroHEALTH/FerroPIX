@@ -107,6 +107,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | another first given name (`Patient.name`) or another birth year (`Patient.birthDate`) than the record had, or none any more, or another birth date together with another given or family name | `business-rule`: it is stored. If the message is about another person, it was written over the one who had the identifier: [this is what to do](../operate/matching.md#a-message-that-is-refused) |
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
+| the death that is held, which the message does not state | `business-rule` at `Patient.deceased`: the patient still counts as dead. If they live, send `Patient.deceasedBoolean` `false` |
 | `Patient.active` `false` without a `replaced-by` link, while another record of the patient is in use | `business-rule`: the record is kept, and the patient is served with `active` `true` |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
@@ -117,6 +118,21 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 A merge gives the survivor the identifiers of the subsumed patient. An identifier
 of another Source's local domain is kept without a warning. It finds the patient
 once that Source has fed it and the two records are linked.
+
+### A death that a revision leaves out
+
+A revision replaces the record of the patient, with one exception: a death it leaves out stays. FHIR R4 says of
+`Patient.deceased[x]` that no value is "no statement on whether or not the individual is deceased", and a
+patient who died must not be shown as alive because a message was silent.
+
+This is a deliberate departure, for this element alone. FHIR R4 asks a server to accept an update as
+submitted (RESTful API, update, a SHOULD), and permits it to merge what it holds (§3.1.0.13). PIXm 3.1.0
+§2:3.104.4.1.3 does not require a Manager to maintain a `Patient` at all.
+
+- **The answer** has a warning at `Patient.deceased`. It is an `OperationOutcome` and holds no `Patient`: read the
+  patient over [ITI-78](pdqm-supplier.md) to see what is stored.
+- **The death was wrong:** send `Patient.deceasedBoolean` `false`, or PID-30 `N` over HL7 v2.
+- **The date is known later:** send `Patient.deceasedDateTime`. It takes the place of `deceasedBoolean` `true`.
 
 The confidentiality you send is given back to whoever reads the patient, and it limits
 nobody in FerroPIX: do not rely on this server to protect the patient.

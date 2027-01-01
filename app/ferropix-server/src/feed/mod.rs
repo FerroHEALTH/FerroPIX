@@ -49,6 +49,7 @@ mod resolve;
 pub mod returned;
 mod revise;
 pub mod steward;
+mod still_dead;
 pub mod unclear;
 pub mod undone;
 pub mod untaken;
@@ -181,6 +182,8 @@ pub struct Applied {
     pub changed: Changed,
     /// Whether a question stands on the record ([`waiting`]).
     pub standing: bool,
+    /// Whether the death held stays, of which the message says nothing.
+    pub still_dead: bool,
     /// What the message states that is not held, when it was taken as known and stored nothing.
     pub known: Option<Known>,
 }
@@ -202,6 +205,7 @@ impl Applied {
             period: None,
             changed: Changed::default(),
             standing: false,
+            still_dead: false,
             known: None,
         }
     }

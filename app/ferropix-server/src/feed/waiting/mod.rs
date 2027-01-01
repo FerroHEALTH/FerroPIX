@@ -21,7 +21,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use self::person::{digests, firsts, fits, leaves_out, share_a_name, subject};
+use self::person::{Told, digests, firsts, fits, leaves_out, share_a_name, subject};
 use crate::feed::attempt::{Revising, condition};
 use crate::feed::belonging::Minted;
 use crate::feed::change::Stated;
@@ -35,6 +35,7 @@ use crate::store::record::{Channel, RecordId};
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
+pub(super) mod death;
 pub(super) mod person;
 pub mod reports;
 pub mod watch;
@@ -228,12 +229,12 @@ pub(super) async fn ask(
     let keys = feeder.store.sealer();
     let domains = feeder.store.domains().read(&mut *connection).await?;
     let held = answer::whole(&mut *connection, keys, locked.id).await?;
-    let others = digests((keys, &domains), locked.id, (message, &held));
+    let others = digests((keys, &domains, Told::Apart), locked.id, (message, &held));
     let (whole, stated) = (held, message);
     let (held, message) = (subject(&whole), subject(stated));
     let (asks, answered, said): (bool, bool, bool) = sqlx::query_as(
         "SELECT coalesce(bool_or(state = 'open'), false),
-                coalesce(bool_or(state = 'another'), false),
+                coalesce(bool_or(state = 'another' AND kept_death IS NULL), false),
                 coalesce(bool_or(given && $2), false)
          FROM pix.holder_question WHERE record_id = $1",
     )
@@ -277,11 +278,71 @@ pub(super) async fn ask(
     Ok(())
 }
 
-/// Writes on `record` whether a question stands on it.
+/// Returns why a message with the patient `message` is not applied that agrees with nobody under
+/// the number of `locked`, whose last day was taken back (#1437): a steward is asked whether they
+/// are one patient, unless one said that they are not. It says so again only of a message that
+/// states all that told that person apart, since a family name alone can be a marriage.
+///
+/// # Errors
+/// Returns [`FeedError::Store`] when the statement fails.
+pub(super) async fn lifted(
+    connection: &mut PgConnection,
+    keys: &Sealer,
+    locked: &Locked,
+    message: &Patient,
+) -> Result<Unclear, FeedError> {
+    let stated = person::lifted(keys, locked.id, (message, &Patient::default()));
+    let said: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM pix.holder_question
+                        WHERE record_id = $1 AND state = 'another'
+                          AND cardinality(given) > 0 AND given <@ $2)",
+    )
+    .bind(locked.id.uuid())
+    .bind(stated)
+    .fetch_one(connection)
+    .await
+    .map_err(store)?;
+    Ok(if said {
+        Unclear::SaidLifted
+    } else {
+        Unclear::Lifted
+    })
+}
+
+/// Ends each question on the locked `record`, whose number passed on to the patient `next`, that
+/// asks about them: they have a record of their own now. One that reports a death `next` does not
+/// state stays for a steward.
+pub(super) async fn passed(
+    connection: &mut PgConnection,
+    feeder: &Feeder,
+    record: RecordId,
+    next: &Patient,
+) -> Result<(), FeedError> {
+    let keys = feeder.store.sealer();
+    let domains = feeder.store.domains().read(&mut *connection).await?;
+    let told = Told::of(&mut *connection, record).await?;
+    for (id, waiting) in open(&mut *connection, keys, record).await? {
+        let dies = reports::death(&waiting).is_some() && reports::reported(next).is_none();
+        if !dies && fits((keys, &domains, told), (&person::of(&waiting), next))? {
+            sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
+                .bind(id)
+                .execute(&mut *connection)
+                .await
+                .map_err(store)?;
+        }
+    }
+    Ok(stand(connection, record).await?)
+}
+
+/// Writes on `record` whether a question stands on it, and whether an answer keeps a death. An
+/// answer that the patient did die is of the patient held, and keeps nobody apart.
 async fn stand(connection: &mut PgConnection, record: RecordId) -> Result<(), StoreError> {
     sqlx::query(
-        "UPDATE pix.source_record r SET standing = EXISTS (
-             SELECT 1 FROM pix.holder_question q WHERE q.record_id = r.id AND q.state <> 'one')
+        "UPDATE pix.source_record r SET (standing, death_kept) = (
+             SELECT coalesce(bool_or(q.state = 'open'
+                                     OR q.state = 'another' AND q.kept_death IS NULL), false),
+                    coalesce(bool_or(q.kept_death IS NOT NULL), false)
+             FROM pix.holder_question q WHERE q.record_id = r.id)
          WHERE r.id = $1",
     )
     .bind(record.uuid())
@@ -333,15 +394,16 @@ impl Feeder {
         let Some(locked) = locked.filter(|locked| locked.active && !locked.removed) else {
             return Err(FeedError::Contention);
         };
+        let told = Told::of(&mut transaction, locked.id).await?;
         let mut joined = None;
         for (id, waiting) in open(&mut transaction, keys, locked.id).await? {
-            if fits(keys, &domains, (&person::of(&waiting), patient))? {
+            if fits((keys, &domains, told), (&person::of(&waiting), patient))? {
                 joined = Some((id, waiting));
                 break;
             }
         }
         let question = if let Some((id, waiting)) = joined {
-            let replaced: Vec<Uuid> = waiting
+            let replaced: Vec<&Waiting> = waiting
                 .iter()
                 .filter(|before| match (revising.stated, before.stated) {
                     (None, _) => true,
@@ -353,17 +415,23 @@ impl Feeder {
                     let before = (&before.patient, &Patient::default());
                     !leaves_out((keys, &domains), before, patient)
                 })
-                .map(|before| before.id)
                 .collect();
+            // Its Source can send each of them again after the answer.
+            let denied = death::words(keys, locked.id, replaced.iter().copied())?;
+            let replaced: Vec<Uuid> = replaced.iter().map(|before| before.id).collect();
             sqlx::query("DELETE FROM pix.waiting_message WHERE id = ANY($1)")
                 .bind(replaced)
                 .execute(&mut *transaction)
                 .await
                 .map_err(store)?;
             sqlx::query(
-                "UPDATE pix.holder_question SET last_at = now(), times = times + 1 WHERE id = $1",
+                "UPDATE pix.holder_question
+                 SET last_at = now(), times = times + 1,
+                     denied = ARRAY(SELECT DISTINCT unnest(denied || $2::bytea[]))
+                 WHERE id = $1",
             )
             .bind(id)
+            .bind(denied)
             .execute(&mut *transaction)
             .await
             .map_err(store)?;
@@ -439,21 +507,23 @@ impl Feeder {
         let keys = self.store.sealer();
         let domains = self.store.domains().read(&mut *transaction).await?;
         let now = answer::whole(&mut *transaction, keys, record).await?;
+        let told = Told::of(&mut *transaction, record).await?;
         for (id, waiting) in open(&mut *transaction, keys, record).await? {
-            let (head, former, parted): (String, Option<String>, bool) = sqlx::query_as(
-                "SELECT v.demographics::text,
+            let (head, former, parted, kept): (String, Option<String>, bool, bool) =
+                sqlx::query_as(
+                    "SELECT v.demographics::text,
                         (SELECT f.demographics::text FROM pix.source_record_version f
                          WHERE f.record_id = r.id AND f.version = r.head_version - 1),
-                        v.stated IS NOT NULL
+                        v.stated IS NOT NULL, r.death_kept
                  FROM pix.source_record r
                  JOIN pix.source_record_version v
                    ON v.record_id = r.id AND v.version = r.head_version
                  WHERE r.id = $1",
-            )
-            .bind(record.uuid())
-            .fetch_one(&mut *transaction)
-            .await
-            .map_err(store)?;
+                )
+                .bind(record.uuid())
+                .fetch_one(&mut *transaction)
+                .await
+                .map_err(store)?;
             let head = subject(&demographics::patient(&head)?);
             let former = former.as_deref().map(demographics::patient).transpose()?;
             let former = subject(&former.unwrap_or_default());
@@ -462,11 +532,19 @@ impl Feeder {
             let theirs = |name: &&str| {
                 leading(name).chars().nth(1).is_some() && firsts(&person).contains(name)
             };
-            let told = (&person::of(&waiting), &now);
-            let one = digests((keys, &domains), record, told).is_empty()
+            let both = (&person::of(&waiting), &now);
+            let one = (told == Told::Apart || !person.names.is_empty())
+                && digests((keys, &domains, told), record, both).is_empty()
                 && !features::born_apart(&person, &subject(&now));
             let dies = reports::death(&waiting).is_some() && reports::reported(&now).is_none();
-            if !one && (dies || !given.iter().any(theirs)) {
+            // Two patients of one number can share the first name, so there it says nothing.
+            let named = told == Told::Apart && given.iter().any(theirs);
+            if !one && (dies || !named) {
+                continue;
+            }
+            // That a patient lives whose death an answer kept is not for their Source to settle.
+            let denied = |one: &Waiting| death::lives(&one.patient, one.stated);
+            if kept && waiting.iter().any(denied) && reports::reported(&now).is_some() {
                 continue;
             }
             if parted && waiting.iter().all(|one| one.stated.is_some()) {

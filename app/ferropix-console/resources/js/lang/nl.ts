@@ -483,11 +483,12 @@ export const nl: ConsoleMessages = {
     questions: {
         title: 'Dezelfde patiënt?',
         description:
-            'Een bericht verschilt van de patiënt met het nummer in twee van naam, geboortedatum en nationaal nummer, of in één als het een overlijden meldt. Het wacht tot u zegt van wie het nummer is.',
+            'Deze berichten wachten tot u antwoordt. Elk gaat misschien over een andere patiënt dan die met het nummer, of zegt dat een patiënt leeft die in de index overleden is.',
         answeredDescription: 'Wat een databeheerder zei, het laatste eerst.',
         caption: (count: string) => `${count} vragen`,
         question: 'Vraag',
         held: 'Heeft het nummer',
+        had: 'Had het nummer',
         said: 'In het bericht',
         source: 'Bron',
         asked: 'Gevraagd',
@@ -515,8 +516,11 @@ export const nl: ConsoleMessages = {
         notStated: 'Niet vermeld',
         noDate: 'Ja, zonder datum',
         joined: 'Nummer samengevoegd',
-        joinedText:
-            'Dit nummer is samengevoegd met een ander nummer terwijl het bericht wachtte. Alleen "Andere patiënt" kan nog. Vraag de bron om deze persoon opnieuw te sturen.',
+        joinedText: (left: string) =>
+            `Dit nummer is samengevoegd met een ander nummer terwijl het bericht wachtte. Alleen "${left}" kan nog. Vraag de bron om deze persoon opnieuw te sturen.`,
+        passed: 'Nummer doorgegeven',
+        passedText: (left: string) =>
+            `Dit nummer is naar een andere patiënt gegaan terwijl het bericht wachtte. Alleen "${left}" kan nog. Gaat het bericht over de vorige patiënt? Laat de bron het dan opnieuw sturen, met de eerste en de laatste dag waarop die het nummer had.`,
         changedText:
             'De bron heeft deze patiënt na het antwoord gewijzigd, dus terugdraaien kan hier niet. Laat de bron de juiste patiënt sturen.',
         before: 'Voor het antwoord',
@@ -524,6 +528,7 @@ export const nl: ConsoleMessages = {
         messages: 'Wat er wacht',
         kinds: {
             death: 'Overlijden',
+            lives: 'De patiënt leeft',
             correction: 'Naam, geboortedatum of geslacht',
             address: 'Adres of contact',
             other: 'Iets anders',
@@ -550,10 +555,25 @@ export const nl: ConsoleMessages = {
             'Wat wacht, wordt verwijderd. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
         anotherDeathText:
             'Wat wacht, wordt verwijderd, ook het overlijden, zelfs als dat van de patiënt met het nummer was. De bron krijgt te horen dat deze patiënt een eigen nummer nodig heeft.',
+        anotherPassedText:
+            'Wat wacht, wordt verwijderd, en voor geen van beide patiënten verandert er iets. Een huwelijk, een correctie of een overlijden van de vorige patiënt gaat verloren, tenzij de bron het opnieuw stuurt met de eerste en de laatste dag waarop die het nummer had.',
+        lives: 'De patiënt leeft',
+        livesAsked: 'Een bericht zegt dat de patiënt leeft',
+        livesUntil:
+            'In de index is deze patiënt overleden, en dat blijft zo tot u antwoordt. Vraag het eerst na bij de bron of het register.',
+        livesTitle: 'Leeft de patiënt?',
+        livesText:
+            'Het overlijden gaat van dit nummer af, en de rest van deze berichten wordt opgeslagen. Andere systemen zien het meteen. Een overlijden op een ander record van deze patiënt blijft staan tot de bron daarvan het terugneemt.',
+        died: 'De patiënt is overleden',
+        diedTitle: 'Is de patiënt overleden?',
+        diedText:
+            'Wat wacht, wordt verwijderd en het overlijden blijft staan. Hetzelfde bericht vraagt het niet opnieuw.',
         undo: 'Antwoord terugdraaien',
         undoTitle: 'Antwoord terugdraaien?',
         undoOneText:
             'Het nummer krijgt de patiënt van daarvoor terug, met alle gegevens. Systemen krijgen de wijziging te horen, maar wat zij intussen opsloegen, blijft waar het is. De ander geldt als andere patiënt.',
+        undoLivesText:
+            'De patiënt is weer overleden, met alles zoals het voor het antwoord was. Andere systemen zien het meteen. Hetzelfde bericht vraagt het opnieuw.',
         undoAnotherText: 'Het volgende bericht over de ander wordt opnieuw gevraagd.',
         reason: 'Reden',
         reasonHint: 'Waarom u dit zegt. De reden wordt bij het antwoord bewaard.',
@@ -568,8 +588,10 @@ export const nl: ConsoleMessages = {
             'Het domein van dit nummer is buiten gebruik gesteld terwijl het bericht wachtte. Er is niets veranderd. Berichten onder dit nummer worden niet meer aangenomen.',
         changed: 'Er is iets veranderd sinds u dit opende. Laad het opnieuw en antwoord nog eens.',
         savedOne: 'Beantwoord: één patiënt. Wat de bron later stuurde, blijft staan',
-        savedNothing: 'Eén patiënt, maar er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',
+        savedNothing: 'Er veranderde niets: de bron stuurde sindsdien nieuwere gegevens',
         savedAnother: 'Blijven twee patiënten',
+        savedLives: 'Beantwoord: de patiënt leeft',
+        savedDied: 'Beantwoord: het overlijden blijft staan',
         undone: 'Het antwoord is teruggedraaid',
     },
     merges: {

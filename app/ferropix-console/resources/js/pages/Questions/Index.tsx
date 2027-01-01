@@ -22,7 +22,7 @@ import { CheckCheckIcon, UserSearchIcon } from 'lucide-react';
 
 import { shortId } from '@/components/pair/decide';
 import { AnsweredWhose, WhoseQuestions } from '@/components/pseudonym/questions';
-import { DeathBadge } from '@/components/question/death';
+import { DeathBadge, LivesBadge } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Summary } from '@/types/person';
@@ -73,7 +73,9 @@ export default function Index({
                 <span className="flex flex-col items-start gap-1">
                     {person(row.original.said)}
                     <DeathBadge death={row.original.death} />
+                    <LivesBadge lives={row.original.lives} />
                     {row.original.joined ? <StatusBadge tone="neutral">{q.joined}</StatusBadge> : null}
+                    {row.original.passed ? <StatusBadge tone="neutral">{q.passed}</StatusBadge> : null}
                 </span>
             ) : null,
     };

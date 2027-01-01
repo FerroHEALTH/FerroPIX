@@ -23,6 +23,7 @@ use ferropix_operator_api::question::{
     Answer, Answered, Joins, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow,
     Questions, State, Undo, Verdict, WaitingMessage,
 };
+use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
@@ -72,6 +73,9 @@ pub const NOT_A_MESSAGE: &str = "an answer names the last message that waits";
 /// The questions there are: none of a removed number, and of one that was merged into another
 /// only what still waits.
 const ASKED: &str = "(r.active OR q.state = 'open') AND r.removed_at IS NULL";
+
+/// Whether the number of an open question passed on to another patient while it stood.
+const PASSED: &str = "(q.state = 'open' AND r.former > 0)";
 
 /// Answers one page of the questions.
 pub async fn list(operator: &Operator, request: Request) -> Response {
@@ -226,8 +230,10 @@ fn state(stored: &str) -> Result<State, OperatorError> {
 #[derive(sqlx::FromRow)]
 struct ListRow {
     id: Uuid,
+    record_id: Uuid,
     state: String,
     joined: bool,
+    passed: bool,
     domain_id: Uuid,
     system: String,
     name: String,
@@ -261,7 +267,8 @@ async fn read_list(
     .await?;
     let total = count(total);
     let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.id, q.state, NOT r.active AS joined, d.id AS domain_id, d.system, d.name, d.kind,
+        "SELECT q.id, q.record_id, q.state, NOT r.active AS joined, {PASSED} AS passed,
+                d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics,
                 (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
                  ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1) AS person,
@@ -284,10 +291,14 @@ async fn read_list(
     let mut persons: Vec<Uuid> = rows.iter().map(|row| row.person).collect();
     persons.sort_unstable();
     persons.dedup();
-    let rows = rows
-        .into_iter()
-        .map(|row| listed(row, &waiting))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut page = Vec::with_capacity(rows.len());
+    for row in rows {
+        let waiting = waiting.get(&row.id).map_or(&[][..], Vec::as_slice);
+        let held = RecordId::from_uuid(row.record_id);
+        let lives = answer::alive(&mut snapshot, &operator.store, held, waiting).await?;
+        page.push(listed(row, waiting, lives)?);
+    }
+    let rows = page;
     let shown = u64::try_from(rows.len()).unwrap_or(u64::MAX);
     let next = (u64::from(query.offset).saturating_add(shown) < total)
         .then(|| query.offset.saturating_add(limit));
@@ -300,25 +311,20 @@ async fn read_list(
     Ok((page, persons))
 }
 
-/// Returns the row of the list that `row` is, with the person of the messages `waiting`.
-fn listed(
-    row: ListRow,
-    waiting: &BTreeMap<Uuid, Vec<Waiting>>,
-) -> Result<QuestionRow, OperatorError> {
-    let said = |waiting: &Vec<Waiting>| -> Summary {
-        demographics::shown(demographics::of(&waiting::said(waiting)))
-    };
+/// Returns the row of the list that `row` is, with the person of the messages `waiting`, which
+/// ask whether the patient lives when `lives` says so.
+fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow, OperatorError> {
+    let said = || -> Summary { demographics::shown(demographics::of(&waiting::said(waiting))) };
     Ok(QuestionRow {
         id: row.id.to_string(),
         state: state(&row.state)?,
         joined: row.joined,
+        passed: row.passed,
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
-        said: waiting.get(&row.id).map(said),
-        death: waiting
-            .get(&row.id)
-            .map(Vec::as_slice)
-            .and_then(reports::death),
+        said: (!waiting.is_empty()).then(said),
+        death: reports::death(waiting),
+        lives,
         asked_at: row.asked_at,
         last_at: row.last_at,
         times: u64::try_from(row.times).unwrap_or_default(),
@@ -333,6 +339,7 @@ struct Fields {
     head_version: i32,
     state: String,
     joined: bool,
+    passed: bool,
     answered_version: Option<i32>,
     asked_at: String,
     last_at: String,
@@ -349,8 +356,8 @@ async fn read_one(
 ) -> Result<Option<(Question, Vec<Uuid>)>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<Fields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, q.answered_version,
-                q.times, q.before_sealed,
+        "SELECT q.record_id, r.head_version, q.state, NOT r.active AS joined, {PASSED} AS passed,
+                q.answered_version, q.times, q.before_sealed,
                 to_char(q.asked_at AT TIME ZONE 'UTC', '{UTC}') AS asked_at,
                 to_char(q.last_at AT TIME ZONE 'UTC', '{UTC}') AS last_at,
                 to_char(q.answered_at AT TIME ZONE 'UTC', '{UTC}') AS answered_at
@@ -384,7 +391,8 @@ async fn read_one(
         let patients = waiting.iter().map(|one| &one.patient);
         (carried, reports::stated(keys, &domains, patients))
     };
-    let asked = !waiting.is_empty() && !fields.joined;
+    let lives = answer::alive(&mut snapshot, &operator.store, held, &waiting).await?;
+    let asked = !waiting.is_empty() && !fields.joined && !fields.passed;
     let (others, joins) = if asked {
         joinable(&mut snapshot, record, &numbers.1).await?
     } else {
@@ -410,6 +418,7 @@ async fn read_one(
         id: id.to_string(),
         state: state(&fields.state)?,
         joined: fields.joined,
+        passed: fields.passed,
         asked_at: fields.asked_at,
         last_at: fields.last_at,
         times: u64::try_from(fields.times).unwrap_or_default(),
@@ -419,7 +428,8 @@ async fn read_one(
         numbers,
         said,
         death: reports::death(&waiting),
-        messages: waiting.iter().map(message).collect(),
+        lives,
+        messages: waiting.iter().map(|one| message(one, &now)).collect(),
         before: before.as_ref().map(demographics::of),
         before_death: before.as_ref().and_then(reports::reported),
         changed,
@@ -523,8 +533,8 @@ async fn compared(
     Ok(pairs)
 }
 
-/// Returns `waiting` as the page of its question shows it.
-fn message(waiting: &Waiting) -> WaitingMessage {
+/// Returns `waiting` as the page of its question on the patient `held` shows it.
+fn message(waiting: &Waiting, held: &Patient) -> WaitingMessage {
     WaitingMessage {
         id: waiting.id.to_string(),
         received_at: waiting
@@ -535,7 +545,7 @@ fn message(waiting: &Waiting) -> WaitingMessage {
             record::Channel::V2 => Channel::V2,
             record::Channel::Fhir | record::Channel::Pmir => Channel::Fhir,
         },
-        kinds: waiting.kinds(),
+        kinds: waiting.kinds(held),
         demographics: demographics::of(&waiting.patient),
     }
 }

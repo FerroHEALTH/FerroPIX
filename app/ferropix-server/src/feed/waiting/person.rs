@@ -16,6 +16,7 @@ use crate::feed::attempt::Identity;
 use crate::feed::unclear::{Holder, Unclear};
 use crate::feed::write::Locked;
 use crate::feed::{FeedError, link, store};
+use crate::matching::conflict;
 use crate::matching::features::{self, Another};
 use crate::matching::subject::{IdentifierKey, Subject};
 use crate::store::StoreError;
@@ -84,13 +85,45 @@ pub(super) fn leaves_out(
     theirs.iter().any(left_out)
 }
 
+/// What tells the person of a message apart from the patient who has the number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Told {
+    /// The first given name, the birth date and the numbers a person has one of: a system gave
+    /// the number itself.
+    Apart,
+    /// The family name, the first given name, the birth date and the sex, one of which is
+    /// enough: the last day of the number was taken back, so it can have passed on (#1437).
+    Lifted,
+}
+
+impl Told {
+    /// Reads it of `record`.
+    pub(super) async fn of(
+        connection: &mut PgConnection,
+        record: RecordId,
+    ) -> Result<Self, StoreError> {
+        let sql = "SELECT lifted FROM pix.source_record WHERE id = $1";
+        let lifted: bool = sqlx::query_scalar(sql)
+            .bind(record.uuid())
+            .fetch_one(connection)
+            .await?;
+        Ok(if lifted { Self::Lifted } else { Self::Apart })
+    }
+}
+
 /// Whether `message` can be about `person`, whom a question asks about.
+///
+/// Under a number whose last day was taken back one without a name can be about anybody.
 pub(super) fn fits(
-    keys: &Sealer,
-    domains: &Domains,
+    (keys, domains, told): (&Sealer, &Domains, Told),
     (person, message): (&Patient, &Patient),
 ) -> Result<bool, StoreError> {
     let asked = subject(person);
+    if told == Told::Lifted {
+        let message = subject(message);
+        let named = message.names.is_empty() || conflict::may_be_named(&asked, &message);
+        return Ok(named && !features::born_apart(&asked, &message));
+    }
     let features = features::encode(&asked)?;
     let changed = features::changed(&features, &subject(message), asked.birth_month)?;
     let number = |patient| numbers(keys, domains, patient);
@@ -112,13 +145,45 @@ fn marks(keys: &Sealer, domains: &Domains, patient: &Patient) -> BTreeSet<String
     names.chain(born).chain(numbers).collect()
 }
 
-/// The digests, keyed for `record`, of what `person` is told apart by and the patient `held`
-/// does not have. A first given name that can be the one held, as an initial of it, is of both.
-pub(super) fn digests(
-    (keys, domains): (&Sealer, &Domains),
+/// The digests, keyed for `record`, of who `person` is under a number whose last day was taken
+/// back ([`Told::Lifted`]): each family name and first given name, a birth date stated to the
+/// day and the sex, without what the patient `held` has too.
+pub(super) fn lifted(
+    keys: &Sealer,
     record: RecordId,
     (person, held): (&Patient, &Patient),
 ) -> Vec<Vec<u8>> {
+    let marks = |patient: &Patient| -> BTreeSet<String> {
+        let subject = subject(patient);
+        let born = subject.birth.and_then(|born| {
+            let (month, day) = born.day?;
+            Some(format!("born {:04}-{month:02}-{day:02}", born.year))
+        });
+        let families = subject.names.iter().filter_map(|name| name.family.as_ref());
+        let families = families.map(|family| format!("family {family}"));
+        let firsts = firsts(&subject).into_iter();
+        let firsts = firsts.map(|first| format!("given {first}"));
+        let sex = subject.gender.iter().map(|sex| format!("sex {sex}"));
+        families.chain(firsts).chain(born).chain(sex).collect()
+    };
+    (&marks(person) - &marks(held))
+        .into_iter()
+        .filter_map(IdentifierValue::new)
+        .map(|mark| keys.hmac(record.uuid(), &mark).to_vec())
+        .collect()
+}
+
+/// The digests, keyed for `record`, of what `person` is told apart by, as `told` says, and the
+/// patient `held` does not have. A first given name that can be the one held, as an initial of
+/// it, is of both.
+pub(super) fn digests(
+    (keys, domains, told): (&Sealer, &Domains, Told),
+    record: RecordId,
+    (person, held): (&Patient, &Patient),
+) -> Vec<Vec<u8>> {
+    if told == Told::Lifted {
+        return lifted(keys, record, (person, held));
+    }
     let mut theirs = &marks(keys, domains, person) - &marks(keys, domains, held);
     let (person, held) = (subject(person), subject(held));
     for name in firsts(&person) {

@@ -125,6 +125,11 @@ number of the first. FerroPIX cannot tell which, so it keeps the message and ask
 the patient died waits when one of the three differs. Until you
 answer, the number stays with the patient who had it.
 
+A message under a national or insurance number waits in one case: the last day of the number was over and
+was taken back, so it can be the next patient's. Then one difference in family name, first given name,
+birth date or sex is enough, and a marriage waits as well. With **another patient** the number may have
+passed on: ask the source to send the first patient with the last day, and then the other one.
+
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
 oldest. The overview says how many there are and how many of them report a death. Open one to see
 both persons side by side with their national numbers, masked, and whether those are the same. The
@@ -163,9 +168,25 @@ it. The page
 says so above both persons, with the day the message states. "Another patient" deletes it with the
 messages, also when it was of the patient who has the number: then have the source send it again.
 
+**After "one patient" a death that was kept stays** when the source sends the same message again, or
+another one that says nothing of the death. It goes once the source says anew that the patient
+lives. When the death is stored for a national number, of this record or of another one of the
+patient, the page first asks you, with two other answers:
+
+- **The patient lives:** the death goes from this number, and the rest of the message is stored.
+  A death on another record of the patient stays there until its own source takes it back.
+- **The patient died:** the message is deleted and the death stays. The same message does not ask
+  again, and a later one that says so does.
+
 A question can also end by itself: the source sends the corrections one at a time, or removes the
 number. When the number is merged into another one, the question stays, and only "another patient"
 is left: have the source send that person again.
+
+**When the number passes on to another patient while a message waits,** the page says so, and only
+"another patient" is left. What waited is deleted. When it is a marriage, a correction or a death of the
+former patient, have the source send it again with the first and the last day they had the number
+(`Patient.identifier.period`, CX-7 and CX-8). It is then stored for them, and the patient who has the
+number now stays as they are.
 
 **One person answers in both products.** Where FerroBRIDGE holds results for the same question, answer
 here first, and there in the same words.

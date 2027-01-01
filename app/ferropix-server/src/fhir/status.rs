@@ -106,7 +106,7 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 36] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
@@ -124,8 +124,11 @@ impl Case {
         Self::FeedHolderUnclear(Unclear::Another),
         Self::FeedHolderUnclear(Unclear::Person),
         Self::FeedHolderUnclear(Unclear::Death),
+        Self::FeedHolderUnclear(Unclear::Lives),
         Self::FeedHolderUnclear(Unclear::DeathRefused),
         Self::FeedHolderUnclear(Unclear::Said),
+        Self::FeedHolderUnclear(Unclear::Lifted),
+        Self::FeedHolderUnclear(Unclear::SaidLifted),
         Self::FeedHolderUnclear(Unclear::Whose),
         Self::FeedHolderUnclear(Unclear::Returned),
         Self::FeedHolderUnclear(Unclear::Early),
@@ -284,7 +287,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 33] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 36] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,
@@ -411,6 +414,13 @@ mod tests {
             "not yet in the index, kept for a data steward: the message says that the patient died, and the living one who has this identifier has another given name, birth date or national number; do not send it again; another patient: send them under an identifier of their own; the same patient, and it cannot wait: send the correction first, then the death, each in a message of its own",
         ),
         (
+            Case::FeedHolderUnclear(Unclear::Lives),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "not yet in the index, kept for a data steward: the message says that the patient lives, and a data steward kept the death that is stored for a national number; do not send it again; a change beside it that cannot wait: send it in a message that says nothing of the death",
+        ),
+        (
             Case::FeedHolderUnclear(Unclear::DeathRefused),
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
@@ -423,6 +433,20 @@ mod tests {
             "error",
             IssueType::BusinessRule,
             "nothing is stored: a data steward said that this is another patient than the one who has this identifier; send them under an identifier of their own; is it the same patient after all: ask the data steward",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::Lifted),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "not yet in the index, kept for a data steward: the last day of this identifier was taken back, so it can be the next patient's, and the patient who has it differs in name, birth date or sex; do not send it again; another patient: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; the same patient, and it cannot wait: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change with that same period",
+        ),
+        (
+            Case::FeedHolderUnclear(Unclear::SaidLifted),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "error",
+            IssueType::BusinessRule,
+            "nothing is stored: a data steward said that this is another patient than the one who has this identifier; the identifier passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; mistyped: send the right identifier; is it the same patient after all: ask the data steward",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),

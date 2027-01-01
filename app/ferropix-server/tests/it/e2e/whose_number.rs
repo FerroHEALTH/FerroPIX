@@ -26,6 +26,7 @@ use super::feeds::condition;
 use super::hl7v2::left_out::told;
 use super::hl7v2::{V2, adt, bsn_cx, code};
 use super::leak::without_ids;
+use super::one_number::removed;
 use super::own_number::{ended, named, number_of, reference};
 use super::periods::valid;
 use super::pixm::{Answer, Harness, synthetic_seeds};
@@ -708,4 +709,37 @@ async fn a_registration_under_a_wrong_person_is_removed_and_sent_again() {
     let mira = named(&harness, "Mira").await;
     assert_eq!(wrong, reference(&mira), "the other person is as before");
     assert_eq!("1950-01-02", mira["birthDate"]);
+}
+
+#[tokio::test]
+async fn a_merge_into_a_number_that_was_removed_once_needs_two_who_agree() {
+    if !e2e_enabled() {
+        return;
+    }
+    let survivor = json!({"system": BSN_SYSTEM, "value": bsn(0).expose()});
+    let first = with(&mira(&[]), &json!({"identifier": [survivor]}));
+    for another in [false, true] {
+        let harness = Harness::start(synthetic_seeds()).await;
+        taken(&harness, &first).await;
+        let gone = removed(&harness).await;
+        assert!(gone.status.is_success(), "{}", gone.body);
+        taken(&harness, &first).await;
+        let national = bsn(1);
+        let own = json!([{"system": BSN_SYSTEM, "value": national.expose()}]);
+        let patient = if another { ilse(&[]) } else { mira(&[]) };
+        let fed = sent_under(&harness, 1, &with(&patient, &json!({"identifier": own}))).await;
+        assert!(fed.status.is_success(), "{}", fed.body);
+        let replaced = json!({
+            "resourceType": "Patient",
+            "active": false,
+            "identifier": own,
+            "link": [{"type": "replaced-by", "other": {"identifier": survivor}}]
+        });
+        let answer = sent_under(&harness, 1, &replaced).await;
+        if another {
+            refused(&answer, Unclear::Merge);
+        } else {
+            assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+        }
+    }
 }

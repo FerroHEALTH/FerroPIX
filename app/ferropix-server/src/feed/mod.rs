@@ -497,7 +497,7 @@ impl Feeder {
             "WITH block AS (UPDATE pix.record_block SET removed = true WHERE record_id = $1),
                   asked AS (DELETE FROM pix.holder_question WHERE record_id = $1)
              UPDATE pix.source_record
-             SET removed_at = now(), standing = false,
+             SET removed_at = now(), standing = false, death_kept = false,
                  reissued = CASE WHEN $2 THEN false ELSE reissued END
              WHERE id = $1",
         )

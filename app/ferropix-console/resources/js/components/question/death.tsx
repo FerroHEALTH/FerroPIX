@@ -22,6 +22,24 @@ export function DeathBadge({ death }: Props) {
     return death ? <StatusBadge tone="bad">{reported(death)}</StatusBadge> : null;
 }
 
+/** That a message says that a patient lives whom the index has as dead, in a row of the list. */
+export function LivesBadge({ lives }: Readonly<{ lives: boolean }>) {
+    const q = useConsoleMessages().questions;
+    return lives ? <StatusBadge tone="warn">{q.livesAsked}</StatusBadge> : null;
+}
+
+/** The same above both persons, with what holds until the answer. */
+export function LivesAlert({ lives }: Readonly<{ lives: boolean }>) {
+    const q = useConsoleMessages().questions;
+    return lives ? (
+        <Alert>
+            <TriangleAlertIcon aria-hidden="true" />
+            <AlertTitle>{q.livesAsked}</AlertTitle>
+            <AlertDescription>{q.livesUntil}</AlertDescription>
+        </Alert>
+    ) : null;
+}
+
 /** A death that waits, above both persons. */
 export function DeathAlert({ death }: Props) {
     const q = useConsoleMessages().questions;

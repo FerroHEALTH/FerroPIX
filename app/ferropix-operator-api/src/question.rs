@@ -89,9 +89,16 @@ pub struct QuestionRow {
     /// can be answered.
     #[serde(default)]
     pub joined: bool,
+    /// Whether the number passed on to another patient since, so that only `another-patient`
+    /// can be answered, and a change of the former patient has to be sent again.
+    #[serde(default)]
+    pub passed: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
+    /// Whether the one thing it asks is whether the patient lives, as [`Question::lives`] says.
+    #[serde(default)]
+    pub lives: bool,
     /// When it was answered, RFC 3339 UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<String>,
@@ -132,6 +139,10 @@ pub struct WaitingMessage {
 /// What `GET {base}/operator/questions/{id}` answers with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is one fact of the question, which the page reads by its name"
+)]
 pub struct Question {
     /// The question's id.
     pub id: String,
@@ -147,6 +158,10 @@ pub struct Question {
     /// can be answered.
     #[serde(default)]
     pub joined: bool,
+    /// Whether the number passed on to another patient since, so that only `another-patient`
+    /// can be answered, and a change of the former patient has to be sent again.
+    #[serde(default)]
+    pub passed: bool,
     /// The death that waits; absent when none does, and once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
@@ -166,6 +181,10 @@ pub struct Question {
     /// absent once it is answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<Demographics>,
+    /// Whether the one thing they ask is whether the patient lives whose death an answer kept:
+    /// `one-patient` takes the death out, and `another-patient` says that it stays.
+    #[serde(default)]
+    pub lives: bool,
     /// The messages that wait, in the order they came in: none once it is answered.
     pub messages: Vec<WaitingMessage>,
     /// The patient the record held before both were said to be one, whom an undo brings back.
@@ -218,6 +237,8 @@ impl fmt::Debug for Death {
 pub enum Kind {
     /// The patient died.
     Death,
+    /// The patient lives.
+    Lives,
     /// A name, the birth date or the sex.
     Correction,
     /// An address or a contact point.

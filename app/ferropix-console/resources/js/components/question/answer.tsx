@@ -37,24 +37,39 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     // A FHIR message states the whole patient, so what it leaves out goes.
     const whole = question.messages.some((message) => message.channel === 'fhir');
 
+    // The same two answers say whether the patient lives when that is all that is asked.
+    const one = question.lives ? q.lives : q.one;
+    const another = question.lives ? q.died : q.another;
+
+    // "One patient" keeps a death, so one that went was answered with "the patient lives".
+    const revived = Boolean(question.before_death) && !question.held_death;
+
+    // What "another patient" deletes can be of the former patient once the number passed on.
+    const apart = question.death ? q.anotherDeathText : q.anotherText;
+    const deleted = question.lives ? q.diedText : question.passed ? q.anotherPassedText : apart;
+
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
-            title: q.oneTitle,
-            text: [q.oneText, whole && q.oneWholeText, question.joins && joins(question.joins)]
+            title: question.lives ? q.livesTitle : q.oneTitle,
+            text: [
+                question.lives ? q.livesText : q.oneText,
+                whole && q.oneWholeText,
+                question.joins && joins(question.joins),
+            ]
                 .filter(Boolean)
                 .join(' '),
-            confirm: q.one,
-            saved: q.savedOne,
+            confirm: one,
+            saved: question.lives ? q.savedLives : q.savedOne,
         },
         'another-patient': {
-            title: q.anotherTitle,
-            text: question.death ? q.anotherDeathText : q.anotherText,
-            confirm: q.another,
-            saved: q.savedAnother,
+            title: question.lives ? q.diedTitle : q.anotherTitle,
+            text: deleted,
+            confirm: another,
+            saved: question.lives ? q.savedDied : q.savedAnother,
         },
         undo: {
             title: q.undoTitle,
-            text: question.state === 'one-patient' ? q.undoOneText : q.undoAnotherText,
+            text: question.state === 'one-patient' ? (revived ? q.undoLivesText : q.undoOneText) : q.undoAnotherText,
             confirm: q.undo,
             saved: q.undone,
         },
@@ -115,14 +130,14 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                 {question.state === 'open' ? (
                     <>
                         <Button variant="outline" disabled={processing} onClick={() => start('another-patient')}>
-                            {q.another}
+                            {another}
                         </Button>
                         <Button
                             variant="outline"
-                            disabled={processing || question.joined}
+                            disabled={processing || question.joined || question.passed}
                             onClick={() => start('one-patient')}
                         >
-                            {q.one}
+                            {one}
                         </Button>
                     </>
                 ) : (

@@ -775,7 +775,9 @@ own: the one before passes the identifier on (`former`) and keeps its versions a
 person. Whose record a message means is asked when the identifier may be over, when it had
 another holder (`reissued` is true) or was removed once (it is false), and when the message
 states a period that is not now
-(`src/feed/whose.rs`). A record that was removed passes its identifier on in the same way to
+(`src/feed/whose/`), and when its last day was taken back once it was over by a message not known to
+be the later one (`lifted`, #1437). One that agrees with nobody waits for a steward in that last
+case (`src/feed/waiting/`), unless it agrees with an earlier version of the patient held. A record that was removed passes its identifier on in the same way to
 a patient who does not agree with it, and is brought back only by one who does. An end stands
 until a message states another period, since a repeat of an old message states none. An ITI-8
 message whose EVN-2 is before that of the one that stated the period held (`own_stated_at`)

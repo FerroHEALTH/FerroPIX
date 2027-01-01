@@ -181,9 +181,9 @@ such a change as well.
 From 1 January, under a number whose last day is over:
 
 - a patient sent unchanged stays one patient, with a new period, with the old one or with none.
-  One without a full birth date or a given name does so only with the period sent before. One
-  such message is refused: it states a last day alone that another patient of that number had
-  too. Send a period with a first day;
+  One without a full birth date or a given name does so only with the period sent before. A
+  message with a last day alone that another patient of that number had too is of the one it alone
+  agrees with. Otherwise it is refused: send a period with a first day;
 - a change that states the period sent before stays with the patient. When that was a last day
   alone, such as the expiry date of a card, this holds only for a number that nobody else had
   and that was never removed;
@@ -266,10 +266,11 @@ ORDER BY l.person_id
 ```
 
 **Over ITI-104 the first day alone still takes a last day away,** also when the request is an old
-one that is sent again: a request says no time. The next patient without a first day can then be
-written over the one before. The answer now has a warning, which is expected when the source takes
-the last day away on purpose. When the request was an old one, send the patient again with the last
-day ([#1437](https://github.com/FerroHEALTH/FerroPIX/issues/1437)).
+one that is sent again: a request says no time. The answer now has a warning, which is expected when
+the source takes the last day away on purpose. When the request was an old one, send the patient
+again with the last day. Up to v0.0.80 the next patient without a first day could then be written
+over the one before. From v0.0.81 such a message waits for a data steward
+([A last day that is taken back](#a-last-day-that-is-taken-back-from-v0081)).
 
 ## A message about another person under a hospital's own number, from v0.0.79
 
@@ -602,6 +603,31 @@ It also lists adults. It misses two children for whom no pair ever waited. It sh
 number. A person it lists can well be one patient, such as a child who got a name since. Open each one in the console and compare the records with the papers. When
 they are of two children, undo the merge
 ([Undo a merge](steward-guide.md#undo-a-merge)): FerroPIX then keeps the two apart.
+
+## A last day that is taken back, from v0.0.81
+
+This concerns you when a source sends the last day of a number in an `authoritative` domain. When
+that day is over and a message takes it back without saying that it is the later one, the number can
+be the next patient's. A message under it that differs from the patient who has it in family name,
+first given name, birth date or sex now waits under **Same patient?**
+([What to answer](steward-guide.md#same-patient)). Up to v0.0.80 it was written over that patient when
+the given name or the birth date was the same.
+
+- **A marriage and a corrected birth date wait too.** One answer settles the messages after it. A source
+  that sends the first day of the number with the change, after the patient unchanged with that same
+  first day, is not asked about.
+- **Only what is taken back after the upgrade is marked.** Nothing in the store says which last days were
+  taken back before, so under those numbers a message is still treated as before.
+
+Count the numbers it reaches, after the upgrade and again each month. `taken_back` are those marked,
+and `over` those that are marked as soon as their last day is taken back:
+
+```sql
+SELECT count(*) FILTER (WHERE r.lifted) AS taken_back,
+       count(*) FILTER (WHERE r.own_over_at <= now()) AS over
+FROM pix.source_record r
+WHERE r.active AND r.removed_at IS NULL AND r.former = 0;
+```
 
 ## Rolling back
 

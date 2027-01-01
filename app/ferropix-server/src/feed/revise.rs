@@ -23,9 +23,11 @@ use crate::feed::link::candidates::{self, Binds};
 use crate::feed::link::passed;
 use crate::feed::order::Standing;
 use crate::feed::unclear::Holder;
+use crate::feed::waiting::death::Heard;
 use crate::feed::waiting::person;
 use crate::feed::waiting::reports::reported;
-use crate::feed::whose::{Periods, Target};
+use crate::feed::whose::Target;
+use crate::feed::whose::periods::Periods;
 use crate::feed::write::{self, Carried, Locked, Valid};
 use crate::feed::{
     Action, Applied, Context, Fed, FeedError, Feeder, announce, link, master, undone,
@@ -192,13 +194,23 @@ impl Feeder {
             let merge = undone::standing(&mut *transaction, subsumed.id).await?;
             return Err(FeedError::Subsumed(merge));
         }
+        // A steward said that both are one patient, so nothing is asked, unless the number had
+        // another patient since.
+        let settled = |one: &Locked| revising.said && !one.removed && !one.reissued();
+        if let Some(said) = locked.filter(settled) {
+            return Ok(Target {
+                locked: Some(said.asked(Holder::Settled)),
+                head,
+                from: None,
+            });
+        }
         let now = jiff::Timestamp::now();
         let elsewhen = periods.is_some_and(Periods::elsewhen);
         let numbered = identity.domain.kind == DomainKind::Authoritative;
         let holder = match identity.domain.kind {
             DomainKind::Authoritative => Holder::Asked,
             // A master identity of another manager can come to state another of its records.
-            _ if revising.master.is_some() || revising.said => Holder::Settled,
+            _ if revising.master.is_some() => Holder::Settled,
             _ => Holder::Local,
         };
         let unsure = |locked: &Locked| {
@@ -222,19 +234,22 @@ impl Feeder {
         };
         // Boxed, so the other messages do not carry its size.
         let of = (&identity.domain, &identity.own);
-        Box::pin(self.whose(transaction, (present, head), of, (patient, periods))).await
+        let at = revising.stated.and_then(|stated| stated.at);
+        let message = (patient, periods, at);
+        Box::pin(self.whose(transaction, (present, head), of, message)).await
     }
 
     /// Returns the record a message of `revising` with `patient` is written on, as [`Self::held`]
-    /// does, and how its periods stand to the one held of that record. A message that waits
+    /// does, how its periods stand to the one held of that record, and the message as it is
+    /// applied there. A message that waits
     /// with a question that stands on the record is refused here ([`waiting::ask`]).
-    async fn standing(
+    async fn standing<'m>(
         &self,
         transaction: &mut PgConnection,
-        (revising, patient, context): (&Revising<'_>, &Patient, &Context),
+        (revising, patient, context): (&Revising<'m>, &'m Patient, &Context),
         identity: &attempt::Identity,
         under: Option<&str>,
-    ) -> Result<(Target, Standing), FeedError> {
+    ) -> Result<(Target, Standing, Heard<'m>), FeedError> {
         let periods = own_periods(identity, patient, context);
         let fed = (revising, patient, periods.as_deref());
         let target = self.held(&mut *transaction, fed, identity, under).await?;
@@ -244,8 +259,27 @@ impl Feeder {
             Box::pin(waiting::ask(&mut *transaction, self, &asked, patient)).await?;
         }
         let held = (target.locked.map(|record| record.id), periods);
-        let stated = Standing::read(transaction, held, (revising, identity)).await?;
-        Ok((target, stated))
+        let stated = Standing::read(&mut *transaction, held, (revising, identity)).await?;
+        let message = (revising, patient, identity.domain.kind);
+        let said = self.heard(transaction, target.locked, message).await?;
+        Ok((target, stated, said))
+    }
+
+    /// Returns the message `patient` of `revising` under a number of a domain of `kind` as it is
+    /// applied on `locked`, where a steward's answer can keep a death that it does not state.
+    async fn heard<'m>(
+        &self,
+        transaction: &mut PgConnection,
+        locked: Option<Locked>,
+        (revising, patient, kind): (&Revising<'m>, &'m Patient, DomainKind),
+    ) -> Result<Heard<'m>, FeedError> {
+        let said = Heard::new(*revising, patient, kind);
+        let keeps = |one: &Locked| one.question.keeps() && !one.removed && !revising.said;
+        match locked.filter(keeps) {
+            // Boxed, so the other messages do not carry its size.
+            Some(record) => Box::pin(said.on(transaction, self, &record)).await,
+            None => Ok(said),
+        }
     }
 
     /// Returns the domains and the identity the message of `revising` with `patient` is fed under.
@@ -285,9 +319,9 @@ impl Feeder {
         };
         let under = opened.then_some(domains.fingerprint.as_str());
         let sent = (revising, message, context);
-        let (Target { locked, head, from }, mut stated) = self
-            .standing(&mut *transaction, sent, identity, under)
-            .await?;
+        let standing = self.standing(&mut *transaction, sent, identity, under);
+        let (Target { locked, head, from }, mut stated, said) = standing.await?;
+        let (revising, message) = (&said.revising, said.patient());
         let mut over = stands(&mut *transaction, (locked, &stated), identity).await?;
         let (mut lost, died) = (Vec::new(), person::dying(message, identity, domains));
         let completed = self
@@ -341,8 +375,8 @@ impl Feeder {
                 context,
             )
             .await?;
-        let dead = (patient, died);
-        told_apart(&mut *transaction, (&locked, &me), written.changed, dead).await?;
+        let dead = (patient, died, &said);
+        answered(&mut *transaction, (&locked, &me), written.changed, dead).await?;
         label::state(&mut *transaction, locked.id, label::stated(message)).await?;
         stated.file(&mut *transaction, locked.id, revising).await?;
         if !since {
@@ -503,6 +537,20 @@ fn unread_gender(patient: &Patient) -> bool {
         .as_ref()
         .is_some_and(|code| code.value.is_some());
     sent && !Part::Gender.read_in(patient)
+}
+
+/// Refuses a message that has to wait for a steward or is another patient's, as [`told_apart`]
+/// and [`Heard::settle`] say.
+async fn answered(
+    transaction: &mut PgConnection,
+    (locked, me): (&Locked, &link::Me<'_>),
+    changed: Changed,
+    (patient, stated, said): (&Patient, Option<BTreeSet<IdentifierKey>>, &Heard<'_>),
+) -> Result<(), FeedError> {
+    let dead = (patient, stated);
+    told_apart(&mut *transaction, (locked, me), changed, dead).await?;
+    let died = reported(patient).is_some();
+    said.settle(transaction, locked, died).await
 }
 
 /// Refuses a message under a number a system gives itself that `changed` the name or the birth

@@ -7,7 +7,7 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
 import { PersonsTable } from '@/components/question/compare';
-import { DeathAlert } from '@/components/question/death';
+import { DeathAlert, LivesAlert } from '@/components/question/death';
 import { JoinsAlert } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
@@ -19,13 +19,14 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
     const { record, messages } = question;
+    const title = question.lives ? q.livesTitle : q.title;
     setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
 
     return (
         <>
-            <Head title={q.title} />
+            <Head title={title} />
             <PageHeader
-                title={q.title}
+                title={title}
                 description={q.line(record.domain.name, format.moment(question.asked_at), question.times)}
                 primary={
                     <AppLink href={`/persons/${record.person}`} className={buttonVariants({ variant: 'outline' })}>
@@ -35,16 +36,19 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             />
             <LoggedNote>{q.logged}</LoggedNote>
             <DeathAlert death={question.death} />
+            <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
-            {question.joined ? <p className="text-sm">{q.joinedText}</p> : null}
+            {question.joined ? <p className="text-sm">{q.joinedText(question.lives ? q.died : q.another)}</p> : null}
+            {question.passed ? <p className="text-sm">{q.passedText(question.lives ? q.died : q.another)}</p> : null}
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (
                 <PersonsTable
                     left={record.demographics}
                     right={question.said}
                     deaths={[question.held_death, question.death]}
+                    lives={question.lives}
                     numbers={question.numbers}
-                    titles={[q.held, q.said]}
+                    titles={[question.passed ? q.had : q.held, q.said]}
                 />
             ) : (
                 <>

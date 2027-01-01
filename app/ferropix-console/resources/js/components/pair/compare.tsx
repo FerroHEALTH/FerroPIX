@@ -6,7 +6,7 @@ import { StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, Table
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
 import { masked, sexWord } from '@/lib/words';
-import type { Agreement, FieldEvidence, Pair, PairRecord } from '@/types/pair';
+import { isWaiting, type Agreement, type FieldEvidence, type Pair, type PairRecord } from '@/types/pair';
 
 const tones = { agree: 'ok', partial: 'warn', disagree: 'bad', absent: 'neutral' } as const;
 
@@ -170,7 +170,7 @@ export function Compare({ pair }: Readonly<{ pair: Pair }>) {
                 </div>
             </div>
             <div className="flex flex-col gap-4">
-                {pair.gone ? null : <IfLink pair={pair} />}
+                {isWaiting(pair) && !pair.gone ? <IfLink pair={pair} /> : null}
                 <WhyScore pair={pair} />
             </div>
         </div>

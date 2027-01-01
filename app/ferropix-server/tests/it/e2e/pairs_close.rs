@@ -78,7 +78,7 @@ async fn a_pair_by_a_mistyped_number_leaves_with_it_and_comes_back_with_it() {
     if !e2e_enabled() {
         return;
     }
-    let harness = registry(&[ADA, BEA]).await;
+    let harness = registry(&[ADA]).await;
     hospital(&harness, "H-1", BEA, 0).await;
     assert_eq!(vec!["open"], statuses(&harness).await, "under Ada's number");
     hospital(&harness, "H-1", BEA, 1).await;
@@ -140,7 +140,7 @@ async fn a_deferred_pair_leaves_too_and_an_answered_one_keeps_its_answer() {
         ("defer", r#","until":"2999-01-01""#, "withdrawn", 1),
         ("not-a-match", "", "not-a-match", 0),
     ] {
-        let harness = registry(&[ADA, BEA]).await;
+        let harness = registry(&[ADA]).await;
         hospital(&harness, "H-1", BEA, 0).await;
         let queued = queue(&harness, "").await;
         let read = candidate(&harness, &queued.rows[0].id).await;
@@ -175,9 +175,12 @@ async fn an_import_with_its_numbers_shifted_by_a_row_leaves_no_pair_once_it_is_p
         }
         let open = queue(&harness, "").await.total;
         if shift == 1 {
-            assert_eq!(8, open, "a pair for each row of the wrong file");
+            // Each row is a pair with whom its number names, and with whom its name and birth
+            // date do.
+            assert_eq!(16, open, "the pairs of the wrong file");
         } else {
             assert_eq!(0, open, "{:?}", statuses(&harness).await);
+            assert_eq!(8, withdrawn(&harness).await, "the pairs by a number");
         }
     }
     let persons: i64 =

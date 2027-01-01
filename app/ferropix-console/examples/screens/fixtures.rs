@@ -569,8 +569,18 @@ fn withdrawn() -> serde_json::Value {
         ),
         ("/evidence/fields/0/b", json!("Example")),
         ("/evidence/fields/0/agreement", json!("disagree")),
+        ("/evidence/fields/0/weight", json!(-5.2)),
         ("/evidence/fields/1/b", json!("Robin")),
         ("/evidence/fields/1/agreement", json!("disagree")),
+        ("/evidence/fields/1/weight", json!(-4.4)),
+        ("/evidence/fields/2/b", json!("1950-11-30")),
+        ("/evidence/fields/2/agreement", json!("disagree")),
+        ("/evidence/fields/2/weight", json!(-6.3)),
+        ("/b/demographics/birth_date", json!("1950-11-30")),
+        ("/score", json!(0.04)),
+        ("/grade", json!("certainly-not")),
+        ("/evidence/score", json!(0.04)),
+        ("/evidence/grade", json!("certainly-not")),
     ]
     .map(|(at, value)| (at.to_owned(), value));
     with(candidate(), changes)

@@ -261,6 +261,7 @@ test('a pair that closed by itself says why and asks nothing', async ({ page }) 
     await expect(page.getByRole('alert')).toContainText('This pair closed by itself');
     await expect(page.getByLabel('Reason')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Link records' })).toHaveCount(0);
+    await expect(page.getByText('If you link')).toHaveCount(0);
     await capture(page, 'pair-withdrawn');
 });
 

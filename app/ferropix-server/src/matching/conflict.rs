@@ -205,6 +205,15 @@ pub fn second_names_differ(a: &Subject, b: &Subject) -> bool {
     shared_name(a, b, other_second_names) && !shared_name(a, b, |x, y| !other_second_names(x, y))
 }
 
+/// Returns whether one name of `a` and one of `b` state the same family name and the same
+/// first given name, and neither their birth years nor their genders differ.
+///
+/// It is for a message that states no full birth date, which [`may_link_alone`] asks for.
+#[must_use]
+pub fn may_be_named(a: &Subject, b: &Subject) -> bool {
+    shared_name(a, b, |_, _| true) && conflicts(a, b).is_empty()
+}
+
 /// Returns whether the given name says that `a` and `b` are one child of a birth: both
 /// state one name and one full birth date, and it is the patient's own by one of the two
 /// ([`Subject::is_named`]).

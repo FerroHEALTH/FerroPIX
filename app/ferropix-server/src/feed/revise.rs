@@ -222,7 +222,9 @@ impl Feeder {
         };
         // Boxed, so the other messages do not carry its size.
         let of = (&identity.domain, &identity.own);
-        Box::pin(self.whose(transaction, (present, head), of, (patient, periods))).await
+        let at = revising.stated.and_then(|stated| stated.at);
+        let message = (patient, periods, at);
+        Box::pin(self.whose(transaction, (present, head), of, message)).await
     }
 
     /// Returns the record a message of `revising` with `patient` is written on, as [`Self::held`]

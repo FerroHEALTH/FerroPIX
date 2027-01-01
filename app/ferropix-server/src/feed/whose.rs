@@ -109,6 +109,16 @@ impl Periods {
         self.when == When::Now && longest.is_none_or(|one| one.period != period)
     }
 
+    /// Whether the message is `at` an earlier moment than the one `stated_at` which stated the
+    /// `period` held, and states it from the same first day.
+    fn before(&self, at: Option<Timestamp>, (period, stated_at): (&str, Option<i64>)) -> bool {
+        let stated = self.longest.as_ref().map_or("", |one| start(&one.period));
+        let older = at.zip(stated_at);
+        !stated.is_empty()
+            && stated == start(period)
+            && older.is_some_and(|(at, held)| at.as_microsecond() < held)
+    }
+
     /// Whether the message states the identifier for another time than now.
     pub(super) const fn elsewhen(&self) -> bool {
         matches!(self.when, When::Before | When::Later)
@@ -211,7 +221,8 @@ enum Whose {
 /// that the identifier of the present holder may be over.
 ///
 /// A period is no proof of a patient, since one insurer gives all its patients the same
-/// one: the holder it points to stands only while no other holder agrees better.
+/// one: the holder it points to stands only while no other holder agrees better. The last
+/// day alone of a former holder says nothing of a message that agrees with neither (#1435).
 fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whose {
     let agrees = former.iter().any(|holder| holder.agrees);
     let has_period = |one: &Holder| one.period != Held::Unstated;
@@ -223,8 +234,12 @@ fn whose(when: When, (present, over): (Holder, bool), former: &[Holder]) -> Whos
     };
     let (whose, holder) = match (stated, when) {
         (Some(_), _) if present.period == Held::Proof => return Whose::Unclear,
-        // Two holders with one last day: it is the former one's only when they alone agree.
+        // Two holders with one last day: it is of the one who alone agrees.
         (Some((_, one)), _) if has_period(&present) && one.agrees == present.agrees => {
+            return Whose::Unclear;
+        }
+        (Some(_), _) if has_period(&present) && present.agrees => (Whose::Present, present),
+        (Some((_, one)), _) if one.period == Held::Shared && !one.agrees && !present.agrees => {
             return Whose::Unclear;
         }
         _ if present.period == Held::Proof => (Whose::Present, present),
@@ -284,6 +299,10 @@ impl Target {
     }
 }
 
+/// What is held of the present holder: the period, whether it may be over, the demographics
+/// and when the message was that stated the period, in microseconds.
+type PresentRow = (Option<String>, bool, String, Option<i64>);
+
 /// A former holder.
 #[derive(sqlx::FromRow)]
 struct Former {
@@ -337,11 +356,12 @@ impl Feeder {
         transaction: &mut PgConnection,
         (present, head): (Locked, Option<Head>),
         (domain, own): (&Domain, &[u8; 32]),
-        (patient, periods): (&Patient, Option<&Periods>),
+        (patient, periods, at): (&Patient, Option<&Periods>, Option<Timestamp>),
     ) -> Result<Target, FeedError> {
         let fed = Subject::from_patient(patient, BTreeSet::new());
-        let (period, over, text): (Option<String>, bool, String) = sqlx::query_as(
-            "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text
+        let (period, over, text, stated_at): PresentRow = sqlx::query_as(
+            "SELECT r.own_period, coalesce(r.own_doubt_at <= now(), false), v.demographics::text,
+                    (extract(epoch FROM r.own_stated_at) * 1000000)::bigint
              FROM pix.source_record r
              JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
              WHERE r.id = $1",
@@ -362,25 +382,7 @@ impl Feeder {
                 Ok(Target::next(present.id))
             };
         }
-        let rows: Vec<Former> = sqlx::query_as(
-            "SELECT r.id, r.head_version AS head,
-                    (SELECT l.person_id FROM pix.link l
-                     WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
-                    extract(epoch FROM r.created_at)::bigint AS began,
-                    CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
-                    v.demographics::text
-             FROM pix.source_record r
-             JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-             WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
-               AND r.active
-             ORDER BY r.former
-             FOR UPDATE OF r",
-        )
-        .bind(domain.id.uuid())
-        .bind(own.as_slice())
-        .fetch_all(&mut *transaction)
-        .await
-        .map_err(store)?;
+        let rows = former_holders(transaction, domain, own).await?;
         let past = present.reissued() || present.returned();
         let on_file = period.as_deref();
         let proof = periods
@@ -394,7 +396,9 @@ impl Feeder {
                     &fed,
                     periods,
                     (&one.demographics, one.period.as_deref()),
-                    true,
+                    one.period
+                        .as_deref()
+                        .is_some_and(|held| !start(held).is_empty()),
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -404,10 +408,22 @@ impl Feeder {
             && periods
                 .zip(on_file)
                 .is_some_and(|(all, held)| all.restart(held));
-        match whose(when, (holder, over), &former) {
+        // An older message about the period held is of the patient it is held of (#1440).
+        let earlier = periods.zip(on_file).is_some_and(|(all, held)| {
+            all.before(at, (held, stated_at)) && !rows.iter().any(|one| begin_alike(held, one))
+        });
+        let found = if earlier {
+            Whose::Present
+        } else {
+            whose(when, (holder, over), &former)
+        };
+        // A last day that a former holder has too, or a day two began on, does not say who.
+        let stated = |one: &Holder| one.period != Held::Unstated;
+        let shared = stated(&holder) && former.iter().any(stated);
+        let doubted = found == Whose::Present && (!holder.agrees || shared);
+        match found {
             Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),
-            // Two patients can begin on one day, so the period alone does not say who.
-            Whose::Present if !holder.agrees && was_said(transaction, &rows, &fed).await? => {
+            Whose::Present if doubted && was_said(transaction, &rows, (&fed, &text)).await? => {
                 Err(FeedError::HolderUnclear(late(when)))
             }
             Whose::Present => Ok(Target {
@@ -442,7 +458,7 @@ impl Feeder {
 
     /// Holds that the locked records `subsumed`, of which the message states `patient`,
     /// and `kept` are one patient, when the identifier of one of them may be another's by
-    /// now.
+    /// now, or was removed once.
     ///
     /// # Errors
     /// [`FeedError::HolderUnclear`] when they do not agree.
@@ -456,7 +472,7 @@ impl Feeder {
         let now = Timestamp::now();
         let mut unsure = false;
         for one in [subsumed, kept] {
-            unsure |= one.unsure(now) || (one.returned() && may_be_over(transaction, one).await?);
+            unsure |= one.unsure(now) || one.returned();
         }
         if !unsure {
             return Ok(());
@@ -478,23 +494,49 @@ impl Feeder {
     }
 }
 
-/// Whether the identifier of the locked `record` may be over by its period.
-async fn may_be_over(connection: &mut PgConnection, record: &Locked) -> Result<bool, FeedError> {
-    let sql = "SELECT coalesce(own_doubt_at <= now(), false) FROM pix.source_record WHERE id = $1";
-    let over = sqlx::query_scalar(sql).bind(record.id.uuid());
-    over.fetch_one(connection).await.map_err(store)
+/// Reads and locks the former holders of the identifier `own` in `domain`, the last one first.
+async fn former_holders(
+    connection: &mut PgConnection,
+    domain: &Domain,
+    own: &[u8; 32],
+) -> Result<Vec<Former>, FeedError> {
+    sqlx::query_as(
+        "SELECT r.id, r.head_version AS head,
+                (SELECT l.person_id FROM pix.link l
+                 WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
+                extract(epoch FROM r.created_at)::bigint AS began,
+                CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
+                v.demographics::text
+         FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+         WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
+           AND r.active
+         ORDER BY r.former
+         FOR UPDATE OF r",
+    )
+    .bind(domain.id.uuid())
+    .bind(own.as_slice())
+    .fetch_all(connection)
+    .await
+    .map_err(store)
 }
 
 /// Whether `fed` agrees with a stored version of one of the `former` holders, those of a
 /// removed record too: it is then an earlier message about them that came late.
+///
+/// One without a full birth date agrees with nobody, so its name decides: it is one of theirs
+/// when it has their name and not that of the `present` holder (#1431).
 async fn was_said(
     connection: &mut PgConnection,
     former: &[Former],
-    fed: &Subject,
+    (fed, present): (&Subject, &str),
 ) -> Result<bool, FeedError> {
     if former.is_empty() {
         return Ok(false);
     }
+    let present = Subject::from_patient(&demographics::patient(present)?, BTreeSet::new());
+    let by_name =
+        fed.birth.is_none_or(|birth| birth.day.is_none()) && !conflict::may_be_named(&present, fed);
     let records: Vec<Uuid> = former.iter().map(|one| one.id).collect();
     let versions: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT demographics::text FROM pix.source_record_version
@@ -507,7 +549,9 @@ async fn was_said(
     for version in versions {
         let theirs = demographics::patient(&version)?;
         let theirs = Subject::from_patient(&theirs, BTreeSet::new());
-        if conflict::may_link_alone(&theirs, fed) {
+        if conflict::may_link_alone(&theirs, fed)
+            || (by_name && conflict::may_be_named(&theirs, fed))
+        {
             return Ok(true);
         }
     }
@@ -692,7 +736,7 @@ mod tests {
     }
 
     #[test]
-    fn a_last_day_two_holders_have_is_the_former_ones_only_when_they_alone_agree() {
+    fn a_last_day_two_holders_have_is_of_the_one_who_alone_agrees() {
         let (shared, held) = (
             Holder {
                 agrees: true,
@@ -713,7 +757,23 @@ mod tests {
             let told = whose(When::Before, (SHARED, over), &[held]);
             assert_eq!(Whose::Former(0), told);
             let told = whose(When::Before, (shared, over), &[PERIOD]);
-            assert_eq!(Whose::Unclear, told);
+            assert_eq!(Whose::Present, told);
+        }
+    }
+
+    #[test]
+    fn a_last_day_alone_of_a_former_holder_is_theirs_only_when_they_agree() {
+        let theirs = Holder {
+            agrees: true,
+            ..SHARED
+        };
+        for over in [false, true] {
+            for when in ALL {
+                let told = whose(when, (NOTHING, over), &[SHARED]);
+                assert_eq!(Whose::Unclear, told, "{when:?}");
+            }
+            let told = whose(When::Before, (NOTHING, over), &[theirs]);
+            assert_eq!(Whose::Former(0), told);
         }
     }
 

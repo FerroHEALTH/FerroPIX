@@ -649,7 +649,7 @@ mod tests {
         let family = FAMILY_NAMES[0].to_lowercase();
         let given = GIVEN_NAMES[0].to_lowercase();
         let mother = FAMILY_NAMES[1].to_lowercase();
-        let expected: [Vec<u8>; 4] = [
+        let expected: [Vec<u8>; 5] = [
             [
                 vec![0, 0, 0],
                 vec![2],

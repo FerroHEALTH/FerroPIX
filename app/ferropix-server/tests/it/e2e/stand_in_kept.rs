@@ -119,6 +119,36 @@ async fn a_score_does_not_take_the_number_of_the_mother_for_that_of_a_child() {
     assert_eq!(3, persons.len(), "{persons:?}");
 }
 
+#[tokio::test]
+async fn a_score_joins_no_two_young_children_whose_names_may_be_of_two() {
+    if !e2e_enabled() {
+        return;
+    }
+    let born = ago(400);
+    let second = |given: &str| of(&born, &["Maria", given], json!({}));
+    for (first, other, one) in [
+        (emma(&born), of(&born, &["Baby girl"], json!({})), false),
+        (second("Ada"), second("Eva"), false),
+        (emma(&born), emma(&born), true),
+    ] {
+        let harness = Harness::start_with(synthetic_seeds(), |settings| {
+            settings.matching.auto_link = true;
+        })
+        .await;
+        for (system, value, mut said) in [
+            (HOSPITAL_DOMAIN, "H-1", first),
+            (LABORATORY_DOMAIN, "L-1", other),
+        ] {
+            said["identifier"] = json!([{"system": system, "value": value}]);
+            said["gender"] = json!("female");
+            said["address"] =
+                json!([{"line": ["Kade 1"], "city": "Voorbeeld", "postalCode": "1234 AB"}]);
+            fed(&harness, system, value, &said).await;
+        }
+        assert_eq!(one, joined(&harness).await);
+    }
+}
+
 /// Feeds a child of 400 days called `family`, as `value` of `system`, with [`FILLER`].
 async fn filled(harness: &Harness, system: &str, value: &str, family: &str) {
     let numbers = json!({"identifier": [

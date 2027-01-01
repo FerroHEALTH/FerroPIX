@@ -368,6 +368,10 @@ pub struct Subject {
     /// with, which may be the stand-in of a child who is named since.
     #[serde(rename = "f", skip_serializing_if = "std::ops::Not::not")]
     pub renamed: bool,
+    /// The names earlier versions of the record had and its Source does not state any more
+    /// ([`Subject::was_called`]).
+    #[serde(skip)]
+    pub once: Vec<Name>,
     /// The places in `names` of those given for want of one (`crate::matching::placeholder`).
     #[serde(skip)]
     pub placeholders: Vec<usize>,
@@ -489,6 +493,7 @@ impl Subject {
             stand_in,
             renamed,
             placeholders,
+            once: Vec::new(),
             names: names.into_iter().map(|(_, _, name)| name).collect(),
             birth: patient
                 .birth_date
@@ -537,25 +542,22 @@ impl Subject {
     }
 
     /// Returns whether its Source may have taken the first given name of `name` back: another
-    /// one leads, and one of its names is no longer in use.
+    /// one leads, and one of its names is no longer in use, or only an earlier version had `name`.
     #[must_use]
     pub fn took_back(&self, name: &Name) -> bool {
         let lead = self.names.iter().find_map(|name| name.given.first());
-        self.renamed && name.given.first() != lead
+        self.once.contains(name) || (self.renamed && name.given.first() != lead)
     }
 
-    /// Takes each of `names` with another first given name than the one it leads with, as a name
-    /// its Source calls `old`.
+    /// Takes each of `names`, which earlier versions had, that the record does not state now with
+    /// its family and first given name.
     pub fn was_called(&mut self, names: &[Name]) {
-        let lead = self.names.iter().find_map(|name| name.given.first());
-        let Some(lead) = lead.cloned() else {
-            return;
-        };
         for name in names {
-            let other = name.given.first().is_some_and(|given| *given != lead);
-            if other && !self.names.contains(name) {
+            let stated =
+                |one: &Name| one.family == name.family && one.given.first() == name.given.first();
+            if !self.names.iter().any(stated) {
                 self.names.push(name.clone());
-                self.renamed = true;
+                self.once.push(name.clone());
             }
         }
     }
@@ -595,6 +597,7 @@ impl fmt::Debug for Subject {
             .field("names", &self.names.len())
             .field("stand_in", &self.stand_in)
             .field("renamed", &self.renamed)
+            .field("once", &self.once.len())
             .field("placeholders", &self.placeholders.len())
             .field("birth", &self.birth.is_some())
             .field("birth_month", &self.birth_month.is_some())

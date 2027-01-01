@@ -284,6 +284,15 @@ async fn hold_apart(
                 .map(|person| (person, Conflict::TwoNumbers)),
         );
     }
+    let asked = mine.iter().any(|person| kept.is_asked(*person));
+    ranked.retain(|ranked| {
+        let person = ranked.person;
+        let waits = !stays(person) && (asked || kept.is_asked(person));
+        if waits {
+            taken_out.insert(person, Conflict::Unnamed);
+        }
+        !waits
+    });
     Ok(taken_out)
 }
 

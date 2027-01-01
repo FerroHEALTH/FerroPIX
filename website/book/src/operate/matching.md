@@ -180,7 +180,14 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   the child it is about. **A name the hospital replaced counts as well.** When it calls one twin
   Emma and a late record still says "Baby", that record waits for you beside the twin who is
   "Baby" too, also when that twin died, and whether or not the hospital keeps "Baby" as an old name of
-  Emma: FerroPIX has the earlier versions of her record. Link the late record to the child it is about.
+  Emma: FerroPIX has the earlier versions of her record, and of a record the hospital merged into it. This holds
+  for a child under five, or a pair that waits since then, and only while both children carry the number. Had
+  Emma her own number in its place before the late record came, was her record removed, or was she never
+  "Baby" in FerroPIX, then the late record joins the other child. With `auto_link` on, a score alone can
+  still join it when they share no number. Link the late record to the child it is about.
+- **An open question stays open.** While a pair waits because no name tells two children apart, no message
+  joins either record to anybody: not when the other twin gets another number or is removed, and not when it
+  states an own number. Your answer ends it.
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected

@@ -534,7 +534,9 @@ async fn link_alone(
     {
         return Ok(Err(Conflict::TwoNumbers));
     }
-    if !other.tells(me) || (waits && conflict::of_two_children(me.subject, &other.subject)) {
+    let asked = kept.is_asked(older.person) || kept.is_asked(younger.person);
+    if asked || !other.tells(me) || (waits && conflict::of_two_children(me.subject, &other.subject))
+    {
         return Ok(Err(Conflict::Unnamed));
     }
     let (older, younger) = (older.person, younger.person);

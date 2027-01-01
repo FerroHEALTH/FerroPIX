@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 use fhir_types::r4::patient::Patient;
 use jiff::Timestamp;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
+use crate::feed::change::Stated;
 use crate::feed::unclear::{self, Unclear};
 use crate::feed::write::{self, Head, Locked};
 use crate::feed::{FeedError, Feeder, attempt, ended, store, waiting};
@@ -27,8 +27,12 @@ use crate::matching::{conflict, placeholder};
 use crate::store::record::{self, Domain, RecordId};
 use crate::store::{StoreError, demographics};
 
+use self::former::{Former, former_holders, said_by, undated, was_said};
+use self::little::Present;
 use self::periods::{Periods, When, start};
 
+mod former;
+mod little;
 pub(super) mod periods;
 
 /// What the period that is held of a holder says of the message.
@@ -179,25 +183,6 @@ impl Target {
 /// and when the message was that stated the period, in microseconds.
 type PresentRow = (Option<String>, bool, String, Option<i64>);
 
-/// A former holder.
-#[derive(sqlx::FromRow)]
-struct Former {
-    /// The record.
-    id: Uuid,
-    /// Its head version.
-    head: i32,
-    /// Its person.
-    person: Option<Uuid>,
-    /// When it began, as [`record::began`] reads it.
-    began: i64,
-    /// The period held of it, `None` for a record that was removed.
-    period: Option<String>,
-    /// Its demographics.
-    demographics: String,
-    /// Whether an answer keeps a death on it.
-    death_kept: bool,
-}
-
 /// Whether the `period` held of the present holder says who a message means that states it among
 /// `periods`, beside the `former` ones. `past` says that the identifier had another holder or was
 /// removed once.
@@ -234,7 +219,7 @@ impl Feeder {
         transaction: &mut PgConnection,
         (present, head): (Locked, Option<Head>),
         (domain, own): (&Domain, &[u8; 32]),
-        (patient, periods, at): (&Patient, Option<&Periods>, Option<Timestamp>),
+        (patient, periods, stated): (&Patient, Option<&Periods>, Option<Stated>),
     ) -> Result<Target, FeedError> {
         let fed = Subject::from_patient(patient, BTreeSet::new());
         let (period, over, text, stated_at): PresentRow = sqlx::query_as(
@@ -248,37 +233,32 @@ impl Feeder {
         .fetch_one(&mut *transaction)
         .await
         .map_err(store)?;
-        if present.removed {
-            return if common(&fed, periods, (&text, None), false)?.agrees {
-                Ok(Target {
-                    locked: Some(present),
-                    head,
-                    from: None,
-                })
-            } else {
-                ended::pass_on(transaction, &self.store, present.id).await?;
-                Ok(Target::next(present.id))
-            };
-        }
         let rows = former_holders(transaction, domain, own).await?;
+        let holds = Present {
+            record: &present,
+            demographics: &text,
+            head: head.as_ref(),
+            over: over || present.removed,
+        };
+        let message = (patient, &fed, stated);
+        // Boxed, so the other messages do not carry its size.
+        let repeats = Box::pin(self.repeats(transaction, &holds, message, &rows)).await?;
+        if present.removed {
+            let agrees = repeats || common(&fed, periods, (&text, None), false)?.agrees;
+            return self
+                .after_removal(transaction, (present, head), agrees)
+                .await;
+        }
         let past = present.reissued() || present.returned() || present.lifted();
         let on_file = period.as_deref();
         let proof = periods
             .zip(on_file)
             .is_some_and(|(all, held)| proves(held, all, past, &rows));
-        let holder = common(&fed, periods, (&text, on_file), proof)?;
+        let mut holder = common(&fed, periods, (&text, on_file), proof)?;
+        holder.agrees |= repeats;
         let former = rows
             .iter()
-            .map(|one| {
-                common(
-                    &fed,
-                    periods,
-                    (&one.demographics, one.period.as_deref()),
-                    one.period
-                        .as_deref()
-                        .is_some_and(|held| !start(held).is_empty()),
-                )
-            })
+            .map(|one| one.in_common(&fed, periods))
             .collect::<Result<Vec<_>, _>>()?;
         let when = periods.map_or(When::Unsaid, |periods| periods.when);
         // Another first day than the one held is a next holder's, or the present one's anew.
@@ -288,7 +268,8 @@ impl Feeder {
                 .is_some_and(|(all, held)| all.restart(held));
         // An older message about the period held is of the patient it is held of (#1440).
         let earlier = periods.zip(on_file).is_some_and(|(all, held)| {
-            all.before(at, (held, stated_at)) && !rows.iter().any(|one| begin_alike(held, one))
+            all.before(stated.and_then(|one| one.at), (held, stated_at))
+                && !rows.iter().any(|one| begin_alike(held, one))
         });
         let found = if earlier {
             Whose::Present
@@ -296,8 +277,7 @@ impl Feeder {
             whose(when, (holder, over), &former)
         };
         // A last day that a former holder has, or a day two began on, does not say who.
-        let stated = |one: &Holder| one.period != Held::Unstated;
-        let shared = former.iter().any(stated);
+        let shared = former.iter().any(|one| one.period != Held::Unstated);
         let doubted = found == Whose::Present && (!holder.agrees || shared);
         match found {
             Whose::Present if renewed => Err(FeedError::HolderUnclear(Unclear::Renewed)),
@@ -339,6 +319,25 @@ impl Feeder {
                 Box::pin(self.lifted(transaction, (present, head), (&fed, patient))).await
             }
         }
+    }
+
+    /// Returns the record a message is a version of under the number of the removed record
+    /// `present`: that one when the message `agrees` with it, and a new one that gets the number.
+    async fn after_removal(
+        &self,
+        transaction: &mut PgConnection,
+        (present, head): (Locked, Option<Head>),
+        agrees: bool,
+    ) -> Result<Target, FeedError> {
+        if agrees {
+            return Ok(Target {
+                locked: Some(present),
+                head,
+                from: None,
+            });
+        }
+        ended::pass_on(transaction, &self.store, present.id).await?;
+        Ok(Target::next(present.id))
     }
 
     /// Lets the locked record `present` pass its identifier on to `patient`, the next one, and
@@ -421,84 +420,6 @@ impl Feeder {
             Err(FeedError::HolderUnclear(Unclear::Merge))
         }
     }
-}
-
-/// Reads and locks the former holders of the identifier `own` in `domain`, the last one first.
-async fn former_holders(
-    connection: &mut PgConnection,
-    domain: &Domain,
-    own: &[u8; 32],
-) -> Result<Vec<Former>, FeedError> {
-    sqlx::query_as(
-        "SELECT r.id, r.head_version AS head,
-                (SELECT l.person_id FROM pix.link l
-                 WHERE l.record_id = r.id AND upper_inf(l.valid)) AS person,
-                extract(epoch FROM r.created_at)::bigint AS began,
-                CASE WHEN r.removed_at IS NULL THEN r.own_period END AS period,
-                v.demographics::text, r.death_kept
-         FROM pix.source_record r
-         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-         WHERE r.domain_id = $1 AND r.identifier_hmac = $2 AND r.former > 0
-           AND r.active
-         ORDER BY r.former
-         FOR UPDATE OF r",
-    )
-    .bind(domain.id.uuid())
-    .bind(own.as_slice())
-    .fetch_all(connection)
-    .await
-    .map_err(store)
-}
-
-/// Whether `fed` agrees with a stored version of one of the `former` holders, those of a
-/// removed record too: it is then an earlier message about them that came late.
-///
-/// One without a full birth date agrees with nobody, so its name decides: it is one of theirs
-/// when it has their name and not that of the `present` holder (#1431).
-async fn was_said(
-    connection: &mut PgConnection,
-    former: &[Former],
-    (fed, present): (&Subject, &str),
-) -> Result<bool, FeedError> {
-    if former.is_empty() {
-        return Ok(false);
-    }
-    let present = Subject::from_patient(&demographics::patient(present)?, BTreeSet::new());
-    let by_name = undated(fed) && !conflict::may_be_named(&present, fed);
-    let records = former.iter().map(|one| one.id).collect();
-    said_by(connection, records, (fed, by_name)).await
-}
-
-/// Whether `fed` states no full birth date.
-fn undated(fed: &Subject) -> bool {
-    fed.birth.is_none_or(|birth| birth.day.is_none())
-}
-
-/// Whether `fed` agrees with a stored version of one of `records`, or, when it goes `by_name`,
-/// has the name of one.
-async fn said_by(
-    connection: &mut PgConnection,
-    records: Vec<Uuid>,
-    (fed, by_name): (&Subject, bool),
-) -> Result<bool, FeedError> {
-    let versions: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT demographics::text FROM pix.source_record_version
-         WHERE record_id = ANY($1)",
-    )
-    .bind(records)
-    .fetch_all(connection)
-    .await
-    .map_err(store)?;
-    for version in versions {
-        let theirs = demographics::patient(&version)?;
-        let theirs = Subject::from_patient(&theirs, BTreeSet::new());
-        if conflict::may_link_alone(&theirs, fed)
-            || (by_name && conflict::may_be_named(&theirs, fed))
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Returns what the patient `fed` changes of the `features` of the head of `record`, and

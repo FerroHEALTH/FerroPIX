@@ -548,9 +548,16 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   let a steward look at the patient afterwards, and take the record out when it is linked to
   records of the wrong person. Never do this for the next holder of a number: it writes over
   the one before.
-- **A patient without a full birth date or a given name needs the period each time.** When
-  their number had another holder before, nothing else says that the message is theirs, so
-  each message without a period is refused. Send the period with it.
+- **A patient without a full birth date or a given name: send them unchanged first.** When their
+  number had another holder before or was removed once, a message is theirs only when all it says
+  is what FerroPIX holds of them. Over ITI-104 that is the whole patient. Such a message may set the
+  first day of the number. Then send the change with that same first day. It is refused when:
+  - it could be about a former holder as well, or about a child under five whose number may have
+    passed on, such as twins without a name: send the period held, with its first day, each time;
+  - a question about the number waits for a data steward: let them answer it first.
+
+  After a removal the same message gets the record back, but not for a child under five, who
+  gets a new record.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

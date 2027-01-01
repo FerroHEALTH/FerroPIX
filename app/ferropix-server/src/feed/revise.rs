@@ -238,8 +238,7 @@ impl Feeder {
         };
         // Boxed, so the other messages do not carry its size.
         let of = (&identity.domain, &identity.own);
-        let at = revising.stated.and_then(|stated| stated.at);
-        let message = (patient, periods, at);
+        let message = (patient, periods, revising.stated);
         Box::pin(self.whose(transaction, (present, head), of, message)).await
     }
 

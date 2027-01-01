@@ -797,6 +797,10 @@ nothing whatever its time, and is told:
    of the former ones is compared with it too: two patients can begin on one day.
 2. Its name and birth date agree with the present holder's on what a shared number asks
    before it joins two records: the present holder. Only what the message itself states counts.
+   One without a given name or a full birth date cannot agree: it is the present holder's when
+   applying it changes nothing stored, no stored version of a former holder can be of the same
+   patient and no question waits (`src/feed/whose/little.rs`, #1417). A child under five is left
+   out once the identifier may be over or was removed, since two of one birth can have no name.
 3. The identifier may be over: a new patient. The two are always a pair for a steward, with
    the `number_passed_on` conflict, and the Source is warned.
 4. The present holder has it still, and it had others, was removed once or the period is not

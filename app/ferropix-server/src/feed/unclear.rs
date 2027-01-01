@@ -111,7 +111,7 @@ impl Unclear {
                 "nothing is stored: a data steward said that this is another patient than the one who has this identifier; the identifier passed on: send the one who has it first, unchanged with the end of Patient.identifier.period, then this one; mistyped: send the right identifier; is it the same patient after all: ask the data steward"
             }
             Self::Past => {
-                "not yet in the index, kept for a data steward: this identifier was another patient's before or was removed once, and the message does not say whether it is about the patient who has it now; do not send it again: it is applied as the data steward answers, to the same patient or to the next one"
+                "not yet in the index, kept for a data steward: this identifier was another patient's before or was removed once, and the message does not say whether it is about the patient who has it now; do not send it again unless the data steward asks for it: the steward says whether it is of that patient, of the next one or of neither"
             }
             Self::Whose => {
                 "nothing is stored: this identifier was another patient's before or was removed once, and the message does not say whose it is; the patient it is stored for now: send them unchanged first, with a Patient.identifier.period that includes today and states the first day, then the change of that same person with that same period; a former patient: send the period that was sent before; the next patient: send the one it is stored for now first, unchanged with the end of the period, then this one"
@@ -126,7 +126,7 @@ impl Unclear {
                 "nothing is stored: the patient who has this identifier was sent with another first day of it, and differs in name, birth date or sex; the same patient: send them as they were with the new Patient.identifier.period first, then the change; another patient: send the one who has it first with the end of the period, then this one"
             }
             Self::Removal => {
-                "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; send the patient with the end of Patient.identifier.period instead, or ask the data steward"
+                "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; ask the data steward first when a message waits; or else send the patient with the end of Patient.identifier.period instead"
             }
             Self::Merge => {
                 "nothing is merged: one identifier may be over or had another patient, and the two patients differ in name, birth date or sex; send the patient under the surviving identifier, then the merge again, or let a steward join them"
@@ -164,7 +164,7 @@ impl Unclear {
                 "nothing is stored: a data steward said that this is another patient than the one who has this number; passed on: first that patient with a last day in CX-8, then this; mistyped: the right one; the same after all: ask the data steward; new MSH-10"
             }
             Self::Past => {
-                "not yet in the index, kept for a data steward: this number was another patient's before or was removed once, and the message does not say whose it is; do not send it again: it is applied as the data steward answers"
+                "not yet in the index, kept for a data steward: this number was another patient's before or was removed once, and the message does not say whose it is; do not send it again unless the data steward asks for it"
             }
             Self::Whose | Self::Removal => {
                 "nothing is stored: whose number is this? the stored patient: send them unchanged with the first day in CX-7, then their change with it; a former one: the days sent before; the next: first the stored one with a last day in CX-8, then this; new MSH-10"

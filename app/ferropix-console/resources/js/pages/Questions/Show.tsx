@@ -19,7 +19,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
     const { record, messages } = question;
-    const title = question.lives ? q.livesTitle : q.title;
+    const title = question.lives ? q.livesTitle : question.passes_on ? q.whose : q.title;
     setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
 
     return (
@@ -38,6 +38,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             <DeathAlert death={question.death} />
             <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
+            {question.passes_on && question.state === 'open' ? <p className="text-sm">{q.whoseText}</p> : null}
             {question.joined ? <p className="text-sm">{q.joinedText(question.lives ? q.died : q.another)}</p> : null}
             {question.passed ? <p className="text-sm">{q.passedText(question.lives ? q.died : q.another)}</p> : null}
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}

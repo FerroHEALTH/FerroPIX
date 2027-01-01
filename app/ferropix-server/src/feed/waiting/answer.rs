@@ -50,7 +50,10 @@ pub struct Answer {
 }
 
 /// Returns the last message that waits for `question`.
-async fn last(connection: &mut PgConnection, question: Uuid) -> Result<Option<Uuid>, StoreError> {
+pub(super) async fn last(
+    connection: &mut PgConnection,
+    question: Uuid,
+) -> Result<Option<Uuid>, StoreError> {
     let sql = "SELECT id FROM pix.waiting_message WHERE question_id = $1 ORDER BY id DESC LIMIT 1";
     let last = sqlx::query_scalar(sql).bind(question);
     Ok(last.fetch_optional(connection).await?)
@@ -82,16 +85,16 @@ pub struct Answered {
 }
 
 /// The record a question is about, locked with its question in the order a feed takes them.
-struct Asked {
-    record: RecordId,
-    version: i32,
+pub(super) struct Asked {
+    pub(super) record: RecordId,
+    pub(super) version: i32,
     person: Option<PersonId>,
     before: Option<Vec<u8>>,
 }
 
 /// Locks the record of `question` and the question, which has to be in `state`. A merge of the
 /// number closed the link of the record, whose person is the one of the latest link then.
-async fn asked(
+pub(super) async fn asked(
     connection: &mut PgConnection,
     question: Uuid,
     state: &str,
@@ -125,7 +128,7 @@ async fn asked(
 }
 
 /// Records the answer of kind `kind` to a question on `asked`.
-async fn recorded(
+pub(super) async fn recorded(
     connection: &mut PgConnection,
     (kind, asked): (&str, &Asked),
     reason: &str,
@@ -439,14 +442,7 @@ pub async fn another(
     }
     stand(&mut transaction, asked.record).await?;
     let answered = recorded(&mut transaction, (ANOTHER, &asked), &answer.reason, context).await?;
-    Ok((
-        transaction,
-        Answered {
-            written: passes.is_some(),
-            minted,
-            ..answered
-        },
-    ))
+    Ok((transaction, Answered { minted, ..answered }))
 }
 
 /// Says that messages are of the patient `record` holds, as the answer to a question that asks
@@ -461,7 +457,7 @@ const fn of(record: RecordId, whose: bool) -> Said {
 
 /// The record that passes its number on when `question` is answered with another patient, `None`
 /// when that is of no patient without a question, or passed on already.
-async fn passes(
+pub(super) async fn passes(
     connection: &mut PgConnection,
     question: Uuid,
 ) -> Result<Option<RecordId>, StoreError> {
@@ -621,12 +617,11 @@ type Kept = (Uuid, i32, String, Option<Vec<u8>>, Option<i32>, bool);
 
 /// Undoes the answer to a question.
 ///
-/// After [`one`] the record holds the patient again whom it
-/// held before, with what they were sent since, and the other person is another
-/// patient from now on. It is refused while a merge of the answer stands, and as stale
-/// once its Source changed the record since, whose change it would take away. After [`another`] the
-/// question is as if it was never asked, and the next message of that person asks it. The
-/// caller commits.
+/// After [`one`] the record holds the patient again whom it held before, with what they were sent
+/// since, and the other person is another patient from now on. It is refused while a merge of the
+/// answer stands, and as stale once its Source changed the record since, whose change it would
+/// take away. After [`another`] the question is as if it was never asked, and the next message of
+/// that person asks it. After "neither" it is stale: nothing was kept. The caller commits.
 ///
 /// # Errors
 /// As [`one`].

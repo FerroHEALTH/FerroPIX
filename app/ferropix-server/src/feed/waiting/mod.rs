@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use fhir_types::codec::Json as _;
+use fhir_types::r4::identifier::Identifier;
 use fhir_types::r4::patient::Patient;
 use jiff::tz::Offset;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,7 @@ use crate::store::seal::{IdentifierValue, SealError, Sealer};
 
 pub mod answer;
 pub(super) mod death;
+pub mod neither;
 pub(super) mod person;
 pub mod reports;
 pub mod watch;
@@ -325,9 +327,53 @@ pub(super) async fn asks_whose(
     .map_err(store)
 }
 
+/// Whether an unchanged message `patient` of the patient of `record`, which states the parts
+/// `stated`, leaves the questions there as they are: each asks whose the number is, and the message
+/// does not say that somebody lives whose death waits.
+pub(super) async fn untouched(
+    connection: &mut PgConnection,
+    record: RecordId,
+    (patient, stated): (&Patient, Option<Stated>),
+) -> Result<bool, FeedError> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM pix.holder_question
+             WHERE record_id = $1
+               AND (state = 'open' AND (NOT whose OR death AND $2)
+                    OR state = 'another' AND kept_death IS NULL))",
+    )
+    .bind(record.uuid())
+    .bind(death::lives(patient, stated))
+    .fetch_one(connection)
+    .await
+    .map_err(store)
+}
+
+/// Whether the whole patient `later` states each part that `before` states too, with the first day
+/// of a number: under a number that two patients can have, a message that leaves one out can be of
+/// the other one.
+fn covers(later: &Patient, before: &Patient) -> bool {
+    let parts = |patient: &Patient| {
+        let read = subject(patient);
+        let dated = |one: &Identifier| one.period.is_some();
+        [
+            !firsts(&read).is_empty(),
+            read.birth.is_some_and(|birth| birth.day.is_some()),
+            patient.birth_date.is_some(),
+            patient.gender.is_some(),
+            !patient.address.is_empty(),
+            !patient.telecom.is_empty(),
+            patient.identifier.iter().any(dated),
+        ]
+    };
+    let both = parts(later).into_iter().zip(parts(before));
+    both.into_iter().all(|(now, then)| now || !then)
+}
+
 /// Ends each question on the locked `record`, whose number passed on to the patient `next`, that
 /// asks about them: they have a record of their own now. One that reports a death `next` does not
-/// state stays for a steward.
+/// state stays for a steward, and so does one that asks whose the number is: nothing it says tells
+/// the two apart, so nobody knows that `next` is the one it asks about.
 pub(super) async fn passed(
     connection: &mut PgConnection,
     feeder: &Feeder,
@@ -338,7 +384,9 @@ pub(super) async fn passed(
     let domains = feeder.store.domains().read(&mut *connection).await?;
     let told = Told::of(&mut *connection, record).await?;
     for Open { id, whose, waiting } in open(&mut *connection, keys, record).await? {
-        let told = if whose { Told::Past } else { told };
+        if whose {
+            continue;
+        }
         let dies = reports::death(&waiting).is_some() && reports::reported(next).is_none();
         if !dies && fits((keys, &domains, told), (&person::of(&waiting), next))? {
             sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
@@ -426,7 +474,8 @@ impl Feeder {
     /// Keeps the message of `revising` with `patient`, which was refused for `why`, with the
     /// question it asks, in a transaction of its own.
     ///
-    /// It takes the place of each message before it that states nothing more and is no newer.
+    /// It takes the place of each message before it that states nothing more and is no newer, and
+    /// of one that reports a death only when it reports one too.
     ///
     /// # Errors
     /// Returns [`FeedError::Contention`] when the record is no longer one to ask about, and
@@ -450,10 +499,12 @@ impl Feeder {
         let on = (locked.id, asks);
         let joined = joins((&mut transaction, keys, &domains), on, patient).await?;
         let question = if let Some((id, waiting)) = joined {
+            let dies = reports::reported(patient).is_some();
             let replaced: Vec<&Waiting> = waiting
                 .iter()
+                .filter(|before| dies || reports::reported(&before.patient).is_none())
                 .filter(|before| match (revising.stated, before.stated) {
-                    (None, _) => true,
+                    (None, _) => !asks || covers(patient, &before.patient),
                     (Some(now), Some(before)) => now.replaces(&before),
                     (Some(_), None) => false,
                 })
@@ -619,7 +670,8 @@ impl Feeder {
 
     /// Applies `waiting` in its order, each as its Source sent it. It asks nothing when it is
     /// `said` whose they are: after the first message of the next patient the others are of the
-    /// record that one began. It returns the pseudonyms made then.
+    /// record that one began. A death stays until one says that the patient lives. It returns the
+    /// pseudonyms made then.
     async fn take(
         &self,
         transaction: &mut PgConnection,
@@ -627,7 +679,12 @@ impl Feeder {
         mut said: Said,
     ) -> Result<Vec<Minted>, FeedError> {
         let mut minted = Vec::new();
+        let mut told = reports::SoFar::default();
         for one in waiting {
+            let died = told.hear(one).map(|deceased| Patient {
+                deceased: Some(deceased),
+                ..one.patient.clone()
+            });
             let revising = Revising {
                 system: &one.system,
                 value: one.value.expose(),
@@ -638,7 +695,7 @@ impl Feeder {
             let applied = Box::pin(self.revise_in(
                 &mut *transaction,
                 &revising,
-                &one.patient,
+                died.as_ref().unwrap_or(&one.patient),
                 &one.context,
                 None,
             ))

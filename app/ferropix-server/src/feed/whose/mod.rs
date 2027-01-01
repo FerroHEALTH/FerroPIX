@@ -329,7 +329,7 @@ impl Feeder {
         };
         if let Some(why) = refused {
             let message = (patient, &fed, stated);
-            let sure = !over && !present.lifted() && !present.question.stands();
+            let sure = !over && !present.lifted();
             // A period that is over, or has still to begin, is not one a steward can give.
             let asks = why == Unclear::Whose && matches!(when, When::Unsaid | When::Now);
             let days = asks && periods.is_some_and(|all| all.other(on_file));

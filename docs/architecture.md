@@ -823,8 +823,11 @@ end in the same way (#1513). Whose record a message means:
    unchanged one with a death or a day of the identifier that is not held. Later messages that fit
    either patient wait with it. "One patient" applies what waits. "Another patient" passes the
    identifier on to a new record, on which it is applied, and moves each other open question to that
-   record; it is not undone. An unchanged message after either answer is known and asks nothing.
-   A message of the present holder never settles such a question.
+   record; "neither" deletes what waits and leaves the identifier. Neither of these two is undone. An
+   unchanged message of the present holder is known and asks nothing, also while the question is open.
+   A message of theirs never settles such a question, and it stays when the identifier passes on.
+   In each question a death that waits is ended by a message that says that the patient lives or by
+   the answer alone: one that says nothing of it does not replace it, and is applied with it.
 
 Whatever pointed to the holder, present or former, a message is refused when the birth dates
 differ in what both state and no given name is the same. The statement that writes the version reads the

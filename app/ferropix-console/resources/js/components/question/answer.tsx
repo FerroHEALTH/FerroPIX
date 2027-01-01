@@ -1,10 +1,21 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-import { AppLink, Button, ConfirmDialog, ErrorState, Label, Textarea, buttonVariants, toast } from '@ferrohealth/ui';
+import {
+    AppLink,
+    Button,
+    ConfirmDialog,
+    ErrorState,
+    Label,
+    Textarea,
+    buttonVariants,
+    toast,
+    useFormat,
+} from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
+import { useReported } from '@/components/question/death';
 import { useJoins } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
@@ -21,12 +32,14 @@ function failure(refusal: Refused): 'stillOnePerson' | 'messageRefused' | 'retir
 }
 
 /**
- * The reason and what a steward says: one patient or another patient while the question is open, and the undo once
- * it is answered. Each names its effect before it is confirmed, and a refusal shows in place.
+ * The reason and what a steward says: one patient, another patient or neither while the question is open, and the undo
+ * once it is answered. Each names its effect before it is confirmed, and a refusal shows in place.
  */
 export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const joins = useJoins();
+    const format = useFormat();
+    const reported = useReported();
     const [reason, setReason] = useState('');
     const [asking, setAsking] = useState<Act | null>(null);
     const [refusal, setRefusal] = useState<Refused | null>(null);
@@ -44,13 +57,20 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     // "One patient" keeps a death, so one that went was answered with "the patient lives".
     const revived = Boolean(question.before_death) && !question.held_death;
 
-    // What "another patient" deletes can be of the former patient once the number passed on.
+    // What "another patient" deletes can be of the former patient once the number passed on or merged.
     const apart = question.death ? q.anotherDeathText : q.anotherText;
-    const kept = question.passes_on ? q.anotherNextText : apart;
-    const deleted = question.lives ? q.diedText : question.passed ? q.anotherPassedText : kept;
+    const kept = question.passes_on ? q.anotherNextText(format.moment(question.asked_at)) : apart;
+    const gone = question.passed ? q.anotherPassedText : question.joined ? q.anotherJoinedText : kept;
+    const deleted = question.lives ? q.diedText : gone;
 
-    // The next patient keeps the number they were given.
-    const given = question.passes_on && question.state === 'another-patient';
+    // What "neither" deletes, a death first with its day.
+    const kinds = new Set(question.messages.flatMap((message) => message.kinds));
+    const death = question.death ? reported(question.death) : q.kinds.death;
+    const others = [...kinds].filter((kind) => kind !== 'death').map((kind) => q.kinds[kind]);
+    const dropped = kinds.has('death') ? [death, ...others] : others;
+
+    // The next patient keeps the number they were given, and what "neither" deleted is gone.
+    const given = question.passes_on && question.state !== 'one-patient';
 
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
@@ -71,6 +91,12 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             confirm: another,
             saved: question.lives ? q.savedDied : q.savedAnother,
         },
+        neither: {
+            title: q.neitherTitle,
+            text: q.neitherText(dropped.join(' · ')),
+            confirm: q.neither,
+            saved: q.savedNeither,
+        },
         undo: {
             title: q.undoTitle,
             text: question.state === 'one-patient' ? (revived ? q.undoLivesText : q.undoOneText) : q.undoAnotherText,
@@ -87,7 +113,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             const made: { written: boolean } = await (act === 'undo'
                 ? postJson(`/questions/${question.id}/undo`, read)
                 : postJson(`/questions/${question.id}/answer`, { ...read, verdict: act, message: last?.id ?? '' }));
-            toast.success(made.written ? words[act].saved : q.savedNothing);
+            toast.success(made.written || act === 'neither' ? words[act].saved : q.savedNothing);
             router.visit('/questions');
         } catch (error) {
             setRefusal(error instanceof Refused ? error : new Refused(503));
@@ -133,6 +159,11 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             <div className="flex flex-wrap justify-end gap-2">
                 {question.state === 'open' ? (
                     <>
+                        {question.passes_on ? (
+                            <Button variant="outline" disabled={processing} onClick={() => start('neither')}>
+                                {q.neither}
+                            </Button>
+                        ) : null}
                         <Button variant="outline" disabled={processing} onClick={() => start('another-patient')}>
                             {another}
                         </Button>

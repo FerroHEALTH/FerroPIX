@@ -11,15 +11,13 @@ use std::collections::BTreeSet;
 
 use ferropix_testkit::containers::e2e_enabled;
 use http::StatusCode;
-use serde_json::json;
 
-use ferropix_operator_api::question::{Kind, Question};
+use ferropix_operator_api::question::{Kind, Question, Verdict};
 use ferropix_server::feed::waiting::answer::Answer;
 
 use super::fed_message::{AHEAD, FACES, Face, ILSE, MIRA, Message, Sent};
-use super::operator::{document, get, post};
-use super::pixm;
-use super::waiting_person::{another, one, questions, undo};
+use super::operator::{document, get};
+use super::waiting_person::{another, answered, one, questions, undo};
 use super::whose_asked::{
     CHILD, KEPT, OVER, SINCE, applied, counted, held_now, merged, nameless, only_another, open,
     page, said_another, said_one, the_one,
@@ -44,24 +42,12 @@ async fn shown(sent: &Sent) -> Question {
     document(&get(sent.pix(), &uri).await, "the question")
 }
 
-/// Says that what waits is of neither patient.
-async fn neither(sent: &Sent, answer: &Answer) -> pixm::Answer {
-    let body = json!({
-        "verdict": "neither-patient",
-        "version": answer.version,
-        "message": answer.message.to_string(),
-        "reason": answer.reason,
-    });
-    let uri = format!("/operator/questions/{}/answer", answer.question);
-    post(sent.pix(), &uri, &body.to_string()).await
-}
-
 /// Says of the one open question that it is of neither patient, which changes no record.
 async fn said_neither(sent: &Sent) -> Answer {
     let asked = the_one(sent).await;
     let before = (sent.held().await, held_now(sent).await, counted(sent).await);
-    let answered = neither(sent, &asked).await;
-    assert_eq!(StatusCode::OK, answered.status, "{}", answered.body);
+    let done = answered(sent, &asked, Verdict::Neither).await;
+    assert_eq!(StatusCode::OK, done.status, "{}", done.body);
     let after = (sent.held().await, held_now(sent).await, counted(sent).await);
     assert_eq!(before, after, "no record changed");
     assert!(open(sent).await.is_empty(), "the question is answered");
@@ -259,7 +245,7 @@ async fn neither_patient_is_no_answer_where_another_patient_stores_nothing() {
         applied(&mut sent, MIRA.local()).await;
         sent.refused_for(ILSE.local(), KEPT).await;
         let asked = the_one(&sent).await;
-        let refused = neither(&sent, &asked).await;
+        let refused = answered(&sent, &asked, Verdict::Neither).await;
         assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
         assert_eq!(asked.message, the_one(&sent).await.message, "{face:?}");
     }
@@ -277,16 +263,13 @@ async fn an_answer_is_refused_when_a_message_came_since_it_was_shown() {
         let shown = the_one(&sent).await;
         sent.refused_for(who.died(), KEPT).await;
         let before = (sent.held().await, counted(&sent).await);
-        for verdict in ["one-patient", "another-patient", "neither-patient"] {
-            let body = json!({
-                "verdict": verdict,
-                "version": shown.version,
-                "message": shown.message.to_string(),
-                "reason": shown.reason,
-            });
-            let uri = format!("/operator/questions/{}/answer", shown.question);
-            let refused = post(sent.pix(), &uri, &body.to_string()).await;
-            assert_eq!(StatusCode::CONFLICT, refused.status, "{verdict}");
+        for verdict in [
+            Verdict::OnePatient,
+            Verdict::AnotherPatient,
+            Verdict::Neither,
+        ] {
+            let refused = answered(&sent, &shown, verdict).await;
+            assert_eq!(StatusCode::CONFLICT, refused.status, "{verdict:?}");
             assert!(refused.body.contains("stale"), "{}", refused.body);
         }
         assert_eq!(before, (sent.held().await, counted(&sent).await));

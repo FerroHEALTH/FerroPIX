@@ -33,7 +33,7 @@ use uuid::Uuid;
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::steward::DecideError;
 use crate::feed::waiting::reports::{self, Numbers};
-use crate::feed::waiting::{self, Waiting, answer};
+use crate::feed::waiting::{self, Waiting, answer, neither};
 use crate::feed::{FeedError, Feeder, minted_records};
 use crate::operator::merges::{context, reasoned};
 use crate::operator::person::UTC;
@@ -133,6 +133,7 @@ async fn answered(operator: &Operator, request: Request) -> Result<Response, Box
     let made = match posted.verdict {
         Verdict::OnePatient => answer::one(&feeder, &given, &context).await,
         Verdict::AnotherPatient => answer::another(&feeder, &given, &context).await,
+        Verdict::Neither => neither::neither(&operator.store, &given, &context).await,
     };
     Ok(finish(operator, &parts, made).await)
 }
@@ -222,6 +223,7 @@ fn state(stored: &str) -> Result<State, OperatorError> {
         "open" => Ok(State::Open),
         "one" => Ok(State::OnePatient),
         "another" => Ok(State::AnotherPatient),
+        "neither" => Ok(State::Neither),
         _ => Err(OperatorError::Unadmitted("question state")),
     }
 }
@@ -234,6 +236,7 @@ struct ListRow {
     state: String,
     joined: bool,
     passed: bool,
+    whose: bool,
     domain_id: Uuid,
     system: String,
     name: String,
@@ -268,7 +271,7 @@ async fn read_list(
     let total = count(total);
     let rows: Vec<ListRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT q.id, q.record_id, q.state, NOT r.active AS joined, {PASSED} AS passed,
-                d.id AS domain_id, d.system, d.name, d.kind,
+                q.whose, d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics,
                 (SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
                  ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1) AS person,
@@ -320,6 +323,7 @@ fn listed(row: ListRow, waiting: &[Waiting], lives: bool) -> Result<QuestionRow,
         state: state(&row.state)?,
         joined: row.joined,
         passed: row.passed,
+        whose: row.whose,
         domain: domain_ref(row.domain_id, row.system, row.name, &row.kind)?,
         held: demographics::summary(Some(&row.demographics))?,
         said: (!waiting.is_empty()).then(said),

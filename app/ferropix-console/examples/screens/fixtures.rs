@@ -288,6 +288,9 @@ const LIVES: &str = "0193f2b7-0000-7000-8000-000000000006";
 /// The question whose number passed on to another patient.
 const PASSED: &str = "0193f2b7-0000-7000-8000-000000000007";
 
+/// The question whose the number of a nameless child is.
+const WHOSE: &str = "0193f2b7-0000-7000-8000-000000000008";
+
 /// The person of the message: names as long as real records have shown.
 fn sent() -> serde_json::Value {
     json!({
@@ -384,6 +387,36 @@ fn passed() -> serde_json::Value {
     )
 }
 
+/// The question whose a number is that another patient had before: a nameless child has it, and a
+/// name and a death came since.
+fn whose() -> serde_json::Value {
+    let child = json!({
+        "names": [{ "family": "Example" }], "birth_date": "2026-12-12", "gender": "female"
+    });
+    let named = with(
+        child.clone(),
+        vec![(String::from("/names/0/given"), json!(["Robin"]))],
+    );
+    with(
+        question(WHOSE, "open"),
+        vec![
+            (String::from("/passes_on"), json!(true)),
+            (String::from("/record/demographics"), child.clone()),
+            (String::from("/said"), named.clone()),
+            (String::from("/numbers"), json!([])),
+            (String::from("/joins"), json!(null)),
+            (String::from("/times"), json!(2)),
+            (
+                String::from("/messages"),
+                json!([
+                    { "id": "0193f2b7-0000-7000-8000-000000000015", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction"], "demographics": named },
+                    { "id": "0193f2b7-0000-7000-8000-000000000016", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["death", "correction"], "demographics": child }
+                ]),
+            ),
+        ],
+    )
+}
+
 /// The open questions.
 fn questions() -> serde_json::Value {
     let hospital = hospital();
@@ -413,8 +446,19 @@ fn questions() -> serde_json::Value {
             (String::from("/said"), held),
         ],
     );
-    json!({ "total": 3, "offset": 0, "rows": [
+    let whose = with(
+        row(
+            WHOSE,
+            "Example",
+            "Robin Example",
+            2,
+            json!({ "date": "2026-12-17" }),
+        ),
+        vec![(String::from("/whose"), json!(true))],
+    );
+    json!({ "total": 4, "offset": 0, "rows": [
         row(QUESTION, "Jordan A. Sample", long, 3, json!({ "date": "2026-12-17" })),
+        whose,
         row("0193f2b7-0000-7000-8000-000000000005", long, "Robin Example", 1, json!(null)),
         lives,
     ] })
@@ -901,10 +945,16 @@ fn answers() -> Vec<(&'static str, String, serde_json::Value)> {
         ),
         ("GET", format!("/operator/questions/{LIVES}"), lives()),
         ("GET", format!("/operator/questions/{PASSED}"), passed()),
+        ("GET", format!("/operator/questions/{WHOSE}"), whose()),
         (
             "GET",
             format!("/operator/questions/{ANSWERED}"),
             question(ANSWERED, "one-patient"),
+        ),
+        (
+            "POST",
+            format!("/operator/questions/{WHOSE}/answer"),
+            json!({ "action": ANSWERED, "person": PERSON, "written": false }),
         ),
         ("GET", String::from("/operator/merges"), merges()),
         ("POST", String::from("/operator/merges/filter"), merges()),

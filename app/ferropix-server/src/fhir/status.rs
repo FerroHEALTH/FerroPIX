@@ -454,7 +454,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "not yet in the index, kept for a data steward: this identifier was another patient's before or was removed once, and the message does not say whether it is about the patient who has it now; do not send it again: it is applied as the data steward answers, to the same patient or to the next one",
+            "not yet in the index, kept for a data steward: this identifier was another patient's before or was removed once, and the message does not say whether it is about the patient who has it now; do not send it again unless the data steward asks for it: the steward says whether it is of that patient, of the next one or of neither",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Whose),
@@ -489,7 +489,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY,
             "error",
             IssueType::BusinessRule,
-            "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; send the patient with the end of Patient.identifier.period instead, or ask the data steward",
+            "nothing is removed: two patients had this identifier, or a message about it waits for a data steward, and a removal does not say whose it is; ask the data steward first when a message waits; or else send the patient with the end of Patient.identifier.period instead",
         ),
         (
             Case::FeedHolderUnclear(Unclear::Merge),

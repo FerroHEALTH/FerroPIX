@@ -5,9 +5,9 @@ import type { PairRecord } from '@/types/pair';
 import type { Channel, Demographics, DomainRef, Summary } from '@/types/person';
 
 /** Where a question stands, as `ferropix_operator_api::question::State` writes it. */
-export type QuestionState = 'open' | 'one-patient' | 'another-patient';
+export type QuestionState = 'open' | 'one-patient' | 'another-patient' | 'neither';
 
-/** Whether both are one patient. */
+/** Whether both are one patient, or what waits is of neither. */
 export type QuestionVerdict = Exclude<QuestionState, 'open'>;
 
 /** A death that waiting messages report. */
@@ -43,6 +43,8 @@ export interface QuestionRow {
     joined: boolean;
     /** Whether the number passed on to another patient, with the same one answer left. */
     passed: boolean;
+    /** Whether it asks whose the number is, which another patient had before or which was removed once. */
+    whose: boolean;
     /** The death that waits, when one does. */
     death?: Death;
     /** Whether all it asks is whether the patient lives. */
@@ -95,7 +97,7 @@ export interface Question {
     held_death?: Death;
     numbers: NumberPair[];
     said?: Demographics;
-    /** Whether "another patient" gives the number to a new record with what waits. */
+    /** Whether "another patient" gives the number to a new record with what waits, and "neither" can be answered. */
     passes_on: boolean;
     /** Whether all that is asked is whether the patient lives whose death an answer kept. */
     lives: boolean;

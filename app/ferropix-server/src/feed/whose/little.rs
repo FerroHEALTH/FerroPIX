@@ -21,7 +21,7 @@ use crate::feed::change::{self, Stated};
 use crate::feed::unclear::Unclear;
 use crate::feed::waiting::reports::reported;
 use crate::feed::write::{Head, Locked};
-use crate::feed::{FeedError, Feeder, ended, store};
+use crate::feed::{FeedError, Feeder, ended, store, waiting};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
 use crate::store::demographics;
@@ -41,7 +41,8 @@ impl Feeder {
     /// to have the number still, so it is taken as known.
     ///
     /// Any other message that `asks` whose it is waits for a steward when it fits the patient held
-    /// (#1515), and so does a repeat with a death that is not held.
+    /// (#1515), and so does a repeat with a death that is not held, or one that says that the
+    /// patient lives whose death waits.
     ///
     /// # Errors
     /// [`FeedError::HolderUnclear`] with `why` for every other one.
@@ -55,7 +56,11 @@ impl Feeder {
     ) -> Result<Target, FeedError> {
         let before = demographics::patient(demographics)?;
         let dies = asks && reported(message.0).is_some() && reported(&before).is_none();
-        let known = if sure && !dies {
+        let sure = sure
+            && !dies
+            && (!present.question.stands()
+                || waiting::untouched(transaction, present.id, (message.0, message.2)).await?);
+        let known = if sure {
             let answered = asks && answered(&mut *transaction, present.id, former).await?;
             let holder = (demographics, head.as_ref());
             // Boxed, so the other messages do not carry its size.

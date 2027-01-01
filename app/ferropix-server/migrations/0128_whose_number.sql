@@ -6,3 +6,8 @@
 -- answer that it is another patient's passes the number on to a new record. No specification
 -- governs this: our own design.
 ALTER TABLE pix.holder_question ADD COLUMN IF NOT EXISTS whose boolean NOT NULL DEFAULT false;
+
+-- What waited can be of neither patient.
+ALTER TABLE pix.holder_question DROP CONSTRAINT holder_question_state_check;
+ALTER TABLE pix.holder_question ADD CONSTRAINT holder_question_state_check
+    CHECK (state IN ('open', 'one', 'another', 'neither'));

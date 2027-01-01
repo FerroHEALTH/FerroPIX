@@ -142,18 +142,29 @@ no first day of the number. Nothing on the page then contradicts, so look in the
 - **One patient:** what waits is stored for the patient who has the number. With a first day in it
   the next messages say whose they are by themselves.
 - **Another patient:** the number goes to a new record, and what waits is stored there, a death too.
-  The patient who had it keeps the old record, and the two wait for you as a pair. This answer cannot be
-  undone.
+  The patient who had it keeps the old record, and the two wait for you as a pair. Results that were filed
+  under the number meanwhile do not move: ask which came in since the day the question was asked. This
+  answer cannot be undone.
+- **Neither:** the number was mistyped, or the messages that wait are of more than one patient. They are
+  deleted, and nothing of them is stored. The number stays with the patient who has it. Before you confirm, the page names what
+  goes, a death first. The source is not told, so ask it to send each patient right. Who answered,
+  when and why are kept. This answer cannot be undone.
+
+**A death that waits stays until you answer.** An unchanged message, or a later one that says nothing of the
+death, leaves it first in the list. Only a message that says that the patient lives ends it, and the page
+still shows that a death was reported.
 
 Until you answer, the source cannot remove the number, so what waits is not lost with it, and it is told
 to ask you. The number shows the patient who has it, and later messages that fit either of
 the two wait as well. The same message sent again after your answer asks nothing. One with something
-new in it, such as the first day, asks once more.
+new in it, such as the first day, asks once more. When the number passes on or is merged while the
+question is open, the question stays, and **another patient** is the one answer left: what waits is deleted,
+so ask the source to send it again.
 
 ### What the page shows
 
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
-oldest. The overview says how many there are and how many of them report a death. Open one to see
+oldest. One that asks whose the number is says so in the list. The overview says how many there are and how many of them report a death. Open one to see
 both persons side by side with their national numbers, masked, and whether those are the same. The
 page also shows what is linked to the number, when the messages came and what each brings: a death,
 a correction of the name, birth date or sex, or an address. **Another national number is the best
@@ -169,7 +180,8 @@ choose:
   patient, so what it leaves out goes. A death the number has stays. The number keeps its pseudonym,
   and other systems see the change at once. When the source has sent newer data since, nothing
   changes, and the console says so.
-- **Another patient:** the messages are deleted, and the person's first given name, birth date and national
+- **Another patient:** when the page asks [whose the number is](#whose-number-is-this), the number goes to a
+  new record with what waits. On every other question the messages are deleted, and the person's first given name, birth date and national
   number stay as keyed digests where they differ from the first patient's. The source is refused when
   it sends any of them under this number again, with the request to use a number of their own. Tell the source as well, and ask
   which results were filed under the wrong number: FerroPIX does not move those.
@@ -178,7 +190,8 @@ choose:
 name, birth date or number. When the patient in the bed is the second one, do not use what the
 number shows. One of two things helps without a steward:
 
-- **it is another patient:** register them under a new number and send that;
+- **it is another patient:** register them under a new number and send that. A national or insurance number cannot be
+  given anew: register them under a number of the hospital alone, and answer the question in the morning;
 - **it is the same patient with a correction:** send one change at a time: the national number, the name and the
   birth date each in a message of its own.
 

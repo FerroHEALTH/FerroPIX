@@ -100,7 +100,7 @@ impl Message {
     }
 
     /// The system and the value of the number.
-    fn number(self) -> (&'static str, String) {
+    pub(super) fn number(self) -> (&'static str, String) {
         if self.local {
             (HOSPITAL_DOMAIN, "H-1".to_owned())
         } else {
@@ -147,6 +147,16 @@ impl Message {
             dead: Some(true),
             ..self
         }
+    }
+
+    /// Whether it says that the patient died.
+    pub(super) fn says_died(self) -> bool {
+        self.dead == Some(true)
+    }
+
+    /// Whether it states the first day of the number.
+    pub(super) const fn says_since(self) -> bool {
+        !self.days.0.is_empty()
     }
 
     /// It with the word that the patient lives.

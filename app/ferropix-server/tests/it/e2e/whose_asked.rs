@@ -19,25 +19,25 @@ use super::operator::{document, get};
 use super::waiting_person::{another, one, questions, undo};
 
 /// The first day of the number, and a period of it that is over.
-const SINCE: (&str, &str) = ("2021-01-01", "");
-const OVER: (&str, &str) = ("2010-01-01", "2020-01-31");
+pub(super) const SINCE: (&str, &str) = ("2021-01-01", "");
+pub(super) const OVER: (&str, &str) = ("2010-01-01", "2020-01-31");
 
 /// Mira without a full birth date, and without a given name.
-const LITTLE: [Message; 2] = [MIRA.born("1950"), MIRA.given("")];
+pub(super) const LITTLE: [Message; 2] = [MIRA.born("1950"), MIRA.given("")];
 
 /// A child born lately who has no name yet.
-const CHILD: Message = MIRA.given("").born("2026-12-20");
+pub(super) const CHILD: Message = MIRA.given("").born("2026-12-20");
 
 /// The code of a message that waits for a data steward.
-const KEPT: &str = "kept-for-data-steward";
+pub(super) const KEPT: &str = "kept-for-data-steward";
 
 /// Sends `message`, which is applied.
-async fn applied(sent: &mut Sent, message: Message) {
+pub(super) async fn applied(sent: &mut Sent, message: Message) {
     assert!(sent.send(message).await.is_some(), "{message:?}");
 }
 
 /// The open questions, each with the answer of a steward who was shown it.
-async fn open(sent: &Sent) -> Vec<Answer> {
+pub(super) async fn open(sent: &Sent) -> Vec<Answer> {
     let all = questions(sent).await.into_iter();
     all.filter(|(_, state, ..)| state == "open")
         .map(|(question, _, version, message, _)| Answer {
@@ -50,14 +50,14 @@ async fn open(sent: &Sent) -> Vec<Answer> {
 }
 
 /// The one open question.
-async fn the_one(sent: &Sent) -> Answer {
+pub(super) async fn the_one(sent: &Sent) -> Answer {
     let mut all = open(sent).await;
     assert_eq!(1, all.len(), "one question: {all:?}");
     all.remove(0)
 }
 
 /// Says of the one open question that both are one patient.
-async fn said_one(sent: &Sent) -> Uuid {
+pub(super) async fn said_one(sent: &Sent) -> Uuid {
     let asked = the_one(sent).await;
     let answer = one(sent, &asked).await;
     assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
@@ -65,14 +65,14 @@ async fn said_one(sent: &Sent) -> Uuid {
 }
 
 /// Says of the one open question that they are two patients.
-async fn said_another(sent: &Sent) -> Uuid {
+pub(super) async fn said_another(sent: &Sent) -> Uuid {
     let asked = the_one(sent).await;
     another(sent, &asked).await;
     asked.question
 }
 
 /// How many records there are, and how many pairs wait.
-async fn counted(sent: &Sent) -> (i64, i64) {
+pub(super) async fn counted(sent: &Sent) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM pix.source_record), (SELECT count(*) FROM pix.candidate)",
     )
@@ -82,7 +82,7 @@ async fn counted(sent: &Sent) -> (i64, i64) {
 }
 
 /// The period and the death held of the patient who has the number.
-async fn held_now(sent: &Sent) -> (Option<String>, bool) {
+pub(super) async fn held_now(sent: &Sent) -> (Option<String>, bool) {
     sqlx::query_as(
         "SELECT r.own_period, coalesce(v.demographics ->> 'deceasedBoolean' = 'true', false)
                 OR v.demographics ? 'deceasedDateTime'
@@ -96,7 +96,7 @@ async fn held_now(sent: &Sent) -> (Option<String>, bool) {
 }
 
 /// A server whose number a nameless child has, after a former twin or after a removal.
-async fn nameless(sent: &mut Sent, removed: bool) {
+pub(super) async fn nameless(sent: &mut Sent, removed: bool) {
     if removed {
         applied(sent, CHILD).await;
         sent.remove(CHILD).await;
@@ -294,7 +294,7 @@ async fn a_message_of_neither_patient_is_refused_and_asks_nobody() {
 }
 
 /// The questions as the page lists them that are open.
-async fn page(sent: &Sent) -> Questions {
+pub(super) async fn page(sent: &Sent) -> Questions {
     document(
         &get(sent.pix(), "/operator/questions").await,
         "the questions",
@@ -303,7 +303,7 @@ async fn page(sent: &Sent) -> Questions {
 
 /// Answers the one open question on a record that lost its number since: "one patient" is refused,
 /// and "another patient" makes no record.
-async fn only_another(sent: &Sent) {
+pub(super) async fn only_another(sent: &Sent) {
     let asked = the_one(sent).await;
     let refused = one(sent, &asked).await;
     assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
@@ -342,23 +342,30 @@ async fn a_removal_takes_away_no_message_that_waits() {
     }
 }
 
-#[tokio::test]
-async fn a_message_that_waits_is_shown_after_a_merge_of_the_number() {
-    if !e2e_enabled() {
-        return;
-    }
+/// A server where the number of Mira, which was removed once, was merged into another one while
+/// `waits` waited.
+pub(super) async fn merged(waits: Message) -> Sent {
     let mut sent = Sent::start(Face::V2).await;
     applied(&mut sent, MIRA).await;
     sent.remove(MIRA).await;
     applied(&mut sent, MIRA).await;
-    // The father who bears the name can have the number now.
-    sent.refused_for(MIRA.born("").on(SINCE), KEPT).await;
+    sent.refused_for(waits, KEPT).await;
     let second = |text: String| text.replacen(&bsn_cx(0), &bsn_cx(1), 1);
     sent.takes(&second(MIRA.adt("S-1"))).await;
     let merge = second(MIRA.adt("S-2"))
         .replacen("ADT^A08^ADT_A01", "ADT^A40^ADT_A39", 1)
         .replacen("PV1|1|O\r", &format!("MRG|{}\rPV1|1|O\r", bsn_cx(0)), 1);
     sent.takes(&merge).await;
+    sent
+}
+
+#[tokio::test]
+async fn a_message_that_waits_is_shown_after_a_merge_of_the_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    // The father who bears the name can have the number now.
+    let sent = merged(MIRA.born("").on(SINCE)).await;
     let page = page(&sent).await;
     let joined: Vec<bool> = page.rows.iter().map(|row| row.joined).collect();
     assert_eq!(vec![true], joined, "the page says that the number merged");

@@ -142,6 +142,13 @@ fn shared_name(a: &Subject, b: &Subject, holds: impl Fn(&Name, &Name) -> bool) -
         .any(|x| b.names.iter().any(|y| one_name(x, y) && holds(x, y)))
 }
 
+/// Returns whether `a` and `b` state one full birth date and share no first given name.
+#[must_use]
+pub fn otherwise_named(a: &Subject, b: &Subject) -> bool {
+    let born = a.birth.is_some_and(|birth| birth.day.is_some()) && a.birth == b.birth;
+    born && !shared_name(a, b, |_, _| true)
+}
+
 /// Returns whether `a` and `b`, born on one day, may be two children of one birth by name.
 ///
 /// The name they share is of neither the patient's own, or both began before a child

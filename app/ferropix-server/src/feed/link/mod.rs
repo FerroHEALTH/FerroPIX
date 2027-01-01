@@ -35,6 +35,7 @@ use crate::matching::scorer::{Grade, Scored};
 use crate::matching::subject::{IdentifierKey, MultipleBirth, Subject};
 use crate::store::StoreError;
 use crate::store::blocking::unpacked_keys;
+use crate::store::evidence::open_unnamed;
 use crate::store::held::{Held, held_keys};
 use crate::store::record::{PersonId, RecordId};
 use crate::store::shared_number::Numbers;
@@ -44,6 +45,7 @@ mod corrected;
 mod counted;
 mod deterministic;
 pub(in crate::feed) mod merge;
+mod once;
 pub(in crate::feed) mod passed;
 mod third;
 pub(in crate::feed) mod withdrawn;
@@ -190,7 +192,7 @@ pub(super) struct Linked {
 }
 
 /// Another record the cross-referencing compares with.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Other {
     /// The record.
     record: RecordId,
@@ -533,7 +535,9 @@ async fn link_alone(
     {
         return Ok(Err(Conflict::TwoNumbers));
     }
-    if !other.tells(me) || (waits && conflict::of_two_children(me.subject, &other.subject)) {
+    let asked = (older.asked || younger.asked) && !other.names_own();
+    if asked || !other.tells(me) || (waits && conflict::of_two_children(me.subject, &other.subject))
+    {
         return Ok(Err(Conflict::Unnamed));
     }
     let (older, younger) = (older.person, younger.person);
@@ -652,6 +656,9 @@ pub(super) struct Ranked {
     records: Vec<(RecordId, Subject)>,
     /// What its records state of a multiple birth.
     pub births: Vec<MultipleBirth>,
+    /// Whether a question is open which of two children one of its records is about, `false` when
+    /// no identifiers were asked for. Until it ends, nothing but an own number joins it (#1509).
+    pub asked: bool,
 }
 
 impl Ranked {
@@ -667,8 +674,16 @@ impl Ranked {
 
 /// A person as [`lock_ranked`] reads it: its id, whether it is a master identity,
 /// whether it is active, its packed identifiers and the features of its records,
-/// each behind the record's id and the two bytes of their version.
-type RankedRow = (Uuid, bool, bool, Option<Vec<u8>>, Option<Vec<Vec<u8>>>);
+/// each behind the record's id and the two bytes of their version, and whether a
+/// question is open about one ([`Ranked::asked`]).
+type RankedRow = (
+    Uuid,
+    bool,
+    bool,
+    Option<Vec<u8>>,
+    Option<Vec<Vec<u8>>>,
+    bool,
+);
 
 /// Takes the advisory lock of each of `persons` in key order, refuses with
 /// [`FeedError::Contention`] when one is gone or no longer active, and returns them
@@ -700,7 +715,16 @@ pub(super) async fn lock_ranked(
              FROM pix.link l JOIN pix.record_block b ON b.record_id = l.record_id
              WHERE l.person_id = p.id AND upper_inf(l.valid)
                AND b.features IS NOT NULL
-         ) END
+         ) END, $2 AND EXISTS (
+             SELECT 1 FROM pix.link l
+             WHERE l.person_id = p.id AND upper_inf(l.valid) AND (EXISTS (
+                 SELECT 1 FROM pix.candidate c WHERE c.record_a = l.record_id AND ",
+        open_unnamed!("c"),
+        ") OR EXISTS (
+                 SELECT 1 FROM pix.candidate c WHERE c.record_b = l.record_id AND ",
+        open_unnamed!("c"),
+        "))
+         )
          FROM pix.person p WHERE p.id = ANY($1)
          ORDER BY master DESC, p.created_at, p.id"
     ))
@@ -709,11 +733,11 @@ pub(super) async fn lock_ranked(
     .fetch_all(&mut *connection)
     .await
     .map_err(store)?;
-    if rows.len() < persons.len() || rows.iter().any(|(_, _, active, _, _)| !active) {
+    if rows.len() < persons.len() || rows.iter().any(|(_, _, active, ..)| !active) {
         return Err(FeedError::Contention);
     }
     rows.into_iter()
-        .map(|(id, master, _, keys, features)| {
+        .map(|(id, master, _, keys, features, asked)| {
             let held = match numbers {
                 Some(numbers) => Held::read(keys.as_deref(), numbers)?,
                 None => Held::default(),
@@ -741,6 +765,7 @@ pub(super) async fn lock_ranked(
                     .copied()
                     .collect(),
                 records,
+                asked,
             })
         })
         .collect()

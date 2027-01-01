@@ -13,6 +13,8 @@ use uuid::Uuid;
 use super::{Me, store};
 use crate::feed::{Context, FeedError};
 use crate::matching::conflict::Conflict;
+use crate::store::evidence::open_unnamed;
+use crate::store::record::RecordId;
 use crate::store::{StoreError, evidence};
 
 /// The open and deferred pairs of the record `$1` with each that holds a number the version
@@ -119,6 +121,38 @@ pub(in crate::feed) async fn unshared(
     .bind(gone)
     .bind(&context.actor)
     .bind(me.record.uuid())
+    .bind(context.request_id.as_deref())
+    .execute(connection)
+    .await
+    .map_err(store)?;
+    Ok(())
+}
+
+/// Closes each open question which of two children `record` is about, with a system action that
+/// says why: its Source stated the own number of one of them. The pair is not asked again while
+/// both records state what they state now ([`super::merge::candidates`]).
+///
+/// # Errors
+/// Returns [`FeedError::Store`] when the statement fails.
+pub(super) async fn named(
+    connection: &mut PgConnection,
+    record: RecordId,
+    context: &Context,
+) -> Result<(), FeedError> {
+    sqlx::query(concat!(
+        "WITH gone AS (
+             UPDATE pix.candidate c
+             SET status = 'withdrawn', decided_by = $2, decided_at = now(), deferred_until = NULL,
+                 reason = 'own number'
+             WHERE (c.record_a = $1 OR c.record_b = $1) AND ",
+        open_unnamed!("c"),
+        " RETURNING c.id
+         )
+         INSERT INTO pix.steward_action (kind, actor, reason, record_id, candidate_id, request_id)
+         SELECT 'withdraw-pair', $2, 'own number', $1, id, $3 FROM gone ORDER BY id"
+    ))
+    .bind(record.uuid())
+    .bind(&context.actor)
     .bind(context.request_id.as_deref())
     .execute(connection)
     .await

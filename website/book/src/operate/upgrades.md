@@ -677,6 +677,9 @@ The list does not show:
 
 - two children who were joined although their second given names differ;
 - two children of whom neither source replaced "Baby girl";
+- a late record that joined the twin who is still "Baby girl" while the other one was renamed and the
+  hospital did not keep the old name. From v0.0.82 such a record waits while both children carry the
+  number;
 - two children whom a score alone joined, with `auto_link` on, when the source kept no old name.
 
 **More pairs can wait.** A child whose source keeps an old name waits once for each further source

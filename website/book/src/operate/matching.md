@@ -177,10 +177,20 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   A third record that fits two such children joins neither of them, unless it carries the
   own number of one, also when each is sent again. When the two are one child, link them,
   and link the third as well. When they are two, say so for that pair, and link the third to
-  the child it is about. **One case joins by name:** when the hospital gives one twin a name
-  and a late record still says "Baby", that record joins the twin who is "Baby" too, also when
-  that twin died. It waits for you when the hospital keeps "Baby" as an old name of the named
-  twin. Look at the third record when you name twins one at a time.
+  the child it is about. **A name the hospital replaced counts as well.** When it calls one twin
+  Emma and a late record still says "Baby", that record waits for you beside the twin who is
+  "Baby" too, also when that twin died, and whether or not the hospital keeps "Baby" as an old name of
+  Emma: FerroPIX has the earlier versions of her record, and of a record the hospital merged into it. This holds
+  for a child under five, or a pair that waits since then, and only while both children carry the number. Had
+  Emma her own number in its place before the late record came, was her record removed, or was she never
+  "Baby" in FerroPIX, then the late record joins the other child. With `auto_link` on, a score alone can
+  still join it when they share no number. Link the late record to the child it is about. **When a twin
+  gets her own number, look at each later "Baby" record by hand**, because it can be about her.
+- **An open question stays open.** While a pair waits because no name tells two children apart, no message
+  joins either record to anybody by a name, the number of the mother, the order of the birth or a score: not when the
+  other twin gets another number or is removed, and not when a message says another name in between. Your answer
+  ends it. So does a message with the hospital's own number of one child and a name of that child: the source then says
+  whose the record is, it joins that child, and the pair with the other closes by itself (`withdraw-pair`, `own number`).
 - **A corrected number.** A laboratory that sent the hospital's number of one child, and
   now sends that of the twin in its place, takes its record to the twin. The first child keeps
   every other record, and the two stay two. The trail names it "Record moved by a corrected
@@ -764,7 +774,7 @@ an import with its numbers shifted by a row. It leaves the queue, also when a st
 the trail names it (`withdraw-pair`). The same number sent again makes the pair again. These stay:
 
 - a pair that the name and the birth date make as well, and one of two who may be children of one
-  birth or whose number passed from one to the other;
+  birth, unless a source states the own number of one, or whose number passed from one to the other;
 - a pair a steward answered: **Not a match** holds as it did;
 - a pair whose number a message only leaves out, which says nothing of whose it is. It also stays when a
   second message then states the right number, so correct a number in one message;

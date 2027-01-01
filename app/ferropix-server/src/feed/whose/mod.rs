@@ -32,7 +32,7 @@ use self::former::{Former, former_holders, said_by, undated, was_said};
 use self::little::Death;
 use self::periods::{Periods, When, start};
 
-mod former;
+pub(super) mod former;
 pub(super) mod little;
 pub(super) mod periods;
 

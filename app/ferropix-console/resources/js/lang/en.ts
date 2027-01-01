@@ -455,7 +455,7 @@ export const en = {
         nothing: 'Nothing that both state',
         withdrawnTitle: (at: string) => `This pair closed by itself, ${at}`,
         withdrawn:
-            'The two records have no number in common any more, and nothing else made them a pair. There is nothing to do.',
+            'A source stated another number in place of the one the two had in common, or the own number of the child it means. There is nothing to do.',
         decided: (status: string, by: string, at: string) => `${status} by ${by}, ${at}.`,
     },
     decide: {
@@ -1056,7 +1056,7 @@ export const en = {
         unmerge: 'Merge undone',
         separate: 'Record taken out',
         'correct-number': 'Record moved by a corrected number',
-        'withdraw-pair': 'Pair closed: no number in common any more',
+        'withdraw-pair': 'Pair closed: a source stated another number',
         'retry-delivery': 'Tried a waiting message again',
         'skip-delivery': 'Passed over a waiting message',
         'subscription-assign': 'Subscription given to a client',

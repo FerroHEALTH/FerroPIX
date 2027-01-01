@@ -1,0 +1,1 @@
+- A late record of a young child no longer joins a twin by a name such as "Baby girl" when another child under the same number had that name before and is called otherwise now. It waits for a data steward, also when the hospital does not keep the old name and when the other twin died.

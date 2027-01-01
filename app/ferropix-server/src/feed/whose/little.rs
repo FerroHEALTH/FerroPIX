@@ -68,7 +68,7 @@ impl Feeder {
         if !former.is_empty() {
             let records = former.iter().map(|one| one.id).collect();
             let theirs = versions(connection, records).await?;
-            if theirs.iter().any(|one| conflict::may_be_one(one, fed)) {
+            if theirs.iter().any(|(_, one)| conflict::may_be_one(one, fed)) {
                 return Ok(None);
             }
         }

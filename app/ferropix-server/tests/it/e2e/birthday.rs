@@ -21,7 +21,7 @@ use super::undone::owner;
 use super::unread::{fed, joined};
 
 /// The age in days of a child under five, and the one the same child has later.
-const AGES: [i64; 2] = [1700, 2200];
+pub(super) const AGES: [i64; 2] = [1700, 2200];
 
 /// A record: the domain and the number it is fed under, and what it states at an age in days.
 type Record<'r> = ((&'r str, &'r str), &'r dyn Fn(i64) -> Value);
@@ -39,7 +39,7 @@ fn packed(days: i64) -> Vec<u8> {
 
 /// Lets the time pass in which each child of the first of [`AGES`] comes to the second: the
 /// stored birth dates move back.
-async fn grown(harness: &Harness) {
+pub(super) async fn grown(harness: &Harness) {
     let moved = sqlx::query(
         "UPDATE pix.record_block
          SET features = decode(replace(encode(features, 'hex'), encode($1, 'hex'),

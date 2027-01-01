@@ -16,7 +16,7 @@ use crate::feed::{FeedError, store};
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
 use crate::store::demographics;
-use crate::store::record::Domain;
+use crate::store::record::{Domain, RecordId};
 
 /// A former holder.
 #[derive(sqlx::FromRow)]
@@ -112,7 +112,7 @@ pub(super) async fn said_by(
     records: Vec<Uuid>,
     (fed, by_name): (&Subject, bool),
 ) -> Result<bool, FeedError> {
-    for theirs in versions(connection, records).await? {
+    for (_, theirs) in versions(connection, records).await? {
         if conflict::may_link_alone(&theirs, fed)
             || (by_name && conflict::may_be_named(&theirs, fed))
         {
@@ -122,13 +122,13 @@ pub(super) async fn said_by(
     Ok(false)
 }
 
-/// Returns the patient of each stored version of `records`.
-pub(super) async fn versions(
+/// Returns the patient of each stored version of `records`, with the record.
+pub(in crate::feed) async fn versions(
     connection: &mut PgConnection,
     records: Vec<Uuid>,
-) -> Result<Vec<Subject>, FeedError> {
-    let versions: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT demographics::text FROM pix.source_record_version
+) -> Result<Vec<(RecordId, Subject)>, FeedError> {
+    let versions: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT DISTINCT record_id, demographics::text FROM pix.source_record_version
          WHERE record_id = ANY($1)",
     )
     .bind(records)
@@ -136,9 +136,10 @@ pub(super) async fn versions(
     .await
     .map_err(store)?;
     let mut patients = Vec::with_capacity(versions.len());
-    for version in versions {
+    for (record, version) in versions {
         let patient = demographics::patient(&version)?;
-        patients.push(Subject::from_patient(&patient, BTreeSet::new()));
+        let subject = Subject::from_patient(&patient, BTreeSet::new());
+        patients.push((RecordId::from_uuid(record), subject));
     }
     Ok(patients)
 }

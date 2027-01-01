@@ -73,6 +73,7 @@ pub fn encode(subject: &Subject) -> Result<Vec<u8>, FeaturesError> {
         stand_in,
         renamed,
         placeholders: _,
+        once: _,
         birth,
         birth_month: _,
         gender,

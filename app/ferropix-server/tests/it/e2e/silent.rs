@@ -472,7 +472,7 @@ async fn the_merge_a_hospital_sends_makes_a_young_child_with_two_numbers_one() {
 }
 
 /// Moves the beginning of every record `days` days back.
-async fn aged(harness: &Harness, days: i32) {
+pub(super) async fn aged(harness: &Harness, days: i32) {
     sqlx::query("UPDATE pix.source_record SET created_at = created_at - make_interval(days => $1)")
         .bind(days)
         .execute(harness.store.pool())

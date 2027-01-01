@@ -401,7 +401,7 @@ test('a question whether the patient lives says so, and each answer names its ef
     await expect(page.getByRole('alertdialog')).toContainText('A death on another record of this patient stays');
 });
 
-test('a question whose number passed on leaves one answer and says what to do for the former patient', async ({ page }) => {
+test('a question whose number passed on leaves one answer and says what to do', async ({ page }) => {
     await signIn(page);
     await page.goto(`/questions/${PASSED}`);
     await expect(page.getByText('This number passed on to another patient')).toContainText('first and last day');

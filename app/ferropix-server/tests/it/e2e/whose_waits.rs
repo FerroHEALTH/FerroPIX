@@ -42,6 +42,20 @@ async fn shown(sent: &Sent) -> Question {
     document(&get(sent.pix(), &uri).await, "the question")
 }
 
+/// Asserts that the one open question reports a death, in the list and on its page, and that what
+/// waits says `words` of it, in this order.
+async fn words_wait(sent: &Sent, words: &[Kind]) {
+    assert!(death_waits(sent).await, "the death is on the list");
+    let question = shown(sent).await;
+    assert!(question.death.is_some(), "the page names the death");
+    let said = question.messages.iter().flat_map(|one| &one.kinds);
+    let said: Vec<Kind> = said
+        .filter(|kind| matches!(kind, Kind::Death | Kind::Lives))
+        .copied()
+        .collect();
+    assert_eq!(words, said, "each word waits");
+}
+
 /// Says of the one open question that it is of neither patient, which changes no record.
 async fn said_neither(sent: &Sent) -> Answer {
     let asked = the_one(sent).await;
@@ -163,25 +177,56 @@ async fn under_a_hospital_number_a_later_message_leaves_the_death_that_waits() {
 }
 
 #[tokio::test]
-async fn the_word_that_the_patient_lives_ends_a_death_that_waits() {
+async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives() {
     if !e2e_enabled() {
         return;
     }
     let who = MIRA.given("");
     for face in FACES {
         for lives in [who.lives(), MIRA.lives()] {
-            let mut sent = after_ilse(face, who).await;
-            sent.refused_for(who.died(), KEPT).await;
-            sent.refused_for(lives, KEPT).await;
-            assert!(!death_waits(&sent).await, "{face:?}: no death any more");
-            let question = shown(&sent).await;
-            assert!(question.death.is_none(), "{face:?}: {lives:?}");
-            // The steward still sees that a death was reported.
-            let first = question.messages.first().map(|one| one.kinds.clone());
-            assert!(first.is_some_and(|kinds| kinds.contains(&Kind::Death)));
-            said_one(&sent).await;
-            assert!(!held_now(&sent).await.1, "{face:?}: the patient lives");
+            for theirs in STORED {
+                let mut sent = after_ilse(face, who).await;
+                sent.refused_for(who.died(), KEPT).await;
+                // The two can be about two children, so each word stays, whatever is sent after it.
+                for message in [lives, MIRA, lives] {
+                    sent.refused_for(message, KEPT).await;
+                    words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
+                }
+                if theirs {
+                    said_one(&sent).await;
+                } else {
+                    said_another(&sent).await;
+                }
+                assert!(
+                    !held_now(&sent).await.1,
+                    "{face:?}: the last word is stored"
+                );
+            }
         }
+        let mut sent = after_ilse(face, who).await;
+        sent.refused_for(MIRA.lives(), KEPT).await;
+        sent.refused_for(MIRA.died(), KEPT).await;
+        words_wait(&sent, &[Kind::Lives, Kind::Death]).await;
+        said_neither(&sent).await;
+    }
+}
+
+#[tokio::test]
+async fn under_a_hospital_number_both_words_wait_until_a_steward_answers() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        applied(&mut sent, MIRA.local()).await;
+        sent.refused_for(ILSE.local().died(), KEPT).await;
+        sent.refused_for(ILSE.local().lives(), KEPT).await;
+        words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
+        said_one(&sent).await;
+        assert!(
+            !held_now(&sent).await.1,
+            "{face:?}: the last word is stored"
+        );
     }
 }
 

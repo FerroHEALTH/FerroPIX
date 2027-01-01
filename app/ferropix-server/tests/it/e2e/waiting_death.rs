@@ -248,6 +248,24 @@ async fn a_name_put_right_alone_does_not_bring_the_death_in() {
 }
 
 #[tokio::test]
+async fn a_death_beside_a_word_that_they_live_is_not_for_the_source_to_settle() {
+    if !e2e_enabled() {
+        return;
+    }
+    let both = FATHER.given("Gijs").born("1981-07-09");
+    for face in FACES {
+        let mut sent = Sent::start(face).await;
+        sent.taken(FATHER, &[]).await;
+        not_written(&mut sent, both).await;
+        sent.refused(both.lives()).await;
+        sent.taken(TWIN, &["name"]).await;
+        sent.taken(both, &["birth date"]).await;
+        assert_eq!(vec![true], deaths(&sent).await, "{face:?}");
+        assert!(!dead(&sent).await, "{face:?}: nobody answered yet");
+    }
+}
+
+#[tokio::test]
 async fn a_refused_death_comes_in_after_the_correction_with_a_new_control_id() {
     if !e2e_enabled() {
         return;

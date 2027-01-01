@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The pairs that leave the queue by themselves (#1493): the two records shared a number and
-//! nothing else, and a message of one of them took that number away.
+//! nothing else, and a message of one of them stated another number in its place. A number that is
+//! only left out says nothing of whose it is, so the pair stays.
 //!
 //! No specification governs this: our own design.
 
@@ -15,17 +16,25 @@ use crate::matching::conflict::Conflict;
 use crate::store::{StoreError, evidence};
 
 /// The open and deferred pairs of the record `$1` with each that holds a number the version
-/// before `$2` had and this one lost, when the heads of the two share none now.
+/// before `$2` had and this one replaced by another of its domain, when the heads of the two share
+/// none now.
 ///
 /// A number too many persons hold is left out: thousands can, and none of them is a pair by it.
-const UNSHARED: &str = "WITH lost AS (
+const UNSHARED: &str = "WITH gained AS (
+         SELECT c.domain_id, c.identifier_hmac FROM pix.carried_identifier c
+         WHERE c.record_id = $1 AND c.version = $2
+         EXCEPT
+         SELECT c.domain_id, c.identifier_hmac FROM pix.carried_identifier c
+         WHERE c.record_id = $1 AND c.version = $2 - 1
+     ), lost AS (
          SELECT c.domain_id, c.identifier_hmac AS hmac FROM pix.carried_identifier c
          WHERE c.record_id = $1 AND c.version = $2 - 1
          EXCEPT
          SELECT c.domain_id, c.identifier_hmac FROM pix.carried_identifier c
          WHERE c.record_id = $1 AND c.version = $2
      ), told AS (
-         SELECT l.* FROM lost l WHERE NOT EXISTS (
+         SELECT l.* FROM lost l
+         WHERE l.domain_id IN (SELECT g.domain_id FROM gained g) AND NOT EXISTS (
              SELECT 1 FROM pix.shared_number s
              WHERE s.domain_id = l.domain_id AND s.identifier_hmac = l.hmac)
      ), other AS (

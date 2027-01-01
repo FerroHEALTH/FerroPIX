@@ -701,16 +701,18 @@ field under `[matching.fields.<field>]` in the
 | `certainly-not` | below `possible_at` | not queued |
 
 **A pair closes by itself** when the two records shared a national number, nothing else made them a
-pair, and a message takes that number away, such as the right number after a typing error or after
+pair, and a message states another number of that domain in its place, such as the right number after a typing error or after
 an import with its numbers shifted by a row. It leaves the queue, also when a steward deferred it, and
 the trail names it (`withdraw-pair`). The same number sent again makes the pair again. These stay:
 
 - a pair that the name and the birth date make as well, and one of two who may be children of one
   birth or whose number passed from one to the other;
 - a pair a steward answered: **Not a match** holds as it did;
+- a pair whose number a message only leaves out, which says nothing of whose it is. It also stays when a
+  second message then states the right number, so correct a number in one message;
 - a pair by a number that too many persons hold, and one whose number ended by its last day.
 
-Pairs that were open before the upgrade close only when a later message takes a number away. No
+Pairs that were open before the upgrade close only when a later message replaces a number. No
 specification governs this: our own design.
 
 Change a threshold in `[matching]` and the grade of every later score moves

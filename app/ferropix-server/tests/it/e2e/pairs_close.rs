@@ -91,6 +91,55 @@ async fn a_pair_by_a_mistyped_number_leaves_with_it_and_comes_back_with_it() {
     assert_eq!(vec!["withdrawn", "open"], statuses(&harness).await);
 }
 
+/// Feeds the hospital's record `H-1` of Bea without a national number.
+async fn left_out(harness: &Harness) {
+    let own = json!({"identifier": [{"system": HOSPITAL_DOMAIN, "value": "H-1"}]});
+    fed(harness, HOSPITAL_DOMAIN, "H-1", &of(BEA.1, &[BEA.0], own)).await;
+}
+
+#[tokio::test]
+async fn a_pair_whose_number_is_only_left_out_stays_open() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = registry(&[ADA]).await;
+    hospital(&harness, "H-1", BEA, 0).await;
+    left_out(&harness).await;
+    assert_eq!(vec!["open"], statuses(&harness).await);
+    // A source that states it in some messages opens nothing twice.
+    hospital(&harness, "H-1", BEA, 0).await;
+    assert_eq!(vec!["open"], statuses(&harness).await);
+    // Put right in a second message, it stays for a steward too.
+    left_out(&harness).await;
+    hospital(&harness, "H-1", BEA, 1).await;
+    assert_eq!(vec!["open"], statuses(&harness).await);
+    assert_eq!(0, withdrawn(&harness).await);
+}
+
+#[tokio::test]
+async fn a_deferred_pair_whose_number_is_only_left_out_stays_deferred() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = registry(&[ADA]).await;
+    hospital(&harness, "H-1", BEA, 0).await;
+    let queued = queue(&harness, "").await;
+    let read = candidate(&harness, &queued.rows[0].id).await;
+    let later = body("defer", &read, r#","until":"2999-01-01""#);
+    let decided = decide(&harness, &read.id, &later).await;
+    assert_eq!(StatusCode::OK, decided.status, "{}", decided.body);
+    left_out(&harness).await;
+    assert_eq!(vec!["deferred"], statuses(&harness).await);
+    let kept: bool = sqlx::query_scalar(
+        "SELECT deferred_until IS NOT NULL AND reason IS NOT NULL FROM pix.candidate",
+    )
+    .fetch_one(harness.store.pool())
+    .await
+    .expect("the pair reads");
+    assert!(kept, "its day and its reason");
+    assert_eq!(0, withdrawn(&harness).await);
+}
+
 #[tokio::test]
 async fn a_pair_that_the_name_and_birth_date_make_as_well_stays() {
     if !e2e_enabled() {

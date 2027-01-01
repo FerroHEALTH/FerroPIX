@@ -102,7 +102,7 @@ card names the reason: one number, but not one name and birth date.
 - **They are two patients:** choose **Not a match**, and have the source with the
   wrong number correct it. The pair comes back only when a source changes a name,
   a birth date or another field the matcher compares. Without your answer it closes by itself once the
-  two share no number.
+  source states another number in its place.
 
 ### May be twins
 

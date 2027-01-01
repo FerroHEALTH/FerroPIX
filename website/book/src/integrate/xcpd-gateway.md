@@ -50,7 +50,9 @@ FerroPIX, as it is for the MLLP listener.
 - **The answer:** each person is answered with its identifiers in the
   `[xcpd] domains`, in their order. The first one the person holds is the
   `Patient.id` an XCA Cross Gateway Query uses, and the others are
-  `OtherIDs`. A person who holds none of them is left out. Every
+  `OtherIDs`. A person who holds none of them is left out. A patient who died has
+  `deceasedInd` `true`, and `deceasedTime` beside it when a source states the date. Neither is
+  there when no source states a death. Every
   `RegistrationEvent` names `home_community_id` as its custodian.
 - **Refusals:** a query from an initiating community not listed in
   `initiating_communities` is Case 5 with `AnswerNotAvailable`. A query

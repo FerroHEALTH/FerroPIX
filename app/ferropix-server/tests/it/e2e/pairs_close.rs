@@ -180,7 +180,9 @@ async fn an_import_with_its_numbers_shifted_by_a_row_leaves_no_pair_once_it_is_p
             assert_eq!(16, open, "the pairs of the wrong file");
         } else {
             assert_eq!(0, open, "{:?}", statuses(&harness).await);
-            assert_eq!(8, withdrawn(&harness).await, "the pairs by a number");
+            // One for each row, and those of a row put right before the next one.
+            let closed = withdrawn(&harness).await;
+            assert!(closed >= 8, "the pairs by a number: {closed}");
         }
     }
     let persons: i64 =

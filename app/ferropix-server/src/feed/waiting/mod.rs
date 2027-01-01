@@ -403,7 +403,7 @@ impl Feeder {
             }
         }
         let question = if let Some((id, waiting)) = joined {
-            let replaced: Vec<Uuid> = waiting
+            let replaced: Vec<&Waiting> = waiting
                 .iter()
                 .filter(|before| match (revising.stated, before.stated) {
                     (None, _) => true,
@@ -415,17 +415,23 @@ impl Feeder {
                     let before = (&before.patient, &Patient::default());
                     !leaves_out((keys, &domains), before, patient)
                 })
-                .map(|before| before.id)
                 .collect();
+            // Its Source can send each of them again after the answer.
+            let denied = death::words(keys, locked.id, replaced.iter().copied())?;
+            let replaced: Vec<Uuid> = replaced.iter().map(|before| before.id).collect();
             sqlx::query("DELETE FROM pix.waiting_message WHERE id = ANY($1)")
                 .bind(replaced)
                 .execute(&mut *transaction)
                 .await
                 .map_err(store)?;
             sqlx::query(
-                "UPDATE pix.holder_question SET last_at = now(), times = times + 1 WHERE id = $1",
+                "UPDATE pix.holder_question
+                 SET last_at = now(), times = times + 1,
+                     denied = ARRAY(SELECT DISTINCT unnest(denied || $2::bytea[]))
+                 WHERE id = $1",
             )
             .bind(id)
+            .bind(denied)
             .execute(&mut *transaction)
             .await
             .map_err(store)?;

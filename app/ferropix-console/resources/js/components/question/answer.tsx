@@ -44,6 +44,10 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     // "One patient" keeps a death, so one that went was answered with "the patient lives".
     const revived = Boolean(question.before_death) && !question.held_death;
 
+    // What "another patient" deletes can be of the former patient once the number passed on.
+    const apart = question.death ? q.anotherDeathText : q.anotherText;
+    const deleted = question.lives ? q.diedText : question.passed ? q.anotherPassedText : apart;
+
     const words: Record<Act, { title: string; text: string; confirm: string; saved: string }> = {
         'one-patient': {
             title: question.lives ? q.livesTitle : q.oneTitle,
@@ -59,7 +63,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
         },
         'another-patient': {
             title: question.lives ? q.diedTitle : q.anotherTitle,
-            text: question.lives ? q.diedText : question.death ? q.anotherDeathText : q.anotherText,
+            text: deleted,
             confirm: another,
             saved: question.lives ? q.savedDied : q.savedAnother,
         },
@@ -130,7 +134,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
                         </Button>
                         <Button
                             variant="outline"
-                            disabled={processing || question.joined}
+                            disabled={processing || question.joined || question.passed}
                             onClick={() => start('one-patient')}
                         >
                             {one}

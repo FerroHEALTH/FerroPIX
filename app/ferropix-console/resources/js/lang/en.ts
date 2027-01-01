@@ -490,6 +490,7 @@ export const en = {
         caption: (count: string) => `${count} questions`,
         question: 'Question',
         held: 'Has the number',
+        had: 'Had the number',
         said: 'In the message',
         source: 'Source',
         asked: 'Asked',
@@ -519,6 +520,9 @@ export const en = {
         joined: 'Number merged',
         joinedText: (left: string) =>
             `This number was merged into another one while the message waited. Only "${left}" is left. Ask the source to send this person again.`,
+        passed: 'Number passed on',
+        passedText: (left: string) =>
+            `This number passed on to another patient while the message waited. Only "${left}" is left. Is the message about the former patient? Then have the source send it again, with the first and last day they had the number.`,
         changedText:
             'The source changed this patient after the answer, so it cannot be undone here. Have the source send the right patient.',
         before: 'Before the answer',
@@ -551,13 +555,15 @@ export const en = {
         anotherText: 'What waits is deleted. The source is told to send this patient under a number of their own.',
         anotherDeathText:
             'What waits is deleted, and the death with it, also when it was of the patient who has the number. The source is told to send this patient under a number of their own.',
+        anotherPassedText:
+            'What waits is deleted, and nothing changes for either patient. A marriage, a correction or a death of the former patient is lost, unless the source sends it again with the first and last day they had the number.',
         lives: 'The patient lives',
         livesAsked: 'A message says that the patient lives',
         livesUntil:
             'The index has this patient as dead, and so it stays until you answer. Ask the source or the registry first.',
         livesTitle: 'Does the patient live?',
         livesText:
-            'The death goes from this number, and the rest of these messages is stored. Other systems see it at once.',
+            'The death goes from this number, and the rest of these messages is stored. Other systems see it at once. A death on another record of this patient stays until its source takes it back.',
         died: 'The patient died',
         diedTitle: 'Did the patient die?',
         diedText: 'What waits is deleted, and the death stays. The same message does not ask again.',

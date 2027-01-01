@@ -39,6 +39,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
             {question.joined ? <p className="text-sm">{q.joinedText(question.lives ? q.died : q.another)}</p> : null}
+            {question.passed ? <p className="text-sm">{q.passedText(question.lives ? q.died : q.another)}</p> : null}
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (
                 <PersonsTable
@@ -47,7 +48,7 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                     deaths={[question.held_death, question.death]}
                     lives={question.lives}
                     numbers={question.numbers}
-                    titles={[q.held, q.said]}
+                    titles={[question.passed ? q.had : q.held, q.said]}
                 />
             ) : (
                 <>

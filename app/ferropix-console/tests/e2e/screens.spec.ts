@@ -321,6 +321,7 @@ test('a deferred pair that is back, changed meanwhile, can be decided and not li
 const QUESTION = '0193f2b7-0000-7000-8000-000000000001';
 const ANSWERED = '0193f2b7-0000-7000-8000-000000000003';
 const LIVES = '0193f2b7-0000-7000-8000-000000000006';
+const PASSED = '0193f2b7-0000-7000-8000-000000000007';
 
 test('the messages that may be about another patient', async ({ page }) => {
     await signIn(page);
@@ -397,6 +398,26 @@ test('a question whether the patient lives says so, and each answer names its ef
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'The patient lives' }).click();
     await expect(page.getByRole('alertdialog')).toContainText('The death goes from this number');
+    await expect(page.getByRole('alertdialog')).toContainText('A death on another record of this patient stays');
+});
+
+test('a question whose number passed on leaves one answer and says what to do for the former patient', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/questions/${PASSED}`);
+    await expect(page.getByText('This number passed on to another patient')).toContainText('first and last day');
+    await expect(page.getByRole('button', { name: 'One patient' })).toBeDisabled();
+    await page.getByLabel('Reason').fill('Asked the hospital');
+    await capture(page, 'question-passed');
+    await page.getByRole('button', { name: 'Another patient' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('unless the source sends it again');
+});
+
+test('a question whose number passed on in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto(`/questions/${PASSED}`);
+    await expect(page.getByText('Dit nummer is naar een andere patiënt gegaan')).toBeVisible();
+    await capture(page, 'question-passed-nl');
 });
 
 test('a question whether the patient lives in Dutch', async ({ page }) => {

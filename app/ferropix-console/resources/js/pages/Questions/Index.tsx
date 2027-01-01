@@ -75,6 +75,7 @@ export default function Index({
                     <DeathBadge death={row.original.death} />
                     <LivesBadge lives={row.original.lives} />
                     {row.original.joined ? <StatusBadge tone="neutral">{q.joined}</StatusBadge> : null}
+                    {row.original.passed ? <StatusBadge tone="neutral">{q.passed}</StatusBadge> : null}
                 </span>
             ) : null,
     };

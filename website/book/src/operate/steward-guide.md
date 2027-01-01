@@ -184,6 +184,12 @@ A question can also end by itself: the source sends the corrections one at a tim
 number. When the number is merged into another one, the question stays, and only "another patient"
 is left: have the source send that person again.
 
+**When the number passes on to another patient while a message waits,** the page says so, and only
+"another patient" is left. What waited is deleted. When it is a marriage, a correction or a death of the
+former patient, have the source send it again with the first and the last day they had the number
+(`Patient.identifier.period`, CX-7 and CX-8). It is then stored for them, and the patient who has the
+number now stays as they are.
+
 **One person answers in both products.** Where FerroBRIDGE holds results for the same question, answer
 here first, and there in the same words.
 

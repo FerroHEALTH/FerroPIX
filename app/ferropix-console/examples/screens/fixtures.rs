@@ -285,6 +285,9 @@ const ANSWERED: &str = "0193f2b7-0000-7000-8000-000000000003";
 /// The question whether a patient lives whose death an answer kept.
 const LIVES: &str = "0193f2b7-0000-7000-8000-000000000006";
 
+/// The question whose number passed on to another patient.
+const PASSED: &str = "0193f2b7-0000-7000-8000-000000000007";
+
 /// The person of the message: names as long as real records have shown.
 fn sent() -> serde_json::Value {
     json!({
@@ -352,6 +355,30 @@ fn lives() -> serde_json::Value {
             (
                 String::from("/messages"),
                 json!([{ "id": "0193f2b7-0000-7000-8000-000000000013", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["lives"], "demographics": said }]),
+            ),
+        ],
+    )
+}
+
+/// The question about a marriage of the patient whose number passed on while it waited.
+fn passed() -> serde_json::Value {
+    let hospital = hospital();
+    let mut said = hospital.get("demographics").cloned().unwrap_or_default();
+    if let Some(family) = said.pointer_mut("/names/0/family") {
+        *family = json!("Example-Married");
+    }
+    with(
+        question(PASSED, "open"),
+        vec![
+            (String::from("/passed"), json!(true)),
+            (String::from("/said"), said.clone()),
+            (String::from("/numbers"), json!([])),
+            (String::from("/death"), json!(null)),
+            (String::from("/joins"), json!(null)),
+            (String::from("/times"), json!(1)),
+            (
+                String::from("/messages"),
+                json!([{ "id": "0193f2b7-0000-7000-8000-000000000014", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["correction"], "demographics": said }]),
             ),
         ],
     )
@@ -873,6 +900,7 @@ fn answers() -> Vec<(&'static str, String, serde_json::Value)> {
             question(QUESTION, "open"),
         ),
         ("GET", format!("/operator/questions/{LIVES}"), lives()),
+        ("GET", format!("/operator/questions/{PASSED}"), passed()),
         (
             "GET",
             format!("/operator/questions/{ANSWERED}"),

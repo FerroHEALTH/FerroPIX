@@ -89,36 +89,44 @@ async fn after_ilse(face: Face, who: Message) -> Sent {
     sent
 }
 
-#[tokio::test]
-async fn an_unchanged_message_leaves_what_waits() {
+/// An unchanged message over `face` leaves each message that waits.
+async fn unchanged(face: Face) {
     if !e2e_enabled() {
         return;
     }
     let who = MIRA.given("");
-    for face in FACES {
-        for waits in [who.died(), MIRA, who.on(SINCE)] {
-            for theirs in STORED {
-                let mut sent = after_ilse(face, who).await;
-                sent.refused_for(waits, KEPT).await;
-                // It can be of either patient, so it waits too and takes nothing away.
-                for _ in 0..3 {
-                    sent.refused_for(who, KEPT).await;
-                }
-                assert_eq!(2, shown(&sent).await.messages.len(), "{waits:?}");
-                assert_eq!(waits.says_died(), death_waits(&sent).await, "{waits:?}");
-                if theirs {
-                    said_one(&sent).await;
-                } else {
-                    said_another(&sent).await;
-                }
-                let (period, died) = held_now(&sent).await;
-                assert_eq!(waits.says_died(), died, "{face:?}: {waits:?}");
-                let first = period.is_some_and(|period| period.starts_with(SINCE.0));
-                assert_eq!(waits.says_since(), first, "{face:?}: {waits:?}");
-                sent.has(waits, if theirs { 2 } else { 3 }).await;
+    for waits in [who.died(), MIRA, who.on(SINCE)] {
+        for theirs in STORED {
+            let mut sent = after_ilse(face, who).await;
+            sent.refused_for(waits, KEPT).await;
+            // It can be of either patient, so it waits too and takes nothing away.
+            for _ in 0..3 {
+                sent.refused_for(who, KEPT).await;
             }
+            assert_eq!(2, shown(&sent).await.messages.len(), "{waits:?}");
+            assert_eq!(waits.says_died(), death_waits(&sent).await, "{waits:?}");
+            if theirs {
+                said_one(&sent).await;
+            } else {
+                said_another(&sent).await;
+            }
+            let (period, died) = held_now(&sent).await;
+            assert_eq!(waits.says_died(), died, "{face:?}: {waits:?}");
+            let first = period.is_some_and(|period| period.starts_with(SINCE.0));
+            assert_eq!(waits.says_since(), first, "{face:?}: {waits:?}");
+            sent.has(waits, if theirs { 2 } else { 3 }).await;
         }
     }
+}
+
+#[tokio::test]
+async fn an_unchanged_message_leaves_what_waits_over_iti_104() {
+    unchanged(Face::Fhir).await;
+}
+
+#[tokio::test]
+async fn an_unchanged_message_leaves_what_waits_over_iti_8() {
+    unchanged(Face::V2).await;
 }
 
 #[tokio::test]
@@ -176,39 +184,47 @@ async fn under_a_hospital_number_a_later_message_leaves_the_death_that_waits() {
     }
 }
 
-#[tokio::test]
-async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives() {
+/// A death and a word that the patient lives both wait over `face`, until a steward answers.
+async fn both_words(face: Face) {
     if !e2e_enabled() {
         return;
     }
     let who = MIRA.given("");
-    for face in FACES {
-        for lives in [who.lives(), MIRA.lives()] {
-            for theirs in STORED {
-                let mut sent = after_ilse(face, who).await;
-                sent.refused_for(who.died(), KEPT).await;
-                // The two can be about two children, so each word stays, whatever is sent after it.
-                for message in [lives, MIRA, lives] {
-                    sent.refused_for(message, KEPT).await;
-                    words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
-                }
-                if theirs {
-                    said_one(&sent).await;
-                } else {
-                    said_another(&sent).await;
-                }
-                assert!(
-                    !held_now(&sent).await.1,
-                    "{face:?}: the last word is stored"
-                );
+    for lives in [who.lives(), MIRA.lives()] {
+        for theirs in STORED {
+            let mut sent = after_ilse(face, who).await;
+            sent.refused_for(who.died(), KEPT).await;
+            // The two can be about two children, so each word stays, whatever is sent after it.
+            for message in [lives, MIRA, lives] {
+                sent.refused_for(message, KEPT).await;
+                words_wait(&sent, &[Kind::Death, Kind::Lives]).await;
             }
+            if theirs {
+                said_one(&sent).await;
+            } else {
+                said_another(&sent).await;
+            }
+            assert!(
+                !held_now(&sent).await.1,
+                "{face:?}: the last word is stored"
+            );
         }
-        let mut sent = after_ilse(face, who).await;
-        sent.refused_for(MIRA.lives(), KEPT).await;
-        sent.refused_for(MIRA.died(), KEPT).await;
-        words_wait(&sent, &[Kind::Lives, Kind::Death]).await;
-        said_neither(&sent).await;
     }
+    let mut sent = after_ilse(face, who).await;
+    sent.refused_for(MIRA.lives(), KEPT).await;
+    sent.refused_for(MIRA.died(), KEPT).await;
+    words_wait(&sent, &[Kind::Lives, Kind::Death]).await;
+    said_neither(&sent).await;
+}
+
+#[tokio::test]
+async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives_over_iti_104() {
+    both_words(Face::Fhir).await;
+}
+
+#[tokio::test]
+async fn a_death_that_waits_stays_beside_a_word_that_the_patient_lives_over_iti_8() {
+    both_words(Face::V2).await;
 }
 
 #[tokio::test]
@@ -230,54 +246,62 @@ async fn under_a_hospital_number_both_words_wait_until_a_steward_answers() {
     }
 }
 
-#[tokio::test]
-async fn neither_patient_stores_nothing_and_frees_the_number() {
+/// "Neither" over `face` stores nothing and frees the number.
+async fn neither(face: Face) {
     if !e2e_enabled() {
         return;
     }
     let (named, dies) = (CHILD.given("Mira"), CHILD.died());
-    for face in FACES {
-        // A nameless child has the number, one twin is named, and one of the two dies.
-        for order in [[named, dies], [dies, named]] {
-            let mut sent = after_ilse(face, CHILD).await;
-            for message in order {
-                sent.refused_for(message, KEPT).await;
-            }
-            assert!(death_waits(&sent).await, "{face:?}: {order:?}");
-            let asked = said_neither(&sent).await;
-            sent.has(CHILD, 2).await;
-            let (kind, actor, reason): (String, String, String) = sqlx::query_as(
-                "SELECT kind, actor, reason FROM pix.steward_action ORDER BY at DESC LIMIT 1",
-            )
-            .fetch_one(sent.store().pool())
-            .await
-            .expect("the answer is recorded");
-            assert_eq!("neither-patient", kind, "{face:?}");
-            assert!(!actor.is_empty(), "{face:?}: who said so");
-            assert_eq!(asked.reason, reason, "{face:?}: and why");
-            let refused = undo(&sent, asked.question).await;
-            assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
-            // The Source sends it right, and it is asked about anew.
-            sent.refused_for(named, KEPT).await;
-            said_another(&sent).await;
-            sent.has(named, 3).await;
-            assert!(!held_now(&sent).await.1, "{face:?}: nobody died");
+    // A nameless child has the number, one twin is named, and one of the two dies.
+    for order in [[named, dies], [dies, named]] {
+        let mut sent = after_ilse(face, CHILD).await;
+        for message in order {
+            sent.refused_for(message, KEPT).await;
         }
-        // A number that was mistyped is free again: its patient keeps it or is removed.
-        let mut sent = after_ilse(face, MIRA.given("")).await;
-        sent.refused_for(MIRA.died(), KEPT).await;
-        said_neither(&sent).await;
-        sent.taken(MIRA.given(""), &[]).await;
-        let mut sent = Sent::start(face).await;
-        applied(&mut sent, MIRA.given("")).await;
-        sent.remove(MIRA).await;
-        applied(&mut sent, MIRA.given("")).await;
-        sent.refused_for(MIRA.given("").on(SINCE), KEPT).await;
-        let refused = sent.removal(MIRA).await;
-        assert_eq!(422, refused.status.as_u16(), "{}", refused.body);
-        said_neither(&sent).await;
-        sent.remove(MIRA).await;
+        assert!(death_waits(&sent).await, "{face:?}: {order:?}");
+        let asked = said_neither(&sent).await;
+        sent.has(CHILD, 2).await;
+        let (kind, actor, reason): (String, String, String) = sqlx::query_as(
+            "SELECT kind, actor, reason FROM pix.steward_action ORDER BY at DESC LIMIT 1",
+        )
+        .fetch_one(sent.store().pool())
+        .await
+        .expect("the answer is recorded");
+        assert_eq!("neither-patient", kind, "{face:?}");
+        assert!(!actor.is_empty(), "{face:?}: who said so");
+        assert_eq!(asked.reason, reason, "{face:?}: and why");
+        let refused = undo(&sent, asked.question).await;
+        assert_eq!(StatusCode::CONFLICT, refused.status, "{}", refused.body);
+        // The Source sends it right, and it is asked about anew.
+        sent.refused_for(named, KEPT).await;
+        said_another(&sent).await;
+        sent.has(named, 3).await;
+        assert!(!held_now(&sent).await.1, "{face:?}: nobody died");
     }
+    // A number that was mistyped is free again: its patient keeps it or is removed.
+    let mut sent = after_ilse(face, MIRA.given("")).await;
+    sent.refused_for(MIRA.died(), KEPT).await;
+    said_neither(&sent).await;
+    sent.taken(MIRA.given(""), &[]).await;
+    let mut sent = Sent::start(face).await;
+    applied(&mut sent, MIRA.given("")).await;
+    sent.remove(MIRA).await;
+    applied(&mut sent, MIRA.given("")).await;
+    sent.refused_for(MIRA.given("").on(SINCE), KEPT).await;
+    let refused = sent.removal(MIRA).await;
+    assert_eq!(422, refused.status.as_u16(), "{}", refused.body);
+    said_neither(&sent).await;
+    sent.remove(MIRA).await;
+}
+
+#[tokio::test]
+async fn neither_patient_stores_nothing_and_frees_the_number_over_iti_104() {
+    neither(Face::Fhir).await;
+}
+
+#[tokio::test]
+async fn neither_patient_stores_nothing_and_frees_the_number_over_iti_8() {
+    neither(Face::V2).await;
 }
 
 #[tokio::test]

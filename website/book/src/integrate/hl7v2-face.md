@@ -115,7 +115,8 @@ else of the survivor changes; send an A08 for that.
 
 ### What a message changes
 
-An ITI-104 revision states the whole patient. An ITI-8 message states what
+An ITI-104 revision states the whole patient; only a death it leaves out
+[stays](pixm-manager.md#a-death-that-a-revision-leaves-out). An ITI-8 message states what
 changed, as HL7 v2.4 §2.7 has it:
 
 | In PID | What happens |

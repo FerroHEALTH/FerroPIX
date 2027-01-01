@@ -119,6 +119,21 @@ A merge gives the survivor the identifiers of the subsumed patient. An identifie
 of another Source's local domain is kept without a warning. It finds the patient
 once that Source has fed it and the two records are linked.
 
+### A death that a revision leaves out
+
+A revision replaces the record of the patient, with one exception: a death it leaves out stays. FHIR R4 says of
+`Patient.deceased[x]` that no value is "no statement on whether or not the individual is deceased", and a
+patient who died must not be shown as alive because a message was silent.
+
+This is a deliberate departure, for this element alone. FHIR R4 asks a server to accept an update as
+submitted (RESTful API, update, a SHOULD), and permits it to merge what it holds (§3.1.0.13). PIXm 3.1.0
+§2:3.104.4.1.3 does not require a Manager to maintain a `Patient` at all.
+
+- **The answer** has a warning at `Patient.deceased`. It is an `OperationOutcome` and holds no `Patient`: read the
+  patient over [ITI-78](pdqm-supplier.md) to see what is stored.
+- **The death was wrong:** send `Patient.deceasedBoolean` `false`, or PID-30 `N` over HL7 v2.
+- **The date is known later:** send `Patient.deceasedDateTime`. It takes the place of `deceasedBoolean` `true`.
+
 The confidentiality you send is given back to whoever reads the patient, and it limits
 nobody in FerroPIX: do not rely on this server to protect the patient.
 

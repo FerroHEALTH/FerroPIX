@@ -102,6 +102,41 @@ async fn a_request_without_the_death_keeps_it_until_one_says_that_they_live() {
 }
 
 #[tokio::test]
+async fn a_wrong_death_is_taken_back_and_a_later_date_refines_one_known_only_as_true() {
+    if !e2e_enabled() {
+        return;
+    }
+    for who in PATIENTS {
+        let mut sent = Sent::start(Face::Fhir).await;
+        sent.taken(who, &[]).await;
+        sent.taken(who.died(), &[]).await;
+        sent.taken(who.lives(), &[]).await;
+        assert!(!dead(&sent).await, "{who:?}: it was wrong");
+        assert!(!served_dead(&sent, who).await, "{who:?}");
+
+        sent.taken(who.died(), &[]).await;
+        let (system, value) = who.number();
+        let mut dated = who.patient();
+        dated["deceasedDateTime"] = "2026-12-20".into();
+        let dated = serde_json::from_value(dated).expect("a patient");
+        let answer = sent.pix().feed(system, &value, &dated).await;
+        assert!(answer.status.is_success(), "{}", answer.body);
+        let stored: (Option<String>, bool) = sqlx::query_as(
+            "SELECT v.demographics ->> 'deceasedDateTime', v.demographics ? 'deceasedBoolean'
+             FROM pix.source_record r JOIN pix.source_record_version v
+               ON v.record_id = r.id AND v.version = r.head_version",
+        )
+        .fetch_one(sent.store().pool())
+        .await
+        .expect("the record reads");
+        assert_eq!((Some("2026-12-20".to_owned()), false), stored, "{who:?}");
+        // What is left out after that keeps the date too.
+        sent.taken(who, &["death"]).await;
+        assert!(served_dead(&sent, who).await, "{who:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_message_that_the_patient_lives_after_a_removal_is_believed() {
     if !e2e_enabled() {
         return;

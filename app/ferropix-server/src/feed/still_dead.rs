@@ -33,8 +33,9 @@ impl Feeder {
     ) -> Result<Option<Box<Patient>>, FeedError> {
         let leaves_out = revising.stated.is_none() && !revising.said;
         let held = locked.filter(|one| one.question.dead() && (one.removed || leaves_out));
-        // NOTE: FHIR R4 Patient.deceased[x], Comments: with no value "there is no statement on
-        // whether or not the individual is deceased", so a request without it ends no death.
+        // NOTE: FHIR R4 Patient.deceased[x]: no value is "no statement" on the death, so it is kept;
+        // R4 http.html §3.1.0.13 permits that against the SHOULD of §3.1.0.4 to accept an update as
+        // submitted, and PIXm 3.1.0 §2:3.104.4.1.3 does not require a Patient to be maintained at all.
         let says = || reported(message).is_some() || lives(message, revising.stated);
         let Some(locked) = held.filter(|_| !says()) else {
             return Ok(None);

@@ -545,6 +545,7 @@ fn left_out(face: &Face, read: &Read, applied: &Applied, domain: &str) -> Vec<Er
         .chain(read.carried.iter().flat_map(undated))
         .chain(changes(applied.changed))
         .chain(death_not_stored(applied))
+        .chain(still_dead(applied))
         .collect()
 }
 
@@ -565,6 +566,16 @@ fn death_not_stored(applied: &Applied) -> Option<Error> {
     let stated = applied.known.is_some_and(|known| known.death);
     let at = || location("PID", 1, 30, None, None);
     stated.then(|| warning_at(at(), ErrorCode::Accepted, DEATH_NOT_STORED))
+}
+
+/// What a message is told that says nothing of a death from before a removal.
+const STILL_DEAD: &str = "the patient still counts as dead: this number was removed while the patient had died, and the message does not say that they live; if they do, send PID-30 N with a new MSH-10";
+
+/// The warning for the death of before a removal that stays after the message of `applied`.
+fn still_dead(applied: &Applied) -> Option<Error> {
+    let at = || location("PID", 1, 30, None, None);
+    let warning = || warning_at(at(), ErrorCode::Accepted, STILL_DEAD);
+    applied.still_dead.then(warning)
 }
 
 /// What a changed given name is told.

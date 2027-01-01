@@ -100,7 +100,7 @@ impl Message {
     }
 
     /// The system and the value of the number.
-    fn number(self) -> (&'static str, String) {
+    pub(super) fn number(self) -> (&'static str, String) {
         if self.local {
             (HOSPITAL_DOMAIN, "H-1".to_owned())
         } else {

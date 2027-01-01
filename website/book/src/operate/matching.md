@@ -606,6 +606,11 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   a data steward sees the two as a pair. A child under five gets a new record too, since two children
   of one birth can have no name yet. Once one of them had the number, a message without a name and a
   first day is refused.
+- **A patient who died stays dead until a message says that they live.** An ITI-104 request about them
+  without `Patient.deceased` keeps the death, also after a removal, and so does an HL7 v2 message after a
+  removal. The answer has a warning. Do they live? Send `Patient.deceasedBoolean` `false`, or PID-30 `N`.
+  After a removal, a message that differs in the name, the birth date or the sex is not about them and
+  has no death.
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.
@@ -649,7 +654,7 @@ answer and sends the same again. From then on:
 | a message that says nothing of it, the same or another one | stays, and the rest of the message is stored |
 | the message that waited and said that the patient lives, once more | stays. A new message id or sending time makes it no other message, another time of the event does |
 | a new message that says that the patient lives (`deceasedBoolean` `false`, PID-30 `N`) | goes, or waits for a steward once when it is stored for a number of an `authoritative` domain |
-| a message that says that the patient died | is the source's own from then on, and leaves as any other part does |
+| a message that says that the patient died | is the source's own from then on, and ends when a message says that the patient lives |
 
 The same counts for each earlier message that waited and said so, also when a later one took its
 place. Over ITI-104 a request has no time, so a source that says again that the patient lives, word

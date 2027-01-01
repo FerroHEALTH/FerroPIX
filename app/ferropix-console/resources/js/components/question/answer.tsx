@@ -15,7 +15,7 @@ import {
 import { router } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 
-import { useReported } from '@/components/question/death';
+import { useReported, useStored } from '@/components/question/death';
 import { useJoins } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { postJson, Refused } from '@/lib/fetch';
@@ -40,6 +40,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
     const joins = useJoins();
     const format = useFormat();
     const reported = useReported();
+    const stored = useStored(question);
     const [reason, setReason] = useState('');
     const [asking, setAsking] = useState<Act | null>(null);
     const [refusal, setRefusal] = useState<Refused | null>(null);
@@ -78,6 +79,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
             text: [
                 question.lives ? q.livesText : q.oneText,
                 whole && q.oneWholeText,
+                stored('one'),
                 question.joins && joins(question.joins),
             ]
                 .filter(Boolean)
@@ -87,7 +89,7 @@ export function AnswerBar({ question }: Readonly<{ question: Question }>) {
         },
         'another-patient': {
             title: question.lives ? q.diedTitle : q.anotherTitle,
-            text: deleted,
+            text: [deleted, question.passes_on && stored('another')].filter(Boolean).join(' '),
             confirm: another,
             saved: question.lives ? q.savedDied : q.savedAnother,
         },

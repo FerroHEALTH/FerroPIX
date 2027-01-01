@@ -67,6 +67,8 @@ export interface WaitingMessage {
     channel: Channel;
     /** The kinds of change it states, a death first. */
     kinds: Kind[];
+    /** The death it reports itself. */
+    death?: Death;
     demographics: Demographics;
 }
 
@@ -92,6 +94,8 @@ export interface Question {
     passed: boolean;
     /** The death that waits, when one does. */
     death?: Death;
+    /** The death each answer stores while one waits; without it the patient is stored as living. */
+    stores?: { one?: Death; another?: Death };
     answered_at?: string;
     record: PairRecord;
     held_death?: Death;

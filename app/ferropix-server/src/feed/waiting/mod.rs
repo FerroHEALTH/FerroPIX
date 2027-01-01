@@ -358,6 +358,32 @@ fn covers(later: &Patient, before: &Patient) -> bool {
     both.into_iter().all(|(now, then)| now || !then)
 }
 
+/// Returns those of `waiting` whose place the message `patient` takes, `asks` when its question is
+/// whose the number is.
+fn replaced<'w>(
+    read: (&Sealer, &Domains),
+    (revising, patient, asks): (&Revising<'_>, &Patient, bool),
+    waiting: &'w [Waiting],
+) -> Vec<&'w Waiting> {
+    let dies = reports::reported(patient).is_some();
+    let beside = dies || reports::death(waiting).is_some();
+    let alive = death::lives(patient, revising.stated);
+    waiting
+        .iter()
+        .filter(|before| dies || reports::reported(&before.patient).is_none())
+        // Beside a death, only another word that the patient lives takes the place of one.
+        .filter(|before| alive || !(beside && death::lives(&before.patient, before.stated)))
+        .filter(|before| !asks || covers(patient, &before.patient))
+        .filter(|before| match (revising.stated, before.stated) {
+            (None, _) => true,
+            (Some(now), Some(before)) => now.replaces(&before),
+            (Some(_), None) => false,
+        })
+        // The one message that states the number of the person is not lost to a later one.
+        .filter(|before| !leaves_out(read, (&before.patient, &Patient::default()), patient))
+        .collect()
+}
+
 /// Ends each question on the locked `record`, whose number passed on to the patient `next`, that
 /// asks about them: they have a record of their own now. One that reports a death `next` does not
 /// state stays for a steward, and so does one that asks whose the number is: nothing it says tells
@@ -376,7 +402,10 @@ pub(super) async fn passed(
             continue;
         }
         let dies = reports::death(&waiting).is_some() && reports::reported(next).is_none();
-        if !dies && fits((keys, &domains, told), (&person::of(&waiting), next))? {
+        if dies || reports::contradict(&waiting) {
+            continue;
+        }
+        if fits((keys, &domains, told), (&person::of(&waiting), next))? {
             sqlx::query("DELETE FROM pix.holder_question WHERE id = $1")
                 .bind(id)
                 .execute(&mut *connection)
@@ -491,22 +520,7 @@ impl Feeder {
         let on = (locked.id, asks);
         let joined = joins((&mut transaction, keys, &domains), on, patient).await?;
         let question = if let Some((id, waiting)) = joined {
-            let dies = reports::reported(patient).is_some();
-            let replaced: Vec<&Waiting> = waiting
-                .iter()
-                .filter(|before| dies || reports::reported(&before.patient).is_none())
-                .filter(|before| !asks || covers(patient, &before.patient))
-                .filter(|before| match (revising.stated, before.stated) {
-                    (None, _) => true,
-                    (Some(now), Some(before)) => now.replaces(&before),
-                    (Some(_), None) => false,
-                })
-                // The one message that states the number of the person is not lost to a later one.
-                .filter(|before| {
-                    let before = (&before.patient, &Patient::default());
-                    !leaves_out((keys, &domains), before, patient)
-                })
-                .collect();
+            let replaced = replaced((keys, &domains), (revising, patient, asks), &waiting);
             // Its Source can send each of them again after the answer.
             let denied = death::words(keys, locked.id, replaced.iter().copied())?;
             let replaced: Vec<Uuid> = replaced.iter().map(|before| before.id).collect();
@@ -601,8 +615,9 @@ impl Feeder {
         let now = answer::whole(&mut *transaction, keys, record).await?;
         let told = Told::of(&mut *transaction, record).await?;
         for Open { id, whose, waiting } in open(&mut *transaction, keys, record).await? {
-            // Nothing tells the two patients of such a number apart, which settles nothing.
-            if whose {
+            // Nothing tells the two patients of such a number apart, and a death beside a word that
+            // the patient lives can be of two: neither is for their Source to settle.
+            if whose || reports::contradict(&waiting) {
                 continue;
             }
             let (head, former, parted, kept): (String, Option<String>, bool, bool) =

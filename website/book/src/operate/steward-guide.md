@@ -147,7 +147,7 @@ no first day of the number. Nothing on the page then contradicts, so look in the
 
 - **One patient:** what waits is stored for the patient who has the number. With a first day in it
   the next messages say whose they are by themselves.
-- **Another patient:** the number goes to a new record, and what waits is stored there, a death too.
+- **Another patient:** the number goes to a new record, and what waits is stored there.
   The patient who had it keeps the old record, and the two wait for you as a pair. Results that were filed
   under the number meanwhile do not move: ask which came in since the day the question was asked. This
   answer cannot be undone.
@@ -157,8 +157,12 @@ no first day of the number. Nothing on the page then contradicts, so look in the
   when and why are kept. This answer cannot be undone.
 
 **A death that waits stays until you answer.** An unchanged message, or a later one that says nothing of the
-death, leaves it first in the list. Only a message that says that the patient lives ends it, and the page
-still shows that a death was reported.
+death, leaves it first in the list. So does one that says that the patient lives: the two can be about two
+patients, such as twins, so both wait, and the page shows both. Ask the source before you answer. With
+**one patient**, and where **another patient** stores what waits, the newest word holds: over HL7 v2 that is
+the one whose event was recorded last (EVN-2), whichever arrived last. The page says beside each answer, and
+once more before you confirm it, whether the death is stored. Where the patient is stored as living and did
+die, have the source send the death again, as a new message, after your answer.
 
 Until you answer, the source cannot remove the number, so what waits is not lost with it, and it is told
 to ask you. The number shows the patient who has it, and later messages that fit either of
@@ -171,7 +175,9 @@ so ask the source to send it again.
 
 **Same patient?** (`/questions`) lists what waits: first the messages that report a death, then the
 oldest. One that asks whose the number is says so in the list. The overview says how many there are and how many of them report a death. Open one to see
-both persons side by side with their national numbers, masked, and whether those are the same. The
+the patient who has the number beside each message that waits, with the name and the death that message
+states and when it came. Two messages can be of two patients, so the page never joins them into one. It shows the
+national numbers too, masked, and whether those are the same. The
 page also shows what is linked to the number, when the messages came and what each brings: a death,
 a correction of the name, birth date or sex, or an address. **Another national number is the best
 sign of two patients,** such as twins, or a father and son with one name. It can also be a mistyped
@@ -181,7 +187,7 @@ and a desk that fetches the official data with the number, change several of the
 choose:
 
 - **One patient:** the messages are applied in the order they came in, all of them or none.
-  Everything they state replaces what the number has: also the address, the contact, a death and the
+  Everything they state replaces what the number has: also the address, the contact and the
   national numbers, by which the record can join or leave others. A FHIR message is the whole
   patient, so what it leaves out goes. A death the number has stays. The number keeps its pseudonym,
   and other systems see the change at once. When the source has sent newer data since, nothing

@@ -14,6 +14,11 @@ function nameOf(name?: Name): string | undefined {
     return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
+/** The names `demographics` states, as they are read. */
+export function namesOf(demographics?: Demographics): string | undefined {
+    return (demographics?.names ?? []).map(nameOf).filter(Boolean).join(', ') || undefined;
+}
+
 /** What `demographics` states, field by field, in the words of the page's language. */
 function useStated(): (demographics?: Demographics) => Record<Field, string | undefined> {
     const t = useConsoleMessages();
@@ -23,7 +28,7 @@ function useStated(): (demographics?: Demographics) => Record<Field, string | un
         const lines = [...(address?.lines ?? []), address?.postal_code, address?.city, address?.country];
         const contact = demographics?.telecom?.map((point) => point.value).join(', ');
         return {
-            name: (demographics?.names ?? []).map(nameOf).filter(Boolean).join(', ') || undefined,
+            name: namesOf(demographics),
             birthDate: demographics?.birth_date ? format.date(demographics.birth_date) : undefined,
             sex: demographics?.gender ? sexWord(t, demographics.gender) : undefined,
             address: lines.filter(Boolean).join(', ') || undefined,
@@ -36,79 +41,100 @@ type Field = 'name' | 'birthDate' | 'sex' | 'address' | 'contact';
 
 const fields: readonly Field[] = ['name', 'birthDate', 'sex', 'address', 'contact'];
 
-/** One row: what each of the two has, and whether that is the same where it cannot be read off. */
-type Row = { id: string; title: string; one?: string; other?: string; same?: boolean };
-
-/** Two persons side by side, with whether each field differs; a field neither states is left out. */
-export function PersonsTable({
-    left,
-    right,
-    deaths,
-    lives = false,
-    numbers,
-    titles,
-}: Readonly<{
-    left: Demographics;
-    right?: Demographics;
-    deaths: readonly [Death | undefined, Death | undefined];
-    /** Whether the other one is said to live, which then comes first. */
+/** One person of the table: the patient held, or what one message says by itself. */
+export type Side = Readonly<{
+    id: string;
+    title: string;
+    demographics?: Demographics;
+    death?: Death;
+    /** Whether it says that the patient lives. */
     lives?: boolean;
-    numbers: readonly NumberPair[];
-    titles: readonly [string, string];
-}>) {
+}>;
+
+type Props = Readonly<{ first: Side; others: readonly Side[]; numbers: readonly NumberPair[] }>;
+
+/** One row: what the first has, and what each of the others has. */
+type Row = { id: string; title: string; one?: string; others: (string | undefined)[] };
+
+/** The name of a row, with whether both sides agree where both state something. */
+function FieldCell({ title, same }: Readonly<{ title: string; same?: boolean }>) {
+    const q = useConsoleMessages().questions;
+    return (
+        <TableCell className="font-medium">
+            <span className="flex flex-col items-start gap-1">
+                {/* A word longer than the column widens it and does not break. */}
+                <span className="wrap-normal">{title}</span>
+                {same === undefined ? null : (
+                    <StatusBadge tone={same ? 'ok' : 'bad'}>{same ? q.same : q.differs}</StatusBadge>
+                )}
+            </span>
+        </TableCell>
+    );
+}
+
+/** The patient held beside each of the others, with whether a field differs; one nobody states is left out. */
+export function PersonsTable({ first, others, numbers }: Props) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
     const stated = useStated();
-    const [one, other] = [stated(left), stated(right)];
-    const died = (death?: Death) => death && (death.date ? format.date(death.date) : q.noDate);
+    const dated = (death?: Death) => death && (death.date ? format.date(death.date) : q.noDate);
+    const word = (side: Side) => (side.lives ? q.lives : dated(side.death));
     const digits = (values: readonly string[]) => values.map((value) => masked(value)).join(', ') || undefined;
-    const person = fields.map((field) => ({ id: field, title: q[field], one: one[field], other: other[field] }));
-    const death = { id: 'death', title: q.kinds.death, one: died(deaths[0]), other: lives ? q.lives : died(deaths[1]) };
-    const rows: Row[] = [
-        ...(lives ? [death, ...person] : [...person, death]),
-        ...numbers.map((pair) => ({
-            id: pair.domain.id,
-            title: pair.domain.name,
-            one: digits(pair.first),
-            other: digits(pair.second),
-            same: pair.same,
-        })),
-    ];
+    const one = stated(first.demographics);
+    const said = others.map((side) => stated(side.demographics));
+    const person: Row[] = fields.map((field) => ({
+        id: field,
+        title: q[field],
+        one: one[field],
+        others: said.map((other) => other[field]),
+    }));
+    const death: Row = { id: 'death', title: q.kinds.death, one: word(first), others: others.map(word) };
+    // A death comes first, and so does that a patient lives whom the index has as dead.
+    const urgent = others.some((side) => side.death ?? side.lives);
+    const rows = urgent ? [death, ...person] : [...person, death];
+    // Beside several messages a name keeps its words whole, and the table scrolls.
+    const width = others.length > 1 ? 'min-w-36' : undefined;
     const shown = (value?: string) => value ?? <span className="text-muted-foreground">{q.notStated}</span>;
     return (
         <Table>
             <TableHeader>
                 <TableRow>
                     <TableHead>{q.field}</TableHead>
-                    <TableHead>{titles[0]}</TableHead>
-                    <TableHead>{titles[1]}</TableHead>
+                    <TableHead className={width}>{first.title}</TableHead>
+                    {others.map((side) => (
+                        <TableHead key={side.id} className={width}>
+                            {side.title}
+                        </TableHead>
+                    ))}
                 </TableRow>
             </TableHeader>
             <TableBody>
                 {rows
-                    .filter((row) => row.one ?? row.other)
+                    .filter((row) => row.one ?? row.others.find(Boolean))
                     .map((row) => {
-                        const both = row.one !== undefined && row.other !== undefined;
-                        // A mask can be the same for two numbers, so the server says whether they are.
-                        const same = row.same ?? row.one === row.other;
+                        const told = row.others.filter((value) => value !== undefined);
+                        const same = told.every((value) => value === row.one);
                         return (
                             <TableRow key={row.id}>
-                                <TableCell className="font-medium">
-                                    <span className="flex flex-col items-start gap-1">
-                                        {/* A word longer than the column widens it and does not break. */}
-                                        <span className="wrap-normal">{row.title}</span>
-                                        {both ? (
-                                            <StatusBadge tone={same ? 'ok' : 'bad'}>
-                                                {same ? q.same : q.differs}
-                                            </StatusBadge>
-                                        ) : null}
-                                    </span>
-                                </TableCell>
+                                <FieldCell
+                                    title={row.title}
+                                    same={row.one !== undefined && told.length > 0 ? same : undefined}
+                                />
                                 <TableCell>{shown(row.one)}</TableCell>
-                                <TableCell>{shown(row.other)}</TableCell>
+                                {others.map((side, place) => (
+                                    <TableCell key={side.id}>{shown(row.others[place])}</TableCell>
+                                ))}
                             </TableRow>
                         );
                     })}
+                {numbers.map((pair) => (
+                    <TableRow key={pair.domain.id}>
+                        {/* A mask can be the same for two numbers, so the server says whether they are. */}
+                        <FieldCell title={pair.domain.name} same={pair.same} />
+                        <TableCell>{shown(digits(pair.first))}</TableCell>
+                        <TableCell colSpan={others.length}>{shown(digits(pair.second))}</TableCell>
+                    </TableRow>
+                ))}
             </TableBody>
         </Table>
     );

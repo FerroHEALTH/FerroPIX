@@ -6,8 +6,8 @@ import { Head, setLayoutProps } from '@inertiajs/react';
 
 import { shortId } from '@/components/pair/decide';
 import { AnswerBar } from '@/components/question/answer';
-import { PersonsTable } from '@/components/question/compare';
-import { DeathAlert, LivesAlert } from '@/components/question/death';
+import { PersonsTable, namesOf } from '@/components/question/compare';
+import { DeathAlert, LivesAlert, useReported, useStored } from '@/components/question/death';
 import { JoinsAlert } from '@/components/question/joins';
 import { useConsoleMessages } from '@/lang';
 import { handleKey } from '@/lib/person';
@@ -18,6 +18,8 @@ import type { Question } from '@/types/question';
 export default function Show({ question }: Readonly<{ question: Question }>) {
     const q = useConsoleMessages().questions;
     const format = useFormat();
+    const reported = useReported();
+    const stored = useStored(question);
     const { record, messages } = question;
     const title = question.lives ? q.livesTitle : question.passes_on ? q.whose : q.title;
     setLayoutProps({ crumbs: [{ title: q.title, href: '/questions' }, { title: shortId(question.id) }] });
@@ -35,20 +37,20 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                 }
             />
             <LoggedNote>{q.logged}</LoggedNote>
-            <DeathAlert death={question.death} />
+            <DeathAlert question={question} />
             <LivesAlert lives={question.lives} />
             <JoinsAlert joins={question.joins} />
             {question.passes_on && question.state === 'open' ? <p className="text-sm">{q.whoseText}</p> : null}
             {question.passes_on && question.state === 'open' && !question.lives ? (
                 <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
                     {[
-                        [q.one, q.oneLine],
-                        [q.another, q.anotherLine],
+                        [q.one, q.oneLine, stored('one')],
+                        [q.another, q.anotherLine, stored('another')],
                         [q.neither, q.neitherLine],
-                    ].map(([answer, line]) => (
+                    ].map(([answer, ...lines]) => (
                         <div key={answer} className="sm:contents">
                             <dt className="font-medium">{answer}</dt>
-                            <dd className="text-muted-foreground">{line}</dd>
+                            <dd className="text-muted-foreground">{lines.filter(Boolean).join(' ')}</dd>
                         </div>
                     ))}
                 </dl>
@@ -58,12 +60,20 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
             {question.changed ? <p className="text-sm">{q.changedText}</p> : null}
             {question.state === 'open' ? (
                 <PersonsTable
-                    left={record.demographics}
-                    right={question.said}
-                    deaths={[question.held_death, question.death]}
-                    lives={question.lives}
+                    first={{
+                        id: 'held',
+                        title: question.passed ? q.had : q.held,
+                        demographics: record.demographics,
+                        death: question.held_death,
+                    }}
+                    others={messages.map((message) => ({
+                        id: message.id,
+                        title: messages.length > 1 ? q.saidAt(format.moment(message.received_at)) : q.said,
+                        demographics: message.demographics,
+                        death: message.death,
+                        lives: message.kinds.includes('lives'),
+                    }))}
                     numbers={question.numbers}
-                    titles={[question.passed ? q.had : q.held, q.said]}
                 />
             ) : (
                 <>
@@ -73,11 +83,21 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                     </p>
                     {question.before ? (
                         <PersonsTable
-                            left={question.before}
-                            right={record.demographics}
-                            deaths={[question.before_death, question.held_death]}
+                            first={{
+                                id: 'before',
+                                title: q.before,
+                                demographics: question.before,
+                                death: question.before_death,
+                            }}
+                            others={[
+                                {
+                                    id: 'now',
+                                    title: q.now,
+                                    demographics: record.demographics,
+                                    death: question.held_death,
+                                },
+                            ]}
                             numbers={question.numbers}
-                            titles={[q.before, q.now]}
                         />
                     ) : null}
                 </>
@@ -106,18 +126,27 @@ export default function Show({ question }: Readonly<{ question: Question }>) {
                                 <li key={message.id} className="flex gap-3">
                                     <span className="mr-auto flex flex-col">
                                         {format.moment(message.received_at)}
+                                        {message.death ? (
+                                            <span className="text-destructive">{reported(message.death)}</span>
+                                        ) : null}
+                                        <span>{namesOf(message.demographics)}</span>
                                         <span className="text-muted-foreground">
-                                            {message.kinds.map((kind) => q.kinds[kind]).join(' · ')}
+                                            {message.kinds
+                                                .filter((kind) => kind !== 'death')
+                                                .map((kind) => q.kinds[kind])
+                                                .join(' · ')}
                                         </span>
                                     </span>
-                                    <span className="text-muted-foreground">{q.channels[message.channel]}</span>
+                                    <span className="shrink-0 text-muted-foreground">
+                                        {q.channels[message.channel]}
+                                    </span>
                                 </li>
                             ))}
                         </ul>
                     </section>
                 ) : null}
             </div>
-            <div className="sticky bottom-0 z-5 -mx-4 border-t bg-background px-4 py-3 md:-mx-6 md:px-6">
+            <div className="-mx-4 border-t px-4 py-3 md:-mx-6 md:px-6">
                 <AnswerBar question={question} />
             </div>
         </>

@@ -472,7 +472,7 @@ async fn an_unknown_patient_with_an_exact_date_or_another_sex_is_asked_about() {
 }
 
 #[tokio::test]
-async fn a_death_is_told_with_its_day_until_a_later_message_denies_it() {
+async fn a_death_is_told_with_its_day_also_when_a_later_message_denies_it() {
     if !e2e_enabled() {
         return;
     }
@@ -497,5 +497,7 @@ async fn a_death_is_told_with_its_day_until_a_later_message_denies_it() {
     assert_eq!(Some(Some("2026-12-20".to_owned())), read().await.0);
     sent.waits(&ended("W-3", "|N")).await;
     let (death, kinds) = read().await;
-    assert_eq!((None, Some(&vec![Kind::Correction])), (death, kinds.last()));
+    let day = Some(Some("2026-12-20".to_owned()));
+    let denied = vec![Kind::Lives, Kind::Correction];
+    assert_eq!((day, Some(&denied)), (death, kinds.last()));
 }

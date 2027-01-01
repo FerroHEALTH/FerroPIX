@@ -827,8 +827,10 @@ end in the same way (#1513). Whose record a message means:
    unchanged message after an answer is known and asks nothing. While the question is open it waits too,
    and takes away no given name, day of birth or first day that waits. No message settles such a
    question, and it stays when the identifier passes on.
-   In each question a death that waits is ended by a message that says that the patient lives or by
-   the answer alone: one that says nothing of it does not replace it, and is applied with it.
+   In each question a death that waits is ended by the answer alone: a message that says nothing of it
+   does not replace it, and is applied with it. One that says that the patient lives can be about the
+   other of two patients, so it waits beside the death, and their source settles neither. Of the two
+   the newest holds once a steward answers, by the time of the event, and the page says which (#1527).
 
 Whatever pointed to the holder, present or former, a message is refused when the birth dates
 differ in what both state and no given name is the same. The statement that writes the version reads the

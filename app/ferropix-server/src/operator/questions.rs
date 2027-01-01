@@ -23,7 +23,6 @@ use ferropix_operator_api::question::{
     Answer, Answered, Joins, MAX_LIMIT, NumberPair, PAGE, Question, QuestionQuery, QuestionRow,
     Questions, State, Undo, Verdict, WaitingMessage,
 };
-use fhir_types::r4::patient::Patient;
 use http::StatusCode;
 use http::request::Parts;
 use ihe_atna::balp::Outcome;
@@ -435,6 +434,9 @@ async fn read_one(
         waiting::said
     };
     let said = (!waiting.is_empty()).then(|| demographics::of(&who(&waiting)));
+    let death = reports::death(&waiting);
+    let stores = answer::stores(&mut snapshot, held, (&now, lives), &waiting).await?;
+    let died = death.is_some() || reports::reported(&now).is_some();
     let question = Question {
         id: id.to_string(),
         state: state(&fields.state)?,
@@ -449,9 +451,10 @@ async fn read_one(
         held_death: reports::reported(&now),
         numbers,
         said,
-        death: reports::death(&waiting),
+        death,
+        stores,
         lives,
-        messages: waiting.iter().map(|one| message(one, &now)).collect(),
+        messages: waiting.iter().map(|one| message(one, died)).collect(),
         before: before.as_ref().map(demographics::of),
         before_death: before.as_ref().and_then(reports::reported),
         changed,
@@ -556,7 +559,7 @@ async fn compared(
 }
 
 /// Returns `waiting` as the page of its question on the patient `held` shows it.
-fn message(waiting: &Waiting, held: &Patient) -> WaitingMessage {
+fn message(waiting: &Waiting, died: bool) -> WaitingMessage {
     WaitingMessage {
         id: waiting.id.to_string(),
         received_at: waiting
@@ -567,7 +570,8 @@ fn message(waiting: &Waiting, held: &Patient) -> WaitingMessage {
             record::Channel::V2 => Channel::V2,
             record::Channel::Fhir | record::Channel::Pmir => Channel::Fhir,
         },
-        kinds: waiting.kinds(held),
+        kinds: waiting.kinds(died),
+        death: reports::reported(&waiting.patient),
         demographics: demographics::of(&waiting.patient),
     }
 }

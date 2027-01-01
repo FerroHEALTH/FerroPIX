@@ -21,6 +21,9 @@ const PASSED: &str = "0193f2b7-0000-7000-8000-000000000007";
 /// The question whose the number of a nameless child is.
 const WHOSE: &str = "0193f2b7-0000-7000-8000-000000000008";
 
+/// The same question where the word that the patient lives is older than the death.
+const WHOSE_DIED: &str = "0193f2b7-0000-7000-8000-000000000009";
+
 /// The person of the message: names as long as real records have shown.
 fn sent() -> serde_json::Value {
     json!({
@@ -51,6 +54,10 @@ fn question(id: &str, state: &str) -> serde_json::Value {
             ),
             (String::from("/death"), json!({ "date": "2026-12-17" })),
             (
+                String::from("/stores"),
+                json!({ "one": { "date": "2026-12-17" } }),
+            ),
+            (
                 String::from("/joins"),
                 json!({ "sources": ["City registry", "GP practice"], "records": 2, "pseudonyms": true }),
             ),
@@ -58,7 +65,7 @@ fn question(id: &str, state: &str) -> serde_json::Value {
                 String::from("/messages"),
                 json!([
                     { "id": "0193f2b7-0000-7000-8000-000000000011", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction", "address"], "demographics": sent() },
-                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "demographics": sent() }
+                    { "id": "0193f2b7-0000-7000-8000-000000000012", "received_at": "2026-12-18T07:40:00Z", "channel": "fhir", "kinds": ["death", "correction", "address"], "death": { "date": "2026-12-17" }, "demographics": sent() }
                 ]),
             ),
         ]
@@ -118,8 +125,9 @@ fn passed() -> serde_json::Value {
 }
 
 /// The question whose a number is that another patient had before: a nameless child has it, and a
-/// name and a death came since.
-fn whose() -> serde_json::Value {
+/// name, a death and a word that the patient lives came since, each in a message of its own. Both
+/// answers store `stores`.
+fn whose(id: &str, stores: &serde_json::Value) -> serde_json::Value {
     let child = json!({
         "names": [{ "family": "van Voorbeeld-Verzonnen tot Nergenshuizen" }], "birth_date": "2026-12-12", "gender": "female"
     });
@@ -131,19 +139,24 @@ fn whose() -> serde_json::Value {
         )],
     );
     with(
-        question(WHOSE, "open"),
+        question(id, "open"),
         vec![
+            (
+                String::from("/stores"),
+                json!({ "one": stores, "another": stores }),
+            ),
             (String::from("/passes_on"), json!(true)),
             (String::from("/record/demographics"), child.clone()),
             (String::from("/said"), named.clone()),
             (String::from("/numbers"), json!([])),
             (String::from("/joins"), json!(null)),
-            (String::from("/times"), json!(2)),
+            (String::from("/times"), json!(3)),
             (
                 String::from("/messages"),
                 json!([
                     { "id": "0193f2b7-0000-7000-8000-000000000015", "received_at": "2026-12-16T09:12:00Z", "channel": "v2", "kinds": ["correction"], "demographics": named },
-                    { "id": "0193f2b7-0000-7000-8000-000000000016", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["death", "correction"], "demographics": child }
+                    { "id": "0193f2b7-0000-7000-8000-000000000016", "received_at": "2026-12-18T07:40:00Z", "channel": "v2", "kinds": ["death", "correction"], "death": { "date": "2026-12-17" }, "demographics": child },
+                    { "id": "0193f2b7-0000-7000-8000-000000000017", "received_at": "2026-12-18T09:05:00Z", "channel": "v2", "kinds": ["lives", "correction"], "demographics": child }
                 ]),
             ),
         ],
@@ -198,14 +211,19 @@ fn questions() -> serde_json::Value {
 }
 
 /// What the server answers the reads of both pages with, and the answer "neither".
-pub(super) fn answers() -> [(&'static str, String, serde_json::Value); 7] {
+pub(super) fn answers() -> [(&'static str, String, serde_json::Value); 8] {
     let at = |id: &str| format!("/operator/questions/{id}");
     [
         ("GET", String::from("/operator/questions"), questions()),
         ("GET", at(QUESTION), question(QUESTION, "open")),
         ("GET", at(LIVES), lives()),
         ("GET", at(PASSED), passed()),
-        ("GET", at(WHOSE), whose()),
+        ("GET", at(WHOSE), whose(WHOSE, &json!(null))),
+        (
+            "GET",
+            at(WHOSE_DIED),
+            whose(WHOSE_DIED, &json!({ "date": "2026-12-17" })),
+        ),
         ("GET", at(ANSWERED), question(ANSWERED, "one-patient")),
         (
             "POST",

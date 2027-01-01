@@ -56,6 +56,11 @@ async fn held(harness: &Harness) -> Vec<Option<String>> {
 /// returns how many warnings the answer has. The number is listed once for each period between
 /// two `+`.
 async fn event(v2: &V2, recorded: &str, period: &str) -> usize {
+    event_of(v2, FIRST, recorded, period).await
+}
+
+/// Sends the patient `who`, a given name and a birth date, as [`event`] does.
+async fn event_of(v2: &V2, who: (&str, &str), recorded: &str, period: &str) -> usize {
     let digits = period.replace('-', "");
     let listed = digits.split('+').map(|period| {
         let (first, last) = period.split_once('/').unwrap_or_default();
@@ -69,7 +74,7 @@ async fn event(v2: &V2, recorded: &str, period: &str) -> usize {
         format!("20261001{recorded}")
     };
     let control = format!("N-{}", SENT.fetch_add(1, Ordering::Relaxed));
-    let text = message(("A08", &control, &recorded), &number, FIRST, "");
+    let text = message(("A08", &control, &recorded), &number, who, "");
     let answer = v2.send(&text).await;
     assert_eq!("AA", code(&answer), "{answer}");
     told(&answer).len()
@@ -392,4 +397,29 @@ async fn in_iti_8_a_number_with_a_wrong_first_day_ends_once_the_right_one_is_sen
     assert_eq!(1, event(&v2, "130000", OVER).await, "the number is over");
     assert_eq!(vec![Some(OVER.to_owned())], held(&v2.pix).await);
     assert_eq!((false, 0, 0), finds(&v2.pix).await);
+}
+
+#[tokio::test]
+async fn in_iti_8_an_old_message_with_the_former_name_after_the_last_day_begins_no_patient() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = started().await;
+    let former = ("Mirjam", FIRST.1);
+    event_of(&v2, former, "100000", OPEN).await;
+    event(&v2, "120000", OVER).await;
+    event_of(&v2, former, "100000", OPEN).await;
+    assert_eq!(vec![Some(OVER.to_owned())], held(&v2.pix).await);
+    let given: String = sqlx::query_scalar(
+        "SELECT v.demographics #>> '{name,0,given,0}'
+         FROM pix.source_record r
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version",
+    )
+    .fetch_one(v2.pix.store.pool())
+    .await
+    .expect("one record");
+    assert_eq!(FIRST.0, given, "the new name stands");
+    // The next patient, by another first day, still has a record of their own.
+    event_of(&v2, SECOND, "130000", "2020-02-01/").await;
+    assert_eq!(2, held(&v2.pix).await.len(), "a second patient");
 }

@@ -45,6 +45,7 @@ mod mistyped_number;
 mod mixed_before;
 mod new_year;
 mod notify;
+mod number_holder;
 mod number_order;
 mod number_past;
 mod numbers_at_upgrade;

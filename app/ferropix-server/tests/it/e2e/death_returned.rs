@@ -146,6 +146,17 @@ async fn a_message_that_the_patient_lives_after_a_removal_is_believed() {
             let mut sent = removed(face, who).await;
             sent.taken(who.lives(), &[]).await;
             assert!(!dead(&sent).await, "{face:?}: {who:?}, at once");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_the_patient_lives_is_believed_later_too() {
+    if !e2e_enabled() {
+        return;
+    }
+    for face in FACES {
+        for who in PATIENTS {
             let mut sent = removed(face, who).await;
             sent.taken(who, &["death"]).await;
             sent.taken(who.lives(), &[]).await;

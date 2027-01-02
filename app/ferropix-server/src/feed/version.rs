@@ -242,24 +242,29 @@ pub(super) async fn mark(
 /// Writes on `number` of the version `version` of `record` the period
 /// `validity` it is valid for, once.
 ///
-/// Its end is noted for an `authoritative` domain alone, whose identifiers are
-/// taken out when they are over ([`crate::feed::ended`]).
+/// Its first moment, its end and the first moment at which it may be over are noted for an
+/// `authoritative` domain alone, whose identifiers are taken out when they are over
+/// ([`crate::feed::ended`]).
 async fn limit(
     connection: &mut PgConnection,
     (record, version): (RecordId, i32),
     number: &Carried,
     validity: &Validity,
 ) -> Result<(), StoreError> {
-    let over = validity
-        .over_from
-        .filter(|_over| number.kind == DomainKind::Authoritative);
+    let noted = |moment: Option<jiff::Timestamp>| {
+        moment
+            .filter(|_moment| number.kind == DomainKind::Authoritative)
+            .map(jiff::Timestamp::as_microsecond)
+    };
     sqlx::query(
         "WITH dated AS (
              UPDATE pix.source_record SET dated = true WHERE id = $1 AND dated IS NOT TRUE
          )
          INSERT INTO pix.identifier_period
-             (carried_id, record_id, version, period, over_at, due_at)
-         SELECT c.id, c.record_id, c.version, $5, e.over_at, e.over_at
+             (carried_id, record_id, version, period, over_at, due_at, doubt_at, from_at)
+         SELECT c.id, c.record_id, c.version, $5, e.over_at, e.over_at,
+                timestamptz 'epoch' + $7::bigint * interval '1 microsecond',
+                timestamptz 'epoch' + $8::bigint * interval '1 microsecond'
          FROM pix.carried_identifier c
          CROSS JOIN (
              SELECT timestamptz 'epoch' + $6::bigint * interval '1 microsecond' AS over_at
@@ -273,7 +278,9 @@ async fn limit(
     .bind(number.domain.uuid())
     .bind(number.hmac.as_slice())
     .bind(&validity.period)
-    .bind(over.map(jiff::Timestamp::as_microsecond))
+    .bind(noted(validity.over_from))
+    .bind(noted(validity.doubt_from))
+    .bind(noted(validity.begins_from))
     .execute(&mut *connection)
     .await?;
     Ok(())

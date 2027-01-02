@@ -268,7 +268,7 @@ row reads in order without a sequence.
 | `source_record_version` | `id`, `record_id`, `version`, `demographics` (jsonb), `received_at`, `channel` (`fhir`, `v2`, `pmir`), `request_id`, `stated` | write-once; every feed inserts one; the demographics hold no identifier (the fed `Patient` without `identifier`, `contained`, `text`, `id` and `meta`, and of `link` the absolute reference of a `seealso` to a `RelatedPerson` alone, PMIR 1.6.0 §2:3.93.4.1.2.5, which the matching never reads) |
 | `carried_identifier` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id` | every identifier a version carries in a domain the store knows, the record's own included, found and sealed as a record's own; kept, never deleted, rewritten only by `db reseal` |
 | `identifier_given` | `carried_id`, `record_id`, `version`, `given_by`, `given_at` | one row per carried identifier a merge gave a record and its Source did not state: the merges, and the time of the last; apart from `carried_identifier`, so a feed that merges nothing pays nothing for it |
-| `identifier_period` | `carried_id`, `record_id`, `version`, `period`, `over_at`, `due_at` | one row per carried identifier whose Source states a period: the start and the end as stated, and for an `authoritative` domain the moment it is over; `source_record.dated` says that a record has any, so one that has none pays nothing for it |
+| `identifier_period` | `carried_id`, `record_id`, `version`, `period`, `from_at`, `doubt_at`, `over_at`, `due_at` | one row per carried identifier whose Source states a period: the start and the end as stated, and for an `authoritative` domain its first moment, the first moment it may be over and the moment it is; `source_record.dated` says that a record has any, so one that has none pays nothing for it |
 | `identifier_ahead` | `id`, `record_id`, `version`, `domain_id`, `identifier_hmac`, `identifier_sealed` or `identifier_value`, `key_id`, `period`, `from_at`, `over_at`, `doubt_at`, `alone`, `due_at` | an identifier of an `authoritative` domain whose period begins later, sealed as a carried one and kept apart, so no answer and no match reads it before; it stands until a later message states the identifiers of the record, and the next period of the identifier the record is fed under until one states another period of it |
 | `person` | `id`, `status` (`active`, `merged`), `merged_into`, `created_at`, `changed_at` | the Patient Master Identity; `id` is the FHIR `Patient.id`; `changed_at` is the last time a link of it opened, closed or moved, a record it holds changed what the person shows (the revisions `pix.serve` recomputes), or its status changed, kept by the triggers beside `pix.serve` and indexed for the operator API's person list |
 | `link` | `id`, `record_id`, `person_id`, `kind`, `score`, `evidence` (jsonb, a `probabilistic` link's alone), `valid` (`tstzrange`), `made_by` (an actor), `made_at`, `reason`, `ended_by_action` | `UNIQUE (record_id, valid WITHOUT OVERLAPS)` over `btree_gist`, so a record is in one person at any instant and the history is the table; a partial B-tree index on `record_id` where `upper_inf(valid)` finds a record's open link (#718) |
@@ -762,7 +762,10 @@ R4 gives a date no zone, so without either nobody can say for 26 hours whether t
 has begun or is over. In that time a number goes on finding its holder, the old one until
 the day has ended everywhere and the new one from where it begins first. When another
 person is known under it by then, both hold it: ITI-83 answers `409`, ITI-78 both, and
-no person is picked. A holder who left without a next one known is found those hours too
+no person is picked. That `409` has the code `transient` and a `Retry-After` with the moment the day is
+over everywhere, which ITI-9 names in ERR-8 (#1480): one person alone keeps the number, with a stated start no earlier
+than the others may have lost it and no end before that moment, each other one may have lost it
+already, and no other period of it begins before. Every other `409` stays `multiple-matches`. A holder who left without a next one known is found those hours too
 long; a domain with a time zone has no such hours. The zones are those of the IANA
 database the binary holds, so every host reads a name alike. At the offset of a message
 a day begins an hour early and ends an hour late, for a change of the clocks. A change of
@@ -771,7 +774,7 @@ moment they had. One source's end does not
 overrule another source that states the number without one. The links stand.
 
 The identifier a record is fed under ends the same way in an `authoritative` domain
-(`own_period`, `own_doubt_at`, `own_over_at`): the record, its links and the person
+(`own_period`, `own_from_at`, `own_doubt_at`, `own_over_at`): the record, its links and the person
 stay, found by their other identifiers and by name, and ITI-78 shows the identifier with
 its `period` and `use` `old`. In a `local` domain it is the key of the system's own
 record, and its end changes nothing; a message about another patient
@@ -1141,6 +1144,7 @@ with no `targetSystem` every identifier of the person except the one asked
 | the identifier's record is subsumed, or its person merged | `200`, the survivor's identifiers | | §2:3.83.4.2.2.5 leaves the choice to policy; FerroPIX follows §2:3.104.4.2.3, which replaces the subsumed identifier's references with the survivor's, so the consumer gets the answer the cross-reference now holds |
 | the caller's token lacks the read scope | `401` or `403` | `security` | section 9 |
 | the identifier has no record of its own and the records that carry it are in two persons | `409` | `error`, `multiple-matches` | no specification governs this: our own design (#167), so two persons' identifiers are never mixed |
+| the same, while the number is being handed on and its last day is not over everywhere | `409`, `Retry-After` with the moment it is | `error`, `transient` | no specification governs this: our own design (#1480); `Retry-After` is RFC 9110 §10.2.3 |
 
 An identifier in an `authoritative` domain that no Source feeds, such as the
 BSN on a hospital's `Patient`, is found through the current versions that

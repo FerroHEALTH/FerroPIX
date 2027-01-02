@@ -435,8 +435,9 @@ async fn reinstate(
              JOIN pix.identifier_given g ON g.carried_id = o.id
          ), dated AS (
              INSERT INTO pix.identifier_period
-                 (carried_id, record_id, version, period, over_at, due_at)
-             SELECT n.id, n.record_id, n.version, p.period, p.over_at, p.over_at
+                 (carried_id, record_id, version, period, over_at, due_at, doubt_at, from_at)
+             SELECT n.id, n.record_id, n.version, p.period, p.over_at, p.over_at,
+                    p.doubt_at, p.from_at
              FROM carried n
              JOIN pix.carried_identifier o
                ON o.record_id = n.record_id AND o.version = $2 AND o.domain_id = n.domain_id

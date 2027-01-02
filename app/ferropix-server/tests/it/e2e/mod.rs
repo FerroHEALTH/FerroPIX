@@ -34,6 +34,7 @@ mod former_pseudonym;
 mod gate;
 mod gender;
 mod given_back;
+mod handed_on;
 mod hl7v2;
 mod identifier_conflicts;
 mod indicator;

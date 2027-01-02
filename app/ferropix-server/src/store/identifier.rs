@@ -251,6 +251,9 @@ pub struct Validity {
     pub period: String,
     /// Its first moment, `None` when it states no start.
     pub begins_from: Option<Timestamp>,
+    /// The first moment at which it may be over, `None` when it states no end and when it
+    /// is not known.
+    pub doubt_from: Option<Timestamp>,
     /// The first moment at which it is over, `None` when it states no end.
     pub over_from: Option<Timestamp>,
 }
@@ -271,6 +274,7 @@ impl Validity {
         (!start.is_empty() || !end.is_empty()).then(|| Self {
             period: format!("{start}/{end}"),
             begins_from: begins_from(&start, zone),
+            doubt_from: over_from(&end, zone, EARLIEST),
             over_from: over_from(&end, zone, LATEST),
         })
     }
@@ -303,14 +307,13 @@ impl Ending {
                 over_from: Some(now),
             });
         };
-        let (_, end) = validity.period.split_once('/').unwrap_or_default();
         let earlier = |moment: Option<Timestamp>| match moment {
             Some(moment) if !old => Some(moment),
             Some(moment) => Some(moment.min(now)),
             None => old.then_some(now),
         };
         Some(Self {
-            doubt_from: earlier(over_from(end, zone, EARLIEST)),
+            doubt_from: earlier(validity.doubt_from),
             over_from: earlier(validity.over_from),
             begins_from: validity.begins_from,
             period: validity.period,

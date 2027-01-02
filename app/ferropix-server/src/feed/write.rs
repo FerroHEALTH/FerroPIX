@@ -147,7 +147,18 @@ pub(super) fn carried(
         let lasts = std::cmp::Reverse(c.over_from());
         (c.domain, c.hmac, lasts, c.validity.is_none())
     });
-    carried.dedup_by(|a, b| a.is(b));
+    carried.dedup_by(|a, b| {
+        let same = a.is(b);
+        if same
+            && valid == Valid::Now
+            && let Some(stays) = &mut b.validity
+        {
+            // Nobody knows from when the patient has it when one of the two states no start.
+            let other = a.validity.as_ref().and_then(|one| one.begins_from);
+            stays.begins_from = stays.begins_from.min(other);
+        }
+        same
+    });
     Ok(carried)
 }
 
@@ -666,6 +677,7 @@ pub(super) async fn end_own(
     sqlx::query(
         "UPDATE pix.source_record
          SET dated = dated OR $2::text IS NOT NULL, own_period = $2,
+             own_from_at = timestamptz 'epoch' + $7::bigint * interval '1 microsecond',
              own_doubt_at = timestamptz 'epoch' + $3::bigint * interval '1 microsecond',
              own_over_at = timestamptz 'epoch' + $4::bigint * interval '1 microsecond',
               own_stated_at = timestamptz 'epoch' + $5::bigint * interval '1 microsecond',
@@ -678,6 +690,7 @@ pub(super) async fn end_own(
     .bind(moment(ending.and_then(|ending| ending.over_from)))
     .bind(moment(at))
     .bind(lifts)
+    .bind(moment(ending.and_then(|ending| ending.begins_from)))
     .execute(&mut *connection)
     .await?;
     Ok(())

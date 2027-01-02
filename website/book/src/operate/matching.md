@@ -440,7 +440,11 @@ for 2 hours. FerroPIX lets both find the patient, so nobody is lost at New Year.
 hours:
 
 - a number that passed to another patient FerroPIX knows answers `409` in ITI-83, and
-  ITI-78 returns both patients;
+  ITI-78 returns both patients. The `409` names the moment from which to ask again when the
+  source of the next patient states a
+  [first day after the last one](../integrate/pixm-manager.md#a-number-that-passes-to-another-patient).
+  It names none when one source sends over HL7 v2 with an offset in MSH-7 and the other a date
+  without a zone;
 - a number that passed to a patient FerroPIX does **not** know yet still finds its former
   holder. This is the reason to name the time zone;
 - when the domain gives a person one number, such as a BSN, the patient holds two. ITI-119

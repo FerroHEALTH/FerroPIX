@@ -293,6 +293,7 @@ async fn two_late_records_do_not_join_when_one_twin_was_renumbered_and_the_other
     late_ones_stay_two(&harness, "one of each").await;
 }
 
+/// Such a record stays under the number, so the late record fits two children.
 #[tokio::test]
 async fn a_twin_whose_record_was_made_inactive_is_another_child() {
     if !e2e_enabled() {
@@ -302,7 +303,22 @@ async fn a_twin_whose_record_was_made_inactive_is_another_child() {
     let mut inactive = called("Baby girl", DAYS);
     inactive["active"] = json!(false);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &inactive).await;
-    is_asked(&harness, "H-2", "inactive").await;
+    for _ in 0..2 {
+        late(&harness).await;
+        for value in ["H-1", "H-2"] {
+            assert_ne!(
+                owner(&harness, HOSPITAL_DOMAIN, value).await,
+                owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+                "it may be of either, and not surely of {value}"
+            );
+        }
+    }
+    let rows = queue(&harness, "").await.rows;
+    let asked = rows.iter().any(|row| {
+        let mut sides = [&row.a, &row.b].into_iter();
+        sides.any(|side| side.domain.system == LABORATORY_DOMAIN)
+    });
+    assert!(asked, "a steward is asked");
 }
 
 #[tokio::test]

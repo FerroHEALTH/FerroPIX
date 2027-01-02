@@ -144,8 +144,9 @@ pub async fn with_replaced(
 /// The statement of [`once_numbered`].
 ///
 /// `moment` is a time in which a record carried the number: from the version that states it until
-/// a later one, the merge or the removal, by the clock of this server. What a Source calls
-/// inactive is no such time, and two times that only touch are not one beside the other.
+/// a later one, the merge or the removal, by the clock of this server. Two times that only touch
+/// are not one beside the other. A record its Source calls inactive, and did not merge, stands
+/// under the number as any other.
 pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hmac) AS (
          SELECT DISTINCT n.domain_id, n.identifier_hmac
          FROM pix.carried_identifier n
@@ -181,7 +182,6 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
            ON c.domain_id = k.domain_id AND c.identifier_hmac = k.identifier_hmac
          JOIN pix.source_record_version v ON v.record_id = c.record_id AND v.version = c.version
          JOIN pix.source_record o ON o.id = c.record_id
-         WHERE v.demographics ->> 'active' IS DISTINCT FROM 'false'
      )
      SELECT r.id AS record, r.head_version, latest.person_id AS person,
             v.demographics::text AS stated, other.another, side.others AS beside
@@ -193,7 +193,7 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
          ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
      ) latest ON true
      CROSS JOIN LATERAL (
-         SELECT r.removed_at IS NOT NULL OR NOT r.active
+         SELECT r.removed_at IS NOT NULL
              OR v.demographics ->> 'birthDate' IS DISTINCT FROM (SELECT date FROM born)
              OR NOT EXISTS (
                  SELECT 1 FROM number n

@@ -196,8 +196,8 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   inactive.** Such a record looks like a twin who left, and each further late source then asks you.
 
   **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
-  FerroPIX. Or the first twin had left the number in FerroPIX, still called "Baby", before the second came. That
-  is also so for a twin who was loaded as inactive, and for a history loaded patient by patient. Or each twin was known to another source only, one left the number while still called "Baby" or got
+  FerroPIX. Or the first twin had left the number in FerroPIX, still called "Baby", before the second came, as
+  in a history that is loaded patient by patient. Or each twin was known to another source only, one left the number while still called "Baby" or got
   another birth date, and neither you nor a source said that there are two. Or the record of Emma was
   [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
 

@@ -69,7 +69,7 @@ impl Feeder {
     /// with the death that record holds. `None` when it is applied as it is.
     ///
     /// Such a message names the record and the one that survives it, so what it leaves out of a death
-    /// is no word on it (FHIR R4 Patient.deceased[x]).
+    /// is no word on it (FHIR R4 `Patient.deceased[x]`).
     pub(super) async fn dead_when_replaced(
         &self,
         connection: &mut PgConnection,

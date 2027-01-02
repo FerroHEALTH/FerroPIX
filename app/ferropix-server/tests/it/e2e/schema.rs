@@ -20,7 +20,7 @@ const RELATIONS: [&str; 35] = [
     "_sqlx_migrations",
     "candidate",
     "carried_identifier",
-    "death_left",
+    "death_held",
     "death_load",
     "erased_number",
     "erasure",

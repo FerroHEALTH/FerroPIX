@@ -222,7 +222,7 @@ async fn before_the_upgrade(harness: &Harness) {
         "DROP TRIGGER person_deaths_merged ON pix.person",
         "DROP TABLE pix.death_held, pix.death_load",
         "DROP INDEX pix.link_closed_person_idx, pix.source_record_left_idx",
-        "DROP FUNCTION pix.serve_deaths_merged(), pix.death_taken_back(uuid, uuid), pix.survivors(uuid[]),
+        "DROP FUNCTION pix.serve_deaths_merged(), pix.death_taken_back(uuid), pix.death_left(uuid), pix.survivors(uuid[]),
              pix.with_death(jsonb, jsonb), pix.death(jsonb)",
         "ALTER TABLE pix.person_served DROP COLUMN deceased",
         "DELETE FROM pix._sqlx_migrations WHERE version IN (134, 135)",
@@ -375,14 +375,21 @@ async fn taken_back() -> Harness {
 }
 
 #[tokio::test]
-async fn the_death_a_master_identity_copied_stays_away_when_the_record_that_took_it_back_goes() {
+async fn the_death_a_master_identity_copied_stays_away_when_the_record_that_took_it_back_is_removed()
+ {
     if !e2e_enabled() {
         return;
     }
     let harness = taken_back().await;
     remove(&harness).await;
     assert_shown(&harness, LABORATORY, None).await;
+}
 
+#[tokio::test]
+async fn the_death_a_master_identity_copied_stays_away_when_a_steward_takes_that_record_out() {
+    if !e2e_enabled() {
+        return;
+    }
     let harness = taken_back().await;
     take_out(&harness, HOSPITAL).await;
     assert_shown(&harness, LABORATORY, None).await;
@@ -458,7 +465,12 @@ async fn assert_held_back(harness: &Harness, why: &str) {
         !load::step(&harness.store).await.expect("a step"),
         "{why}: nothing is sent"
     );
-    source(harness, LABORATORY, &json!({"gender": "other"})).await;
+    source(
+        harness,
+        LABORATORY,
+        &json!({"telecom": [{"system": "phone", "value": "020-5550142"}]}),
+    )
+    .await;
     assert_eq!(Value::Null, shown().await, "{why}: after a message");
 }
 

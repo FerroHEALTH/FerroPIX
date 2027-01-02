@@ -51,16 +51,20 @@ CREATE OR REPLACE FUNCTION pix.with_death(demographics jsonb, death jsonb) RETUR
     RETURN CASE WHEN death IS NULL THEN demographics ELSE
         (demographics - '{deceasedDateTime,_deceasedDateTime,deceasedBoolean,_deceasedBoolean}'::text[])
         || death END;
--- Whether another record reported a death itself while it was of the person, or of one merged into
--- them, and took it back there after record stated its own, whether it is of them still or not.
-CREATE OR REPLACE FUNCTION pix.death_taken_back(person uuid, record uuid) RETURNS boolean
+-- Whether another record reported a death itself and took it back after record stated its own, while
+-- both were of one person. A record is so with each person it was of until it left them, and with
+-- the last one for good.
+CREATE OR REPLACE FUNCTION pix.death_taken_back(record uuid) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path = pg_catalog
 AS $$
-    WITH RECURSIVE joined (id) AS (
-        SELECT person
+    WITH RECURSIVE joined (id, until) AS (
+        SELECT l.person_id, CASE WHEN EXISTS (
+            SELECT 1 FROM pix.link n WHERE n.record_id = l.record_id AND lower(n.valid) > lower(l.valid))
+            THEN upper(l.valid) ELSE 'infinity' END
+        FROM pix.link l WHERE l.record_id = record
         UNION ALL
-        SELECT p.id FROM joined j JOIN pix.person p ON p.merged_into = j.id
+        SELECT p.id, j.until FROM joined j JOIN pix.person p ON p.merged_into = j.id
     ),
     said (since) AS (
         SELECT min(e.received_at)
@@ -74,10 +78,10 @@ AS $$
                   IS DISTINCT FROM h.demographics - '{link,generalPractitioner}'::text[]), 0)
     ),
     theirs (record_id, until) AS (
-        SELECT l.record_id, 'infinity'::timestamptz
+        SELECT l.record_id, j.until
         FROM joined j JOIN pix.link l ON l.person_id = j.id AND upper_inf(l.valid)
         UNION ALL
-        SELECT l.record_id, upper(l.valid)
+        SELECT l.record_id, least(j.until, upper(l.valid))
         FROM joined j JOIN pix.link l ON l.person_id = j.id AND NOT upper_inf(l.valid)
     )
     SELECT EXISTS (
@@ -141,9 +145,7 @@ BEGIN
         SELECT DISTINCT l.person_id
         FROM after_change n
         JOIN before_change o ON o.id = n.id
-        JOIN pix.link l ON upper_inf(l.valid) AND l.record_id = ANY(ARRAY[n.id,
-            CASE WHEN n.replaced_by IS DISTINCT FROM o.replaced_by
-                 THEN coalesce(n.replaced_by, o.replaced_by) END])
+        JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
         LEFT JOIN pix.person_served s ON s.person_id = l.person_id
         LEFT JOIN pix.source_record_version ov
             ON ov.record_id = o.id AND ov.version = o.head_version
@@ -163,6 +165,12 @@ BEGIN
               AND pix.searched(ov.demographics) = pix.searched(nv.demographics),
               false
           )
+        UNION
+        SELECT l.person_id
+        FROM after_change n
+        JOIN before_change o ON o.id = n.id
+        JOIN pix.link l ON l.record_id = coalesce(n.replaced_by, o.replaced_by) AND upper_inf(l.valid)
+        WHERE n.replaced_by IS DISTINCT FROM o.replaced_by
     ) INTO persons;
     IF cardinality(persons) > 0 THEN
         PERFORM pix.serve(persons);
@@ -170,6 +178,55 @@ BEGIN
     END IF;
     RETURN NULL;
 END
+$$;
+
+-- The death of the records that left person: those whose last link names them, or one merged into
+-- them, and those their Source replaced by one of theirs, while that one says no word itself. NULL
+-- asks for none.
+CREATE OR REPLACE FUNCTION pix.death_left(person uuid)
+    RETURNS TABLE (deceased jsonb, confidentiality smallint)
+    LANGUAGE sql STABLE STRICT ROWS 1
+    SET search_path = pg_catalog
+AS $$
+    WITH RECURSIVE joined (id) AS (
+        SELECT person
+        UNION ALL
+        SELECT p.id FROM joined j JOIN pix.person p ON p.merged_into = j.id
+    ),
+    spoke (id, head_version, gone, quiet) AS (
+        SELECT r.id, r.head_version, t.gone, true
+        FROM (
+            SELECT l.record_id, false AS gone
+            FROM joined j JOIN pix.link l ON l.person_id = j.id AND upper_inf(l.valid)
+            UNION ALL
+            SELECT l.record_id, true
+            FROM joined j JOIN pix.link l ON l.person_id = j.id AND NOT upper_inf(l.valid)
+            WHERE NOT EXISTS (SELECT 1 FROM pix.link n WHERE n.record_id = l.record_id
+                                AND lower(n.valid) > lower(l.valid))
+        ) AS t
+        JOIN pix.source_record r ON r.id = t.record_id AND r.active
+        UNION ALL
+        SELECT r.id, r.head_version, true, s.quiet AND NOT EXISTS (
+            SELECT 1 FROM pix.source_record_version o
+            WHERE o.record_id = s.id
+              AND o.demographics ?| '{deceasedDateTime,deceasedBoolean}'::text[]
+              AND (o.version = s.head_version
+                   OR o.received_at > (SELECT max(upper(l.valid)) FROM pix.link l
+                                       WHERE l.record_id = r.id)))
+        FROM spoke s JOIN pix.source_record r ON r.replaced_by = s.id AND NOT r.active
+    )
+    SELECT pix.death(v.demographics) AS deceased, r.confidentiality
+    FROM spoke s
+    JOIN pix.source_record r ON r.id = s.id
+    JOIN pix.identifier_domain d ON d.id = r.domain_id
+    JOIN pix.source_record_version v ON v.record_id = s.id AND v.version = s.head_version
+    WHERE s.gone AND s.quiet AND pix.death(v.demographics) IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pix.death_held h
+                      WHERE h.record_id = s.id AND h.version = s.head_version)
+      AND NOT (d.kind = 'master' AND pix.death_taken_back(s.id))
+    ORDER BY v.demographics ? 'deceasedDateTime' DESC, (d.kind = 'authoritative') DESC,
+             v.received_at DESC, s.id
+    LIMIT 1
 $$;
 
 -- As 0104_person_of_several_records.sql made it, with the death any record of the person states.
@@ -213,7 +270,7 @@ AS $$
         CROSS JOIN LATERAL (
             SELECT d.retired_at IS NULL AS live,
                    CASE WHEN pix.death(v.demographics) IS NOT NULL
-                             AND NOT (d.kind = 'master' AND pix.death_taken_back(l.person_id, r.id))
+                             AND NOT (d.kind = 'master' AND pix.death_taken_back(r.id))
                              AND NOT (d.retired_at IS NOT NULL AND EXISTS (
                                  SELECT 1 FROM pix.death_held h
                                  WHERE h.record_id = r.id AND h.version = r.head_version))
@@ -236,51 +293,18 @@ AS $$
                                              THEN w.deceased END, k.dead, w.deceased),
                       pix.death(k.demographics)) AS deceased
         FROM ranked k
-        -- The deaths of the records that left: those whose last link names the person, or one
-        -- merged into them, and those their Source replaced by one of the person's, while that
-        -- one says no word itself. While no record of the store left, this reads no more.
-        LEFT JOIN LATERAL (
-            WITH RECURSIVE joined (id) AS (
-                SELECT k.person_id WHERE (SELECT EXISTS (
-                    SELECT 1 FROM pix.source_record g WHERE g.removed_at IS NOT NULL OR NOT g.active))
-                UNION ALL
-                SELECT p.id FROM joined j JOIN pix.person p ON p.merged_into = j.id
-            ),
-            spoke (id, head_version, gone, quiet) AS (
-                SELECT r.id, r.head_version, t.gone, true
-                FROM (
-                    SELECT l.record_id, false AS gone
-                    FROM joined j JOIN pix.link l ON l.person_id = j.id AND upper_inf(l.valid)
-                    UNION ALL
-                    SELECT l.record_id, true
-                    FROM joined j JOIN pix.link l ON l.person_id = j.id AND NOT upper_inf(l.valid)
-                    WHERE NOT EXISTS (SELECT 1 FROM pix.link n WHERE n.record_id = l.record_id
-                                        AND lower(n.valid) > lower(l.valid))
-                ) AS t
-                JOIN pix.source_record r ON r.id = t.record_id AND r.active
-                UNION ALL
-                SELECT r.id, r.head_version, true, s.quiet AND NOT EXISTS (
-                    SELECT 1 FROM pix.source_record_version o
-                    WHERE o.record_id = s.id
-                      AND o.demographics ?| '{deceasedDateTime,deceasedBoolean}'::text[]
-                      AND (o.version = s.head_version
-                           OR o.received_at > (SELECT max(upper(l.valid)) FROM pix.link l
-                                               WHERE l.record_id = r.id)))
-                FROM spoke s JOIN pix.source_record r ON r.replaced_by = s.id AND NOT r.active
-            )
-            SELECT pix.death(v.demographics) AS deceased, r.confidentiality
-            FROM spoke s
-            JOIN pix.source_record r ON r.id = s.id
-            JOIN pix.identifier_domain d ON d.id = r.domain_id
-            JOIN pix.source_record_version v ON v.record_id = s.id AND v.version = s.head_version
-            WHERE s.gone AND s.quiet AND pix.death(v.demographics) IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM pix.death_held h
-                              WHERE h.record_id = s.id AND h.version = s.head_version)
-              AND NOT (d.kind = 'master' AND pix.death_taken_back(k.person_id, s.id))
-            ORDER BY v.demographics ? 'deceasedDateTime' DESC, (d.kind = 'authoritative') DESC,
-                     v.received_at DESC, s.id
-            LIMIT 1
-        ) AS w ON true
+        -- Asked for a person whom a record left, or whose record replaced one, and for nobody
+        -- while no record of the store was removed or replaced.
+        LEFT JOIN LATERAL pix.death_left(CASE WHEN
+            (SELECT EXISTS (SELECT 1 FROM pix.source_record g
+                            WHERE g.removed_at IS NOT NULL OR NOT g.active))
+            AND (EXISTS (SELECT 1 FROM pix.link l
+                         WHERE l.person_id = k.person_id AND NOT upper_inf(l.valid))
+                 OR EXISTS (SELECT 1 FROM pix.person p WHERE p.merged_into = k.person_id)
+                 OR EXISTS (SELECT 1 FROM pix.link l
+                            JOIN pix.source_record g ON g.replaced_by = l.record_id AND NOT g.active
+                            WHERE l.person_id = k.person_id AND upper_inf(l.valid)))
+            THEN k.person_id END) AS w ON true
         WHERE k.live
     ),
     gone AS (

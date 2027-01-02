@@ -285,7 +285,8 @@ pub(super) fn me<'s>(
 }
 
 /// A carried identifier as stored: domain, HMAC, sealed value, plain value, the
-/// merges that gave it, and when, the period it is valid for, and when that may be over and is.
+/// merges that gave it, and when, the period it is valid for, and
+/// when that begins, may be over and is over.
 type CarriedRow = (
     Uuid,
     Vec<u8>,
@@ -294,6 +295,7 @@ type CarriedRow = (
     Option<Vec<Uuid>>,
     Option<i64>,
     Option<String>,
+    Option<i64>,
     Option<i64>,
     Option<i64>,
 );
@@ -319,6 +321,7 @@ pub(super) async fn current(
     let rows: Vec<CarriedRow> = sqlx::query_as(
         "SELECT c.domain_id, c.identifier_hmac, c.identifier_sealed, c.identifier_value,
                 g.given_by, g.given_at, p.period,
+                (extract(epoch FROM p.from_at) * 1000000)::bigint,
                 (extract(epoch FROM p.doubt_at) * 1000000)::bigint,
                 (extract(epoch FROM p.over_at) * 1000000)::bigint
          FROM pix.carried_identifier c
@@ -334,7 +337,9 @@ pub(super) async fn current(
     .map_err(store)?;
     let malformed = || FeedError::Store(StoreError::Seal(crate::store::seal::SealError::Malformed));
     let mut carried = Vec::with_capacity(rows.len());
-    for (domain_id, hmac, sealed, plain, given_by, given_at, period, doubt_at, over_at) in rows {
+    for (domain_id, hmac, sealed, plain, given_by, given_at, period, from_at, doubt_at, over_at) in
+        rows
+    {
         let Some(domain) = domains.iter().find(|d| d.id.uuid() == domain_id) else {
             return Err(malformed());
         };
@@ -351,6 +356,7 @@ pub(super) async fn current(
                 .map_err(|_range| malformed())
         };
         let at = moment(given_at)?;
+        let begins_from = moment(from_at)?;
         let (doubt_from, over_from) = (moment(doubt_at)?, moment(over_at)?);
         carried.push(Carried {
             domain: domain.id,
@@ -362,7 +368,7 @@ pub(super) async fn current(
             validity: period.map(|period| {
                 Box::new(Validity {
                     period,
-                    begins_from: None,
+                    begins_from,
                     doubt_from,
                     over_from,
                 })

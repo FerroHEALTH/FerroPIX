@@ -33,13 +33,17 @@ impl Periods {
     ) -> Option<Box<Self>> {
         let mut periods = Self::default();
         let (mut without, mut valid) = (false, false);
+        let mut began = Vec::new();
         for ending in stated {
             let Some(ending) = ending else {
                 without = true;
                 continue;
             };
             match when(&ending, now) {
-                When::Now => valid = true,
+                When::Now => {
+                    valid = true;
+                    began.push(ending.begins_from);
+                }
                 When::Before => {
                     let last = periods.over.as_ref().and_then(|one| one.over_from);
                     if last < ending.over_from {
@@ -69,6 +73,13 @@ impl Periods {
             Some(longest) if !without => when(longest, now),
             _ => When::Unsaid,
         };
+        // The patient has it from the first of them on, and nobody knows from when without a start.
+        if let Some(longest) = periods.longest.as_mut()
+            && when(longest, now) == When::Now
+        {
+            let first = began.into_iter().min().flatten();
+            longest.begins_from = first.filter(|_start| !without);
+        }
         let any = periods.longest.is_some() || !periods.ended.is_empty();
         any.then(|| Box::new(periods))
     }

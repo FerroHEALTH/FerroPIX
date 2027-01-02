@@ -69,9 +69,17 @@ after. When FerroPIX does not know the next holder yet you get the wrong patient
 - **`transient`:** nobody has to do anything. `Retry-After` is the date and time from which one
   patient has the number, by the clock of the server. Ask again then, and do not
   use what an earlier answer gave you for the number: that can be the former patient.
-- **`multiple-matches`, without `Retry-After`:** asking again changes nothing. A data steward has to
-  say whose the number is. You also get it for a last day that FerroPIX stored before the release that
-  brought `transient`; that one still ends by itself.
+- **`multiple-matches`, without `Retry-After`:** FerroPIX does not know that the number is being
+  handed on. A data steward may have to say whose it is, so show that the patient is not settled.
+
+FerroPIX gives `transient` only when the source of the next patient states the day from which they
+have the number, and that day comes after the last day of the former one. In these cases you get
+`multiple-matches`, although it can also end by itself when the last day is over everywhere:
+
+- the next patient has no start, or one on or before the last day of the former one
+- the next patient's own end comes no later than the moment the last day is over everywhere
+- another period of the number begins before that moment, or a third patient has it
+- FerroPIX stored the last day or the start before the release that brought `transient`
 
 ITI-9 answers `AE` with code `207` for both, and ERR-8 names the same moment for the first. When
 another Source states the number without an end, its former holder is found without a

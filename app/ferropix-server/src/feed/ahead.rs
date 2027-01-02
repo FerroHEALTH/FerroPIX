@@ -139,7 +139,8 @@ pub(super) async fn stay(
 
 /// Gives `record` the period that began of the identifier it is fed under, which waited beside
 /// it, in the place of the one held: when that ends first, or when its message stated it alone. A
-/// record that was merged or removed has it as well, for its survivor and for when it is back.
+/// record that was merged or removed has it as well, for its survivor and for when it is back. The
+/// start stays that of the one held when no day is between the two.
 pub(super) async fn begin(
     connection: &mut PgConnection,
     record: RecordId,
@@ -147,9 +148,11 @@ pub(super) async fn begin(
     sqlx::query(concat!(
         "UPDATE pix.source_record r
          SET own_period = b.period, own_over_at = b.over_at,
-             own_doubt_at = coalesce(b.doubt_at, b.over_at)
+             own_doubt_at = coalesce(b.doubt_at, b.over_at),
+             own_from_at = CASE WHEN r.own_over_at < b.from_at THEN b.from_at
+                                ELSE r.own_from_at END
          FROM (
-             SELECT a.period, a.over_at, a.doubt_at, a.alone
+             SELECT a.period, a.from_at, a.over_at, a.doubt_at, a.alone
              FROM pix.source_record s
              JOIN pix.identifier_ahead a
                  ON a.domain_id = s.domain_id AND a.identifier_hmac = s.identifier_hmac AND ",

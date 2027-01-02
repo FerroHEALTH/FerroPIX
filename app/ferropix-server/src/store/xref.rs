@@ -134,19 +134,22 @@ pub(crate) const fn by_count(ids: &[Uuid], one: &'static str, many: &'static str
 /// beside the record begins. Between the two nobody has it (#1439). A record its Source subsumed
 /// answers as well, for its survivor.
 ///
-/// `leaves` is the moment from which the number is over everywhere for a person, `NULL` unless
-/// every period of it they have may be over already (#1480).
+/// `span` holds the first moment of the period, the first at which it may be over and the one from
+/// which it is over everywhere, each `NULL` when it is not known or there is none. Of a person in
+/// `found`, `doubt` is `NULL` unless every period they have may be over already (#1480).
 macro_rules! persons_ctes {
     () => {
-        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, held, sure, leaves) AS (
+        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, held, sure, span) AS (
              SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, 0,
                     r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at <= now(),
                     r.own_doubt_at IS NULL OR r.own_doubt_at > now()
                         OR (n.from_at IS NOT NULL
                             AND coalesce(n.doubt_at, n.over_at, 'infinity') > now()),
-                    CASE WHEN r.own_doubt_at <= now()
+                    CASE WHEN r.own_over_at > now()
                           AND (n.from_at IS NULL OR n.from_at > r.own_over_at)
-                         THEN r.own_over_at END
+                         THEN ARRAY[r.own_from_at, r.own_doubt_at, r.own_over_at]
+                         ELSE ARRAY[CASE WHEN n.from_at > r.own_over_at THEN n.from_at
+                                         ELSE r.own_from_at END, n.doubt_at, n.over_at] END
              FROM pix.source_record r
              LEFT JOIN LATERAL (
                  SELECT a.from_at, a.doubt_at, a.over_at FROM pix.identifier_ahead a
@@ -157,19 +160,19 @@ macro_rules! persons_ctes {
                AND (r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at IS NOT NULL)
              UNION ALL
              SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.held, c.sure,
-                    c.leaves
+                    c.span
              FROM pix.source_record r JOIN chain c ON r.id = c.replaced_by
              WHERE c.hops < $3
          ),
-         start (id, leaves) AS (
-             SELECT l.person_id, s.leaves
+         start (id, span) AS (
+             SELECT l.person_id, s.span
              FROM chain s
              JOIN pix.link l ON l.record_id = s.id AND upper_inf(l.valid)
              WHERE s.replaced_by IS NULL AND NOT s.removed AND s.held
              UNION ALL
              SELECT l.person_id, CASE WHEN r.dated THEN (
-                 SELECT i.over_at FROM pix.identifier_period i
-                 WHERE i.carried_id = c.id AND i.doubt_at <= now()
+                 SELECT ARRAY[i.from_at, i.doubt_at, i.over_at] FROM pix.identifier_period i
+                 WHERE i.carried_id = c.id
              ) END
              FROM pix.carried_identifier c
              JOIN pix.identifier_domain d ON d.id = c.domain_id
@@ -183,7 +186,7 @@ macro_rules! persons_ctes {
                ) END, false)
                AND NOT EXISTS (SELECT 1 FROM chain WHERE sure)
              UNION ALL
-             SELECT l.person_id, CASE WHEN a.doubt_at <= now() THEN a.over_at END
+             SELECT l.person_id, ARRAY[a.from_at, a.doubt_at, a.over_at]
              FROM pix.identifier_ahead a
              JOIN pix.source_record r ON ", begun!("r.id", "r.head_version"), "
              JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
@@ -191,16 +194,18 @@ macro_rules! persons_ctes {
                AND r.active AND r.removed_at IS NULL
                AND NOT EXISTS (SELECT 1 FROM chain WHERE sure)
          ),
-         people (id, merged_into, hops, leaves) AS (
-             SELECT p.id, p.merged_into, 0, s.leaves
+         people (id, merged_into, hops, span) AS (
+             SELECT p.id, p.merged_into, 0, s.span
              FROM start s JOIN pix.person p ON p.id = s.id
              UNION ALL
-             SELECT p.id, p.merged_into, q.hops + 1, q.leaves
+             SELECT p.id, p.merged_into, q.hops + 1, q.span
              FROM pix.person p JOIN people q ON p.id = q.merged_into
              WHERE q.hops < $3
          ),
-         found (id, leaves) AS (
-             SELECT id, CASE WHEN bool_and(leaves IS NOT NULL) THEN max(leaves) END
+         found (id, begins, doubt, ends) AS (
+             SELECT id, CASE WHEN bool_and(span[1] IS NOT NULL) THEN min(span[1]) END,
+                    CASE WHEN bool_and((span[2] <= now()) IS TRUE) THEN max(span[2]) END,
+                    CASE WHEN bool_and(span[3] IS NOT NULL) THEN max(span[3]) END
              FROM people WHERE merged_into IS NULL GROUP BY id
          )")
     };
@@ -215,7 +220,8 @@ macro_rules! persons_ctes {
 /// persons by id, identifiers by part, record id and HMAC, targets as asked
 /// and pseudonymisation domains by namespace.
 ///
-/// `handed` is the moment from which one person has the number: all of them but one leave it, and
+/// `handed` is the moment from which one person has the number: all of them but one leave it, that
+/// one states a start no earlier than the others may have left and keeps it beyond the moment, and
 /// no other period of it begins before. Without it the number is open for another reason.
 ///
 /// `given` is what [`crate::store::pseudonym`] reads as the pseudonym given back
@@ -225,8 +231,13 @@ const QUERY: &str = concat!(
     ",
      handed (moment) AS (
          SELECT h.moment
-         FROM (SELECT max(leaves), count(*), count(leaves) FROM found) h (moment, persons, leaving)
-         WHERE h.persons > 1 AND h.persons = h.leaving + 1 AND NOT EXISTS (
+         FROM (
+             SELECT max(ends) FILTER (WHERE doubt IS NOT NULL), max(doubt), count(*), count(doubt),
+                    min(begins) FILTER (WHERE doubt IS NULL), min(ends) FILTER (WHERE doubt IS NULL)
+             FROM found
+         ) h (moment, doubt, persons, leaving, begins, ends)
+         WHERE h.persons > 1 AND h.persons = h.leaving + 1 AND h.begins >= h.doubt
+           AND (h.ends IS NULL OR h.ends > h.moment) AND NOT EXISTS (
              SELECT 1 FROM pix.identifier_ahead a
              JOIN pix.source_record r ON r.id = a.record_id
              WHERE a.domain_id = $1 AND a.identifier_hmac = $2 AND a.due_at IS NOT NULL

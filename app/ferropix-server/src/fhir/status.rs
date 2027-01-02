@@ -19,6 +19,7 @@ use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
 use ihe_iti::pixm::server::Refusal;
 use ihe_iti::server::answer::{Answer, Severity};
 use ihe_iti::server::format::FormatError;
+use jiff::Timestamp;
 
 use crate::audit::reserve::UNAUDITED;
 use crate::feed::erase::trace::ERASED;
@@ -27,6 +28,9 @@ use crate::feed::unclear::Unclear;
 /// What a Source is told of a gender that is none, by ITI-104 and ITI-93 alike.
 pub(super) const NO_GENDER: &str =
     "nothing of the patient is stored: Patient.gender is none of male, female, other and unknown";
+
+/// What a Consumer is told of a number that is being handed on.
+const HANDED_ON: &str = "sourceIdentifier is passing from one patient to another and its last day is not over everywhere: ask again at the time of Retry-After";
 
 /// One row of the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,9 @@ pub enum Case {
     /// carry it are in more than one person (#167). No profile names it:
     /// our own design.
     SourceIdentifierAmbiguous,
+    /// ITI-83: the identifier is being handed on to another person, who alone has it from this
+    /// moment on (#1480). No profile names it: our own design.
+    SourceIdentifierHandedOn(Timestamp),
     /// ITI-104: an Add or Revise Patient message created the record
     /// (FHIR R4 http.html §3.1.0.4, `201`).
     FeedCreated,
@@ -106,11 +113,12 @@ pub enum Case {
 
 impl Case {
     /// Every row, in the order of the table.
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::SourceIdentifierNotFound,
         Self::SourceDomainNotRecognized,
         Self::TargetDomainNotRecognized,
         Self::SourceIdentifierAmbiguous,
+        Self::SourceIdentifierHandedOn(Timestamp::UNIX_EPOCH),
         Self::FeedCreated,
         Self::FeedUpdated,
         Self::FeedRemoved,
@@ -160,6 +168,16 @@ impl Case {
         })
     }
 
+    /// Returns the moment from which the same request may be answered, for the `Retry-After` of
+    /// the answer, `None` when the time alone changes nothing.
+    #[must_use]
+    pub const fn again_at(self) -> Option<Timestamp> {
+        match self {
+            Self::SourceIdentifierHandedOn(moment) => Some(moment),
+            _ => None,
+        }
+    }
+
     /// Returns the answer of this case: its status and its
     /// `OperationOutcome`, with the code of a refused feed.
     // NOTE: FHIR R4 OperationOutcome.issue.details: "Additional details about the error", as
@@ -201,6 +219,11 @@ impl Case {
                 IssueType::MultipleMatches,
                 "sourceIdentifier is cross-referenced to more than one patient pending review",
             ),
+            // NOTE: FHIR R4 issue-type `transient`: "The system receiving the message may be able
+            // to resubmit the same content once an underlying issue is resolved."
+            Self::SourceIdentifierHandedOn(_) => {
+                error(StatusCode::CONFLICT, IssueType::Transient, HANDED_ON)
+            }
             Self::FeedCreated => information(
                 StatusCode::CREATED,
                 "the identifier is added to the cross-reference",
@@ -282,6 +305,7 @@ mod tests {
     use http::StatusCode;
     use ihe_iti::outcome::IssueType;
     use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal};
+    use jiff::Timestamp;
 
     use super::Case;
     use crate::feed::unclear::Unclear;
@@ -319,6 +343,13 @@ mod tests {
             "error",
             IssueType::MultipleMatches,
             "sourceIdentifier is cross-referenced to more than one patient pending review",
+        ),
+        (
+            Case::SourceIdentifierHandedOn(Timestamp::UNIX_EPOCH),
+            StatusCode::CONFLICT,
+            "error",
+            IssueType::Transient,
+            "sourceIdentifier is passing from one patient to another and its last day is not over everywhere: ask again at the time of Retry-After",
         ),
         // FHIR R4 http.html §3.1.0.4
         (

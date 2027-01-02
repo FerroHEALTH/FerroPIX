@@ -12,7 +12,8 @@
 //! with the ERR the case names for an unknown identifier (Case 3), an
 //! unknown domain (Case 4) and an unknown requested domain (Case 5). The PID
 //! carries no name (§3.9.4.2.2.5). An identifier carried by two persons'
-//! records is answered `AE` with code `207`, as ITI-83 answers it `409`
+//! records is answered `AE` with code `207`, as ITI-83 answers it `409`, and the text names
+//! the moment ITI-83 gives when the number is being handed on
 //! (no specification governs this: our own design). The record of each
 //! query is stored before the answer leaves (§3.9.5.1.2).
 
@@ -202,11 +203,16 @@ async fn settle(
     };
     let cross_reference = match found {
         Lookup::Found(cross_reference) => cross_reference,
-        Lookup::Ambiguous => {
+        Lookup::Ambiguous { until } => {
+            let mut text =
+                String::from("the identifier is carried in the records of more than one person");
+            if let Some(until) = until {
+                text = format!("{text} until its last day is over everywhere, at {until}");
+            }
             return Settled::error(vec![fault_at(
                 location("QPD", 1, 3, Some(1), Some(1)),
                 ErrorCode::Application,
-                "the identifier is carried in the records of more than one person",
+                text,
             )]);
         }
         Lookup::UnknownDomain | Lookup::NotFound => {

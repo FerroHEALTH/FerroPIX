@@ -396,7 +396,7 @@ impl Gateway {
                 Lookup::Found(reference) => {
                     persons.insert(reference.person.uuid());
                 }
-                Lookup::Ambiguous => {
+                Lookup::Ambiguous { .. } => {
                     snapshot.commit().await.map_err(store)?;
                     return Ok(Outcome::Unable(vec![DetectedIssue::AnswerNotAvailable]));
                 }

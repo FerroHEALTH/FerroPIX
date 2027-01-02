@@ -16,7 +16,8 @@
 //! holds, such as a BSN the Sources' Patients carry and no Source feeds, is
 //! found through the current versions that carry it, and is answered among
 //! the person's identifiers (#167). Carried in records of two persons, it is
-//! [`Lookup::Ambiguous`]. No specification governs these rules: our own
+//! [`Lookup::Ambiguous`], with the moment that ends it when the number is only being
+//! handed on (#1480). No specification governs these rules: our own
 //! design.
 //!
 //! An identifier whose period has begun and that the pass of [`crate::feed::ended`] has
@@ -35,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{PoisonError, RwLock};
 
 use ferropix_operator_api::patient::IdentifierType;
+use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow as _, PgConnection};
 use uuid::Uuid;
@@ -131,14 +133,20 @@ pub(crate) const fn by_count(ids: &[Uuid], one: &'static str, many: &'static str
 /// Once it is over the record answers for it no more (#1374), until the next period of it that waits
 /// beside the record begins. Between the two nobody has it (#1439). A record its Source subsumed
 /// answers as well, for its survivor.
+///
+/// `leaves` is the moment from which the number is over everywhere for a person, `NULL` unless
+/// every period of it they have may be over already (#1480).
 macro_rules! persons_ctes {
     () => {
-        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, held, sure) AS (
+        concat!("WITH RECURSIVE chain (id, replaced_by, removed, hops, held, sure, leaves) AS (
              SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, 0,
                     r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at <= now(),
                     r.own_doubt_at IS NULL OR r.own_doubt_at > now()
                         OR (n.from_at IS NOT NULL
-                            AND coalesce(n.doubt_at, n.over_at, 'infinity') > now())
+                            AND coalesce(n.doubt_at, n.over_at, 'infinity') > now()),
+                    CASE WHEN r.own_doubt_at <= now()
+                          AND (n.from_at IS NULL OR n.from_at > r.own_over_at)
+                         THEN r.own_over_at END
              FROM pix.source_record r
              LEFT JOIN LATERAL (
                  SELECT a.from_at, a.doubt_at, a.over_at FROM pix.identifier_ahead a
@@ -148,17 +156,21 @@ macro_rules! persons_ctes {
              WHERE r.domain_id = $1 AND r.identifier_hmac = $2
                AND (r.own_over_at IS NULL OR r.own_over_at > now() OR n.from_at IS NOT NULL)
              UNION ALL
-             SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.held, c.sure
+             SELECT r.id, r.replaced_by, r.removed_at IS NOT NULL, c.hops + 1, c.held, c.sure,
+                    c.leaves
              FROM pix.source_record r JOIN chain c ON r.id = c.replaced_by
              WHERE c.hops < $3
          ),
-         start (id) AS (
-             SELECT l.person_id
+         start (id, leaves) AS (
+             SELECT l.person_id, s.leaves
              FROM chain s
              JOIN pix.link l ON l.record_id = s.id AND upper_inf(l.valid)
              WHERE s.replaced_by IS NULL AND NOT s.removed AND s.held
              UNION ALL
-             SELECT l.person_id
+             SELECT l.person_id, CASE WHEN r.dated THEN (
+                 SELECT i.over_at FROM pix.identifier_period i
+                 WHERE i.carried_id = c.id AND i.doubt_at <= now()
+             ) END
              FROM pix.carried_identifier c
              JOIN pix.identifier_domain d ON d.id = c.domain_id
              JOIN pix.source_record r ON r.id = c.record_id AND r.head_version = c.version
@@ -171,7 +183,7 @@ macro_rules! persons_ctes {
                ) END, false)
                AND NOT EXISTS (SELECT 1 FROM chain WHERE sure)
              UNION ALL
-             SELECT l.person_id
+             SELECT l.person_id, CASE WHEN a.doubt_at <= now() THEN a.over_at END
              FROM pix.identifier_ahead a
              JOIN pix.source_record r ON ", begun!("r.id", "r.head_version"), "
              JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
@@ -179,16 +191,17 @@ macro_rules! persons_ctes {
                AND r.active AND r.removed_at IS NULL
                AND NOT EXISTS (SELECT 1 FROM chain WHERE sure)
          ),
-         people (id, merged_into, hops) AS (
-             SELECT p.id, p.merged_into, 0
+         people (id, merged_into, hops, leaves) AS (
+             SELECT p.id, p.merged_into, 0, s.leaves
              FROM start s JOIN pix.person p ON p.id = s.id
              UNION ALL
-             SELECT p.id, p.merged_into, q.hops + 1
+             SELECT p.id, p.merged_into, q.hops + 1, q.leaves
              FROM pix.person p JOIN people q ON p.id = q.merged_into
              WHERE q.hops < $3
          ),
-         found (id) AS (
-             SELECT DISTINCT id FROM people WHERE merged_into IS NULL
+         found (id, leaves) AS (
+             SELECT id, CASE WHEN bool_and(leaves IS NOT NULL) THEN max(leaves) END
+             FROM people WHERE merged_into IS NULL GROUP BY id
          )")
     };
 }
@@ -202,11 +215,25 @@ macro_rules! persons_ctes {
 /// persons by id, identifiers by part, record id and HMAC, targets as asked
 /// and pseudonymisation domains by namespace.
 ///
+/// `handed` is the moment from which one person has the number: all of them but one leave it, and
+/// no other period of it begins before. Without it the number is open for another reason.
+///
 /// `given` is what [`crate::store::pseudonym`] reads as the pseudonym given back
 /// last, in one read of the person instead of one for each domain.
 const QUERY: &str = concat!(
     persons_ctes!(),
     ",
+     handed (moment) AS (
+         SELECT h.moment
+         FROM (SELECT max(leaves), count(*), count(leaves) FROM found) h (moment, persons, leaving)
+         WHERE h.persons > 1 AND h.persons = h.leaving + 1 AND NOT EXISTS (
+             SELECT 1 FROM pix.identifier_ahead a
+             JOIN pix.source_record r ON r.id = a.record_id
+             WHERE a.domain_id = $1 AND a.identifier_hmac = $2 AND a.due_at IS NOT NULL
+               AND a.from_at > now() AND a.from_at <= h.moment
+               AND pix.still_ahead(a.record_id, a.version, r.head_version)
+         )
+     ),
      pick (id) AS (
          SELECT id FROM found WHERE (SELECT count(*) FROM found) = 1
      ),
@@ -226,19 +253,22 @@ const QUERY: &str = concat!(
      ",
     identified_cte!(one, dated),
     "
-     SELECT part, id, text, sealed, plain, consumers, readers, flag, value, olds FROM (
+     SELECT part, id, text, sealed, plain, consumers, readers, flag, value, olds, moment FROM (
          SELECT 0 AS part, d.id AS id, NULL::text AS text, NULL::bytea AS sealed,
                 NULL::text AS plain, NULL::text[] AS consumers,
                 NULL::text[] AS readers,
                 d.retired_at IS NOT NULL AS flag, NULL::uuid AS value,
-                NULL::uuid[] AS olds,
+                NULL::uuid[] AS olds, NULL::bigint AS moment,
                 0 AS sub, NULL::uuid AS rid, NULL::bytea AS hmac, 0::bigint AS ord
          FROM pix.identifier_domain d WHERE d.id = $1
          UNION ALL
-         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, id, NULL, 0 FROM found
+         SELECT 1, id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                (SELECT (extract(epoch FROM moment) * 1000000)::bigint FROM handed),
+                0, id, NULL, 0
+         FROM found
          UNION ALL
-         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, NULL, NULL, part, rid,
-                hmac, 0
+         SELECT 2, domain_id, system, sealed, plain, NULL, NULL, NULL, NULL, NULL, NULL, part,
+                rid, hmac, 0
          FROM identified WHERE NOT over
          UNION ALL
          SELECT 3, NULL, t.system, NULL, NULL, NULL, NULL,
@@ -246,7 +276,7 @@ const QUERY: &str = concat!(
                     SELECT 1 FROM pix.identifier_domain d
                     WHERE d.system = t.system AND d.retired_at IS NULL
                 ),
-                NULL, NULL, 0, NULL, NULL, t.ord
+                NULL, NULL, NULL, 0, NULL, NULL, t.ord
          FROM unnest($4::text[]) WITH ORDINALITY AS t (system, ord)
          UNION ALL
          SELECT 4, p.id, p.namespace, NULL, NULL, p.consumer_client_ids,
@@ -256,7 +286,7 @@ const QUERY: &str = concat!(
                  FROM merged m JOIN pix.pseudonym o
                    ON o.person_id = m.id AND o.domain_id = p.id
                       AND o.value IS DISTINCT FROM coalesce(s.value, g.value)),
-                0, NULL, NULL, 0
+                NULL, 0, NULL, NULL, 0
          FROM pix.pseudonym_domain p
          LEFT JOIN pix.pseudonym s
            ON s.domain_id = p.id AND s.person_id = (SELECT id FROM pick)
@@ -284,9 +314,13 @@ pub enum Lookup {
     /// The person the identifier is cross-referenced to, and every
     /// identifier the person holds.
     Found(CrossReference),
-    /// The identifier has no record of its own and the records that carry
-    /// it are in more than one person, which the steward has to resolve.
-    Ambiguous,
+    /// The records the identifier finds are in more than one person.
+    Ambiguous {
+        /// The moment from which one person has it, a whole second, when it is only being handed
+        /// on: its last day for the others is over at one place and not at another. `None` when
+        /// a steward has to resolve it.
+        until: Option<Timestamp>,
+    },
 }
 
 /// The identifiers of one person.
@@ -425,7 +459,7 @@ type PersonRow = (
 );
 
 /// One row of [`QUERY`]: part, id, text, sealed, plain, consumers, readers, flag,
-/// value, olds.
+/// value, olds, moment.
 type QueryRow = (
     i32,
     Option<Uuid>,
@@ -437,6 +471,7 @@ type QueryRow = (
     Option<bool>,
     Option<Uuid>,
     Option<Vec<Uuid>>,
+    Option<i64>,
 );
 
 /// Reads the cross-reference `ask` names, with its targets and the
@@ -504,6 +539,20 @@ async fn read(
     Ok(rows)
 }
 
+/// Returns the moment `micros` after the epoch, the next whole second when it is none: an HTTP
+/// date has no parts of one (RFC 9110 §5.6.7), and no answer names an earlier moment.
+fn whole_second(micros: i64) -> Result<Timestamp, StoreError> {
+    Timestamp::from_microsecond(micros)
+        .and_then(|at| {
+            at.round(
+                TimestampRound::new()
+                    .smallest(Unit::Second)
+                    .mode(RoundMode::Ceil),
+            )
+        })
+        .map_err(|range| StoreError::from(sqlx::Error::Decode(Box::new(range))))
+}
+
 /// Assembles the rows of [`QUERY`]; `None` when the domain row is missing.
 fn assemble(
     rows: Vec<QueryRow>,
@@ -512,13 +561,17 @@ fn assemble(
 ) -> Result<Option<Answered>, StoreError> {
     let mut retired = None;
     let mut persons = Vec::new();
+    let mut handed = None;
     let mut held = Vec::new();
     let mut targets = Vec::with_capacity(ask.targets.len());
     let mut pseudonymised = Vec::new();
-    for (part, id, text, sealed, plain, consumers, readers, flag, value, olds) in rows {
+    for (part, id, text, sealed, plain, consumers, readers, flag, value, olds, moment) in rows {
         match (part, id, text, flag) {
             (0, Some(_), None, Some(flag)) => retired = Some(flag),
-            (1, Some(person), None, None) => persons.push(person),
+            (1, Some(person), None, None) => {
+                persons.push(person);
+                handed = moment;
+            }
             (2, Some(domain), Some(system), None) => held.push((domain, system, sealed, plain)),
             (3, None, Some(system), Some(flag)) => targets.push((system, flag)),
             (4, Some(id), Some(namespace), Some(flag)) => pseudonymised.push(Pseudonymised {
@@ -553,7 +606,9 @@ fn assemble(
                 person: PersonId::from_uuid(*person),
                 identifiers: open(held, keys)?,
             }),
-            _ => Lookup::Ambiguous,
+            _ => Lookup::Ambiguous {
+                until: handed.map(whole_second).transpose()?,
+            },
         }
     };
     Ok(Some(Answered {

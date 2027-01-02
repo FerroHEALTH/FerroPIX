@@ -12,6 +12,9 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::feed::ended;
+use ferropix_server::hl7v2::cursor::Cursors;
+use ferropix_server::store::xref::{self, Lookup};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN};
 use http::StatusCode;
@@ -21,7 +24,8 @@ use jiff::tz::Offset;
 use jiff::{SignedDuration, Timestamp, ToSpan as _};
 use serde_json::{Value, json};
 
-use super::new_year::{Clock, asked, searched};
+use super::hl7v2::{V2, bsn_cx, code, pix_query};
+use super::new_year::{Clock, asked, at, searched};
 use super::own_number::under;
 use super::periods::{fed, valid};
 use super::pixm::{Answer, Harness, synthetic_seeds};
@@ -111,22 +115,171 @@ async fn a_number_a_record_is_fed_under_says_when_the_next_patient_alone_has_it(
     assert_says_when(&harness, over_everywhere(day), (LABORATORY_DOMAIN, "L-1")).await;
 }
 
+/// Feeds the number at 0 as Mira's at the hospital for `mira` and as Ilse's at the laboratory
+/// for `ilse`, each with every period given.
+async fn handed(harness: &Harness, mira: &[Value], ilse: &[Value]) {
+    let number = bsn(0);
+    let listed = |periods: &[Value]| -> Vec<Value> {
+        let one = |period: &Value| valid(BSN_SYSTEM, number.expose(), period);
+        periods.iter().map(one).collect()
+    };
+    fed(harness, (HOSPITAL_DOMAIN, "H-1", "Mira"), &listed(mira)).await;
+    fed(harness, (LABORATORY_DOMAIN, "L-1", "Ilse"), &listed(ilse)).await;
+}
+
+/// Holds that ITI-83 answers for the number at 0 as for one a steward has to resolve.
+async fn assert_says_no_moment(harness: &Harness) {
+    let answer = asked(harness, 0).await;
+    assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
+    assert_eq!((String::from("multiple-matches"), None), said(&answer));
+}
+
+#[tokio::test]
+async fn the_next_patient_alone_has_the_number_at_the_very_moment_that_was_named() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    handed(&harness, &[ends], &[begins]).await;
+    let number = bsn(0);
+    let ask = xref::Ask {
+        system: BSN_SYSTEM,
+        value: number.expose(),
+        targets: &[],
+        pseudonyms: false,
+    };
+    // The store's clock stands still within a transaction.
+    let mut still = harness.store.pool().begin().await.expect("a transaction");
+    let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM now()) * 1000000)::bigint")
+        .fetch_one(&mut *still)
+        .await
+        .expect("the time");
+    for (left, alone) in [(1_i64, false), (0, true)] {
+        sqlx::query(
+            "UPDATE pix.identifier_period
+             SET over_at = now() + $1::bigint * interval '1 microsecond'
+             WHERE over_at IS NOT NULL",
+        )
+        .bind(left)
+        .execute(&mut *still)
+        .await
+        .expect("the end is moved");
+        let found = xref::query(&mut still, &harness.store, &ask)
+            .await
+            .expect("an answer")
+            .lookup;
+        match found {
+            Lookup::Ambiguous { until: Some(until) } => {
+                assert!(!alone, "the moment is there");
+                assert!(now + left <= until.as_microsecond(), "none earlier");
+                assert_eq!(0, until.subsec_nanosecond(), "a whole second");
+            }
+            Lookup::Found(_) => assert!(alone, "the day is not over everywhere"),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn iti_9_names_the_same_moment_and_nobody() {
+    if !e2e_enabled() {
+        return;
+    }
+    let v2 = Box::pin(V2::start(Cursors::default())).await;
+    let day = last_day();
+    let (ends, begins) = periods(day);
+    handed(&v2.pix, &[ends], &[begins]).await;
+    let answer = v2.send(&pix_query("H-9", &bsn_cx(0), "")).await;
+    assert_eq!("AE", code(&answer), "{answer}");
+    let moment = over_everywhere(day).to_string();
+    assert!(answer.contains(&moment), "{moment}: {answer}");
+    assert!(!answer.contains("\rPID|"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_period_that_waited_says_when_it_ends_before_and_after_the_pass() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let mira = json!({"start": "2999-01-01", "end": "2999-01-10"});
+    handed(&harness, &[mira], &[json!({"start": "2999-01-11"})]).await;
+    Clock::of(&harness)
+        .before_the_pass(at("2999-01-10T20:00:00Z"))
+        .await;
+    for passed in [false, true] {
+        let answer = asked(&harness, 0).await;
+        assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
+        let (issue, after) = said(&answer);
+        assert_eq!("transient", issue, "the pass has run: {passed}");
+        assert!(after.is_some(), "the pass has run: {passed}");
+        ended::step(&harness.store).await.expect("a step");
+    }
+}
+
+#[tokio::test]
+async fn a_period_from_before_the_upgrade_names_no_moment() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    handed(&harness, &[ends], &[begins]).await;
+    let cleared =
+        sqlx::query("UPDATE pix.identifier_period SET doubt_at = NULL WHERE over_at IS NOT NULL")
+            .execute(harness.store.pool())
+            .await
+            .expect("the moment is taken away");
+    assert_eq!(1, cleared.rows_affected());
+    assert_says_no_moment(&harness).await;
+}
+
+#[tokio::test]
+async fn a_third_patient_with_the_number_makes_it_a_question_for_a_steward() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    handed(&harness, &[ends], &[begins]).await;
+    let open = [json!({"system": BSN_SYSTEM, "value": bsn(0).expose()})];
+    fed(&harness, (HOSPITAL_DOMAIN, "H-3", "Noor"), &open).await;
+    assert_says_no_moment(&harness).await;
+}
+
+#[tokio::test]
+async fn a_number_its_holder_keeps_for_a_next_period_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    handed(&harness, &[ends, begins.clone()], &[begins]).await;
+    assert_says_no_moment(&harness).await;
+}
+
+#[tokio::test]
+async fn a_number_that_begins_again_before_the_moment_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let day = last_day();
+    let (ends, begins) = periods(day);
+    // The first moment of the day after next is two hours before the last day is over everywhere.
+    let soon = day.checked_add(2.days()).expect("a day").to_string();
+    handed(&harness, &[ends, json!({"start": soon})], &[begins]).await;
+    assert_says_no_moment(&harness).await;
+}
+
 #[tokio::test]
 async fn a_number_two_patients_have_for_another_reason_gives_no_moment() {
     if !e2e_enabled() {
         return;
     }
     let harness = Harness::start(synthetic_seeds()).await;
-    let number = bsn(0);
-    let far = [valid(
-        BSN_SYSTEM,
-        number.expose(),
-        &json!({"end": "2999-01-01"}),
-    )];
-    let open = [json!({"system": BSN_SYSTEM, "value": number.expose()})];
-    fed(&harness, (HOSPITAL_DOMAIN, "H-1", "Mira"), &far).await;
-    fed(&harness, (LABORATORY_DOMAIN, "L-1", "Ilse"), &open).await;
-    let answer = asked(&harness, 0).await;
-    assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
-    assert_eq!((String::from("multiple-matches"), None), said(&answer));
+    let far = json!({"end": "2999-01-01"});
+    handed(&harness, &[far], &[json!({"start": "2020-01-01"})]).await;
+    assert_says_no_moment(&harness).await;
 }

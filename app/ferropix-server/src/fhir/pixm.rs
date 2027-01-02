@@ -28,7 +28,7 @@ use axum::response::Response;
 use ferrohealth_smart::resource::Access;
 use fhir_types::r4::operation_outcome::OperationOutcomeIssue;
 use http::request::Parts;
-use http::{HeaderValue, Method, header};
+use http::{HeaderName, HeaderValue, Method, header};
 use ihe_atna::balp::Outcome;
 use ihe_iti::outcome::IssueType;
 use ihe_iti::pixm::audit::manager_query;
@@ -38,6 +38,7 @@ use ihe_iti::pixm::server::feed::{Feed, Removal};
 use ihe_iti::pixm::server::query::PixQuery;
 use ihe_iti::server::answer::Answer;
 use ihe_iti::server::format::Format;
+use jiff::Timestamp;
 use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::audit::Audit;
@@ -172,7 +173,13 @@ impl Manager {
         }
         match answered {
             Ok(found) => wire::send(&found, format),
-            Err(case) => wire::send(&case.answer(), format),
+            Err(case) => {
+                let mut response = wire::send(&case.answer(), format);
+                response
+                    .headers_mut()
+                    .extend(case.again_at().and_then(retry_after));
+                response
+            }
         }
     }
 
@@ -230,7 +237,12 @@ impl Manager {
         }
         let cross_reference = match &answered.lookup {
             Lookup::Found(cross_reference) => cross_reference,
-            Lookup::Ambiguous => return Err(Case::SourceIdentifierAmbiguous),
+            Lookup::Ambiguous { until } => {
+                return Err(until.map_or(
+                    Case::SourceIdentifierAmbiguous,
+                    Case::SourceIdentifierHandedOn,
+                ));
+            }
             Lookup::UnknownDomain | Lookup::NotFound => {
                 return Err(Case::SourceIdentifierNotFound);
             }
@@ -595,6 +607,15 @@ fn outcome_of(case: Case) -> Outcome {
     Outcome::of_answer(Some(case.answer().status()))
 }
 
+/// Returns the `Retry-After` that names `moment`, a whole second, as an HTTP date.
+// NOTE: RFC 9110 §10.2.3, `Retry-After` is an HTTP-date or a number of seconds; §5.6.7, the date
+// is an IMF-fixdate.
+fn retry_after(moment: Timestamp) -> Option<(HeaderName, HeaderValue)> {
+    let date = moment.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    let date = HeaderValue::from_str(&date).ok()?;
+    Some((header::RETRY_AFTER, date))
+}
+
 /// Returns the row of the status table a feed failure answers.
 pub(crate) fn feed_case(error: &FeedError, removal: bool) -> Case {
     match error {
@@ -712,6 +733,7 @@ fn internal(what: &'static str) -> Case {
 #[cfg(test)]
 mod tests {
     use ihe_atna::balp::Outcome;
+    use jiff::Timestamp;
 
     use super::outcome_of;
     use crate::fhir::status::Case;
@@ -723,6 +745,7 @@ mod tests {
             Case::SourceDomainNotRecognized,
             Case::TargetDomainNotRecognized,
             Case::SourceIdentifierAmbiguous,
+            Case::SourceIdentifierHandedOn(Timestamp::UNIX_EPOCH),
             Case::NotAcceptable,
         ] {
             assert_eq!(Outcome::MinorFailure, outcome_of(case), "{case:?}");

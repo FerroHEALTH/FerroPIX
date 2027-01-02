@@ -167,8 +167,7 @@ impl Feeder {
             }
         }
         let keys = self.store.sealer();
-        let ahead = (later.as_slice(), |one: &Carried| stated.doubt(own, one));
-        Ok(ahead::keep(transaction, keys, (locked.id, version), ahead).await?)
+        Ok(ahead::keep(transaction, keys, (locked.id, version), &later).await?)
     }
 
     /// Returns the identifiers of `message` whose period begins later, each with whether it states

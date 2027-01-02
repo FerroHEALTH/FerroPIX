@@ -59,6 +59,7 @@ impl<'h> Clock<'h> {
         for statement in [
             "UPDATE pix.identifier_period
              SET over_at = over_at - $1::bigint * interval '1 second',
+                 doubt_at = doubt_at - $1::bigint * interval '1 second',
                  due_at = due_at - $1::bigint * interval '1 second'",
             "UPDATE pix.identifier_ahead
              SET from_at = from_at - $1::bigint * interval '1 second',

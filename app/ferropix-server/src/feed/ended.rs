@@ -78,14 +78,15 @@ const CHANGED: &str = concat!(
          SELECT DISTINCT ON (h.domain_id, h.identifier_hmac) h.*
          FROM (
              SELECT c.id, c.domain_id, c.identifier_hmac, c.identifier_sealed,
-                    c.identifier_value, c.key_id, p.period, p.over_at, false AS alone
+                    c.identifier_value, c.key_id, p.period, p.over_at, p.doubt_at,
+                    false AS alone
              FROM pix.carried_identifier c
              LEFT JOIN pix.identifier_period p ON p.carried_id = c.id
              WHERE c.record_id = $1 AND c.version = $2
                AND (p.over_at IS NULL OR p.over_at > now())
              UNION ALL
              SELECT NULL, a.domain_id, a.identifier_hmac, a.identifier_sealed,
-                    a.identifier_value, a.key_id, a.period, a.over_at, a.alone
+                    a.identifier_value, a.key_id, a.period, a.over_at, a.doubt_at, a.alone
              FROM pix.source_record r JOIN pix.identifier_ahead a ON ",
     begun!("r.id", "r.head_version"),
     "
@@ -109,9 +110,9 @@ const CHANGED: &str = concat!(
          JOIN pix.identifier_given g ON g.carried_id = k.id
      ), dated AS (
          INSERT INTO pix.identifier_period
-             (carried_id, record_id, version, period, over_at, due_at)
+             (carried_id, record_id, version, period, over_at, due_at, doubt_at)
          SELECT n.id, n.record_id, n.version, k.period, k.over_at,
-                CASE WHEN k.over_at > now() THEN k.over_at END
+                CASE WHEN k.over_at > now() THEN k.over_at END, k.doubt_at
          FROM carried n JOIN kept k USING (domain_id, identifier_hmac)
          WHERE k.period IS NOT NULL
      ), block AS (
@@ -256,13 +257,15 @@ pub(super) async fn held(
     connection: &mut PgConnection,
     record: RecordId,
 ) -> Result<Option<Validity>, StoreError> {
-    let row: Option<(String, Option<i64>)> = sqlx::query_as(concat!(
+    let row: Option<(String, Option<i64>, Option<i64>)> = sqlx::query_as(concat!(
         "SELECT coalesce(b.period, r.own_period),
+                    (extract(epoch FROM CASE WHEN b.period IS NULL THEN r.own_doubt_at
+                                             ELSE b.doubt_at END) * 1000000)::bigint,
                     (extract(epoch FROM CASE WHEN b.period IS NULL THEN r.own_over_at
                                              ELSE b.over_at END) * 1000000)::bigint
              FROM pix.source_record r
              LEFT JOIN LATERAL (
-                 SELECT a.period, a.over_at, a.alone FROM pix.identifier_ahead a
+                 SELECT a.period, a.over_at, a.doubt_at, a.alone FROM pix.identifier_ahead a
                  WHERE a.domain_id = r.domain_id AND a.identifier_hmac = r.identifier_hmac AND ",
         begun!("r.id", "r.head_version"),
         "
@@ -274,15 +277,18 @@ pub(super) async fn held(
     .bind(record.uuid())
     .fetch_optional(connection)
     .await?;
-    let Some((period, Some(over))) = row else {
+    let Some((period, doubt, Some(over))) = row else {
         return Ok(None);
     };
-    let over = Timestamp::from_microsecond(over)
-        .map_err(|range| StoreError::from(sqlx::Error::Decode(Box::new(range))))?;
+    let moment = |at: i64| {
+        Timestamp::from_microsecond(at)
+            .map_err(|range| StoreError::from(sqlx::Error::Decode(Box::new(range))))
+    };
     Ok(Some(Validity {
         period,
         begins_from: None,
-        over_from: Some(over),
+        doubt_from: doubt.map(moment).transpose()?,
+        over_from: Some(moment(over)?),
     }))
 }
 

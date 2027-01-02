@@ -50,16 +50,13 @@ macro_rules! own_ahead {
 pub(super) use own_ahead;
 
 /// Keeps `numbers`, which the version `version` of `record` states and which begin
-/// later, each with whether it states it alone and with the first moment at which it may be over
-/// that `doubt` returns: a statement for each, and none for a message that states none.
+/// later, each with whether it states it alone: a statement for each, and none for a message
+/// that states none.
 pub(super) async fn keep(
     connection: &mut PgConnection,
     keys: &Sealer,
     (record, version): (RecordId, i32),
-    (numbers, doubt): (
-        &[(Carried, bool)],
-        impl Fn(&Carried) -> Option<jiff::Timestamp>,
-    ),
+    numbers: &[(Carried, bool)],
 ) -> Result<(), StoreError> {
     for (number, alone) in numbers {
         let Some(validity) = &number.validity else {
@@ -95,7 +92,7 @@ pub(super) async fn keep(
         .bind(&validity.period)
         .bind(moment(validity.begins_from))
         .bind(moment(validity.over_from))
-        .bind(moment(doubt(number)))
+        .bind(moment(validity.doubt_from))
         .bind(alone)
         .execute(&mut *connection)
         .await?;

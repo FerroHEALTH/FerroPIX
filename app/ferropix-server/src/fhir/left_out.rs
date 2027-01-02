@@ -263,7 +263,7 @@ pub(super) async fn served_dead(store: &Store, applied: &Applied, patient: &Pati
     };
     let record = applied.record.uuid();
     let dead: Result<Option<bool>, sqlx::Error> = sqlx::query_scalar(
-        "SELECT (s.deceased IS NOT NULL OR pix.death(v.demographics) IS NOT NULL)
+        "SELECT pix.death(pix.with_death(v.demographics, s.deceased)) IS NOT NULL
                 AND NOT EXISTS (
                     SELECT 1 FROM pix.source_record o
                     JOIN pix.source_record_version h

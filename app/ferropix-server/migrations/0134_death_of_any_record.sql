@@ -5,7 +5,8 @@
 --
 -- FHIR R4 Patient.deceased[x] is a modifier element, and no value is no statement on the
 -- death. A person is shown by one record, so a death another Source stated was not shown.
--- pix.person_served holds it in deceased, empty where the leading record states what is shown.
+-- pix.person_served holds it in deceased: NULL where the leading record states what is shown, and
+-- an empty object where that record states a death that another one took back.
 -- The leading record's date comes first, then another date, then an authoritative record's word,
 -- then the latest received.
 --
@@ -289,9 +290,8 @@ AS $$
                greatest(k.confidentiality, w.confidentiality) AS confidentiality,
                nullif(k.master_id, k.record_id) AS master_id, k.demographics,
                CASE WHEN k.inactive THEN false END AS active,
-               nullif(coalesce(k.dated, CASE WHEN w.deceased ? 'deceasedDateTime'
-                                             THEN w.deceased END, k.dead, w.deceased),
-                      pix.death(k.demographics)) AS deceased
+               coalesce(k.dated, CASE WHEN w.deceased ? 'deceasedDateTime' THEN w.deceased END,
+                        k.dead, w.deceased) AS deceased
         FROM ranked k
         -- Asked for a person whom a record left, or whose record replaced one, and for nobody
         -- while no record of the store was removed or replaced.
@@ -317,7 +317,9 @@ AS $$
                                             master_id, active, deceased)
         SELECT c.person_id, c.record_id, c.demographics->>'gender',
                pix.birth_range(c.demographics->>'birthDate'), c.confidentiality,
-               c.master_id, c.active, c.deceased
+               c.master_id, c.active,
+               CASE WHEN c.deceased IS DISTINCT FROM pix.death(c.demographics)
+                    THEN coalesce(c.deceased, '{}') END
         FROM chosen c
         ON CONFLICT (person_id) DO UPDATE
             SET record_id = excluded.record_id, gender = excluded.gender,
@@ -366,7 +368,8 @@ CREATE OR REPLACE TRIGGER person_deaths_merged AFTER UPDATE OF merged_into ON pi
     FOR EACH ROW WHEN (OLD.merged_into IS DISTINCT FROM NEW.merged_into)
     EXECUTE FUNCTION pix.serve_deaths_merged();
 
--- The persons of whom a record that does not lead states a death, a thousand at a time.
+-- The persons of whom a record that does not lead, or a master identity, states a death, a
+-- thousand at a time.
 DO $$
 DECLARE
     persons uuid[];
@@ -377,7 +380,9 @@ BEGIN
     FROM pix.source_record_version v
     JOIN pix.source_record r ON r.id = v.record_id AND r.head_version = v.version
     JOIN pix.link l ON l.record_id = r.id AND upper_inf(l.valid)
-    JOIN pix.person_served s ON s.person_id = l.person_id AND s.record_id <> r.id
+    JOIN pix.identifier_domain d ON d.id = r.domain_id
+    JOIN pix.person_served s ON s.person_id = l.person_id
+        AND (s.record_id <> r.id OR d.kind = 'master')
     WHERE pix.death(v.demographics) IS NOT NULL;
     LOOP
         batch := persons[place:place + 999];

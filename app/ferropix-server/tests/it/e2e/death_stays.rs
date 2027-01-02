@@ -26,7 +26,7 @@ use super::merges::{merge, preview};
 use super::pixm::{Harness, synthetic_seeds};
 use super::registry::{read_patient, with_master};
 use super::several_records::{master, patient, source};
-use super::undone::{merge_of, owner, undo};
+use super::undone::{merge_of, owner, resolved, undo};
 
 /// The hospital's record.
 const HOSPITAL: (&str, &str) = (HOSPITAL_DOMAIN, "H-1");
@@ -288,4 +288,209 @@ async fn an_upgrade_shows_the_deaths_and_sends_them_once_while_nothing_else_wait
     assert!(load::step(&harness.store).await.expect("the end is found"));
     assert!(!load::step(&harness.store).await.expect("nothing is open"));
     assert!(waits(&harness).await.is_empty(), "each is sent once");
+}
+
+#[tokio::test]
+async fn a_death_taken_back_does_not_return_when_its_record_goes_again() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = of_two().await;
+    remove(&harness).await;
+    source(&harness, HOSPITAL, &json!({"deceasedBoolean": false})).await;
+    remove(&harness).await;
+    assert_shown(&harness, LABORATORY, None).await;
+}
+
+#[tokio::test]
+async fn a_death_that_returned_with_its_record_goes_along_when_a_steward_takes_that_out() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = of_two().await;
+    remove(&harness).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    take_out(&harness, HOSPITAL).await;
+    assert_shown(&harness, LABORATORY, None).await;
+    assert_shown(&harness, HOSPITAL, Some(DIED)).await;
+}
+
+/// The hospital's second number of the same patient.
+const SECOND: (&str, &str) = (HOSPITAL_DOMAIN, "H-2");
+
+/// A server whose hospital replaced the record that states the death by a second one, which the
+/// patient had as another person, and states nothing of it there.
+async fn replaced() -> Harness {
+    let harness = of_two().await;
+    let body = serde_json::from_value(patient(&[SECOND], &json!({}))).expect("a patient");
+    let answer = harness.feed(SECOND.0, SECOND.1, &body).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+    assert_shown(&harness, SECOND, None).await;
+    resolved(&harness, HOSPITAL.1, SECOND.1, "Zandvliet", "1987-11-30").await;
+    harness
+}
+
+#[tokio::test]
+async fn a_death_stays_when_its_source_replaces_the_record_until_the_survivor_says_a_word() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = replaced().await;
+    assert_shown(&harness, SECOND, Some(DIED)).await;
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+    let says = async |more: &Value| {
+        let body = serde_json::from_value(patient(&[SECOND], more)).expect("a patient");
+        let answer = harness.feed(SECOND.0, SECOND.1, &body).await;
+        assert!(answer.status.is_success(), "{}", answer.body);
+    };
+    says(&json!({})).await;
+    assert_shown(&harness, SECOND, Some(DIED)).await;
+    says(&json!({"deceasedBoolean": false})).await;
+    assert_shown(&harness, SECOND, None).await;
+    says(&json!({})).await;
+    assert_shown(&harness, SECOND, None).await;
+}
+
+#[tokio::test]
+async fn the_undo_of_a_replacement_takes_the_death_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = replaced().await;
+    let merge: String =
+        sqlx::query_scalar("SELECT id::text FROM pix.merge ORDER BY made_at DESC LIMIT 1")
+            .fetch_one(harness.store.pool())
+            .await
+            .expect("the merge");
+    undo(&harness, &merge).await;
+    assert_shown(&harness, SECOND, None).await;
+    assert_shown(&harness, HOSPITAL, Some(DIED)).await;
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+}
+
+/// A server whose master identity states the death the hospital reported and took back.
+async fn taken_back() -> Harness {
+    let harness = Harness::start(with_master()).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    source(&harness, LABORATORY, &json!({})).await;
+    master(&harness, &dead()).await;
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+    source(&harness, HOSPITAL, &json!({"deceasedBoolean": false})).await;
+    assert_shown(&harness, LABORATORY, None).await;
+    harness
+}
+
+#[tokio::test]
+async fn the_death_a_master_identity_copied_stays_away_when_the_record_that_took_it_back_goes() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = taken_back().await;
+    remove(&harness).await;
+    assert_shown(&harness, LABORATORY, None).await;
+
+    let harness = taken_back().await;
+    take_out(&harness, HOSPITAL).await;
+    assert_shown(&harness, LABORATORY, None).await;
+}
+
+#[tokio::test]
+async fn the_death_of_a_master_identity_that_is_gone_ends_when_its_source_takes_it_back() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(with_master()).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    source(&harness, LABORATORY, &json!({})).await;
+    master(&harness, &dead()).await;
+    // As a removal leaves the record: it is marked, and its link closes.
+    sqlx::query(
+        "WITH gone AS (
+             UPDATE pix.source_record r SET removed_at = now() FROM pix.identifier_domain d
+             WHERE d.id = r.domain_id AND d.kind = 'master' RETURNING r.id)
+         SELECT count(*) FROM gone",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("the master identity goes");
+    sqlx::query(
+        "UPDATE pix.link l SET valid = tstzrange(lower(l.valid), clock_timestamp())
+         FROM pix.source_record r
+         WHERE r.id = l.record_id AND r.removed_at IS NOT NULL AND upper_inf(l.valid)",
+    )
+    .execute(harness.store.pool())
+    .await
+    .expect("its link closes");
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+    source(&harness, HOSPITAL, &json!({"deceasedBoolean": false})).await;
+    assert_shown(&harness, LABORATORY, None).await;
+}
+
+#[tokio::test]
+async fn a_subscriber_is_told_when_the_erasure_of_a_removed_record_ends_a_death() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_feeding(synthetic_seeds()).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    source(&harness, LABORATORY, &json!({})).await;
+    remove(&harness).await;
+    subscribe(&harness.store, "Patient", "https://ehr.example.org/pmir").await;
+    let of = person(&harness, LABORATORY).await;
+    let erasure = asked(&harness.store, (HOSPITAL.0, HOSPITAL.1, "")).await;
+    erased(&harness.store, &erasure).await.expect("it goes");
+    assert_shown(&harness, LABORATORY, None).await;
+    let sent = waits(&harness).await;
+    assert_eq!(1, sent.len(), "{sent:?}");
+    assert!(sent[0].contains(&of), "it is about the patient");
+    assert!(!sent[0].contains("deceased"), "{sent:?}");
+}
+
+/// The store of `harness` upgraded from 0133: it shows no death of the hospital's for the
+/// laboratory's patient, also after a later message, and has none to send.
+async fn assert_held_back(harness: &Harness, why: &str) {
+    subscribe(&harness.store, "Patient", "https://ehr.example.org/pmir").await;
+    before_the_upgrade(harness).await;
+    schema::apply(&harness.store)
+        .await
+        .expect("the store upgrades");
+    let shown = async || {
+        death_of(harness, &person(harness, LABORATORY).await)
+            .await
+            .0
+    };
+    assert_eq!(Value::Null, shown().await, "{why}");
+    assert!(
+        !load::step(&harness.store).await.expect("a step"),
+        "{why}: nothing is sent"
+    );
+    source(harness, LABORATORY, &json!({"gender": "other"})).await;
+    assert_eq!(Value::Null, shown().await, "{why}: after a message");
+}
+
+#[tokio::test]
+async fn an_upgrade_shows_no_death_of_a_record_that_was_gone_before_it() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start_feeding(synthetic_seeds()).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    source(&harness, LABORATORY, &json!({})).await;
+    remove(&harness).await;
+    assert_held_back(&harness, "removed").await;
+    // The same source speaks of the patient again, and removes the record after the upgrade.
+    source(&harness, HOSPITAL, &dead()).await;
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+    remove(&harness).await;
+    assert_shown(&harness, LABORATORY, Some(DIED)).await;
+
+    let harness = Harness::start_feeding(synthetic_seeds()).await;
+    source(&harness, HOSPITAL, &dead()).await;
+    source(&harness, LABORATORY, &json!({})).await;
+    sqlx::query("UPDATE pix.identifier_domain SET retired_at = now() WHERE system = $1")
+        .bind(HOSPITAL_DOMAIN)
+        .execute(harness.store.pool())
+        .await
+        .expect("the domain retires");
+    assert_held_back(&harness, "retired").await;
 }

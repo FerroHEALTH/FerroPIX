@@ -31,7 +31,7 @@ use super::undone::owner;
 use super::{BSN_SYSTEM, app_role, bsn, fresh_key, settings};
 
 /// The `Patient` every Source of a case states, `more` over it.
-fn patient(identifiers: &[(&str, &str)], more: &Value) -> Value {
+pub(super) fn patient(identifiers: &[(&str, &str)], more: &Value) -> Value {
     let listed: Vec<Value> = identifiers
         .iter()
         .map(|(system, value)| json!({"system": system, "value": value}))
@@ -76,7 +76,7 @@ async fn source(harness: &Harness, own: (&str, &str), more: &Value) -> Vec<(Stri
 }
 
 /// The person of the hospital's `H-1`, as ITI-78 serves it.
-async fn served(harness: &Harness) -> Value {
+pub(super) async fn served(harness: &Harness) -> Value {
     let person = owner(harness, HOSPITAL_DOMAIN, "H-1").await;
     let id = person[0].trim_start_matches("Patient/");
     let read = read_patient(harness, id).await;

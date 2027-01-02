@@ -48,6 +48,7 @@ use uuid::Uuid;
 use super::BSN_SYSTEM;
 use super::pixm::{Harness, SOURCE, synthetic_seeds};
 
+mod death;
 mod delivery;
 mod end;
 mod identifiers;

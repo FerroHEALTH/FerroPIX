@@ -74,6 +74,8 @@ pub(super) struct Pairs {
     pub apart: Vec<(PersonId, PersonId)>,
     /// Those that wait because they may be two children of one birth.
     waiting: Vec<(PersonId, PersonId)>,
+    /// Those the store knows to be two children of one birth.
+    two: Vec<(PersonId, PersonId)>,
 }
 
 impl Pairs {
@@ -95,6 +97,21 @@ impl Pairs {
         let beside = waiting.flat_map(|one| others.iter().map(|other| (*one, *other)));
         let pairs: Vec<_> = beside.filter(|(one, other)| one != other).collect();
         self.waiting.extend(pairs);
+    }
+
+    /// Takes each of `others` for another child than each of `persons`.
+    pub(super) fn are_two(&mut self, persons: &BTreeSet<PersonId>, others: &BTreeSet<PersonId>) {
+        let pairs = persons.iter();
+        let pairs = pairs.flat_map(|one| others.iter().map(|other| (*one, *other)));
+        self.two.extend(pairs);
+    }
+
+    /// Returns whether a person of `one` is kept from one of `other`, by a steward or as
+    /// another child of one birth.
+    pub(super) fn part(&self, one: &BTreeSet<PersonId>, other: &BTreeSet<PersonId>) -> bool {
+        self.apart.iter().chain(&self.two).any(|(a, b)| {
+            (one.contains(a) && other.contains(b)) || (one.contains(b) && other.contains(a))
+        })
     }
 
     /// Returns whether `person` waits with any other.

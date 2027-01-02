@@ -312,7 +312,7 @@ mod tests {
 
     /// Each row as the cited section has it: status, severity, issue code
     /// and diagnostics.
-    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 37] = [
+    const TABLE: [(Case, StatusCode, &str, IssueType, &str); 38] = [
         // PIXm 3.1.0 §2:3.83.4.2.2.2
         (
             Case::SourceIdentifierNotFound,

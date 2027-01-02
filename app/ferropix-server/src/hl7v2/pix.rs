@@ -20,6 +20,7 @@
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::{Field, Message};
 use ihe_atna::balp::Outcome;
+use jiff::Timestamp;
 use secrecy::SecretString;
 
 use crate::audit::records::{self, Call, Identifier, V2Query};
@@ -203,18 +204,7 @@ async fn settle(
     };
     let cross_reference = match found {
         Lookup::Found(cross_reference) => cross_reference,
-        Lookup::Ambiguous { until } => {
-            let mut text =
-                String::from("the identifier is carried in the records of more than one person");
-            if let Some(until) = until {
-                text = format!("{text} until its last day is over everywhere, at {until}");
-            }
-            return Settled::error(vec![fault_at(
-                location("QPD", 1, 3, Some(1), Some(1)),
-                ErrorCode::Application,
-                text,
-            )]);
-        }
+        Lookup::Ambiguous { until } => return two_persons(until),
         Lookup::UnknownDomain | Lookup::NotFound => {
             return Settled::error(vec![fault_at(
                 location("QPD", 1, 3, Some(1), Some(1)),
@@ -269,6 +259,20 @@ fn wanted_domains(face: &Face, wanted: Option<&Field>) -> Vec<(usize, Option<Str
             )
         })
         .collect()
+}
+
+/// The answer for an identifier two persons have, `until` the moment from which one of them has
+/// it alone when it is only being handed on, as ITI-83 names it.
+fn two_persons(until: Option<Timestamp>) -> Settled {
+    let mut text = String::from("the identifier is carried in the records of more than one person");
+    if let Some(until) = until {
+        text = format!("{text} until its last day is over everywhere, at {until}");
+    }
+    Settled::error(vec![fault_at(
+        location("QPD", 1, 3, Some(1), Some(1)),
+        ErrorCode::Application,
+        text,
+    )])
 }
 
 /// Returns the systems of QPD-4, `wanted`, refusing every one the store

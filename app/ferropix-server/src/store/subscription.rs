@@ -38,6 +38,15 @@ use crate::store::seal::Sealer;
 use crate::store::subscriber::{self, PSEUDONYMS, Told};
 use crate::store::{Store, StoreError};
 
+/// The loads of the deaths an upgrade made visible that are not over, of the
+/// subscriptions nothing else waits for.
+pub(crate) const OPEN_DEATHS: &str =
+    "FROM pix.death_load l JOIN pix.subscription s ON s.id = l.subscription_id
+     WHERE l.done_at IS NULL AND s.status IN ('active', 'error') AND s.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM pix.outbox o
+                       WHERE o.subscription_id = l.subscription_id
+                         AND o.delivered_at IS NULL AND o.abandoned_at IS NULL)";
+
 /// The extension by which a `Subscription` states that its feed goes on with the
 /// first message the subscriber did not take, `true` on each one the Registry
 /// answers with.

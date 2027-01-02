@@ -375,14 +375,22 @@ async fn warnings(
         let active = left_out::still_active(store, applied, patient)
             .await
             .then_some(left_out::STILL_ACTIVE);
-        warnings.extend(labels.into_iter().chain(unread).chain(active).map(
-            |(issue, diagnostics)| Warning {
-                change,
-                identifier: None,
-                issue,
-                diagnostics,
-            },
-        ));
+        let dead = left_out::served_dead(store, applied, patient)
+            .await
+            .then_some(left_out::SERVED_DEAD);
+        warnings.extend(
+            labels
+                .into_iter()
+                .chain(unread)
+                .chain(active)
+                .chain(dead)
+                .map(|(issue, diagnostics)| Warning {
+                    change,
+                    identifier: None,
+                    issue,
+                    diagnostics,
+                }),
+        );
         let unused = left_out::unused_links(store, &registry.fhir_base, applied, patient).await;
         links.extend(
             unused

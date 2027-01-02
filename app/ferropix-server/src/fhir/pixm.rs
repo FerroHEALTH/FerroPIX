@@ -459,6 +459,14 @@ impl Manager {
         let active = left_out::still_active(&self.store, applied, patient)
             .await
             .then(|| warning(left_out::STILL_ACTIVE, Some(String::from("Patient.active"))));
+        let dead = left_out::served_dead(&self.store, applied, patient)
+            .await
+            .then(|| {
+                warning(
+                    left_out::SERVED_DEAD,
+                    Some(String::from("Patient.deceased")),
+                )
+            });
         let unread = left_out::warned(patient, applied)
             .map(|(place, words)| warning(words, Some(place.to_owned())));
         identifiers
@@ -466,6 +474,7 @@ impl Manager {
             .chain(labels)
             .chain(unread)
             .chain(active)
+            .chain(dead)
             .collect()
     }
 

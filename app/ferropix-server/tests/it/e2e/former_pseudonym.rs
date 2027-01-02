@@ -38,7 +38,7 @@ use super::{BSN_SYSTEM, bsn};
 const PRACTICE: (&str, &str) = (PRACTICE_DOMAIN, "P-1");
 
 /// Takes the record `value` of `system` out of its person.
-async fn take_out(harness: &Harness, (system, value): (&str, &str)) -> Answer {
+pub(super) async fn take_out(harness: &Harness, (system, value): (&str, &str)) -> Answer {
     let person = page(harness, value).await;
     let mut records = person.records.iter();
     let record = records

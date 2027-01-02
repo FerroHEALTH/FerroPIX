@@ -106,6 +106,17 @@ pub(super) async fn feed(
     if subscriptions.is_empty() {
         return Ok(0);
     }
+    tell(connection, store, settings, (changes, &subscriptions)).await
+}
+
+/// Writes the ITI-93 message of `changes` for each of `subscriptions` that they match, and
+/// returns how many it wrote.
+pub(super) async fn tell(
+    connection: &mut PgConnection,
+    store: &Store,
+    settings: &FeedSettings,
+    (changes, subscriptions): (&[Change], &[Fed]),
+) -> Result<usize, FeedError> {
     let mut patients = served(connection, store, settings, changes).await?;
     for change in changes {
         if let Change::Merged(person) | Change::Deleted(person) = change
@@ -117,7 +128,7 @@ pub(super) async fn feed(
         }
     }
     let mut written = 0;
-    for fed in &subscriptions {
+    for fed in subscriptions {
         let plain = notices(fed, changes, &patients);
         if plain.is_empty() {
             continue;

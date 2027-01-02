@@ -31,6 +31,7 @@ use crate::config::section::hl7v2::authority::Authorities;
 use crate::config::section::hl7v2::{Consumer, Notification};
 use crate::store::ending::OVER;
 use crate::store::seal::{IdentifierValue, SealError, Sealer};
+use crate::store::subscription::OPEN_DEATHS;
 use crate::store::{Store, StoreError};
 
 /// What wakes the outbox sender: a message written.
@@ -460,7 +461,8 @@ pub async fn next_due(store: &Store) -> Result<Next, StoreError> {
     let (wait, load, over): (Option<f64>, bool, bool) =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT extract(epoch FROM min(p.next_at) - now())::double precision,
-                EXISTS (SELECT 1 {OPEN_LOADS}), EXISTS (SELECT 1 {OVER})
+                EXISTS (SELECT 1 {OPEN_LOADS}) OR EXISTS (SELECT 1 {OPEN_DEATHS}),
+                EXISTS (SELECT 1 {OVER})
          FROM {PENDING} p"
         )))
         .fetch_one(store.pool())

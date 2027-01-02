@@ -13,17 +13,20 @@
 //! them at most. A load begins when a subscription is made or enabled, when a
 //! client is named on the domain, and when an administrator asks for it. The upgrade to
 //! v0.0.80 begins one of the patients in question alone (#1470).
+//!
+//! The deaths that the upgrade to v0.0.82 made visible go the same way, to every subscription
+//! (#1420): no message of a Source tells of them.
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::announce::tell_pseudonyms;
+use crate::feed::announce::{Change, tell, tell_pseudonyms};
 use crate::feed::{FeedError, merging};
 use crate::pdqm::patient;
 use crate::store::outbox::OPEN_LOADS;
 use crate::store::pseudonym::{Questions, withdrawn};
 use crate::store::record::PersonId;
-use crate::store::subscription::{self, Audience, carried};
+use crate::store::subscription::{self, Audience, OPEN_DEATHS, carried};
 use crate::store::{Store, StoreError};
 
 /// The pseudonyms one message of a load is made from.
@@ -117,7 +120,8 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
         .await
         .map_err(StoreError::from)?;
     let Some((id, domain, after, questions)) = open else {
-        return Ok(false);
+        drop(transaction);
+        return deaths(store).await;
     };
     let holders: Vec<Uuid> = sqlx::query_scalar(concat!(
         "SELECT n.id FROM (
@@ -165,6 +169,64 @@ pub async fn step(store: &Store) -> Result<bool, FeedError> {
     transaction.commit().await.map_err(StoreError::from)?;
     if holders.is_empty() {
         tracing::info!(subscription = %id, "the pseudonyms that existed are sent");
+    }
+    Ok(true)
+}
+
+/// Writes the next message of the deaths that an upgrade made visible, for the subscription that
+/// waits longest among those nothing else waits for, and returns whether one was open.
+async fn deaths(store: &Store) -> Result<bool, FeedError> {
+    let Some(settings) = store.feed() else {
+        return Ok(false);
+    };
+    let mut transaction = store.pool().begin().await.map_err(StoreError::from)?;
+    let open: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT l.subscription_id, l.after_person {OPEN_DEATHS}
+         ORDER BY l.asked_at, l.subscription_id LIMIT 1 FOR UPDATE OF l SKIP LOCKED"
+    )))
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(StoreError::from)?;
+    let Some((id, after)) = open else {
+        return Ok(false);
+    };
+    let dead: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT person_id FROM pix.person_served
+         WHERE deceased IS NOT NULL AND ($1::uuid IS NULL OR person_id > $1)
+         ORDER BY person_id LIMIT $2",
+    )
+    .bind(after)
+    .bind(STEP)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(StoreError::from)?;
+    if !dead.is_empty() {
+        let persons = active(&mut transaction, &dead).await?;
+        merging::hold(&mut transaction, &persons, Vec::new()).await?;
+        let mut subscriptions = subscription::fed_in(&mut *transaction, Audience::Sent).await?;
+        subscriptions.retain(|fed| fed.id == id);
+        let changes: Vec<Change> = persons.into_iter().map(Change::Updated).collect();
+        tell(
+            &mut transaction,
+            store,
+            settings,
+            (&changes, &subscriptions),
+        )
+        .await?;
+    }
+    sqlx::query(
+        "UPDATE pix.death_load
+         SET after_person = $2, done_at = CASE WHEN $2::uuid IS NULL THEN now() END
+         WHERE subscription_id = $1",
+    )
+    .bind(id)
+    .bind(dead.last())
+    .execute(&mut *transaction)
+    .await
+    .map_err(StoreError::from)?;
+    transaction.commit().await.map_err(StoreError::from)?;
+    if dead.is_empty() {
+        tracing::info!(subscription = %id, "the deaths the upgrade made visible are sent");
     }
     Ok(true)
 }

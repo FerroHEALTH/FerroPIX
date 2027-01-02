@@ -50,7 +50,7 @@ pub(super) fn patient(identifiers: &[(&str, &str)], more: &Value) -> Value {
 
 /// Feeds the master identity [`SECOND`] of the patient with `more`, and returns the
 /// warnings.
-async fn master(harness: &Harness, more: &Value) -> Vec<(String, String)> {
+pub(super) async fn master(harness: &Harness, more: &Value) -> Vec<(String, String)> {
     let mut message = vendored("Create");
     let entries = message["entry"][1]["resource"]["entry"]
         .as_array_mut()
@@ -66,7 +66,11 @@ async fn master(harness: &Harness, more: &Value) -> Vec<(String, String)> {
 }
 
 /// Feeds `value` of `system`, with the BSN, and returns the warnings.
-async fn source(harness: &Harness, own: (&str, &str), more: &Value) -> Vec<(String, String)> {
+pub(super) async fn source(
+    harness: &Harness,
+    own: (&str, &str),
+    more: &Value,
+) -> Vec<(String, String)> {
     let number = bsn(0);
     let stated = patient(&[own, (BSN_SYSTEM, number.expose())], more);
     let body = serde_json::from_value(stated).expect("a patient");

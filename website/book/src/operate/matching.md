@@ -621,6 +621,11 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   removal. The answer has a warning. Do they live? Send `Patient.deceasedBoolean` `false`, or PID-30 `N`.
   After a removal, a message that differs in the name, the birth date or the sex is not about them and
   has no death.
+- **A death that one source states is shown for the whole patient,** also while another source's record leads and
+  says nothing of it, or says that the patient lives. It stays when that source removes its record or its domain is
+  retired. A record that a steward takes out of the patient takes its death along. An erased record leaves nothing
+  behind, its death included
+  ([A death that another source states](../integrate/pixm-manager.md#a-death-that-another-source-states)).
 - **Send the patients of one number in the order of their periods,** the earliest first, such
   as at a first load. A former holder whom FerroPIX never knew is refused once the number is
   another patient's.

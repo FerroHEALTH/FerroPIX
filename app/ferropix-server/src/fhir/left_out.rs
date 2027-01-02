@@ -12,7 +12,7 @@
 
 use std::borrow::Cow;
 
-use fhir_types::r4::patient::{Patient, PatientLink};
+use fhir_types::r4::patient::{Patient, PatientDeceased, PatientLink};
 use fhir_types::r4::reference::Reference;
 use ihe_iti::outcome::IssueType;
 use url::Url;
@@ -153,6 +153,12 @@ pub(super) const STILL_ACTIVE: (IssueType, &str) = (
     "the patient is served with active true: another record of the patient is not called inactive; this record is kept, and is found as before; remove it if it was made in error",
 );
 
+/// What a Source that says that the patient lives is told while another one's death is shown.
+pub(super) const SERVED_DEAD: (IssueType, &str) = (
+    IssueType::BusinessRule,
+    "the patient still counts as dead: another source states a death; what this message states is kept; ask that source to send Patient.deceasedBoolean false if the patient lives",
+);
+
 /// Returns the place in the `patient` of each thing beside the identifiers, links and labels that its
 /// message, which did `applied`, is warned of, with what its Source is told.
 pub(super) fn warned(
@@ -237,6 +243,39 @@ pub(super) async fn still_active(store: &Store, applied: &Applied, patient: &Pat
         Ok(served) => served.flatten().unwrap_or(true),
         Err(error) => {
             tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a patient called inactive is served as active could not be read");
+            true
+        }
+    }
+}
+
+/// Whether `patient`, of whom its Source says that they live, is served as dead after `applied`,
+/// since another Source states a death.
+///
+/// FHIR R4 `Patient.deceased[x]` is a modifier element, so the Source is told.
+pub(super) async fn served_dead(store: &Store, applied: &Applied, patient: &Patient) -> bool {
+    let lives = matches!(
+        &patient.deceased,
+        Some(PatientDeceased::Boolean(flag)) if flag.value == Some(false)
+    );
+    let Some(person) = applied.person.filter(|_| lives) else {
+        return false;
+    };
+    let dead: Result<Option<bool>, sqlx::Error> = sqlx::query_scalar(
+        "SELECT s.deceased IS NOT NULL OR pix.death(v.demographics) IS NOT NULL
+         FROM pix.person_served s
+         JOIN pix.source_record r ON r.id = s.record_id
+         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+         WHERE s.person_id = $1",
+    )
+    .bind(person.uuid())
+    .fetch_optional(store.pool())
+    .await;
+    // NOTE: no specification governs this: our own design; the change is committed, so a store
+    // that cannot be read is told as one that serves the patient as dead.
+    match dead {
+        Ok(dead) => dead.unwrap_or(false),
+        Err(error) => {
+            tracing::error!(error = %ferrohealth_server::run::chain(&error), "whether a patient said to live is served as dead could not be read");
             true
         }
     }

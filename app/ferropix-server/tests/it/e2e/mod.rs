@@ -21,6 +21,7 @@ mod corrected_number;
 mod corrected_pseudonym;
 mod death_kept;
 mod death_returned;
+mod death_stays;
 mod decisions;
 mod ended;
 mod erase;

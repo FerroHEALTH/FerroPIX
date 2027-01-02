@@ -108,6 +108,7 @@ its `diagnostics` the reason. It never holds the value, the reference or the lab
 | one a merge does not give the survivor, because a person has one of its domain | `business-rule`; without `expression` when the message does not list it |
 | one a merge gave the patient, which your revision leaves out | `business-rule`, without `expression`: this record no longer holds it; send the patient again with it if it is theirs |
 | the death that is held, which the message does not state | `business-rule` at `Patient.deceased`: the patient still counts as dead. If they live, send `Patient.deceasedBoolean` `false` |
+| `Patient.deceasedBoolean` `false`, while another source states that the patient died | `business-rule` at `Patient.deceased`: what you state is kept, and the patient is served as dead until that source takes its word back |
 | `Patient.active` `false` without a `replaced-by` link, while another record of the patient is in use | `business-rule`: the record is kept, and the patient is served with `active` `true` |
 | a `link` of type `replaces`, `refer` or `seealso` to what is no record of this patient here | `not-supported`: not stored, and it merges nothing |
 | a security label in `meta.security` that is no code of HL7 v3 Confidentiality, or a milder code beside a stricter one | `not-supported`: not stored ([Security labels](pdqm-supplier.md#security-labels)) |
@@ -133,6 +134,22 @@ submitted (RESTful API, update, a SHOULD), and permits it to merge what it holds
   patient over [ITI-78](pdqm-supplier.md) to see what is stored.
 - **The death was wrong:** send `Patient.deceasedBoolean` `false`, or PID-30 `N` over HL7 v2.
 - **The date is known later:** send `Patient.deceasedDateTime`. It takes the place of `deceasedBoolean` `true`.
+
+### A death that another source states
+
+A patient can have records of several sources, and one of them leads: its name, address and telephone number are
+shown. A death that any of them states is shown with it, in ITI-78, ITI-119, XCPD and the ITI-93 messages to
+subscribers. No specification says how records make one patient, so this is our own design.
+
+- **Your message says nothing of the death:** the patient still counts as dead. Silence contradicts nothing.
+- **Your message says that the patient lives:** the patient still counts as dead, and your answer has a warning at
+  `Patient.deceased`. FerroPIX cannot tell which source is right. Ask the other source.
+- **Two sources state different dates:** the date of the record that leads is shown. A date is shown before a death
+  without one.
+- **You reported the death and it was wrong:** send `Patient.deceasedBoolean` `false` or PID-30 `N`, also after you
+  removed the record. Do so before you remove a number that was registered under the wrong person: the next patient
+  under that number cannot take the death of the first one back.
+- **You remove the record, or its domain is retired:** the death stays with the patient.
 
 The confidentiality you send is given back to whoever reads the patient, and it limits
 nobody in FerroPIX: do not rely on this server to protect the patient.

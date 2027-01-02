@@ -49,11 +49,11 @@ const MAX_HOPS: i32 = 64;
 
 /// The demographics the person `s` of `pix.person_served` shows, `v` the head
 /// version of its leading record: what that states, and beside it the links
-/// and the general practitioner of the master identity.
+/// and the general practitioner of the master identity, with the death another record states.
 macro_rules! shown {
     () => {
-        "CASE WHEN s.master_id IS NULL THEN v.demographics
-              ELSE pix.beside(v.demographics, (
+        "CASE WHEN s.master_id IS NULL THEN pix.with_death(v.demographics, s.deceased)
+              ELSE pix.beside(pix.with_death(v.demographics, s.deceased), (
                   SELECT h.demographics FROM pix.source_record m
                   JOIN pix.source_record_version h
                     ON h.record_id = m.id AND h.version = m.head_version
@@ -71,7 +71,7 @@ pub(crate) use shown;
 ///
 /// The demographics are the head version's of the record `pix.person_served` names, with
 /// `whole` as `shown!` joins the master identity to them, and with `leading` that record's
-/// alone. A page of several persons reads `leading` first, since PostgreSQL plans it on
+/// alone; either has the death `pix.person_served` holds. A page of several persons reads `leading` first, since PostgreSQL plans it on
 /// each request and the tables of a master identity would make that longer for everybody:
 /// our own design, no specification governs it. `pix.serve` keeps the rows at the end of
 /// every statement that changes them (#722).
@@ -83,7 +83,11 @@ macro_rules! served {
         served!($count, shown!(), "false")
     };
     ($count:ident, leading) => {
-        served!($count, "v.demographics", "s.master_id IS NOT NULL")
+        served!(
+            $count,
+            "pix.with_death(v.demographics, s.deceased)",
+            "s.master_id IS NOT NULL"
+        )
     };
     ($count:ident, $demographics:expr, $lacks:expr) => {
         concat!(

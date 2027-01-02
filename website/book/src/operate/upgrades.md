@@ -683,13 +683,16 @@ The list does not show:
 - two children of whom neither source replaced "Baby girl";
 - a late record that joined the twin who is still "Baby girl" while the other one was renamed and the
   hospital did not keep the old name. From v0.0.82 such a record waits, also when the other one has
-  her own number since or was removed;
+  her own number since or was removed, and also when that one was still "Baby girl" then or got another birth
+  date;
 - two children whom a score alone joined, with `auto_link` on, when the source kept no old name.
 
 **More pairs can wait.** A child whose source keeps an old name waits once for each further source
 that still sends that name. So can the late record of a single child who got a name and then a number of
 their own. When two sources still send "Baby girl" under the mother's number, the record of the second waits
-beside that of the first. Up to v0.0.81 it joined it.
+beside that of the first. Up to v0.0.81 it joined it. A child under five whom a source registered twice
+waits once for each further late source when the source removed one of the two records or made it inactive,
+and did not merge them.
 
 **A number that too many patients hold** counts again once at most five patients hold it. This
 count takes each patient by itself, also children of one birth. So link the records

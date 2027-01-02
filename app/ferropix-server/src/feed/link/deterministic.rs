@@ -287,8 +287,9 @@ async fn hold_apart(
         if !joining.is_empty() {
             // Boxed, so the other messages do not carry its size.
             let called = once::called(connection, ranked, (me, matches), (&joining, &mine));
-            if let Some((matches, thirds)) = Box::pin(called).await? {
+            if let Some((matches, thirds, others)) = Box::pin(called).await? {
                 kept.wait_beside(&mine, &thirds);
+                kept.are_two(&joining, &others);
                 for (person, conflict) in third::waiting(ranked, (me, &matches), &kept, &stays)? {
                     taken_out.entry(person).or_insert(conflict);
                 }

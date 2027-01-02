@@ -35,7 +35,7 @@ use super::unread::fed as child;
 use super::{BSN_SYSTEM, bsn};
 
 /// A day that is over at one place and lasts at another for two hours or more.
-fn last_day() -> Date {
+pub(super) fn last_day() -> Date {
     let hours_ago = Timestamp::now()
         .checked_sub(SignedDuration::from_hours(10))
         .expect("an instant");

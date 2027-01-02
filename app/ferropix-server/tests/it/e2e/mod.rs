@@ -39,6 +39,7 @@ mod hl7v2;
 mod identifier_conflicts;
 mod indicator;
 mod labels;
+mod last_day;
 mod leak;
 mod lists;
 mod local_number;

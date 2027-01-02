@@ -151,7 +151,7 @@ async fn assert_finds(
 
 /// How ITI-119 grades the patients it answers for Mira with the BSN at `index`, those that
 /// match for `certain` alone when asked.
-async fn graded_by(harness: &Harness, index: usize, certain: bool) -> Vec<String> {
+pub(super) async fn graded_by(harness: &Harness, index: usize, certain: bool) -> Vec<String> {
     let mira = json!({
         "resourceType": "Patient",
         "identifier": [{"system": BSN_SYSTEM, "value": bsn(index).expose()}],

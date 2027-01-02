@@ -253,6 +253,14 @@ async fn third(
         .collect();
     let histories = histories(connection, &records).await?;
     let subject = Subject::from_patient(one, BTreeSet::new());
+    let had_the_name = |record: &Uuid| {
+        histories.get(record).is_some_and(|history| {
+            history.stated.iter().any(|one| {
+                let then = Subject::from_patient(&one.patient, BTreeSet::new());
+                was_alike(&then, &subject)
+            })
+        })
+    };
     for row in rows {
         let Some(history) = histories.get(&row.record) else {
             continue;
@@ -264,14 +272,8 @@ async fn third(
             .iter()
             .any(|two| !former(history, two, &mut unshown).is_empty());
         let renamed = called && conflict::otherwise_named(&now, &subject);
-        let had_the_name = || {
-            let mut stated = history.stated.iter();
-            stated.any(|one| {
-                let then = Subject::from_patient(&one.patient, BTreeSet::new());
-                was_alike(&then, &subject)
-            })
-        };
-        if renamed || (row.another && had_the_name()) {
+        let another = || row.another || row.beside.iter().any(had_the_name);
+        if renamed || (had_the_name(&row.record) && another()) {
             *found.entry(row.person).or_insert(false) |= reported(&history.now).is_some();
         }
     }

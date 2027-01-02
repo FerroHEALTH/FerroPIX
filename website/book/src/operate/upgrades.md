@@ -691,7 +691,8 @@ The list does not show:
 that still sends that name. So can the late record of a single child who got a name and then a number of
 their own. When two sources still send "Baby girl" under the mother's number, the record of the second waits
 beside that of the first. Up to v0.0.81 it joined it. A child under five whom a source registered twice
-waits once for each further late source when the source removed one of the two records and did not merge them.
+waits once for each further late source when the source removed one of the two records or made it inactive,
+and did not merge them.
 
 **A number that too many patients hold** counts again once at most five patients hold it. This
 count takes each patient by itself, also children of one birth. So link the records

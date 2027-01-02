@@ -83,7 +83,7 @@ pub(super) async fn called(
         .map(|one| one.uuid().to_string())
         .collect();
     let shown = (me.record.uuid(), me.version);
-    let mut left: BTreeMap<RecordId, Other> = BTreeMap::new();
+    let mut left: BTreeMap<RecordId, (Other, bool, Vec<RecordId>)> = BTreeMap::new();
     for row in once_numbered(&mut *connection, [shown, shown], &same).await? {
         let (record, person) = (
             RecordId::from_uuid(row.record),
@@ -106,8 +106,9 @@ pub(super) async fn called(
         if third(record, &other.subject) {
             found.insert(record, person);
             put(ranked, &mut matches, other);
-        } else if row.another {
-            left.insert(record, other);
+        } else if row.another || !row.beside.is_empty() {
+            let beside = row.beside.into_iter().map(RecordId::from_uuid).collect();
+            left.insert(record, (other, row.another, beside));
         }
     }
     if found.is_empty() && left.is_empty() {
@@ -129,8 +130,10 @@ pub(super) async fn called(
         }
     }
     let mut others = BTreeSet::new();
-    for (record, mut other) in left {
-        if once.contains_key(&record) {
+    for (record, (mut other, another, beside)) in left {
+        // Two who left the number may each be the child of a record that joins by it.
+        let had_the_name = |one: &RecordId| once.contains_key(one);
+        if had_the_name(&record) && (another || beside.iter().any(had_the_name)) {
             // The late record states the day the child had before it was corrected.
             other.subject.birth = me.subject.birth;
             found.insert(record, other.person);

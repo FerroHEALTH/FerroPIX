@@ -189,13 +189,15 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   **It also waits when one twin was removed, or got a number of their own, while still called "Baby",** and when
   the birth date of one was corrected and the late record states the old one. FerroPIX takes that twin for
   another child when one source had the two side by side under the number at one time, when you said "not a match",
-  or when the source of that twin stated a multiple birth. A single child who was removed and then
-  registered again was never there twice, so the late record joins. **Merge a double registration, do
-  not remove it.** A removed one looks like a twin who was removed, and each further late source then asks you.
+  or when the source of that twin stated a multiple birth. When both twins left the number that way, the first
+  late record stands alone and the next one waits beside it. A single child who was removed and then
+  registered again was never there twice, so the late record joins. But any birth order the source ever stated
+  asks you, also a 1 or one it corrected since. **Merge a double registration, do not remove it or make it
+  inactive.** Such a record looks like a twin who left, and each further late source then asks you.
 
   **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
-  FerroPIX. Or the first twin had left the number, still called "Baby", before the second was registered under
-  it. Or each twin was known to another source only, one left the number while still called "Baby" or got
+  FerroPIX. Or the first twin had left the number in FerroPIX, still called "Baby", before the second came. That
+  is also so for a twin who was loaded as inactive, and for a history loaded patient by patient. Or each twin was known to another source only, one left the number while still called "Baby" or got
   another birth date, and neither you nor a source said that there are two. Or the record of Emma was
   [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
 

@@ -276,6 +276,8 @@ pub async fn others(
                     kind: domain_kind(&row.kind)?,
                 },
                 summary: demographics::summary(Some(&row.demographics))?,
+                death: None,
+                before: Vec::new(),
                 score: row.score,
                 grade: grade(&row.grade)?,
                 differs: read
@@ -287,6 +289,7 @@ pub async fn others(
                     .map(|field| field.field)
                     .collect(),
                 created_at: row.created_at,
+                deferred_until: None,
             })
         })
         .collect()
@@ -336,6 +339,8 @@ mod tests {
             },
             demographics: Demographics::default(),
             birth: Birth::NotStated,
+            death: None,
+            before: Vec::new(),
             began_at: String::from("2026-06-01T00:00:00Z"),
             person: person.to_owned(),
             person_status: PersonStatus::Active,

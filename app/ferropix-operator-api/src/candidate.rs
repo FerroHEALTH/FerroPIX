@@ -12,10 +12,13 @@
 //! screen is refused with `409`. No specification governs the queue: our
 //! own design.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::patient::{Demographics, DomainRef, Grade, Masked, PersonStatus, Summary};
 use crate::person::IdentifierRow;
+use crate::question::Death;
 
 /// The most candidates one page of the queue lists.
 pub const PAGE: u32 = 50;
@@ -74,6 +77,9 @@ pub struct Side {
     pub domain: DomainRef,
     /// The name, birth date and sex the record states now.
     pub summary: Summary,
+    /// The death the record states now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
 }
 
 /// One row of the queue.
@@ -210,6 +216,33 @@ pub enum Birth {
     Order(u16),
 }
 
+/// A name a record does not state any more.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormerName {
+    /// The given names and the family name.
+    pub name: String,
+    /// When a message first stated it, RFC 3339 UTC.
+    pub first: String,
+    /// When a message last stated it, RFC 3339 UTC.
+    pub last: String,
+}
+
+impl fmt::Debug for FormerName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FormerName").finish_non_exhaustive()
+    }
+}
+
+/// That a third child of one birth date and number had the name of an `unnamed` pair before. Who
+/// it is stays unsaid: no open pair leads a steward to that child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnotherChild {
+    /// Whether a death is known of such a child.
+    pub died: bool,
+}
+
 /// One record of a candidate, as the compare draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,6 +261,13 @@ pub struct CandidateRecord {
     pub demographics: Demographics,
     /// What the version shown states of a multiple birth.
     pub birth: Birth,
+    /// The death the version shown states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
+    /// The names the record had before that the other record of the pair has now, while the
+    /// pair waits because a name does not tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<FormerName>,
     /// When the record began, its Source's first message about it, RFC 3339 UTC.
     pub began_at: String,
     /// The person the record is in.
@@ -266,8 +306,7 @@ pub enum PairSide {
     B,
 }
 
-/// Another pair in the queue that scored against one of this pair's
-/// records.
+/// Another pair that waits, a deferred one too, and scored against one of this pair's records.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OtherPair {
@@ -281,6 +320,13 @@ pub struct OtherPair {
     pub domain: DomainRef,
     /// The name, birth date and sex its other record states now.
     pub summary: Summary,
+    /// The death its other record states now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
+    /// The names its other record had before that the shared record has now, while that pair
+    /// waits because a name does not tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<FormerName>,
     /// The score.
     pub score: f64,
     /// The grade.
@@ -289,6 +335,9 @@ pub struct OtherPair {
     pub differs: Vec<String>,
     /// When the pair was queued, RFC 3339 UTC.
     pub created_at: String,
+    /// The date a deferred pair comes back, RFC 3339 UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred_until: Option<String>,
 }
 
 /// What linking the pair would do: nothing to the persons when both records
@@ -355,9 +404,12 @@ pub struct Candidate {
     pub merges: bool,
     /// What a link would do to the two persons.
     pub link: LinkEffect,
-    /// The other pairs in the queue that scored against either record, the
+    /// The other pairs that wait, deferred ones too, that scored against either record, the
     /// highest score first.
     pub others: Vec<OtherPair>,
+    /// A child of none of these pairs who had the name of the two before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub another_child: Option<AnotherChild>,
     /// When the candidate was queued, RFC 3339 UTC.
     pub created_at: String,
     /// Who decided, when the candidate was decided.

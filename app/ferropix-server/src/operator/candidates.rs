@@ -464,6 +464,7 @@ fn side(
             kind: domain_kind(kind)?,
         },
         summary: demographics::summary(Some(stored))?,
+        death: None,
     })
 }
 
@@ -564,6 +565,7 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
         merges,
         link,
         others,
+        another_child: None,
         created_at: fields.created_at,
         decided_by: fields.decided_by,
         decided_at: fields.decided_at,
@@ -644,6 +646,8 @@ pub(super) async fn record(
         },
         demographics: demographics::of(&patient),
         birth: birth(&patient),
+        death: None,
+        before: Vec::new(),
         began_at: fields.began_at,
         person: fields.person.to_string(),
         person_status: match fields.person_status.as_str() {

@@ -384,3 +384,94 @@ async fn a_next_patient_fed_under_the_number_gives_the_moment_with_a_start_alone
     let old = json!({"start": "2020-01-01"});
     assert_eq!((String::from("multiple-matches"), None), fed_on(&old).await);
 }
+
+/// Feeds `given` under the number at 0 alone, listed once for each of `periods`.
+async fn under_all(harness: &Harness, given: &str, periods: &[Value]) {
+    let number = bsn(0);
+    let one = |period: &Value| valid(BSN_SYSTEM, number.expose(), period);
+    let patient = json!({
+        "resourceType": "Patient",
+        "identifier": periods.iter().map(one).collect::<Vec<_>>(),
+        "name": [{"family": "Zandvliet", "given": [given]}],
+        "gender": "female",
+        "birthDate": if given == "Mira" { "1950-01-02" } else { "1987-11-30" }
+    });
+    let body = serde_json::from_value(patient).expect("a patient");
+    let answer = harness.feed(BSN_SYSTEM, number.expose(), &body).await;
+    assert!(answer.status.is_success(), "{}", answer.body);
+}
+
+/// The periods of a patient who has the number since 2020 and keeps it after the last day, from
+/// `next` on.
+fn renewed(next: &Value) -> [Value; 2] {
+    let day = last_day().to_string();
+    [
+        json!({"start": "2020-01-01", "end": day}),
+        json!({"start": next}),
+    ]
+}
+
+/// A moment after now and an hour before the last day is over everywhere.
+fn waits() -> Value {
+    let hour = SignedDuration::from_hours(1);
+    let over = over_everywhere(last_day());
+    json!(over.checked_sub(hour).expect("an instant").to_string())
+}
+
+/// Holds that ITI-83 names no moment half an hour before the last day is over everywhere, before
+/// the pass and after it.
+async fn assert_a_renewal_names_none(harness: &Harness) {
+    let half = SignedDuration::from_mins(30);
+    let over = over_everywhere(last_day());
+    let late = over.checked_sub(half).expect("an instant");
+    Clock::of(harness).before_the_pass(late).await;
+    assert_says_no_moment(harness).await;
+    ended::step(&harness.store).await.expect("a step");
+    assert_says_no_moment(harness).await;
+}
+
+#[tokio::test]
+async fn a_carried_number_that_is_renewed_at_the_last_day_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    handed(&harness, &[ends], &renewed(&begins["start"])).await;
+    assert_a_renewal_names_none(&harness).await;
+}
+
+#[tokio::test]
+async fn a_carried_number_whose_renewal_waited_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, _begins) = periods(last_day());
+    handed(&harness, &[ends], &renewed(&waits())).await;
+    assert_a_renewal_names_none(&harness).await;
+}
+
+#[tokio::test]
+async fn a_number_fed_under_that_is_renewed_at_the_last_day_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, begins) = periods(last_day());
+    under_all(&harness, "Mira", &[ends]).await;
+    under_all(&harness, "Ilse", &renewed(&begins["start"])).await;
+    assert_a_renewal_names_none(&harness).await;
+}
+
+#[tokio::test]
+async fn a_number_fed_under_whose_renewal_waited_is_not_handed_on() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, _begins) = periods(last_day());
+    under_all(&harness, "Mira", &[ends]).await;
+    under_all(&harness, "Ilse", &renewed(&waits())).await;
+    assert_a_renewal_names_none(&harness).await;
+}

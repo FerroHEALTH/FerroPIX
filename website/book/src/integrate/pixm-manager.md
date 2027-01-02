@@ -79,7 +79,10 @@ have the number, and that day comes after the last day of the former one. In the
 - the next patient has no start, or one on or before the last day of the former one
 - the next patient's own end comes no later than the moment the last day is over everywhere
 - another period of the number begins before that moment, or a third patient has it
-- FerroPIX stored the last day or the start before the release that brought `transient`
+- one source sends over HL7 v2 with an offset in MSH-7 and the other a date without a zone: the two
+  days then do not meet
+- before the release that brought `transient`, FerroPIX stored the start of a number that was already
+  valid, or the last day of one that a patient carries beside the number they are fed under
 
 ITI-9 answers `AE` with code `207` for both, and ERR-8 names the same moment for the first. When
 another Source states the number without an end, its former holder is found without a

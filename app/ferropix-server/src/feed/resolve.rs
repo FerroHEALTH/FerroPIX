@@ -64,6 +64,10 @@ impl Feeder {
         let fed = Fed::new(patient, &carried, None)?;
         let locked =
             write::lock_or_insert(&mut *transaction, &self.store, domain, &subsumed, &fed).await?;
+        // Boxed, so the other messages do not carry its size.
+        let dead = Box::pin(self.dead_when_replaced(&mut *transaction, &locked, patient)).await?;
+        let patient = dead.as_deref().unwrap_or(patient);
+        let fed = Fed::new(patient, &carried, None)?;
         self.one_patient(&mut *transaction, (&locked, patient), &kept, &domains.list)
             .await?;
         let before = if locked.active && !locked.created && !locked.removed {

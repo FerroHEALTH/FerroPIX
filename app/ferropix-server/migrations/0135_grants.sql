@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: BUSL-1.1
 
 -- The grants again, last in the set (0029_grants.sql says why), after 0134
--- added pix.death_left and pix.death_load. An erasure alone takes a death away, as their owner.
+-- added pix.death_held and pix.death_load.
 
 DO $$
 BEGIN

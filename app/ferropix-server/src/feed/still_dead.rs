@@ -43,6 +43,17 @@ impl Feeder {
         if reported(message).is_some() || lives(message, revising.stated) {
             return Ok(None);
         }
+        self.kept_death(connection, locked, message).await
+    }
+
+    /// Returns the patient `message`, which says nothing of a death, with the one `locked` holds.
+    /// `None` when it holds none, or `message` is about somebody else.
+    async fn kept_death(
+        &self,
+        connection: &mut PgConnection,
+        locked: &Locked,
+        message: &Patient,
+    ) -> Result<Option<Box<Patient>>, FeedError> {
         let held = answer::whole(connection, self.store.sealer(), locked.id).await?;
         let of = |patient| Subject::from_patient(patient, BTreeSet::new());
         let theirs = !locked.removed || conflict::may_be_one(&of(&held), &of(message));
@@ -52,5 +63,22 @@ impl Feeder {
         let mut patient = Box::new(message.clone());
         patient.deceased = held.deceased;
         Ok(Some(patient))
+    }
+
+    /// Returns the patient `message`, by which the Source replaces the record `locked` by another,
+    /// with the death that record holds. `None` when it is applied as it is.
+    ///
+    /// Such a message names the record and the one that survives it, so what it leaves out of a death
+    /// is no word on it (FHIR R4 Patient.deceased[x]).
+    pub(super) async fn dead_when_replaced(
+        &self,
+        connection: &mut PgConnection,
+        locked: &Locked,
+        message: &Patient,
+    ) -> Result<Option<Box<Patient>>, FeedError> {
+        if !locked.question.dead() || reported(message).is_some() || lives(message, None) {
+            return Ok(None);
+        }
+        self.kept_death(connection, locked, message).await
     }
 }

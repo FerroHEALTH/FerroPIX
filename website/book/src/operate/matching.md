@@ -632,8 +632,8 @@ of these it is. The period is `Patient.identifier.period`, or CX-7 and CX-8 in P
   After a removal, a message that differs in the name, the birth date or the sex is not about them and
   has no death.
 - **A death that one source states is shown for the whole patient,** also while another source's record leads and
-  says nothing of it, or says that the patient lives. It stays when that source removes its record or its domain is
-  retired. A record that a steward takes out of the patient takes its death along. An erased record leaves nothing
+  says nothing of it, or says that the patient lives. It stays when that source removes its record or replaces it
+  by another, and when its domain is retired. A record that a steward takes out of the patient takes its death along. An erased record leaves nothing
   behind, its death included
   ([A death that another source states](../integrate/pixm-manager.md#a-death-that-another-source-states)).
 - **Send the patients of one number in the order of their periods,** the earliest first, such

@@ -461,12 +461,15 @@ async fn remove(
     .bind(&records)
     .fetch_all(&mut *connection)
     .await?;
+    let dead = told::deaths(connection, &touched).await?;
     sqlx::query("SELECT pix.erase($1, $2, $3)")
         .bind(&records)
         .bind(&gone)
         .bind(&touched)
         .execute(&mut *connection)
         .await?;
+    let after = told::deaths(connection, &touched).await?;
+    stay.extend(dead.symmetric_difference(&after).map(|(person, _)| *person));
     let changes = told::standing(connection, &stay).await?;
     told::tell(connection, store, &changes, News::Stays).await?;
     let others = named.difference(&stay).copied().collect();

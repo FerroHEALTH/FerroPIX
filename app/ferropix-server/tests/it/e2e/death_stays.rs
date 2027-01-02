@@ -212,11 +212,6 @@ async fn an_erased_record_leaves_no_death_behind() {
     assert_shown(&harness, LABORATORY, Some(DIED)).await;
     let erasure = asked(&harness.store, (HOSPITAL.0, HOSPITAL.1, "")).await;
     erased(&harness.store, &erasure).await.expect("it goes");
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.death_left")
-        .fetch_one(harness.store.pool())
-        .await
-        .expect("the count");
-    assert_eq!(0, left, "nothing is left of it");
     assert_shown(&harness, LABORATORY, None).await;
 }
 
@@ -225,10 +220,9 @@ async fn before_the_upgrade(harness: &Harness) {
     let owner = admin(harness.postgres()).await;
     for statement in [
         "DROP TRIGGER person_deaths_merged ON pix.person",
-        "DROP TRIGGER source_record_death_left ON pix.source_record",
-        "DROP TABLE pix.death_left, pix.death_load",
-        "DROP FUNCTION pix.serve_deaths_merged(), pix.serve_deaths_erased(), pix.leave_death(),
-             pix.death_taken_back(uuid, uuid, timestamptz), pix.survivors(uuid[]),
+        "DROP TABLE pix.death_held, pix.death_load",
+        "DROP INDEX pix.link_closed_person_idx, pix.source_record_left_idx",
+        "DROP FUNCTION pix.serve_deaths_merged(), pix.death_taken_back(uuid, uuid), pix.survivors(uuid[]),
              pix.with_death(jsonb, jsonb), pix.death(jsonb)",
         "ALTER TABLE pix.person_served DROP COLUMN deceased",
         "DELETE FROM pix._sqlx_migrations WHERE version IN (134, 135)",

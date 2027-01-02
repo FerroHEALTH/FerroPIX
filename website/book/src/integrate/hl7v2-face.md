@@ -133,7 +133,9 @@ is kept, never what another source said.
 - **The death after a removal:** when the number of a patient who died was removed, a message that
   says nothing of the death keeps it, and the `AA` has a warning at `PID^1^30`. Does the patient live?
   Send PID-30 `N`.
-- **The death:** PID-30 `N` ends a death, also one with a time. PID-30 `Y` keeps
+- **The death:** PID-30 `N` ends a death, also one with a time. A death that another
+  source states stays, and the `AA` has no warning of it
+  ([A death that another source states](pixm-manager.md#a-death-that-another-source-states)). PID-30 `Y` keeps
   the time sent before. A PID-29 with a time and no time zone is kept as its day.
 - **A code that is not read:** each field is judged by itself. `""` in PID-29 deletes
   the time of a death also when PID-30 is not read, and PID-24 `Y` marks a twin also

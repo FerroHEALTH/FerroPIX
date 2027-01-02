@@ -433,6 +433,22 @@ async fn marked(connection: &mut PgConnection, news: &str) -> Result<(), EraseEr
     Ok(())
 }
 
+/// Returns each of `persons` who is served with a death that another record than the one that leads
+/// states, with the digest of it, so that an erasure that ends or changes one is told.
+pub(super) async fn deaths(
+    connection: &mut PgConnection,
+    persons: &[Uuid],
+) -> Result<BTreeSet<(Uuid, i64)>, EraseError> {
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT person_id, hashtextextended(deceased::text, 0) FROM pix.person_served
+         WHERE person_id = ANY($1) AND deceased IS NOT NULL",
+    )
+    .bind(persons)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Returns the change that tells of each of `told` who is a person still, as they are now.
 pub(super) async fn standing(
     connection: &mut PgConnection,

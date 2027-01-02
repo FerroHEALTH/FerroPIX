@@ -704,14 +704,14 @@ A death that one source states is shown for the patient while another source's r
 ([A death that another source states](../integrate/pixm-manager.md#a-death-that-another-source-states)).
 Up to v0.0.81 it was hidden. So after the upgrade some patients are shown as dead who were not before.
 
-- **Which patients:** those with a death in a record that does not lead, in one that its source removed, or in
-  one of a retired domain.
+- **Which patients:** those with a death in a record that stands and does not lead.
+- **Which not:** those whose death is only in a record that was removed, replaced by its source or of a retired
+  domain before the upgrade. They are shown as before, without the death. Such a number can have been removed
+  because it was registered under the wrong person. What a source removes after the upgrade keeps its death.
 - **A subscriber of ITI-93 gets them by itself.** The upgrade sends each subscription the patients concerned as
   updates, 50 to a message. The next message is written when nothing else waits for that subscription, so
   ordinary changes go first. A system without a subscription, such as one that only asks over ITI-78 or ITI-119,
   sees the death the next time it asks.
-- **A number that was removed because it was registered under the wrong person** can have left a death with a
-  patient who lives. Check those patients.
 - **The time it takes** grows with the records. On our CI runners a store of 200,000 records, 2,000 of them with a
   death that was hidden, took 2 seconds on PostgreSQL 19 and 4 on PostgreSQL 18.
 - **Do not run v0.0.81 beside v0.0.82 for long.** A server of v0.0.81 on the upgraded store still hides the death.

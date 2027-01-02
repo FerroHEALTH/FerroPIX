@@ -146,9 +146,12 @@ subscribers. No specification says how records make one patient, so this is our 
   `Patient.deceased`. FerroPIX cannot tell which source is right. Ask the other source.
 - **Two sources state different dates:** the date of the record that leads is shown. A date is shown before a death
   without one.
-- **You reported the death and it was wrong:** send `Patient.deceasedBoolean` `false` or PID-30 `N`, also after you
-  removed the record. Do so before you remove a number that was registered under the wrong person: the next patient
-  under that number cannot take the death of the first one back.
+- **You reported the death and it was wrong:** send `Patient.deceasedBoolean` `false` or PID-30 `N`. After you
+  removed the record this works only when the record joins the same patient again. So send it before you remove a
+  number that was registered under the wrong person: the next patient under that number cannot take the death of the
+  first one back.
+- **You replace the record by another one,** with `replaced-by` or an ADT^A40: the death stays with the patient until
+  a message about the other record states a death or says that the patient lives.
 - **You remove the record, or its domain is retired:** the death stays with the patient.
 
 The confidentiality you send is given back to whoever reads the patient, and it limits

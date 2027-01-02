@@ -73,9 +73,10 @@ impl Periods {
             Some(longest) if !without => when(longest, now),
             _ => When::Unsaid,
         };
-        // The patient has it from the first of them on, and nobody knows from when without a start.
+        // A patient who has it now has it from the first of them on, also when the longest begins
+        // later, and nobody knows from when without a start.
         if let Some(longest) = periods.longest.as_mut()
-            && when(longest, now) == When::Now
+            && (valid || without)
         {
             let first = began.into_iter().min().flatten();
             longest.begins_from = first.filter(|_start| !without);

@@ -197,8 +197,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
 
   **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
   FerroPIX. Or the first twin had left the number in FerroPIX, still called "Baby", before the second came, as
-  in a history that is loaded patient by patient. Or each twin was known to another source only, one left the number while still called "Baby" or got
-  another birth date, and neither you nor a source said that there are two. Or the record of Emma was
+  in a history that is loaded patient by patient. Or each twin was known to another source only, one left the
+  number while still called "Baby" or got another birth date, and neither you nor a source said that there
+  are two. Or the record of Emma was
   [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
 
   With `auto_link` on, a score alone can still join the late record when they share no number. Link the late

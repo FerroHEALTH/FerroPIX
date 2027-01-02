@@ -37,9 +37,10 @@ async fn removed(harness: &Harness, system: &str, value: &str) {
     assert!(answer.status.is_success(), "{}", answer.body);
 }
 
-/// Feeds the late record and asserts that it joins the hospital's H-2 and nobody is asked.
-async fn joins_the_other(harness: &Harness, why: &str) {
-    let asked = queue(harness, "").await.total;
+/// Feeds the late record and asserts that it joins the hospital's H-2, that `more` more
+/// pairs wait than before, and that none of those is there for want of a name.
+async fn joins_the_other(harness: &Harness, more: u64, why: &str) {
+    let (asked, open) = (queue(harness, "").await.total, unnamed(harness).await);
     late(harness).await;
     assert_eq!(
         owner(harness, HOSPITAL_DOMAIN, "H-2").await,
@@ -47,9 +48,14 @@ async fn joins_the_other(harness: &Harness, why: &str) {
         "{why}"
     );
     assert_eq!(
-        asked,
+        open,
+        unnamed(harness).await,
+        "{why}: no name is in question"
+    );
+    assert_eq!(
+        asked + more,
         queue(harness, "").await.total,
-        "{why}: nobody is asked"
+        "{why}: who waits"
     );
 }
 
@@ -113,7 +119,8 @@ async fn a_child_beside_one_who_never_had_its_name_keeps_the_late_record() {
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Emma", DAYS)).await;
     let own = numbered("Emma", "H-1", 3);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
-    joins_the_other(&harness, "no other child had the name").await;
+    // Two national numbers: the late record waits beside Emma, as her sister does.
+    joins_the_other(&harness, 1, "no other child had the name").await;
 }
 
 #[tokio::test]
@@ -131,7 +138,7 @@ async fn a_removed_record_of_the_child_itself_is_no_other_child() {
     );
     fed(&harness, PRACTICE_DOMAIN, "P-1", &called("Emma", DAYS)).await;
     removed(&harness, PRACTICE_DOMAIN, "P-1").await;
-    joins_the_other(&harness, "the removed record was hers").await;
+    joins_the_other(&harness, 0, "the removed record was hers").await;
 }
 
 #[tokio::test]
@@ -153,7 +160,7 @@ async fn a_sibling_of_another_birth_date_is_no_twin() {
     let mut own = numbered("Emma", "H-1", 3);
     own["birthDate"] = json!(ago(older));
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
-    joins_the_other(&harness, "a sister of another year").await;
+    joins_the_other(&harness, 0, "a sister of another year").await;
 }
 
 #[tokio::test]

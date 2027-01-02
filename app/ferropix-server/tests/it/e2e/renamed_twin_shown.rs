@@ -93,10 +93,14 @@ async fn a_renamed_twin_is_shown_with_the_name_she_had_before_and_no_other() {
     let [twin, _] = sides(&beside);
     assert!(before(twin).is_empty(), "she has that name now");
     let others = beside.others.iter().filter(|one| one.person == emma.person);
-    let names: Vec<&str> = others
-        .flat_map(|one| one.before.iter().map(|name| name.name.as_str()))
+    let named: Vec<Vec<&str>> = others
+        .map(|one| one.before.iter().map(|name| name.name.as_str()).collect())
         .collect();
-    assert_eq!(vec![BEFORE], names, "the other candidate says it too");
+    assert!(!named.is_empty(), "she is another candidate");
+    assert!(
+        named.iter().all(|names| names == &[BEFORE]),
+        "each pair she is in says it, once: {named:?}"
+    );
     for read in [&pair, &beside] {
         let text = serde_json::to_string(read).expect("a document");
         assert!(!text.contains("Sanne"), "no question rests on that name");

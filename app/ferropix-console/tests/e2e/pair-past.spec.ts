@@ -27,15 +27,18 @@ const words = {
     },
 } as const;
 
-/** Holds that the last thing above the answer bar is read whole once the page is scrolled to its end. */
-async function endIsRead(page: Page, link: string) {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const bar = page.locator('.sticky').filter({ has: page.getByRole('button', { name: link }) });
-    const overlap = await bar.evaluate((element) => {
-        const above = element.previousElementSibling;
-        return above ? above.getBoundingClientRect().bottom - element.getBoundingClientRect().top : 0;
-    });
-    expect(overlap, 'the answer bar hides nothing at the end').toBeLessThanOrEqual(0);
+/** Holds that the answers cover nothing above them, on the first screen and at the end of the page. */
+async function answersHideNothing(page: Page, link: string) {
+    const answers = page.locator('[data-slot="answers"]');
+    await expect(answers.getByRole('button', { name: link })).toHaveCount(1);
+    for (const end of [false, true]) {
+        await page.evaluate((down) => window.scrollTo(0, down ? document.documentElement.scrollHeight : 0), end);
+        const overlap = await answers.evaluate((element) => {
+            const above = element.previousElementSibling;
+            return above ? above.getBoundingClientRect().bottom - element.getBoundingClientRect().top : 0;
+        });
+        expect(overlap, end ? 'at the end' : 'on the first screen').toBeLessThanOrEqual(0);
+    }
 }
 
 for (const locale of ['en', 'nl'] as const) {
@@ -48,7 +51,7 @@ for (const locale of ['en', 'nl'] as const) {
         await page.goto(`/pairs/${RENAMED}`);
         await expect(page.getByRole('region', { name: w.main }).getByText(w.before)).toBeVisible();
         await capture(page, `pair-renamed${end}`);
-        await endIsRead(page, w.link);
+        await answersHideNothing(page, w.link);
         await page.screenshot({ path: `screens/${info.project.name}/pair-renamed-end${end}.png` });
         await page.goto(`/pairs/${RENAMED}?tab=others`);
         await expect(page.getByText(w.died)).toBeVisible();
@@ -65,7 +68,7 @@ for (const locale of ['en', 'nl'] as const) {
         await expect(alerts.nth(1)).toContainText(w.another);
         await capture(page, `pair-died${end}`);
         await page.goto('/queue');
-        await expect(page.getByText(w.row)).toBeVisible();
+        await expect(page.getByText(w.row).filter({ visible: true })).toBeVisible();
         await capture(page, `queue-death${end}`);
     });
 }

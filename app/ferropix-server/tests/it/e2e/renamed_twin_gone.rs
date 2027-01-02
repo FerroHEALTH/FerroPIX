@@ -9,6 +9,7 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_operator_api::candidate::AnotherChild;
 use ferropix_server::feed::pair::ONCE_NUMBERED;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
@@ -22,6 +23,7 @@ use super::identifier_conflicts::{self, ABROAD};
 use super::pixm::{Harness, synthetic_seeds};
 use super::renamed_twin::{called, unnamed};
 use super::renamed_twin_asked::{DAYS, joins_neither, late, numbered, since};
+use super::renamed_twin_shown::waits;
 use super::silent::ago;
 use super::stand_in_kept::filled;
 use super::undone::owner;
@@ -205,6 +207,60 @@ async fn a_number_many_persons_hold_leads_to_no_twin() {
         owner(&harness, LABORATORY_DOMAIN, "L-1").await,
         "the other child had the dummy once, as many have"
     );
+}
+
+#[tokio::test]
+async fn the_page_tells_of_a_twin_who_is_gone_without_her_name_or_number() {
+    if !e2e_enabled() {
+        return;
+    }
+    for gone in ["renumbered", "removed"] {
+        let harness = since(&called("Emma", DAYS)).await;
+        let emma = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        let [emma] = emma.as_slice() else {
+            panic!("one patient has it");
+        };
+        if gone == "removed" {
+            removed(&harness, HOSPITAL_DOMAIN, "H-1").await;
+        } else {
+            // With another family name as well, no score makes a pair of her and the late record.
+            let mut named = called("Emma", DAYS);
+            named["name"][0]["family"] = json!("Proefsma");
+            fed(&harness, HOSPITAL_DOMAIN, "H-1", &named).await;
+            let mut own = numbered("Emma", "H-1", 3);
+            own["name"] = named["name"].clone();
+            fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
+        }
+        late(&harness).await;
+        let pair = waits(&harness, "unnamed").await;
+        let told = Some(AnotherChild { died: false });
+        assert_eq!(told, pair.another_child, "{gone}");
+        let text = serde_json::to_string(&pair).expect("a document");
+        let number = bsn(3);
+        let person = emma.trim_start_matches("Patient/");
+        for hers in ["Emma", "Proefsma", "H-1", number.expose(), person] {
+            assert!(!text.contains(hers), "{gone}: nothing says who she is");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_renumbered_twin_of_one_family_name_is_listed_beside_the_pair() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = since(&called("Emma", DAYS)).await;
+    let own = numbered("Emma", "H-1", 3);
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
+    late(&harness).await;
+    let emma = owner(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    let pair = waits(&harness, "unnamed").await;
+    let mut others = pair.others.iter();
+    assert!(
+        others.any(|one| emma.contains(&format!("Patient/{}", one.person))),
+        "the late record waits beside her too"
+    );
+    assert_eq!(None, pair.another_child, "she is told of once");
 }
 
 #[tokio::test]

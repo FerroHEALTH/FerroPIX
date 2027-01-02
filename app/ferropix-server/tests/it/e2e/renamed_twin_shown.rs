@@ -29,7 +29,7 @@ use super::unread::fed;
 const BEFORE: &str = "Baby girl Wolderink";
 
 /// The pair of the laboratory's late record that waits with `conflict`.
-async fn waits(harness: &Harness, conflict: &str) -> Candidate {
+pub(super) async fn waits(harness: &Harness, conflict: &str) -> Candidate {
     for query in ["", "?deferred=true"] {
         for row in queue(harness, query).await.rows {
             let read = candidate(harness, &row.id).await;

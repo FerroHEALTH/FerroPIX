@@ -687,7 +687,9 @@ The list does not show:
 - two children whom a score alone joined, with `auto_link` on, when the source kept no old name.
 
 **More pairs can wait.** A child whose source keeps an old name waits once for each further source
-that still sends that name.
+that still sends that name. So can the late record of a single child who got a name and then a number of
+their own. When two sources still send "Baby girl" under the mother's number, the record of the second waits
+beside that of the first. Up to v0.0.81 it joined it.
 
 **A number that too many patients hold** counts again once at most five patients hold it. This
 count takes each patient by itself, also children of one birth. So link the records

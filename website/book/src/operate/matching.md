@@ -186,9 +186,11 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   When no pair leads to her, the page says that there is another child. A number that too many patients hold
   does not lead to a child who no longer carries it.
 
-  **Three cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
-  FerroPIX. Or the record of one twin was removed while that twin was still called "Baby". Or the record of
-  Emma was [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
+  **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
+  FerroPIX. Or one twin was removed, or got a number of their own, while still called "Baby". Or the birth date
+  of Emma was corrected, and the late record states the old one. Or the record of Emma was
+  [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
+  An open question between the twins still holds the late record in the second case.
 
   With `auto_link` on, a score alone can still join the late record when they share no number. Link the late
   record to the child it is about.

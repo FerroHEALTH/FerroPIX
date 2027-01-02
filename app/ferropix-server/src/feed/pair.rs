@@ -141,6 +141,70 @@ pub async fn with_replaced(
     .await?)
 }
 
+/// The statement of [`once_numbered`].
+pub const ONCE_NUMBERED: &str = "WITH RECURSIVE carrying (id) AS (
+         SELECT DISTINCT c.record_id
+         FROM pix.carried_identifier n
+         JOIN pix.carried_identifier c
+           ON c.domain_id = n.domain_id AND c.identifier_hmac = n.identifier_hmac
+         WHERE ((n.record_id = $1 AND n.version = $2) OR (n.record_id = $3 AND n.version = $4))
+           AND NOT EXISTS (
+               SELECT 1 FROM pix.shared_number s
+               WHERE s.domain_id = n.domain_id AND s.identifier_hmac = n.identifier_hmac)
+     ), stands (id) AS (
+         SELECT id FROM carrying
+         UNION
+         SELECT r.replaced_by FROM stands s
+         JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NOT NULL
+     )
+     SELECT r.id, r.head_version, latest.person_id, v.demographics::text
+     FROM stands s
+     JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
+     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+     JOIN LATERAL (
+         SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+         ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
+     ) latest ON true
+     WHERE r.id NOT IN ($1, $3)
+       AND v.demographics ->> 'birthDate' = (
+           SELECT o.demographics ->> 'birthDate' FROM pix.source_record_version o
+           WHERE o.record_id = $1 AND o.version = $2)
+       AND latest.person_id::text <> ALL($5)
+       AND NOT EXISTS (
+           SELECT 1 FROM pix.candidate c
+           JOIN pix.source_record o
+             ON o.id = CASE WHEN c.record_a = r.id THEN c.record_b ELSE c.record_a END
+           WHERE c.status = 'not-a-match' AND o.id IN ($1, $3) AND o.domain_id <> r.domain_id
+             AND r.id IN (c.record_a, c.record_b))
+     ORDER BY r.id";
+
+/// Returns each record in none of `persons` that carries or once carried a number of one of the
+/// versions `shown`, with the birth date of the first.
+///
+/// Each has its head version, the person it was last linked to and what it states now. A record
+/// its Source merged stands for the one that replaced it, and a removed record is there too.
+///
+/// A number many persons hold leads to nobody, and a record a steward kept from one of `shown` of
+/// another Source is left out: that one is not about it. No specification governs this: our own
+/// design.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn once_numbered(
+    connection: &mut PgConnection,
+    [a, b]: [(Uuid, i32); 2],
+    persons: &[String],
+) -> Result<Vec<(Uuid, i32, Uuid, String)>, StoreError> {
+    Ok(sqlx::query_as(ONCE_NUMBERED)
+        .bind(a.0)
+        .bind(a.1)
+        .bind(b.0)
+        .bind(b.1)
+        .bind(persons)
+        .fetch_all(connection)
+        .await?)
+}
+
 /// Returns whether the versions `(a, b)` a steward read of `pair` still state
 /// what the records state now.
 ///

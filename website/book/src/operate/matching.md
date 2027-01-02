@@ -181,11 +181,17 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   Emma and a late record still says "Baby", that record waits for you beside the twin who is
   "Baby" too, also when that twin died, and whether or not the hospital keeps "Baby" as an old name of
   Emma: FerroPIX has the earlier versions of her record, and of a record the hospital merged into it. This holds
-  for a child under five, or a pair that waits since then, and only while both children carry the number. Had
-  Emma her own number in its place before the late record came, was her record removed, or was she never
-  "Baby" in FerroPIX, then the late record joins the other child. With `auto_link` on, a score alone can
-  still join it when they share no number. Link the late record to the child it is about. **When a twin
-  gets her own number, look at each later "Baby" record by hand**, because it can be about her.
+  for a child under five, or a pair that waits since then. Emma need not carry the number any more: it also
+  waits when she got her own number in its place, or her record was removed, before the late record came. No
+  pair leads to her then, and the page says that there is another child. It does not hold when too many
+  patients hold the number.
+
+  **Three cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
+  FerroPIX. Or the record of one twin was removed while that twin was still called "Baby". Or the record of
+  Emma was [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
+
+  With `auto_link` on, a score alone can still join the late record when they share no number. Link the late
+  record to the child it is about.
 - **An open question stays open.** While a pair waits because no name tells two children apart, no message
   joins either record to anybody by a name, the number of the mother, the order of the birth or a score: not when the
   other twin gets another number or is removed, and not when a message says another name in between. Your answer

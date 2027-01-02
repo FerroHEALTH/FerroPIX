@@ -16,13 +16,14 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::FeedError;
-use crate::feed::pair::with_replaced;
+use crate::feed::pair::{once_numbered, with_replaced};
 use crate::feed::whose::former::versions;
 use crate::matching::conflict;
 use crate::matching::subject::{Name, Subject};
+use crate::store::demographics;
 use crate::store::record::{PersonId, RecordId};
 
-use super::{Me, Other, Ranked};
+use super::{Head, Me, Other, Own, Ranked};
 
 /// Returns the persons of `ranked` that nothing but a name joins to `me`: neither a person that
 /// `stays`, nor one that already `waits`, nor one of whom an own number or the order of the birth
@@ -47,14 +48,15 @@ pub(super) fn by_name(
 
 /// Gives each record of a third child beside `me` and the persons `joining` it by name the names
 /// that earlier versions of it had, in `ranked` and in the records `matches`, which it returns
-/// with the persons of those records. `None` when there is no such child, and nothing is read.
+/// with the persons of those records. `None` when there is no such child, and no version is read.
 ///
-/// A third child was born on the day of `me` and shares no name with it now.
+/// A third child was born on the day of `me` and shares no name with it now. It is under the
+/// number, or its record once was ([`once_numbered`], #1521). The persons `mine` are of `me`.
 pub(super) async fn called(
     connection: &mut PgConnection,
     ranked: &mut [Ranked],
     (me, matches): (&Me<'_>, &[Other]),
-    joining: &BTreeSet<PersonId>,
+    (joining, mine): (&BTreeSet<PersonId>, &BTreeSet<PersonId>),
 ) -> Result<Option<(Vec<Other>, BTreeSet<PersonId>)>, FeedError> {
     let third = |record: RecordId, subject: &Subject| {
         record != me.record && conflict::otherwise_named(me.subject, subject)
@@ -69,6 +71,35 @@ pub(super) async fn called(
         .iter()
         .filter(|other| !joining.contains(&other.person) && third(other.record, &other.subject));
     found.extend(beside.map(|other| (other.record, other.person)));
+    let mut matches = matches.to_vec();
+    let same: Vec<String> = joining
+        .union(mine)
+        .map(|one| one.uuid().to_string())
+        .collect();
+    let shown = (me.record.uuid(), me.version);
+    for (record, head, person, stated) in
+        once_numbered(&mut *connection, [shown, shown], &same).await?
+    {
+        let (record, person) = (RecordId::from_uuid(record), PersonId::from_uuid(person));
+        let subject = Subject::from_patient(&demographics::patient(&stated)?, BTreeSet::new());
+        if found.contains_key(&record) || !third(record, &subject) {
+            continue;
+        }
+        found.insert(record, person);
+        if let Some(known) = ranked.iter_mut().find(|one| one.person == person) {
+            known.records.push((record, subject));
+        } else {
+            matches.push(Other {
+                record,
+                head: Head::Read(head),
+                person,
+                subject,
+                contradicts: false,
+                shares: Vec::new(),
+                own: Own::Unsaid,
+            });
+        }
+    }
     if found.is_empty() {
         return Ok(None);
     }
@@ -91,7 +122,6 @@ pub(super) async fn called(
     for (record, subject) in ranked.iter_mut().flat_map(|one| &mut one.records) {
         called(*record, subject);
     }
-    let mut matches = matches.to_vec();
     for other in &mut matches {
         called(other.record, &mut other.subject);
     }

@@ -9,10 +9,12 @@
     reason = "the test seam: the bodies and answers are JSON values"
 )]
 
+use ferropix_server::feed::pair::ONCE_NUMBERED;
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::Method;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::decisions::queue;
 use super::feeds::condition;
@@ -180,4 +182,64 @@ async fn a_number_many_persons_hold_leads_to_no_twin() {
     let own = numbered("Emma", "H-1", 3);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
     joins_the_other(&harness, "the number is of many").await;
+}
+
+#[tokio::test]
+async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = since(&called("Emma", DAYS)).await;
+    for version in 0..200 {
+        let mut mother = called("Testina", 11_000);
+        mother["telecom"] = json!([{"system": "phone", "value": format!("0100000{version:03}")}]);
+        fed(&harness, HOSPITAL_DOMAIN, "M-1", &mother).await;
+    }
+    let own = numbered("Emma", "H-1", 3);
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
+    late(&harness).await;
+    let pool = harness.store.pool();
+    let (record, version): (Uuid, i32) = sqlx::query_as(
+        "SELECT r.id, r.head_version FROM pix.source_record r
+         JOIN pix.identifier_domain d ON d.id = r.domain_id WHERE d.system = $1",
+    )
+    .bind(LABORATORY_DOMAIN)
+    .fetch_one(pool)
+    .await
+    .expect("the late record");
+    // The numbers of a hundred others for each version, so the number is one of many.
+    sqlx::query(
+        "INSERT INTO pix.carried_identifier
+             (record_id, version, domain_id, identifier_hmac, identifier_sealed, key_id)
+         SELECT c.record_id, c.version, c.domain_id, sha256(uuidv7()::text::bytea),
+                c.identifier_hmac, c.key_id
+         FROM pix.carried_identifier c, generate_series(1, 100)
+         WHERE c.record_id <> $1",
+    )
+    .bind(record)
+    .execute(pool)
+    .await
+    .expect("other numbers");
+    sqlx::query("ANALYZE")
+        .execute(pool)
+        .await
+        .expect("statistics");
+    let nobody: [String; 0] = [];
+    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) {ONCE_NUMBERED}"
+    )))
+    .bind(record)
+    .bind(version)
+    .bind(record)
+    .bind(version)
+    .bind(nobody.as_slice())
+    .fetch_all(pool)
+    .await
+    .expect("the plan reads");
+    let plan = plan.join("\n");
+    assert!(
+        plan.contains("carried_identifier_lookup_idx")
+            && !plan.contains("Seq Scan on carried_identifier"),
+        "the number is looked up:\n{plan}"
+    );
 }

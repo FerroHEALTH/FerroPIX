@@ -9,7 +9,8 @@
 //! records state now; reading it records a
 //! `view` steward action and a BALP Patient Query per person it shows, and
 //! none for a page that shows no one, and reading one candidate a `view`
-//! steward action and a BALP Patient Read of each of its two persons. A decision carries the versions
+//! steward action and a BALP Patient Read of each person it shows something of, a third child and
+//! the earlier patient of a merged record included. A decision carries the versions
 //! the steward read and a reason, and is refused `409` when the candidate
 //! was decided or a record moved since; it is one steward action and one
 //! BALP Patient Update of the person it leaves the records in (the first
@@ -36,12 +37,13 @@ use uuid::Uuid;
 
 use crate::audit::records::{self, operator::StewardAction};
 use crate::feed::steward::{self, DecideError};
+use crate::feed::waiting::reports::reported;
 use crate::feed::{self, Context};
 use crate::matching::subject::{MultipleBirth, Subject};
 use crate::operator::person::{UTC, carried, records as person_records};
 use crate::operator::questions::STILL_JOINED;
 use crate::operator::{
-    Operator, OperatorError, demographics, domain_kind, grade, pair, snapshot, wire,
+    Operator, OperatorError, demographics, domain_kind, former, grade, pair, snapshot, wire,
 };
 use crate::problem::{self, Kind};
 use crate::store::StoreError;
@@ -94,13 +96,14 @@ pub async fn one(operator: &Operator, request: Request) -> Response {
     let Some(id) = wire::path_id(&parts) else {
         return problem::refuse(Kind::NotFound, NO_SUCH_CANDIDATE);
     };
-    let candidate = match read_one(operator, id).await {
-        Ok(Some(candidate)) => candidate,
+    let (candidate, seen) = match read_one(operator, id).await {
+        Ok(Some(read)) => read,
         Ok(None) => return problem::refuse(Kind::NotFound, NO_SUCH_CANDIDATE),
         Err(error) => return wire::failed(&error),
     };
     let mut persons = vec![candidate.a.person.clone(), candidate.b.person.clone()];
     persons.extend(candidate.others.iter().map(|other| other.person.clone()));
+    persons.extend(seen.iter().map(Uuid::to_string));
     persons.sort_unstable();
     persons.dedup();
     if let Err(refused) = wire::record_read(operator, &parts, &persons).await {
@@ -456,6 +459,7 @@ fn side(
     kind: &str,
     stored: &str,
 ) -> Result<Side, OperatorError> {
+    let patient = crate::store::demographics::patient(stored)?;
     Ok(Side {
         domain: DomainRef {
             id: domain.to_string(),
@@ -463,8 +467,8 @@ fn side(
             name,
             kind: domain_kind(kind)?,
         },
-        summary: demographics::summary(Some(stored))?,
-        death: None,
+        summary: demographics::shown(demographics::of(&patient)),
+        death: reported(&patient),
     })
 }
 
@@ -495,8 +499,11 @@ struct Shown {
 
 /// Reads the candidate `id`, or `None` when the store holds none: a decided one
 /// as it was decided, and a waiting one with what its records state now, scored
-/// again when that changed.
-async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, OperatorError> {
+/// again when that changed. It comes with the persons it shows something of without naming them.
+async fn read_one(
+    operator: &Operator,
+    id: Uuid,
+) -> Result<Option<(Candidate, BTreeSet<Uuid>)>, OperatorError> {
     let mut snapshot = snapshot(&operator.store).await?;
     let fields: Option<CandidateFields> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT record_a, record_b, a_version, b_version, score, grade, evidence,
@@ -547,7 +554,9 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
     let merges = a.person != b.person;
     let link = pair::effect(&mut snapshot, sealer, &a, &b).await?;
     let others = pair::others(&mut snapshot, id, fields.record_a, fields.record_b).await?;
-    Ok(Some(Candidate {
+    let (others, beside): (Vec<_>, Vec<_>) = others.into_iter().unzip();
+    let waits = matches!(status, Status::Open | Status::Deferred);
+    let mut candidate = Candidate {
         id: id.to_string(),
         status,
         changed,
@@ -573,7 +582,10 @@ async fn read_one(operator: &Operator, id: Uuid) -> Result<Option<Candidate>, Op
         deferred_until: fields.deferred_until,
         next,
         previous,
-    }))
+    };
+    let shown = ((fields.record_a, versions.0), (fields.record_b, versions.1));
+    let seen = former::tell(&mut snapshot, &mut candidate, shown, &beside, waits).await?;
+    Ok(Some((candidate, seen)))
 }
 
 /// One record of a candidate as the store holds it.
@@ -646,7 +658,7 @@ pub(super) async fn record(
         },
         demographics: demographics::of(&patient),
         birth: birth(&patient),
-        death: None,
+        death: reported(&patient),
         before: Vec::new(),
         began_at: fields.began_at,
         person: fields.person.to_string(),

@@ -117,6 +117,30 @@ pub async fn read(
     ))
 }
 
+/// Returns each of `records` with itself and with every record its Source merged into it, until
+/// that merge is undone: what the hospital first called a child can be on such a record.
+///
+/// # Errors
+/// Returns [`StoreError::Query`] when the statement fails.
+pub async fn with_replaced(
+    connection: &mut PgConnection,
+    records: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid)>, StoreError> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE held (record, id) AS (
+             SELECT r, r FROM unnest($1::uuid[]) AS r
+             UNION
+             SELECT h.record, r.id FROM held h
+             JOIN pix.merge_effect e ON e.replaced_by = h.id
+             JOIN pix.source_record r ON r.id = e.record_id AND r.replaced_by = h.id
+         )
+         SELECT record, id FROM held ORDER BY record, id",
+    )
+    .bind(records)
+    .fetch_all(connection)
+    .await?)
+}
+
 /// Returns whether the versions `(a, b)` a steward read of `pair` still state
 /// what the records state now.
 ///

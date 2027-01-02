@@ -190,7 +190,7 @@ async fn a_score_joins_no_two_young_children_whose_second_names_differ() {
 }
 
 /// Feeds a child of 400 days called `family`, as `value` of `system`, with `numbers` beside it.
-async fn filled(
+pub(super) async fn filled(
     harness: &Harness,
     system: &str,
     value: &str,

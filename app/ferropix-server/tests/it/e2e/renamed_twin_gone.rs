@@ -18,12 +18,15 @@ use uuid::Uuid;
 
 use super::decisions::queue;
 use super::feeds::condition;
+use super::identifier_conflicts::{self, ABROAD};
 use super::pixm::{Harness, synthetic_seeds};
 use super::renamed_twin::{called, unnamed};
 use super::renamed_twin_asked::{DAYS, joins_neither, late, numbered, since};
 use super::silent::ago;
+use super::stand_in_kept::filled;
 use super::undone::owner;
 use super::unread::fed;
+use super::{BSN_SYSTEM, bsn};
 
 /// Removes the record `value` of `system` over ITI-104.
 async fn removed(harness: &Harness, system: &str, value: &str) {
@@ -107,6 +110,7 @@ async fn a_child_beside_one_who_never_had_its_name_keeps_the_late_record() {
     let harness = Harness::start(synthetic_seeds()).await;
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Anna", DAYS)).await;
     fed(&harness, HOSPITAL_DOMAIN, "H-2", &called("Baby girl", DAYS)).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Emma", DAYS)).await;
     let own = numbered("Emma", "H-1", 3);
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
     joins_the_other(&harness, "no other child had the name").await;
@@ -145,6 +149,7 @@ async fn a_sibling_of_another_birth_date_is_no_twin() {
     )
     .await;
     fed(&harness, HOSPITAL_DOMAIN, "H-2", &called("Baby girl", DAYS)).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Emma", older)).await;
     let mut own = numbered("Emma", "H-1", 3);
     own["birthDate"] = json!(ago(older));
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
@@ -156,32 +161,43 @@ async fn a_number_many_persons_hold_leads_to_no_twin() {
     if !e2e_enabled() {
         return;
     }
-    let harness = since(&called("Emma", DAYS)).await;
-    for (index, family) in [
-        "Aalders",
-        "Brinkhof",
-        "Coenders",
-        "Dijkgraaf",
-        "Ebbers",
-        "Fokkens",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let age = 12_000 + 400 * i64::try_from(index).expect("a small index");
-        let mut other = called("Testina", age);
-        other["name"][0]["family"] = json!(family);
-        let value = format!("H-{}", index + 10);
-        fed(&harness, HOSPITAL_DOMAIN, &value, &other).await;
+    let harness = Harness::start(identifier_conflicts::seeds()).await;
+    let own = bsn(1);
+    let (own, dummy) = ((BSN_SYSTEM, own.expose()), (ABROAD, "000000000"));
+    for (value, family) in [
+        ("H-11", "Proefsma"),
+        ("H-12", "Voorbeeld"),
+        ("H-13", "Testman"),
+        ("H-14", "Fictief"),
+        ("H-15", "Verzonnen"),
+        ("H-16", "Bedacht"),
+        ("H-1", "Wolderink"),
+    ] {
+        filled(&harness, HOSPITAL_DOMAIN, value, family, &[dummy]).await;
     }
     let held: i64 = sqlx::query_scalar("SELECT count(*) FROM pix.shared_number")
         .fetch_one(harness.store.pool())
         .await
         .expect("the shared numbers");
-    assert_eq!(1, held, "the number says nothing of who a patient is");
-    let own = numbered("Emma", "H-1", 3);
-    fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
-    joins_the_other(&harness, "the number is of many").await;
+    assert_eq!(1, held, "the dummy says nothing of who a patient is");
+    let mut emma = numbered("Emma", "H-1", 3);
+    emma["identifier"][1] = json!({"system": dummy.0, "value": dummy.1});
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &emma).await;
+    fed(
+        &harness,
+        HOSPITAL_DOMAIN,
+        "H-1",
+        &numbered("Emma", "H-1", 3),
+    )
+    .await;
+    for (system, value) in [(HOSPITAL_DOMAIN, "H-2"), (LABORATORY_DOMAIN, "L-1")] {
+        filled(&harness, system, value, "Wolderink", &[own, dummy]).await;
+    }
+    assert_eq!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-2").await,
+        owner(&harness, LABORATORY_DOMAIN, "L-1").await,
+        "the other child had the dummy once, as many have"
+    );
 }
 
 #[tokio::test]

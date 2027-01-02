@@ -58,7 +58,13 @@ async fn feed(harness: &Harness, by: By, more: &Value) {
 
 /// The one patient `$match` finds by the name, the sex and the birth date.
 async fn found(harness: &Harness) -> Value {
-    let answer = matched(harness, &patient(&[], &json!({})), false).await;
+    let mut asked = patient(&[], &json!({}));
+    // An empty array is no FHIR JSON.
+    asked
+        .as_object_mut()
+        .expect("an object")
+        .remove("identifier");
+    let answer = matched(harness, &asked, false).await;
     assert!(answer.status.is_success(), "{}", answer.body);
     let answered = answer.json();
     let found: Vec<&Value> = answered["entry"]

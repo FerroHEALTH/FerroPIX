@@ -15,7 +15,7 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::pair::with_replaced;
+use crate::feed::pair::{once_numbered, with_replaced};
 use crate::feed::waiting::reports::reported;
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
@@ -241,60 +241,15 @@ async fn third(
     (b, two): (Shown, &Patient),
     persons: &[String],
 ) -> Result<BTreeMap<Uuid, bool>, OperatorError> {
-    let day = one
-        .birth_date
-        .as_ref()
-        .and_then(|date| date.value.as_deref());
-    let rows: Vec<(Uuid, i32, Uuid)> = sqlx::query_as(
-        "WITH RECURSIVE carrying (id) AS (
-             SELECT DISTINCT c.record_id
-             FROM pix.carried_identifier n
-             JOIN pix.carried_identifier c
-               ON c.domain_id = n.domain_id AND c.identifier_hmac = n.identifier_hmac
-             WHERE ((n.record_id = $1 AND n.version = $2) OR (n.record_id = $3 AND n.version = $4))
-               AND NOT EXISTS (
-                   SELECT 1 FROM pix.shared_number s
-                   WHERE s.domain_id = n.domain_id AND s.identifier_hmac = n.identifier_hmac)
-         ), stands (id) AS (
-             SELECT id FROM carrying
-             UNION
-             SELECT r.replaced_by FROM stands s
-             JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NOT NULL
-         )
-         SELECT r.id, r.head_version, latest.person_id
-         FROM stands s
-         JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
-         JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-         JOIN LATERAL (
-             SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
-             ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
-         ) latest ON true
-         WHERE r.id NOT IN ($1, $3) AND v.demographics ->> 'birthDate' = $5
-           AND latest.person_id::text <> ALL($6)
-           AND NOT EXISTS (
-               SELECT 1 FROM pix.candidate c
-               JOIN pix.source_record o
-                 ON o.id = CASE WHEN c.record_a = r.id THEN c.record_b ELSE c.record_a END
-               WHERE c.status = 'not-a-match' AND o.id IN ($1, $3) AND o.domain_id <> r.domain_id
-                 AND r.id IN (c.record_a, c.record_b))
-         ORDER BY r.id",
-    )
-    .bind(a.0)
-    .bind(a.1)
-    .bind(b.0)
-    .bind(b.1)
-    .bind(day)
-    .bind(persons)
-    .fetch_all(&mut *connection)
-    .await?;
+    let rows = once_numbered(&mut *connection, [a, b], persons).await?;
     let mut found = BTreeMap::new();
     if rows.is_empty() {
         return Ok(found);
     }
-    let records: Vec<Shown> = rows.iter().map(|(id, head, _)| (*id, *head)).collect();
+    let records: Vec<Shown> = rows.iter().map(|(id, head, ..)| (*id, *head)).collect();
     let histories = histories(connection, &records).await?;
     let subject = Subject::from_patient(one, BTreeSet::new());
-    for (record, _, person) in rows {
+    for (record, _, person, _) in rows {
         let Some(history) = histories.get(&record) else {
             continue;
         };

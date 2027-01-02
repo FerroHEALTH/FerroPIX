@@ -61,7 +61,7 @@ pub(super) async fn since(since: &Value) -> Harness {
 }
 
 /// Asserts that the laboratory's record joins neither child, at first and when sent again.
-async fn joins_neither(harness: &Harness, why: &str) {
+pub(super) async fn joins_neither(harness: &Harness, why: &str) {
     for _ in 0..2 {
         late(harness).await;
         are_three(harness, why).await;

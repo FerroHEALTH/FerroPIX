@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 
--- The grants again, last in the set (0029_grants.sql says why), after 0132
+-- The grants again, last in the set (0029_grants.sql says why), after 0134
 -- added pix.death_left and pix.death_load. An erasure alone takes a death away, as their owner.
 
 DO $$

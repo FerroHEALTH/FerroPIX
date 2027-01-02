@@ -220,7 +220,7 @@ async fn an_erased_record_leaves_no_death_behind() {
     assert_shown(&harness, LABORATORY, None).await;
 }
 
-/// Sets the store back to where 0131 left it.
+/// Sets the store back to where 0133 left it.
 async fn before_the_upgrade(harness: &Harness) {
     let owner = admin(harness.postgres()).await;
     for statement in [
@@ -231,7 +231,7 @@ async fn before_the_upgrade(harness: &Harness) {
              pix.death_taken_back(uuid, uuid, timestamptz), pix.survivors(uuid[]),
              pix.with_death(jsonb, jsonb), pix.death(jsonb)",
         "ALTER TABLE pix.person_served DROP COLUMN deceased",
-        "DELETE FROM pix._sqlx_migrations WHERE version IN (132, 133)",
+        "DELETE FROM pix._sqlx_migrations WHERE version IN (134, 135)",
     ] {
         sqlx::query(statement)
             .execute(&owner)

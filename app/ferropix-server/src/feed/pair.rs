@@ -141,32 +141,88 @@ pub async fn with_replaced(
     .await?)
 }
 
-/// The statement of [`once_numbered`].
+/// The first statement of [`once_numbered`]: the records, and who of them is gone from the number.
 ///
-/// `moment` is a time in which a record carried the number: from the version that states it until
+/// It runs for every child who joins by a name, so it reads no time and compares no records.
+pub const ONCE_NUMBERED: &str = "WITH RECURSIVE carrying (id, last) AS (
+         SELECT c.record_id, max(c.version)
+         FROM pix.carried_identifier n
+         JOIN pix.carried_identifier c
+           ON c.domain_id = n.domain_id AND c.identifier_hmac = n.identifier_hmac
+         WHERE ((n.record_id = $1 AND n.version = $2) OR (n.record_id = $3 AND n.version = $4))
+           AND NOT EXISTS (
+               SELECT 1 FROM pix.shared_number s
+               WHERE s.domain_id = n.domain_id AND s.identifier_hmac = n.identifier_hmac)
+         GROUP BY c.record_id
+     ), stands (carrier, last, id) AS (
+         SELECT id, last, id FROM carrying
+         UNION
+         SELECT s.carrier, s.last, r.replaced_by FROM stands s
+         JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NOT NULL
+     ), born (date) AS (
+         SELECT o.demographics ->> 'birthDate' FROM pix.source_record_version o
+         WHERE o.record_id = $1 AND o.version = $2
+     )
+     SELECT r.id AS record, r.head_version, latest.person_id AS person,
+            v.demographics::text AS stated, now.gone, kept.times > 0 AS kept
+     FROM (
+         SELECT id, array_agg(carrier) AS carriers, max(last) FILTER (WHERE carrier = id) AS last
+         FROM stands GROUP BY id
+     ) s
+     JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
+     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
+     JOIN LATERAL (
+         SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+         ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
+     ) latest ON true
+     CROSS JOIN LATERAL (
+         SELECT r.removed_at IS NOT NULL OR s.last IS DISTINCT FROM r.head_version
+             OR v.demographics ->> 'birthDate' IS DISTINCT FROM (SELECT date FROM born) AS gone
+     ) now
+     CROSS JOIN LATERAL (
+         SELECT count(DISTINCT o.id) AS times
+         FROM pix.source_record o
+         JOIN pix.candidate c
+           ON c.record_a = least(o.id, r.id) AND c.record_b = greatest(o.id, r.id)
+         WHERE c.status = 'not-a-match' AND o.id IN ($1, $3) AND o.domain_id <> r.domain_id
+     ) kept
+     WHERE r.id NOT IN ($1, $3)
+       AND (v.demographics ->> 'birthDate' = (SELECT date FROM born)
+            OR EXISTS (
+                SELECT 1 FROM pix.source_record_version o
+                WHERE o.record_id = ANY (s.carriers || r.id)
+                  AND o.demographics ->> 'birthDate' = (SELECT date FROM born)))
+       AND latest.person_id::text <> ALL ($5)
+       AND (kept.times = 0
+            OR (now.gone AND kept.times < CASE WHEN $1 = $3 THEN 1 ELSE 2 END))
+     ORDER BY r.id";
+
+/// The second statement of [`once_numbered`]: whether each of the records `$6`, who are gone from
+/// the number, is another child, and whom its Source had beside it.
+///
+/// `moment` is a time in which a child carried the number: from the version that states it until
 /// a later one, the merge or the removal, by the clock of this server. Two times that only touch
 /// are not one beside the other. A record its Source calls inactive, and did not merge, stands
 /// under the number as any other.
-pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hmac) AS (
+pub const ONCE_BESIDE: &str = "WITH RECURSIVE number (domain_id, identifier_hmac) AS (
          SELECT DISTINCT n.domain_id, n.identifier_hmac
          FROM pix.carried_identifier n
          WHERE ((n.record_id = $1 AND n.version = $2) OR (n.record_id = $3 AND n.version = $4))
            AND NOT EXISTS (
                SELECT 1 FROM pix.shared_number s
                WHERE s.domain_id = n.domain_id AND s.identifier_hmac = n.identifier_hmac)
-     ), born (date) AS (
-         SELECT o.demographics ->> 'birthDate' FROM pix.source_record_version o
-         WHERE o.record_id = $1 AND o.version = $2
-     ), stands (carrier, id) AS (
-         SELECT DISTINCT c.record_id, c.record_id
+     ), carried AS MATERIALIZED (
+         SELECT c.record_id, c.version, c.domain_id, c.identifier_hmac
          FROM number n
          JOIN pix.carried_identifier c
            ON c.domain_id = n.domain_id AND c.identifier_hmac = n.identifier_hmac
+     ), stands (carrier, id) AS (
+         SELECT record_id, record_id FROM carried
          UNION
          SELECT s.carrier, r.replaced_by FROM stands s
          JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NOT NULL
-     ), child (carrier, id, person_id) AS MATERIALIZED (
-         SELECT s.carrier, s.id, latest.person_id
+     ), child AS MATERIALIZED (
+         SELECT s.carrier, s.id, r.domain_id AS source, latest.person_id::text AS person
          FROM stands s
          JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
          JOIN LATERAL (
@@ -175,10 +231,12 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
          ) latest ON true
          WHERE EXISTS (
              SELECT 1 FROM stands x
-             JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, s.id])
-             WHERE x.id = s.id AND o.demographics ->> 'birthDate' = (SELECT date FROM born))
-     ), moment AS NOT MATERIALIZED (
-         SELECT c.record_id, c.domain_id, c.identifier_hmac, v.received_at AS since,
+             JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, x.id])
+             WHERE x.id = s.id AND o.demographics ->> 'birthDate' = (
+                 SELECT b.demographics ->> 'birthDate' FROM pix.source_record_version b
+                 WHERE b.record_id = $1 AND b.version = $2))
+     ), moment AS MATERIALIZED (
+         SELECT k.id, k.source, k.person, c.domain_id, c.identifier_hmac, v.received_at AS since,
                 least('infinity', o.removed_at,
                       (SELECT n.received_at FROM pix.source_record_version n
                        WHERE n.record_id = c.record_id AND n.version > c.version
@@ -189,70 +247,39 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
                           JOIN pix.merge m ON m.id = e.merge_id
                           WHERE e.record_id = c.record_id AND e.replaced_by = o.replaced_by
                             AND m.reverted_at IS NULL) END) AS until
-         FROM number k
-         JOIN pix.carried_identifier c
-           ON c.domain_id = k.domain_id AND c.identifier_hmac = k.identifier_hmac
+         FROM child k
+         JOIN carried c ON c.record_id = k.carrier
          JOIN pix.source_record_version v ON v.record_id = c.record_id AND v.version = c.version
          JOIN pix.source_record o ON o.id = c.record_id
-     )
-     SELECT r.id AS record, r.head_version, s.person_id AS person,
-            v.demographics::text AS stated, other.another, side.others AS beside
-     FROM (SELECT DISTINCT id, person_id FROM child) s
-     JOIN pix.source_record r ON r.id = s.id
-     JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-     CROSS JOIN LATERAL (
-         SELECT r.removed_at IS NOT NULL
-             OR v.demographics ->> 'birthDate' IS DISTINCT FROM (SELECT date FROM born)
-             OR NOT EXISTS (
-                 SELECT 1 FROM number n
-                 JOIN pix.carried_identifier c
-                   ON c.domain_id = n.domain_id AND c.identifier_hmac = n.identifier_hmac
-                 WHERE c.record_id = r.id AND c.version = r.head_version) AS gone
-     ) now
-     CROSS JOIN LATERAL (
-         SELECT coalesce(bool_or(y.person_id::text = ANY ($5)), false) AS theirs,
-                coalesce(array_agg(DISTINCT y.id)
-                         FILTER (WHERE y.person_id::text <> ALL ($5)), '{}') AS others
-         FROM child x
-         JOIN child y ON y.person_id <> x.person_id
-         JOIN pix.source_record o ON o.id = y.id AND o.domain_id = r.domain_id
-         JOIN moment a ON a.record_id = x.carrier
+     ), side AS MATERIALIZED (
+         SELECT DISTINCT a.id AS gone, b.id, b.person
+         FROM moment a
          JOIN moment b
-           ON b.record_id = y.carrier AND b.domain_id = a.domain_id
-          AND b.identifier_hmac = a.identifier_hmac
-         WHERE now.gone AND x.id = r.id
+           ON b.domain_id = a.domain_id AND b.identifier_hmac = a.identifier_hmac
+          AND b.source = a.source AND b.person <> a.person
+         WHERE a.id = ANY ($6::uuid[])
            AND greatest(a.since, b.since) < least(a.until, b.until)
-     ) side
-     CROSS JOIN LATERAL (
-         SELECT now.gone AND (side.theirs OR EXISTS (
-             SELECT 1 FROM stands x
-             JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, r.id])
-             WHERE x.id = r.id
-               AND (o.demographics -> 'multipleBirthInteger' IS NOT NULL
-                    OR o.demographics ->> 'multipleBirthBoolean' = 'true')
-         ) OR EXISTS (
-             SELECT 1 FROM stands x
-             CROSS JOIN stands y
-             JOIN pix.link l ON l.record_id = y.id AND upper_inf(l.valid)
-             JOIN pix.candidate c
-               ON c.record_a = least(x.carrier, y.carrier)
-              AND c.record_b = greatest(x.carrier, y.carrier)
-             WHERE x.id = r.id AND l.person_id::text = ANY ($5) AND c.status = 'not-a-match'
-         )) AS another
-     ) other
-     CROSS JOIN LATERAL (
-         SELECT count(DISTINCT o.id) AS times
-         FROM pix.candidate c
-         JOIN pix.source_record o
-           ON o.id = CASE WHEN c.record_a = r.id THEN c.record_b ELSE c.record_a END
-         WHERE c.status = 'not-a-match' AND o.id IN ($1, $3) AND o.domain_id <> r.domain_id
-           AND r.id IN (c.record_a, c.record_b)
-     ) kept
-     WHERE r.id NOT IN ($1, $3)
-       AND s.person_id::text <> ALL ($5)
-       AND (kept.times = 0
-            OR (other.another AND kept.times < CASE WHEN $1 = $3 THEN 1 ELSE 2 END))
-     ORDER BY r.id";
+     )
+     SELECT g.id AS record,
+            EXISTS (SELECT 1 FROM side WHERE side.gone = g.id AND side.person = ANY ($5))
+            OR EXISTS (
+                SELECT 1 FROM stands x
+                JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, x.id])
+                WHERE x.id = g.id
+                  AND (o.demographics -> 'multipleBirthInteger' IS NOT NULL
+                       OR o.demographics ->> 'multipleBirthBoolean' = 'true'))
+            OR EXISTS (
+                SELECT 1 FROM stands x
+                CROSS JOIN stands y
+                JOIN pix.link l ON l.record_id = y.id AND upper_inf(l.valid)
+                JOIN pix.candidate c
+                  ON c.record_a = least(x.carrier, y.carrier)
+                 AND c.record_b = greatest(x.carrier, y.carrier)
+                WHERE x.id = g.id AND l.person_id::text = ANY ($5) AND c.status = 'not-a-match'
+            ) AS another,
+            ARRAY(SELECT DISTINCT side.id FROM side
+                  WHERE side.gone = g.id AND side.person <> ALL ($5)) AS beside
+     FROM unnest($6::uuid[]) AS g (id)";
 
 /// A record that carries or once carried a number, as [`once_numbered`] returns it.
 #[derive(sqlx::FromRow)]
@@ -265,12 +292,18 @@ pub struct OnceNumbered {
     pub person: Uuid,
     /// The demographics it states now.
     pub stated: String,
-    /// Whether it no longer stands under the number with that birth date, and is of another child
-    /// than those asked about: one Source had it beside a record of theirs under the number at one
-    /// time, a steward said so, or it stated a multiple birth itself.
+    /// Whether it no longer stands under the number with that birth date.
+    gone: bool,
+    /// Whether a steward kept it from one of the two records asked about, of another Source.
+    kept: bool,
+    /// Whether it is gone, and is of another child than those asked about: one Source had it
+    /// beside a record of theirs under the number at one time, a steward said so, or it stated a
+    /// multiple birth itself.
+    #[sqlx(skip)]
     pub another: bool,
     /// The records in none of the persons asked about that its Source had beside it in the same
     /// way, each of another person than its own. Empty while it stands under the number.
+    #[sqlx(skip)]
     pub beside: Vec<Uuid>,
 }
 
@@ -297,24 +330,48 @@ pub fn was_alike(then: &Subject, late: &Subject) -> bool {
 /// A record its Source merged stands for the one that replaced it, and a removed record is there
 /// too. A number many persons hold leads to nobody. A record a steward kept from one of `shown` of
 /// another Source is left out, since that one is not about it; one that is another child is left
-/// out only when it was kept from both. No specification governs this: our own design (#1521,
-/// #1531).
+/// out only when it was kept from both. Whether it is another child is asked only when one
+/// of them is gone from the number. No specification governs this: our own design (#1521, #1531).
 ///
 /// # Errors
-/// Returns [`StoreError::Query`] when the statement fails.
+/// Returns [`StoreError::Query`] when a statement fails.
 pub async fn once_numbered(
     connection: &mut PgConnection,
     [a, b]: [(Uuid, i32); 2],
     persons: &[String],
 ) -> Result<Vec<OnceNumbered>, StoreError> {
-    Ok(sqlx::query_as(ONCE_NUMBERED)
+    let mut rows: Vec<OnceNumbered> = sqlx::query_as(ONCE_NUMBERED)
         .bind(a.0)
         .bind(a.1)
         .bind(b.0)
         .bind(b.1)
         .bind(persons)
+        .fetch_all(&mut *connection)
+        .await?;
+    let gone: Vec<Uuid> = rows
+        .iter()
+        .filter(|row| row.gone)
+        .map(|row| row.record)
+        .collect();
+    if gone.is_empty() {
+        return Ok(rows);
+    }
+    let told: Vec<(Uuid, bool, Vec<Uuid>)> = sqlx::query_as(ONCE_BESIDE)
+        .bind(a.0)
+        .bind(a.1)
+        .bind(b.0)
+        .bind(b.1)
+        .bind(persons)
+        .bind(&gone)
         .fetch_all(connection)
-        .await?)
+        .await?;
+    for (record, another, beside) in told {
+        if let Some(row) = rows.iter_mut().find(|row| row.record == record) {
+            (row.another, row.beside) = (another, beside);
+        }
+    }
+    rows.retain(|row| !row.kept || row.another);
+    Ok(rows)
 }
 
 /// Returns whether the versions `(a, b)` a steward read of `pair` still state

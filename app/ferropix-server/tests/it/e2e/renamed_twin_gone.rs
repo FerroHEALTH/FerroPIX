@@ -10,7 +10,7 @@
 )]
 
 use ferropix_operator_api::candidate::AnotherChild;
-use ferropix_server::feed::pair::ONCE_NUMBERED;
+use ferropix_server::feed::pair::{ONCE_BESIDE, ONCE_NUMBERED};
 use ferropix_testkit::containers::e2e_enabled;
 use ferropix_testkit::synthetic::{HOSPITAL_DOMAIN, LABORATORY_DOMAIN, PRACTICE_DOMAIN};
 use http::Method;
@@ -308,21 +308,27 @@ async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
         .execute(pool)
         .await
         .expect("statistics");
-    let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) {ONCE_NUMBERED}"
-    )))
-    .bind(record)
-    .bind(version)
-    .bind(record)
-    .bind(version)
-    .bind(persons.as_slice())
-    .fetch_all(pool)
-    .await
-    .expect("the plan reads");
-    let plan = plan.join("\n");
-    assert!(
-        plan.contains("carried_identifier_lookup_idx")
-            && !plan.contains("Seq Scan on carried_identifier"),
-        "the number is looked up:\n{plan}"
-    );
+    let all: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM pix.source_record")
+        .fetch_all(pool)
+        .await
+        .expect("the records");
+    for statement in [ONCE_NUMBERED, ONCE_BESIDE] {
+        let plan = format!("EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) {statement}");
+        let mut plan = sqlx::query_scalar(sqlx::AssertSqlSafe(plan))
+            .bind(record)
+            .bind(version)
+            .bind(record)
+            .bind(version)
+            .bind(persons.as_slice());
+        if statement == ONCE_BESIDE {
+            plan = plan.bind(all.as_slice());
+        }
+        let plan: Vec<String> = plan.fetch_all(pool).await.expect("the plan reads");
+        let plan = plan.join("\n");
+        assert!(
+            plan.contains("carried_identifier_lookup_idx")
+                && !plan.contains("Seq Scan on carried_identifier"),
+            "the number is looked up:\n{plan}"
+        );
+    }
 }

@@ -709,6 +709,8 @@ Up to v0.0.81 it was hidden. So after the upgrade some patients are shown as dea
   sees the death the next time it asks.
 - **A number that was removed because it was registered under the wrong person** can have left a death with a
   patient who lives. Check those patients.
+- **The time it takes** grows with the records. On our CI runners a store of 200,000 records, 2,000 of them with a
+  death that was hidden, took 2 seconds on PostgreSQL 19 and 4 on PostgreSQL 18.
 - **Do not run v0.0.81 beside v0.0.82 for long.** A server of v0.0.81 on the upgraded store still hides the death.
 
 ## Rolling back

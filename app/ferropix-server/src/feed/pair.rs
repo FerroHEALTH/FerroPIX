@@ -167,9 +167,10 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
      ), moment AS NOT MATERIALIZED (
          SELECT c.record_id, c.domain_id, c.identifier_hmac, v.received_at AS since,
                 least('infinity', o.removed_at,
-                      (SELECT min(n.received_at) FROM pix.source_record_version n
+                      (SELECT n.received_at FROM pix.source_record_version n
                        WHERE n.record_id = c.record_id AND n.version > c.version
-                         AND n.received_at > v.received_at),
+                         AND n.received_at > v.received_at
+                       ORDER BY n.version LIMIT 1),
                       CASE WHEN o.replaced_by IS NOT NULL THEN (
                           SELECT max(m.made_at) FROM pix.merge_effect e
                           JOIN pix.merge m ON m.id = e.merge_id

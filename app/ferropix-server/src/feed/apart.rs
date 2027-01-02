@@ -74,7 +74,7 @@ pub(super) struct Pairs {
     pub apart: Vec<(PersonId, PersonId)>,
     /// Those that wait because they may be two children of one birth.
     waiting: Vec<(PersonId, PersonId)>,
-    /// Those the store knows to be two children of one birth ([`Self::are_two`]).
+    /// Those the store knows to be two children of one birth.
     two: Vec<(PersonId, PersonId)>,
 }
 

@@ -150,6 +150,8 @@ async fn a_child_whom_a_steward_called_another_one_and_who_was_removed_stays_ano
     }
     removed(&harness, PRACTICE_DOMAIN, "P-1").await;
     is_asked(&harness, "H-2", "a steward said that they are two").await;
+    let pair = waits(&harness, "unnamed").await;
+    assert!(pair.another_child.is_some(), "the page tells of P-1");
 }
 
 /// The store cannot tell this child from a twin: both records stood under the number at one time.
@@ -236,4 +238,106 @@ async fn a_single_child_who_was_renumbered_leaves_the_late_records_together() {
     fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
     fed(&harness, PRACTICE_DOMAIN, "P-1", &called("Baby girl", DAYS)).await;
     joins(&harness, PRACTICE_DOMAIN, "P-1", "the hospital had one").await;
+}
+
+/// Asserts that the practice's P-1 stands alone and the laboratory's L-1 does not join it, at
+/// first and when it is sent again, and that the page tells of another child.
+async fn late_ones_stay_two(harness: &Harness, why: &str) {
+    fed(harness, PRACTICE_DOMAIN, "P-1", &called("Baby girl", DAYS)).await;
+    for _ in 0..2 {
+        late(harness).await;
+        assert_ne!(
+            owner(harness, PRACTICE_DOMAIN, "P-1").await,
+            owner(harness, LABORATORY_DOMAIN, "L-1").await,
+            "{why}: each may be of another child"
+        );
+    }
+    let pair = waits(harness, "unnamed").await;
+    assert!(pair.another_child.is_some(), "{why}: the page tells of one");
+}
+
+#[tokio::test]
+async fn two_late_records_do_not_join_when_both_twins_have_their_own_numbers() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = two().await;
+    for (value, index) in [("H-1", 3), ("H-2", 4)] {
+        let own = numbered("Baby girl", value, index);
+        fed(&harness, HOSPITAL_DOMAIN, value, &own).await;
+    }
+    late_ones_stay_two(&harness, "both renumbered").await;
+}
+
+#[tokio::test]
+async fn two_late_records_do_not_join_when_both_twins_were_removed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = two().await;
+    for value in ["H-1", "H-2"] {
+        removed(&harness, HOSPITAL_DOMAIN, value).await;
+    }
+    late_ones_stay_two(&harness, "both removed").await;
+}
+
+#[tokio::test]
+async fn two_late_records_do_not_join_when_one_twin_was_renumbered_and_the_other_removed() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = two().await;
+    let own = numbered("Baby girl", "H-1", 3);
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &own).await;
+    removed(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    late_ones_stay_two(&harness, "one of each").await;
+}
+
+#[tokio::test]
+async fn a_twin_whose_record_was_made_inactive_is_another_child() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = two().await;
+    let mut inactive = called("Baby girl", DAYS);
+    inactive["active"] = json!(false);
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &inactive).await;
+    is_asked(&harness, "H-2", "inactive").await;
+}
+
+#[tokio::test]
+async fn two_gone_records_that_were_one_child_keep_no_late_records_apart() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = two().await;
+    for row in queue(&harness, "").await.rows {
+        let read = candidate(&harness, &row.id).await;
+        let answer = decide(&harness, &row.id, &body("link", &read, "")).await;
+        assert_eq!(StatusCode::OK, answer.status, "{}", answer.body);
+    }
+    assert_eq!(
+        owner(&harness, HOSPITAL_DOMAIN, "H-1").await,
+        owner(&harness, HOSPITAL_DOMAIN, "H-2").await,
+        "a steward said that they are one"
+    );
+    for value in ["H-1", "H-2"] {
+        removed(&harness, HOSPITAL_DOMAIN, value).await;
+    }
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &called("Baby girl", DAYS)).await;
+    joins(&harness, PRACTICE_DOMAIN, "P-1", "they were one").await;
+}
+
+#[tokio::test]
+async fn two_late_records_of_a_single_child_who_was_removed_join_each_other() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let mother = called("Testina", 11_000);
+    fed(&harness, HOSPITAL_DOMAIN, "M-1", &mother).await;
+    fed(&harness, HOSPITAL_DOMAIN, "H-1", &called("Baby girl", DAYS)).await;
+    removed(&harness, HOSPITAL_DOMAIN, "H-1").await;
+    fed(&harness, PRACTICE_DOMAIN, "P-1", &called("Baby girl", DAYS)).await;
+    joins(&harness, PRACTICE_DOMAIN, "P-1", "her mother is no twin").await;
 }

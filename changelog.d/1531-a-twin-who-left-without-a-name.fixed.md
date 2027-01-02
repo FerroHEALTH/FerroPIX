@@ -1,0 +1,1 @@
+- A late record that says "Baby girl" under the mother's number no longer joins one twin when the other was removed or got a number of their own while still called "Baby girl", or when the birth date of one was corrected. It waits for a data steward when one source had both children under the number at one time. A double registration that was removed and not merged waits too.

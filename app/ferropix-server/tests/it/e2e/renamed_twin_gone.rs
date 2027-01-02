@@ -303,7 +303,11 @@ async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
         .execute(pool)
         .await
         .expect("statistics");
-    let nobody: [String; 0] = [];
+    let other = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    let persons: Vec<&str> = other
+        .iter()
+        .map(|person| person.trim_start_matches("Patient/"))
+        .collect();
     let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) {ONCE_NUMBERED}"
     )))
@@ -311,7 +315,7 @@ async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
     .bind(version)
     .bind(record)
     .bind(version)
-    .bind(nobody.as_slice())
+    .bind(persons.as_slice())
     .fetch_all(pool)
     .await
     .expect("the plan reads");

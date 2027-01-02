@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::feed::FeedError;
-use crate::feed::pair::{once_numbered, with_replaced};
+use crate::feed::pair::{once_numbered, was_alike, with_replaced};
 use crate::feed::whose::former::versions;
 use crate::matching::conflict;
 use crate::matching::subject::{Name, Subject};
@@ -46,18 +46,24 @@ pub(super) fn by_name(
         .collect()
 }
 
+/// The records under the number with the names they had, the persons of the third children, and
+/// those of them who are another child than each person that joins.
+pub(super) type Thirds = (Vec<Other>, BTreeSet<PersonId>, BTreeSet<PersonId>);
+
 /// Gives each record of a third child beside `me` and the persons `joining` it by name the names
 /// that earlier versions of it had, in `ranked` and in the records `matches`, which it returns
 /// with the persons of those records. `None` when there is no such child, and no version is read.
 ///
 /// A third child was born on the day of `me` and shares no name with it now. It is under the
-/// number, or its record once was ([`once_numbered`], #1521). The persons `mine` are of `me`.
+/// number, or its record once was ([`once_numbered`], #1521). One that left the number or whose
+/// birth date was corrected may have the name still, when the store knows that it is another
+/// child (#1531). Those are the second persons returned. The persons `mine` are of `me`.
 pub(super) async fn called(
     connection: &mut PgConnection,
     ranked: &mut [Ranked],
     (me, matches): (&Me<'_>, &[Other]),
     (joining, mine): (&BTreeSet<PersonId>, &BTreeSet<PersonId>),
-) -> Result<Option<(Vec<Other>, BTreeSet<PersonId>)>, FeedError> {
+) -> Result<Option<Thirds>, FeedError> {
     let third = |record: RecordId, subject: &Subject| {
         record != me.record && conflict::otherwise_named(me.subject, subject)
     };
@@ -77,42 +83,63 @@ pub(super) async fn called(
         .map(|one| one.uuid().to_string())
         .collect();
     let shown = (me.record.uuid(), me.version);
-    for (record, head, person, stated) in
-        once_numbered(&mut *connection, [shown, shown], &same).await?
-    {
-        let (record, person) = (RecordId::from_uuid(record), PersonId::from_uuid(person));
-        let subject = Subject::from_patient(&demographics::patient(&stated)?, BTreeSet::new());
-        if found.contains_key(&record) || !third(record, &subject) {
+    let mut left: BTreeMap<RecordId, Other> = BTreeMap::new();
+    for row in once_numbered(&mut *connection, [shown, shown], &same).await? {
+        let (record, person) = (
+            RecordId::from_uuid(row.record),
+            PersonId::from_uuid(row.person),
+        );
+        let patient = demographics::patient(&row.stated)?;
+        let subject = Subject::from_patient(&patient, BTreeSet::new());
+        if found.contains_key(&record) {
             continue;
         }
-        found.insert(record, person);
-        if let Some(known) = ranked.iter_mut().find(|one| one.person == person) {
-            known.records.push((record, subject));
-        } else {
-            matches.push(Other {
-                record,
-                head: Head::Read(head),
-                person,
-                subject,
-                contradicts: false,
-                shares: Vec::new(),
-                own: Own::Unsaid,
-            });
+        let other = Other {
+            record,
+            head: Head::Read(row.head_version),
+            person,
+            subject,
+            contradicts: false,
+            shares: Vec::new(),
+            own: Own::Unsaid,
+        };
+        if third(record, &other.subject) {
+            found.insert(record, person);
+            put(ranked, &mut matches, other);
+        } else if row.another {
+            left.insert(record, other);
         }
     }
-    if found.is_empty() {
+    if found.is_empty() && left.is_empty() {
         return Ok(None);
     }
     let mut once: BTreeMap<RecordId, Vec<Name>> = BTreeMap::new();
-    let ids: Vec<Uuid> = found.keys().map(|record| record.uuid()).collect();
+    let read = found.keys().chain(left.keys());
+    let ids: Vec<Uuid> = read.map(|record| record.uuid()).collect();
     let replaced = with_replaced(&mut *connection, &ids).await?;
     let read = replaced.iter().map(|(_, one)| *one).collect();
     for (version, subject) in versions(connection, read).await? {
         let of = replaced.iter().filter(|(_, one)| *one == version.uuid());
         for (record, _) in of {
-            let names = once.entry(RecordId::from_uuid(*record)).or_default();
-            names.extend_from_slice(&subject.names);
+            let record = RecordId::from_uuid(*record);
+            if !left.contains_key(&record) || was_alike(&subject, me.subject) {
+                let names = once.entry(record).or_default();
+                names.extend_from_slice(&subject.names);
+            }
         }
+    }
+    let mut others = BTreeSet::new();
+    for (record, mut other) in left {
+        if once.contains_key(&record) {
+            // The late record states the day the child had before it was corrected.
+            other.subject.birth = me.subject.birth;
+            found.insert(record, other.person);
+            others.insert(other.person);
+            put(ranked, &mut matches, other);
+        }
+    }
+    if found.is_empty() {
+        return Ok(None);
     }
     let called = |record: RecordId, subject: &mut Subject| {
         if let Some(names) = once.get(&record) {
@@ -125,5 +152,18 @@ pub(super) async fn called(
     for other in &mut matches {
         called(other.record, &mut other.subject);
     }
-    Ok(Some((matches, found.into_values().collect())))
+    Ok(Some((matches, found.into_values().collect(), others)))
+}
+
+/// Puts the record `other` among those of its person in `ranked`, or in `matches` in place of
+/// what is there of it.
+fn put(ranked: &mut [Ranked], matches: &mut Vec<Other>, other: Other) {
+    if let Some(known) = ranked.iter_mut().find(|one| one.person == other.person) {
+        known.records.retain(|(record, _)| *record != other.record);
+        known.records.push((other.record, other.subject));
+    } else if let Some(known) = matches.iter_mut().find(|one| one.record == other.record) {
+        known.subject.birth = other.subject.birth;
+    } else {
+        matches.push(other);
+    }
 }

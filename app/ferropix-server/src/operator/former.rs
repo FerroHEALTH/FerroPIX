@@ -15,7 +15,7 @@ use fhir_types::r4::patient::Patient;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::feed::pair::{once_numbered, with_replaced};
+use crate::feed::pair::{once_numbered, was_alike, with_replaced};
 use crate::feed::waiting::reports::reported;
 use crate::matching::conflict;
 use crate::matching::subject::Subject;
@@ -231,7 +231,8 @@ fn former(history: &History, other: &Patient, seen: &mut BTreeSet<Uuid>) -> Vec<
 
 /// Returns the person of each child that is in none of `persons`, was born on the day of the two
 /// records, carries or once carried a number one of them carries, is called otherwise and had the
-/// name of the two before, with whether a death of it is known.
+/// name of the two before, with whether a death of it is known. One who left the number or whose
+/// birth date was corrected may have the name still, when the store knows that it is another child.
 ///
 /// A child the steward kept from the record of another Source than its own is ruled out: the late
 /// record is not about it. A child whose record was removed is not.
@@ -246,11 +247,14 @@ async fn third(
     if rows.is_empty() {
         return Ok(found);
     }
-    let records: Vec<Shown> = rows.iter().map(|(id, head, ..)| (*id, *head)).collect();
+    let records: Vec<Shown> = rows
+        .iter()
+        .map(|row| (row.record, row.head_version))
+        .collect();
     let histories = histories(connection, &records).await?;
     let subject = Subject::from_patient(one, BTreeSet::new());
-    for (record, _, person, _) in rows {
-        let Some(history) = histories.get(&record) else {
+    for row in rows {
+        let Some(history) = histories.get(&row.record) else {
             continue;
         };
         let now = named(&history.now, |code| code != "old");
@@ -259,8 +263,16 @@ async fn third(
         let called = [one, two]
             .iter()
             .any(|two| !former(history, two, &mut unshown).is_empty());
-        if called && conflict::otherwise_named(&now, &subject) {
-            *found.entry(person).or_insert(false) |= reported(&history.now).is_some();
+        let renamed = called && conflict::otherwise_named(&now, &subject);
+        let had_the_name = || {
+            let mut stated = history.stated.iter();
+            stated.any(|one| {
+                let then = Subject::from_patient(&one.patient, BTreeSet::new());
+                was_alike(&then, &subject)
+            })
+        };
+        if renamed || (row.another && had_the_name()) {
+            *found.entry(row.person).or_insert(false) |= reported(&history.now).is_some();
         }
     }
     Ok(found)

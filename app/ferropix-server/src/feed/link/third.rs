@@ -71,14 +71,6 @@ impl<'a> Side<'a> {
         side
     }
 
-    /// Returns whether a steward keeps the two apart, as the pairs `kept` say.
-    fn is_kept_from(&self, other: &Self, kept: &Pairs) -> bool {
-        kept.apart.iter().any(|(a, b)| {
-            (self.persons.contains(a) && other.persons.contains(b))
-                || (self.persons.contains(b) && other.persons.contains(a))
-        })
-    }
-
     /// Returns whether a record of each `holds` together.
     fn any(&self, other: &Self, holds: impl Fn(&Subject, &Subject) -> bool) -> bool {
         self.records
@@ -103,7 +95,7 @@ impl<'a> Side<'a> {
         });
         let child = children || self.any(other, |one, two| young(one) || young(two));
         let two = || {
-            self.is_kept_from(other, kept)
+            kept.part(&self.persons, &other.persons)
                 || self.held.contradicts(&other.held)
                 || conflict::births(&self.births, &other.births) == Some(Conflict::BirthOrder)
                 || self.any(other, |one, two| !conflict::conflicts(one, two).is_empty())
@@ -261,7 +253,7 @@ pub(super) fn waiting(
     let dragged = dragged(ranked, (me, matches), kept, &stays)?;
     let waits = |(person, side, stand): &&(PersonId, Side<'_>, Stand)| {
         let mut thirds = others.iter().filter(|(third, ..)| third != person);
-        if mine.is_kept_from(side, kept) || mine.held.contradicts(&side.held) {
+        if kept.part(&mine.persons, &side.persons) || mine.held.contradicts(&side.held) {
             false
         } else if own(*person) {
             dragged.contains_key(person)

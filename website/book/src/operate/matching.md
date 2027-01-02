@@ -186,11 +186,20 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   When no pair leads to her, the page says that there is another child. A number that too many patients hold
   does not lead to a child who no longer carries it.
 
-  **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
-  FerroPIX. Or one twin was removed, or got a number of their own, while still called "Baby". Or the birth date
-  of Emma was corrected, and the late record states the old one. Or the record of Emma was
-  [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
-  An open question between the twins still holds the late record in the second case.
+  **It also waits when one twin was removed, or got a number of their own, while still called "Baby",** and when
+  the birth date of one was corrected and the late record states the old one. FerroPIX takes that twin for
+  another child when one source had the two side by side under the number at one time, when you said "not a match",
+  or when the source of that twin stated a multiple birth. A single child who was removed and then
+  registered again was never there twice, so the late record joins. **Merge a double registration, do
+  not remove it.** A removed one looks like a twin who was removed, and each further late source then asks you.
+
+  **Four cases are not caught,** and the late record then joins the other child:
+  - Emma was never "Baby" in FerroPIX;
+  - the first twin had left the number, still called "Baby", before the second was registered under it;
+  - each twin was known to another source only, one left the number while still called "Baby" or got another
+    birth date, and neither you nor a source said that there are two;
+  - the record of Emma was [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know
+    that she was there.
 
   With `auto_link` on, a score alone can still join the late record when they share no number. Link the late
   record to the child it is about.

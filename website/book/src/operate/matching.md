@@ -182,9 +182,9 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   "Baby" too, also when that twin died, and whether or not the hospital keeps "Baby" as an old name of
   Emma: FerroPIX has the earlier versions of her record, and of a record the hospital merged into it. This holds
   for a child under five, or a pair that waits since then. Emma need not carry the number any more: it also
-  waits when she got her own number in its place, or her record was removed, before the late record came. No
-  pair leads to her then, and the page says that there is another child. It does not hold when too many
-  patients hold the number.
+  waits when she got her own number in its place, or her record was removed, before the late record came.
+  When no pair leads to her, the page says that there is another child. A number that too many patients hold
+  does not lead to a child who no longer carries it.
 
   **Three cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
   FerroPIX. Or the record of one twin was removed while that twin was still called "Baby". Or the record of

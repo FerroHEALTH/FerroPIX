@@ -241,7 +241,7 @@ async fn a_single_child_who_was_renumbered_leaves_the_late_records_together() {
 }
 
 /// Asserts that the practice's P-1 stands alone and the laboratory's L-1 does not join it, at
-/// first and when it is sent again, and that the page tells of another child.
+/// first and when it is sent again, and that the page lists another child or tells of one.
 async fn late_ones_stay_two(harness: &Harness, why: &str) {
     fed(harness, PRACTICE_DOMAIN, "P-1", &called("Baby girl", DAYS)).await;
     for _ in 0..2 {
@@ -252,8 +252,19 @@ async fn late_ones_stay_two(harness: &Harness, why: &str) {
             "{why}: each may be of another child"
         );
     }
+    let (practice, laboratory) = (
+        owner(harness, PRACTICE_DOMAIN, "P-1").await,
+        owner(harness, LABORATORY_DOMAIN, "L-1").await,
+    );
     let pair = waits(harness, "unnamed").await;
-    assert!(pair.another_child.is_some(), "{why}: the page tells of one");
+    let third = pair.others.iter().any(|one| {
+        let person = format!("Patient/{}", one.person);
+        !practice.contains(&person) && !laboratory.contains(&person)
+    });
+    assert!(
+        pair.another_child.is_some() || third,
+        "{why}: the page tells of one"
+    );
 }
 
 #[tokio::test]

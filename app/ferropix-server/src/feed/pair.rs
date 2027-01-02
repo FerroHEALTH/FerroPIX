@@ -165,6 +165,18 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
          UNION
          SELECT s.carrier, r.replaced_by FROM stands s
          JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NOT NULL
+     ), child (carrier, id, person_id) AS MATERIALIZED (
+         SELECT s.carrier, s.id, latest.person_id
+         FROM stands s
+         JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
+         JOIN LATERAL (
+             SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
+             ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
+         ) latest ON true
+         WHERE EXISTS (
+             SELECT 1 FROM stands x
+             JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, s.id])
+             WHERE x.id = s.id AND o.demographics ->> 'birthDate' = (SELECT date FROM born))
      ), moment AS NOT MATERIALIZED (
          SELECT c.record_id, c.domain_id, c.identifier_hmac, v.received_at AS since,
                 least('infinity', o.removed_at,
@@ -183,15 +195,11 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
          JOIN pix.source_record_version v ON v.record_id = c.record_id AND v.version = c.version
          JOIN pix.source_record o ON o.id = c.record_id
      )
-     SELECT r.id AS record, r.head_version, latest.person_id AS person,
+     SELECT r.id AS record, r.head_version, s.person_id AS person,
             v.demographics::text AS stated, other.another, side.others AS beside
-     FROM (SELECT DISTINCT id FROM stands) s
-     JOIN pix.source_record r ON r.id = s.id AND r.replaced_by IS NULL
+     FROM (SELECT DISTINCT id, person_id FROM child) s
+     JOIN pix.source_record r ON r.id = s.id
      JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
-     JOIN LATERAL (
-         SELECT l.person_id FROM pix.link l WHERE l.record_id = r.id
-         ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
-     ) latest ON true
      CROSS JOIN LATERAL (
          SELECT r.removed_at IS NOT NULL
              OR v.demographics ->> 'birthDate' IS DISTINCT FROM (SELECT date FROM born)
@@ -202,20 +210,16 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
                  WHERE c.record_id = r.id AND c.version = r.head_version) AS gone
      ) now
      CROSS JOIN LATERAL (
-         SELECT coalesce(bool_or(holder.person_id::text = ANY ($5)), false) AS theirs,
+         SELECT coalesce(bool_or(y.person_id::text = ANY ($5)), false) AS theirs,
                 coalesce(array_agg(DISTINCT y.id)
-                         FILTER (WHERE holder.person_id::text <> ALL ($5)), '{}') AS others
-         FROM stands x
+                         FILTER (WHERE y.person_id::text <> ALL ($5)), '{}') AS others
+         FROM child x
+         JOIN child y ON y.person_id <> x.person_id
+         JOIN pix.source_record o ON o.id = y.id AND o.domain_id = r.domain_id
          JOIN moment a ON a.record_id = x.carrier
          JOIN moment b
-           ON b.domain_id = a.domain_id AND b.identifier_hmac = a.identifier_hmac
-         JOIN stands y ON y.carrier = b.record_id
-         JOIN pix.source_record o
-           ON o.id = y.id AND o.domain_id = r.domain_id AND o.replaced_by IS NULL
-         JOIN LATERAL (
-             SELECT l.person_id FROM pix.link l WHERE l.record_id = y.id
-             ORDER BY upper_inf(l.valid) DESC, lower(l.valid) DESC LIMIT 1
-         ) holder ON holder.person_id <> latest.person_id
+           ON b.record_id = y.carrier AND b.domain_id = a.domain_id
+          AND b.identifier_hmac = a.identifier_hmac
          WHERE now.gone AND x.id = r.id
            AND greatest(a.since, b.since) < least(a.until, b.until)
      ) side
@@ -245,11 +249,7 @@ pub const ONCE_NUMBERED: &str = "WITH RECURSIVE number (domain_id, identifier_hm
            AND r.id IN (c.record_a, c.record_b)
      ) kept
      WHERE r.id NOT IN ($1, $3)
-       AND (v.demographics ->> 'birthDate' = (SELECT date FROM born) OR EXISTS (
-           SELECT 1 FROM stands x
-           JOIN pix.source_record_version o ON o.record_id = ANY (ARRAY[x.carrier, r.id])
-           WHERE x.id = r.id AND o.demographics ->> 'birthDate' = (SELECT date FROM born)))
-       AND latest.person_id::text <> ALL ($5)
+       AND s.person_id::text <> ALL ($5)
        AND (kept.times = 0
             OR (other.another AND kept.times < CASE WHEN $1 = $3 THEN 1 ELSE 2 END))
      ORDER BY r.id";

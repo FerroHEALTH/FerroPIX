@@ -20,7 +20,7 @@ ALTER TABLE pix.person_served ADD COLUMN IF NOT EXISTS deceased jsonb;
 CREATE INDEX IF NOT EXISTS person_served_deceased_idx ON pix.person_served (person_id)
     WHERE deceased IS NOT NULL;
 
-CREATE TABLE pix.death_left (
+CREATE TABLE IF NOT EXISTS pix.death_left (
     record_id uuid NOT NULL REFERENCES pix.source_record (id) ON DELETE CASCADE,
     person_id uuid NOT NULL REFERENCES pix.person (id) ON DELETE CASCADE,
     deceased jsonb NOT NULL,
@@ -28,11 +28,11 @@ CREATE TABLE pix.death_left (
     left_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (person_id, record_id)
 );
-CREATE INDEX death_left_record_idx ON pix.death_left (record_id);
+CREATE INDEX IF NOT EXISTS death_left_record_idx ON pix.death_left (record_id);
 
 -- The deaths that became visible by this file, sent once to each subscription, a message at a
 -- time, while nothing else waits for it.
-CREATE TABLE pix.death_load (
+CREATE TABLE IF NOT EXISTS pix.death_load (
     subscription_id uuid PRIMARY KEY REFERENCES pix.subscription (id) ON DELETE CASCADE,
     after_person uuid,
     asked_at timestamptz NOT NULL DEFAULT now(),
@@ -40,7 +40,7 @@ CREATE TABLE pix.death_load (
 );
 
 -- The death demographics state, NULL when they state none or that the patient lives.
-CREATE FUNCTION pix.death(jsonb) RETURNS jsonb
+CREATE OR REPLACE FUNCTION pix.death(jsonb) RETURNS jsonb
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     RETURN CASE WHEN $1 ? 'deceasedDateTime' OR $1->'deceasedBoolean' = 'true' THEN
         jsonb_strip_nulls(jsonb_build_object(
@@ -50,14 +50,14 @@ CREATE FUNCTION pix.death(jsonb) RETURNS jsonb
             '_deceasedBoolean', $1->'_deceasedBoolean')) END;
 
 -- The demographics with death in place of what they state of one, themselves without it.
-CREATE FUNCTION pix.with_death(demographics jsonb, death jsonb) RETURNS jsonb
+CREATE OR REPLACE FUNCTION pix.with_death(demographics jsonb, death jsonb) RETURNS jsonb
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     RETURN CASE WHEN death IS NULL THEN demographics ELSE
         (demographics - '{deceasedDateTime,_deceasedDateTime,deceasedBoolean,_deceasedBoolean}'::text[])
         || death END;
 
 -- Whether another record of the person reported a death itself and took it back after since.
-CREATE FUNCTION pix.death_taken_back(person uuid, record uuid, since timestamptz) RETURNS boolean
+CREATE OR REPLACE FUNCTION pix.death_taken_back(person uuid, record uuid, since timestamptz) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path = pg_catalog
 AS $$
@@ -72,7 +72,7 @@ AS $$
 $$;
 
 -- The person each of persons was merged into in the end, or themselves.
-CREATE FUNCTION pix.survivors(persons uuid[]) RETURNS uuid[]
+CREATE OR REPLACE FUNCTION pix.survivors(persons uuid[]) RETURNS uuid[]
     LANGUAGE sql STABLE
     SET search_path = pg_catalog
 AS $$
@@ -84,8 +84,8 @@ AS $$
     SELECT coalesce(array_agg(u.id ORDER BY u.id), '{}') FROM up u WHERE u.merged_into IS NULL
 $$;
 
--- As 0104_person_of_several_records.sql made it. A record that is removed leaves its death with
--- the person, and a death the leading record states anew or no more changes what is shown.
+-- As 0104_person_of_several_records.sql made it. A death the
+-- leading record states anew or no more changes what is shown.
 CREATE OR REPLACE FUNCTION pix.serve_records_changed() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
@@ -93,23 +93,6 @@ AS $$
 DECLARE
     persons uuid[];
 BEGIN
-    IF EXISTS (SELECT 1 FROM after_change n JOIN before_change o ON o.id = n.id
-               WHERE n.removed_at IS NOT NULL AND o.removed_at IS NULL) THEN
-        INSERT INTO pix.death_left (record_id, person_id, deceased, confidentiality)
-        SELECT n.id, l.person_id, pix.death(v.demographics), n.confidentiality
-        FROM after_change n
-        JOIN before_change o ON o.id = n.id
-        JOIN pix.identifier_domain d ON d.id = n.domain_id
-        JOIN pix.link l ON l.record_id = n.id AND upper_inf(l.valid)
-        JOIN pix.source_record_version v ON v.record_id = n.id AND v.version = n.head_version
-        WHERE n.removed_at IS NOT NULL AND o.removed_at IS NULL
-          AND pix.death(v.demographics) IS NOT NULL
-          AND NOT (d.kind = 'master'
-                   AND pix.death_taken_back(l.person_id, n.id, v.received_at))
-        ON CONFLICT (person_id, record_id) DO UPDATE
-            SET deceased = excluded.deceased, confidentiality = excluded.confidentiality,
-                left_at = excluded.left_at;
-    END IF;
     SELECT ARRAY(
         SELECT DISTINCT l.person_id
         FROM after_change n
@@ -265,8 +248,32 @@ AS $$
 $$;
 
 
+-- A record that is removed leaves its death with the person. Its link is still open here, and
+-- the person is served again when it closes.
+CREATE OR REPLACE FUNCTION pix.leave_death() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path = pg_catalog
+AS $$
+BEGIN
+    INSERT INTO pix.death_left (record_id, person_id, deceased, confidentiality)
+    SELECT NEW.id, l.person_id, pix.death(v.demographics), NEW.confidentiality
+    FROM pix.link l
+    JOIN pix.identifier_domain d ON d.id = NEW.domain_id
+    JOIN pix.source_record_version v ON v.record_id = NEW.id AND v.version = NEW.head_version
+    WHERE l.record_id = NEW.id AND upper_inf(l.valid) AND pix.death(v.demographics) IS NOT NULL
+      AND NOT (d.kind = 'master' AND pix.death_taken_back(l.person_id, NEW.id, v.received_at))
+    ON CONFLICT (person_id, record_id) DO UPDATE
+        SET deceased = excluded.deceased, confidentiality = excluded.confidentiality,
+            left_at = excluded.left_at;
+    RETURN NULL;
+END
+$$;
+CREATE OR REPLACE TRIGGER source_record_death_left AFTER UPDATE OF removed_at ON pix.source_record
+    FOR EACH ROW WHEN (OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL)
+    EXECUTE FUNCTION pix.leave_death();
+
 -- A merge and its undo move the deaths left with a person to the one who is shown.
-CREATE FUNCTION pix.serve_deaths_merged() RETURNS trigger
+CREATE OR REPLACE FUNCTION pix.serve_deaths_merged() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
 AS $$
@@ -278,12 +285,12 @@ BEGIN
     RETURN NULL;
 END
 $$;
-CREATE TRIGGER person_deaths_merged AFTER UPDATE OF merged_into ON pix.person
+CREATE OR REPLACE TRIGGER person_deaths_merged AFTER UPDATE OF merged_into ON pix.person
     FOR EACH ROW WHEN (OLD.merged_into IS DISTINCT FROM NEW.merged_into)
     EXECUTE FUNCTION pix.serve_deaths_merged();
 
 -- An erased record takes the death it left along.
-CREATE FUNCTION pix.serve_deaths_erased() RETURNS trigger
+CREATE OR REPLACE FUNCTION pix.serve_deaths_erased() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
 AS $$
@@ -294,7 +301,7 @@ BEGIN
     RETURN NULL;
 END
 $$;
-CREATE TRIGGER death_left_erased AFTER DELETE ON pix.death_left
+CREATE OR REPLACE TRIGGER death_left_erased AFTER DELETE ON pix.death_left
     REFERENCING OLD TABLE AS erased
     FOR EACH STATEMENT EXECUTE FUNCTION pix.serve_deaths_erased();
 
@@ -307,7 +314,8 @@ JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_ve
 CROSS JOIN LATERAL (SELECT o.person_id FROM pix.link o WHERE o.record_id = r.id
                     ORDER BY upper(o.valid) DESC LIMIT 1) AS l
 WHERE r.removed_at IS NOT NULL AND pix.death(v.demographics) IS NOT NULL
-  AND NOT (d.kind = 'master' AND pix.death_taken_back(l.person_id, r.id, v.received_at));
+  AND NOT (d.kind = 'master' AND pix.death_taken_back(l.person_id, r.id, v.received_at))
+ON CONFLICT DO NOTHING;
 
 -- The persons of whom a record that does not lead states a death, and those one was left with,
 -- a thousand at a time.
@@ -338,4 +346,5 @@ $$;
 INSERT INTO pix.death_load (subscription_id)
 SELECT s.id FROM pix.subscription s
 WHERE s.deleted_at IS NULL
-  AND EXISTS (SELECT 1 FROM pix.person_served p WHERE p.deceased IS NOT NULL);
+  AND EXISTS (SELECT 1 FROM pix.person_served p WHERE p.deceased IS NOT NULL)
+ON CONFLICT DO NOTHING;

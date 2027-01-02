@@ -249,7 +249,8 @@ pub(super) async fn still_active(store: &Store, applied: &Applied, patient: &Pat
 }
 
 /// Whether `patient`, of whom its Source says that they live, is served as dead after `applied`,
-/// since another Source states a death.
+/// since another Source states a death. A death its own record holds is none of these: the feed
+/// answers for that one.
 ///
 /// FHIR R4 `Patient.deceased[x]` is a modifier element, so the Source is told.
 pub(super) async fn served_dead(store: &Store, applied: &Applied, patient: &Patient) -> bool {
@@ -260,14 +261,21 @@ pub(super) async fn served_dead(store: &Store, applied: &Applied, patient: &Pati
     let Some(person) = applied.person.filter(|_| lives) else {
         return false;
     };
+    let record = applied.record.uuid();
     let dead: Result<Option<bool>, sqlx::Error> = sqlx::query_scalar(
-        "SELECT s.deceased IS NOT NULL OR pix.death(v.demographics) IS NOT NULL
+        "SELECT (s.deceased IS NOT NULL OR pix.death(v.demographics) IS NOT NULL)
+                AND NOT EXISTS (
+                    SELECT 1 FROM pix.source_record o
+                    JOIN pix.source_record_version h
+                      ON h.record_id = o.id AND h.version = o.head_version
+                    WHERE o.id = $2 AND pix.death(h.demographics) IS NOT NULL)
          FROM pix.person_served s
          JOIN pix.source_record r ON r.id = s.record_id
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          WHERE s.person_id = $1",
     )
     .bind(person.uuid())
+    .bind(record)
     .fetch_optional(store.pool())
     .await;
     // NOTE: no specification governs this: our own design; the change is committed, so a store

@@ -225,8 +225,9 @@ async fn before_the_upgrade(harness: &Harness) {
     let owner = admin(harness.postgres()).await;
     for statement in [
         "DROP TRIGGER person_deaths_merged ON pix.person",
+        "DROP TRIGGER source_record_death_left ON pix.source_record",
         "DROP TABLE pix.death_left, pix.death_load",
-        "DROP FUNCTION pix.serve_deaths_merged(), pix.serve_deaths_erased(),
+        "DROP FUNCTION pix.serve_deaths_merged(), pix.serve_deaths_erased(), pix.leave_death(),
              pix.death_taken_back(uuid, uuid, timestamptz), pix.survivors(uuid[]),
              pix.with_death(jsonb, jsonb), pix.death(jsonb)",
         "ALTER TABLE pix.person_served DROP COLUMN deceased",

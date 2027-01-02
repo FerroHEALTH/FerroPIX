@@ -10,7 +10,9 @@ use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::questions::{self, ANSWERED};
-use super::{CHANGED, MERGE, NEWBORNS, PAIR, PERSON, TWINS, TWO_NUMBERS, WITHDRAWN};
+use super::{
+    CHANGED, MERGE, NEWBORNS, PAIR, PERSON, RENAMED, TWINS, TWO_NUMBERS, UNNAMED, WITHDRAWN,
+};
 
 pub(super) fn domain(id: &str, system: &str, name: &str, kind: &str) -> serde_json::Value {
     json!({ "id": id, "system": system, "name": name, "kind": kind })
@@ -269,12 +271,14 @@ pub(super) fn candidates() -> serde_json::Value {
         .enumerate()
         .map(|(n, (name, born, gender, score, grade, at))| {
             let summary = json!({ "name": name, "birth_date": born, "gender": gender });
-            json!({
+            let row = json!({
                 "id": format!("0193f2b0-1a2b-7000-8000-00000001049{}", n + 1),
                 "a": { "domain": ehr, "summary": summary },
                 "b": { "domain": if n % 2 == 0 { &gp } else { &lab }, "summary": summary },
                 "score": score, "grade": grade, "status": "open", "changed": n == 3, "created_at": at,
-            })
+            });
+            let death = (n == 1).then(|| json!({ "date": "2026-12-04" }));
+            with(row, death.map(|death| ("/b/death".to_owned(), death)))
         })
         .collect();
     json!({ "total": 37, "offset": 0, "rows": rows, "last_decision_at": "2026-12-18T12:46:00Z" })
@@ -439,6 +443,46 @@ pub(super) fn newborns() -> serde_json::Value {
             .into_iter()
             .chain(long_names("Wilhelmina Alexandra", "Wilhelmina Alexandra")),
     )
+}
+
+/// A late record beside a child who had its name before, whose twin died and is another candidate,
+/// as is a deferred one.
+fn renamed() -> serde_json::Value {
+    let family = "Sample-Testperson van den Voorbeeldenberg-Proefstra";
+    let before = json!([{
+        "name": format!("Baby girl {family}"),
+        "first": "2026-03-03T08:10:00Z", "last": "2026-03-09T15:40:00Z"
+    }]);
+    let changes = [
+        ("/id", json!(RENAMED)),
+        ("/evidence/conflicts", json!(["number_alone"])),
+        ("/a/before", before.clone()),
+        ("/others/0/id", json!(UNNAMED)),
+        (
+            "/others/0/summary/name",
+            json!(format!("Baby girl {family}")),
+        ),
+        ("/others/0/death", json!({ "date": "2026-03-20" })),
+        ("/others/1/before", before),
+        ("/others/1/deferred_until", json!("2027-01-15T00:00:00Z")),
+    ]
+    .map(|(at, value)| (at.to_owned(), value));
+    let names = long_names("Wilhelmina Alexandra", "Baby girl");
+    with(candidate(), changes.into_iter().chain(names))
+}
+
+/// The same late record beside the twin who died, and a third child no pair leads to, who died too.
+fn unnamed() -> serde_json::Value {
+    let changes = [
+        ("/id", json!(UNNAMED)),
+        ("/evidence/conflicts", json!(["unnamed"])),
+        ("/a/death", json!({ "date": "2026-03-20" })),
+        ("/others", json!([])),
+        ("/another_child", json!({ "died": true })),
+    ]
+    .map(|(at, value)| (at.to_owned(), value));
+    let names = long_names("Baby girl", "Baby girl");
+    with(candidate(), changes.into_iter().chain(names))
 }
 
 /// A pair of two patients that a mistyped number made, closed once it was put right.
@@ -747,6 +791,8 @@ fn answers() -> Vec<(&'static str, String, serde_json::Value)> {
             format!("/operator/candidates/{NEWBORNS}"),
             newborns(),
         ),
+        ("GET", format!("/operator/candidates/{RENAMED}"), renamed()),
+        ("GET", format!("/operator/candidates/{UNNAMED}"), unnamed()),
         (
             "GET",
             format!("/operator/candidates/{WITHDRAWN}"),

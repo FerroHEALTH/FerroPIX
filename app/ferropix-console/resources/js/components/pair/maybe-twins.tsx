@@ -48,6 +48,7 @@ export function MaybeTwins({ pair }: Readonly<{ pair: Pair }>) {
                 <AlertDescription>
                     <p>{`${found.map((conflict) => t.evidence[conflict] ?? conflict).join('. ')}.`}</p>
                     <p>{p.twins}</p>
+                    {pair.another_child && !pair.another_child.died ? <p>{p.anotherChild}</p> : null}
                 </AlertDescription>
             </Alert>
             <Table>

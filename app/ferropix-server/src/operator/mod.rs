@@ -48,6 +48,7 @@ pub mod demographics;
 pub mod domains;
 pub mod erased_numbers;
 pub mod erasures;
+mod former;
 pub mod given_back;
 pub mod listing;
 pub mod matching;

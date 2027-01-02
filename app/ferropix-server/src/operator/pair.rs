@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use ferropix_operator_api::candidate::{
-    Agreement, CandidateRecord, IdentifierConflict, LinkEffect, OtherPair, PairSide,
+    Agreement, CandidateRecord, Evidence, IdentifierConflict, LinkEffect, OtherPair, PairSide,
     PersonIdentifier,
 };
 use ferropix_operator_api::patient::{DomainKind, DomainRef, Masked};
@@ -24,9 +24,11 @@ use ferropix_operator_api::person::{IdentifierHandle, IdentifierRow};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::operator::candidates::{IN_QUEUE, QUEUE_ORDER, evidence};
+use crate::feed::waiting::reports::reported;
+use crate::operator::candidates::{QUEUE_ORDER, evidence};
 use crate::operator::person::{UTC, carried};
 use crate::operator::{OperatorError, demographics, domain_kind, grade, opened};
+use crate::store::demographics::patient;
 use crate::store::held;
 use crate::store::record::PersonId;
 use crate::store::seal::Sealer;
@@ -211,6 +213,8 @@ fn authoritative(records: &[&CandidateRecord], carried: &[IdentifierRow]) -> Vec
 struct OtherRow {
     id: Uuid,
     shares_a: bool,
+    record: Uuid,
+    head_version: i32,
     person: Uuid,
     domain_id: Uuid,
     system: String,
@@ -221,26 +225,40 @@ struct OtherRow {
     grade: String,
     evidence: Option<Vec<u8>>,
     created_at: String,
+    deferred_until: Option<String>,
 }
 
-/// Reads the pairs in the queue other than `id` that hold `record_a` or
+/// What a pair beside the one shown rests on.
+pub(super) struct Beside {
+    /// Its other record and the version listed.
+    pub(super) record: (Uuid, i32),
+    /// Whether it shares the first record of the one shown, else the second.
+    pub(super) shares_a: bool,
+    /// Its evidence.
+    pub(super) evidence: Evidence,
+}
+
+/// Reads the pairs that wait, deferred ones too, other than `id` and hold `record_a` or
 /// `record_b`, in the queue's order.
 ///
 /// # Errors
 ///
 /// Returns [`OperatorError`] when the store cannot be read or a stored
 /// value does not read.
-pub async fn others(
+pub(super) async fn others(
     connection: &mut PgConnection,
     id: Uuid,
     record_a: Uuid,
     record_b: Uuid,
-) -> Result<Vec<OtherPair>, OperatorError> {
+) -> Result<Vec<(OtherPair, Beside)>, OperatorError> {
     let rows: Vec<OtherRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.id, $2 IN (c.record_a, c.record_b) AS shares_a,
+                r.id AS record, r.head_version,
                 l.person_id AS person, d.id AS domain_id, d.system, d.name, d.kind,
                 v.demographics::text AS demographics, c.score, c.grade, c.evidence,
-                to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at
+                to_char(c.created_at AT TIME ZONE 'UTC', '{UTC}') AS created_at,
+                CASE WHEN c.status = 'deferred' THEN
+                    to_char(c.deferred_until AT TIME ZONE 'UTC', '{UTC}') END AS deferred_until
          FROM pix.candidate c
          CROSS JOIN LATERAL (
              SELECT CASE WHEN c.record_a IN ($2, $3) THEN c.record_b ELSE c.record_a END AS record
@@ -249,7 +267,7 @@ pub async fn others(
          JOIN pix.identifier_domain d ON d.id = r.domain_id
          JOIN pix.source_record_version v ON v.record_id = r.id AND v.version = r.head_version
          JOIN pix.link l ON l.record_id = o.record AND upper_inf(l.valid)
-         WHERE {IN_QUEUE} AND c.id <> $1
+         WHERE c.status IN ('open', 'deferred') AND c.id <> $1
            AND (c.record_a IN ($2, $3) OR c.record_b IN ($2, $3))
          ORDER BY {QUEUE_ORDER}"
     )))
@@ -261,7 +279,8 @@ pub async fn others(
     rows.into_iter()
         .map(|row| {
             let read = evidence(row.evidence.as_deref())?;
-            Ok(OtherPair {
+            let patient = patient(&row.demographics)?;
+            let pair = OtherPair {
                 id: row.id.to_string(),
                 shares: if row.shares_a {
                     PairSide::A
@@ -275,19 +294,28 @@ pub async fn others(
                     name: row.name,
                     kind: domain_kind(&row.kind)?,
                 },
-                summary: demographics::summary(Some(&row.demographics))?,
+                summary: demographics::shown(demographics::of(&patient)),
+                death: reported(&patient),
+                before: Vec::new(),
                 score: row.score,
                 grade: grade(&row.grade)?,
                 differs: read
                     .fields
-                    .into_iter()
+                    .iter()
                     .filter(|field| {
                         matches!(field.agreement, Agreement::Disagree | Agreement::Partial)
                     })
-                    .map(|field| field.field)
+                    .map(|field| field.field.clone())
                     .collect(),
                 created_at: row.created_at,
-            })
+                deferred_until: row.deferred_until,
+            };
+            let beside = Beside {
+                record: (row.record, row.head_version),
+                shares_a: row.shares_a,
+                evidence: read,
+            };
+            Ok((pair, beside))
         })
         .collect()
 }
@@ -336,6 +364,8 @@ mod tests {
             },
             demographics: Demographics::default(),
             birth: Birth::NotStated,
+            death: None,
+            before: Vec::new(),
             began_at: String::from("2026-06-01T00:00:00Z"),
             person: person.to_owned(),
             person_status: PersonStatus::Active,

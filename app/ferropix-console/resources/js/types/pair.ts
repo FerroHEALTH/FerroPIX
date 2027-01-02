@@ -3,6 +3,7 @@
 
 import type { Grade } from '@/types/overview';
 import type { Demographics, DomainRef, IdentifierConflict, IdentifierRow, PersonStatus, Summary } from '@/types/person';
+import type { Death } from '@/types/question';
 
 /** Where a pair stands, as `ferropix_operator_api::candidate::Status` writes it. */
 export type PairStatus = 'open' | 'linked' | 'not-a-match' | 'deferred' | 'withdrawn';
@@ -14,6 +15,8 @@ export type Verdict = 'link' | 'not-a-match' | 'defer';
 export interface Side {
     domain: DomainRef;
     summary: Summary;
+    /** The death the record states now. */
+    death?: Death;
 }
 
 /** One row of the queue. */
@@ -72,6 +75,13 @@ export interface PersonIdentifier {
 /** What a record states of a multiple birth, as `ferropix_operator_api::candidate::Birth` writes it. */
 export type Birth = 'not_stated' | 'unread' | 'single' | 'several' | { order: number };
 
+/** A name a record does not state any more, with when its source first and last did. */
+export interface FormerName {
+    name: string;
+    first: string;
+    last: string;
+}
+
 /** One record of a pair, with the person it is in. */
 export interface PairRecord {
     id: string;
@@ -80,6 +90,9 @@ export interface PairRecord {
     domain: DomainRef;
     demographics: Demographics;
     birth: Birth;
+    death?: Death;
+    /** The names it had before that the other record of the pair has now. */
+    before?: FormerName[];
     /** When its source first told of the patient. */
     began_at: string;
     person: string;
@@ -88,17 +101,20 @@ export interface PairRecord {
     records: number;
 }
 
-/** Another open pair one of this pair's records is in. */
+/** Another pair that waits, a deferred one too, and holds one of this pair's records. */
 export interface OtherPair {
     id: string;
     shares: 'a' | 'b';
     person: string;
     domain: DomainRef;
     summary: Summary;
+    death?: Death;
+    before?: FormerName[];
     score: number;
     grade: Grade;
     differs: string[];
     created_at: string;
+    deferred_until?: string;
 }
 
 /** What linking the pair does. */
@@ -127,6 +143,8 @@ export interface Pair {
     merges: boolean;
     link: LinkEffect;
     others: OtherPair[];
+    /** A child no pair leads to who had the name of the two before, and whether a death of it is known. */
+    another_child?: { died: boolean };
     created_at: string;
     decided_by?: string;
     decided_at?: string;

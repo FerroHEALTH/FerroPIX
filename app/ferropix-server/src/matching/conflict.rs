@@ -135,8 +135,10 @@ fn is_own(name: &Name, a: &Subject, b: &Subject) -> bool {
     given.is_some_and(|given| a.is_named(given) || b.is_named(given))
 }
 
-/// Returns whether a name of `a` and one of `b` are [`one_name`] and `holds` of the two.
-fn shared_name(a: &Subject, b: &Subject, holds: impl Fn(&Name, &Name) -> bool) -> bool {
+/// Returns whether a name of `a` and one of `b` state one family name and one first given name,
+/// and `holds` of the two.
+#[must_use]
+pub fn shared_name(a: &Subject, b: &Subject, holds: impl Fn(&Name, &Name) -> bool) -> bool {
     a.names
         .iter()
         .any(|x| b.names.iter().any(|y| one_name(x, y) && holds(x, y)))

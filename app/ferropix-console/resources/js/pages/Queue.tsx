@@ -27,6 +27,7 @@ import { useEffect, useRef } from 'react';
 import { FieldTable } from '@/components/pair/compare';
 import { DecisionBar, shortId } from '@/components/pair/decide';
 import { PairNotices } from '@/components/pair/notices';
+import { RowDeaths } from '@/components/pair/past';
 import { useConsoleMessages } from '@/lang';
 import { sexWord } from '@/lib/words';
 import type { Domains } from '@/types/domain';
@@ -178,11 +179,14 @@ export default function Queue({
             cell: ({ row }) => {
                 const summary = row.original.a.summary;
                 return (
-                    <PersonSummary
-                        name={summary.name ?? q.unnamed}
-                        birthDate={summary.birth_date ? format.date(summary.birth_date) : q.noBirthDate}
-                        sex={sexWord(t, summary.gender)}
-                    />
+                    <>
+                        <RowDeaths row={row.original} />
+                        <PersonSummary
+                            name={summary.name ?? q.unnamed}
+                            birthDate={summary.birth_date ? format.date(summary.birth_date) : q.noBirthDate}
+                            sex={sexWord(t, summary.gender)}
+                        />
+                    </>
                 );
             },
         },

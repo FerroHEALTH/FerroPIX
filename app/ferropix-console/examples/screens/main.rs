@@ -165,10 +165,12 @@ fn oldest() -> Vec<CandidateRow> {
                 a: Side {
                     domain: domain(a),
                     summary: summary.clone(),
+                    death: None,
                 },
                 b: Side {
                     domain: domain(b),
                     summary,
+                    death: None,
                 },
                 score,
                 grade: Grade::Probable,
@@ -193,6 +195,12 @@ const TWINS: &str = "0193f2b0-1a2b-7000-8000-000000010493";
 
 /// A pair that waits because the two records may be of two children of one birth.
 const NEWBORNS: &str = "0193f2b0-1a2b-7000-8000-000000010495";
+
+/// A late record beside a child who had its name before.
+const RENAMED: &str = "0193f2b0-1a2b-7000-8000-000000010497";
+
+/// The same late record beside the twin who died.
+const UNNAMED: &str = "0193f2b0-1a2b-7000-8000-000000010498";
 
 /// A pair that closed by itself.
 const WITHDRAWN: &str = "0193f2b0-1a2b-7000-8000-000000010496";

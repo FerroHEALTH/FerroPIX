@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::feed::FeedError;
+use crate::feed::pair::with_replaced;
 use crate::feed::whose::former::versions;
-use crate::feed::{FeedError, store};
 use crate::matching::conflict;
 use crate::matching::subject::{Name, Subject};
 use crate::store::record::{PersonId, RecordId};
@@ -72,7 +73,8 @@ pub(super) async fn called(
         return Ok(None);
     }
     let mut once: BTreeMap<RecordId, Vec<Name>> = BTreeMap::new();
-    let replaced = with_replaced(&mut *connection, found.keys()).await?;
+    let ids: Vec<Uuid> = found.keys().map(|record| record.uuid()).collect();
+    let replaced = with_replaced(&mut *connection, &ids).await?;
     let read = replaced.iter().map(|(_, one)| *one).collect();
     for (version, subject) in versions(connection, read).await? {
         let of = replaced.iter().filter(|(_, one)| *one == version.uuid());
@@ -94,26 +96,4 @@ pub(super) async fn called(
         called(other.record, &mut other.subject);
     }
     Ok(Some((matches, found.into_values().collect())))
-}
-
-/// Returns each of `records` with itself and with every record its Source merged into it, until
-/// that merge is undone: what the hospital first called a child can be on such a record.
-async fn with_replaced(
-    connection: &mut PgConnection,
-    records: impl Iterator<Item = &RecordId>,
-) -> Result<Vec<(Uuid, Uuid)>, FeedError> {
-    sqlx::query_as(
-        "WITH RECURSIVE held (record, id) AS (
-             SELECT r, r FROM unnest($1::uuid[]) AS r
-             UNION
-             SELECT h.record, r.id FROM held h
-             JOIN pix.merge_effect e ON e.replaced_by = h.id
-             JOIN pix.source_record r ON r.id = e.record_id AND r.replaced_by = h.id
-         )
-         SELECT record, id FROM held ORDER BY record, id",
-    )
-    .bind(records.map(|record| record.uuid()).collect::<Vec<_>>())
-    .fetch_all(connection)
-    .await
-    .map_err(store)
 }

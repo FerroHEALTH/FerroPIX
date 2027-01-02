@@ -17,11 +17,13 @@ import {
 } from '@ferrohealth/ui';
 import { handleKey, personIdPrefix } from '@/lib/person';
 
+import { DeathBadge } from '@/components/question/death';
 import { useConsoleMessages } from '@/lang';
 import { masked, sexWord } from '@/lib/words';
 import type { OtherPair, Pair, PairRecord, PersonIdentifier } from '@/types/pair';
 
 import { shortId } from './decide';
+import { NamesBefore } from './past';
 
 /** One record's person: its id, its records and every identifier it holds. */
 function PersonCard({ record }: Readonly<{ record: PairRecord }>) {
@@ -136,12 +138,19 @@ export function OtherPairs({ pair }: Readonly<{ pair: Pair }>) {
                 </AppLink>
             </TableCell>
             <TableCell>
+                <DeathBadge death={other.death} />
                 <PersonSummary
                     name={other.summary.name ?? t.queue.unnamed}
                     birthDate={other.summary.birth_date ? format.date(other.summary.birth_date) : t.queue.noBirthDate}
                     sex={sexWord(t, other.summary.gender)}
                     id={personIdPrefix(other.person)}
                 />
+                <NamesBefore names={other.before} />
+                {other.deferred_until ? (
+                    <StatusBadge tone="warn">
+                        {`${t.queue.statuses.deferred} ${t.queue.until(format.date(other.deferred_until))}`}
+                    </StatusBadge>
+                ) : null}
             </TableCell>
             <TableCell>{other.domain.name}</TableCell>
             <TableCell oneLine className="tabular-nums">

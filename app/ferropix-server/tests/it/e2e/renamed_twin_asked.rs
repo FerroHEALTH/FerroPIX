@@ -26,11 +26,11 @@ use super::unread::fed;
 use super::{BSN_SYSTEM, bsn};
 
 /// The age in days of the children, whose late record comes after 180 days.
-const DAYS: i64 = 400;
+pub(super) const DAYS: i64 = 400;
 
 /// What the hospital states of a child under their `value` with the number `index` in place of
 /// the mother's.
-fn numbered(given: &str, value: &str, index: usize) -> Value {
+pub(super) fn numbered(given: &str, value: &str, index: usize) -> Value {
     let mut child = called(given, DAYS);
     child["identifier"] = json!([
         {"system": HOSPITAL_DOMAIN, "value": value},
@@ -40,7 +40,7 @@ fn numbered(given: &str, value: &str, index: usize) -> Value {
 }
 
 /// Feeds the laboratory's L-1, who says "Baby girl".
-async fn late(harness: &Harness) {
+pub(super) async fn late(harness: &Harness) {
     fed(
         harness,
         LABORATORY_DOMAIN,
@@ -51,7 +51,7 @@ async fn late(harness: &Harness) {
 }
 
 /// The hospital's H-1 and H-2 as "Baby girl", and then H-1 as `since`.
-async fn since(since: &Value) -> Harness {
+pub(super) async fn since(since: &Value) -> Harness {
     let harness = Harness::start(synthetic_seeds()).await;
     for value in ["H-1", "H-2"] {
         fed(&harness, HOSPITAL_DOMAIN, value, &called("Baby girl", DAYS)).await;
@@ -70,7 +70,7 @@ async fn joins_neither(harness: &Harness, why: &str) {
 }
 
 /// Answers the pair of the laboratory's record with the hospital's `value` with `verdict`.
-async fn answered(harness: &Harness, value: &str, verdict: &str) {
+pub(super) async fn answered(harness: &Harness, value: &str, verdict: &str) {
     let person = owner(harness, HOSPITAL_DOMAIN, value).await;
     let conflict = if value == "H-1" {
         "number_alone"

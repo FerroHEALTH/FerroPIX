@@ -23,6 +23,7 @@ import { GitCompareIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { shortId } from '@/components/pair/decide';
+import { RowDeaths } from '@/components/pair/past';
 import { useConsoleMessages } from '@/lang';
 import { postJson } from '@/lib/fetch';
 import { sexWord } from '@/lib/words';
@@ -282,6 +283,7 @@ export default function Overview({ overview }: Readonly<{ overview: OverviewDocu
                                 </AppLink>
                             </TableCell>
                             <TableCell>
+                                <RowDeaths row={pair} />
                                 <PersonSummary
                                     name={pair.a.summary.name ?? t.queue.unnamed}
                                     birthDate={

@@ -6,6 +6,7 @@ import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
 
 import { ConflictAlert } from '@/components/identifier-conflict';
 import { MaybeTwins } from '@/components/pair/maybe-twins';
+import { PairDeaths, RecordsBefore } from '@/components/pair/past';
 import { useConsoleMessages } from '@/lang';
 import type { Pair } from '@/types/pair';
 
@@ -18,17 +19,22 @@ export function PairNotices({ pair }: Readonly<{ pair: Pair }>) {
     const format = useFormat();
     if (pair.status === 'withdrawn') {
         return (
-            <Alert>
-                <InfoIcon aria-hidden="true" />
-                <AlertTitle>{p.withdrawnTitle(pair.decided_at ? format.moment(pair.decided_at) : '')}</AlertTitle>
-                <AlertDescription>{p.withdrawn}</AlertDescription>
-            </Alert>
+            <>
+                <PairDeaths pair={pair} />
+                <Alert>
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>{p.withdrawnTitle(pair.decided_at ? format.moment(pair.decided_at) : '')}</AlertTitle>
+                    <AlertDescription>{p.withdrawn}</AlertDescription>
+                </Alert>
+            </>
         );
     }
     return (
         <>
+            <PairDeaths pair={pair} />
             <ConflictAlert conflicts={pair.link.conflicts} />
             <MaybeTwins pair={pair} />
+            <RecordsBefore pair={pair} />
             {pair.gone ? (
                 <Alert variant="destructive">
                     <TriangleAlertIcon aria-hidden="true" />

@@ -36,7 +36,9 @@ side, the fields that differ first, with what linking would do and why the
 pair scored as it did: each field's weight and the review and auto-link
 thresholds. **Identifiers** shows the two persons the records are in,
 with their identifiers masked, and what a link would move or keep.
-**Other candidates** lists the other open pairs either record is in.
+**Other candidates** lists the other pairs that wait and hold either record, deferred ones too.
+
+A death that a record states stands first and in red, on the page and in the queue.
 
 When the two persons hold different numbers in a domain that gives a person
 one, such as two BSNs, the page, the side panel and the link dialog say so
@@ -121,8 +123,10 @@ of each patient.
   sources' own records and of `authoritative` domains; for another number a record carries,
   look in its source.
 - **A late "Baby girl" beside two children of one birth:** it can be of either, also of the one who has a name
-  now, and the page does not show that she was "Baby girl" before. Open **Other candidates** first: the
-  record waits beside each child. Ask the source which child it is about. Link it to that one, and
+  now. The page shows that she was "Baby girl" before, with the days her source said so, and shows no other
+  earlier name of hers. Open **Other candidates** first: the record waits beside each child. When no pair
+  leads to that child any more, the page says only that there is another child, and whether a death is
+  reported for that child. Ask the source which child it is about. Link it to that one, and
   choose **Not a match** on the other pair. Choose **Defer** when nobody knows.
 
 ## Same patient?

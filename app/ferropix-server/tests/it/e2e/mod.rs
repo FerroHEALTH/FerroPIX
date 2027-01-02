@@ -76,6 +76,7 @@ mod registry;
 mod related;
 mod renamed_twin;
 mod renamed_twin_asked;
+mod renamed_twin_gone;
 mod renamed_twin_shown;
 mod reseal;
 mod returned;

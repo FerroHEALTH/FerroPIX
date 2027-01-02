@@ -31,7 +31,7 @@ use super::unread::fed;
 use super::{BSN_SYSTEM, bsn};
 
 /// Removes the record `value` of `system` over ITI-104.
-async fn removed(harness: &Harness, system: &str, value: &str) {
+pub(super) async fn removed(harness: &Harness, system: &str, value: &str) {
     let uri = format!("/fhir/Patient?{}", condition(system, value));
     let answer = harness
         .send(Method::DELETE, &uri, Some(&harness.source()), &[], None)

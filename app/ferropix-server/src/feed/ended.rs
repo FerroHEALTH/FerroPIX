@@ -255,13 +255,16 @@ pub(super) async fn own_period(
     Ok(period.fetch_one(connection).await?)
 }
 
+/// A period as stored: what was stated, and when it begins, may be over and is over.
+type HeldRow = (String, Option<i64>, Option<i64>, Option<i64>);
+
 /// Returns the end held of the identifier the locked `record` is fed under, `None` when its
 /// Source stated none and when the next period of it has begun, which the pass writes.
 pub(super) async fn held(
     connection: &mut PgConnection,
     record: RecordId,
 ) -> Result<Option<Validity>, StoreError> {
-    let row: Option<(String, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(concat!(
+    let row: Option<HeldRow> = sqlx::query_as(concat!(
         "SELECT coalesce(b.period, r.own_period),
                     (extract(epoch FROM CASE WHEN b.from_at > r.own_over_at THEN b.from_at
                                              ELSE r.own_from_at END) * 1000000)::bigint,

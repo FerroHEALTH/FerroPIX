@@ -50,7 +50,8 @@ and answered to that consumer alone ([Pseudonyms](pseudonyms.md)).
 | the domain is known, the identifier is not, or was removed | `404`, `not-found`, "sourceIdentifier Patient Identifier not found" (§2:3.83.4.2.2.2) |
 | the source domain is unknown or retired | `400`, `code-invalid`, "sourceIdentifier Assigning Authority not found" (§2:3.83.4.2.2.3) |
 | a target domain is unknown or retired | `403`, `code-invalid`, "targetSystem not found" (§2:3.83.4.2.2.4) |
-| a carried identifier sits in two persons the steward has not resolved, or passes from one to the other in [the hours around its last day](#a-number-that-passes-to-another-patient) | `409`, `multiple-matches` |
+| a carried identifier sits in two persons the steward has not resolved | `409`, `multiple-matches` |
+| a number passes from one patient to another in [the hours around its last day](#a-number-that-passes-to-another-patient) | `409`, `transient`, with `Retry-After` |
 | a malformed request: no `sourceIdentifier`, two, no system, an unknown parameter | `400`, with the issue naming the fault |
 
 The merged-identifier and `409` rows are FerroPIX's own policy: PIXm
@@ -63,7 +64,27 @@ conflict case.
 get with yours.** When the domain of the number has no time zone, its former holder is
 found for up to 26 hours after that day ended, at the latest until 12:00 UTC on the day
 after. When FerroPIX does not know the next holder yet you get the wrong patient with a
-`200`, and when it does a `409`. No steward resolves that `409`: it ends by itself. When
+`200`, and when it does a `409`. What you do with that `409` depends on its issue code:
+
+- **`transient`:** nobody has to do anything. `Retry-After` is the date and time from which one
+  patient has the number, by the clock of the server. Ask again then, and do not
+  use what an earlier answer gave you for the number: that can be the former patient.
+- **`multiple-matches`, without `Retry-After`:** FerroPIX does not know that the number is being
+  handed on. A data steward may have to say whose it is, so show that the patient is not settled.
+
+FerroPIX gives `transient` only when the source of the next patient states the day from which they
+have the number, and that day comes after the last day of the former one. In these cases you get
+`multiple-matches`, although it can also end by itself when the last day is over everywhere:
+
+- the next patient has no start, or one on or before the last day of the former one
+- the next patient's own end comes no later than the moment the last day is over everywhere
+- another period of the number begins before that moment, or a third patient has it
+- one source sends over HL7 v2 with an offset in MSH-7 and the other a date without a zone: the two
+  days then do not meet
+- before the release that brought `transient`, FerroPIX stored the start of a number that was already
+  valid, or the last day of one that a patient carries beside the number they are fed under
+
+ITI-9 answers `AE` with code `207` for both, and ERR-8 names the same moment for the first. When
 another Source states the number without an end, its former holder is found without a
 limit. The operator ends the 26 hours with
 [a time zone for the domain](../operate/matching.md#a-date-without-a-time-zone).

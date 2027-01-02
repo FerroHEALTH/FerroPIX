@@ -58,7 +58,9 @@ impl<'h> Clock<'h> {
         let seconds = moment.duration_since(self.now).as_secs();
         for statement in [
             "UPDATE pix.identifier_period
-             SET over_at = over_at - $1::bigint * interval '1 second',
+             SET from_at = from_at - $1::bigint * interval '1 second',
+                 over_at = over_at - $1::bigint * interval '1 second',
+                 doubt_at = doubt_at - $1::bigint * interval '1 second',
                  due_at = due_at - $1::bigint * interval '1 second'",
             "UPDATE pix.identifier_ahead
              SET from_at = from_at - $1::bigint * interval '1 second',
@@ -66,7 +68,8 @@ impl<'h> Clock<'h> {
                  doubt_at = doubt_at - $1::bigint * interval '1 second',
                  due_at = due_at - $1::bigint * interval '1 second'",
             "UPDATE pix.source_record
-             SET own_doubt_at = own_doubt_at - $1::bigint * interval '1 second',
+             SET own_from_at = own_from_at - $1::bigint * interval '1 second',
+                 own_doubt_at = own_doubt_at - $1::bigint * interval '1 second',
                  own_over_at = own_over_at - $1::bigint * interval '1 second'
              WHERE own_period IS NOT NULL",
         ] {

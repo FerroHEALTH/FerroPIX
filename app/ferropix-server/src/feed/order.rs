@@ -25,7 +25,7 @@ use crate::feed::whose::periods::{Periods, start};
 use crate::feed::write::{self, Carried, Locked};
 use crate::store::StoreError;
 use crate::store::identifier::{Ending, last_day};
-use crate::store::record::{DomainId, RecordId};
+use crate::store::record::RecordId;
 
 /// The period held of the identifier a record is fed under.
 #[derive(sqlx::FromRow)]
@@ -223,16 +223,6 @@ impl Standing {
     /// period that ended before the next one begins is, whatever its time.
     pub(super) fn leads(&self) -> bool {
         self.order.told != Some(Why::Older)
-    }
-
-    /// Returns the first moment at which the period of `one` may be over when it is the one the
-    /// message states of the identifier `own` it feeds.
-    pub(super) fn doubt(&self, own: (DomainId, [u8; 32]), one: &Carried) -> Option<Timestamp> {
-        let longest = self.periods.as_ref()?.longest.as_ref()?;
-        let stated = one.validity.as_ref()?.period == longest.period;
-        longest
-            .doubt_from
-            .filter(|_from| stated && own == (one.domain, one.hmac))
     }
 
     /// Puts the identifier back into those `identity` carries when the message states the period

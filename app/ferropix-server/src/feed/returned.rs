@@ -254,7 +254,7 @@ async fn patient(
     };
     match xref::query(connection, store, &ask).await?.lookup {
         Lookup::Found(found) => Ok(found.person),
-        Lookup::Ambiguous => Err(ReturnError::SeveralPatients),
+        Lookup::Ambiguous { .. } => Err(ReturnError::SeveralPatients),
         Lookup::UnknownDomain | Lookup::NotFound => Err(ReturnError::NoPatient),
     }
 }

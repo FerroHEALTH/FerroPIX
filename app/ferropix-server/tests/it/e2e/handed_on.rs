@@ -219,6 +219,43 @@ async fn a_period_that_waited_says_when_it_ends_before_and_after_the_pass() {
 }
 
 #[tokio::test]
+async fn a_next_patient_whose_own_period_ends_before_the_moment_leaves_the_number_to_nobody() {
+    if !e2e_enabled() {
+        return;
+    }
+    let harness = Harness::start(synthetic_seeds()).await;
+    let day = last_day();
+    let (ends, begins) = periods(day);
+    let over = over_everywhere(day);
+    let hour = SignedDuration::from_hours(1);
+    let before = over.checked_sub(hour).expect("an instant").to_string();
+    handed(
+        &harness,
+        &[ends],
+        &[json!({"start": begins["start"], "end": before})],
+    )
+    .await;
+    let answer = asked(&harness, 0).await;
+    assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
+    let at = over.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    assert_eq!((String::from("transient"), Some(at)), said(&answer));
+    let after = over
+        .checked_add(SignedDuration::from_mins(1))
+        .expect("an instant");
+    Clock::of(&harness).before_the_pass(after).await;
+    for passed in [false, true] {
+        let answer = asked(&harness, 0).await;
+        assert_eq!(
+            StatusCode::NOT_FOUND,
+            answer.status,
+            "the pass has run: {passed}"
+        );
+        assert_eq!("not-found", answer.issue().0);
+        ended::step(&harness.store).await.expect("a step");
+    }
+}
+
+#[tokio::test]
 async fn a_period_from_before_the_upgrade_names_no_moment() {
     if !e2e_enabled() {
         return;

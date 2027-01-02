@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 
--- The grants again, last in the set (0029_grants.sql says why), after 0134
+-- The grants again, last in the set (0029_grants.sql says why), after 0132
 -- added a column to pix.identifier_period.
 
 DO $$

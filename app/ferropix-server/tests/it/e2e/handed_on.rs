@@ -24,12 +24,14 @@ use jiff::tz::Offset;
 use jiff::{SignedDuration, Timestamp, ToSpan as _};
 use serde_json::{Value, json};
 
+use super::decisions::queue;
 use super::hl7v2::{V2, bsn_cx, code, pix_query};
 use super::new_year::{Clock, asked, at, searched};
 use super::own_number::under;
 use super::periods::{fed, valid};
 use super::pixm::{Answer, Harness, synthetic_seeds};
 use super::undone::owner;
+use super::unread::fed as child;
 use super::{BSN_SYSTEM, bsn};
 
 /// A day that is over at one place and lasts at another for two hours or more.
@@ -219,7 +221,7 @@ async fn a_period_that_waited_says_when_it_ends_before_and_after_the_pass() {
 }
 
 #[tokio::test]
-async fn a_next_patient_whose_own_period_ends_before_the_moment_leaves_the_number_to_nobody() {
+async fn a_next_patient_whose_own_period_ends_before_the_moment_names_none() {
     if !e2e_enabled() {
         return;
     }
@@ -229,16 +231,9 @@ async fn a_next_patient_whose_own_period_ends_before_the_moment_leaves_the_numbe
     let over = over_everywhere(day);
     let hour = SignedDuration::from_hours(1);
     let before = over.checked_sub(hour).expect("an instant").to_string();
-    handed(
-        &harness,
-        &[ends],
-        &[json!({"start": begins["start"], "end": before})],
-    )
-    .await;
-    let answer = asked(&harness, 0).await;
-    assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
-    let at = over.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string();
-    assert_eq!((String::from("transient"), Some(at)), said(&answer));
+    let short = json!({"start": begins["start"], "end": before});
+    handed(&harness, &[ends], &[short]).await;
+    assert_says_no_moment(&harness).await;
     let after = over
         .checked_add(SignedDuration::from_mins(1))
         .expect("an instant");
@@ -319,4 +314,73 @@ async fn a_number_two_patients_have_for_another_reason_gives_no_moment() {
     let far = json!({"end": "2999-01-01"});
     handed(&harness, &[far], &[json!({"start": "2020-01-01"})]).await;
     assert_says_no_moment(&harness).await;
+}
+
+/// Feeds two unnamed children of one birth, the hospital's with the number at 0 until its last
+/// day and the laboratory's with it for `other`, and holds that they wait for a steward and that
+/// ITI-83 says so.
+async fn assert_a_pair_waits(other: Option<&Value>) {
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, _begins) = periods(last_day());
+    let number = bsn(0);
+    let open = json!({"system": BSN_SYSTEM, "value": number.expose()});
+    let other = other.map_or(open, |period| valid(BSN_SYSTEM, number.expose(), period));
+    let first = valid(BSN_SYSTEM, number.expose(), &ends);
+    for (system, value, carried) in [
+        (HOSPITAL_DOMAIN, "H-1", first),
+        (LABORATORY_DOMAIN, "L-1", other),
+    ] {
+        let own = json!({"system": system, "value": value});
+        child(
+            &harness,
+            system,
+            value,
+            &json!({"identifier": [own, carried]}),
+        )
+        .await;
+    }
+    assert_eq!(1, queue(&harness, "").await.total, "the pair waits");
+    assert_says_no_moment(&harness).await;
+}
+
+#[tokio::test]
+async fn a_pair_that_waits_gives_no_moment_when_the_other_states_no_period() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_a_pair_waits(None).await;
+}
+
+#[tokio::test]
+async fn a_pair_that_waits_gives_no_moment_when_the_other_began_years_ago() {
+    if !e2e_enabled() {
+        return;
+    }
+    assert_a_pair_waits(Some(&json!({"start": "2020-01-01"}))).await;
+}
+
+/// Feeds a patient under the number at 0 until its last day and the next one under it for
+/// `next`, and returns what ITI-83 says of it.
+async fn fed_on(next: &Value) -> (String, Option<String>) {
+    let harness = Harness::start(synthetic_seeds()).await;
+    let (ends, _begins) = periods(last_day());
+    let number = bsn(0);
+    under(&harness, (BSN_SYSTEM, number.expose()), "Mira", &ends).await;
+    under(&harness, (BSN_SYSTEM, number.expose()), "Ilse", next).await;
+    let answer = asked(&harness, 0).await;
+    assert_eq!(StatusCode::CONFLICT, answer.status, "{}", answer.body);
+    said(&answer)
+}
+
+#[tokio::test]
+async fn a_next_patient_fed_under_the_number_gives_the_moment_with_a_start_alone() {
+    if !e2e_enabled() {
+        return;
+    }
+    let (_ends, begins) = periods(last_day());
+    let (issue, after) = fed_on(&begins).await;
+    assert_eq!("transient", issue);
+    assert!(after.is_some(), "the moment is named");
+    let old = json!({"start": "2020-01-01"});
+    assert_eq!((String::from("multiple-matches"), None), fed_on(&old).await);
 }

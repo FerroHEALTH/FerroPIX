@@ -193,13 +193,11 @@ A hard conflict keeps two patients from becoming one, whatever else agrees:
   registered again was never there twice, so the late record joins. **Merge a double registration, do
   not remove it.** A removed one looks like a twin who was removed, and each further late source then asks you.
 
-  **Four cases are not caught,** and the late record then joins the other child:
-  - Emma was never "Baby" in FerroPIX;
-  - the first twin had left the number, still called "Baby", before the second was registered under it;
-  - each twin was known to another source only, one left the number while still called "Baby" or got another
-    birth date, and neither you nor a source said that there are two;
-  - the record of Emma was [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know
-    that she was there.
+  **Four cases are not caught,** and the late record then joins the other child. Emma was never "Baby" in
+  FerroPIX. Or the first twin had left the number, still called "Baby", before the second was registered under
+  it. Or each twin was known to another source only, one left the number while still called "Baby" or got
+  another birth date, and neither you nor a source said that there are two. Or the record of Emma was
+  [erased](what-is-kept.md): FerroPIX keeps nothing of her then, so it cannot know that she was there.
 
   With `auto_link` on, a score alone can still join the late record when they share no number. Link the late
   record to the child it is about.

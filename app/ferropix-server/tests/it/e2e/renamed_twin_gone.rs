@@ -286,6 +286,11 @@ async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
     .fetch_one(pool)
     .await
     .expect("the late record");
+    let other = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
+    let persons: Vec<&str> = other
+        .iter()
+        .map(|person| person.trim_start_matches("Patient/"))
+        .collect();
     // The numbers of a hundred others for each version, so the number is one of many.
     sqlx::query(
         "INSERT INTO pix.carried_identifier
@@ -303,11 +308,6 @@ async fn a_mother_s_number_of_two_hundred_versions_is_read_by_its_index() {
         .execute(pool)
         .await
         .expect("statistics");
-    let other = owner(&harness, HOSPITAL_DOMAIN, "H-2").await;
-    let persons: Vec<&str> = other
-        .iter()
-        .map(|person| person.trim_start_matches("Patient/"))
-        .collect();
     let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF) {ONCE_NUMBERED}"
     )))
